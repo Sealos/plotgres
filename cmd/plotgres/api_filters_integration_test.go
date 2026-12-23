@@ -346,11 +346,37 @@ func TestSavesKeepFiltersThatTheirEditorDidNotSee(t *testing.T) {
 	if fmt.Sprint(cardsOf(swapped)[0]["mappings"], cardsOf(swapped)[1]["mappings"]) != fmt.Sprint(feeds("p", "theirs"), feeds("p", "mine")) {
 		t.Errorf("after swapping the names: %v", swapped)
 	}
-	for _, id := range []any{theirs["id"], "00000000-0000-0000-0000-000000000000", "x"} {
-		save(4, known(now), theirs, filter("other", "text", "id", id)).wantError(http.StatusUnprocessableEntity, "invalid_filter")
-	}
+	save(4, known(now), theirs, filter("other", "text", "id", theirs["id"])).wantError(http.StatusUnprocessableEntity, "invalid_filter")
 	if left := save(4, known(now), theirs).want(http.StatusOK).decode(); describeFilters(left) != "theirs Theirs <nil> false" {
 		t.Errorf("after one was removed: %v", left)
+	}
+}
+
+// Someone who saves over a newer version cannot know whether a filter is gone or hidden.
+func TestSavesWithFiltersThatAreNotThereAnyMore(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	open, closed := a.connection("default_access", "view"), a.connection()
+	declared := []object{parameter("p", "text"), parameter("q", "text")}
+	seen, hidden := a.question(open, "SELECT {{p}}::text, {{q}}::text", "parameters", declared), a.question(closed, "SELECT {{p}}::text, {{q}}::text", "parameters", declared)
+	dashboard := a.admin.send("POST", "/api/dashboards", object{"name": "D", "filters": []object{filter("both", "text", "label", "Both"), filter("gone", "text")}, "cards": []object{
+		with(cardFor(seen), "mappings", feeds("p", "both", "q", "gone")), with(cardFor(hidden), "y", 4, "mappings", feeds("p", "both")),
+	}}).want(http.StatusCreated).decode()
+	path, editor := "/api/dashboards/"+dashboard["id"].(string), a.person("Editor", server.RoleEditor)
+	loaded := editor.send("GET", path, nil).want(http.StatusOK).decode()
+	second := keep(cardsOf(loaded)[1])
+	both, gone := sent(filtersOf(loaded)[0]), sent(filtersOf(loaded)[1])
+	// Somebody removes the card that they saw, and one filter.
+	a.admin.send("PUT", path, object{"name": "D", "version": 1, "filters": []object{both}, "known_filters": known(dashboard), "cards": []object{second}}).want(http.StatusOK)
+
+	saved := editor.send("PUT", path, object{"name": "D", "version": 2, "filters": []object{with(both, "label", "Mine"), gone}, "known_filters": known(loaded),
+		"cards": []object{with(cardFor(seen), "mappings", feeds("p", "both", "q", "gone")), second}}).want(http.StatusOK).decode()
+	if describeFilters(saved) != "gone  <nil> false" || fmt.Sprint(cardsOf(saved)[0]["mappings"]) != fmt.Sprint(feeds("q", "gone")) {
+		t.Errorf("the editor sees %v", saved)
+	}
+	after := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
+	if describeFilters(after) != "both Both <nil> false, gone  <nil> false" || fmt.Sprint(cardsOf(after)[1]["mappings"]) != fmt.Sprint(feeds("p", "both")) {
+		t.Errorf("afterwards: %v", after)
 	}
 }
 

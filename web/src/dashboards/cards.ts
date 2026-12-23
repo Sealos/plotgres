@@ -71,48 +71,50 @@ export function toDashboardInput(
 /**
  * The cards to save over a newer version of the dashboard. Those that someone else
  * removed are added again, except the ones whose content this person cannot see. The
- * mappings name the given filters.
+ * mappings name the filters of rebaseFilters.
  */
 export function rebase(
   cards: readonly EditedCard[],
   newest: Pick<Dashboard, "cards"> & Partial<Pick<Dashboard, "filters">>,
-  filters: readonly DashboardFilter[] = [],
+  { filters = [], known = [] }: Pick<EditedDetails, "filters" | "known"> = {},
 ): readonly EditedCard[] {
   const saved = new Map(newest.cards.map((card) => [card.id, card]));
+  const namesOf = (some: readonly DashboardFilter[]) => new Set(some.map(({ name }) => name));
   // This person cannot change which parameters these act on.
   const locked = newest.filters?.filter((filter) => filter.locked) ?? [];
-  const names = new Set(locked.map(({ name }) => name));
+  const lockedNames = namesOf(locked);
   // They can have had other names here.
-  const mineLocked = new Set(filters.filter(({ id }) => locked.some((filter) => filter.id === id)).map(({ name }) => name));
+  const mineLocked = namesOf(filters.filter(({ id }) => id !== undefined && locked.some((filter) => filter.id === id)));
+  const addedNames = namesOf(newest.filters?.filter((filter) => isAdded(filter, known)) ?? []);
   return cards.flatMap((card) => {
     const theirs = card.id === undefined ? undefined : saved.get(card.id);
     if (card.id !== undefined && theirs === undefined && card.status !== "ready") {
       return [];
     }
     const next = theirs === undefined ? { ...card, id: undefined } : card;
-    if (card.mappings === undefined || locked.length === 0) {
+    if (card.mappings === undefined) {
       return [next];
     }
-    const kept = (theirs?.mappings ?? []).filter(({ filter }) => names.has(filter));
-    const mine = card.mappings.filter(({ filter, parameter }) => !mineLocked.has(filter) && !kept.some((other) => other.parameter === parameter));
-    return [{ ...next, mappings: [...kept, ...mine] }];
+    const without = (mappings: readonly FilterMapping[], others: readonly FilterMapping[]) =>
+      mappings.filter(({ parameter }) => !others.some((other) => other.parameter === parameter));
+    const kept = (theirs?.mappings ?? []).filter(({ filter }) => lockedNames.has(filter));
+    const mine = without(card.mappings.filter(({ filter }) => !mineLocked.has(filter)), kept);
+    const added = without((theirs?.mappings ?? []).filter(({ filter }) => addedNames.has(filter)), [...kept, ...mine]);
+    return [{ ...next, mappings: [...kept, ...mine, ...added] }];
   });
 }
 
+/** Whether this person had not loaded the filter when they began. */
+const isAdded = ({ id, locked }: DashboardFilter, known: readonly string[]) => !locked && id !== undefined && !known.includes(id);
+
 /**
- * The filters to save over a newer version. Those that someone else removed are new again,
- * and those that this person cannot change are as they are there.
+ * The filters to save over a newer version: mine, those that others added meanwhile, and
+ * those that this person cannot change, as they are there. One that is not there keeps its
+ * id: only the server knows whether it was removed, and is made again, or is hidden.
  */
-export function rebaseFilters(filters: readonly DashboardFilter[] = [], newest: Pick<Dashboard, "filters">): readonly DashboardFilter[] {
-  const mine = filters.map((filter) => {
-    const theirs = newest.filters.find(({ id }) => id === filter.id);
-    if (theirs === undefined) {
-      const { name, label, type, default_value, locked } = filter;
-      return { name, label, type, default_value, locked };
-    }
-    return theirs.locked ? theirs : filter;
-  });
-  return [...mine, ...newest.filters.filter((filter) => filter.locked && !mine.includes(filter))];
+export function rebaseFilters({ filters = [], known = [] }: Pick<EditedDetails, "filters" | "known">, newest: Pick<Dashboard, "filters">): readonly DashboardFilter[] {
+  const mine = filters.map((filter) => newest.filters.find(({ id, locked }) => locked && id === filter.id) ?? filter);
+  return [...mine, ...newest.filters.filter((filter) => (filter.locked || isAdded(filter, known)) && !mine.some(({ id }) => id === filter.id))];
 }
 
 /** A name that two filters have. */

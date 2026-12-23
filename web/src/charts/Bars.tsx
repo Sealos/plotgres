@@ -1,7 +1,7 @@
 import styles from "./Bars.module.css";
 import { nullLabel } from "./format";
 import { describeChart, type Drawing, type SeriesChart } from "./model";
-import { leavesOutNames } from "./names";
+import { areInSequence, leavesOutNames } from "./names";
 
 /** The least height of a bar with its name, in pixels. The same as in the styles. */
 const lowest = 22;
@@ -15,7 +15,7 @@ const none: ReadonlySet<string> = new Set();
  * If there are too many for the height they lie and scroll, rather than stand without their names.
  */
 export function areLying(chart: Drawing, width: number, height: number): chart is SeriesChart {
-  if (chart.type !== "bar" || chart.keepWhole || chart.series.length !== 1 || chart.x.length > mostBars) {
+  if (chart.type !== "bar" || areInSequence(chart) || chart.series.length !== 1 || chart.x.length > mostBars) {
     return false;
   }
   const { limits, titles, x } = chart;

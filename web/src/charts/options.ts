@@ -5,7 +5,7 @@ import type { ComposeOption } from "echarts/core";
 import type { ColorSlot } from "./colors";
 import { browserLanguage, createFormat, type Format } from "./format";
 import { endsOf, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
-import { bandOf, narrowestName, textWidth } from "./names";
+import { categoryLabelSize } from "./names";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
@@ -45,7 +45,8 @@ export function numberAxis(numbers: readonly number[], fromZero: boolean, format
   const step = (max - min || largest || 1) / 10;
   return {
     // Half an order, or half a year, does not exist.
-    ...(numbers.every(Number.isInteger) ? { minInterval: 1 } : {}),
+    // And closer ticks than this would be the same number in JavaScript.
+    minInterval: Math.max(numbers.every(Number.isInteger) ? 1 : 0, largest * 2 ** -50),
     label: (value: number) => format.tick(value, step, largest),
   };
 }
@@ -100,26 +101,36 @@ const axisText = (colors: ChartColors) => ({ color: colors.muted, fontSize: axis
 const axisTitle = (name: string, colors: ChartColors, gap: number) =>
   name === "" ? {} : { name, nameLocation: "middle" as const, nameGap: gap, nameTextStyle: { color: colors.muted, fontSize: axisFont } };
 
-/** Not more ticks than there are different labels. */
-const shortestStep: Partial<Record<Format["dates"], number>> = { month: 28 * 86_400_000, year: 365 * 86_400_000 };
+const day = 86_400_000;
 
 /**
- * The start of a name says something, but dates and numbers are wrong without their end.
- * Room for every name, if that leaves enough to read. Otherwise some are left out.
+ * The ticks of an axis with times where ECharts would choose others than the labels need: the start of
+ * each month or year if only these are written, and each day if there are only a few. The first one
+ * is where the axis starts, so that there is always a label. Undefined if ECharts chooses well.
  */
-function categoryLabelSize(labels: SeriesChart["x"], width: number, keepWhole: boolean) {
-  const band = bandOf(labels, width);
-  if (keepWhole) {
-    return labels.every((label) => textWidth(String(label)) <= band - 6) ? { interval: 0 } : {};
+function timeTicks({ x, format: { dates }, areDays }: SeriesChart, most: number): number[] | undefined {
+  const [first, last] = [Number(x[0]), Number(x.at(-1))];
+  if (dates !== "month" && dates !== "year") {
+    const count = Math.floor((last - first) / day) + 1;
+    return areDays && count <= most ? Array.from({ length: count }, (_, index) => first + index * day) : undefined;
   }
-  return { ...(band >= narrowestName ? { interval: 0, width: band - 6 } : { width: 110 }), overflow: "truncate" as const };
+  // Counted in months since the year 0.
+  const date = new Date(first);
+  const start = date.getUTCFullYear() * 12 + date.getUTCMonth();
+  const count = (last - first) / (30.4 * day);
+  const steps = [...(dates === "month" ? [1, 2, 3, 6] : []), ...[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].map((years) => years * 12)];
+  const step = steps.find((months) => count / months <= most) ?? 120_000;
+  const ticks: number[] = [];
+  for (let month = (Math.floor(start / step) + 1) * step; Date.UTC(2000, month - 24_000) <= last; month += step) {
+    ticks.push(Date.UTC(2000, month - 24_000));
+  }
+  // The first one has a name too, unless it would cover the next.
+  const [next] = ticks;
+  return next !== undefined && next - first < (0.8 * (last - first)) / most ? ticks : [first, ...ticks];
 }
 
-function horizontalAxis(
-  { type, xAxis, x, titles, format, keepWhole }: SeriesChart,
-  colors: ChartColors,
-  width: number,
-): NonNullable<ChartOption["xAxis"]> {
+function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number): NonNullable<ChartOption["xAxis"]> {
+  const { type, xAxis, x, titles, format, keepWhole } = chart;
   const common = {
     axisLine: { show: true, onZero: false, lineStyle: { color: colors.axis } },
     axisTick: { show: type !== "bar", length: 4, lineStyle: { color: colors.axis } },
@@ -140,14 +151,19 @@ function horizontalAxis(
       const { label, ...interval } = numberAxis(x.map(Number), false, createFormat());
       return { ...common, ...interval, type: "value", scale: true, axisLabel: { ...axisLabel, formatter: label } };
     }
-    case "time":
+    case "time": {
+      const most = Math.max(Math.floor(width / 90), 2);
+      const customValues = timeTicks(chart, most);
+      const chosen = customValues && { customValues };
       return {
         ...common,
         type: "time",
-        splitNumber: Math.max(Math.floor(width / 90), 2),
-        minInterval: shortestStep[format.dates] ?? 0,
-        axisLabel: { ...axisLabel, formatter: (value: number, index: number) => format.timeTick(value, index === 0) },
+        axisTick: { ...common.axisTick, ...chosen },
+        splitNumber: most,
+        minInterval: chart.areDays ? day : 0,
+        axisLabel: { ...axisLabel, ...chosen, formatter: (value: number, index: number) => (chart.areDays && value % day !== 0 ? "" : format.timeTick(value, index === 0)) },
       };
+    }
   }
 }
 

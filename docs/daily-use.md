@@ -110,7 +110,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 
 | Type | What it shows |
 |---|---|
-| Line, area, bar | Values along an axis. Areas and bars can be stacked |
+| Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead |
 | Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
@@ -134,7 +134,7 @@ FROM orders GROUP BY month, country ORDER BY month
 - **Several rows for the same place.** If two rows have the same month and the same country, a chart asks how to combine them: add them up, or take the average, the smallest or the largest. A pivot table adds them up unless you change that. A note below says how many values were combined.
 - **More than eight groups.** A stack shows the seven largest and adds up the others, so its height is right. If some of the others are below zero, those have a sum of their own. A scatter chart shows the others in grey. Other charts show the eight largest and say so.
 - **Colours belong to names.** The same name has the same colour after a refresh, and in most charts: if two names in a chart want the same colour, one of them gets another. Columns have the colours in their order, blue first, and you can choose others.
-- **The order** of names is that of the query. If each group has only some of them, they get an order that agrees with every group. Dates and numbers then go upwards, or downwards if the query has them so.
+- **The order** of names is that of the query. If the groups have them in different orders, dates and numbers go upwards, or downwards if the query has them so.
 - **A group without a row** leaves a gap in a line. It is not zero, because only the query knows that.
 
 ### Totals and incomplete results

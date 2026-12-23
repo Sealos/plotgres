@@ -331,11 +331,13 @@ func (change *filterChange) keepAll() {
 // merge makes the filters the given ones. A filter is removed only if known has it and given
 // does not: the person can have got access to its cards after they loaded the dashboard, or
 // not know that it exists. Those that act only on cards they cannot see stay as they are,
-// whatever the request says about them.
+// whatever the request says about them. One whose ID is gone is made again, because somebody
+// else removed it meanwhile.
 func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter, known []string) error {
 	sent := map[string]bool{}
 	for _, f := range given {
-		if f.ID == "" {
+		stored, ok := withID(change.filters, f.ID)
+		if !ok {
 			if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&f.ID); err != nil {
 				return fmt.Errorf("create a filter: %w", err)
 			}
@@ -343,9 +345,8 @@ func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter
 			change.after = append(change.after, f)
 			continue
 		}
-		stored, ok := withID(change.filters, f.ID)
-		if !ok || sent[f.ID] {
-			return invalidFilter("A filter with an id must be on this dashboard, and only once.")
+		if sent[f.ID] {
+			return invalidFilter("The filter %s is there twice.", f.Name)
 		}
 		sent[f.ID], change.named[f.Name] = true, f
 		if r := change.reaches[f.ID]; r.hidden {
@@ -443,7 +444,11 @@ func (change *filterChange) resolve(given map[string][]mapping, used parametersO
 			if !ok {
 				return nil, invalidFilter("A card uses the filter %.63q, which this dashboard does not have.", m.Filter)
 			}
-			if before[m.Parameter] != f.ID && change.reaches[f.ID].hidden {
+			if r := change.reaches[f.ID]; before[m.Parameter] != f.ID && r.hidden {
+				if !r.visible {
+					// Their card can be new again, and they cannot know that the filter is hidden.
+					continue
+				}
 				return nil, errLockedFilter(f)
 			}
 			if err := change.checkFit(c, m.Parameter, f, used); err != nil {

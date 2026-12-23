@@ -32,14 +32,17 @@ function Comparison({ value, before, label, format }: { value: Value; before: Va
   const direction = compareNumbers(change, "0");
   // Exact, because the numbers can be larger than those of JavaScript.
   const share = shareOf(change, before);
+  const isKnown = share !== undefined && Number.isFinite(Number(share));
+  // Half of the last digit that is written.
+  const isTiny = isKnown && direction !== 0 && Math.abs(Number(share)) < 0.0005;
   const percent = new Intl.NumberFormat(browserLanguage(), { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
   return (
     <p className={styles.comparison}>
       <span className={styles.change}>
         <span aria-hidden="true">{direction > 0 ? "▲" : direction < 0 ? "▼" : "="}</span>{" "}
         {direction > 0 ? "+" : ""}
-        {format.number(change)}
-        {share !== undefined && Number.isFinite(Number(share)) && ` (${percent.format(share as Intl.StringNumericLiteral)})`}
+        {direction === 0 ? format.number(change) : format.notZero(change)}
+        {isKnown && ` (${isTiny ? `less than ${percent.format(0.001).replace("+", "")}` : percent.format(share as Intl.StringNumericLiteral)})`}
       </span>{" "}
       from {format.number(before)}, {label}
     </p>

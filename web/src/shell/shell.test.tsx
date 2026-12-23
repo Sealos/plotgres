@@ -96,7 +96,9 @@ describe("the line of tabs", () => {
     await title("Stock");
     key("1");
     await waitFor(() => { expect(router.state.location.search).toBe("?country=IT"); });
-    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain("IT");
+    const kept = [sessionStorage, localStorage].flatMap((storage) => Array.from({ length: storage.length }, (_, index) => storage.getItem(storage.key(index) ?? "")));
+    expect(kept.join(" ")).toContain("/dashboards/d1");
+    expect(kept.join(" ")).not.toContain("IT");
   });
 
   it("gives the focus to the next tab when one that is not open is closed", async () => {

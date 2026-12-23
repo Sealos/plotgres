@@ -145,7 +145,9 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
      */
     tick(value: number, step: number, largest: number): string {
       // Without what calculating with fractions adds. Zero has no sign.
-      const exact = (Number.isSafeInteger(value) ? value : Number(value.toPrecision(15))) + 0;
+      const short = Number(value.toPrecision(15));
+      // Very close ticks of large numbers only differ in the digits after those.
+      const exact = (Math.abs(short - value) * 1000 < step ? short : value) + 0;
       // Four digits are often years.
       const options = { maximumSignificantDigits: 17, useGrouping: numbers !== "plain" && largest >= 10_000 };
       if (numbers === "percent") {
@@ -162,6 +164,15 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
       return withUnits(numberFormat(options).format(exact));
     },
 
+    /** Writes a number that is not zero, and never as one: with more digits than the settings say, if it is that small. */
+    notZero(text: string): string {
+      const written = this.number(text);
+      if (written !== this.number("0")) {
+        return written;
+      }
+      return withUnits(numberFormat({ style: numbers === "percent" ? "percent" : "decimal", maximumSignificantDigits: 2, signDisplay: "negative" }).format(text as Intl.StringNumericLiteral));
+    },
+
     /** Writes a date or a time of PostgreSQL. `withTime` is false if the time says nothing, see areDays. */
     date(text: string, withTime: boolean, style: DateStyle = dates): string {
       const time = parseTime(text);
@@ -169,7 +180,7 @@ export function createFormat(spec: FormatSpec = {}, language = browserLanguage()
         return withTime ? text : text.replace(midnight, "");
       }
       const parts = dateParts[style];
-      return dateFormat({ ...parts, ...(withTime && style !== "month" && style !== "year" ? timeOf(time.clock) : {}) }).format(time.clock);
+      return dateFormat({ ...parts, ...(withTime && style !== "month" && style !== "year" ? timeOf(time.clock) : {}) }).format(Math.floor(time.clock + 1e-4));
     },
 
     /** Writes a tick of an axis with times. Empty if it would only repeat the one before. */
@@ -261,7 +272,7 @@ export function categoryLabels(texts: readonly (string | null)[], type: string, 
     if (type === "boolean") {
       return text === "t" ? "true" : text === "f" ? "false" : text;
     }
-    // Quoted if it could be taken for one of the labels above.
-    return text === nullLabel || text === emptyLabel ? `"${text}"` : text;
+    // Quoted if it could be taken for one of the labels above, or for a quoted one.
+    return /^"*(NULL|\(empty\))"*$/.test(text) ? `"${text}"` : text;
   });
 }

@@ -1,7 +1,7 @@
 import { isNumeric, isTemporal, type ResultSet, type Value } from "../results/resultSet";
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
-import { averageDigits, combineOf, type Combine, combineValues, decimalsOf } from "./decimal";
-import { areDatesTooShort, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
+import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot";
@@ -83,6 +83,8 @@ export interface SeriesChart {
   keepWhole: boolean;
   /** Whether each position is later than the one before, so that a change between them says something. */
   overTime: boolean;
+  /** Whether the positions are dates, or times that are all midnight. */
+  areDays: boolean;
   /** The position as text, for tooltips. */
   xText: (index: number) => string;
   series: readonly Series[];
@@ -274,6 +276,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   }
   if (result.partial === true && (type === "pivot" || type === "pie" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
+  }
+  if (result.rowCount === 0 && result.truncated) {
+    return incompatible("The first row is too large to be loaded.");
   }
   if (result.rowCount === 0) {
     return { state: "empty" };
@@ -474,9 +479,9 @@ function pointsOfColumns(result: ResultSet, { spec, series }: Located): Points {
 }
 
 /** The groups that get a series: all of them, or the largest ones. */
-function largestGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, number>, type: string, most: number) {
-  const sizeOf = (group: Heading) => sizes.get(group) ?? 0;
-  const ranked = [...groups].sort((a, b) => sizeOf(b) - sizeOf(a));
+function largestGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, string>, type: string, most: number) {
+  const sizeOf = (group: Heading) => sizes.get(group) ?? "0";
+  const ranked = [...groups].sort((a, b) => compareNumbers(sizeOf(b), sizeOf(a)));
   // Not in the order of their size, which changes with every refresh.
   return { shown: inOrder(ranked.slice(0, most), type), rest: ranked.slice(most) };
 }
@@ -490,21 +495,20 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
   const notes = spec.series.length > 1 ? [`A chart with groups shows one column. This one is "${valueLabel}".`] : [];
   const table = crossTable(result, x.column, group.column, format);
   notes.push(...datesOf(table.columns, group, format));
-  const sizes = new Map<Heading, number>();
-  const grow = (heading: Heading, by: number) => sizes.set(heading, (sizes.get(heading) ?? 0) + by);
 
   if (type === "scatter") {
     // Each row stays a dot of its own.
     const groupOf: (Heading | undefined)[] = [];
+    const counts = new Map<Heading, number>();
     for (const line of table.cells.values()) {
       for (const [heading, rows] of line) {
-        grow(heading, rows.length);
+        counts.set(heading, (counts.get(heading) ?? 0) + rows.length);
         for (const row of rows) {
           groupOf[row] = heading;
         }
       }
     }
-    const { shown, rest } = splitGroups(table.columns, sizes, group.type, true);
+    const { shown, rest } = splitGroups(table.columns, new Map([...counts].map(([heading, count]) => [heading, String(count)])), group.type, true);
     const small = new Set(rest);
     return {
       ...pointsOfColumns(result, located),
@@ -540,15 +544,22 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
   const { valueFrom } = combining;
   notes.push(...combining.notes);
   const values = new Map<Heading, ReadonlyMap<Heading, Value>>();
+  const amounts = new Map<Heading, Value[]>();
   for (const [row, line] of table.cells) {
     values.set(row, new Map([...line].map(([heading, rows]) => {
       const value = valueFrom(rows, column);
-      grow(heading, Math.abs(toNumber(value) ?? 0));
+      if (value !== null && toNumber(value) !== null) {
+        const known = amounts.get(heading) ?? [];
+        amounts.set(heading, known);
+        known.push(value.replace(/^-/, ""));
+      }
       return [heading, value];
     })));
   }
   // The others belong to the height of a stack. Side by side, their sum would only dwarf the rest.
   const stacked = isStacked(spec, type);
+  // Exact, because close amounts can be the same number in JavaScript.
+  const sizes = new Map([...amounts].map(([heading, all]) => [heading, combineValues(all, "sum") ?? "0"]));
   const { shown, rest } = splitGroups(table.columns, sizes, group.type, stacked);
   if (rest.length > 0 && !stacked) {
     notes.push(`Showing the largest ${String(shown.length)} of ${plural(table.columns.length, "group", "groups")}. The table has them all.`);
@@ -611,28 +622,47 @@ function otherParts(rows: readonly Heading[], values: ReadonlyMap<Heading, Reado
 }
 
 /** Leaves a colour for the others if they are drawn too. */
-function splitGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, number>, type: string, withOthers: boolean) {
+function splitGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, string>, type: string, withOthers: boolean) {
   const most = groups.length > colorSlots.length && withOthers ? colorSlots.length - 1 : colorSlots.length;
   return largestGroups(groups, sizes, type, most);
 }
 
 const isStacked = ({ stacked }: ChartSpec, type: ChartType) => stacked === true && (type === "bar" || type === "area");
 
-function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["type"]): PreparedChart {
+/** Whether some values are above zero and some below. */
+function hasBothSigns(points: Points): boolean {
+  let [above, below] = [false, false];
+  for (const { valueAt } of points.series) {
+    for (const point of points.rows.keys()) {
+      const number = toNumber(valueAt(point) ?? null) ?? 0;
+      above ||= number > 0;
+      below ||= number < 0;
+    }
+  }
+  return above && below;
+}
+
+function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart["type"]): PreparedChart {
   const { spec, group, format, known } = located;
   const { column: xColumn, name: xName, type: xType } = located.x;
-  const xAxis = type === "bar" ? "category" : isNumeric(xType) ? "number" : isTemporal(xType) ? "time" : "category";
-  if (type === "scatter" && xAxis === "category") {
+  const xAxis = chosen === "bar" ? "category" : isNumeric(xType) ? "number" : isTemporal(xType) ? "time" : "category";
+  if (chosen === "scatter" && xAxis === "category") {
     return incompatible(
       `A scatter chart needs numbers or dates on its horizontal axis, and "${xName}" is ${xType}.`,
     );
   }
-  const points = group === undefined ? pointsOfColumns(result, located) : pointsOfGroups(result, located, group, type);
+  const points = group === undefined ? pointsOfColumns(result, located) : pointsOfGroups(result, located, group, chosen);
   if ("reason" in points) {
     return incompatible(points.reason);
   }
 
   const notes: string[] = [];
+  // Where a series changes to the other side of zero, its area would cover all of the others.
+  const isMixed = chosen === "area" && isStacked(spec, chosen) && hasBothSigns(points);
+  const type = isMixed ? "line" : chosen;
+  if (isMixed) {
+    notes.push("Areas above and below zero cannot be stacked, so they are drawn as lines.");
+  }
   const texts = points.rows.map((row) => result.value(row, xColumn));
   let x: (number | string)[];
   /** Only a tooltip needs those of dates on an axis with times. */
@@ -721,8 +751,8 @@ function prepareSeries(result: ResultSet, located: Located, type: SeriesChart["t
       xAxis,
       xLabel: xName,
       x,
-      // Text can be dates too, as to_char makes it.
-      keepWhole: isTemporal(xType) || isNumeric(xType) || x.every((label) => /^\d[\d\s.:/+-]*$|^\d{4}-\d\d-\d\d/.test(String(label))),
+      keepWhole: isTemporal(xType) || isNumeric(xType),
+      areDays: xAxis === "time" && areDays(rows.map((row) => result.value(row, xColumn)), xType),
       overTime: isTemporal(xType) && isAscending(order.map((point) => texts[point] ?? null)),
       xText: (index) => {
         const point = order[index] ?? -1;
@@ -778,7 +808,9 @@ export function outsideNotes(chart: Drawing, hidden: ReadonlySet<string>): strin
     return [];
   }
   const { min = -Infinity, max = Infinity } = chart.limits;
-  const outside = endsOf(chart.series.filter(({ key }) => !hidden.has(key)), chart.stacked).filter((end) => end < min || end > max).length;
+  // 0.1 and 0.2 end a little above 0.3.
+  const slack = (end: number) => (Number.isFinite(end) ? Math.abs(end) * 1e-12 : 0);
+  const outside = endsOf(chart.series.filter(({ key }) => !hidden.has(key)), chart.stacked).filter((end) => min - end > slack(min) || end - max > slack(max)).length;
   return outside === 0 ? [] : [`${plural(outside, "value is", "values are")} outside the vertical axis, which has fixed ends.`];
 }
 

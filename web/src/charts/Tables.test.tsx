@@ -15,7 +15,7 @@ const result = (size: number, truncated = false) =>
 
 it("shows a pivot table with headings, totals and the result behind it", () => {
   render(<Chart result={result(3)} spec={pivot} label="Orders" />);
-  expect(screen.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual(["dayby channel", "<i>0</i>", "<i>1</i>", "Total"]);
+  expect(screen.getAllByRole("columnheader").map(({ textContent }) => textContent)).toEqual(["dayorders by channel", "<i>0</i>", "<i>1</i>", "Total"]);
   expect(within(screen.getAllByRole("row").at(-1) ?? document.body).getAllByRole("cell").map(({ textContent }) => textContent)).toEqual(["2,000", "1,000", "3,000"]);
   expect(screen.getByRole("button", { name: "Show as table" })).toBeDefined();
 });
@@ -47,7 +47,18 @@ it("compares the number of a card with another one", () => {
   const values = resultFromColumns(["now", "before"].map((name) => ({ name, type: "bigint" })), [["9007199254740993"], ["9007199254740992"]]);
   render(<Chart result={values} spec={{ type: "kpi", x: "", compare: "before", series: [{ column: "now", label: "Orders" }] }} label="Orders" />);
   expect(screen.getByText("9,007,199,254,740,993")).toBeDefined();
-  expect(screen.getByText(/^\+?1/, { exact: false, selector: "span" }).textContent).toBe("▲ +1 (0%)");
+  expect(screen.getByText(/^\+?1/, { exact: false, selector: "span" }).textContent).toBe("▲ +1 (less than 0.1%)");
+});
+
+it.each<[ChartSpec["format"], string, string, string]>([
+  [{ decimals: 0, prefix: "€" }, "1.025", "1", "▲ +€0.025 (+2.5%)"],
+  [{ decimals: 0 }, "0.9996", "1", "▼ -0.0004 (less than 0.1%)"],
+  [{ numbers: "percent" }, "0.50001", "0.5", "▲ +0.001% (less than 0.1%)"],
+  [{ decimals: 0 }, "1.0", "1", "= 0 (0%)"],
+])("shows a change that is too small for the settings, with %o", (format, now, before, expected) => {
+  const values = resultFromColumns(["now", "before"].map((name) => ({ name, type: "numeric" })), [[now], [before]]);
+  render(<Chart result={values} spec={{ type: "kpi", x: "", compare: "before", series: [{ column: "now" }], ...(format && { format }) }} label="Orders" />);
+  expect(screen.getByText(/%\)$/, { selector: "span" }).textContent).toBe(expected);
 });
 
 it("shows NULL on a card as a word", () => {

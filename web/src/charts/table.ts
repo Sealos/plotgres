@@ -115,77 +115,76 @@ function directionOf(sequences: readonly (readonly Heading[])[], compare: (a: He
 }
 
 /**
- * One order that agrees with each of the sequences, if there is one. What comes before a heading
- * in any of them is placed first. Where they contradict each other, the first row decides.
+ * One order for the headings of several sequences. What comes before a heading in any of them is placed first.
+ * `agrees` tells whether each of them has this order, and `isOnly` whether no other order would do as well.
  */
-function merged(headings: readonly Heading[], sequences: readonly (readonly Heading[])[]): Heading[] {
-  const before = new Map<Heading, Heading[]>();
+function merged(headings: readonly Heading[], sequences: readonly (readonly Heading[])[]) {
+  const before = new Map(headings.map((heading): [Heading, Heading[]] => [heading, []]));
   for (const sequence of sequences) {
     for (const [index, heading] of sequence.entries()) {
-      const previous = sequence[index - 1];
-      if (previous !== undefined) {
-        const all = before.get(heading) ?? [];
-        before.set(heading, all);
-        all.push(previous);
-      }
+      before.get(heading)?.push(...sequence.slice(Math.max(index - 1, 0), index));
     }
   }
   const order: Heading[] = [];
   const started = new Set<Heading>();
   for (const first of headings) {
-    if (started.has(first)) {
-      continue;
-    }
     // A stack instead of a recursion, which long sequences would make too deep.
-    const open = [first];
-    for (let heading = open.at(-1); heading !== undefined; heading = open.at(-1)) {
-      started.add(heading);
-      const next = before.get(heading)?.pop();
-      if (next === undefined) {
-        order.push(heading);
+    const open = started.has(first) ? [] : [{ heading: first, next: 0 }];
+    started.add(first);
+    for (let top = open.at(-1); top !== undefined; top = open.at(-1)) {
+      const previous = before.get(top.heading)?.[top.next++];
+      if (previous === undefined) {
+        order.push(top.heading);
         open.pop();
-      } else if (!started.has(next)) {
-        open.push(next);
+      } else if (!started.has(previous)) {
+        started.add(previous);
+        open.push({ heading: previous, next: 0 });
       }
     }
   }
-  return order;
+  const places = new Map(order.map((heading, place) => [heading, place]));
+  const isBefore = (heading: Heading, place: number) => (places.get(heading) ?? 0) < place;
+  return {
+    order,
+    agrees: order.every((heading, place) => (before.get(heading) ?? []).every((previous) => isBefore(previous, place))),
+    isOnly: order.every((heading, place) => place === 0 || (before.get(heading) ?? []).some((previous) => previous === order[place - 1])),
+  };
 }
 
 /**
- * The order of the rows of a table. It is that of the result where the query decided it. Rows of
- * several groups are combined, and then no group has all of them: dates and numbers get their natural order,
- * upwards or downwards as in the query, and names one that agrees with every group.
+ * The order of the rows of a table. It is that of the query if the query has one: the rows of each
+ * heading follow each other, or every group has the headings in the same order. Otherwise dates and numbers, also as
+ * text, get their natural order, upwards or downwards as in the query. Other names never do, because
+ * the order of weekdays is not that of the alphabet.
  */
 function rowsInOrder(all: readonly Heading[], byRow: readonly Heading[], groups: readonly Heading[] | undefined, type: string): readonly Heading[] {
-  const isTogether = areTogether(byRow);
-  const isSized = isTemporal(type) || isNumeric(type);
-  if ((isTogether || !isSized) && groups === undefined) {
+  if (areTogether(byRow)) {
     return all;
   }
-  // Ordered by the group first, the query says nothing about the order of what different groups have.
-  if (isTogether && !isSized && groups !== undefined && !areTogether(groups)) {
-    return all;
-  }
-  const ofGroups = new Map<Heading | undefined, Set<Heading>>();
+  const ofGroups = new Map<Heading | undefined, Heading[]>();
   for (const [row, heading] of byRow.entries()) {
     const group = groups?.[row];
-    const sequence = ofGroups.get(group) ?? new Set();
-    ofGroups.set(group, sequence.add(heading));
+    const rows = ofGroups.get(group) ?? [];
+    ofGroups.set(group, rows);
+    rows.push(heading);
   }
-  const several = [...ofGroups.values()].map((sequence) => [...sequence]).filter(({ length }) => length > 1);
-  // If no group has two rows, all of them together show the direction.
-  const sequences = several.length === 0 && isSized ? [all] : several;
+  const rowsOfGroups = [...ofGroups.values()];
+  const sequences = rowsOfGroups.map((rows) => [...new Set(rows)]);
+  const { order, agrees, isOnly } = merged(all, sequences);
+  const hasOrder = agrees && rowsOfGroups.every(areTogether);
+  const isSized = isTemporal(type) || isNumeric(type) || all.every(({ value }) => value === null || /^\d/.test(value));
+  if (!isSized || (hasOrder && isOnly)) {
+    return hasOrder ? order : all;
+  }
   const compare = comparison(all, type);
-  const direction = directionOf(sequences, compare);
-  if (!isSized && direction === 0) {
-    return merged(all, sequences);
+  const sorted = inOrder(all.filter(({ value }) => value !== null), type, compare);
+  if (directionOf(sequences, compare) < 0) {
+    sorted.reverse();
   }
-  const placed = inOrder(all.filter(({ value }) => value !== null), type, compare);
+  // NULL stays at the end where the query has it. A group with nothing else does not tell which one that is.
   const nothing = all.filter(({ value }) => value === null);
-  const places = sequences.map((sequence) => sequence.findIndex(({ value }) => value === null)).filter((place) => place >= 0);
-  const isFirst = places.length > 0 && places.every((place) => place === 0);
-  const sorted = direction < 0 ? placed.reverse() : placed;
+  const withNull = sequences.filter((sequence) => sequence.length > 1 && sequence.some(({ value }) => value === null));
+  const isFirst = (withNull.length > 0 ? withNull : [all]).every(([first]) => first?.value === null);
   return isFirst ? [...nothing, ...sorted] : [...sorted, ...nothing];
 }
 

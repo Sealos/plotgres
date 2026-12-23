@@ -118,6 +118,15 @@ describe("dates", () => {
     expect(names(["2026-01-01", "2026-02-01", "2026-01-01"], "month", "date")).toEqual(["Jan 2026", "Feb 2026", "Jan 2026"]);
   });
 
+  it("tell texts apart that look like NULL, or like one that is quoted", () => {
+    expect(categoryLabels([null, "NULL", '"NULL"', "", "(empty)", "null"], "text", createFormat({}, "en"))).toEqual(["NULL", '"NULL"', '""NULL""', "(empty)", '"(empty)"', "null"]);
+  });
+
+  it("are right before 1970, also just before midnight", () => {
+    expect(write("1969-12-31 23:59:59.9999", "auto", "en-GB", true)).toBe("31 Dec 1969, 23:59:59.999");
+    expect(write("1969-12-31 23:59:59.289", "auto", "en-GB", true)).toBe("31 Dec 1969, 23:59:59.289");
+  });
+
   it("have ticks that say what is new", () => {
     const format = createFormat({}, "en-GB");
     expect([Date.UTC(2026, 0, 1), Date.UTC(2026, 1, 1), Date.UTC(2026, 1, 3), Date.UTC(2026, 1, 3, 9, 30)].map((clock) => format.timeTick(clock))).toEqual(["2026", "Feb", "3 Feb", "09:30"]);
