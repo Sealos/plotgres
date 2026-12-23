@@ -155,7 +155,7 @@ WHERE n.nspname = $1 AND c.relname = $2 AND a.attname = $3 AND a.attnum > 0 AND 
 // json column can have a key twice in one row. The patterns are those with which the query
 // builder reads values, and the start of a text is enough for them, unless something else follows a thousand
 // spaces. They are slow, so only some values of each key are compared with them, and only those
-// that a quick look does not rule out. A json document
+// that a quick look does not decide. A json document
 // with \u0000 fails the statement, because PostgreSQL can take nothing out of it. The first row
 // of the answer, without a key, has the number of rows.
 const jsonKeysSQL = `
@@ -177,7 +177,10 @@ WITH document AS MATERIALIZED (
 	FROM entry
 ), compared AS (
 	SELECT chosen.*,
-		chosen.value OPERATOR(pg_catalog.~) '` + NumberPattern + `' AS is_number,
+		CASE WHEN chosen.type OPERATOR(pg_catalog.=) 'number' AND pg_catalog.length(chosen.value) OPERATOR(pg_catalog.<=) 255
+				AND pg_catalog.strpos(pg_catalog.lower(chosen.value), 'e') OPERATOR(pg_catalog.=) 0 THEN true
+			WHEN pg_catalog.translate(chosen.value, '0123456789+-.eE ', '') OPERATOR(pg_catalog.=) ''
+				THEN chosen.value OPERATOR(pg_catalog.~) '` + NumberPattern + `' END AS is_number,
 		CASE WHEN pg_catalog.length(pg_catalog.btrim(chosen.value)) OPERATOR(pg_catalog.<=) 5
 			THEN chosen.value OPERATOR(pg_catalog.~) '` + BooleanPattern + `' END AS is_boolean,
 		CASE WHEN chosen.value OPERATOR(pg_catalog.~~) '%%____-__-__%%'
