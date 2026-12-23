@@ -37,6 +37,12 @@ type ShownFilter struct {
 // Check returns an APIError if a value does not fit the type of the filter.
 func (f ShownFilter) Check(value string) error { return f.filter.check(value) }
 
+// Describe writes a value for people.
+func (f ShownFilter) Describe(value string) string { return f.filter.Type.Describe(value) }
+
+// IsWord reports whether a value is the word for a period, which means other days each day.
+func (f ShownFilter) IsWord(value string) bool { return f.filter.Type.IsWord(value) }
+
 // ShownCard is a card. One that the person may not see has only its identifier.
 type ShownCard struct {
 	ID string

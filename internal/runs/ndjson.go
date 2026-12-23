@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -57,7 +58,9 @@ func (o *ndjson) begin(executionID string) {
 			ConnectionID string      `json:"connection_id"`
 			Version      int         `json:"question_version"`
 			Stored       *storedBody `json:"stored,omitempty"`
-		}{o.job.connectionID, o.job.version, describeStored(o.job)}) // If this fails, so does the next one.
+			// Periods are the days that the words mean, by the name of the parameter.
+			Periods map[string]parameters.Bounds `json:"periods,omitempty"`
+		}{o.job.connectionID, o.job.version, describeStored(o.job), o.job.periods}) // If this fails, so does the next one.
 	}
 }
 

@@ -11,12 +11,15 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/calendar"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/secret"
@@ -37,11 +40,13 @@ type Service struct {
 	recheck access.Recheck
 	keys    *secret.Keyring
 	limits  Limits
+	// calendars say what periods mean, for whoever looks at a schedule.
+	calendars *calendar.Source
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, limits Limits) *Service {
-	return &Service{db, logger, recheck, keys, limits}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, limits Limits, calendars *calendar.Source) *Service {
+	return &Service{db, logger, recheck, keys, limits, calendars}
 }
 
 // Retention returns how long results are kept.
@@ -62,6 +67,46 @@ type Source struct {
 	sourceVersion int
 	// at is when it was read, and so before the query ran.
 	at time.Time
+	// periods are those that the question asks for, and calendar is what they mean now. Without a
+	// period, the result does not depend on the day.
+	periods  []string
+	calendar parameters.Calendar
+}
+
+// AskedOn adds the day for which the periods among the default values of a question are asked. It
+// must be the calendar with which the question runs.
+func (s Source) AskedOn(calendar parameters.Calendar, declared []parameters.Parameter) *Source {
+	s.periods, s.calendar = nil, calendar
+	for _, p := range declared {
+		if p.Type == parameters.Period && p.DefaultValue != nil {
+			s.periods = append(s.periods, *p.DefaultValue)
+		}
+	}
+	return &s
+}
+
+// askedOn is the day to store with a result, or nil if it does not matter.
+func (s Source) askedOn() *time.Time {
+	if len(s.periods) == 0 {
+		return nil
+	}
+	return &s.calendar.Today
+}
+
+// means reports whether the periods meant the same on another day.
+func (s Source) means(day *time.Time) bool {
+	if len(s.periods) == 0 {
+		return true
+	}
+	if day == nil {
+		return false
+	}
+	then := parameters.Calendar{Today: *day, FirstWeekday: s.calendar.FirstWeekday}
+	return !slices.ContainsFunc(s.periods, func(value string) bool {
+		now, _ := parameters.PeriodBounds(value, s.calendar)
+		before, _ := parameters.PeriodBounds(value, then)
+		return now != before
+	})
 }
 
 // refusal is why the results of a question cannot be stored.
@@ -134,7 +179,8 @@ func (r *Stored) MaySeeProblem(user server.User, mayEdit bool) bool {
 	return mayEdit || user.ID == r.ownerID || user.Role == server.RoleAdministrator
 }
 
-// Find returns the stored result for a source, or nil if there is none that can be read.
+// Find returns the stored result for a source, or nil if there is none that can be read, or if a
+// period means other days now: "last 7 days" of yesterday is no answer today.
 func (s *Service) Find(ctx context.Context, source Source) (*Stored, error) {
 	return s.find(ctx, s.db, source)
 }
@@ -145,18 +191,19 @@ func (s *Service) find(ctx context.Context, db access.DB, source Source) (*Store
 		keyID      string
 		scheduleID string
 		duration   float64
+		askedOn    *time.Time
 	)
 	rows, _ := db.Query(ctx, `
-		SELECT r.id::text, r.key_id, r.started_at, now(), r.row_count, r.duration_ms, coalesce(r.truncation, ''), s.schedule_id::text
+		SELECT r.id::text, r.key_id, r.started_at, now(), r.row_count, r.duration_ms, coalesce(r.truncation, ''), s.schedule_id::text, r.asked_on
 		FROM plotgres.question_results r JOIN plotgres.question_schedules s ON s.question_id = r.question_id
 		WHERE r.question_id = $1 AND r.completed_at IS NOT NULL AND r.query_version = $2 AND r.connection_id = $3 AND r.source_version = $4`,
 		source.QuestionID, source.queryVersion, source.connectionID, source.sourceVersion)
-	tag, err := pgx.ForEachRow(rows, []any{&r.id, &keyID, &r.At, &r.now, &r.Summary.Rows, &duration, &r.Summary.Truncation, &scheduleID},
+	tag, err := pgx.ForEachRow(rows, []any{&r.id, &keyID, &r.At, &r.now, &r.Summary.Rows, &duration, &r.Summary.Truncation, &scheduleID, &askedOn},
 		func() error { return nil }) // There is at most one.
 	if err != nil {
 		return nil, fmt.Errorf("find a stored result: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	if tag.RowsAffected() == 0 || !source.means(askedOn) {
 		return nil, nil //nolint:nilnil // There is none, which is not an error.
 	}
 	r.Summary.Duration = fromMilliseconds(duration)

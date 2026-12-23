@@ -504,6 +504,7 @@ func usedParameters(ctx context.Context, tx pgx.Tx, user server.User) parameters
 var typeWords = map[parameters.Type]string{
 	parameters.Text: "text", parameters.Integer: "whole number", parameters.Number: "number", parameters.Boolean: "true or false",
 	parameters.Date: "date", parameters.Timestamp: "date and time", parameters.UUID: "UUID",
+	parameters.Period: "period",
 }
 
 // checkParameter refuses a parameter of another type, because no value would be right for both.

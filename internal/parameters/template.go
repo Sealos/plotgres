@@ -37,6 +37,16 @@ type Template struct {
 type place struct {
 	start, end int
 	name       string
+	// side is start or end for a bound of a period, or empty for a whole value.
+	side string
+}
+
+// key names what comes there. A period has two of them.
+func (p place) key() string {
+	if p.side == "" {
+		return p.name
+	}
+	return p.name + "." + p.side
 }
 
 // optionalPart is [[ … ]] in the SQL, in bytes and with the brackets. It is left out while one
@@ -53,7 +63,7 @@ type mistake struct {
 }
 
 const (
-	malformedPlaceholder = "a parameter is written {{name}}, with a name of at most 63 letters, digits and underscores, and stands apart from words and numbers"
+	malformedPlaceholder = "a parameter is written {{name}}, or {{name.start}} and {{name.end}} for a period, with a name of at most 63 letters, digits and underscores, and stands apart from words and numbers"
 	nestedPart           = "an optional part [[ … ]] cannot be inside of another one"
 	unclosedPart         = "this optional part is not closed, it is written [[ … ]]"
 	partWithoutParameter = "an optional part [[ … ]] needs a parameter that decides whether it is there"
@@ -61,7 +71,7 @@ const (
 
 // The grammar is described in web/src/sql/parameterGrammar.ts. The web app and
 // this package are tested with the same cases.
-var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ \t]*\}\}`)
+var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})(?:\.(start|end))?[ \t]*\}\}`)
 
 // Parse finds the placeholders outside of strings, quoted identifiers, dollar
 // quoting and comments, where PostgreSQL could not replace a parameter either.
@@ -158,7 +168,7 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 			// $1 would become part of the word.
 			mistakes = append(mistakes, mistake{at, malformedPlaceholder})
 		} else {
-			t.places = append(t.places, place{at, end, match[1]})
+			t.places = append(t.places, place{at, end, match[1], match[2]})
 			if !slices.Contains(t.Names, match[1]) {
 				t.Names = append(t.Names, match[1])
 			}
@@ -186,7 +196,7 @@ func isComment(text string) bool {
 func (t Template) checkSize(values Values) error {
 	size := 0
 	for _, p := range t.places {
-		if value := values[p.name]; value != nil {
+		if value := values[p.key()]; value != nil {
 			size += len(*value)
 		}
 	}
@@ -220,8 +230,8 @@ type replacement struct {
 // edit is a piece of the template that the statement has in another form.
 type edit struct {
 	start, end int
-	// name is that of the parameter whose number comes there. Without one, it is text.
-	name, text string
+	// key is that of the place whose number comes there. Without one, it is text.
+	key, text string
 }
 
 // edits returns the changes that make a statement, in their order. The brackets of an optional
@@ -230,7 +240,7 @@ func (t Template) edits(values Values) []edit {
 	edits, places := make([]edit, 0, len(t.places)+2*len(t.parts)), t.places
 	until := func(end int) {
 		for len(places) > 0 && places[0].start < end {
-			edits = append(edits, edit{start: places[0].start, end: places[0].end, name: places[0].name})
+			edits = append(edits, edit{start: places[0].start, end: places[0].end, key: places[0].key()})
 			places = places[1:]
 		}
 	}
@@ -251,7 +261,8 @@ func (t Template) edits(values Values) []edit {
 	return edits
 }
 
-// statement replaces the placeholders and the optional parts. With shared, all places with the
+// statement replaces the placeholders and the optional parts. values also has the bounds of the
+// periods, see withBounds. With shared, all places with the
 // same name have the same number.
 func (t Template) statement(values Values, shared bool) Statement {
 	var (
@@ -270,17 +281,17 @@ func (t Template) statement(values Values, shared bool) Statement {
 		emit(before)
 		written += utf8.RuneCountInString(before)
 		r := replacement{written: written, start: length}
-		if e.name == "" {
+		if e.key == "" {
 			emit(e.text)
 		} else {
 			number := -1
 			if shared {
-				number = slices.Index(s.names, e.name)
+				number = slices.Index(s.names, e.key)
 			}
 			if number < 0 {
 				number = len(s.names)
-				s.names = append(s.names, e.name)
-				s.Values = append(s.Values, values[e.name])
+				s.names = append(s.names, e.key)
+				s.Values = append(s.Values, values[e.key])
 			}
 			emit("$" + strconv.Itoa(number+1))
 		}

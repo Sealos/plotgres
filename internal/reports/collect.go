@@ -18,6 +18,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/results"
@@ -317,6 +318,7 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content) (*colle
 		why       map[string]string
 		filters   []chosen
 		begin     head
+		days      map[string]string
 	)
 	err := store.InSnapshot(ctx, s.db, func(tx pgx.Tx) (err error) {
 		if dashboard, err = show(ctx, tx, what.dashboardID); errors.Is(err, access.ErrNotFound) {
@@ -334,6 +336,9 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content) (*colle
 		if filters, err = choose(dashboard, what.values); err != nil {
 			return err
 		}
+		if days, err = s.daysOf(ctx, tx, dashboard, filters); err != nil {
+			return err
+		}
 		begin.At, err = localTime(ctx, tx, what.timeZone)
 		return err
 	})
@@ -343,7 +348,7 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content) (*colle
 	begin.Dashboard, begin.Link = dashboard.Name, link(dashboard.ID, filters)
 	for _, f := range filters {
 		if value := f.value(); value != "" {
-			begin.Filters = append(begin.Filters, delivery.Field{Name: f.Title, Value: delivery.Shorten(value, maxCell)})
+			begin.Filters = append(begin.Filters, delivery.Field{Name: f.Title, Value: delivery.Shorten(f.Describe(value)+days[f.Name], maxCell)})
 		}
 	}
 
@@ -361,6 +366,40 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content) (*colle
 	begin.Missing, begin.Cards = len(c.omissions), len(dashboard.Cards)
 	c.parts[0].Head = &begin
 	return &c.collected, nil
+}
+
+// daysOf says which days the words of periods mean, by the name of the filter, because a message
+// is also read later. It leaves out those that mean other days in the time zones of other cards.
+func (s *Service) daysOf(ctx context.Context, tx pgx.Tx, dashboard dashboards.Shown, filters []chosen) (map[string]string, error) {
+	days, calendars := map[string]string{}, map[string]parameters.Calendar{}
+	for _, f := range filters {
+		if !f.IsWord(f.value()) {
+			continue
+		}
+		var found []string
+		for _, card := range dashboard.Cards {
+			if card.Question == nil || !slices.Contains(card.Filters, f.Name) {
+				continue
+			}
+			id := card.Question.Connection.ID
+			calendar, known := calendars[id]
+			if !known {
+				var err error
+				if calendar, err = s.calendars.Of(ctx, tx, id); err != nil {
+					return nil, err
+				}
+				calendars[id] = calendar
+			}
+			bounds, _ := parameters.PeriodBounds(f.value(), calendar)
+			if text := " (" + bounds.Describe() + ")"; !slices.Contains(found, text) {
+				found = append(found, text)
+			}
+		}
+		if len(found) == 1 {
+			days[f.Name] = found[0]
+		}
+	}
+	return days, nil
 }
 
 // localTime says what time it is now in a time zone, or in UTC if there is none.

@@ -82,9 +82,9 @@ func TestSharedCases(t *testing.T) {
 // given has a value for every parameter of a template, except for these.
 func given(template Template, except ...string) Values {
 	values := Values{}
-	for _, name := range template.Names {
-		if !slices.Contains(except, name) {
-			values[name] = text("x")
+	for _, place := range template.places {
+		if !slices.Contains(except, place.name) {
+			values[place.name], values[place.key()] = text("x"), text("x")
 		}
 	}
 	return values
@@ -195,6 +195,7 @@ func TestTypes(t *testing.T) {
 			[]string{"", "2026-01-31", "2026-02-30 10:00", "2026-01-31 24:00", "2026-01-31 10:60", "now", "2026-01-31 10:00 CET"},
 		},
 		UUID:    {[]string{"2f6b1c1e-0d43-4a4e-9c43-3b5f7f0f7a11"}, []string{"", "2f6b1c1e", "zf6b1c1e-0d43-4a4e-9c43-3b5f7f0f7a11", "2f6b1c1e_0d43_4a4e_9c43_3b5f7f0f7a11"}},
+		Period:  {[]string{"today", "last-7-days", "2026-01-01..", "..2026-02-28"}, []string{"", "2026-01-01", "last week", "..", "2026-02-02..2026-02-01"}},
 		"other": {nil, []string{"", "a"}},
 	}
 	for kind, test := range tests {
@@ -233,6 +234,7 @@ func TestCheckRejects(t *testing.T) {
 		"bad default":   {[]Parameter{{Name: "a", Type: Integer, DefaultValue: text("x")}}, "invalid_parameter_value"},
 		"far too many":  {make([]Parameter, maxCount+1), "invalid_parameters"},
 		"null in label": {[]Parameter{{Name: "a", Type: Text, Label: "\x00"}}, "invalid_parameter_label"},
+		"whole period":  {[]Parameter{{Name: "a", Type: Period}}, "invalid_parameters"},
 	} {
 		if err := template.Check(test.declared); code(err) != test.want {
 			t.Errorf("%s: %v, want %s", name, err, test.want)
@@ -250,7 +252,7 @@ func TestBind(t *testing.T) {
 		{Name: "b", Type: Text, Required: true},
 		{Name: "c", Type: Text},
 	}
-	got, err := template.Bind(declared, Values{"b": text("")})
+	got, err := template.Bind(declared, Values{"b": text("")}, Calendar{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,16 +270,16 @@ func TestBind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := optional.Bind(declared, Values{"b": text("x")}); err != nil || len(got) != 1 || got[0].SQL != "$1  " || len(got[0].Values) != 1 {
+	if got, err := optional.Bind(declared, Values{"b": text("x")}, Calendar{}); err != nil || len(got) != 1 || got[0].SQL != "$1  " || len(got[0].Values) != 1 {
 		t.Errorf("without a value: %v, %v", got, err)
 	}
-	if got, err := optional.Bind(declared, Values{"b": text("x"), "c": text("")}); err != nil || len(got) != 2 || got[0].SQL != "$1    $2 $3   " {
+	if got, err := optional.Bind(declared, Values{"b": text("x"), "c": text("")}, Calendar{}); err != nil || len(got) != 2 || got[0].SQL != "$1    $2 $3   " {
 		t.Errorf("with an empty text: %v, %v", got, err)
 	}
-	if _, err := optional.Bind(declared, Values{}); code(err) != "parameter_required" {
+	if _, err := optional.Bind(declared, Values{}, Calendar{}); code(err) != "parameter_required" {
 		t.Errorf("without a required value: %v", err)
 	}
-	if got, err := template.Bind(declared, Values{"a": nil, "b": text("x")}); err != nil || got[0].Values[1] != nil {
+	if got, err := template.Bind(declared, Values{"a": nil, "b": text("x")}, Calendar{}); err != nil || got[0].Values[1] != nil {
 		t.Errorf("NULL instead of the default: %v, %v", got, err)
 	}
 	for name, test := range map[string]struct {
@@ -289,7 +291,7 @@ func TestBind(t *testing.T) {
 		"unknown":  {Values{"b": text("x"), "d": nil}, "unknown_parameter"},
 		"invalid":  {Values{"b": text("x"), "a": text("1; DROP")}, "invalid_parameter_value"},
 	} {
-		if _, err := template.Bind(declared, test.values); code(err) != test.want {
+		if _, err := template.Bind(declared, test.values, Calendar{}); code(err) != test.want {
 			t.Errorf("%s: %v, want %s", name, err, test.want)
 		}
 	}
@@ -323,11 +325,11 @@ func TestSizeIsLimited(t *testing.T) {
 	}
 	fits, tooLong := strings.Repeat("x", maxBoundBytes/maxPlaces), strings.Repeat("x", maxBoundBytes/maxPlaces+1)
 	declared := []Parameter{{Name: "a", Type: Text}}
-	if _, err := template.Bind(declared, Values{"a": &fits}); err != nil {
+	if _, err := template.Bind(declared, Values{"a": &fits}, Calendar{}); err != nil {
 		t.Errorf("the largest value: %v", err)
 	}
 	used := allocated(func() {
-		if _, err := template.Bind(declared, Values{"a": &tooLong}); code(err) != "parameter_values_too_large" || !strings.Contains(err.Error(), "1000000 bytes") {
+		if _, err := template.Bind(declared, Values{"a": &tooLong}, Calendar{}); code(err) != "parameter_values_too_large" || !strings.Contains(err.Error(), "1000000 bytes") {
 			t.Errorf("too large a value: %v", err)
 		}
 	})

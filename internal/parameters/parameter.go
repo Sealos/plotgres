@@ -2,6 +2,7 @@ package parameters
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,6 +31,7 @@ const (
 	Date      Type = "date"
 	Timestamp Type = "timestamp"
 	UUID      Type = "uuid"
+	// There is also Period, which has two values in SQL.
 )
 
 // Parameter is the declaration of a placeholder.
@@ -74,6 +76,9 @@ func (t Type) valid(value string) bool {
 		var id pgtype.UUID
 		// Scan does not look at the separators.
 		return id.Scan(value) == nil && strings.EqualFold(id.String(), value)
+	case Period:
+		_, ok := readPeriod(value)
+		return ok
 	}
 	return false
 }
@@ -86,6 +91,7 @@ func validDate(value string) bool {
 var expected = map[Type]string{
 	Integer: "a whole number", Number: "a number", Boolean: "true or false", Date: "a date such as 2026-01-31",
 	Timestamp: "a date and time such as 2026-01-31 09:30", UUID: "a UUID",
+	Period: "a period such as last-7-days or 2026-01-01..2026-01-31",
 }
 
 // ValidName reports whether a parameter can have this name.
@@ -113,17 +119,17 @@ func (t Template) Check(declared []Parameter) error {
 	if len(declared) > maxCount {
 		return server.Invalid("invalid_parameters", fmt.Sprintf("There can be at most %d parameters.", maxCount))
 	}
-	names, defaults, defaultBytes := map[string]bool{}, Values{}, 0
+	types, defaults, defaultBytes := map[string]Type{}, Values{}, 0
 	for _, p := range declared {
 		switch {
 		case !ValidName(p.Name):
 			return server.Invalid("invalid_parameters", "The name of a parameter must have at most 63 letters, digits and underscores, and not start with a digit.")
-		case names[p.Name]:
+		case types[p.Name] != "":
 			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s is declared twice.", p.Name))
 		case !p.Type.Valid():
 			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s has an unknown type.", p.Name))
 		}
-		names[p.Name] = true
+		types[p.Name] = p.Type
 		if err := server.CheckLine("parameter_label", p.Label, 0, 200); err != nil {
 			return err
 		}
@@ -136,8 +142,16 @@ func (t Template) Check(declared []Parameter) error {
 		}
 	}
 	for _, name := range t.Names {
-		if !names[name] {
+		if types[name] == "" {
 			return server.Invalid("undeclared_parameter", fmt.Sprintf("The SQL uses {{%s}}, which is not declared as a parameter.", name))
+		}
+	}
+	for _, p := range t.places {
+		switch isPeriod := types[p.name] == Period; {
+		case isPeriod && p.side == "":
+			return server.Invalid("invalid_parameters", fmt.Sprintf("%[1]s is a period, which has two sides. Write column >= {{%[1]s.start}} AND column < {{%[1]s.end}}.", p.name))
+		case !isPeriod && p.side != "":
+			return server.Invalid("invalid_parameters", fmt.Sprintf("The SQL uses {{%s}}, but %s is no period. Change its type, or write {{%[2]s}}.", p.key(), p.name))
 		}
 	}
 	if defaultBytes > maxDefaultBytes {
@@ -166,11 +180,14 @@ func (t Template) Used(declared []Parameter) []Parameter {
 // more than once, there is a second one that gives it the same number everywhere.
 // Only then can PostgreSQL tell that two expressions are equal, as it must in
 // SELECT date_trunc({{unit}}, day) ... GROUP BY date_trunc({{unit}}, day).
-func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error) {
+//
+// The calendar decides what periods mean. It can be empty if there are none, see HasPeriods.
+func (t Template) Bind(declared []Parameter, values Values, calendar Calendar) ([]Statement, error) {
 	resolved, err := Resolve(declared, values)
 	if err != nil {
 		return nil, err
 	}
+	resolved = withBounds(declared, resolved, calendar)
 	if err := t.checkSize(resolved); err != nil {
 		return nil, err
 	}
@@ -179,6 +196,19 @@ func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error)
 		return []Statement{separate}, nil
 	}
 	return []Statement{separate, shared}, nil
+}
+
+// withBounds adds the two sides of each period.
+func withBounds(declared []Parameter, values Values, calendar Calendar) Values {
+	periods := PeriodsIn(declared, values, calendar)
+	if len(periods) == 0 {
+		return values
+	}
+	values = maps.Clone(values)
+	for name, bounds := range periods {
+		values[place{name: name, side: sideStart}.key()], values[place{name: name, side: sideEnd}.key()] = &bounds.Start, &bounds.End
+	}
+	return values
 }
 
 // Resolve validates the values and adds the defaults. The result has every declared

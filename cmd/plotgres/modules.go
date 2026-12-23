@@ -14,6 +14,7 @@ import (
 	"github.com/Sealos/plotgres/internal/alerts"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/calendar"
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
@@ -55,6 +56,7 @@ type modules struct {
 	audit          *audit.Service
 	retention      *retention.Job
 	results        *results.Service
+	calendars      *calendar.Source
 	email          *email.Service
 	slack          *slack.Service
 	outbox         *delivery.Outbox
@@ -138,10 +140,11 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
 	workspace.UseRecheck(authentication.Recheck)
+	calendars := &calendar.Source{}
 	stored := results.New(db, logger, authentication.Recheck, keys, results.Limits{
 		Bytes: int64(cfg.ResultMegabytes) * bytesPerMegabyte, TotalBytes: int64(cfg.ResultTotalMegabytes) * bytesPerMegabyte,
 		Schedules: cfg.SchedulesPerUser,
-	})
+	}, calendars)
 	m := &modules{
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
@@ -149,6 +152,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		samlProvider:   samlProvider,
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, kept{stored}),
 		results:        stored,
+		calendars:      calendars,
 		dashboards:     dashboards.New(db, logger, authentication.Recheck),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
@@ -161,11 +165,11 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored})
-	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), stored, runs.ExportLimits{
+	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
-	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.ReportsPerUser)
+	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
 	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)

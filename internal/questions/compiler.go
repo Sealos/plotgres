@@ -131,7 +131,7 @@ func (c *Compiler) compile(r *http.Request, connectionID string, d builder.Defin
 // Build compiles a definition and binds the values. With renew it first reads the schema
 // again, after PostgreSQL refused what an older one allowed.
 func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter,
-	values parameters.Values, renew bool) (Built, error) {
+	values parameters.Values, calendar parameters.Calendar, renew bool) (Built, error) {
 	resolved, err := parameters.Resolve(declared, values)
 	if err != nil {
 		return Built{}, err
@@ -171,7 +171,7 @@ func bind(query *builder.Query, given map[string]string) (builder.Statement, err
 func builderParameters(declared []parameters.Parameter) []builder.Parameter {
 	types := map[parameters.Type]builder.ParameterType{
 		parameters.Integer: builder.ParameterNumber, parameters.Number: builder.ParameterNumber, parameters.Boolean: builder.ParameterBoolean,
-		parameters.Date: builder.ParameterDate, parameters.Timestamp: builder.ParameterTimestamp,
+		parameters.Date: builder.ParameterDate, parameters.Timestamp: builder.ParameterTimestamp, parameters.Period: "period",
 	}
 	converted := make([]builder.Parameter, len(declared))
 	for i, p := range declared {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/calendar"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -39,6 +40,7 @@ type Service struct {
 	queries     *query.Manager
 	recheck     access.Recheck
 	compiler    *questions.Compiler
+	calendars   *calendar.Source
 	history     *history
 	results     *results.Service
 	flights     *flights
@@ -49,8 +51,8 @@ type Service struct {
 // New returns a Service that must be closed before queries and db. historyRows is the same as for
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	recheck access.Recheck, compiler *questions.Compiler, results *results.Service, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export}
+	recheck access.Recheck, compiler *questions.Compiler, calendars *calendar.Source, results *results.Service, export ExportLimits, historyRows int) *Service {
+	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export}
 }
 
 // Routes returns the endpoints of this package.
@@ -100,6 +102,8 @@ type job struct {
 	// statements are the forms of the query that PostgreSQL gets, see
 	// parameters.Template.Bind. There is at least one.
 	statements []parameters.Statement
+	// periods are the days that the periods among the values mean, by the name of the parameter.
+	periods map[string]parameters.Bounds
 	// rebuild makes the statement of a built question again, with what the role of the
 	// connection can read now. It is nil for SQL that a person wrote. The error can be
 	// questions.Problems, which not everybody may read.
@@ -169,7 +173,11 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err := template.Check(in.Parameters); err != nil {
 		return job{}, false, err
 	}
-	j.statements, err = template.Bind(in.Parameters, in.Values)
+	now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values)
+	if err != nil {
+		return job{}, false, err
+	}
+	j.statements, err = template.Bind(in.Parameters, in.Values, now)
 	return j, err == nil, err
 }
 
@@ -192,16 +200,38 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
 			return err
 		}
-		return s.build(r, &j, *in.Definition, in.Parameters, in.Values)
+		now, err := s.calendar(r.Context(), &j, in.Parameters, in.Values)
+		if err != nil {
+			return err
+		}
+		return s.build(r, &j, *in.Definition, in.Parameters, in.Values, now)
 	})
 	return j, err == nil, err
 }
 
+// calendar says what the periods among the values of a job mean, and notes it in the job. It is
+// empty if there are none.
+func (s *Service) calendar(ctx context.Context, j *job, declared []parameters.Parameter, values parameters.Values) (parameters.Calendar, error) {
+	if !parameters.HasPeriods(declared) {
+		return parameters.Calendar{}, nil
+	}
+	resolved, err := parameters.Resolve(declared, values)
+	if err != nil {
+		return parameters.Calendar{}, err
+	}
+	now, err := s.calendars.Of(ctx, s.db, j.connectionID)
+	if err == nil {
+		j.periods = parameters.PeriodsIn(declared, resolved, now)
+	}
+	return now, err
+}
+
 // build gives a job the SQL of a definition.
-func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared []parameters.Parameter, values parameters.Values) error {
+func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared []parameters.Parameter, values parameters.Values,
+	now parameters.Calendar) error {
 	connectionID := j.connectionID
 	build := func(ctx context.Context, renew bool) (questions.Built, error) {
-		return s.compiler.Build(r.WithContext(ctx), connectionID, d, declared, values, renew)
+		return s.compiler.Build(r.WithContext(ctx), connectionID, d, declared, values, now, renew)
 	}
 	built, err := build(r.Context(), false)
 	if problems := new(questions.Problems); errors.As(err, problems) {
@@ -314,13 +344,17 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if err != nil {
 		return job{}, false, err
 	}
-	if areDefaults(q.Parameters, values) {
-		j.source = source
+	now, err := s.calendar(r.Context(), &j, q.Parameters, values)
+	if err != nil {
+		return job{}, false, err
+	}
+	if source != nil && areDefaults(q.Parameters, values) {
+		j.source = source.AskedOn(now, q.Parameters)
 	}
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.showSQL = level.Allows(j.kind.Editing())
-			return s.build(r, &j, *q.Definition, q.Parameters, values)
+			return s.build(r, &j, *q.Definition, q.Parameters, values, now)
 		})
 		return j, err == nil, err
 	}
@@ -329,7 +363,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if err != nil {
 		return job{}, false, err
 	}
-	j.statements, err = template.Bind(q.Parameters, values)
+	j.statements, err = template.Bind(q.Parameters, values, now)
 	return j, err == nil, err
 }
 
