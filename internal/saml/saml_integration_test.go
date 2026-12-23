@@ -219,12 +219,15 @@ func TestTheFormFromAnotherSite(t *testing.T) {
 	}
 	const urlencoded = "application/x-www-form-urlencoded"
 	hostile := `"><script>alert(1)</script>`
-	got := form("/api/sign-in/saml/acs", url.Values{"SAMLResponse": {hostile}, "RelayState": {hostile}}.Encode(), urlencoded).want(http.StatusOK)
-	if strings.Contains(got.text, "<script>alert") || strings.Count(got.text, "<script") != 1 || got.header.Get("Set-Cookie") != "" || got.header.Get("Cache-Control") != "no-store" ||
+	for _, values := range []url.Values{{"SAMLResponse": {hostile}}, {"RelayState": {hostile}}, {"RelayState": {strings.Repeat("a", maxState+1)}}} {
+		form("/api/sign-in/saml/acs", values.Encode(), urlencoded).want(http.StatusBadRequest)
+	}
+	got := form("/api/sign-in/saml/acs", "SAMLResponse=PHg", urlencoded).want(http.StatusOK)
+	if strings.Count(got.text, "<script") != 1 || got.header.Get("Set-Cookie") != "" || got.header.Get("Cache-Control") != "no-store" ||
 		!strings.Contains(got.header.Get("Content-Security-Policy"), "script-src 'self';") {
 		t.Errorf("the page is %s with %v", got.text, got.header)
 	}
-	if response, state := b.arrive(hostile, hostile); response != hostile || state != hostile {
+	if response, state := b.arrive("PHg+Pw==", "STATE"); response != "PHg+Pw==" || state != "STATE" {
 		t.Errorf("the page hands on %q and %q", response, state)
 	}
 	form("/api/sign-in/saml/acs", "SAMLResponse=%zz", urlencoded).want(http.StatusBadRequest)
@@ -241,8 +244,8 @@ func TestTheFormFromAnotherSite(t *testing.T) {
 		}
 	}
 	// A place is needed to send a large body.
-	for range maxReading {
-		a.saml.reading <- struct{}{}
+	for range maxPerAddress { // The address of httptest.
+		a.saml.places.take("192.0.2.1")
 	}
 	form("/api/sign-in/saml/acs", "SAMLResponse=a", urlencoded).want(http.StatusServiceUnavailable)
 	b.complete("a", "b").want(http.StatusServiceUnavailable)
@@ -444,6 +447,8 @@ func TestMetadataFromAnAddress(t *testing.T) {
 	a := openApp(t, databaseURL, configured, false, pgdial.NewDialer(nil, nil))
 	source := a.saml.provider.source
 	later := func(age time.Duration) { // Time goes by.
+		source.mu.Lock()
+		defer source.mu.Unlock()
 		source.asked = time.Now().Add(-age)
 		if source.known != nil {
 			source.known.read = time.Now().Add(-age)
@@ -478,6 +483,7 @@ func TestMetadataFromAnAddress(t *testing.T) {
 
 	// It is read again after an hour, and at once for a new certificate.
 	later(30 * time.Minute)
+	source.refresh(t.Context())
 	start(http.StatusOK)
 	if requests != before {
 		t.Error("the metadata is read too often")
@@ -489,6 +495,7 @@ func TestMetadataFromAnAddress(t *testing.T) {
 	// While it cannot be read, the last one is used, but not for ever.
 	set(http.StatusInternalServerError, "")
 	later(2 * metadataLifetime)
+	source.refresh(t.Context())
 	a.browser().signIn(next, nil).want(http.StatusOK)
 	later(longestUse)
 	start(http.StatusBadGateway)
@@ -496,11 +503,13 @@ func TestMetadataFromAnAddress(t *testing.T) {
 	// Another provider at the same address would make everyone new.
 	set(http.StatusOK, next.metadata("https://idp.test/sign-in", next.cert))
 	later(2 * metadataLifetime)
+	source.refresh(t.Context())
 	start(http.StatusOK)
 	stranger := newIDP(t)
 	stranger.entityID = "https://stranger.test"
 	set(http.StatusOK, stranger.metadata("https://idp.test/sign-in", stranger.cert))
 	later(2 * metadataLifetime)
+	source.refresh(t.Context())
 	a.browser().signIn(next, nil).want(http.StatusOK)
 	if !strings.Contains(a.logs.String(), "another entity ID") {
 		t.Errorf("the log does not name the other provider: %s", a.logs)

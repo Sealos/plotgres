@@ -375,6 +375,7 @@ func TestDocumentsWithTwoMeanings(t *testing.T) {
 		"another document":            {"<html/>", "not a response"},
 		"an encrypted assertion":      {wholeAssertion.ReplaceAllString(signed, `<saml:EncryptedAssertion><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:EncryptedAssertion>`), "encrypted"},
 		"an encrypted NameID":         {strings.Replace(signed, "<saml:NameID", "<saml:EncryptedID/><saml:NameID", 1), "encrypted"},
+		"many namespaces":             {strings.Replace(signed, "<samlp:Response ", "<samlp:Response "+manyNamespaces(4000), 1), "namespace declarations"},
 		"a large document":            {strings.Replace(signed, "<samlp:Status>", "<samlp:Status>"+strings.Repeat(" ", maxDocument), 1), "128 KiB"},
 		"a deep document":             {strings.Replace(signed, "<samlp:Status>", strings.Repeat("<a>", 100)+strings.Repeat("</a>", 100)+"<samlp:Status>", 1), "too many elements"},
 		"many elements":               {strings.Replace(signed, "<samlp:Status>", strings.Repeat("<a/>", 3000)+"<samlp:Status>", 1), "too many elements"},
@@ -401,6 +402,50 @@ func TestDocumentsWithTwoMeanings(t *testing.T) {
 		if err == nil && (person.Subject != "persistent ada" || person.Email != "ada@example.com" || person.Name != "Ada") {
 			t.Errorf("%s changes the person to %+v", added[1], person)
 		}
+	}
+}
+
+func manyNamespaces(n int) string {
+	var declared strings.Builder
+	for i := range n {
+		fmt.Fprintf(&declared, `xmlns:n%d="u" `, i)
+	}
+	return declared.String()
+}
+
+func TestPlacesForLargeRequests(t *testing.T) {
+	var p places
+	release, ok := p.take("2001:db8::1")
+	for i := range maxPerAddress - 1 {
+		if _, more := p.take(fmt.Sprintf("2001:db8::%x", i+2)); !more {
+			ok = false
+		}
+	}
+	if _, more := p.take("2001:db8::ffff"); !ok || more {
+		t.Error("one network has too many places, or too few")
+	}
+	release()
+	if _, more := p.take("2001:db8::ffff"); !more {
+		t.Error("a place is not free again")
+	}
+	for i := range maxPlaces - maxPerAddress {
+		if _, more := p.take(fmt.Sprintf("192.0.2.%d", i)); !more {
+			t.Fatal("others have no place")
+		}
+	}
+	if _, more := p.take("198.51.100.1"); more {
+		t.Error("there is no limit for all together")
+	}
+}
+
+// TestASlowProviderStopsNobody asks while the metadata is being read.
+func TestASlowProviderStopsNobody(t *testing.T) {
+	i := newIDP(t)
+	s := newService(t, i, nil)
+	s.provider.source.turn <- struct{}{} // Someone is reading it, for ever.
+	f := newFlow()
+	if _, err := s.identify(t.Context(), f, encode(i.respond(i.good(s.provider, requestID(f))))); err != nil {
+		t.Error(err)
 	}
 }
 

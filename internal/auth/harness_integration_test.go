@@ -254,7 +254,7 @@ func (a *app) watchHashing(during func()) *hashing {
 func (a *app) running(address string) int {
 	a.addresses.mu.Lock()
 	defer a.addresses.mu.Unlock()
-	if element, ok := a.addresses.entries[addressKey(address)]; ok {
+	if element, ok := a.addresses.entries[AddressKey(address)]; ok {
 		return element.Value.(*attempts).running
 	}
 	return 0

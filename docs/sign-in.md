@@ -337,7 +337,7 @@ The page says what the person can do. The log of Plotgres says the rest, in the 
 | "Your account in Plotgres is connected to someone else" | The person was created again at the provider, or the address belongs to someone else now. If it is the same person, an administrator disconnects the old one, and the person connects again [as described above](#who-can-sign-in). If not, see [When an email address gets a new owner](#when-an-email-address-gets-a-new-owner) |
 | "You are signed out, so nothing was connected" | The session ended while the person was at the provider. They sign in and choose **Connect** again |
 | "There is an account in Plotgres with your email, but it is not connected to you" | The email alone does not open this account: it was connected or deactivated before, or there is no list of domains for Microsoft |
-| "The provider did not confirm who you are" | The log says what is wrong with the answer. For SAML, this is often an entity ID that differs, a `NameID` that is [not accepted](#who-someone-is), or a clock that is more than 3 minutes off |
+| "The provider did not confirm who you are" | The log says what is wrong with the answer. For SAML, this is often an entity ID that differs, a `NameID` that is [not accepted](#who-someone-is), or a clock of the provider that is more than 3 minutes ahead or 90 seconds behind |
 | `metadata of the provider` in the log | The address does not answer, or is that of a page. Open it in a browser: it must be XML that starts with `EntityDescriptor` |
 | `invalid_client` in the log | The client ID or the secret is wrong, the secret expired, or the client is registered for another authentication method than the entry names |
 

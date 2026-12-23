@@ -151,6 +151,7 @@ func (m *modules) background(ctx, drained context.Context) {
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
 	wg.Go(func() { m.authentication.SendResetLinks(drained) })
 	wg.Go(func() { m.outbox.Run(ctx) })
+	wg.Go(func() { m.samlProvider.Run(ctx) })
 	wg.Go(func() { m.runs.Watch(drained) })
 	wg.Go(func() { m.retention.Run(ctx) })
 	wg.Go(func() { m.jobs.Work(ctx) })

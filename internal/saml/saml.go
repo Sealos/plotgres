@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 
 	"github.com/crewjam/saml"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,8 +33,12 @@ const (
 
 	// maxBody has room for the largest answer in base64, which a form makes longer.
 	maxBody = 256 << 10
-	// maxReading is how many answers can arrive at once. Anyone can send one.
-	maxReading = 100
+	// bodyTimeout is how long it can take to arrive.
+	bodyTimeout = 10 * time.Second
+	// maxState is the longest RelayState that the standard allows.
+	maxState = 80
+	// base64Characters are what an answer consists of.
+	base64Characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\r\n\t "
 	// maxVerifying is how many are parsed at once, which takes many times their size.
 	maxVerifying = 4
 )
@@ -93,6 +99,24 @@ func (p *Provider) Load(ctx context.Context) {
 	}
 }
 
+// Run keeps the metadata current until ctx ends, and tries again if the provider was down at
+// the start. So nobody who signs in has to wait for it.
+func (p *Provider) Run(ctx context.Context) {
+	if p == nil {
+		return
+	}
+	ticker := time.NewTicker(refreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			p.source.refresh(ctx)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 // Methods describes the provider for the package auth.
 func (p *Provider) Methods() []auth.Provider {
 	if p == nil {
@@ -138,15 +162,16 @@ type Service struct {
 	provider *Provider
 	// remember notes that a request was answered, and reports whether it was the first time.
 	remember func(ctx context.Context, request string) (first bool, err error)
-	// reading and verifying are held while an answer is received and checked.
-	reading, verifying chan struct{}
+	places   places
+	// verifying is held while an answer is parsed.
+	verifying chan struct{}
 }
 
 // New returns a Service. Without a provider, its routes find nothing.
 func New(db *pgxpool.Pool, authentication *auth.Service, logger *slog.Logger, keys *secret.Keyring, publicOrigin string, provider *Provider) *Service {
 	return &Service{
 		flows: signin.NewFlows(authentication, logger, keys, publicOrigin), logger: logger, provider: provider, remember: rememberIn(db),
-		reading: make(chan struct{}, maxReading), verifying: make(chan struct{}, maxVerifying),
+		verifying: make(chan struct{}, maxVerifying),
 	}
 }
 
@@ -232,42 +257,54 @@ func (p *Provider) request(m *metadata, f signin.Flow) (string, error) {
 	return address.String(), nil
 }
 
-// read holds a place while a large body is read. It answers and returns false if there is
-// none.
-func (s *Service) read(w http.ResponseWriter, r *http.Request, body func() bool) bool {
-	select {
-	case s.reading <- struct{}{}:
-		defer func() { <-s.reading }()
-		return body()
-	default:
+// hold takes a place for a large request until release is called, and limits how long its
+// body can take. If there is none, it answers and returns false.
+func (s *Service) hold(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+	release, ok = s.places.take(server.ClientIP(r.Context()))
+	if !ok {
 		w.Header().Set("Retry-After", "1")
 		server.WriteFailure(w, r, s.logger, errBusy)
-		return false
+		return nil, false
 	}
+	// Tests have no connection, so it can fail there. The general limit still holds.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTimeout))
+	return release, true
+}
+
+// arrived ends the time limit for the body. Otherwise it would end the rest of the work too.
+func arrived(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 }
 
 // receive takes the form of the provider. It comes from another site, so the browser sends
 // no cookies with it, and nobody knows whom it is about. It is only handed back to the
-// browser, whose next request is one of Plotgres itself. So nothing is checked here.
+// browser, whose next request is one of Plotgres itself. So nothing is trusted here.
 func (s *Service) receive(w http.ResponseWriter, r *http.Request) {
-	ok := s.read(w, r, func() bool {
-		err := r.ParseForm()
-		if errors.As(err, new(*http.MaxBytesError)) {
-			server.WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The answer of the provider is too large.")
-			return false
-		}
-		if err != nil {
-			server.WriteError(w, r, http.StatusBadRequest, "invalid_form", "The answer of the provider cannot be read.")
-			return false
-		}
-		return true
-	})
+	release, ok := s.hold(w, r)
 	if !ok {
+		return
+	}
+	defer release()
+	err := r.ParseForm()
+	arrived(w)
+	if errors.As(err, new(*http.MaxBytesError)) {
+		server.WriteError(w, r, http.StatusRequestEntityTooLarge, "body_too_large", "The answer of the provider is too large.")
+		return
+	}
+	response, state := r.PostForm.Get("SAMLResponse"), r.PostForm.Get("RelayState")
+	// So the page is never longer than what arrived.
+	if err != nil || !isBase64(response) || len(state) > maxState || !isBase64(state) {
+		server.WriteError(w, r, http.StatusBadRequest, "invalid_form", "The answer of the provider cannot be read.")
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = io.WriteString(w, answerPage(r.PostForm.Get("SAMLResponse"), r.PostForm.Get("RelayState")))
+	_, _ = io.WriteString(w, answerPage(response, state))
+}
+
+// isBase64 also accepts line breaks and spaces, and the letters and digits of a state.
+func isBase64(text string) bool {
+	return !strings.ContainsFunc(text, func(r rune) bool { return !strings.ContainsRune(base64Characters, r) })
 }
 
 //go:embed continue.js
@@ -295,21 +332,21 @@ func (s *Service) complete(w http.ResponseWriter, r *http.Request) {
 		Response string `json:"response"`
 		State    string `json:"state"`
 	}
-	if !s.read(w, r, func() bool { return server.ReadJSON(w, r, &input) }) {
+	release, ok := s.hold(w, r)
+	if !ok {
 		return
 	}
+	defer release()
+	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	arrived(w)
 	f, err := s.flows.Take(w, r, config.SAML, input.State)
 	if err != nil {
 		s.flows.Fail(w, r, config.SAML, err)
 		return
 	}
 	s.flows.Finish(w, r, f, s.provider.config.Name, func(ctx context.Context) (auth.Person, error) {
-		select {
-		case s.verifying <- struct{}{}:
-			defer func() { <-s.verifying }()
-		case <-ctx.Done():
-			return auth.Person{}, ctx.Err()
-		}
 		person, err := s.identify(ctx, f, input.Response)
 		if err != nil {
 			return auth.Person{}, s.flows.Explain(r, config.SAML, err)
@@ -324,8 +361,10 @@ func (s *Service) identify(ctx context.Context, f signin.Flow, response string) 
 	if err != nil {
 		return auth.Person{}, fmt.Errorf("%w: the answer is not in base64", auth.ErrNotConfirmed)
 	}
-	found, err := inspect(document)
-	if err != nil {
+	var found outline
+	if err := s.parsing(ctx, func() (err error) { found, err = inspect(document); return err }); ctx.Err() != nil {
+		return auth.Person{}, ctx.Err()
+	} else if err != nil {
 		return auth.Person{}, fmt.Errorf("%w: %w", auth.ErrNotConfirmed, err)
 	}
 	if len(found.status) > 0 && found.status[0] != statusSuccess {
@@ -356,6 +395,18 @@ func (s *Service) identify(ctx context.Context, f signin.Flow, response string) 
 	return s.provider.person(assertion)
 }
 
+// parsing runs work that takes much memory, when few others do. Never wait for the provider
+// in it.
+func (s *Service) parsing(ctx context.Context, work func() error) error {
+	select {
+	case s.verifying <- struct{}{}:
+		defer func() { <-s.verifying }()
+		return work()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // verify returns the assertion of an answer, read from the bytes that the signature covers.
 // The library checks signature, issuer, audience, recipient, destination, times and the
 // request that is answered.
@@ -363,7 +414,14 @@ func (s *Service) verify(ctx context.Context, m *metadata, f signin.Flow, docume
 	sp := s.provider.service(m)
 	used := &once{remember: func() (bool, error) { return s.remember(ctx, requestID(f)) }}
 	sp.ReplayCache = used
-	assertion, err := sp.ParseXMLResponse(document, []string{requestID(f)}, s.provider.acsURL)
+	var assertion *saml.Assertion
+	err := s.parsing(ctx, func() (err error) {
+		assertion, err = sp.ParseXMLResponse(document, []string{requestID(f)}, s.provider.acsURL)
+		return err
+	})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if used.err != nil {
 		return nil, used.err
 	}

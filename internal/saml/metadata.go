@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -36,6 +37,8 @@ const (
 	// metadataLifetime is how long metadata is used before it is read again. A certificate
 	// that the provider withdrew is refused after this time, if the provider can be reached.
 	metadataLifetime = time.Hour
+	// refreshInterval is how often it is looked at whether that is due.
+	refreshInterval = time.Minute
 	// longestUse is how long metadata is used if it cannot be read again.
 	longestUse = 24 * time.Hour
 	// retryDelay keeps strangers from making the server ask for metadata all the time.
@@ -69,50 +72,89 @@ type source struct {
 	// issuer is what the provider is called, as soon as that is known.
 	issuer atomic.Pointer[string]
 
-	turn  chan struct{} // held while looking at the fields below
+	turn chan struct{} // held while asking the provider
+
+	mu    sync.Mutex // guards the fields below, and is never held while waiting
 	known *metadata
 	err   error
 	asked time.Time
 }
 
 // get returns the metadata of the provider. With renew, something was signed with a
-// certificate that is not in what is known, which can be a new one.
+// certificate that is not in what is known, which can be a new one. Otherwise it waits for
+// the provider only if there is nothing to use.
 func (s *source) get(ctx context.Context, renew bool) (*metadata, error) {
+	if known, _ := s.current(); known != nil && !renew {
+		return known, nil
+	}
+	if err := s.ask(ctx, func(known *metadata) bool { return renew || known == nil }); err != nil {
+		return nil, err
+	}
+	known, err := s.current()
+	if known != nil {
+		return known, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return nil, errors.New("the metadata of the provider has expired")
+}
+
+// refresh reads metadata that is missing or older than its lifetime.
+func (s *source) refresh(ctx context.Context) {
+	_ = s.ask(ctx, func(known *metadata) bool {
+		return known == nil || !time.Now().Before(known.read.Add(metadataLifetime))
+	})
+}
+
+// current returns what can be used now, or nil, and why it could not be read last.
+func (s *source) current() (*metadata, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.known.usable(time.Now()) {
+		return s.known, s.err
+	}
+	return nil, s.err
+}
+
+// ask reads the metadata if it is due, unless that was just done. It returns an error only
+// if ctx ends.
+func (s *source) ask(ctx context.Context, due func(known *metadata) bool) error {
 	select {
 	case s.turn <- struct{}{}:
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 	defer func() { <-s.turn }()
-	now := time.Now()
-	delay := retryDelay
-	if s.known == nil {
+	usable, _ := s.current()
+	s.mu.Lock()
+	previous, now, delay := s.known, time.Now(), retryDelay
+	if usable == nil {
 		delay = firstRetryDelay
 	}
-	due := renew || s.known == nil || !now.Before(s.known.read.Add(metadataLifetime)) || !s.known.usable(now)
-	if due && !now.Before(s.asked.Add(delay)) {
-		s.asked = now
-		// Whoever waits for the same answer must not lose it because the first one left.
-		found, err := s.read(context.WithoutCancel(ctx))
-		// People are known by the name of the provider. Another one would make everyone new.
-		if err == nil && s.known != nil && found.entity.EntityID != s.known.entity.EntityID {
-			err = fmt.Errorf("the metadata has another entity ID now, %q in place of %q. Restart Plotgres if this is right", found.entity.EntityID, s.known.entity.EntityID)
-		}
-		if s.err = err; err == nil {
-			s.known = found
-			issuer := issuerPrefix + found.entity.EntityID
-			s.issuer.Store(&issuer)
-		} else if s.known.usable(now) {
-			s.logger.LogAttrs(ctx, slog.LevelWarn, "metadata of the provider could not be read again, so the last one is used", slog.String("provider", config.SAML), slog.String("error", signin.Why(err)))
-		}
+	if !due(usable) || now.Before(s.asked.Add(delay)) {
+		s.mu.Unlock()
+		return nil
 	}
-	if s.known.usable(now) {
-		return s.known, nil
+	s.asked = now
+	s.mu.Unlock()
+
+	// Whoever waits for the same answer must not lose it because the first one left.
+	found, err := s.read(context.WithoutCancel(ctx))
+	// People are known by the name of the provider. Another one would make everyone new.
+	if err == nil && previous != nil && found.entity.EntityID != previous.entity.EntityID {
+		err = fmt.Errorf("the metadata has another entity ID now, %q in place of %q. Restart Plotgres if this is right", found.entity.EntityID, previous.entity.EntityID)
 	}
-	if s.err != nil {
-		return nil, s.err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err = err; err == nil {
+		s.known = found
+		issuer := issuerPrefix + found.entity.EntityID
+		s.issuer.Store(&issuer)
+	} else if usable != nil {
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "metadata of the provider could not be read again, so the last one is used", slog.String("provider", config.SAML), slog.String("error", signin.Why(err)))
 	}
-	return nil, errors.New("the metadata of the provider has expired")
+	return nil
 }
 
 func (s *source) read(ctx context.Context) (*metadata, error) {
@@ -135,7 +177,7 @@ func (s *source) read(ctx context.Context) (*metadata, error) {
 
 func (s *source) fetch(ctx context.Context) ([]byte, error) {
 	if s.config.MetadataFile != "" {
-		file, err := os.Open(s.config.MetadataFile) //nolint:gosec // The operator chooses the path.
+		file, err := os.Open(s.config.MetadataFile)
 		if pathErr := new(fs.PathError); errors.As(err, &pathErr) {
 			return nil, fmt.Errorf("the file named by PLOTGRES_SAML_METADATA_FILE: %w", pathErr.Err)
 		}

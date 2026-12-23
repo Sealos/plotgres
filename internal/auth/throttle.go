@@ -211,7 +211,7 @@ func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (*atte
 		s.fail(w, r, errBusy)
 		return nil, false
 	}
-	finish, retryAfter, refusal := s.addresses.start(addressKey(server.ClientIP(r.Context())), parallelPerAddress)
+	finish, retryAfter, refusal := s.addresses.start(AddressKey(server.ClientIP(r.Context())), parallelPerAddress)
 	if refusal != nil {
 		<-s.attempts
 		s.warn(r, "attempt refused", slog.String("reason", refusal.Code))
@@ -242,9 +242,9 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// addressKey groups IPv6 addresses by /64, the smallest network one customer
+// AddressKey groups IPv6 addresses by /64, the smallest network one customer
 // usually gets.
-func addressKey(clientIP string) string {
+func AddressKey(clientIP string) string {
 	address, err := netip.ParseAddr(clientIP)
 	if err != nil || address.Is4() {
 		return clientIP

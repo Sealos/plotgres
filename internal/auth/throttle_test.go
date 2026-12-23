@@ -154,8 +154,8 @@ func TestAddressKey(t *testing.T) {
 		"fe80::1%eth0":         "fe80::/64",
 		"":                     "",
 	} {
-		if got := addressKey(address); got != want {
-			t.Errorf("addressKey(%q) = %q, want %q", address, got, want)
+		if got := AddressKey(address); got != want {
+			t.Errorf("AddressKey(%q) = %q, want %q", address, got, want)
 		}
 	}
 }
