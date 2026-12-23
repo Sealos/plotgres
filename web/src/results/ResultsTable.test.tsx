@@ -379,8 +379,30 @@ describe("sorting by a heading", () => {
     rerender(<ResultsTable result={resultFromColumns(columns, values, true)} label="Orders" onSort={onSort} />);
     fireEvent.click(heading("n"));
     fireEvent.click(screen.getByRole("button", { name: "Sort all rows in the database" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort in the question" }));
     expect(onSort).toHaveBeenCalledWith(expect.objectContaining({ name: "n" }), true);
     expect(cities()).toEqual(["Rome", "Oslo", "Bern", "Paris"]);
+  });
+
+  it("says that the question has a limit, and that another order can bring other rows", () => {
+    const onSort = vi.fn();
+    const limited = (is: boolean) => ({ ...resultFromColumns(columns, values), limited: is });
+    const { rerender } = render(<ResultsTable result={limited(true)} label="Orders" onSort={onSort} />);
+    expect(screen.queryByText(/The question has a limit/)).toBeNull();
+    fireEvent.click(heading("^n"));
+    expect(screen.getByText("Only these 4 rows are sorted. The question has a limit, so there can be more")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
+    expect(screen.getByRole("dialog", { name: "Other rows can come" }).textContent).toContain("The question returns at most 4 rows, and the order decides which rows these are.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onSort).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort in the question" }));
+    expect(onSort).toHaveBeenCalledTimes(1);
+    // Without a limit that was reached, all rows are the same ones.
+    rerender(<ResultsTable result={limited(false)} label="Orders" onSort={onSort} />);
+    fireEvent.click(heading("^n"));
+    fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
+    expect(onSort).toHaveBeenCalledTimes(2);
   });
 
   it("waits until every row is here", () => {

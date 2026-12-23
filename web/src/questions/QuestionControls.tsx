@@ -20,7 +20,7 @@ import type { Draft } from "./draft";
 import { QuestionDialog } from "./QuestionDialog";
 import styles from "./QuestionControls.module.css";
 import type { QuestionDraft } from "./useQuestionDraft";
-import type { NamedChartSpec } from "./visualization";
+import { type NamedChartSpec, toAxis } from "./visualization";
 
 /** Which database is asked. */
 export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editing: QuestionDraft<D>; onChange: (id: string) => void }) {
@@ -159,7 +159,8 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
           open={dialog === "alerts"}
           questionId={saved.id}
           // Those of unsaved work may not exist in what the alert asks.
-          columns={editing.changed ? [] : result?.columns ?? []}
+          result={editing.changed ? undefined : result}
+          axis={toAxis(saved.visualization)}
           isQuestionChanged={editing.changed}
           onClose={() => { close(); editing.reloadAlerts(); }}
         />

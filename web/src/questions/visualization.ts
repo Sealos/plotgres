@@ -4,9 +4,13 @@ import { colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import type { Axis } from "../results/timeline";
 import type { NamedChartSpec } from "./chartSpec";
 
 export { type NamedChartSpec, toChartSpec } from "./chartSpec";
+
+/** What a question draws, as the rules for time series need it. */
+export const toAxis = ({ type, x_column: x }: Pick<Visualization, "type" | "x_column">): Axis => ({ type, x });
 
 export const tableVisualization: Visualization = {
   type: "table",

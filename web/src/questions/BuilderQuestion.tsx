@@ -3,8 +3,10 @@ import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, u
 import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
-import { asAsked, type Column, columnNames, type Definition, isUnfinished, parametersOf, placedIn, sortFirst } from "../builder/definition";
+import { isSortable } from "../builder/choices";
+import { asAsked, type Column, columnNames, type Definition, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
+import { UnfinishedFilters } from "../builder/UnfinishedFilters";
 import { useChoices, useCompiled } from "../builder/useBuilder";
 import { itemOf, partName } from "../builder/words";
 import { canEdit, newQuestionPath } from "../connections/access";
@@ -51,8 +53,8 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 
 const noColumns: readonly Column[] = [];
 
-/** The columns of a definition whose text this is. */
-const columnsIn = (text: string) => (text === "" ? noColumns : (JSON.parse(text) as [Definition])[0].columns);
+/** The definition whose text this is. */
+const definitionIn = (text: string) => (text === "" ? undefined : (JSON.parse(text) as [Definition])[0]);
 
 /** The workspace of a question that this person may build. Its answer follows what they change. */
 export function BuilderQuestion(props: QuestionEditorProps) {
@@ -124,10 +126,18 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     });
   };
 
+  // What the answer is about, also while it is awaited. For a scheduled question that is a version.
+  const askedAbout = answer.about?.query;
+  const asked = useMemo(
+    () => (typeof askedAbout === "string" ? definitionIn(askedAbout) : askedAbout !== undefined && editing.saved?.definition ? fromSent(editing.saved.definition) : undefined),
+    [askedAbout, editing.saved],
+  );
+  const isHeld = definition !== undefined && asked !== undefined && waitsAgain(definition, asked);
+
   // A saved question shows its answer at once. Everything else is sent when it is known to work.
   const isReady = compiling.isCurrent && compiled?.sql != null;
   const isFirst = answer.about === undefined && !editing.wasRestored && editing.saved !== undefined && !editing.changed;
-  const shouldRun = definition !== undefined && connection !== undefined && draft.isMoved !== true && (isFirst || (isReady && isDirect));
+  const shouldRun = definition !== undefined && connection !== undefined && draft.isMoved !== true && !isHeld && (isFirst || (isReady && isDirect));
   useEffect(() => {
     if (!shouldRun || sent.current === `${connectionId} ${text}`) {
       return;
@@ -154,7 +164,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const about = answer.about?.query;
   const [since, setSince] = useState<{ about: typeof about; steps: readonly (readonly Column[])[] }>({ about, steps: [columns] });
   if (since.about !== about || since.steps.at(-1) !== columns) {
-    const shown = typeof about === "string" ? columnsIn(about) : columns;
+    const shown = typeof about === "string" ? (definitionIn(about)?.columns ?? noColumns) : columns;
     const before = since.about === about ? since.steps : [shown];
     // Nothing is in between if the columns are those of the rows again, however that came about.
     setSince({ about, steps: JSON.stringify(shown) === JSON.stringify(columns) ? [columns] : [...before, columns] });
@@ -206,17 +216,20 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     });
   };
   const runAgain = () => { whenComplete((resolved) => { run(resolved); }); };
-  // The server checks the definition once more, so this does not wait for what it says now.
-  const save = () => {
-    const waiting = definition?.filters.findIndex(isUnfinished) ?? -1;
-    if (definition !== undefined && waiting >= 0) {
-      const part = `filters[${String(waiting)}]`;
-      toast("error", `Enter a value for ${partName(part, definition)}, or remove it. Then you can save the question.`);
+  /** Calls `action`, unless a filter has no value: what leaves this page must not lose it without a word. */
+  const whenFiltered = (what: string, action: () => void) => {
+    const at = definition?.filters.findIndex(isUnfinished) ?? -1;
+    const filter = definition?.filters[at];
+    if (definition !== undefined && filter !== undefined) {
+      const part = `filters[${String(at)}]`;
+      toast("error", `Enter ${missingIn(filter)} for ${partName(part, definition)}, or remove it. Then you can ${what}.`);
       goTo(part);
     } else {
-      whenWhole(editing.save);
+      action();
     }
   };
+  // The server checks the definition once more, so this does not wait for what it says now.
+  const save = () => { whenFiltered("save the question", () => { whenWhole(editing.save); }); };
 
   /** Forgets the answer and what was entered for it. The next question can mean something else by the same names. */
   function forget() {
@@ -309,6 +322,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         execution={execution}
         stored={stored}
         outdated={outdated}
+        explanation={definition !== undefined && result !== undefined && <UnfinishedFilters definition={definition} isHeld={isHeld} onGoTo={goTo} />}
         idle={
           definition === undefined ? (
             <EmptyState title="Ask a question">Choose a table. Its rows appear here, and then you can filter and summarize them.</EmptyState>
@@ -335,6 +349,10 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             change(redefine(draft, sortFirst(definition, column, descending)));
           }
         }}
+        canSort={({ name }) => {
+          const column = definition?.columns[columnNames(columns).indexOf(name)];
+          return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(schema.catalog, definition), column);
+        }}
         keepsChart={(rows) => shownChart === undefined || hasColumnsOf(rows, shownChart)}
         chart={(rows) => (
           <ChartPane result={rows} label={title} chart={shownChart} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
@@ -347,7 +365,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
               hasParameters={parametersOf(definition).size > 0}
               onContinue={
                 mayWriteSql && compiling.isCurrent && compiled?.sql != null
-                  ? () => {
+                  ? () => { whenFiltered("continue in SQL", () => {
                       continueInSql(compiled.sql ?? "", connectionId, {
                         // SQL cannot leave out a filter, so an answer without a value would be another one.
                         declarations: used.map((declaration) => ({ ...declaration, required: true })),
@@ -356,7 +374,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
                         showAs: draft.showAs,
                         chart: draft.chart,
                       });
-                    }
+                    }); }
                   : undefined
               }
             />
@@ -387,7 +405,11 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           <Button
             variant="quiet"
             pending={exporting}
-            onClick={() => { whenComplete((resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); }); }}
+            onClick={() => {
+              whenFiltered("export the rows", () => {
+                whenComplete((resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); });
+              });
+            }}
           >
             Export as CSV
           </Button>

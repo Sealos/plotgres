@@ -23,7 +23,7 @@ import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspa
 import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
 import { useFittingView } from "./useFittingView";
-import { toChartSpec } from "./visualization";
+import { toAxis, toChartSpec } from "./visualization";
 
 const parameterRefusals = new Set(["unknown_parameter", "parameter_required", "invalid_parameter_value"]);
 
@@ -150,7 +150,7 @@ export function QuestionView({
             Export as CSV
           </Button>
         }
-        explanation={question.kind === "sql" && outdated === undefined && <MissingValues declarations={declarations} values={answer.about?.values} result={resultOf(execution)} />}
+        explanation={question.kind === "sql" && outdated === undefined && <MissingValues declarations={declarations} sql={question.sql} values={answer.about?.values} result={resultOf(execution)} />}
         runLabel={scheduled ? "Run now" : "Run"}
         notice={scheduled || ownAlerts.length > 0 ? (
           <>
@@ -168,7 +168,7 @@ export function QuestionView({
         }
       />
       {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
-      <AlertsDialog open={alerting} questionId={id} columns={resultOf(execution)?.columns ?? []} onClose={() => { setAlerting(false); alerts.reload(); }} />
+      <AlertsDialog open={alerting} questionId={id} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />
     </>
   );
 }

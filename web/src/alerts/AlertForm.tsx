@@ -5,7 +5,8 @@ import { describeError, toFormErrors } from "../api/failures";
 import { useLatest } from "../app/late";
 import { RecipientFields } from "../recipients/RecipientFields";
 import { type SlackChannels, useRecipients } from "../recipients/recipients";
-import { isNumeric, isReference, isTemporal, type ResultColumn } from "../results/resultSet";
+import { isNumeric, isReference, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
+import { type Axis, seriesBy } from "../results/timeline";
 import styles from "../schedules/owned.module.css";
 import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
@@ -35,8 +36,10 @@ interface AlertFormProps {
   alert: Alert | undefined;
   settings: QuestionAlerts;
   slack: SlackChannels;
-  /** Those of the last result, if there is one. */
-  columns: readonly ResultColumn[];
+  /** The last result, if there is one. */
+  result: ResultSet | undefined;
+  /** What the question draws. */
+  axis: Axis | undefined;
   /** Whether the page has changes of the question that are not saved. */
   isQuestionChanged: boolean;
   /** Called with whether something was entered that is not saved. */
@@ -46,19 +49,23 @@ interface AlertFormProps {
 }
 
 /** What to look for, when, and whom to tell. */
-export function AlertForm({ questionId, alert, settings, slack, columns, isQuestionChanged, onChanged, onCancel, onSaved }: AlertFormProps) {
+export function AlertForm({ questionId, alert, settings, slack, result, axis, isQuestionChanged, onChanged, onCancel, onSaved }: AlertFormProps) {
   const { api } = useSession();
   const toast = useToast();
   const requests = useLatest();
   const [name, setName] = useState(alert?.name ?? "");
   const [kind, setKind] = useState<ConditionKind>(alert?.condition.kind ?? "above");
   /** Those of the last try, or of the result on the page. */
-  const [fields, setFields] = useState(columns);
-  const [column, setColumn] = useState(alert?.condition.column ?? onlyNumber(columns));
-  /** Until somebody chooses, a new alert reads the latest row if there is one. */
+  const [fields, setFields] = useState<readonly ResultColumn[]>(result?.columns ?? []);
+  const [column, setColumn] = useState(alert?.condition.column ?? onlyNumber(fields));
+  /** The column by which the result is a time series, if it is one. */
+  const [series, setSeries] = useState(() => result && seriesBy(result, axis));
+  /** Until somebody chooses, a new alert reads the latest row of a time series, and the first one of anything else. */
   const [row, setRow] = useState<string | undefined>(alert?.condition.column === undefined ? undefined : (alert.condition.latest_by ?? firstRow));
-  const latestBy = row ?? datesIn(fields)[0]?.name ?? firstRow;
+  const latestBy = row ?? datesIn(fields).find(({ name: each }) => each === series)?.name ?? firstRow;
   const [oldestBy, setOldestBy] = useState(alert?.oldest_by ?? null);
+  /** Whether the first row is meant although it is the oldest. */
+  const [isFirstMeant, setFirstMeant] = useState(alert?.first_row_meant ?? false);
   const [lower, setLower] = useState(alert?.condition.lower ?? "");
   const [upper, setUpper] = useState(alert?.condition.upper ?? "");
   const [repeat, setRepeat] = useState<Repetition["kind"]>(alert?.repeat.kind ?? "once");
@@ -69,7 +76,7 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
-  const entered = JSON.stringify([name, kind, column, row, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
+  const entered = JSON.stringify([name, kind, column, row, isFirstMeant, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
   const [initial] = useState(entered);
   const changed = entered !== initial;
   useEffect(() => {
@@ -106,6 +113,7 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
       repeat: repeat === "after_pause" ? { kind: repeat, pause_minutes: pause } : { kind: repeat },
       include: { ...include, value: include.value && settings.may_include_value },
       destinations: recipients.destinations,
+      ...(isFirstMeant && comparesNumber(kind) && latestBy === firstRow ? { first_row_meant: true } : {}),
     };
     try {
       await (alert === undefined
@@ -145,9 +153,10 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
           {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. For any other reason, the check has no answer." } : {})} />
         {comparesNumber(kind) && (
           <ComparedNumber questionId={questionId} fields={fields} titles={titles} column={column} onColumn={setColumn} latestBy={latestBy} onLatestBy={setRow}
-            oldestBy={oldestBy} mayGrow={hasLower}
-            onFields={(next) => {
+            oldestBy={isFirstMeant ? null : oldestBy} onKeepFirst={() => { setRow(firstRow); setFirstMeant(true); }} mayGrow={hasLower}
+            onFields={(next, by) => {
               setFields(next);
+              setSeries(by);
               if (column === "") {
                 setColumn(onlyNumber(next));
               }
@@ -203,13 +212,14 @@ interface ComparedNumberProps {
   latestBy: string;
   onLatestBy: (name: string) => void;
   oldestBy: string | null;
+  onKeepFirst: () => void;
   /** Whether a number that is not whole yet can meet the condition. */
   mayGrow: boolean;
-  onFields: (fields: readonly ResultColumn[]) => void;
+  onFields: (fields: readonly ResultColumn[], seriesBy: string | undefined) => void;
 }
 
 /** Which number is compared: its column and its row. */
-function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy, onLatestBy, oldestBy, mayGrow, onFields }: ComparedNumberProps) {
+function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy, onLatestBy, oldestBy, onKeepFirst, mayGrow, onFields }: ComparedNumberProps) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
@@ -220,13 +230,17 @@ function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy
     return [...(name === "" || names.includes(name) ? [] : [name]), ...names];
   };
   const dates = datesIn(fields);
-  const hasPeriod = dates.some(({ name, period }) => name === latestBy && period !== undefined);
 
   async function read() {
     setPending(true);
     setProblem("");
     try {
-      onFields((await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition: { kind: "rows" } } })).fields ?? []);
+      const { fields: found = [], series_by: by, problem: why } = await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition: { kind: "rows" } } });
+      if (found.length === 0) {
+        setProblem(`The columns could not be read. ${why ?? "The question returned none."}`);
+      } else {
+        onFields(found, by ?? undefined);
+      }
     } catch (error) {
       setProblem(`The columns could not be read. ${describeError(error)}`);
     }
@@ -248,11 +262,12 @@ function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy
         options={[...having(latestBy, dates).map((name) => ({ value: name, label: `The latest by ${title(name)}` })), { value: firstRow, label: "The first row" }]}
         hint={latestBy === firstRow
           ? "In the order of the question."
-          : `Rows without a date do not count. If several rows have the latest one with different numbers, or rows are missing because the result is too long, the check has no answer.${hasPeriod && mayGrow ? " The latest period is usually not over yet, so its number can still grow." : ""}`} />
+          : `The row with the latest date up to now. Later dates, such as those of a forecast, do not count. A period that has begun does, also while it is not over.${mayGrow ? " So the number of this month or day can still grow, and be below a limit until then." : ""} If the latest row is not certain, the check has no answer.`} />
       {latestBy === firstRow && oldestBy !== null && (
         <div className={styles.try}>
           <span className={styles.warning} role="status">{`The first row is the oldest one by ${title(oldestBy)}.`}</span>
           <Button onClick={() => { onLatestBy(oldestBy); }}>Use the latest row</Button>
+          <Button variant="quiet" onClick={onKeepFirst}>Keep the first row</Button>
         </div>
       )}
     </>

@@ -63,6 +63,7 @@ interface LastLine {
   duration_ms: number;
   truncated: boolean;
   has_gaps?: boolean;
+  limited?: boolean;
   error?: {
     code: string;
     message: string;
@@ -136,7 +137,7 @@ export async function run(
       if (last !== undefined) {
         const duration = last.duration_ms;
         if (last.error === undefined) {
-          return { state: "succeeded", result: rows.snapshot(last.truncated, false, last.has_gaps), duration };
+          return { state: "succeeded", result: rows.snapshot(last.truncated, false, { hasGaps: last.has_gaps ?? false, limited: last.limited ?? false }), duration };
         }
         return last.error.code === "query_canceled"
           ? { state: "cancelled", duration }

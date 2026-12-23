@@ -1,6 +1,6 @@
 /* What can be added to a definition, as the server says. See docs/api.md. */
 import type { ParameterType } from "../sql/parameters";
-import type { Aggregate, Field, JsonType, Join, Operator, Tables, TimeBucket, WindowFunction } from "./definition";
+import type { Aggregate, Column, Field, JsonType, Join, Operator, Tables, TimeBucket, WindowFunction } from "./definition";
 
 export interface OperatorOption {
   operator: Operator;
@@ -58,6 +58,10 @@ export function optionsOf(choices: Choices | undefined, tables: Tables, field: F
   const column = tables.column(field);
   return column && choices.types[String(column.type_oid)];
 }
+
+/** Whether the question can be sorted by a column of its result. The type of a JSON document has no order, for example. */
+export const isSortable = (choices: Choices | undefined, tables: Tables, column: Column): boolean =>
+  column.aggregate !== "" || optionsOf(choices, tables, column)?.sortable === true;
 
 export interface Notice {
   /** The path of what it is about, such as filters[2].operands[0]. */

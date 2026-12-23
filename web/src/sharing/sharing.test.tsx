@@ -69,6 +69,30 @@ it("says who will not see a card, and lets an administrator change that at once"
   expect((await screen.findAllByText("The access was not changed. Not any more.")).length).toBeGreaterThan(0);
 });
 
+it("names everybody before all of them get access, and asks once", async () => {
+  const people = Array.from({ length: 8 }, (_, index) => ({ id: `p${String(index)}`, name: `Person ${String(index)}` }));
+  let left = people;
+  const { sent } = open("/dashboards/d1", "administrator", {
+    [`GET ${path}`]: () => Response.json(off),
+    "GET /api/dashboards/d1/audience": () => Response.json({ connections: left.length === 0 ? [] : [{ connection: { id: "c1", name: "Shop" }, cards: ["a"], count: left.length, people: left }] }),
+    ...Object.fromEntries(people.map(({ id }) => [`PUT /api/connections/c1/grants/${id}`, () => {
+      left = left.filter((person) => person.id !== id);
+      return new Response(null, { status: 204 });
+    }])),
+  });
+  const granted = () => people.flatMap(({ id }) => sent(`PUT /api/connections/c1/grants/${id}`));
+  await share();
+  await screen.findByRole("list", { name: "Who does not see all cards" });
+  press("Give all 8 access");
+  const dialog = within(screen.getByRole("dialog", { name: "Give 8 people access to Shop?" }));
+  expect(within(dialog.getByRole("list", { name: "Who gets access" })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(people.map(({ name }) => name));
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(granted()).toEqual([]);
+  press("Give all 8 access");
+  fireEvent.click(within(screen.getByRole("dialog", { name: /^Give 8 people/ })).getByRole("button", { name: "Give access" }));
+  await waitFor(() => { expect(granted()).toHaveLength(8); });
+});
+
 it("tells an editor how many people do not see a card, and who can help", async () => {
   open("/dashboards/d1", "editor", {
     [`GET ${path}`]: () => Response.json(off),

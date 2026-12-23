@@ -191,6 +191,7 @@ export function seriesOption(
   width: number,
   animate: boolean,
   height = 300,
+  averaged: ReadonlySet<string> = new Set(),
 ): ChartOption {
   const { type, x, format, limits } = chart;
   const series = chart.series.filter((item) => !hidden.has(item.key));
@@ -253,7 +254,7 @@ export function seriesOption(
         );
       },
     },
-    series: series.flatMap((item) => drawSeries(chart, item, colors, many)),
+    series: series.flatMap((item) => drawSeries(chart, item, colors, many, averaged.has(item.key))),
   };
 }
 
@@ -286,7 +287,7 @@ const placeLabel =
     // ECharts has no way to hide a single label, so it goes to where nobody sees it.
     inside && (rect.width < labelRect.width + 4 || rect.height < labelRect.height + 2) ? { x: -1000, y: -1000 } : { hideOverlap: true };
 
-function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean): AnySeries[] {
+function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean, isAveraged: boolean): AnySeries[] {
   const { type, x, xAxis, stacked } = chart;
   const color = colors.series[item.color];
   // Text on the canvas is not HTML, so labels are safe here.
@@ -365,13 +366,13 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         showSymbol: labelled(chart),
         symbol: "circle",
         symbolSize: 8,
-        lineStyle: { color, width: chart.isDense ? 1 : 2 },
+        lineStyle: { color, width: item.isDense ? 1 : 2 },
         emphasis: { lineStyle: { width: 2 }, itemStyle: { color, borderColor: colors.surface, borderWidth: 2 } },
         ...(type === "area" ? { areaStyle: { color, opacity: stacked ? 0.45 : 0.1 } } : {}),
         ...(stacked ? { stack: "all" } : {}),
         // Keeps the peaks when there are more points than pixels. Series of a
         // stack must keep the same points, and "lttb" breaks lines with NULLs.
-        ...(stacked || labelled(chart) ? {} : { sampling: chart.isDense ? "average" : item.numbers.includes(null) ? furthestFromMean : "lttb" }),
+        ...(stacked || labelled(chart) ? {} : { sampling: isAveraged ? "average" : item.numbers.includes(null) ? furthestFromMean : "lttb" }),
         data: points,
       };
       // No line reaches a point without neighbours, so it needs a mark to be seen.
@@ -382,22 +383,22 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
           : [],
       );
       // Stacked positions depend on the series below, which only the line knows.
-      const last = item.numbers.length - 1;
-      const hasNeighbour = last > 0 && (item.numbers[last] ?? null) !== null && (item.numbers[last - 1] ?? null) !== null;
-      if (chart.goingOn === last && hasNeighbour && !stacked && !many) {
-        // The way to a period that is not over yet is dashed. Both have a place for every point, so
-        // that a tooltip finds the same one in each.
+      const { goingOn } = chart;
+      const has = (index: number) => (item.numbers[index] ?? null) !== null;
+      if (goingOn !== undefined && has(goingOn) && (has(goingOn - 1) || has(goingOn + 1)) && !stacked && !many) {
+        // The way to a period that is not over yet is dashed, and so is the one from there to what is after now. Both parts
+        // have a place for every point, so that a tooltip finds the same one in each.
         const only = (keeps: (index: number) => boolean) => points.map((point, index) => (keeps(index) ? point : Array.isArray(point) ? [point[0] ?? 0, null] : null)) as typeof points;
         return [
-          { ...line, sampling: furthestFromMean, data: only((index) => index < last) },
+          { ...line, sampling: furthestFromMean, data: only((index) => index !== goingOn) },
           {
             ...line,
             id: `${seriesId(item)}-going-on`,
-            data: only((index) => index >= last - 1),
+            data: only((index) => Math.abs(index - goingOn) <= 1),
             lineStyle: { color, width: 2, type: "dashed" },
             ...(type === "area" ? { areaStyle: { color, opacity: 0.04 } } : {}),
             sampling: "none",
-            ...(labelled(chart) ? { label: { ...line.label, formatter: ({ dataIndex }: { dataIndex: number }) => (dataIndex === last ? chart.format.number(item.valueAt(last) ?? "") : "") } } : {}),
+            ...(labelled(chart) ? { label: { ...line.label, formatter: ({ dataIndex }: { dataIndex: number }) => (dataIndex === goingOn ? chart.format.number(item.valueAt(goingOn) ?? "") : "") } } : {}),
           },
           ...(alone.length === 0 || labelled(chart) ? [] : [marksOf(item, alone, color)]),
         ];

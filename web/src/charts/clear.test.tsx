@@ -1,19 +1,21 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { type ResultColumn, resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
+import { type Period, type ResultColumn, resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
+import { momentOf } from "../results/timeline";
 import { suggestChart } from "../questions/visualization";
 import { Bars } from "./Bars";
 import { Chart } from "./Chart";
-import { type ChartSpec, describeChart, goingOnNote, latestOf, prepareChart } from "./model";
+import { type ChartSpec, averagedNote, averagedSeries, describeChart, goingOnNote, latestOf, prepareChart, type SeriesChart } from "./model";
 import { shortNames } from "./names";
 import { type ChartColors, seriesOption } from "./options";
-import { isGoingOn, periodOf } from "./periods";
+import { periodOf } from "./periods";
 
 const month: ResultColumn = { name: "ordered_at_month", type: "timestamp with time zone", title: "Month of ordered at", period: "month" };
 const count: ResultColumn = { name: "count", type: "bigint", title: "Number of rows" };
 const country: ResultColumn = { name: "country", type: "text" };
 const line: ChartSpec = { type: "line", x: "ordered_at_month", series: [{ column: "count" }] };
+const isGoingOn = (text: Value, period: Period, time: Pick<ResultSet, "timeZone" | "askedAt">) => momentOf(time).isGoingOn(text, period);
 const at = (text: string) => Date.parse(text);
 
 const resultOf = (columns: readonly ResultColumn[], rows: readonly (readonly Value[])[], changes: Partial<ResultSet> = {}): ResultSet =>
@@ -27,6 +29,8 @@ function prepared(result: ResultSet, spec: ChartSpec) {
   }
   return { ...ready, chart: ready.chart };
 }
+
+const colors: ChartColors = { series: { 1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f", 7: "g", 8: "h", other: "o" }, surface: "s", text: "t", muted: "m", line: "l", axis: "x", font: "f" };
 
 describe("a period that is not over yet", () => {
   const during = { timeZone: "Europe/Rome", askedAt: at("2026-12-23T12:00:00Z") };
@@ -72,6 +76,40 @@ describe("a period that is not over yet", () => {
     expect(isGoingOn("2026-12-21", "week", { ...newYear, timeZone: "UTC" })).toBe(false);
   });
 
+  const later: Value[][] = [...months, ["2027-01-01 00:00:00+01", "700"], ["2027-02-01 00:00:00+01", "720"]];
+
+  it("is the latest one, and not what is after now", async () => {
+    const result = resultOf([month, count], later, during);
+    expect(latestOf(prepared(result, line).chart)).toEqual({ value: "593", at: "Dec 2026", before: { value: "812", at: "Nov 2026" }, hasLater: true });
+    const days = resultOf([{ name: "day", type: "date" }, count], [["2026-12-20", "1"], ["2026-12-22", "2"], ["2026-12-30", "3"]], during);
+    const height = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(400);
+    render(<Chart result={days} spec={{ ...line, x: "day" }} label="Orders" />);
+    height.mockRestore();
+    expect((await screen.findByText(/^Latest up to now, /)).textContent).toContain("Dec 22, 2026");
+    // Nobody knows which one it is if some mean "still valid", or if the limit of the question can hide it.
+    const other = (rows: Value[][], changes: Partial<ResultSet> = {}) => latestOf(prepared(resultOf([{ name: "day", type: "date" }, count], rows, { ...during, ...changes }), { ...line, x: "day" }).chart);
+    expect(other([["2026-12-20", "1"], ["2026-12-22", "2"], ["infinity", "3"]])).toBeUndefined();
+    expect(other([["2026-12-20", "1"], ["2026-12-22", "2"]], { limited: true })).toBeUndefined();
+  });
+
+  it("asks once for the time zone, however many points there are", () => {
+    const hours = Array.from({ length: 100_000 }, (_, index) => [`${new Date(index * 3_600_000).toISOString().slice(0, 19).replace("T", " ")}+00`, String(index)]);
+    const result = resultOf([{ name: "hour", type: "timestamp with time zone", period: "hour" }, count], hours, during);
+    const clocks = vi.spyOn(Intl, "DateTimeFormat");
+    prepared(result, { ...line, x: "hour" });
+    expect(clocks.mock.calls.length).toBeLessThan(20);
+    clocks.mockRestore();
+  });
+
+  it("is named beside a key figure, and so is an oldest row", () => {
+    const notes = (rows: Value[][]) => {
+      const ready = prepareChart(resultOf([month, count], rows, during), { ...line, type: "kpi" });
+      return ready.state === "ready" ? ready.notes : [];
+    };
+    expect(notes(months)).toEqual(["From the first of 3 rows, which is the oldest."]);
+    expect(notes(months.toReversed())).toEqual(["From the first of 3 rows.", "Dec 2026 is not over yet, so its values can still change."]);
+  });
+
   it("is found in SQL if the dates are the starts of periods that follow each other", () => {
     const date: ResultColumn = { name: "d", type: "date" };
     expect(periodOf(date, ["2026-01-01", "2026-02-01", "2026-05-01"])).toBe("month");
@@ -85,7 +123,6 @@ describe("a period that is not over yet", () => {
     expect(periodOf({ name: "d", type: "text" }, ["2026-01-01", "2026-02-01", "2026-03-01"])).toBeUndefined();
   });
 
-  const colors: ChartColors = { series: { 1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f", 7: "g", 8: "h", other: "o" }, surface: "s", text: "t", muted: "m", line: "l", axis: "x", font: "f" };
   const drawn = (spec: ChartSpec, changes: Partial<ResultSet> = during) =>
     seriesOption(prepared(resultOf([month, count], months, changes), spec).chart, new Set(), colors, 600, false).series as unknown as
       { id: string; data: unknown[]; lineStyle?: { type?: string; width?: number } }[];
@@ -97,6 +134,9 @@ describe("a period that is not over yet", () => {
     expect(rest?.data).toEqual([[x[0], null], [x[1], 812], [x[2], 593]]);
     expect(rest?.lineStyle?.type).toBe("dashed");
     expect(drawn(line, {})).toHaveLength(1);
+    // It is also if it is not the last point.
+    const ahead = seriesOption(prepared(resultOf([month, count], later, during), line).chart, new Set(), colors, 600, false).series as unknown as { data: [number, number | null][] }[];
+    expect(ahead.map(({ data }) => data.map(([, value]) => value))).toEqual([[851, 812, null, 700, 720], [null, 812, 593, 700, null]]);
     const [bars] = drawn({ ...line, type: "bar" });
     expect(bars?.data[2]).toMatchObject({ value: 593, itemStyle: { borderType: "dashed" } });
     expect(bars?.data[1]).not.toMatchObject({ itemStyle: { borderType: "dashed" } });
@@ -142,16 +182,35 @@ describe("very many points", () => {
   const dated = (values: (index: number) => number) =>
     resultOf([{ name: "at", type: "date" }, { name: "n", type: "integer" }], Array.from({ length: 5000 }, (_, index) => [new Date(index * day).toISOString().slice(0, 10), String(values(index))]));
   const spec: ChartSpec = { type: "line", x: "at", series: [{ column: "n" }] };
+  const nothing = new Set<string>();
+  const samplingOf = (chart: SeriesChart, averaged: ReadonlySet<string>) =>
+    (seriesOption(chart, nothing, colors, 600, false, 300, averaged).series as { sampling?: string }[]).map(({ sampling }) => sampling);
 
   it("are averages where the line would be a block, and the chart says what helps", () => {
     const { chart, notes } = prepared(dated((index) => (index * 7919) % 1000), spec);
-    expect(chart.isDense).toBe(true);
-    expect(notes).toContain("5,000 points are too many to be told apart, so the line shows averages of neighbours. Summarize them in the question, for example for each month.");
+    expect(notes).toEqual([]);
+    const averaged = averagedSeries(chart, nothing, 600);
+    expect(averagedNote(chart, nothing, averaged)).toBe("5,000 points are too many to be told apart, so the line shows averages of neighbours, without single peaks. Summarize them in the question, for example for each month.");
+    // Where each has a pixel, nothing is averaged, and nothing is said.
+    const wide = averagedSeries(chart, nothing, 4000);
+    expect(averagedNote(chart, nothing, wide)).toBe("");
+    expect([averaged, wide].map((some) => samplingOf(chart, some))).toEqual([["average"], ["lttb"]]);
+  });
+
+  it("keep their peaks in a series that is no block, beside one that is", () => {
+    const result = resultOf([{ name: "at", type: "date" }, { name: "load", type: "integer" }, { name: "errors", type: "integer" }],
+      Array.from({ length: 5000 }, (_, index) => [new Date(index * day).toISOString().slice(0, 10), String((index * 7919) % 1000), index === 2500 ? "9" : "0"]));
+    const { chart } = prepared(result, { ...spec, series: [{ column: "load" }, { column: "errors" }] });
+    const averaged = averagedSeries(chart, nothing, 600);
+    expect(samplingOf(chart, averaged)).toEqual(["average", "lttb"]);
+    expect(averagedNote(chart, nothing, averaged)).toContain("so load shows averages of neighbours");
+    const [load = ""] = averaged;
+    expect(averagedNote(chart, new Set([load]), averagedSeries(chart, new Set([load]), 600))).toBe("");
   });
 
   it("stay a line where it is smooth", () => {
     const { chart, notes } = prepared(dated((index) => index), spec);
-    expect(chart.isDense).toBe(false);
+    expect(averagedSeries(chart, nothing, 600).size).toBe(0);
     expect(notes).toEqual([]);
     expect(prepared(dated((index) => index), { ...spec, type: "bar" }).notes[0]).toMatch(/^5,000 points are too many to be told apart\. Summarize/);
   });

@@ -35,6 +35,10 @@ export function describeCondition({ kind, column: name = "", latest_by: by, lowe
 export const checkLatest = ({ name, condition, schedule, repeat, include, destinations }: AlertInput, by: string): AlertInput =>
   ({ name, condition: { ...condition, latest_by: by }, schedule, repeat, include, destinations });
 
+/** The same to go on with the first row, and not be asked about it again. */
+export const keepFirst = ({ name, condition, schedule, repeat, include, destinations }: AlertInput): AlertInput =>
+  ({ name, condition, schedule, repeat, include, destinations, first_row_meant: true });
+
 export const stateNames: Record<Check["state"], string> = { normal: "Normal", triggered: "Triggered", failed: "No answer", cancelled: "Cancelled" };
 export const stateTones: Record<Check["state"], "success" | "danger" | "warning" | "neutral"> = { normal: "success", triggered: "danger", failed: "warning", cancelled: "neutral" };
 

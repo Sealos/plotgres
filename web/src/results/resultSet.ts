@@ -9,6 +9,8 @@ export interface ResultColumn {
   title?: string;
   /** What the builder cut its dates to. */
   period?: Period;
+  /** Whether the question sorts by it before anything else, downwards. */
+  newest_first?: boolean;
 }
 
 export type Period = "hour" | "day" | "week" | "month" | "quarter" | "year";
@@ -30,6 +32,8 @@ export interface ResultSet {
   readonly askedAt?: number | undefined;
   /** Periods without rows should be there, and some are not, because there would be too many. */
   readonly hasGaps?: boolean;
+  /** There are as many rows as the question itself returns at most, so others can be left out. */
+  readonly limited?: boolean;
   value(row: number, column: number): Value;
 }
 
@@ -67,7 +71,7 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false, hasGaps = false): ResultSet {
+  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false }: Pick<ResultSet, "hasGaps" | "limited"> = {}): ResultSet {
     const rows = this.#rows;
     return {
       ...this.#time,
@@ -76,6 +80,7 @@ export class ResultBuilder {
       truncated,
       partial,
       hasGaps,
+      limited,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }

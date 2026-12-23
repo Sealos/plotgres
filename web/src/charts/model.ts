@@ -1,9 +1,10 @@
 import { writePeriod } from "../results/readable";
 import { headingOf, isNumeric, isTemporal, type Period, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import { isOldestFirst, latestRow, momentOf, timeColumn } from "../results/timeline";
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
-import { isGoingOn, periodOf, periodToSummarize } from "./periods";
+import { periodOf, periodToSummarize } from "./periods";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot";
@@ -61,6 +62,8 @@ export interface Series {
   color: ColorSlot | "other";
   /** Numbers place the marks. Everything that is written uses `valueAt`. */
   numbers: readonly (number | null)[];
+  /** Whether a line through every point would be a solid block. See averagedSeries. */
+  isDense: boolean;
   /** PostgreSQL's text, or an exact sum of it. Undefined if there is no row for this position. */
   valueAt: (index: number) => Value | undefined;
 }
@@ -96,8 +99,10 @@ export interface SeriesChart {
   goingOn: number | undefined;
   /** Names the period that begins at a position, also one that only the dates of SQL tell: "Dec 2026" and not its first day. */
   periodText: (index: number) => string;
-  /** Whether a line through every point would be a solid block. Then it shows averages of neighbours. */
-  isDense: boolean;
+  /** The position of the latest date up to now, or undefined if nobody can say which one it is. */
+  latest: number | undefined;
+  /** For which period the values could be summarized to have fewer points. */
+  summarizeFor: Period | undefined;
   labels: boolean;
   titles: { x: string; y: string };
   limits: { min: number | undefined; max: number | undefined };
@@ -345,13 +350,24 @@ const datesOf = (headings: readonly Heading[], column: LocatedColumn, format: Fo
   shortDateNotes(headings.map(({ value }) => value), column.type, format.forPeriod(column.period));
 
 function prepareKpi(result: ResultSet, { series: [{ column, label }], compare, format }: Located): PreparedChart {
+  const rows = plural(result.rowCount, "row", "rows");
+  const notes = result.truncated ? [`From the first of more than ${rows}.`] : result.rowCount > 1 ? [`From the first of ${rows}.`] : [];
+  // It has no axis, but its row can have a date.
+  const dates = timeColumn(result.columns);
+  const dated = dates === undefined ? undefined : result.columns[dates];
+  if (dates !== undefined && dated !== undefined && result.partial !== true) {
+    const moment = momentOf(result);
+    if (isOldestFirst(result, dates, moment)) {
+      notes.splice(0, 1, `From the first of ${rows}, which is the oldest.`);
+    }
+    const first = result.value(0, dates);
+    if (first !== null && dated.period !== undefined && moment.isGoingOn(first, dated.period)) {
+      notes.push(notOver(writeStart(first, dated.period)));
+    }
+  }
   return {
     state: "ready",
-    notes: result.truncated
-      ? [`From the first of more than ${plural(result.rowCount, "row", "rows")}.`]
-      : result.rowCount > 1
-        ? [`From the first of ${plural(result.rowCount, "row", "rows")}.`]
-        : [],
+    notes,
     chart: {
       type: "kpi",
       label,
@@ -810,7 +826,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       inexact += isInexact(text) ? 1 : 0;
       return number;
     });
-    return { key, label, color: color === "other" ? color : (colors[index] ?? 1), numbers, valueAt: (place) => valueAt(order[place] ?? -1) };
+    return { key, label, color: color === "other" ? color : (colors[index] ?? 1), numbers, isDense: (type === "line" || type === "area") && !stacked && isDense(numbers), valueAt: (place) => valueAt(order[place] ?? -1) };
   });
   if (series.every(({ numbers }) => numbers.every((number) => number === null))) {
     return incompatible(`Every value to draw is ${tooLarge > 0 ? "NULL, too large" : "NULL"} or not a finite number.`);
@@ -829,14 +845,18 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   }
   // Rows in a wrong place say more than any number of them.
   const advice = group === undefined && type !== "scatter" && result.partial !== true ? adviceFor(result, located) : undefined;
-  const isBlock = (type === "line" || type === "area") && !stacked && series.some(({ numbers }) => isDense(numbers));
-  if (isBlock || (type === "bar" && x.length > manyPoints)) {
-    const period = isTemporal(xType) ? periodToSummarize(texts[order[0] ?? 0] ?? null, texts[order.at(-1) ?? 0] ?? null) : undefined;
-    notes.push(`${plural(x.length, "point is", "points are")} too many to be told apart${isBlock ? ", so the line shows averages of neighbours" : ""}. Summarize them in the question${period === undefined ? "" : `, for example for each ${period}`}.`);
+  const summarizeFor = isTemporal(xType) && x.length > manyPoints ? periodToSummarize(texts[order[0] ?? 0] ?? null, texts[order.at(-1) ?? 0] ?? null) : undefined;
+  if (type === "bar" && x.length > manyPoints) {
+    notes.push(tooMany(x.length, "", summarizeFor));
   }
   const column = result.columns[xColumn];
   const period = column && periodOf(column, texts);
-  const goingOn = period === undefined || result.truncated || result.partial === true ? -1 : order.findIndex((point) => isGoingOn(texts[point] ?? null, period, result));
+  const isWhole = !result.truncated && result.partial !== true && isTemporal(xType);
+  const moment = momentOf(result);
+  const goingOn = period === undefined || !isWhole ? -1 : order.findIndex((point) => moment.isGoingOn(texts[point] ?? null, period));
+  const latest = isWhole ? latestRow(result, xColumn, moment) : undefined;
+  const latestText = latest === undefined ? null : result.value(latest, xColumn);
+  const latestAt = latestText === null ? -1 : order.findIndex((point) => texts[point] === latestText);
   return {
     state: "ready",
     notes,
@@ -847,9 +867,10 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       goingOn: goingOn < 0 ? undefined : goingOn,
       periodText: (index) => {
         const text = texts[order[index] ?? -1] ?? null;
-        return text === null ? nullLabel : `${period === "week" ? "the week of " : ""}${writePeriod(text, period)}`;
+        return text === null ? nullLabel : writeStart(text, period);
       },
-      isDense: isBlock,
+      latest: latestAt < 0 ? undefined : latestAt,
+      summarizeFor,
       xAxis,
       xLabel: xName,
       x,
@@ -868,6 +889,31 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       format,
     },
   };
+}
+
+const writeStart = (text: string, period: Period | undefined) => `${period === "week" ? "the week of " : ""}${writePeriod(text, period)}`;
+const notOver = (period: string) => `${period.replace(/^t/, "T")} is not over yet, so its values can still change.`;
+const tooMany = (points: number, what: string, period: Period | undefined) =>
+  `${plural(points, "point is", "points are")} too many to be told apart${what}. Summarize them in the question${period === undefined ? "" : `, for example for each ${period}`}.`;
+
+/**
+ * The keys of the lines that show averages of neighbours on a drawing with so many pixels, because they would be solid
+ * blocks. Others keep their peaks. ECharts takes averages from one and a half points for a pixel, and the
+ * axis is never wider than the drawing.
+ */
+export function averagedSeries(chart: Drawing, hidden: ReadonlySet<string>, pixels: number): ReadonlySet<string> {
+  return new Set(chart.type === "pie" || pixels <= 0 || chart.x.length < 1.5 * pixels ? [] : chart.series.filter(({ key, isDense: dense }) => dense && !hidden.has(key)).map(({ key }) => key));
+}
+
+/** Says which lines show averages, or is an empty text. */
+export function averagedNote(chart: Drawing, hidden: ReadonlySet<string>, averaged: ReadonlySet<string>): string {
+  if (chart.type === "pie" || averaged.size === 0) {
+    return "";
+  }
+  const visible = chart.series.filter(({ key }) => !hidden.has(key));
+  const names = visible.filter(({ key }) => averaged.has(key)).map(({ label }) => label);
+  const which = visible.length === 1 ? "the line shows" : names.length === visible.length ? "the lines show" : `${names.join(" and ")} ${names.length === 1 ? "shows" : "show"}`;
+  return tooMany(chart.x.length, `, so ${which} averages of neighbours, without single peaks`, chart.summarizeFor);
 }
 
 /** Whether these dates and times follow each other. */
@@ -969,26 +1015,26 @@ export function percentage(value: number, total: number, decimals: 0 | 1): strin
   return format.format(total === 0 ? 0 : value / total);
 }
 
-/** The last value of a single line over time, which is what most people look for first. */
-export function latestOf(chart: Drawing): { value: string; at: string; before?: { value: string; at: string } } | undefined {
+/** The latest value of a single line over time, which is what most people look for first. Dates after now do not count. */
+export function latestOf(chart: Drawing): { value: string; at: string; before?: { value: string; at: string }; hasLater?: true } | undefined {
   if (chart.type === "pie" || (chart.type !== "line" && chart.type !== "area") || !chart.overTime || chart.series.length !== 1) {
     return undefined;
   }
-  const last = chart.x.length - 1;
+  const { latest: place, goingOn } = chart;
   const at = (index: number) => {
     const value = chart.series[0]?.valueAt(index);
-    return value === undefined || value === null ? undefined : { value: chart.format.number(value), at: chart.goingOn === last ? chart.periodText(index) : chart.xText(index) };
+    return value === undefined || value === null ? undefined : { value: chart.format.number(value), at: goingOn === place ? chart.periodText(index) : chart.xText(index) };
   };
   // One point is no history.
-  const latest = last < 1 ? undefined : at(last);
+  const latest = place === undefined || chart.x.length < 2 ? undefined : at(place);
   // What is not over yet looks like a fall, so the one before stands beside it.
-  const before = chart.goingOn === last ? at(last - 1) : undefined;
-  return latest && { ...latest, ...(before === undefined ? {} : { before }) };
+  const before = place !== undefined && goingOn === place && place > 0 ? at(place - 1) : undefined;
+  return latest && { ...latest, ...(before === undefined ? {} : { before }), ...(place === chart.x.length - 1 ? {} : { hasLater: true }) };
 }
 
 /** Says that a period is not over yet, or is an empty text. */
 export const goingOnNote = (chart: Drawing) =>
-  chart.type === "pie" || chart.goingOn === undefined ? "" : `${chart.periodText(chart.goingOn).replace(/^t/, "T")} is not over yet, so its values can still change.`;
+  chart.type === "pie" || chart.goingOn === undefined ? "" : notOver(chart.periodText(chart.goingOn));
 
 /** Whether only slices of zero are visible, so that a pie has nothing to draw. */
 export function isBlank(chart: Drawing, hidden: ReadonlySet<string>): boolean {

@@ -76,6 +76,7 @@ export interface QuestionWorkspaceProps {
 
   /** Sorts the question by a column of its result, see ResultsTable. */
   onSort?: ((column: ResultColumn, descending: boolean) => void) | undefined;
+  canSort?: ((column: ResultColumn) => boolean) | undefined;
   /** Whether the chart fits the rows of an earlier run, to keep it until new ones arrive. */
   keepsChart?: (earlier: ResultSet) => boolean;
   /** Draws the result, and can hold the settings of the chart. */
@@ -127,6 +128,7 @@ export function QuestionWorkspace({
   onSave,
   saving = false,
   onSort,
+  canSort,
   keepsChart = () => true,
   chart,
   plan,
@@ -416,7 +418,7 @@ export function QuestionWorkspace({
                   content: answer((result) => (
                     <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
                       <div className={styles.table}>
-                        <ResultsTable result={result} label={`Result of ${title}`} onSort={onSort} />
+                        <ResultsTable result={result} label={`Result of ${title}`} onSort={onSort} canSort={canSort} />
                       </div>
                     </Suspense>
                   )),

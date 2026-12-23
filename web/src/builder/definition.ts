@@ -158,6 +158,23 @@ export const isUnfinished = ({ operator, operands, parameter }: Filter) =>
   operator !== "is_empty" && operator !== "is_not_empty" && parameter === "" &&
   (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes(""))));
 
+/** What an unfinished filter needs. */
+export const missingIn = ({ operator }: Pick<Filter, "operator">) => (operator === "between" ? "both values" : "a value");
+
+const isSameField = (a: Filter, b: Filter) => a.alias === b.alias && a.column === b.column && JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
+
+/**
+ * Whether a filter waits for a value now that the shown rows were filtered by. Then they stay until it has one:
+ * whoever clears a value to type another one must not get the rows of everything meanwhile.
+ */
+export function waitsAgain({ filters }: Pick<Definition, "filters">, shown: Pick<Definition, "filters">): boolean {
+  const waiting = filters.filter(isUnfinished);
+  const applied = filters.filter((filter) => !isUnfinished(filter));
+  const texts = new Set(applied.map((filter) => JSON.stringify(filter)));
+  const lost = shown.filters.filter((filter) => !texts.has(JSON.stringify(filter)));
+  return waiting.length > 0 && (applied.length < shown.filters.length || waiting.some((filter) => lost.some((other) => isSameField(filter, other))));
+}
+
 /** The question without the filters that wait for a value. It is the same one if there are none. */
 export function asAsked(definition: Definition): Definition {
   const filters = definition.filters.filter((filter) => !isUnfinished(filter));

@@ -130,8 +130,9 @@ it("leaves out a filter without a value, and then follows what is chosen", async
   open(built());
   await settled();
   await pick("Add a filter", /^state/);
-  // The rows are those of the question without it.
+  // The rows are those of the question without it, and say so themselves.
   expect(await screen.findByText("Not applied: enter a value.")).toBeDefined();
+  expect(screen.getByRole("note").textContent).toContain("Not applied: the filter on state, which needs a value. These rows are not filtered by it.");
   expect(screen.queryByText("Rows of an earlier query")).toBeNull();
   // Everything else goes on.
   await pick("Add a group", /^city/);
@@ -153,13 +154,17 @@ it("leaves out a filter without a value, and then follows what is chosen", async
   expect(screen.queryByText(/Not applied/)).toBeNull();
 });
 
-it("sorts in the database what was sorted on the screen, only if somebody wants it", async () => {
-  // Without a layout, the table shows no cells.
+/** Without a layout, the table shows no cells. */
+function layout() {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
   for (const [size, value] of [["clientWidth", 900], ["clientHeight", 600], ["scrollWidth", 9000], ["scrollHeight", 9000]] as const) {
     vi.spyOn(Element.prototype, size, "get").mockReturnValue(value);
   }
+}
+
+it("sorts in the database what was sorted on the screen, only if somebody wants it", async () => {
+  layout();
   server.routes[compile] = () => works({ columns: ["city", "count"] });
   server.routes[run] = () => ndjson([columnsLine(["city", "text"], ["count", "bigint"]), ["Rome", "1"], ["Bari", "2"], { ...lastLine, row_count: 2, truncated: true }]);
   open(built({ columns: [{ alias: "orders", column: "city" }, { aggregate: "count" }], sorts: [{ column: 0 }] }));
@@ -167,9 +172,57 @@ it("sorts in the database what was sorted on the screen, only if somebody wants 
   expect(screen.queryByText("Not saved")).toBeNull();
   expect(ran()).toHaveLength(1);
   press("Sort all rows in the database");
+  expect(ran()).toHaveLength(1);
+  expect(screen.getByText(/the database can choose others than those that you see now/)).toBeDefined();
+  press("Sort in the question");
   await waitFor(() => { expect(ran()).toHaveLength(2); });
   expect(ran()[1]?.sorts).toEqual([{ column: 1, descending: false }, { column: 0, descending: false }]);
   expect(screen.getByText("Not saved")).toBeDefined();
+});
+
+it("does not offer to sort the question by what has no order there", async () => {
+  server.routes[compile] = () => works({ columns: ["details", "city"] });
+  server.routes[run] = () => ndjson([columnsLine(["details", "jsonb"], ["city", "text"]), ["{}", "1"], ["[]", "2"], { ...lastLine, row_count: 2 }]);
+  layout();
+  open(built({ columns: [{ alias: "orders", column: "details" }, { alias: "orders", column: "city" }] }));
+  fireEvent.click(await screen.findByRole("columnheader", { name: /^city/ }));
+  expect(await screen.findByRole("button", { name: "Keep this order in the question" })).toBeDefined();
+  fireEvent.click(screen.getByRole("columnheader", { name: /^details/ }));
+  expect(screen.queryByRole("button", { name: "Keep this order in the question" })).toBeNull();
+});
+
+const inRome = { filters: [{ alias: "orders", column: "city", operator: "equals" as const, operands: ["Rome"] }] };
+
+it("keeps the rows while the value of their filter is typed again", async () => {
+  open(built(inRome), "sql");
+  await settled();
+  press(/^city is Rome/);
+  const field = screen.getByLabelText("Value");
+  fireEvent.change(field, { target: { value: "" } });
+  press("Hide the question"); // Also without the panel.
+  expect((await screen.findByRole("note")).textContent).toContain("Not applied: the filter on city, which needs a value. These rows are from before.");
+  expect(screen.getByText("Rows of an earlier query")).toBeDefined();
+  await waitFor(() => { expect(server.sent(compile).length).toBeGreaterThan(1); });
+  await act(() => new Promise((resolve) => { setTimeout(resolve, 50); }));
+  expect(ran()).toHaveLength(1);
+  // Nothing without the filter leaves the page.
+  press("Export as CSV");
+  expect(await toast("Enter a value for the filter on city, or remove it. Then you can export the rows.")).toBeDefined();
+  fireEvent.click(screen.getByRole("tab", { name: "SQL" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Continue in SQL" }));
+  expect(await toast("Enter a value for the filter on city, or remove it. Then you can continue in SQL.")).toBeDefined();
+  expect(server.sent("POST /api/connections/c1/builder/export")).toEqual([]);
+
+  fireEvent.change(await screen.findByLabelText("Value"), { target: { value: "Oslo" } });
+  await waitFor(() => { expect(ran()).toHaveLength(2); });
+  expect(ran()[1]?.filters).toMatchObject([{ operands: ["Oslo"] }]);
+  expect(screen.queryByRole("note")).toBeNull();
+  // Whoever asks for the rows without it gets them, and reads what they are.
+  fireEvent.change(screen.getByLabelText("Value"), { target: { value: "" } });
+  press("Run");
+  await waitFor(() => { expect(ran()).toHaveLength(3); });
+  expect(ran()[2]?.filters).toEqual([]);
+  expect((await screen.findByRole("note")).textContent).toContain("These rows are not filtered by it.");
 });
 
 it("names what keeps a question from running, and leads to it", async () => {

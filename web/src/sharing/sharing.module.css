@@ -66,3 +66,12 @@
   align-items: center;
   gap: var(--space-2) var(--space-3);
 }
+
+/* Up to a hundred names, which have to be read before they get access. */
+.names {
+  max-height: 40vh;
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

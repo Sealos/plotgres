@@ -9,7 +9,7 @@ export type AlertState = "normal" | "triggered" | "failed";
 export interface Condition {
   kind: ConditionKind;
   column?: string;
-  /** A column of dates. The row with the latest one is compared, and without it the first row. */
+  /** A column of dates. The row with the latest one up to now is compared, and without it the first row. */
   latest_by?: string;
   lower?: string;
   upper?: string;
@@ -35,6 +35,8 @@ export interface AlertInput {
   repeat: Repetition;
   include: Inclusion;
   destinations: readonly Destination[];
+  /** The first row is meant, also if it is the oldest. Absent from older servers. */
+  first_row_meant?: boolean;
 }
 
 export interface Outcome {
@@ -52,6 +54,8 @@ export interface Finding extends Outcome {
   fields?: readonly ResultColumn[];
   /** A column by which the first row is the oldest, although the alert reads it. */
   oldest_by?: string | null;
+  /** The column by which the result is a time series. A new alert then reads the latest row. */
+  series_by?: string | null;
 }
 
 /** A cancelled one says nothing, and the alert keeps its state. */

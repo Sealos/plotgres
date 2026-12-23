@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 
-import { Badge, Button, cx, ErrorBoundary } from "../ui";
+import { Badge, Button, cx, Dialog, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
@@ -41,6 +41,8 @@ interface ResultsTableProps {
   bare?: boolean;
   /** Sorts the question itself, so that the database looks at every row. Absent where that is not simple. */
   onSort?: ((column: ResultColumn, descending: boolean) => void) | undefined;
+  /** Whether the database can sort by a column. Every one is, unless this says no. */
+  canSort?: ((column: ResultColumn) => boolean) | undefined;
 }
 
 /**
@@ -97,7 +99,7 @@ function including(index: number) {
  * The snapshots of one ResultBuilder share their columns, so the position and the
  * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
-export function ResultsTable({ result, label, bare = false, onSort }: ResultsTableProps) {
+export function ResultsTable({ result, label, bare = false, onSort, canSort = () => true }: ResultsTableProps) {
   const [shown, setShown] = useState({ columns: result.columns, key: 0 });
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
@@ -121,7 +123,7 @@ export function ResultsTable({ result, label, bare = false, onSort }: ResultsTab
           const described = result.columns[column];
           setChosen(next && described && { ...described, ...next });
         }}
-        onKeep={sort === undefined || onSort === undefined ? undefined : () => {
+        onKeep={sort === undefined || onSort === undefined || !canSort(sort) ? undefined : () => {
           setChosen(undefined);
           onSort(sort, sort.descending);
         }}
@@ -130,7 +132,7 @@ export function ResultsTable({ result, label, bare = false, onSort }: ResultsTab
   );
 }
 
-interface GridProps extends Omit<ResultsTableProps, "onSort"> {
+interface GridProps extends Omit<ResultsTableProps, "onSort" | "canSort"> {
   sort: TableSort | undefined;
   /** Called when a heading was pressed. */
   onHeading: (column: number) => void;
@@ -176,6 +178,9 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
   const [intent, setIntent] = useState<Selection>();
   const [detail, setDetail] = useState<Position>();
   const [notice, setNotice] = useState("");
+  /** Whether it asks before other rows come. */
+  const [asking, setAsking] = useState(false);
+  const isLimited = result.limited === true && !result.truncated;
   // Until someone uses the table, nothing in it looks selected.
   const [used, setUsed] = useState(false);
   const focusActive = useRef(false);
@@ -553,9 +558,10 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
           {count(rowCount, "row")}, {count(columns.length, "column")}
         </span>
         {result.truncated && <Badge tone="warning">{sort === undefined ? "Cut at the limit, more rows exist" : "Only these rows are sorted, more exist"}</Badge>}
+        {isLimited && sort !== undefined && <Badge tone="warning">{`Only these ${count(rowCount, "row")} are sorted. The question has a limit, so there can be more`}</Badge>}
         {sort !== undefined && result.partial === true && <span>Sorted once all rows are here</span>}
         {onKeep !== undefined && result.partial !== true && (
-          <Button variant="quiet" onClick={onKeep}>{result.truncated ? "Sort all rows in the database" : "Keep this order in the question"}</Button>
+          <Button variant="quiet" onClick={() => { if (isLimited || result.truncated) { setAsking(true); } else { onKeep(); } }}>{result.truncated ? "Sort all rows in the database" : "Keep this order in the question"}</Button>
         )}
         {result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         <span role="status" className={styles.notice}>
@@ -574,6 +580,24 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
         Use the arrow keys to move, with Shift to select. Enter opens a cell. On a column heading, Enter
         sorts by the column, Space selects it, and Alt with the left or right arrow changes its width.
       </p>
+      {onKeep !== undefined && (
+        <Dialog
+          open={asking}
+          title="Other rows can come"
+          onClose={() => { setAsking(false); }}
+          actions={
+            <>
+              <Button onClick={() => { setAsking(false); }}>Cancel</Button>
+              <Button variant="primary" onClick={() => { setAsking(false); onKeep(); }}>Sort in the question</Button>
+            </>
+          }
+        >
+          <p>
+            {result.truncated ? "The result ends at the limit of the connection" : `The question returns at most ${count(rowCount, "row")}`}, and the order decides which rows these are.
+            With this one, the database can choose others than those that you see now. That also holds for dashboards, alerts and reports once you save the question.
+          </p>
+        </Dialog>
+      )}
       {/* Outside the grid, which would otherwise react to keys pressed in it. */}
       {detail !== undefined && detail.row < rowCount && (
         <CellDetail

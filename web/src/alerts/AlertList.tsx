@@ -10,8 +10,8 @@ import { describeSchedule, describeTime } from "../schedules/words";
 import { useSession } from "../session/session";
 import { Button, cx, Dialog, EmptyState, type ListColumn, ListTable, MenuItem, useToast } from "../ui";
 import { StateBadge } from "./StateBadge";
-import type { Alert, CheckWithMessages } from "./types";
-import { checkLatest, describeCondition, describeMessages, describeRead, describeState } from "./words";
+import type { Alert, AlertInput, CheckWithMessages } from "./types";
+import { checkLatest, keepFirst, describeCondition, describeMessages, describeRead, describeState } from "./words";
 
 const mutes = [{ hours: 1, label: "Mute for an hour" }, { hours: 24, label: "Mute for a day" }, { hours: 168, label: "Mute for a week" }];
 
@@ -34,12 +34,12 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
 
   const toast = useToast();
   const [turning, setTurning] = useState<string>();
-  /** Lets an alert that reads the oldest row read the latest one. */
-  async function readLatest(alert: Alert, by: string) {
+  /** Answers which row is meant by an alert that reads the oldest one. */
+  async function choose(alert: Alert, body: AlertInput, done: string) {
     setTurning(alert.id);
     try {
-      await api.request(`/api/alerts/${alert.id}`, { method: "PUT", body: checkLatest(alert, by) });
-      toast("success", `${alert.name} checks the latest row from now on.`);
+      await api.request(`/api/alerts/${alert.id}`, { method: "PUT", body });
+      toast("success", `${alert.name} ${done}`);
       onChanged();
     } catch (error) {
       toast("error", `The alert was not changed. ${describeError(error)}`);
@@ -65,15 +65,22 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const columns: ListColumn<Alert>[] = [
     {
       header: "Name",
-      cell: (alert) => { const { name, condition, titles = {}, oldest_by: oldest = null, schedule, question, owner, paused } = alert; return (
+      cell: (alert) => { const { name, condition, titles = {}, oldest_by: oldest = null, first_row_meant: isMeant = false, schedule, question, owner, paused } = alert; return (
         <>
           {isWhole && question !== null ? <Link to={`/questions/${question.id}`}>{name}</Link> : name}
           {isWhole && <span className={styles.detail}>{question === null ? (paused?.by === "archive" ? "Its question is in the archive" : "You have no access to its question any more") : `On ${question.name}`}</span>}
           <span className={styles.detail}>{describeCondition(condition, titles)}</span>
-          {oldest !== null && (
+          {oldest !== null && !isMeant && (
             <span className={cx(styles.detail, styles.warning)}>
               {`The first row was the oldest one by ${titles[oldest] ?? oldest}.`}
-              {owner.id === user.id && question !== null && <>{" "}<Button variant="quiet" pending={turning === alert.id} onClick={() => { void readLatest(alert, oldest); }}>Check the latest row</Button></>}
+              {owner.id === user.id && question !== null && (
+                <>
+                  {" "}
+                  <Button variant="quiet" aria-label={`Check the latest row for ${name}`} pending={turning === alert.id} onClick={() => { void choose(alert, checkLatest(alert, oldest), "checks the latest row from now on."); }}>Check the latest row</Button>
+                  {" "}
+                  <Button variant="quiet" aria-label={`Keep the first row for ${name}`} disabled={turning === alert.id} onClick={() => { void choose(alert, keepFirst(alert), "goes on with the first row."); }}>Keep the first row</Button>
+                </>
+              )}
             </span>
           )}
           <span className={styles.detail}>{describeSchedule(schedule)}</span>

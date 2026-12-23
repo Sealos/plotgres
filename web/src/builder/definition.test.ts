@@ -29,6 +29,8 @@ import {
   startWith,
   tablesOf,
   withPeriods,
+  type Filter,
+  waitsAgain,
 } from "./definition";
 import cases from "./column-names.json";
 import { fieldKey, fieldOf, insideKey, insideOf } from "./fields";
@@ -228,6 +230,19 @@ it("tells a filter that waits for a value from one that asks for an empty text",
   expect([waits("equals"), waits("in"), waits("between", "1", ""), waits("between", "1")]).toEqual([true, true, true, true]);
   expect([waits("equals", ""), waits("is_empty"), waits("between", "1", "2")]).toEqual([false, false, false]);
   expect(isUnfinished(newFilter({ operator: "equals", parameter: "city" }))).toBe(false);
+});
+
+it("holds the rows only if a filter that they had lost its value", () => {
+  const city = (...operands: string[]) => newFilter({ alias: "orders", column: "city", operator: "equals", operands });
+  const id = (...operands: string[]) => newFilter({ alias: "orders", column: "id", operator: "equals", operands });
+  const holds = (now: readonly Filter[], shown: readonly Filter[]) => waitsAgain({ filters: now }, { filters: shown });
+  expect(holds([city()], [city("Rome")])).toBe(true);
+  expect(holds([city(), id("1")], [city("Rome")])).toBe(true); // Another one came meanwhile.
+  expect(holds([id()], [city("Rome")])).toBe(true); // It got another column.
+  expect(holds([city()], [])).toBe(false);
+  expect(holds([city("Rome"), id()], [city("Rome")])).toBe(false);
+  expect(holds([city("Oslo"), id()], [city("Rome")])).toBe(false);
+  expect(holds([], [city("Rome")])).toBe(false);
 });
 
 it("says what a percentage of the period needs after its group is gone", () => {

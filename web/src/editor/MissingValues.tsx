@@ -34,13 +34,22 @@ interface MissingValuesProps {
 }
 
 /** Says why a query found nothing if a parameter had no value, which looks like missing data otherwise. */
-export function MissingValues({ declarations, sql = "", values = {}, result, onRequire }: MissingValuesProps) {
-  const missing = declarations.filter(({ name }) => values[name] === null && !handlesNull(sql, name));
+export function MissingValues({ declarations, sql, values = {}, result, onRequire }: MissingValuesProps) {
+  const missing = declarations.filter(({ name }) => values[name] === null && !handlesNull(sql ?? "", name));
   const [first] = missing;
   if (first === undefined || result === undefined || result.truncated || result.partial === true || !isNothing(result)) {
     return null;
   }
   const names = missing.map((parameter) => `“${labelOf(parameter)}”`).join(" and ");
+  if (sql === undefined) {
+    // Nobody here knows whether the question says itself what happens without a value.
+    return (
+      <div className={styles.missing} role="note">
+        <Icon name="warning" size={14} />
+        <p>{`${names} ${missing.length === 1 ? "has no value" : "have no value"}. If the question needs one, that can be why nothing was found.`}</p>
+      </div>
+    );
+  }
   return (
     <div className={styles.missing} role="note">
       <Icon name="warning" size={14} />

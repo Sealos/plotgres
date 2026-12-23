@@ -1,6 +1,6 @@
 import { Button, Checkbox, Icon, IconButton, Select, TextField } from "../ui";
 import styles from "./BuilderPanel.module.css";
-import { noticesAt, optionsOf } from "./choices";
+import { isSortable, noticesAt, optionsOf } from "./choices";
 import { useBuilding } from "./context";
 import {
   addColumn,
@@ -332,7 +332,6 @@ export function OrderSection() {
   const { columns, sorts, row_limit: limit } = definition;
   const sorted = new Set(sorts.map(({ column }) => column));
   const nameOf = (column: Column) => (column.label === "" ? columnName(column, definition, tables.category(column)) : column.label);
-  const canSort = (column: Column) => column.aggregate !== "" || optionsOf(choices, tables, column)?.sortable === true;
   const directionsOf = (column: Column) => {
     const category = column.each_element ? tables.element(column) : tables.category(column);
     const keepsType = column.aggregate === "" || column.aggregate === "minimum" || column.aggregate === "maximum";
@@ -348,7 +347,7 @@ export function OrderSection() {
       add="Add an order"
       groups={[{
         label: "Columns of the answer",
-        options: columns.flatMap((column, index) => (sorted.has(index) || !canSort(column) ? [] : [{ key: String(index), label: nameOf(column) }])),
+        options: columns.flatMap((column, index) => (sorted.has(index) || !isSortable(choices, tables, column) ? [] : [{ key: String(index), label: nameOf(column) }])),
       }].filter(({ options }) => options.length > 0)}
       empty="There is no other column to sort by."
       onAdd={(key) => {

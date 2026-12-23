@@ -6,7 +6,7 @@ import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { Kpi } from "./Kpi";
-import { type ChartSpec, type Drawing, goingOnNote, isBlank, latestOf, outsideNotes, percentage, prepareChart } from "./model";
+import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart } from "./model";
 import { leavesOutNames } from "./names";
 import { Pivot } from "./Pivot";
 
@@ -75,6 +75,9 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
   }, []);
   const lying = drawing !== undefined && size !== undefined && areLying(drawing, size.width, size.height) ? drawing : undefined;
   const latest = drawing === undefined || result.truncated || result.partial === true || (size?.height ?? 0) < enoughForLatest ? undefined : latestOf(drawing);
+  // Decided once, for the drawing and for what is said of it.
+  const width = size?.width ?? 0;
+  const averaged = useMemo(() => (drawing === undefined ? new Set<string>() : averagedSeries(drawing, hidden, width * Math.max(window.devicePixelRatio || 1, 1))), [drawing, hidden, width]);
   const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
   const shareOf = (key: string) => {
     const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
@@ -101,7 +104,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
   } else if (lying !== undefined) {
     content = <Bars chart={lying} width={size?.width ?? 0} />;
   } else if (size !== undefined) {
-    content = <ChartCanvas chart={prepared.chart} hidden={hidden} />;
+    content = <ChartCanvas chart={prepared.chart} hidden={hidden} averaged={averaged} />;
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
@@ -109,6 +112,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
   const advice = asTable || prepared.state !== "ready" ? undefined : prepared.advice;
   const notes = asTable || prepared.state !== "ready" ? [] : [
     ...prepared.notes,
+    ...(drawing === undefined || averagedNote(drawing, hidden, averaged) === "" ? [] : [averagedNote(drawing, hidden, averaged)]),
     // The latest value says it already.
     ...(drawing === undefined || latest?.before !== undefined || goingOnNote(drawing) === "" ? [] : [goingOnNote(drawing)]),
     ...(drawing === undefined ? [] : outsideNotes(drawing, hidden)),
@@ -121,7 +125,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
         <p className={styles.latest}>
           <strong>{latest.value}</strong>{" "}
           {latest.before === undefined
-            ? <span>Latest, {latest.at}</span>
+            ? <span>{latest.hasLater === true ? "Latest up to now" : "Latest"}, {latest.at}</span>
             : <span>so far in {latest.at}, which is not over yet. {latest.before.at}: {latest.before.value}</span>}
         </p>
       )}
