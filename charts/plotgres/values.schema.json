@@ -347,6 +347,13 @@
           ],
           "description": "PLOTGRES_PUBLIC_LINKS"
         },
+        "signedEmbedding": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_SIGNED_EMBEDDING"
+        },
         "embedOrigins": {
           "type": "array",
           "maxItems": 50,

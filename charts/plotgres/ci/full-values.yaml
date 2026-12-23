@@ -34,6 +34,7 @@ settings:
   alertsPerUser: 5
   reportsPerUser: 6
   publicLinks: true
+  signedEmbedding: true
   embedOrigins: [https://intranet.example.com, "http://localhost:3000"]
   apiTokens: true
   apiTokenMaxDays: 30
