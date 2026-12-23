@@ -63,6 +63,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
+| `internal/webhooks` | Sends messages to Microsoft Teams and to webhooks, and stores, shows and tests their addresses |
+| `internal/outbound` | The HTTP client of every channel, with the policy for addresses, and errors without addresses |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
 | `internal/connections` | Stored connections, their tests and grants |
@@ -95,7 +97,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/store/storetest` | The same with every migration, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
-| `internal/testslack` | The same for Slack. No test may reach the real one |
+| `internal/testslack` | The same for Slack, and with other hosts for Microsoft Teams and webhooks. No test may reach the real one |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |
@@ -166,7 +168,7 @@ server.Route{
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
 - A question or a dashboard can be private. `questions.Open` and `dashboards.open` know that. Whatever reads their tables in another way asks `library.MaySee`, or `library.RequireQuestion` in the transaction that stores or sends something about one, and uses `library.Listed` for lists. `TestPrivateItemsAreHidden` has every route that people use who are no administrators: add new ones there, with a request about something hidden, with a list that stays the same, or with the reason why it says nothing. `TestEveryPartAgreesWhoSeesWhat` compares all places that decide who sees something, for every role, level, folder and state: add a new place there too.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
-- To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address or a channel of Slack, may be used now. Ask it before the transaction. When a message to Slack fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`.
+- To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address, a channel of Slack or the name of a webhook, may be used now. Ask it before the transaction. When a message that is no email fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`. If it uses HTTP, take the client of `internal/outbound`. `Message.About` is for channels that programs read. [Webhooks](webhooks.md) promises its fields: add some, but never remove or rename one.
 - A long message has `Sections`, such as figures and tables, and `Files`. Each channel decides how much of it fits. If its content has to be stored until then, delete it with `Outbox.WhenFinished`.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
