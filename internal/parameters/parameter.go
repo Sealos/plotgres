@@ -45,6 +45,8 @@ type Parameter struct {
 	DefaultValues []string `json:"default_values,omitempty"`
 	// Required parameters cannot be NULL.
 	Required bool `json:"required"`
+	// Choices are what people can choose from, or nil.
+	Choices *Choices `json:"choices,omitempty"`
 }
 
 // Default is what the parameter has if nothing was entered.
@@ -179,6 +181,9 @@ func (t Template) Check(declared []Parameter) error {
 		}
 		defaults[p.Name] = value
 		defaultBytes += value.Bytes()
+	}
+	if err := CheckChoices(declared); err != nil {
+		return err
 	}
 	for _, name := range t.Names {
 		if types[name] == "" {

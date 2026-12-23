@@ -54,6 +54,8 @@ type Link struct {
 	// AlwaysOn is whether the settings of the server allow public links, whatever an
 	// administrator chose in Plotgres.
 	AlwaysOn bool
+	// ShowLists is whether visitors may see the lists of values of filters.
+	ShowLists bool
 }
 
 // ErrNotSignedIn is what Options.Authenticate returns for a request without a

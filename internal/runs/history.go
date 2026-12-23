@@ -181,7 +181,10 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	sql, version := &j.sql, (*int)(nil)
 	if user.Link != nil {
 		// The question has the SQL. Visitors can run it very often, and it can be long.
-		link, sql, version = &user.Link.ID, nil, &j.version
+		link, sql = &user.Link.ID, nil
+		if j.version > 0 { // Without a question, it is a list of values.
+			version = &j.version
+		}
 	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `

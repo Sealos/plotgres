@@ -1,0 +1,377 @@
+//go:build integration
+
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// fromColumn is a list of the values of a column of the table places.
+func fromColumn(column string, changes ...any) object {
+	return with(object{"from": "column", "schema": "public", "table": "places", "value_column": column}, changes...)
+}
+
+func on(pairs ...string) []object {
+	all := []object{}
+	for i := 0; i < len(pairs); i += 2 {
+		all = append(all, object{"on": pairs[i], "target": pairs[i+1]})
+	}
+	return all
+}
+
+func (a *api) places() {
+	a.t.Helper()
+	a.execData(`CREATE TABLE places (city text, code int, country text, name text, founded date);
+		INSERT INTO places VALUES ('Rome', 1, 'IT', 'Italy', '2020-01-01'), ('Milan', 2, 'IT', 'Italy', '2021-01-01'), ('Berlin', 3, 'DE', 'Germany', '2022-01-01'),
+			('Bonn', 4, 'DE', 'Germany', '2023-01-01'), ('Paris', 5, 'FR', 'France', '2024-01-01'), (NULL, 6, 'FR', 'France', NULL), ('Rome', 7, 'IT', 'Italy', NULL);
+		GRANT SELECT ON places TO ` + a.reader)
+}
+
+// listed describes a part of a list: value=label, and + at the end if there are more.
+func (r answer) listed(field string) string {
+	r.t.Helper()
+	body := r.want(http.StatusOK).decode()
+	var all []string
+	for _, item := range body[field].([]any) {
+		choice := item.(object)
+		text := choice["value"].(string)
+		if choice["label"] != text {
+			text += "=" + choice["label"].(string)
+		}
+		all = append(all, text)
+	}
+	if field == "choices" && body["more"] == true {
+		all = append(all, "+")
+	}
+	return strings.Join(all, " ")
+}
+
+func listPath(question, name string) string {
+	return "/api/questions/" + question + "/parameters/" + name + "/choices"
+}
+
+func TestListsOfParameters(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection("default_access", "view")
+	source := a.question(id, "SELECT country AS code, name, city FROM places WHERE city IS NOT NULL [[ AND country = {{only}} ]] ORDER BY name DESC", "parameters", []object{parameter("only", "text")})
+	byHand := object{"from": "values", "values": []object{{"value": "b", "label": "Second"}, {"value": "a", "label": ""}}}
+	question := a.question(id, "SELECT {{hand}}::text, {{city}}::text, {{country}}::text, {{number}}::int, {{named}}::text, {{asked}}::text", "parameters", []object{
+		parameter("hand", "text", "choices", byHand),
+		parameter("city", "text", "choices", fromColumn("city", "depends_on", on("country", "country"))),
+		several("country", "text", "choices", fromColumn("country", "label_column", "name")),
+		parameter("number", "integer", "choices", fromColumn("city")),
+		parameter("named", "text", "choices", object{"from": "question", "question_id": source, "depends_on": on("country", "only")}),
+		parameter("asked", "text", "choices", object{"from": "question", "question_id": source, "value_column": "city"}),
+	})
+	viewer := a.person("Viewer", server.RoleViewer)
+	for _, test := range []struct {
+		name string
+		body object
+		want string
+	}{
+		{"hand", object{}, "b=Second a"},
+		{"hand", object{"search": "SEC"}, "b=Second"},
+		{"city", object{}, "Berlin Bonn Milan Paris Rome"},
+		{"city", object{"search": "%"}, ""},
+		{"city", object{"values": object{"country": []string{"IT", "FR"}}}, "Milan Paris Rome"},
+		{"city", object{"values": object{"country": "DE"}, "search": " bo"}, "Bonn"},
+		{"city", object{"values": object{"country": "' OR true --"}}, ""},
+		{"country", object{}, "FR=France DE=Germany IT=Italy"},
+		{"country", object{"search": "ger"}, "DE=Germany"},
+		// What the parameter does not take cannot be chosen.
+		{"number", object{}, ""},
+		{"named", object{}, "IT=Italy DE=Germany FR=France"},
+		{"named", object{"values": object{"country": "DE"}}, "DE=Germany"},
+		{"asked", object{}, "Rome Milan Berlin Bonn Paris"},
+	} {
+		if got := viewer.send("POST", listPath(question, test.name), test.body).listed("choices"); got != test.want {
+			t.Errorf("%s with %v: %q, want %q", test.name, test.body, got, test.want)
+		}
+	}
+	if got := viewer.send("POST", listPath(question, "country"), object{"selected": []string{"IT", "XX", "FR"}}).listed("selected"); got != "IT=Italy FR=France" {
+		t.Errorf("the labels are %q", got)
+	}
+	viewer.send("POST", listPath(question, "unknown"), object{}).wantError(http.StatusNotFound, "not_found")
+	viewer.send("POST", listPath(question, "city"), object{"search": strings.Repeat("x", 201)}).wantError(http.StatusUnprocessableEntity, "invalid_search")
+	// A list accepts other values, unless its author says otherwise.
+	run := "/api/questions/" + question + "/run"
+	if r := viewer.runAt(run, object{"values": object{"city": "Atlantis", "hand": "c"}}); r.failure() != nil {
+		t.Errorf("another value: %v", r.last)
+	}
+
+	// Someone who may not explore does not learn where a list comes from, but an editor does.
+	seen := viewer.send("GET", "/api/questions/"+question, nil).want(http.StatusOK).body
+	if strings.Contains(seen, "places") || strings.Contains(seen, source) || strings.Contains(seen, "Second") || !strings.Contains(seen, `{"from":"","depends_on":[{"on":"country"}],"hidden":true}`) {
+		t.Errorf("a viewer sees %s", seen)
+	}
+	saved := a.admin.send("GET", "/api/questions/"+question, nil).want(http.StatusOK).decode()
+	if got := fmt.Sprint(saved["parameters"].([]any)[1].(object)["choices"]); got != "map[depends_on:[map[on:country target:country]] from:column schema:public table:places value_column:city]" {
+		t.Errorf("the list was saved as %s", got)
+	}
+	// A new list asks nothing else, so a stored result stays.
+	a.admin.send("PUT", "/api/questions/"+question, with(questionOn(id, saved["sql"].(string)), "version", 1, "parameters", saved["parameters"])).want(http.StatusOK)
+	if got := scan[int](t, a.metadata, "SELECT query_version FROM plotgres.questions WHERE id = $1", question); got != 1 {
+		t.Errorf("the version of the query is %d", got)
+	}
+
+	a.admin.send("DELETE", "/api/questions/"+source, nil).want(http.StatusNoContent)
+	viewer.send("POST", listPath(question, "asked"), object{}).wantError(http.StatusUnprocessableEntity, "choices_failed")
+	a.execData("ALTER TABLE places RENAME city TO town")
+	broken := viewer.send("POST", listPath(question, "city"), object{"refresh": true})
+	broken.wantError(http.StatusUnprocessableEntity, "choices_failed")
+	if strings.Contains(broken.body, "city") || strings.Contains(broken.body, "places") {
+		t.Errorf("the error names the column: %s", broken.body)
+	}
+}
+
+func TestListsAreChecked(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection()
+	private := a.sql(id, "Owner").questionIn(library.Personal, id)
+	colleague := a.sql(id, "Colleague")
+	values := func(all ...object) object { return object{"from": "values", "values": all} }
+	for name, declared := range map[string][]object{
+		"no source":       {parameter("a", "text", "choices", object{"from": "table"})},
+		"nothing in it":   {parameter("a", "text", "choices", values())},
+		"twice":           {parameter("a", "text", "choices", values(object{"value": "x"}, object{"value": "x", "label": "y"}))},
+		"no column":       {parameter("a", "text", "choices", object{"from": "column", "schema": "public", "table": "places"})},
+		"a period":        {parameter("a", "period", "choices", fromColumn("city"))},
+		"unknown parent":  {parameter("a", "text", "choices", fromColumn("city", "depends_on", on("b", "country")))},
+		"itself":          {parameter("a", "text", "choices", fromColumn("city", "depends_on", on("a", "country")))},
+		"no target":       {parameter("a", "text", "choices", fromColumn("city", "depends_on", on("b", ""))), parameter("b", "text")},
+		"a circle":        {parameter("a", "text", "choices", fromColumn("city", "depends_on", on("b", "country"))), parameter("b", "text", "choices", fromColumn("country", "depends_on", on("a", "city")))},
+		"private to them": {parameter("a", "text", "choices", object{"from": "question", "question_id": private})},
+		"not there":       {parameter("a", "text", "choices", object{"from": "question", "question_id": missingID})},
+	} {
+		a.t.Log(name)
+		colleague.send("POST", "/api/questions", questionOn(id, "SELECT 1", "parameters", declared)).wantError(http.StatusUnprocessableEntity, "invalid_choices")
+	}
+	colleague.send("POST", "/api/questions", questionOn(id, "SELECT 1", "parameters", []object{parameter("a", "integer", "choices", values(object{"value": "x"}))})).
+		wantError(http.StatusUnprocessableEntity, "invalid_parameter_value")
+}
+
+// Only the values of a list are accepted where its author wants it, whoever runs the question.
+func TestOnlyListedValues(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.places()
+	id := a.connection("default_access", "view")
+	question := a.question(id, "SELECT {{city}}::text || coalesce({{country}}::text, '')", "parameters", []object{
+		parameter("city", "text", "default_value", "Anywhere", "choices", fromColumn("city", "only", true, "depends_on", on("country", "country"))),
+		parameter("country", "text", "choices", object{"from": "values", "only": true, "values": []object{{"value": "IT"}, {"value": "DE"}}}),
+	})
+	viewer := a.person("Viewer", server.RoleViewer)
+	run := "/api/questions/" + question + "/run"
+	for want, values := range map[string]object{"Anywhere": {}, "Rome": {"city": "Rome"}, "RomeIT": {"city": "Rome", "country": "IT"}, "AnywhereDE": {"country": "DE"}} {
+		if r := viewer.runAt(run, object{"values": values}); r.failure() != nil || rowsOf(r) != want {
+			t.Errorf("%v: %v %v", values, r.rows, r.last)
+		}
+	}
+	for _, values := range []object{{"city": "Atlantis"}, {"city": "rome"}, {"city": "Rome", "country": "DE"}, {"country": "FR"}} {
+		viewer.send("POST", run, object{"values": values}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+	}
+
+	open := a.question(id, "SELECT {{city}}::text", "parameters", []object{several("city", "text")})
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{with(cardFor(open), "mappings", feeds("city", "city"))},
+		"filters": []object{with(filter("city", "text"), "multiple", true, "label", "Town", "choices", fromColumn("city", "only", true, "connection_id", id))}}).want(http.StatusCreated).decode()
+	card := runPath(board, cardsOf(board)[0])
+	if got := viewer.rowOf(card, object{"city": []string{"Rome", "Bonn"}}); got != `{"Rome","Bonn"}` && got != "{Rome,Bonn}" {
+		t.Errorf("listed values give %s", got)
+	}
+	viewer.send("POST", card, object{"filters": object{"city": []string{"Rome", "Atlantis"}}}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+	link, _ := a.admin.share(board["id"].(string), object{})
+	shown, cards := link.cards()
+	link.run(shown, cards[0], object{"city": "Atlantis"}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+	link.run(shown, cards[0], object{"city": "Rome"}).want(http.StatusOK)
+}
+
+// A list never shows more than what the person who asks may read at that moment.
+func TestListsNeedTheAccessOfWhoAsks(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	a.places()
+	open, secret := a.connection("name", "Open", "default_access", "view"), a.connection("name", "Secret")
+	people := a.question(secret, "SELECT city FROM places WHERE city IS NOT NULL ORDER BY 1")
+	question := a.question(open, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "choices", object{"from": "question", "question_id": people})})
+	card := with(cardFor(question), "mappings", feeds("city", "city"))
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{card, with(cardFor(question), "y", 5, "mappings", feeds("city", "column"))},
+		"filters": []object{with(filter("city", "text"), "choices", object{"from": "question", "question_id": people}), with(filter("column", "text"), "choices", fromColumn("city", "connection_id", secret))},
+	}).want(http.StatusCreated).decode()
+	filterPath := func(index int) string {
+		return "/api/dashboards/" + board["id"].(string) + "/filters/" + filtersOf(board)[index]["id"].(string) + "/choices"
+	}
+	viewer := a.person("Viewer", server.RoleViewer)
+	paths := []string{listPath(question, "city"), filterPath(0), filterPath(1)}
+	refused := func(when string) {
+		t.Helper()
+		for _, path := range paths {
+			if r := viewer.send("POST", path, object{}); r.status < 400 || strings.Contains(r.body, "Rome") {
+				t.Errorf("%s, %s gives %d %s", when, path, r.status, r.body)
+			}
+		}
+	}
+	refused("without access")
+	a.grant(secret, viewer, access.View)
+	for _, path := range paths {
+		if got := viewer.send("POST", path, object{}).listed("choices"); got != "Berlin Bonn Milan Paris Rome" {
+			t.Errorf("with access, %s gives %q", path, got)
+		}
+	}
+	// What was read a moment ago is of no use without the access.
+	a.grant(secret, viewer, access.None)
+	refused("after the access ended")
+	a.grant(secret, viewer, access.View)
+
+	// It is kept for one person, and read again on demand.
+	a.execData("INSERT INTO places VALUES ('Aachen')")
+	if got := viewer.send("POST", paths[0], object{}).listed("choices"); strings.Contains(got, "Aachen") {
+		t.Errorf("the list was not kept: %s", got)
+	}
+	other := a.person("Other", server.RoleViewer)
+	a.grant(secret, other, access.View)
+	if got := other.send("POST", paths[0], object{}).listed("choices"); !strings.HasPrefix(got, "Aachen ") {
+		t.Errorf("another person gets %s", got)
+	}
+	if got := viewer.send("POST", paths[0], object{"refresh": true}).listed("choices"); !strings.HasPrefix(got, "Aachen ") {
+		t.Errorf("after a refresh: %s", got)
+	}
+
+	// Only somebody who may explore a connection offers its columns to others.
+	editor := a.person("Editor", server.RoleEditor)
+	a.grant(secret, editor, access.View)
+	draft := object{"name": "Board", "cards": []object{card}, "filters": []object{with(filter("city", "text"), "choices", fromColumn("city", "connection_id", secret))}}
+	editor.send("POST", "/api/dashboards", draft).wantError(http.StatusForbidden, "forbidden")
+	try := object{"parameter": "p", "parameters": []object{parameter("p", "text", "choices", fromColumn("city", "connection_id", secret))}}
+	editor.send("POST", "/api/choices", try).wantError(http.StatusForbidden, "forbidden")
+	viewer.send("POST", "/api/choices", try).wantError(http.StatusForbidden, "forbidden")
+	// They keep such a list when they change something else, and do not learn where it comes from.
+	path := "/api/dashboards/" + board["id"].(string)
+	seen := editor.send("GET", path, nil).want(http.StatusOK)
+	if strings.Contains(seen.body, "places") {
+		t.Errorf("the editor learns the table: %s", seen.body)
+	}
+	shown := seen.decode()
+	next := []object{}
+	for _, f := range filtersOf(shown) {
+		next = append(next, sent(f, "choices", f["choices"], "label", "New"))
+	}
+	editor.send("PUT", path, object{"name": "Board", "version": 1, "filters": next, "known_filters": known(shown), "cards": []object{keep(cardsOf(shown)[0]), keep(cardsOf(shown)[1])}}).want(http.StatusOK)
+	if got := viewer.send("POST", paths[2], object{"refresh": true}).listed("choices"); !strings.HasPrefix(got, "Aachen ") {
+		t.Errorf("after the change of the editor: %q", got)
+	}
+	a.grant(secret, editor, access.Explore)
+	editor.send("POST", "/api/dashboards", draft).want(http.StatusCreated)
+	if got := editor.send("POST", "/api/choices", with(try, "search", "ro")).listed("choices"); got != "Rome" {
+		t.Errorf("a draft gives %q", got)
+	}
+	editor.send("POST", "/api/choices", object{"parameter": "p", "parameters": []object{parameter("p", "text", "choices", with(fromColumn("rolname", "connection_id", secret), "schema", "pg_catalog", "table", "pg_roles"))}}).
+		wantError(http.StatusUnprocessableEntity, "choices_failed")
+
+	// A filter that acts only on cards that somebody cannot see is not there for them.
+	hidden := a.admin.send("POST", "/api/dashboards", object{"name": "Hidden", "filters": []object{with(filter("city", "text"), "choices", fromColumn("city", "connection_id", open))}, "cards": []object{
+		with(cardFor(a.question(secret, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})), "mappings", feeds("city", "city"))}}).want(http.StatusCreated).decode()
+	a.grant(secret, viewer, access.None)
+	viewer.send("POST", "/api/dashboards/"+hidden["id"].(string)+"/filters/"+filtersOf(hidden)[0]["id"].(string)+"/choices", object{}).wantError(http.StatusNotFound, "not_found")
+}
+
+// With row-level security, each person has other values.
+func TestListsKnowWhoAsks(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData(`CREATE TABLE places (city text, owner text); ALTER TABLE places ENABLE ROW LEVEL SECURITY;
+		CREATE POLICY own ON places USING (owner = current_setting('plotgres.user', true)); GRANT SELECT ON places TO ` + a.reader)
+	id := a.connection("default_access", "view", "expose_user_identity", true)
+	question := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "choices", fromColumn("city"))})
+	for _, name := range []string{"Ada", "Bo"} {
+		p := a.person(name, server.RoleViewer)
+		a.execData(fmt.Sprintf("INSERT INTO places VALUES ('of %s', '%s')", name, p.email))
+		if got := p.send("POST", listPath(question, "city"), object{}).listed("choices"); got != "of "+name {
+			t.Errorf("%s gets %q", name, got)
+		}
+	}
+}
+
+func TestVisitorsSeeListsOnlyIfTheMakerAllowsIt(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.places()
+	id := a.connection()
+	maker := a.person("Maker", server.RoleEditor)
+	a.grant(id, maker, access.SQL)
+	question := a.question(id, "SELECT {{city}}::text, {{country}}::text", "parameters", []object{parameter("city", "text"), parameter("country", "text")})
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{with(cardFor(question), "mappings", feeds("city", "city", "country", "country"))}, "filters": []object{
+		with(filter("city", "text"), "choices", fromColumn("city", "connection_id", id, "depends_on", on("country", "country"))),
+		with(filter("country", "text"), "choices", object{"from": "values", "values": []object{{"value": "IT", "label": "Italy"}}}),
+		with(filter("unused", "text"), "choices", fromColumn("name", "connection_id", id)),
+	}}).want(http.StatusCreated).decode()
+	list := func(v *visitor, name string, body object) answer {
+		return v.send("POST", "/api/public/filters/"+name+"/choices", body)
+	}
+	silent, _ := maker.share(board["id"].(string), object{})
+	if body := silent.open().want(http.StatusOK).body; strings.Contains(body, "choices") || strings.Contains(body, "Italy") {
+		t.Errorf("a link without lists shows %s", body)
+	}
+	for _, name := range []string{"city", "country", "unused", "other"} {
+		list(silent, name, object{}).wantError(http.StatusUnprocessableEntity, "choices_failed")
+	}
+	allowed, linkID := maker.share(board["id"].(string), object{"show_lists": true})
+	if body := allowed.open().want(http.StatusOK).body; !strings.Contains(body, `"choices":{"from":"","depends_on":[{"on":"country"}],"hidden":true}`) || strings.Contains(body, "places") {
+		t.Errorf("a link with lists shows %s", body)
+	}
+	if got := list(allowed, "city", object{"filters": object{"country": "IT"}}).listed("choices"); got != "Milan Rome" {
+		t.Errorf("a visitor gets %q", got)
+	}
+	if got := list(allowed, "country", object{}).listed("choices"); got != "IT=Italy" {
+		t.Errorf("a visitor gets %q", got)
+	}
+	list(allowed, "unused", object{}).wantError(http.StatusUnprocessableEntity, "choices_failed")
+	if got := fmt.Sprint(a.admin.events("?kind=sharing")); !strings.Contains(got, "share_lists") {
+		t.Errorf("the audit log does not say it: %s", got)
+	}
+	a.grant(id, maker, access.None)
+	list(allowed, "city", object{}).gone("without the access of the maker")
+	a.grant(id, maker, access.SQL)
+	list(allowed, "city", object{}).want(http.StatusOK)
+	maker.send("DELETE", "/api/share-links/"+linkID, nil).want(http.StatusNoContent)
+	list(allowed, "city", object{}).gone("after it was withdrawn")
+}
+
+func TestLongListsAreSearchedByTheDatabase(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData("CREATE TABLE places AS SELECT 'Place ' || to_char(n, 'FM00000') AS city, n AS number FROM generate_series(1, 6000) n; GRANT SELECT ON places TO " + a.reader)
+	id := a.connection("default_access", "view", "row_limit", 10_000)
+	question := a.question(id, "SELECT {{city}}::text, {{number}}::int", "parameters", []object{
+		parameter("city", "text", "choices", fromColumn("city", "only", true)), parameter("number", "integer", "choices", fromColumn("number"))})
+	send := func(name string, body object) answer { return a.admin.send("POST", listPath(question, name), body) }
+	if got := send("city", object{}).listed("choices"); !strings.HasPrefix(got, "Place 00001 ") || !strings.HasSuffix(got, "Place 00100 +") {
+		t.Errorf("the beginning is %q", got)
+	}
+	if got := send("city", object{"search": "05999"}).listed("choices"); got != "Place 05999" {
+		t.Errorf("the end is %q", got)
+	}
+	if got := send("city", object{"selected": []string{"Place 05998", "Place 07000"}}).listed("selected"); got != "Place 05998" {
+		t.Errorf("looked up: %q", got)
+	}
+	if got := send("number", object{"search": "499"}).listed("choices"); !strings.HasPrefix(got, "499 1499 2499") {
+		t.Errorf("numbers: %q", got)
+	}
+	run := "/api/questions/" + question + "/run"
+	if r := a.admin.runAt(run, object{"values": object{"city": "Place 05997"}}); r.failure() != nil {
+		t.Errorf("a value at the end: %v", r.last)
+	}
+	a.admin.send("POST", run, object{"values": object{"city": "Place 07000"}}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+}

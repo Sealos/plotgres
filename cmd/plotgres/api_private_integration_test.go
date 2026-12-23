@@ -50,6 +50,15 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 	question := owner.questionIn(library.Personal, connection)
 	dashboard := owner.dashboardIn(library.Personal, cardFor(question))
 	card := cardsOf(owner.send("GET", "/api/dashboards/"+dashboard, nil).want(http.StatusOK).decode())[0]["id"].(string)
+	list := object{"from": "values", "values": []object{{"value": "x"}}}
+	listed := owner.send("POST", "/api/questions", questionOn(connection, "SELECT {{city}}::text", "folder_id", library.Personal, "parameters",
+		[]object{parameter("city", "text", "choices", list)})).want(http.StatusCreated).id()
+	filtered := owner.send("POST", "/api/dashboards", object{"name": "Listed", "folder_id": library.Personal, "cards": []object{with(cardFor(listed), "mappings", feeds("city", "city"))},
+		"filters": []object{with(filter("city", "text"), "choices", list)}}).want(http.StatusCreated).decode()
+	filterID := filtersOf(filtered)[0]["id"].(string)
+	if got := owner.send("POST", "/api/dashboards/"+filtered["id"].(string)+"/filters/"+filterID+"/choices", object{}).listed("choices"); got != "x" {
+		t.Errorf("the owner gets the list %q", got)
+	}
 	schedule := owner.schedule(question, daily)
 	if schedule["schedule"] == nil {
 		t.Errorf("a private question has no schedule: %v", schedule)
@@ -64,6 +73,8 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		{"POST", "/api/questions/ID/run", question, object{}},
 		{"POST", "/api/questions/ID/run", question, object{"stored": true}},
 		{"POST", "/api/questions/ID/export", question, object{}},
+		{"POST", "/api/questions/ID/parameters/city/choices", listed, object{}},
+		{"POST", "/api/dashboards/ID/filters/" + filterID + "/choices", filtered["id"].(string), object{}},
 		{"GET", "/api/questions/ID/schedule", question, nil},
 		{"PUT", "/api/questions/ID/schedule", question, daily},
 		{"DELETE", "/api/questions/ID/schedule", question, nil},
@@ -121,7 +132,7 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 	a.admin.send("GET", "/api/questions/"+question, nil).want(http.StatusOK)
 	a.admin.send("GET", "/api/dashboards/"+dashboard, nil).want(http.StatusOK)
 	private := a.admin.send("GET", "/api/library/private", nil).want(http.StatusOK)
-	if items := private.decode()["items"].([]any); len(items) != 2 || items[0].(object)["owner"].(object)["name"] != "Owner" {
+	if items := private.decode()["items"].([]any); len(items) != 4 || items[0].(object)["owner"].(object)["name"] != "Owner" {
 		t.Errorf("private items = %s", private.body)
 	}
 	if answer := owner.send("POST", "/api/questions/"+question+"/run", object{}); parse(t, answer.want(http.StatusOK).body).failure() != nil {

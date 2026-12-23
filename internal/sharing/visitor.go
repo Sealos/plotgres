@@ -77,10 +77,10 @@ func (s *Service) find(ctx context.Context, token string) (visitedLink, error) {
 		return v, access.ErrLinkGone
 	}
 	err = s.db.QueryRow(ctx, `
-		SELECT l.id::text, l.dashboard_id::text, l.card_id::text, u.id::text, u.email, u.name, u.role
+		SELECT l.id::text, l.dashboard_id::text, l.card_id::text, l.show_lists, u.id::text, u.email, u.name, u.role
 		FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
 		WHERE l.token_hash = $1 AND `+access.ValidLink("$2::boolean"), hashToken(token), v.AlwaysOn).
-		Scan(&v.ID, &v.dashboardID, &v.cardID, &v.maker.ID, &v.maker.Email, &v.maker.Name, &v.maker.Role)
+		Scan(&v.ID, &v.dashboardID, &v.cardID, &v.ShowLists, &v.maker.ID, &v.maker.Email, &v.maker.Name, &v.maker.Role)
 	if isNoRows(err) {
 		return v, access.ErrLinkGone
 	}
@@ -129,6 +129,18 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, visited visitedLin
 		return
 	}
 	s.runner.RunForVisitor(w, r, runs.Visit{DashboardID: visited.dashboardID, CardID: cardID, Version: in.Version, Filters: in.Filters})
+}
+
+// list answers with the values of a filter, if the link shows them.
+func (s *Service) list(w http.ResponseWriter, r *http.Request, visited visitedLink) {
+	var in struct {
+		runs.ListSearch
+		Filters dashboards.FilterValues `json:"filters"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	s.runner.ListForVisitor(w, r, runs.VisitedList{DashboardID: visited.dashboardID, CardID: visited.cardID, Filter: r.PathValue("name"), Search: in.ListSearch, Filters: in.Filters})
 }
 
 // failVisitor hides that something else than the link is missing, such as a dashboard that was

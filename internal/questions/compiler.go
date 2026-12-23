@@ -275,8 +275,8 @@ func (s *Service) compile(r *http.Request, connectionID string, in builderInput)
 	return answer, nil
 }
 
-// choices are what can be added to a definition.
-type choices struct {
+// builderChoices are what can be added to a definition.
+type builderChoices struct {
 	Joins []builder.JoinSuggestion `json:"joins"`
 	// MultiplyingJoins are the indexes of the joins it has that can repeat rows.
 	MultiplyingJoins []int `json:"multiplying_joins"`
@@ -293,7 +293,7 @@ func (s *Service) choices(r *http.Request, connectionID string, in builderInput)
 	if err != nil {
 		return nil, err
 	}
-	answer := choices{
+	answer := builderChoices{
 		Joins: builder.SuggestJoins(known, *in.Definition), Types: builder.OptionsForTables(known, *in.Definition),
 		MultiplyingJoins: builder.MultiplyingJoins(known, *in.Definition),
 		JSONTypes:        map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),

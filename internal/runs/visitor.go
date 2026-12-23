@@ -12,7 +12,6 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/dashboards"
-	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/results"
@@ -42,11 +41,8 @@ type Visit struct {
 func (s *Service) RunForVisitor(w http.ResponseWriter, r *http.Request, visit Visit) {
 	r = r.WithContext(query.InBackground(r.Context()))
 	j, _, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
-		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), visit.DashboardID, visit.CardID, &visit.Version)
-		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
-			return card.ValuesForVisitor(visit.Filters, declared)
-		}, err
-	})
+		return s.cardToRun(r, tx, Card{DashboardID: visit.DashboardID, ID: visit.CardID, Filters: visit.Filters}, &visit.Version)
+	}, true)
 	j.visitor, j.acceptStored = true, true
 	if err != nil {
 		s.refuse(w, r, j, err)
@@ -151,6 +147,7 @@ func (s *Service) refuse(w http.ResponseWriter, r *http.Request, j job, err erro
 
 var (
 	errCardFailed = server.Invalid("card_failed", "This card cannot be shown now.")
+	errListFailed = server.Invalid("choices_failed", "This list cannot be shown now.")
 	errCardSlow   = server.Invalid("card_slow", "This card took too long.")
 	errChanged    = &server.APIError{Status: http.StatusConflict, Code: "dashboard_changed", Message: "This was changed just now. Load it again."}
 	// ErrBusy asks a visitor to come again.
@@ -167,6 +164,8 @@ func toVisitor(code string) *server.APIError {
 		return errChanged
 	case "too_many_queries", "shutting_down", ErrBusy.Code:
 		return ErrBusy
+	case errListFailed.Code:
+		return errListFailed
 	case "query_timed_out":
 		return errCardSlow
 	}

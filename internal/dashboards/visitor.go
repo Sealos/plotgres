@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -41,6 +42,8 @@ type visitorFilter struct {
 	DefaultValues []string `json:"default_values,omitempty"`
 	// Required is whether some card shows nothing without a value.
 	Required bool `json:"required"`
+	// Choices are there if the link shows lists. It says nothing about where they come from.
+	Choices *parameters.Choices `json:"choices,omitempty"`
 }
 
 type visitorCard struct {
@@ -102,7 +105,7 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	}
 	for _, f := range dashboard.Filters {
 		if acts, required := actsOn(f.filter, shown); acts {
-			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues, required})
+			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues, required, listFor(visitor, f.filter)})
 		}
 	}
 	closeGaps(shown)
@@ -113,6 +116,36 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
 	}
 	return view, nil
+}
+
+func listFor(visitor server.User, f filter) *parameters.Choices {
+	if !visitor.Link.ShowLists {
+		return nil
+	}
+	return f.Choices.ForUse()
+}
+
+// ListForVisitor is FilterWithList for the visitor of the current user, by the name of the filter. It
+// has to do something on what the link shows.
+func ListForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *string, name string) (parameters.Parameter, []parameters.Parameter, error) {
+	visitor := server.CurrentUser(ctx)
+	view, err := OpenForVisitor(ctx, tx, dashboardID, cardID)
+	if err != nil {
+		return parameters.Parameter{}, nil, err
+	}
+	filters, err := findFilters(ctx, tx, dashboardID)
+	if err != nil {
+		return parameters.Parameter{}, nil, err
+	}
+	shown := slices.DeleteFunc(filters, func(f filter) bool {
+		return !slices.ContainsFunc(view.Filters, func(other visitorFilter) bool { return other.Name == f.Name })
+	})
+	all := declared(shown)
+	i := slices.IndexFunc(all, func(p parameters.Parameter) bool { return p.Name == name })
+	if i < 0 || all[i].Choices == nil || !visitor.Link.ShowLists {
+		return parameters.Parameter{}, nil, access.ErrNotFound
+	}
+	return all[i], all, nil
 }
 
 // closeGaps moves cards up as far as they go, as the web app does while somebody arranges them.
@@ -191,6 +224,14 @@ type FilterError struct{ *server.APIError }
 
 // Unwrap returns the answer.
 func (e FilterError) Unwrap() error { return e.APIError }
+
+// AboutFilters makes an error about a list one that visitors may read too.
+func AboutFilters(err error) error {
+	if known := new(server.APIError); errors.As(err, &known) && known.Code == "value_not_listed" {
+		return FilterError{known}
+	}
+	return err
+}
 
 // ValuesForVisitor is Values, whose errors are a FilterError if a visitor may read them.
 func (c CardQuery) ValuesForVisitor(given FilterValues, declared []parameters.Parameter) (parameters.Values, error) {

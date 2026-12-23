@@ -45,6 +45,7 @@ type Service struct {
 	results     *results.Service
 	flights     *flights
 	answers     *answers
+	lists       *listCache
 	export      ExportLimits
 }
 
@@ -52,7 +53,7 @@ type Service struct {
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
 	recheck access.Recheck, compiler *questions.Compiler, calendars *calendar.Source, results *results.Service, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export}
+	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), export}
 }
 
 // Routes returns the endpoints of this package.
@@ -65,6 +66,10 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
+
+		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfQuestion)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/filters/{filter_id}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfDashboard)},
+		{Method: http.MethodPost, Path: "/api/choices", Access: server.Editor, Handler: http.HandlerFunc(s.listOfDraft)},
 
 		{Method: http.MethodGet, Path: "/api/executions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwn)},
 		{Method: http.MethodGet, Path: "/api/executions/all", Access: server.Administrator, Handler: http.HandlerFunc(s.listAll)},
@@ -123,11 +128,16 @@ type job struct {
 	// that is delivered.
 	acceptStored bool
 	stored       *results.Stored
+	// needed is what the user needs, if it is not what need says otherwise.
+	needed *access.Need
 }
 
 // need is what the user needs until they have the last row, whether the query runs or its
 // result is stored.
 func (j job) need() access.Need {
+	if j.needed != nil {
+		return *j.needed
+	}
 	if j.questionID != nil {
 		return access.Need{ConnectionID: j.connectionID, Level: access.View, QuestionID: *j.questionID}
 	}
@@ -270,7 +280,7 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	}
 	j, ok, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
 		return id, func([]parameters.Parameter) (parameters.Values, error) { return in.Values, nil }, nil
-	})
+	}, true)
 	j.acceptStored = in.Stored
 	return j, ok, err
 }
@@ -296,11 +306,8 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 		return job{}, false, err
 	}
 	j, ok, err := s.saved(r, func(tx pgx.Tx) (string, valuesFor, error) {
-		card, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, cardID, in.Version)
-		return card.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
-			return card.Values(in.Filters, declared)
-		}, err
-	})
+		return s.cardToRun(r, tx, Card{DashboardID: dashboardID, ID: cardID, Filters: in.Filters}, in.Version)
+	}, true)
 	j.dashboardID, j.acceptStored = dashboardID, in.Stored
 	return j, ok, err
 }
@@ -309,8 +316,30 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 // access to the question was checked.
 type valuesFor func(declared []parameters.Parameter) (parameters.Values, error)
 
-// saved runs the question that find names.
-func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, error)) (job, bool, error) {
+// cardToRun finds the question of a card, and gives it the values of the filters once their lists
+// allow them.
+func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int) (string, valuesFor, error) {
+	user := server.CurrentUser(r.Context())
+	found, err := dashboards.CardToRun(r.Context(), tx, user, card.DashboardID, card.ID, version)
+	if err != nil {
+		return "", nil, err
+	}
+	filters, err := found.Listed(r.Context(), tx, user, card.DashboardID)
+	return found.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
+		values, err := found.ValuesForVisitor(card.Filters, declared)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkListed(r, listOwner{}, filters, card.Filters.Given()); err != nil {
+			return nil, dashboards.AboutFilters(err)
+		}
+		return values, nil
+	}, err
+}
+
+// saved runs the question that find names. With checked, a value has to be in the list of its
+// parameter, where that is the only choice.
+func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, error), checked bool) (job, bool, error) {
 	var (
 		q       questions.Question
 		level   access.Level
@@ -343,6 +372,11 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	values, err := resolve(used)
 	if err != nil {
 		return job{}, false, err
+	}
+	if checked {
+		if err := s.checkListed(r, listOwner{connectionID: q.Connection.ID, questionID: q.ID}, q.Parameters, values); err != nil {
+			return job{}, false, err
+		}
 	}
 	now, err := s.calendar(r.Context(), &j, q.Parameters, values)
 	if err != nil {

@@ -32,3 +32,52 @@ ALTER TABLE plotgres.report_filters
     ADD COLUMN position integer NOT NULL DEFAULT 1 CHECK (position BETWEEN 1 AND 1000),
     DROP CONSTRAINT report_filters_pkey,
     ADD PRIMARY KEY (report_id, filter_id, position);
+
+-- The values that people can choose for a parameter of a question or a filter of a dashboard:
+-- written by hand, the values of a column, or the result of another question.
+CREATE TABLE plotgres.choice_lists (
+    id               uuid    PRIMARY KEY DEFAULT gen_random_uuid(),
+    question_id      uuid,
+    parameter_name   text,
+    filter_id        uuid    REFERENCES plotgres.dashboard_filters ON DELETE CASCADE,
+    source           text    NOT NULL CHECK (source IN ('values', 'column', 'question')),
+    -- Whether other values are refused.
+    only_listed      boolean NOT NULL,
+    -- The database of a column, for a filter. A question has its own.
+    connection_id    uuid    REFERENCES plotgres.connections ON DELETE SET NULL,
+    schema_name      text    NOT NULL CHECK (octet_length(schema_name) <= 63),
+    table_name       text    NOT NULL CHECK (octet_length(table_name) <= 63),
+    -- Null once it was deleted. Then the list is empty until somebody chooses another one.
+    list_question_id uuid    REFERENCES plotgres.questions ON DELETE SET NULL,
+    value_column     text    NOT NULL CHECK (octet_length(value_column) <= 63),
+    label_column     text    NOT NULL CHECK (octet_length(label_column) <= 63),
+    UNIQUE (question_id, parameter_name),
+    UNIQUE (filter_id),
+    CHECK ((filter_id IS NULL) = (question_id IS NOT NULL) AND (question_id IS NULL) = (parameter_name IS NULL)),
+    FOREIGN KEY (question_id, parameter_name) REFERENCES plotgres.question_parameters (question_id, name) ON DELETE CASCADE
+);
+
+CREATE INDEX choice_lists_connection_idx ON plotgres.choice_lists (connection_id);
+CREATE INDEX choice_lists_list_question_idx ON plotgres.choice_lists (list_question_id);
+
+CREATE TABLE plotgres.choice_values (
+    list_id  uuid    NOT NULL REFERENCES plotgres.choice_lists ON DELETE CASCADE,
+    position integer NOT NULL CHECK (position BETWEEN 1 AND 1000),
+    value    text    NOT NULL CHECK (char_length(value) <= 10000),
+    label    text    NOT NULL CHECK (char_length(label) <= 200),
+    PRIMARY KEY (list_id, position)
+);
+
+-- By the name of another parameter or filter, whose value narrows the list: as the value of a
+-- column of the same table, or of a parameter of the question that gives the list.
+CREATE TABLE plotgres.choice_dependencies (
+    list_id    uuid    NOT NULL REFERENCES plotgres.choice_lists ON DELETE CASCADE,
+    position   integer NOT NULL CHECK (position > 0),
+    depends_on text    NOT NULL CHECK (char_length(depends_on) BETWEEN 1 AND 63),
+    target     text    NOT NULL CHECK (octet_length(target) BETWEEN 1 AND 63),
+    PRIMARY KEY (list_id, position),
+    UNIQUE (list_id, depends_on)
+);
+
+-- A list shows all of its values, so whoever makes a public link has to allow it.
+ALTER TABLE plotgres.share_links ADD COLUMN show_lists boolean NOT NULL DEFAULT false;

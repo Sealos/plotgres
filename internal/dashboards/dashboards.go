@@ -122,7 +122,7 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 	if err != nil {
 		return body{}, err
 	}
-	filters, err := showFilters(ctx, tx, id, shown)
+	filters, err := showFilters(ctx, tx, user, id, shown)
 	return body{found[0], filters, shown}, err
 }
 

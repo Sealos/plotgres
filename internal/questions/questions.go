@@ -20,6 +20,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/choices"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
@@ -113,6 +114,12 @@ func (q Question) For(level access.Level) Question {
 	q.Access = level
 	if !level.Allows(q.Kind.Editing()) {
 		q.SQL, q.Definition = nil, nil
+	}
+	if !level.Allows(access.Explore) { // The names of tables are not for everybody.
+		q.Parameters = slices.Clone(q.Parameters)
+		for i, p := range q.Parameters {
+			q.Parameters[i].Choices = p.Choices.ForUse()
+		}
 	}
 	return q
 }
@@ -208,6 +215,18 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find parameters: %w", err)
+	}
+	if withSQL {
+		// Those of many questions are long too.
+		lists, err := choices.OfQuestions(ctx, db, ids...)
+		if err != nil {
+			return nil, err
+		}
+		for _, q := range found {
+			for i, p := range q.Parameters {
+				q.Parameters[i].Choices = lists[choices.Key{QuestionID: q.ID, Parameter: p.Name}]
+			}
+		}
 	}
 	return found, findSeries(ctx, db, ids, found)
 }
@@ -445,7 +464,7 @@ func (s *Service) asksTheSame(r *http.Request, in input) (bool, error) {
 }
 
 // sameQuery reports whether a change leaves alone what a question asks, and with which
-// defaults. Its labels do not matter.
+// defaults. Its labels and lists of values do not matter.
 func sameQuery(q Question, in input) (bool, error) {
 	// As JSON, in which it does not matter whether an empty list is nil.
 	saved, err := json.Marshal([]any{q.Connection.ID, q.SQL, q.Definition, withoutLabels(q.Parameters)})
@@ -459,7 +478,7 @@ func sameQuery(q Question, in input) (bool, error) {
 func withoutLabels(declared []parameters.Parameter) []parameters.Parameter {
 	unlabelled := append([]parameters.Parameter{}, declared...)
 	for i := range unlabelled {
-		unlabelled[i].Label = ""
+		unlabelled[i].Label, unlabelled[i].Choices = "", nil
 	}
 	return unlabelled
 }
@@ -596,6 +615,9 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 			if err := access.Require(ctx, tx, user, in.ConnectionID, in.Kind.Editing()); err != nil {
 				return err
 			}
+			if err := checkLists(ctx, tx, r, in.Parameters); err != nil {
+				return err
+			}
 			id, err := write(ctx, tx, in)
 			if err != nil {
 				return err
@@ -622,6 +644,54 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 	}
 	s.info(r, event, saved.ID)
 	server.WriteJSON(w, status, saved.For(level))
+}
+
+// checkLists makes sure that whoever gives a parameter the result of another question as its list may
+// see that question. What the question had before stays, because somebody else could have chosen it.
+func checkLists(ctx context.Context, tx pgx.Tx, r *http.Request, declared []parameters.Parameter) error {
+	before := map[choices.Key]*parameters.Choices{}
+	id := ""
+	if r.Method == http.MethodPut {
+		var err error
+		if id, err = access.PathID(r, "id"); err != nil {
+			return err
+		}
+		if before, err = choices.OfQuestions(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	for i := range declared {
+		p := &declared[i]
+		if p.Choices == nil {
+			continue
+		}
+		old := before[choices.Key{QuestionID: id, Parameter: p.Name}]
+		if p.Choices.Hidden {
+			p.Choices = old
+			continue
+		}
+		p.Choices.ConnectionID = "" // It is that of the question.
+		if p.Choices.From != parameters.FromQuestion || p.Choices.QuestionID == "" || old != nil && old.QuestionID == p.Choices.QuestionID {
+			continue
+		}
+		listID, err := access.ParseID(p.Choices.QuestionID)
+		if err != nil {
+			return err
+		}
+		if _, _, err := Open(ctx, tx, server.CurrentUser(ctx), listID); err != nil {
+			return ListError(err)
+		}
+		p.Choices.QuestionID = listID
+	}
+	return nil
+}
+
+// ListError explains why somebody cannot use the question of a list.
+func ListError(err error) error {
+	if errors.Is(err, access.ErrNotFound) {
+		return server.Invalid("invalid_choices", "The question that gives the list does not exist, or you cannot see it.")
+	}
+	return err
 }
 
 // recordPublicChange records the change of a question for each dashboard with a public link that
@@ -657,6 +727,7 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	for i, p := range in.Parameters {
 		batch.Queue(`INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, default_value, required, multiple, default_values)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, i+1, p.Name, p.Label, p.Type, p.DefaultValue, p.Required, p.Multiple, p.DefaultValues)
+		choices.Queue(batch, choices.Key{QuestionID: id, Parameter: p.Name}, p.Choices)
 	}
 	if in.Definition != nil {
 		queueDefinition(batch, id, *in.Definition)

@@ -1,0 +1,602 @@
+package runs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/results"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+const (
+	// shownChoices is how many values an answer has. For others, people search.
+	shownChoices = 100
+	// loadedChoices and loadedBytes bound what is read of a list at once. A longer one is searched by
+	// the database if it is a column, and otherwise ends there.
+	loadedChoices = 5000
+	loadedBytes   = 1_000_000
+	maxSearch     = 200
+)
+
+// ListSearch is what somebody looks for in a list.
+type ListSearch struct {
+	Search string `json:"search"`
+	// Selected are chosen values whose labels are asked for. Those that are not in the list are left out.
+	Selected []string `json:"selected"`
+	// Refresh reads the list again, also if it was read a moment ago.
+	Refresh bool `json:"refresh"`
+}
+
+func (in ListSearch) validate() error {
+	if len(in.Selected) > 1000 {
+		return server.Invalid("invalid_selected", "At most 1000 values can be looked up at once.")
+	}
+	return server.CheckText("search", in.Search, 0, maxSearch)
+}
+
+// listAnswer is a part of a list.
+type listAnswer struct {
+	Choices  []parameters.Choice `json:"choices"`
+	Selected []parameters.Choice `json:"selected"`
+	// More is whether there are values that Choices does not have.
+	More bool `json:"more"`
+}
+
+// listOwner is what a list belongs to: a saved question, or nothing for a dashboard or a draft.
+type listOwner struct {
+	connectionID, questionID string
+	// level is what the person needs on the connection of a column.
+	level access.Level
+}
+
+var (
+	errNoList     = server.Invalid("choices_failed", "This list does not exist any more. Someone who can edit it can choose another one.")
+	errListHidden = server.Invalid("choices_failed", "You cannot see the question that gives this list.")
+	errListBroken = server.Invalid("choices_failed", "This list does not work any more, because the database or the question behind it changed. Someone who can edit it can repair it.")
+)
+
+func (s *Service) listOfQuestion(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ListSearch
+		Values parameters.Values `json:"values"`
+	}
+	s.answerList(w, r, &in, func() (listAnswer, error) {
+		id, err := access.PathID(r, "id")
+		if err != nil {
+			return listAnswer{}, err
+		}
+		var q questions.Question
+		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+			q, _, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
+			return err
+		})
+		if err != nil {
+			return listAnswer{}, err
+		}
+		i := slices.IndexFunc(q.Parameters, func(p parameters.Parameter) bool { return p.Name == r.PathValue("name") })
+		if i < 0 || q.Parameters[i].Choices == nil {
+			return listAnswer{}, access.ErrNotFound
+		}
+		return s.search(r, listOwner{q.Connection.ID, q.ID, access.View}, q.Parameters[i], q.Parameters, in.Values, in.ListSearch)
+	})
+}
+
+func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ListSearch
+		Filters dashboards.FilterValues `json:"filters"`
+	}
+	s.answerList(w, r, &in, func() (listAnswer, error) {
+		dashboardID, err := access.PathID(r, "id")
+		if err != nil {
+			return listAnswer{}, err
+		}
+		filterID, err := access.PathID(r, "filter_id")
+		if err != nil {
+			return listAnswer{}, err
+		}
+		var (
+			p   parameters.Parameter
+			all []parameters.Parameter
+		)
+		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+			p, all, err = dashboards.FilterWithList(r.Context(), tx, server.CurrentUser(r.Context()), dashboardID, filterID)
+			return err
+		})
+		if err != nil {
+			return listAnswer{}, err
+		}
+		return s.search(r, listOwner{level: access.View}, p, all, in.Filters.Given(), in.ListSearch)
+	})
+}
+
+// listOfDraft is for a list that is not saved yet. Its column can be any that the person may explore.
+func (s *Service) listOfDraft(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ListSearch
+		Parameters []parameters.Parameter `json:"parameters"`
+		Parameter  string                 `json:"parameter"`
+		Values     parameters.Values      `json:"values"`
+	}
+	s.answerList(w, r, &in, func() (listAnswer, error) {
+		if err := (parameters.Template{}).Check(in.Parameters); err != nil {
+			return listAnswer{}, err
+		}
+		i := slices.IndexFunc(in.Parameters, func(p parameters.Parameter) bool { return p.Name == in.Parameter })
+		if i < 0 || in.Parameters[i].Choices == nil || in.Parameters[i].Choices.Hidden {
+			return listAnswer{}, access.ErrNotFound
+		}
+		return s.search(r, listOwner{level: access.Explore}, in.Parameters[i], in.Parameters, in.Values, in.ListSearch)
+	})
+}
+
+// VisitedList is a list that a visitor asks for.
+type VisitedList struct {
+	DashboardID string
+	CardID      *string
+	Filter      string
+	Search      ListSearch
+	Filters     dashboards.FilterValues
+}
+
+// ListForVisitor answers with a list for the visitor of the request, with the access that the maker
+// of the link has now. The errors are those of RunForVisitor.
+func (s *Service) ListForVisitor(w http.ResponseWriter, r *http.Request, visited VisitedList) {
+	r = r.WithContext(query.InBackground(r.Context()))
+	var answer listAnswer
+	err := visited.Search.validate()
+	if err == nil {
+		var (
+			p   parameters.Parameter
+			all []parameters.Parameter
+		)
+		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+			p, all, err = dashboards.ListForVisitor(r.Context(), tx, visited.DashboardID, visited.CardID, visited.Filter)
+			return err
+		})
+		if errors.Is(err, access.ErrNotFound) {
+			err = errNoList // The link itself works.
+		}
+		if err == nil {
+			visited.Search.Refresh = false // They could make the database work again and again.
+			answer, err = s.search(r, listOwner{level: access.View}, p, all, visited.Filters.Given(), visited.Search)
+		}
+	}
+	if err != nil {
+		s.refuse(w, r, job{visitor: true}, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, answer)
+}
+
+func (s *Service) answerList(w http.ResponseWriter, r *http.Request, in interface{ validate() error }, search func() (listAnswer, error)) {
+	if !server.ReadJSON(w, r, in) {
+		return
+	}
+	var answer listAnswer
+	err := in.validate()
+	if err == nil {
+		answer, err = search()
+	}
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, answer)
+}
+
+// search returns what fits a search in the list of a parameter. The caller has checked that the
+// person may know of the parameter. Whether they may see what gives the list is checked here, each time.
+func (s *Service) search(r *http.Request, owner listOwner, p parameters.Parameter, all []parameters.Parameter, values parameters.Values, in ListSearch) (listAnswer, error) {
+	l, err := s.openList(r, owner, p, all, values, in.Refresh)
+	if err != nil {
+		return listAnswer{}, listError(err)
+	}
+	answer := listAnswer{Choices: []parameters.Choice{}, Selected: []parameters.Choice{}}
+	found, more, err := l.find(strings.TrimSpace(in.Search))
+	if err != nil {
+		return listAnswer{}, listError(err)
+	}
+	answer.Choices, answer.More = append(answer.Choices, found...), more
+	if len(in.Selected) > 0 {
+		selected, err := l.lookUp(in.Selected)
+		if err != nil {
+			return listAnswer{}, listError(err)
+		}
+		answer.Selected = append(answer.Selected, selected...)
+	}
+	return answer, nil
+}
+
+// checkListed refuses a value that is not in its list, where the list is the only choice. The
+// default is what the author wrote, so it is not looked up: then schedules and most people who
+// open a dashboard need no other query.
+func (s *Service) checkListed(r *http.Request, owner listOwner, all []parameters.Parameter, values parameters.Values) error {
+	owner.level = access.View
+	for _, p := range all {
+		value, given := values[p.Name]
+		if p.Choices == nil || !p.Choices.Only || !given || len(value) == 0 || slices.Equal(value, p.Default()) {
+			continue
+		}
+		if err := p.CheckValue(value); err != nil {
+			return err
+		}
+		l, err := s.openList(r, owner, p, all, values, false)
+		var found []parameters.Choice
+		if err == nil {
+			found, err = l.lookUp(value)
+		}
+		if err != nil {
+			return listError(err)
+		}
+		for _, text := range value {
+			if !slices.ContainsFunc(found, func(c parameters.Choice) bool { return c.Value == text }) {
+				return server.Invalid("value_not_listed", fmt.Sprintf("%.100q is not in the list of %s.", text, p.Name))
+			}
+		}
+	}
+	return nil
+}
+
+// listError keeps what the person can do something about, and hides what a question or the
+// database behind a list says.
+func listError(err error) error {
+	known, failed := new(server.APIError), new(results.RunError)
+	switch {
+	case errors.As(err, &failed):
+		return server.Invalid("choices_failed", "The list could not be loaded. "+failed.Message)
+	case errors.As(err, new(questions.Problems)):
+		return errListBroken
+	case errors.As(err, &known):
+		switch known.Code {
+		case "invalid_definition", "unknown_parameter", "invalid_parameter_value", "parameter_required":
+			return errListBroken
+		}
+	}
+	return err
+}
+
+// list is one that was opened for a person. rest reads what did not fit, for the values or the
+// search that it gets, and is nil if that is not possible.
+type list struct {
+	*loadedList
+	rest func(search string, values []string) (*loadedList, error)
+}
+
+func (l *list) find(search string) (found []parameters.Choice, more bool, err error) {
+	from := l.loadedList
+	if l.cut && search != "" && l.rest != nil {
+		if from, err = l.rest(search, nil); err != nil {
+			return nil, false, err
+		}
+	}
+	wanted := strings.ToLower(search)
+	for _, c := range from.choices {
+		if wanted != "" && !strings.Contains(strings.ToLower(c.Label), wanted) && !strings.Contains(strings.ToLower(c.Value), wanted) {
+			continue
+		}
+		if len(found) == shownChoices {
+			return found, true, nil
+		}
+		found = append(found, c)
+	}
+	return found, from.cut, nil
+}
+
+func (l *list) lookUp(values []string) (found []parameters.Choice, err error) {
+	from := l.loadedList
+	if l.cut && l.rest != nil {
+		if from, err = l.rest("", values); err != nil {
+			return nil, err
+		}
+	}
+	for _, value := range values {
+		if i := slices.IndexFunc(from.choices, func(c parameters.Choice) bool { return c.Value == value }); i >= 0 {
+			found = append(found, from.choices[i])
+		}
+	}
+	return found, nil
+}
+
+// openList loads a list, or takes it from what this person loaded a moment ago.
+func (s *Service) openList(r *http.Request, owner listOwner, p parameters.Parameter, all []parameters.Parameter, values parameters.Values, refresh bool) (*list, error) {
+	c := p.Choices
+	given, err := parentsOf(c, all, values)
+	if err != nil {
+		return nil, err
+	}
+	switch c.From {
+	case parameters.FromColumn:
+		if owner.connectionID == "" {
+			owner.connectionID = c.ConnectionID
+		}
+		if owner.connectionID == "" {
+			return nil, errNoList
+		}
+		open := func(search string, values []string, limit int) (*loadedList, error) {
+			return s.columnList(r, owner, p, given, search, values, limit, refresh)
+		}
+		loaded, err := open("", nil, loadedChoices)
+		if err != nil {
+			return nil, err
+		}
+		return &list{loaded, func(search string, values []string) (*loadedList, error) {
+			found, err := open(search, values, max(shownChoices, len(values)))
+			if errors.As(err, new(questions.Problems)) && search != "" {
+				return loaded, nil // Only texts can be searched by the database.
+			}
+			return found, err
+		}}, nil
+	case parameters.FromQuestion:
+		loaded, err := s.questionList(r, p, given, refresh)
+		return &list{loaded, nil}, err
+	case parameters.FromValues:
+		loaded := &loadedList{choices: slices.Clone(c.Values)}
+		for i, choice := range loaded.choices {
+			if choice.Label == "" {
+				loaded.choices[i].Label = choice.Value
+			}
+		}
+		return &list{loaded, nil}, nil
+	}
+	return nil, errNoList
+}
+
+// parent is the value of another parameter that narrows a list.
+type parent struct {
+	parameters.Parameter
+	target string
+	value  parameters.Value
+}
+
+// parentsOf leaves out those without a value: they narrow nothing.
+func parentsOf(c *parameters.Choices, all []parameters.Parameter, values parameters.Values) ([]parent, error) {
+	var found []parent
+	for _, d := range c.DependsOn {
+		i := slices.IndexFunc(all, func(p parameters.Parameter) bool { return p.Name == d.On })
+		if i < 0 {
+			continue // It was removed since.
+		}
+		value, given := values[d.On]
+		if !given {
+			value = all[i].Default()
+		}
+		if err := all[i].CheckValue(value); err != nil {
+			return nil, err
+		}
+		if len(value) > 0 {
+			found = append(found, parent{all[i], d.Target, value})
+		}
+	}
+	return found, nil
+}
+
+// columnList reads the different values of a column. The builder makes the SQL, so the column has
+// to be one that it offers, and every value is bound.
+func (s *Service) columnList(r *http.Request, owner listOwner, p parameters.Parameter, parents []parent, search string, values []string, limit int, refresh bool) (*loadedList, error) {
+	c := p.Choices
+	field := func(column string) builder.Field { return builder.Field{Alias: "list", Column: column} }
+	// The count is only there to have each value once.
+	d := builder.Definition{
+		Source:   builder.Source{Alias: "list", Schema: c.Schema, Table: c.Table},
+		Columns:  []builder.Column{{Field: field(c.ValueColumn), Label: "value"}},
+		Filters:  []builder.Filter{{Field: field(c.ValueColumn), Operator: builder.IsNotEmpty}},
+		RowLimit: limit + 1,
+	}
+	searched := c.ValueColumn
+	if c.LabelColumn != "" {
+		searched = c.LabelColumn
+		d.Columns = append(d.Columns, builder.Column{Field: field(c.LabelColumn), Label: "label"})
+	}
+	d.Sorts = []builder.Sort{{Column: len(d.Columns) - 1}}
+	d.Columns = append(d.Columns, builder.Column{Aggregate: builder.Count, Label: "rows"})
+	if search != "" {
+		d.Filters = append(d.Filters, builder.Filter{Field: field(searched), Operator: builder.Contains, Operands: []string{search}})
+	}
+	if values != nil {
+		d.Filters = append(d.Filters, builder.Filter{Field: field(c.ValueColumn), Operator: builder.In, Operands: values})
+	}
+	need := access.Need{ConnectionID: owner.connectionID, Level: owner.level, QuestionID: owner.questionID}
+	j := job{connectionID: owner.connectionID, kind: questions.KindBuilder, needed: &need, visitor: server.CurrentUser(r.Context()).Link != nil}
+	err := s.recheck.Read(r, s.db, need, func(r *http.Request, _ access.Level) error {
+		for _, on := range parents {
+			narrowed, err := s.narrow(r.Context(), owner.connectionID, field(on.target), on)
+			if err != nil {
+				return err
+			}
+			d.Filters = append(d.Filters, narrowed...)
+		}
+		built, err := s.compiler.Build(r, j.connectionID, d, nil, nil, parameters.Calendar{}, false)
+		j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.load(r, j, &loadedList{limit: limit, value: "value", label: labelIf(c.LabelColumn != "")}, p, refresh)
+}
+
+func labelIf(has bool) string {
+	if has {
+		return "label"
+	}
+	return "value"
+}
+
+// narrow makes the filters for the value of another parameter.
+func (s *Service) narrow(ctx context.Context, connectionID string, field builder.Field, on parent) ([]builder.Filter, error) {
+	switch {
+	case on.Type == parameters.Period:
+		now, err := s.calendars.Of(ctx, s.db, connectionID)
+		if err != nil {
+			return nil, err
+		}
+		var filters []builder.Filter
+		bounds, _ := parameters.PeriodBounds(on.value[0], now)
+		if bounds.Start != "-infinity" {
+			filters = append(filters, builder.Filter{Field: field, Operator: builder.GreaterOrEqual, Operands: []string{bounds.Start}})
+		}
+		if bounds.End != "infinity" {
+			filters = append(filters, builder.Filter{Field: field, Operator: builder.Less, Operands: []string{bounds.End}})
+		}
+		return filters, nil
+	case len(on.value) > 1:
+		return []builder.Filter{{Field: field, Operator: builder.In, Operands: on.value}}, nil
+	}
+	return []builder.Filter{{Field: field, Operator: builder.Equals, Operands: on.value}}, nil
+}
+
+// questionList runs the question that gives a list, for the person who asks. They have to be
+// allowed to see it themselves.
+func (s *Service) questionList(r *http.Request, p parameters.Parameter, parents []parent, refresh bool) (*loadedList, error) {
+	c := p.Choices
+	if c.QuestionID == "" {
+		return nil, errNoList
+	}
+	values := parameters.Values{}
+	for _, on := range parents {
+		values[on.target] = on.value
+	}
+	// Its own lists are not asked, because two of them could ask each other.
+	j, _, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
+		return c.QuestionID, func([]parameters.Parameter) (parameters.Values, error) { return values, nil }, nil
+	}, false)
+	if errors.Is(err, access.ErrNotFound) {
+		return nil, errListHidden
+	}
+	if err != nil {
+		return nil, err
+	}
+	j.visitor = server.CurrentUser(r.Context()).Link != nil
+	return s.load(r, j, &loadedList{limit: loadedChoices, value: c.ValueColumn, label: c.LabelColumn, byPlace: true}, p, refresh)
+}
+
+// load reads a list with a job whose access was just checked. What somebody loaded a moment ago is
+// for that person only, and only for the same query with the same values on the same connection.
+func (s *Service) load(r *http.Request, j job, into *loadedList, p parameters.Parameter, refresh bool) (*loadedList, error) {
+	user := server.CurrentUser(r.Context())
+	connection, err := s.connections.Load(r.Context(), j.connectionID)
+	if err != nil {
+		return nil, err
+	}
+	key := listKey(user, connection, j, into, p)
+	if !refresh {
+		if known := s.lists.find(key); known != nil {
+			return known, nil
+		}
+	}
+	into.fits = func(value string) bool { return p.CheckValue(parameters.One(value)) == nil }
+	if j.source != nil && !refresh {
+		// The question has a schedule, so its answer is there already.
+		found, err := s.loadStoredList(r, j, into)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			s.lists.keep(key, into)
+			return into, nil
+		}
+	}
+	j.source = nil
+	summary, err := s.runJob(r, j, into)
+	if err != nil {
+		return nil, err
+	}
+	into.cut = into.cut || summary.Truncation != query.Complete
+	s.lists.keep(key, into)
+	return into, nil
+}
+
+func (s *Service) loadStoredList(r *http.Request, j job, into *loadedList) (found bool, err error) {
+	err = s.recheck.Read(r, s.db, j.need(), func(r *http.Request, _ access.Level) error {
+		stored, err := s.results.Find(r.Context(), *j.source)
+		if err != nil || stored == nil {
+			return err
+		}
+		err = stored.Read(r.Context(), into)
+		switch {
+		case errors.Is(err, results.ErrReplaced):
+			into.choices, into.bytes, into.seen, into.cut = nil, 0, nil, false
+			return nil // The query runs instead.
+		case err != nil && !errors.Is(err, errEnough):
+			return err
+		}
+		into.cut = into.cut || stored.Summary.Truncation != query.Complete
+		found = true
+		return nil
+	})
+	return found, err
+}
+
+// loadedList is what was read of a list. It is a query.Consumer while that happens, and does not
+// change afterwards.
+type loadedList struct {
+	choices []parameters.Choice
+	// cut is whether there are more.
+	cut bool
+
+	limit int
+	// value and label are the names of the columns. byPlace takes the first and the second one if they
+	// are empty.
+	value, label string
+	byPlace      bool
+	// fits is whether the parameter takes a value. A list can have others, which nobody could choose.
+	fits    func(string) bool
+	valueAt int
+	labelAt int
+	bytes   int
+	seen    map[string]bool
+}
+
+// Columns implements query.Consumer.
+func (l *loadedList) Columns(_ context.Context, columns []query.Column) error {
+	at := func(name string, place int) int {
+		if name == "" && l.byPlace {
+			return min(place, len(columns)-1)
+		}
+		return slices.IndexFunc(columns, func(c query.Column) bool { return c.Name == name })
+	}
+	l.valueAt, l.labelAt = at(l.value, 0), at(l.label, 1)
+	if l.label == "" && l.value != "" {
+		l.labelAt = l.valueAt // Only one of them was chosen.
+	}
+	l.choices, l.seen, l.bytes, l.cut = nil, map[string]bool{}, 0, false
+	if l.valueAt < 0 || l.labelAt < 0 {
+		return errListBroken
+	}
+	return nil
+}
+
+// Row implements query.Consumer.
+func (l *loadedList) Row(_ context.Context, values [][]byte) error {
+	value := values[l.valueAt]
+	if value == nil || !utf8.Valid(value) || l.seen[string(value)] || !l.fits(string(value)) {
+		return nil
+	}
+	if len(l.choices) == l.limit || l.bytes > loadedBytes {
+		l.cut = true
+		return errEnough
+	}
+	choice := parameters.Choice{Value: string(value), Label: string(value)}
+	if label := values[l.labelAt]; len(label) > 0 {
+		choice.Label = strings.ToValidUTF8(string(label), "�")
+	}
+	l.seen[choice.Value] = true
+	l.choices = append(l.choices, choice)
+	l.bytes += len(choice.Value) + len(choice.Label) + valueOverhead
+	return nil
+}
