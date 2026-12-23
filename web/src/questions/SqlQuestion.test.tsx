@@ -356,3 +356,11 @@ describe("a chart whose columns are gone", () => {
     expect(isShown("Chart")).toBe("true");
   });
 });
+
+it("suggests the personal folder for a copy of something private", async () => {
+  localStorage.setItem("plotgres.folder.u1", "00000000-0000-4000-8000-000000000001");
+  open(testQuestion({ folder_id: "personal" }));
+  press("More for this question");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Save as a new question" }));
+  expect((await screen.findByLabelText<HTMLSelectElement>("Folder")).value).toBe("personal");
+});

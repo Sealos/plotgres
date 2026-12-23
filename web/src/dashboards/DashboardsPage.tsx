@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { DashboardSummary } from "../api/types";
-import { ActiveFilters } from "../app/ActiveFilters";
+import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
 import { ItemMenu, useItemActions } from "../app/ItemActions";
 import { fits, readFacets, useDashboards, useFolders } from "../app/library";
@@ -77,6 +77,7 @@ export function DashboardsPage() {
         )}
       </PageHeader>
       {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards listed={dashboards.data.dashboards} /></Suspense>}
+      {!wide && <PhoneFilters items={dashboards.data?.dashboards ?? []} folders={folders} address={params} />}
       <ActiveFilters facets={facets} folders={folders} address={params} />
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {

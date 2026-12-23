@@ -5,6 +5,7 @@ import { AlertStrip } from "../alerts/AlertStrip";
 import type { Question } from "../api/types";
 import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { personalFolder } from "../app/folders";
 import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import type { ResultSet } from "../results/resultSet";
@@ -110,6 +111,8 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         open={dialog === "save" || dialog === "copy"}
         title={saved === undefined || dialog === "copy" ? "Save as a new question" : "Name and description"}
         draft={dialog === "copy" ? { ...draft, name: `${draft.name} (copy)` } : draft}
+        // What was private, or can have been, is not shared by accident.
+        folderId={editing.mayBePrivate ? personalFolder : undefined}
         isNew={saved === undefined || dialog === "copy"}
         shownAs={saved === undefined && view === "chart" && suggestion !== undefined ? "chart" : draft.showAs}
         chart={draft.chart ?? suggestion}
@@ -130,7 +133,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         onClose={() => { setConflict(undefined); }}
         onLoad={onLoad}
         onOverwrite={(next) => write(next, saved?.id)}
-        onSaveCopy={(next) => write({ ...next, name: `${next.name} (copy)`, version: undefined }, undefined)}
+        onSaveCopy={(next, folderId) => write({ ...next, folderId, name: `${next.name} (copy)`, version: undefined }, undefined)}
       />
       {saved !== undefined && (
         <ScheduleDialog

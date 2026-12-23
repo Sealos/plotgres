@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { QuestionKind, QuestionSummary } from "../api/types";
-import { ActiveFilters } from "../app/ActiveFilters";
+import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
 import { ItemMenu, useItemActions } from "../app/ItemActions";
 import { fits, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
@@ -94,6 +94,7 @@ export function QuestionsPage() {
         )}
       </PageHeader>
       {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions listed={questions.data.questions} /></Suspense>}
+      {!wide && <PhoneFilters items={questions.data?.questions ?? []} folders={folders} address={params} />}
       <ActiveFilters facets={facets} folders={folders} address={params} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {

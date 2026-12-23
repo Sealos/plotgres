@@ -62,6 +62,9 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("link", { name: two.name })).toBeVisible();
     await filters.getByRole("link", { name: tag }).click();
     await expect(page.getByRole("link", { name: two.name })).toBeHidden();
+    // A link of the list is dropped on a folder without any help of the page.
+    await page.getByRole("table").getByRole("link", { name: one.name }).dragTo(filters.getByRole("link", { name: folder }));
+    await expect(page.getByText(`It is in ${folder} now.`).first()).toBeVisible();
     await page.getByRole("searchbox").fill(one.name);
     await expect(page).toHaveURL(/search=/);
     await page.goto(page.url());

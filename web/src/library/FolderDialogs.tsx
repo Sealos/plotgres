@@ -102,6 +102,12 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
   const [error, setError] = useState<string>();
   const [contents, setContents] = useState<"move" | "archive">("move");
   const parent = folder.parent_id ?? topFolder;
+  /** The dialog stays, and the next folder must not get what was chosen for this one. */
+  const close = () => {
+    setError(undefined);
+    setContents("move");
+    onClose();
+  };
 
   async function remove() {
     setPending(true);
@@ -110,7 +116,7 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
       toast("success", `The folder ${folder.name} was deleted.`);
       setPending(false);
       onLeave(parent);
-      onClose();
+      close();
       reload();
     } catch (failure) {
       setError(describeError(failure));
@@ -119,7 +125,7 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
   }
 
   return (
-    <ConfirmDialog open={open} danger title={`Delete the folder ${folder.name}?`} confirmLabel="Delete folder" pending={pending} error={error} onCancel={() => { setError(undefined); onClose(); }} onConfirm={() => { void remove(); }}>
+    <ConfirmDialog open={open} danger title={`Delete the folder ${folder.name}?`} confirmLabel="Delete folder" pending={pending} error={error} onCancel={close} onConfirm={() => { void remove(); }}>
       <fieldset className={styles.choice}>
         <legend>What happens to its contents?</legend>
         <label>

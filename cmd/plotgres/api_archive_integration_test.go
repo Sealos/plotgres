@@ -55,7 +55,7 @@ func TestArchiveAndRestore(t *testing.T) {
 		}
 	}
 	editor.send("DELETE", "/api/questions/"+question, nil).wantError(http.StatusNotFound, "not_found")
-	editor.send("POST", "/api/library/move", moveTo("", ref("question", question))).wantError(http.StatusNotFound, "not_found")
+	editor.send("POST", "/api/library/move", moveTo(library.Top, ref("question", question))).wantError(http.StatusNotFound, "not_found")
 	shown := colleague.send("GET", "/api/dashboards/"+dashboard, nil).want(http.StatusOK)
 	if card := cardsOf(shown.decode())[0]; card["status"] != "question_archived" || strings.Contains(shown.body, "Secret") {
 		t.Errorf("the card is %v", card)
@@ -152,7 +152,7 @@ func TestPrivacyOfTheArchive(t *testing.T) {
 	// Restoring the dashboard would show a private question to others.
 	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", shared))).wantError(http.StatusConflict, "on_shared_dashboard")
 	// The question on the dashboard is in the archive, so it can be shared, and the question cannot come back then.
-	owner.send("POST", "/api/library/move", moveTo("", ref("dashboard", own))).want(http.StatusNoContent)
+	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("dashboard", own))).want(http.StatusNoContent)
 	owner.send("POST", "/api/library/restore", these(ref("question", private))).wantError(http.StatusConflict, "on_shared_dashboard")
 	owner.send("PUT", "/api/dashboards/"+own, object{"name": "D", "version": 1, "cards": []any{}}).want(http.StatusOK)
 	owner.send("POST", "/api/library/restore", these(ref("question", private))).want(http.StatusNoContent)
@@ -225,5 +225,27 @@ func TestFavouritesUsageAndAuthors(t *testing.T) {
 	}
 	if d := owner.listed("dashboard", seen); d["updated_by"].(object)["name"] != "Owner" {
 		t.Errorf("the dashboard is %v", d)
+	}
+}
+
+// A run that ends after its question went to the archive stores nothing there.
+func TestARunThatEndsInTheArchive(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	question := a.question(connection, "SELECT 1 FROM pg_sleep(2)")
+	a.admin.schedule(question, daily)
+	running := a.admin.start(t.Context(), "POST", "/api/questions/"+question+"/run", object{})
+	a.awaitActive(1)
+	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	if r := parse(t, readAll(t, running)); len(r.rows) != 1 {
+		t.Errorf("the run ended with %v", r.last)
+	}
+	a.await("the end of the execution", func() bool {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE status = 'running'") == 0
+	})
+	a.admin.send("POST", "/api/library/restore", these(ref("question", question))).want(http.StatusNoContent)
+	if n := a.storedResults(); n != 0 {
+		t.Errorf("%d results are stored", n)
 	}
 }

@@ -8,6 +8,11 @@ import { useKnownTags } from "./library";
 /** The tags of a form that has this field, also one that was typed and not added yet. */
 export const tagsOf = (values: FormData): string[] => [...new Set(values.getAll("tags").flatMap((tag) => (typeof tag === "string" ? clean(tag) : [])))].sort();
 
+/** What nobody changed is not sent, because an administrator can have given a tag another name since. */
+export function withoutSameTags<Input extends { tags?: readonly string[] }>(input: Input, before: readonly string[] | undefined): Input {
+  return input.tags?.join("\n") === before?.join("\n") ? { ...input, tags: undefined } : input;
+}
+
 const clean = (text: string) => text.split(",").map((tag) => tag.trim().toLowerCase()).filter((tag) => tag !== "");
 
 /** Any number of tags. The browser suggests those that something has already. */

@@ -15,6 +15,8 @@ interface QuestionDialogProps<D extends Draft> {
   draft: D;
   /** Whether it becomes a new question, which needs a place. */
   isNew: boolean;
+  /** Where a new one goes unless the person decides otherwise. Without it, where they saved last. */
+  folderId?: string | undefined;
   /** What is chosen at first. */
   shownAs: D["showAs"];
   /** The chart that would be saved. Without one it can only be a table. */
@@ -35,7 +37,7 @@ export function QuestionDialog<D extends Draft>({ open, title, onClose, ...props
   );
 }
 
-function QuestionForm<D extends Draft>({ draft, isNew, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps<D>, "open" | "title">) {
+function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps<D>, "open" | "title">) {
   const [submitted, setSubmitted] = useState(false);
   const pending = submitted || saving;
   const [errors, setErrors] = useState<FormErrors>();
@@ -73,7 +75,7 @@ function QuestionForm<D extends Draft>({ draft, isNew, shownAs, chart, saving, o
       <FormFields saving={pending}>
         <TextField name="name" label="Name" autoComplete="off" defaultValue={draft.name} data-autofocus />
         <TextArea name="description" label="Description" optional rows={2} defaultValue={draft.description} />
-        {isNew && <FolderField />}
+        {isNew && <FolderField defaultValue={folderId} />}
         <TagsField defaultValue={draft.tags} />
         <Select
           name="showAs"

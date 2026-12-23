@@ -222,6 +222,9 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 	}
 	var folderID *string
 	err := s.changeItems(r, in.together, func(ctx context.Context, tx pgx.Tx) (err error) {
+		if in.FolderID == "" { // Without a choice, nothing is shared by accident.
+			return server.Invalid("unknown_folder", "Choose a folder.")
+		}
 		// First the folder, in the order of whoever deletes one.
 		folderID, err = Place(ctx, tx, in.FolderID)
 		return err

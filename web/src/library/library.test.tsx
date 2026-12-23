@@ -137,6 +137,26 @@ describe("folders", () => {
   });
 });
 
+it("finds what an author made in every folder", async () => {
+  open("/library?author=u1");
+  expect(names(await table("Library"))).toContain("Rome");
+});
+
+it("does not keep the choice to archive for the next folder", async () => {
+  const { router } = open(`/library?folder=${italy}`);
+  await table("Italy");
+  const ask = async () => {
+    press("More for this folder");
+    press("Delete folder", "menuitem");
+    return within(await screen.findByRole("alertdialog"));
+  };
+  fireEvent.click((await ask()).getByRole("radio", { name: /into the archive/ }));
+  press("Cancel");
+  await act(() => router.navigate(`/library?folder=${stock}`));
+  await table("Stock");
+  expect((await ask()).getByRole<HTMLInputElement>("radio", { name: /^Move everything/ }).checked).toBe(true);
+});
+
 describe("several items", () => {
   it("are moved together with the keyboard, without those that the person may not change", async () => {
     open(`/library?folder=${sales}&search=r`);

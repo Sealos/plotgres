@@ -75,8 +75,8 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		{"PUT", "/api/dashboards/ID", dashboard, object{"name": "New", "version": 7, "cards": []any{}}},
 		{"DELETE", "/api/dashboards/ID", dashboard, nil},
 		{"POST", "/api/dashboards/ID/cards/" + card + "/run", dashboard, object{}},
-		{"POST", "/api/library/move", question, object{"items": []object{ref("question", "ID")}}},
-		{"POST", "/api/library/move", dashboard, object{"items": []object{ref("dashboard", "ID")}, "with_questions": true}},
+		{"POST", "/api/library/move", question, object{"items": []object{ref("question", "ID")}, "folder_id": library.Top}},
+		{"POST", "/api/library/move", dashboard, object{"items": []object{ref("dashboard", "ID")}, "folder_id": library.Top, "with_questions": true}},
 		{"POST", "/api/library/archive", question, object{"items": []object{ref("question", "ID")}}},
 		{"POST", "/api/library/restore", dashboard, object{"items": []object{ref("dashboard", "ID")}}},
 		{"POST", "/api/library/delete", dashboard, object{"items": []object{ref("dashboard", "ID")}}},
@@ -152,7 +152,7 @@ func TestAQuestionBecomesPrivate(t *testing.T) {
 		t.Errorf("the check found %v", last)
 	}
 	// Who may see it then sees everything again.
-	owner.send("POST", "/api/library/move", moveTo("", ref("question", question))).want(http.StatusNoContent)
+	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("question", question))).want(http.StatusNoContent)
 	if last := a.check(alert); last["state"] != "triggered" {
 		t.Errorf("the check found %v", last)
 	}
@@ -226,7 +226,9 @@ func TestPrivacyUnderTwoChanges(t *testing.T) {
 		}, func() int {
 			return owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).status
 		})
-		at2(func() int { return owner.send("POST", "/api/library/move", moveTo("", ref("dashboard", own))).status },
+		at2(func() int {
+			return owner.send("POST", "/api/library/move", moveTo(library.Top, ref("dashboard", own))).status
+		},
 			func() int {
 				return owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).status
 			})

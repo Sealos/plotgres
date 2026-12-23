@@ -1,10 +1,10 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import type { Folder } from "../api/types";
-import { Icon, type IconName } from "../ui";
+import { Icon, type IconName, Select } from "../ui";
 import styles from "./ActiveFilters.module.css";
-import { nameOfFolder } from "./folders";
-import { type Facets, withFacet } from "./library";
+import { folderOptions, nameOfFolder, topFolder } from "./folders";
+import { type Facets, type LibraryItem, withFacet } from "./library";
 
 interface ActiveFiltersProps {
   facets: Facets;
@@ -35,4 +35,34 @@ export function ActiveFilters({ facets, folders, address, withFolder = true }: A
       ))}
     </ul>
   );
+}
+
+/** Chooses a folder and tags where there is no room for the column beside the page. */
+export function PhoneFilters({ items, folders, address, withFolder = true }: Pick<ActiveFiltersProps, "folders" | "address" | "withFolder"> & { items: readonly LibraryItem[] }) {
+  const navigate = useNavigate();
+  const go = (search: string) => { void navigate({ search }, { replace: true }); };
+  const tags = [...new Set(items.flatMap((item) => item.tags))].filter((tag) => !address.getAll("tag").includes(tag)).sort();
+  const fields = [
+    withFolder && folders.length > 1 && (
+      <Select
+        key="folder"
+        name="in-folder"
+        label="Folder"
+        value={address.get("folder") ?? topFolder}
+        options={folderOptions(folders)}
+        onChange={({ target: { value } }) => { go(withFacet(address, "folder", value === topFolder ? undefined : value)); }}
+      />
+    ),
+    tags.length > 0 && (
+      <Select
+        key="tag"
+        name="with-tag"
+        label="Tag"
+        value=""
+        options={[{ value: "", label: "Choose a tag" }, ...tags.map((tag) => ({ value: tag, label: tag }))]}
+        onChange={({ target: { value } }) => { go(withFacet(address, "tag", value)); }}
+      />
+    ),
+  ].filter((field) => field !== false);
+  return withFolder && fields.length > 0 ? <div className={styles.fields}>{fields}</div> : fields;
 }

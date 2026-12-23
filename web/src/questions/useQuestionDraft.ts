@@ -6,7 +6,8 @@ import { alertsPath } from "../alerts/AlertsDialog";
 import type { QuestionAlerts } from "../alerts/types";
 import type { ConnectionSummary, Named, Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
-import { noteFolder } from "../app/folders";
+import { noteFolder, personalFolder } from "../app/folders";
+import { withoutSameTags } from "../app/TagsField";
 import { settle, useLatest, usePageNavigate } from "../app/late";
 import { useLibrary, withoutQuestion } from "../app/library";
 import { newQuestionNames } from "../connections/access";
@@ -16,7 +17,7 @@ import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { type Draft, isChanged, parseDraft, redefine, toQuestionInput } from "./draft";
+import { type Draft, isChanged, isNewDraft, parseDraft, redefine, toQuestionInput } from "./draft";
 
 export interface QuestionEditorProps {
   /** Those on which this person may make such a question. */
@@ -146,8 +147,7 @@ export function useQuestionDraft<D extends Draft>(
     try {
       stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
         method: id === undefined ? "POST" : "PUT",
-        // A copy that nobody was asked about goes where the question is.
-        body: toQuestionInput(id === undefined ? { folderId: saved?.folder_id, ...next } : { ...next, folderId: undefined }, saved?.visualization),
+        body: id === undefined ? toQuestionInput(next, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags),
       });
     } finally {
       setSaving(false);
@@ -210,6 +210,8 @@ export function useQuestionDraft<D extends Draft>(
 
   return {
     connections,
+    /** Whether a copy would show others what only this person can see. Nobody knows it of a question that is gone. */
+    mayBePrivate: saved === undefined ? continues !== undefined && !isNewDraft(continues) : saved.folder_id === personalFolder,
     connection,
     saved,
     draft,

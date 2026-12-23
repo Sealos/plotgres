@@ -11,7 +11,8 @@ export function useDropTarget(folderId: string, enabled = true) {
     onDragOver: (event: DragEvent) => {
       if (mayDrop(event.dataTransfer)) {
         event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
+        // A link of the browser itself may only be copied or linked, and another effect would refuse it.
+        event.dataTransfer.dropEffect = /move|all|uninitialized/i.test(event.dataTransfer.effectAllowed) ? "move" : "link";
         setOver(true);
       }
     },

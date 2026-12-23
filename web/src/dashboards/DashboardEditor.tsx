@@ -10,6 +10,7 @@ import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import { dropDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
+import { withoutSameTags } from "../app/TagsField";
 import { PageHeader } from "../shell/AppShell";
 import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
@@ -224,7 +225,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     setSaving(true);
     const signal = editing.begin();
     try {
-      const input = await inputFor(over);
+      const input = withoutSameTags(await inputFor(over), before.details.tags);
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       if (signal.aborted) {
         // The person left, and may be anywhere by now.

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -129,7 +130,7 @@ var policies = map[string]policy{
 	"POST /api/folders":                             {server.Editor, "", 422, at("/api/folders", object{"name": ""})},
 	"PATCH /api/folders/{id}":                       {server.Editor, "", 404, at("/api/folders/{session}", object{})},
 	"DELETE /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", nil)},
-	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{})},
+	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
 	// Whose it is counts too: see TestTakingOver.
 	"POST /api/library/transfer":    {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
 	"GET /api/library/owners":       {server.Editor, "", 200, at("/api/library/owners", nil)},
@@ -196,7 +197,7 @@ var builderPolicies = map[string]policy{
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
 	"POST /api/library/archive":                     {server.Editor, access.Explore, 204, withQuestion("/api/library/archive", object{})},
-	"POST /api/library/move":                        {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{})},
+	"POST /api/library/move":                        {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
 	"POST /api/dashboards":                          policies["POST /api/dashboards"],
 	"POST /api/dashboards/{id}/cards/{card_id}/run": policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
 }

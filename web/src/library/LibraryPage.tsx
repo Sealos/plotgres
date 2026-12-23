@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import type { Folder } from "../api/types";
-import { ActiveFilters } from "../app/ActiveFilters";
+import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { folderOptions, nameOfFolder, pathTo, personalFolder, topFolder } from "../app/folders";
 import { ItemMenu, mayChange, useItemActions } from "../app/ItemActions";
 import { readRecent, recentKey } from "../app/recent";
@@ -64,8 +64,9 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
   usePageTitle(title);
 
   const items: readonly LibraryItem[] = [...(dashboards.data?.dashboards ?? []), ...(questions.data?.questions ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-  /** A search looks into the folders inside too, and so do the views. */
-  const isSearching = search !== "" || facets.tags !== undefined || view !== undefined;
+  /** Whatever narrows the list looks into the folders inside too, and so do the views. */
+  const isNarrowed = search !== "" || Object.keys(facets).some((name) => name !== "folder");
+  const isSearching = isNarrowed || view !== undefined;
   const [recent] = useState(() => readRecent(user.id));
   const placeOf = (item: LibraryItem) => recent.indexOf(recentKey(isQuestion(item) ? "questions" : "dashboards", item.id));
   const isInView = (item: LibraryItem) =>
@@ -125,13 +126,11 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
     { header: "Kind", cell: (row) => ("folder" in row ? "Folder" : isQuestion(row.item) ? `Question on ${row.item.connection.name}` : "Dashboard"), wideOnly: true },
     { header: "Last change", cell: (row) => "item" in row && <TimeAgo time={row.item.updated_at} />, wideOnly: true },
   ];
-  if (canEdit) {
-    columns.push({
-      header: "Actions",
-      headerHidden: true,
-      cell: (row) => "item" in row && <ItemMenu item={row.item} onAct={act} />,
-    });
-  }
+  columns.push({
+    header: "Actions",
+    headerHidden: true,
+    cell: (row) => "item" in row && <ItemMenu item={row.item} onAct={act} />,
+  });
 
   const rows: { title: string; items: readonly Row[] }[] = [
     { title: "Folders", items: inside.map((folder) => ({ folder })) },
@@ -152,7 +151,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
       <PageHeader title={title} actions={canEdit && view === undefined && !isPersonal && <>{<Button icon="plus" onClick={() => { setAction("create"); }}>New folder</Button>}{menu}</>}>
         <SearchField label="Search the library" value={search} onChange={setSearch} />
       </PageHeader>
-      {!wide && <PlaceSelect folders={folders} />}
+      {!wide && <div className={styles.narrow}><PlaceSelect folders={folders} /><PhoneFilters items={items} folders={folders} address={params} withFolder={false} /></div>}
       {isPersonal && view === undefined && <p className={styles.note}>Only you and administrators can see what is here. Move something to a folder of the team to share it.</p>}
       {path.length > 1 && view === undefined && (
         <nav aria-label="Folders above" className={styles.path}>
@@ -175,11 +174,11 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
         {() => (
           <ResourceView resource={questions} loading="Loading the library" failed="The questions could not be loaded">
             {() => rows.length === 0 ? (
-              <EmptyState title={view !== undefined && search === "" && facets.tags === undefined ? "Nothing here yet" : isSearching ? "Nothing found" : isTop ? "Nothing here yet" : "This folder is empty"}>
-                {view !== undefined
+              <EmptyState title={view !== undefined && !isNarrowed ? "Nothing here yet" : isSearching ? "Nothing found" : isTop ? "Nothing here yet" : "This folder is empty"}>
+                {view !== undefined && !isNarrowed
                   ? emptyViews[view]
                   : isSearching
-                  ? "Nothing in this folder fits the search and the tags."
+                  ? "Nothing here fits the search and the filters."
                   : canEdit
                     ? "Save a question or a dashboard here, or move some with the menu at the end of their line."
                     : "Nobody has put anything here that you may see."}

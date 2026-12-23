@@ -24,3 +24,11 @@
 .filters a:hover {
   background: var(--color-control-hover);
 }
+
+.fields {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+}

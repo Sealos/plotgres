@@ -196,6 +196,7 @@ func TestMovingItems(t *testing.T) {
 	a.grant(hidden, editor, access.View)
 	editor.send("POST", "/api/library/move", moveTo(folder, append(both, ref("question", secret))...)).wantError(http.StatusForbidden, "forbidden")
 	editor.send("POST", "/api/library/move", moveTo("x", both...)).wantError(http.StatusUnprocessableEntity, "unknown_folder")
+	editor.send("POST", "/api/library/move", moveTo("", both...)).wantError(http.StatusUnprocessableEntity, "unknown_folder")
 	editor.send("POST", "/api/library/move", moveTo(folder)).wantError(http.StatusUnprocessableEntity, "invalid_items")
 	editor.send("POST", "/api/library/move", moveTo(folder, ref("folder", folder))).wantError(http.StatusUnprocessableEntity, "invalid_items")
 	if got := editor.listed("dashboard", dashboard)["folder_id"]; got != library.Top {
