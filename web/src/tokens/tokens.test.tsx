@@ -8,12 +8,12 @@ import { type Handler, serve } from "../test/server";
 import { type ApiSettings, endsWithin, type OwnTokens, type Token } from "./types";
 
 const token: Token = {
-  id: "t1", name: "Nightly export", scopes: ["library:read"], user: { id: "u1", name: "Ada" }, role: null, grants: [], created_by: { id: "u1", name: "Ada" },
+  id: "t1", name: "Nightly export", scopes: ["library:read"], user: { id: "u1", name: "Ada" }, role: null, application: null, grants: [], created_by: { id: "u1", name: "Ada" },
   created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false, pauses_at: null, paused: false, has_groups: false,
 };
 const service: Token = { ...token, id: "t2", name: "Warehouse", user: null, role: "editor", grants: [{ connection: { id: "c1", name: "Shop" }, access: "view" }] };
-const own: OwnTokens = { enabled: true, mcp: true, max_days: 90, needs_password: true, tokens: [] };
-const settings: ApiSettings = { enabled: false, enabled_source: "app", max_days: 90, max_days_source: "app", mcp: false, mcp_source: "app", sign_in_days: 30, sign_in_days_source: "app", needs_password: true };
+const own: OwnTokens = { enabled: true, mcp: true, application_hosts: [], max_days: 90, needs_password: true, tokens: [] };
+const settings: ApiSettings = { enabled: false, enabled_source: "app", max_days: 90, max_days_source: "app", mcp: false, mcp_source: "app", sign_in_days: 30, sign_in_days_source: "app", application_hosts: [], application_hosts_source: "app", can_sign_in: true, needs_password: true };
 
 function open(address: string, role: string, more: Record<string, Handler>) {
   const server = serve({
@@ -95,7 +95,7 @@ it("shows the address of the MCP server at any time while it is on, with a place
   open("/account", "editor", { "GET /api/account/tokens": () => Response.json(current) });
   expect((await screen.findByLabelText<HTMLInputElement>("Address of the MCP server")).value).toBe(`${window.location.origin}/api/mcp`);
   expect(screen.getByLabelText<HTMLTextAreaElement>("Command for Claude Code").value).toContain("Bearer YOUR_TOKEN");
-  expect(document.body.textContent).toContain("OAuth");
+  expect(document.body.textContent).toContain("Those that only offer to sign in cannot");
   expect(document.body.textContent).toContain("inside a company network");
 });
 
@@ -155,7 +155,7 @@ it("lets an administrator allow tokens and make one for nobody", async () => {
   const form = screen.getByLabelText("Allow access tokens").closest("form");
   fireEvent.click(within(form ?? document.body).getByRole("button", { name: "Save" }));
   fireEvent.click(await screen.findByRole("button", { name: "New service token" }));
-  expect(sent("PUT /api/api-settings")).toEqual([{ enabled: true, max_days: 20, sign_in_days: 0, mcp: false }]);
+  expect(sent("PUT /api/api-settings")).toEqual([{ enabled: true, max_days: 20, sign_in_days: 0, mcp: false, application_hosts: [] }]);
 
   expect(screen.getByText("Tokens never pause,")).toBeDefined();
   type("Name", "Warehouse");
@@ -233,4 +233,34 @@ it("says nothing about a pause after the end of a token", async () => {
   open("/account", "editor", { "GET /api/account/tokens": () => Response.json({ ...own, needs_password: false, tokens: [{ ...token, pauses_at: "2026-04-01T12:00:00Z" }] }) });
   expect(await screen.findByText(/^Expires /)).toBeDefined();
   expect(screen.queryByText(/pause/i)).toBeNull();
+});
+
+it("lets an administrator name the applications, and then needs no token", async () => {
+  let current: ApiSettings = { ...settings, enabled: true, mcp: true };
+  const { sent } = open("/settings", "administrator", {
+    "GET /api/api-settings": () => Response.json(current),
+    "PUT /api/api-settings": (body) => {
+      current = { ...current, ...(body as Partial<ApiSettings>) };
+      return Response.json(current);
+    },
+    "GET /api/tokens": () => Response.json({ tokens: [{ ...token, name: "Claude", application: "claude.ai" }], next_before: null }),
+  });
+  expect(await screen.findByText(/^Application of claude.ai, connected/)).toBeDefined();
+  expect(screen.queryByLabelText("Command for Claude Code, without a token")).toBeNull();
+  const field = screen.getByLabelText(/^Applications that people connect by signing in/);
+  fireEvent.change(field, { target: { value: "claude.ai\nvscode.dev" } });
+  fireEvent.click(within(field.closest("form") ?? document.body).getByRole("button", { name: "Save" }));
+  expect((await screen.findByLabelText<HTMLTextAreaElement>("Command for Claude Code, without a token")).value).toBe(`claude mcp add --transport http plotgres ${window.location.origin}/api/mcp`);
+  expect(screen.getByText("Applications of claude.ai and vscode.dev need only this address.")).toBeDefined();
+  expect(sent("PUT /api/api-settings")).toEqual([{ enabled: true, max_days: 90, sign_in_days: 30, mcp: true, application_hosts: ["claude.ai", "vscode.dev"] }]);
+  expect(describeChange({ field: "application_hosts", old: "", new: "claude.ai" })).toBe("Applications that people connect by signing in: from none to claude.ai");
+});
+
+it("says what is missing when the server does not know its address", async () => {
+  open("/settings", "administrator", {
+    "GET /api/api-settings": () => Response.json({ ...settings, can_sign_in: false }),
+    "GET /api/tokens": () => Response.json({ tokens: [], next_before: null }),
+  });
+  expect(await screen.findByText("PLOTGRES_PUBLIC_URL")).toBeDefined();
+  expect(screen.getByLabelText<HTMLTextAreaElement>(/^Applications that people connect by signing in/).disabled).toBe(true);
 });

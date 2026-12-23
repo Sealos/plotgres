@@ -32,7 +32,7 @@ export function TokenSection() {
   };
   return (
     <>
-      <PageSection ref={region} id="tokens" title="Access tokens" description="With a token, a program uses Plotgres with your access. They all end when your password changes.">
+      <PageSection ref={region} id="tokens" title="Access tokens" description="With a token, a program uses Plotgres with your access. Applications that you connected are here too. They all end when your password changes.">
         {!data.enabled && (
           <p>
             Access tokens are turned off. {user.role === "administrator"
@@ -53,8 +53,8 @@ export function TokenSection() {
         </Dialog>
       </PageSection>
       {data.mcp && (
-        <PageSection id="mcp" title="Connect an AI application" description={`An application such as Claude can find questions${user.role === "viewer" ? " and run them" : ", run them and build dashboards"} for you, with one of your tokens.`}>
-          <McpConnection />
+        <PageSection id="mcp" title="Connect an AI application" description={`An application such as Claude can find questions${user.role === "viewer" ? " and run them" : ", run them and build dashboards"} for you${data.application_hosts.length > 0 ? "" : ", with one of your tokens"}.`}>
+          <McpConnection hosts={data.application_hosts} />
         </PageSection>
       )}
     </>
