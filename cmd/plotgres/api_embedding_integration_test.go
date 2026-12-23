@@ -103,12 +103,12 @@ func embeddedRows(ran answer) string {
 // portal has a table with the rows of several customers, and a dashboard with a filter for the customer and one for the city.
 type portal struct {
 	*shop
-	site                *site
-	question, board     string
-	customer, city      string // filters
-	embed               string
-	filters, mappings   []object
-	boardVersion, count int
+	site              *site
+	question, board   string
+	customer, city    string // filters
+	embed             string
+	filters, mappings []object
+	count             int
 }
 
 const customerRows = "SELECT item FROM embed_orders WHERE customer = {{customer}} [[ AND city = {{city}} ]] ORDER BY item"
