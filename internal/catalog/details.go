@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"time"
 
@@ -18,9 +17,11 @@ const materializedViewTime = 5 * time.Second
 // Limits of LoadJSONKeys. The rows are the first ones PostgreSQL finds, so the
 // answer is a suggestion: keys that are rare or only in newer rows can be missing.
 const (
-	jsonKeyRows  = "1000"
-	maxJSONKeys  = 500
-	jsonKeysTime = 5 * time.Second
+	jsonKeyRows = "1000"
+	// jsonKeyValues is how many values of each key are compared with the types.
+	jsonKeyValues = "100"
+	maxJSONKeys   = 500
+	jsonKeysTime  = 5 * time.Second
 )
 
 // ErrNotJSON means that LoadJSONKeys was asked about a column of another type.
@@ -95,7 +96,8 @@ type JSONKey struct {
 	// ReadAs is the type of the query builder that fits: text, number, boolean, date or
 	// timestamp. At least 95 of 100 values can be read as it.
 	ReadAs string `json:"read_as"`
-	// Values is how many are not null, and Unfit how many of them would be empty as each type.
+	// Values is how many of its values were compared with the types, which are the first 100
+	// that are not null. Unfit is how many of them would be empty as each type.
 	Values int64     `json:"values"`
 	Unfit  JSONUnfit `json:"unfit"`
 }
@@ -108,27 +110,28 @@ type JSONUnfit struct {
 	Timestamp int64 `json:"timestamp"`
 }
 
-// jsonKeyRow is a row of jsonKeysSQL. After Values it has how many of them fit each type, and
-// how many of the dates have a time.
+// jsonKeyRow is a row of jsonKeysSQL. After Values it has how many of them fit each type, how
+// many of the dates have a time, and how many are numbers, or true and false, in JSON.
 type jsonKeyRow struct {
 	Key                                            string
 	Types                                          []string
 	Rows                                           int64
 	Values, Numbers, Booleans, Dates, Times, Timed int64
+	JSONNumbers, JSONBooleans                      int64
 }
 
 func (r jsonKeyRow) key() JSONKey {
 	return JSONKey{r.Key, r.Types, r.Rows, r.readAs(), r.Values, JSONUnfit{r.Values - r.Numbers, r.Values - r.Booleans, r.Values - r.Dates, r.Values - r.Times}}
 }
 
-// readAs suggests a number only if some values are numbers in JSON: a text of digits can be a
-// postcode. The same holds for true and false.
+// readAs suggests a number only if nearly all values are numbers in JSON: a text of digits can
+// be a postcode, which would lose its zeros. The same holds for true and false.
 func (r jsonKeyRow) readAs() string {
 	nearlyAll := func(count int64) bool { return count > 0 && 100*count >= 95*r.Values }
 	switch {
-	case slices.Contains(r.Types, "number") && nearlyAll(r.Numbers):
+	case nearlyAll(r.JSONNumbers) && nearlyAll(r.Numbers):
 		return "number"
-	case slices.Contains(r.Types, "boolean") && nearlyAll(r.Booleans):
+	case nearlyAll(r.JSONBooleans) && nearlyAll(r.Booleans):
 		return "boolean"
 	case r.Timed == 0 && nearlyAll(r.Dates):
 		return "date"
@@ -151,34 +154,52 @@ WHERE n.nspname = $1 AND c.relname = $2 AND a.attname = $3 AND a.attnum > 0 AND 
 // which the functions in a view can depend, so every name and operator is qualified. A
 // json column can have a key twice in one row. The patterns are those with which the query
 // builder reads values, and the start of a text is enough for them, unless something else follows a thousand
-// spaces. A json document
+// spaces. They are slow, so only some values of each key are compared with them, and only those
+// that a quick look does not rule out. A json document
 // with \u0000 fails the statement, because PostgreSQL can take nothing out of it. The first row
 // of the answer, without a key, has the number of rows.
 const jsonKeysSQL = `
 WITH document AS MATERIALIZED (
 	SELECT pg_catalog.row_number() OVER () AS row, sample.value
 	FROM (SELECT %[1]s::pg_catalog.%[3]s OPERATOR(pg_catalog.#>) $1::pg_catalog.text[] AS value FROM %[2]s LIMIT ` + jsonKeyRows + `) sample
+), entry AS (
+	SELECT document.row, each.key COLLATE "C" AS key, pg_catalog.%[3]s_typeof(each.value) AS type,
+		pg_catalog.left(each.value OPERATOR(pg_catalog.#>>) '{}'::pg_catalog.text[], 1000) AS value
+	FROM document
+	CROSS JOIN LATERAL pg_catalog.%[3]s_each(
+		CASE WHEN pg_catalog.%[3]s_typeof(document.value) OPERATOR(pg_catalog.=) 'object' THEN document.value END
+	) each
+	WHERE pg_catalog.octet_length(each.key) OPERATOR(pg_catalog.<=) 1000
+), chosen AS (
+	SELECT entry.row, entry.key, entry.type,
+		CASE WHEN pg_catalog.row_number() OVER (PARTITION BY entry.key, entry.value IS NULL ORDER BY entry.row) OPERATOR(pg_catalog.<=) ` + jsonKeyValues + `
+			THEN entry.value END AS value
+	FROM entry
+), compared AS (
+	SELECT chosen.*,
+		chosen.value OPERATOR(pg_catalog.~) '` + NumberPattern + `' AS is_number,
+		CASE WHEN pg_catalog.length(pg_catalog.btrim(chosen.value)) OPERATOR(pg_catalog.<=) 5
+			THEN chosen.value OPERATOR(pg_catalog.~) '` + BooleanPattern + `' END AS is_boolean,
+		CASE WHEN chosen.value OPERATOR(pg_catalog.~~) '%%____-__-__%%'
+			THEN chosen.value OPERATOR(pg_catalog.~) '` + DatePattern + `' END AS is_date,
+		CASE WHEN chosen.value OPERATOR(pg_catalog.~~) '%%____-__-__%%'
+			THEN chosen.value OPERATOR(pg_catalog.~) '` + TimestampPattern + `' END AS is_time
+	FROM chosen
 )
-SELECT '' AS key, '{}'::pg_catalog.text[] AS types, pg_catalog.count(*) AS rows, 0, 0, 0, 0, 0, 0 FROM document
+SELECT '' AS key, '{}'::pg_catalog.text[] AS types, pg_catalog.count(*) AS rows, 0, 0, 0, 0, 0, 0, 0, 0 FROM document
 UNION ALL
-(SELECT entry.key, pg_catalog.array_agg(DISTINCT pg_catalog.%[3]s_typeof(entry.value)), pg_catalog.count(DISTINCT document.row),
-	pg_catalog.count(text.value),
-	pg_catalog.count(*) FILTER (WHERE text.value OPERATOR(pg_catalog.~) '` + NumberPattern + `'),
-	pg_catalog.count(*) FILTER (WHERE text.value OPERATOR(pg_catalog.~) '` + BooleanPattern + `'),
-	pg_catalog.count(*) FILTER (WHERE text.value OPERATOR(pg_catalog.~) '` + DatePattern + `'),
-	pg_catalog.count(*) FILTER (WHERE text.value OPERATOR(pg_catalog.~) '` + TimestampPattern + `'),
-	pg_catalog.count(*) FILTER (WHERE text.value OPERATOR(pg_catalog.~) '` + DatePattern + `'
-		AND pg_catalog.length(pg_catalog.btrim(text.value)) OPERATOR(pg_catalog.>) 10)
-FROM document
-CROSS JOIN LATERAL pg_catalog.%[3]s_each(
-	CASE WHEN pg_catalog.%[3]s_typeof(document.value) OPERATOR(pg_catalog.=) 'object' THEN document.value END
-) entry
-CROSS JOIN LATERAL (
-	SELECT pg_catalog.left(entry.value OPERATOR(pg_catalog.#>>) '{}'::pg_catalog.text[], 1000) AS value
-) text
-WHERE pg_catalog.octet_length(entry.key) OPERATOR(pg_catalog.<=) 1000
-GROUP BY entry.key
-ORDER BY 3 DESC, entry.key COLLATE "C"
+(SELECT key, pg_catalog.array_agg(DISTINCT type), pg_catalog.count(DISTINCT row),
+	pg_catalog.count(value),
+	pg_catalog.count(*) FILTER (WHERE is_number),
+	pg_catalog.count(*) FILTER (WHERE is_boolean),
+	pg_catalog.count(*) FILTER (WHERE is_date),
+	pg_catalog.count(*) FILTER (WHERE is_time),
+	pg_catalog.count(*) FILTER (WHERE is_date AND pg_catalog.length(pg_catalog.btrim(value)) OPERATOR(pg_catalog.>) 10),
+	pg_catalog.count(value) FILTER (WHERE type OPERATOR(pg_catalog.=) 'number'),
+	pg_catalog.count(value) FILTER (WHERE type OPERATOR(pg_catalog.=) 'boolean')
+FROM compared
+GROUP BY key
+ORDER BY 3 DESC, key COLLATE "C"
 LIMIT $2::pg_catalog.int8)`
 
 // LoadJSONKeys reads up to 1,000 rows to find the keys of the objects at path,

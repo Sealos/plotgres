@@ -141,6 +141,8 @@ SELECT
 	for slices.Contains(q.Columns, name) {
 		name += "_"
 	}
-	q.gaps = fmt.Sprintf(",\n  (SELECT amount FROM size) > %d OR EXISTS (SELECT FROM found WHERE NOT is_near) AS %s", maxFilled, name)
+	// With too many rows nothing is added, but nothing is missing either if all are there.
+	q.gaps = fmt.Sprintf(",\n  (SELECT amount FROM size) > greatest(%d, (SELECT count(*) FROM result WHERE isfinite(%s))) OR EXISTS (SELECT FROM found WHERE NOT is_near) AS %s",
+		maxFilled, f.bucket, name)
 	q.end = "\nFROM complete"
 }
