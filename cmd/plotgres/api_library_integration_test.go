@@ -123,6 +123,11 @@ func TestInvalidQuestions(t *testing.T) {
 	}
 	a.question(id, "SELECT 1", "visualization", chart())
 	a.question(id, "SELECT 1", "visualization", chart("type", "pivot", "group_column", "g", "combine", "average", "show_totals", true))
+	a.question(id, "SELECT 1", "visualization", object{"type": "map", "x_column": "place", "group_column": "g", "size_column": "s"})
+	places := a.question(id, "SELECT 1", "visualization", object{"type": "map", "latitude_column": "lat", "longitude_column": "lng", "series": []object{{"column": "name"}}})
+	if v := a.admin.send("GET", "/api/questions/"+places, nil).want(http.StatusOK).decode()["visualization"].(object); v["latitude_column"] != "lat" || v["longitude_column"] != "lng" || v["x_column"] != nil {
+		t.Errorf("a map is saved as %v", v)
+	}
 	card := a.question(id, "SELECT 1", "visualization", chart("type", "kpi", "x_column", nil, "compare_column", "before"))
 	// What is left out has its default.
 	saved := a.admin.send("GET", "/api/questions/"+card, nil).want(http.StatusOK).decode()["visualization"].(object)
@@ -137,7 +142,8 @@ func TestInvalidQuestions(t *testing.T) {
 		"invalid_kind":         {{"kind", ""}, {"kind", "builder"}, {"kind", "map"}, {"definition", countItems}},
 		"invalid_sql":          {{"sql", ""}, {"sql", strings.Repeat("a", 100_001)}, {"sql", "SELECT '\x00'"}},
 		"undeclared_parameter": {{"sql", "SELECT {{a}}"}},
-		"invalid_visualization": {{"visualization", object{}}, {"visualization", chart("type", "map")}, {"visualization", chart("x_column", nil)}, {"visualization", chart("series", []object{})}, {"visualization", chart("stacked", true)}, {"visualization", chart("type", "table")}, {"visualization", chart("series", []object{{"column": "y", "color": 9}})},
+		"invalid_visualization": {{"visualization", object{}}, {"visualization", chart("type", "globe")}, {"visualization", chart("type", "map", "x_column", nil)}, {"visualization", chart("type", "map", "latitude_column", "a", "longitude_column", "b")},
+			{"visualization", chart("type", "map", "x_column", nil, "latitude_column", "a")}, {"visualization", chart("size_column", "a")}, {"visualization", chart("x_column", nil)}, {"visualization", chart("series", []object{})}, {"visualization", chart("stacked", true)}, {"visualization", chart("type", "table")}, {"visualization", chart("series", []object{{"column": "y", "color": 9}})},
 			{"visualization", chart("type", "kpi")}, {"visualization", chart("type", "pivot", "x_column", nil)}, {"visualization", chart("compare_column", "z")},
 			{"visualization", chart("combine", "median")}, {"visualization", chart("number_style", "roman")}, {"visualization", chart("date_style", "%Y")},
 			{"visualization", chart("decimals", 11)}, {"visualization", chart("decimals", -1)}, {"visualization", chart("y_min", 5, "y_max", 5)}},

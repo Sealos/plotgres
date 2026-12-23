@@ -26,11 +26,12 @@ const (
 	Scatter ChartType = "scatter"
 	KPI     ChartType = "kpi"
 	Pivot   ChartType = "pivot"
+	Map     ChartType = "map"
 )
 
 // The values of the settings that are a choice. The first one is the default.
 var (
-	chartTypes   = []ChartType{Table, Line, Area, Bar, Pie, Scatter, KPI, Pivot}
+	chartTypes   = []ChartType{Table, Line, Area, Bar, Pie, Scatter, KPI, Pivot, Map}
 	combinations = []string{"none", "sum", "average", "min", "max"}
 	numberStyles = []string{"auto", "plain", "compact", "percent"}
 	dateStyles   = []string{"auto", "iso", "short", "long", "month", "year"}
@@ -48,13 +49,19 @@ const (
 // after running the query.
 type Visualization struct {
 	Type ChartType `json:"type"`
-	// XColumn has the positions, the names of the slices of a pie or the rows of a pivot table.
+	// XColumn has the positions, the names of the slices of a pie or the rows of a pivot table, or the
+	// places of a map.
 	XColumn *string `json:"x_column"`
 	// GroupColumn splits the values into one series for each of its values. In a
-	// pivot table these are the columns.
+	// pivot table these are the columns, and on a map the colours.
 	GroupColumn *string `json:"group_column"`
 	// CompareColumn has the number that a KPI card compares its own with.
 	CompareColumn *string `json:"compare_column"`
+	// LatitudeColumn and LongitudeColumn have the places of a map that has none in XColumn, and SizeColumn how
+	// large they are drawn. The series of a map are what is shown of a place, and can be of any type.
+	LatitudeColumn  *string `json:"latitude_column"`
+	LongitudeColumn *string `json:"longitude_column"`
+	SizeColumn      *string `json:"size_column"`
 	// Combine says what becomes of several rows for the same place of a grouped chart or a pivot table.
 	Combine    string `json:"combine"`
 	Stacked    bool   `json:"stacked"`
@@ -88,7 +95,7 @@ func (v Visualization) Drawn() Visualization {
 		v.XColumn, v.GroupColumn, most = nil, nil, 1
 	case Pie:
 		v.GroupColumn, most = nil, 1
-	case Pivot:
+	case Pivot, Map:
 		most = len(v.Series)
 	case Table, Line, Area, Bar, Scatter:
 		if v.GroupColumn != nil {
@@ -97,6 +104,9 @@ func (v Visualization) Drawn() Visualization {
 	}
 	if v.Type != KPI {
 		v.CompareColumn = nil
+	}
+	if v.Type != Map {
+		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn = nil, nil, nil
 	}
 	v.Series = v.Series[:min(most, len(v.Series))]
 	return v
@@ -120,12 +130,14 @@ type Series struct {
 }
 
 const visualizationColumns = `v.type, v.x_column, v.group_column, v.compare_column, v.combine, v.stacked, v.show_legend, v.show_labels, v.show_totals,
-	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style`
+	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style,
+	v.latitude_column, v.longitude_column, v.size_column`
 
 // fields are in the order of visualizationColumns.
 func (v *Visualization) fields() []any {
 	return []any{&v.Type, &v.XColumn, &v.GroupColumn, &v.CompareColumn, &v.Combine, &v.Stacked, &v.ShowLegend, &v.ShowLabels, &v.ShowTotals,
-		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle}
+		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle,
+		&v.LatitudeColumn, &v.LongitudeColumn, &v.SizeColumn}
 }
 
 func invalidVisualization(message string) error {
@@ -135,7 +147,7 @@ func invalidVisualization(message string) error {
 // validate also fills in the settings that are left out.
 func (v *Visualization) validate() error {
 	if !slices.Contains(chartTypes, v.Type) {
-		return invalidVisualization("The type of a visualization must be table, line, area, bar, pie, scatter, kpi or pivot.")
+		return invalidVisualization("The type of a visualization must be table, line, area, bar, pie, scatter, kpi, pivot or map.")
 	}
 	return errors.Join(v.checkColumns(), v.checkSeries(), v.checkSettings())
 }
@@ -154,6 +166,13 @@ func (v *Visualization) checkColumns() error {
 		if v.XColumn == nil || len(v.Series) == 0 {
 			return invalidVisualization("A chart needs a column for its axis and at least one with values.")
 		}
+	case Map:
+		if (v.XColumn != nil) == (v.LatitudeColumn != nil) || (v.LatitudeColumn != nil) != (v.LongitudeColumn != nil) {
+			return invalidVisualization("A map needs either a column with its places, or one with the latitude and one with the longitude.")
+		}
+	}
+	if v.Type != Map && (v.LatitudeColumn != nil || v.LongitudeColumn != nil || v.SizeColumn != nil) {
+		return invalidVisualization("Only a map has a latitude, a longitude and a size.")
 	}
 	if v.CompareColumn != nil && v.Type != KPI {
 		return invalidVisualization("Only a KPI card compares its value with another one.")
@@ -161,7 +180,7 @@ func (v *Visualization) checkColumns() error {
 	if v.Stacked && v.Type != Area && v.Type != Bar {
 		return invalidVisualization("Only areas and bars can be stacked.")
 	}
-	for _, column := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn} {
+	for _, column := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn, v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn} {
 		if column != nil {
 			if err := server.CheckText("column", *column, 1, maxColumnName); err != nil {
 				return err
@@ -223,10 +242,12 @@ func (v *Visualization) checkSettings() error {
 func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 	batch.Queue("DELETE FROM plotgres.visualizations WHERE question_id = $1", questionID)
 	batch.Queue(`INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels,
-			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style,
+			latitude_column, longitude_column, size_column)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
 		questionID, v.Type, v.XColumn, v.GroupColumn, v.CompareColumn, v.Combine, v.Stacked, v.ShowLegend, v.ShowLabels,
-		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle)
+		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle,
+		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn)
 	for i, series := range v.Series {
 		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color)
 			VALUES ($1, $2, $3, $4, $5)`, questionID, i+1, series.Column, series.Label, series.Color)

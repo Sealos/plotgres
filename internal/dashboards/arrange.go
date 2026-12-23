@@ -58,7 +58,7 @@ func sizeOfQuestion(t questions.ChartType) (width, height int) {
 	switch t {
 	case questions.KPI:
 		return columnsOf["quarter"], rowsOf["small"]
-	case questions.Table, questions.Line, questions.Area, questions.Bar, questions.Pie, questions.Scatter, questions.Pivot:
+	case questions.Table, questions.Line, questions.Area, questions.Bar, questions.Pie, questions.Scatter, questions.Pivot, questions.Map:
 	}
 	return columnsOf["half"], rowsOf["medium"]
 }

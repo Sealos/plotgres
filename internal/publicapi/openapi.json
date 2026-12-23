@@ -1885,7 +1885,7 @@
             "type": "integer"
           },
           "column": {
-            "description": "A column of the result with numbers.",
+            "description": "A column of the result with numbers, or for a map any column.",
             "type": "string"
           },
           "label": {
@@ -2048,7 +2048,14 @@
             "type": "integer"
           },
           "group_column": {
-            "description": "Splits the values into one series for each of its values. For a pivot, it has the columns.",
+            "description": "Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours.",
+            "type": "string"
+          },
+          "latitude_column": {
+            "description": "Only for map, together with longitude_column, if no column has the whole place.",
+            "type": "string"
+          },
+          "longitude_column": {
             "type": "string"
           },
           "number_prefix": {
@@ -2068,7 +2075,7 @@
             "type": "string"
           },
           "series": {
-            "description": "The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts.",
+            "description": "The columns with the values to draw. Every type but table and map needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type.",
             "items": {
               "$ref": "#/components/schemas/series"
             },
@@ -2085,6 +2092,10 @@
             "description": "Of a pivot.",
             "type": "boolean"
           },
+          "size_column": {
+            "description": "Only for map: a column with numbers that decide how large points and how wide lines are.",
+            "type": "string"
+          },
           "stacked": {
             "description": "Only for area and bar.",
             "type": "boolean"
@@ -2099,12 +2110,13 @@
               "pie",
               "scatter",
               "kpi",
-              "pivot"
+              "pivot",
+              "map"
             ],
             "type": "string"
           },
           "x_column": {
-            "description": "The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one.",
+            "description": "The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table and kpi needs one, and a map can have a latitude and a longitude instead.",
             "type": "string"
           },
           "x_title": {

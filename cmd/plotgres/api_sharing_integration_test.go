@@ -995,6 +995,7 @@ func TestVisitorsGetOnlyWhatTheChartDraws(t *testing.T) {
 		"groups":     {with(chartOf("bar", "month", "total", "zebra_cost"), "group_column", "country"), "month country total"},
 		"pie":        {with(chartOf("pie", "month", "total", "zebra_cost"), "group_column", "zebra_note"), "month total"},
 		"key figure": {chartOf("kpi", "", "total", "zebra_cost"), "total"},
+		"map":        {object{"type": "map", "latitude_column": "total", "longitude_column": "total", "group_column": "country", "series": []object{{"column": "month"}}}, "month country total"},
 		"pivot":      {with(chartOf("pivot", "month", "total"), "group_column", "country"), "month country total"},
 	} {
 		question := a.question(connection, sql, "visualization", test.visualization)
