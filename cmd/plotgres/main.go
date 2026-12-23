@@ -93,6 +93,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		Started:        started.Load,
 		WebApp:         web.Files(),
 		EmbedOrigins:   app.sharing.EmbedOrigins,
+		ImageOrigin:    cfg.Maps.TilesOrigin,
 		Routes:         app.routes(),
 	})
 	if err != nil {

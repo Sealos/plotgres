@@ -532,6 +532,17 @@ func TestOnlyTheEmbeddedPageCanBeFramed(t *testing.T) {
 	}
 	assertError(t, request(handler, "POST", "/embed", "Content-Type", "application/json"), http.StatusMethodNotAllowed, "method_not_allowed")
 
+	// One other origin for images, and nothing else.
+	options.ImageOrigin = "https://tiles.example.com"
+	handler = testHandler(t, options)
+	const withImages = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tiles.example.com; font-src 'self'; connect-src 'self'; " +
+		"base-uri 'none'; form-action 'self'; "
+	if app, page := policy("/"), policy("/embed"); app != withImages+noFrames || page != withImages+"frame-ancestors https://a.example http://localhost:3000" {
+		t.Errorf("with another origin for images: %s, %s", app, page)
+	}
+	options.ImageOrigin = ""
+	handler = testHandler(t, options)
+
 	sites = nil
 	if got := policy("/embed"); got != strict+noFrames {
 		t.Errorf("without sites: %s", got)

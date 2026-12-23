@@ -131,6 +131,8 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.schedulesPerUser` | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `settings.alertsPerUser` | `PLOTGRES_ALERTS_PER_USER` | 20 | Alerts that one person can have |
 | `settings.reportsPerUser` | `PLOTGRES_REPORTS_PER_USER` | 20 | Scheduled reports that one person can have |
+| `settings.mapTilesUrl` | `PLOTGRES_MAP_TILES_URL` | none | Server for the pictures [below maps](configuration.md#maps), for example `https://tiles.example.com/{z}/{x}/{y}.png` |
+| `settings.mapAttribution` | `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures. Needed with the setting above |
 | `settings.publicLinks` | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, `false` forbids them |
 | `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show them in a frame, or `[none]` |
 | `settings.apiTokens` | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens for [the API](public-api.md), `false` forbids them |

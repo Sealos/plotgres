@@ -33,6 +33,8 @@ settings:
   schedulesPerUser: 10
   alertsPerUser: 5
   reportsPerUser: 6
+  mapTilesUrl: "https://tiles.example.com/{z}/{x}/{y}.png"
+  mapAttribution: © Example https://example.com
   publicLinks: true
   embedOrigins: [https://intranet.example.com, "http://localhost:3000"]
   apiTokens: true

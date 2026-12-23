@@ -340,6 +340,15 @@
           "maximum": 2147483647,
           "description": "PLOTGRES_REPORTS_PER_USER"
         },
+        "mapTilesUrl": {
+          "type": "string",
+          "description": "PLOTGRES_MAP_TILES_URL"
+        },
+        "mapAttribution": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "PLOTGRES_MAP_ATTRIBUTION"
+        },
         "publicLinks": {
           "type": [
             "boolean",

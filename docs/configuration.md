@@ -29,6 +29,8 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `PLOTGRES_ALERTS_PER_USER` | 20 | [Alerts](daily-use.md#alerts) that one person can have |
 | `PLOTGRES_REPORTS_PER_USER` | 20 | [Reports](daily-use.md#reports) that one person can have |
+| `PLOTGRES_MAP_TILES_URL` | none | Server for the pictures [below maps](#maps), for example `https://tiles.example.com/{z}/{x}/{y}.png` |
+| `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures, as their licence asks. Needed with the variable above |
 | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, for people without an account. `false` forbids them, and stops those that exist |
 | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
 | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens, with which [programs use the API](public-api.md). `false` forbids them, and stops those that exist |
@@ -325,6 +327,22 @@ The last result of each question [with a schedule](daily-use.md#schedules) is st
 - **One person** can have 50 scheduled questions. An administrator can give someone more than that.
 
 To allow no stored results at all, turn them off in each connection, under **Access**.
+
+## Maps
+
+[Maps](daily-use.md#maps) have the coastlines and borders of the world, which come with Plotgres. Nothing is loaded from anybody else. For streets and names, enter a server for the pictures of a map, which are called tiles:
+
+```sh
+PLOTGRES_MAP_TILES_URL=https://tiles.example.com/{z}/{x}/{y}.png
+PLOTGRES_MAP_ATTRIBUTION=© OpenStreetMap contributors https://www.openstreetmap.org/copyright
+```
+
+- **The browsers of everybody who sees a map ask this server**, also those of visitors with a public link. So it learns their addresses and which places they look at. A server of your own, for example with [your own tiles of OpenStreetMap](https://switch2osm.org/serving-tiles/), keeps that to yourself.
+- **Do not use `tile.openstreetmap.org`.** It is [not meant for this](https://operations.osmfoundation.org/policies/tiles/), and refuses pages that do not say where they come from, as those of Plotgres.
+- **The address is not secret.** Whoever can reach Plotgres can read it, with a key that is in it. Browsers do not tell the server which page asks, so a key that is bound to a website does not work.
+- The address needs `{z}`, `{x}` and `{y}`, and can have `{r}` for sharper pictures. They have to be images of 256 pixels in the usual projection of web maps, not vector tiles. The host cannot have a placeholder.
+- The attribution names the makers, as the licence of the map asks. An address in it becomes a link on the words before it.
+- Plotgres adds this one host to the images that its pages may load.
 
 ## Logs
 

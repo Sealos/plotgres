@@ -74,6 +74,7 @@ var policies = map[string]policy{
 	"POST /api/questions/{id}/parameters/{name}/choices":    {server.SignedIn, "", 404, at("/api/questions/{question}/parameters/x/choices", object{})},
 	"POST /api/dashboards/{id}/filters/{filter_id}/choices": {server.SignedIn, "", 404, at("/api/dashboards/{dashboard}/filters/{card}/choices", object{})},
 	"POST /api/choices":         {server.Editor, "", 404, at("/api/choices", object{})},
+	"GET /api/map":              {server.Public, "", 200, at("/api/map", nil)},
 	"GET /api/setup":            {server.Public, "", 200, at("/api/setup", nil)},
 	"POST /api/setup":           {server.Public, "", 409, at("/api/setup", object{})},
 	"POST /api/session":         {server.Public, "", 401, signInAsAnyone},

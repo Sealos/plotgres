@@ -102,6 +102,13 @@ settings:
   alertsPerUser: null
   # PLOTGRES_REPORTS_PER_USER: how many scheduled reports one person can have. Default: 20.
   reportsPerUser: null
+  # PLOTGRES_MAP_TILES_URL: server for the pictures below maps, for example
+  # https://tiles.example.com/{z}/{x}/{y}.png. The browsers of everybody who sees a map ask it,
+  # so it learns which places they look at. Default: coastlines and borders from Plotgres.
+  mapTilesUrl: ""
+  # PLOTGRES_MAP_ATTRIBUTION: who made these pictures, as their licence asks. Needed with
+  # mapTilesUrl. An address becomes a link: "© Someone https://example.com".
+  mapAttribution: ""
   # PLOTGRES_PUBLIC_LINKS: true allows public links of dashboards, for people without an
   # account, and false forbids them. Default: an administrator decides in Plotgres, where
   # they are off at first.

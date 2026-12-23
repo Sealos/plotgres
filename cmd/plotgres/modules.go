@@ -73,6 +73,7 @@ type modules struct {
 	tokens         *tokens.Service
 	publicAPI      *publicapi.Service
 	mcp            *mcp.Service
+	maps           config.Maps
 }
 
 // kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
@@ -158,6 +159,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		Schedules: cfg.SchedulesPerUser,
 	}, calendars)
 	m := &modules{
+		maps:           cfg.Maps,
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
 		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
@@ -197,7 +199,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes(), m.sharing.Routes(),
-		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes())
+		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), []server.Route{server.MapRoute(m.maps.TilesURL, m.maps.Attribution)})
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and
