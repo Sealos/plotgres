@@ -1,0 +1,148 @@
+package dashboards
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/choices"
+	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// Everything here keeps a public link from telling whether a value is in a list that it does not show. Where only the values of
+// such a list are accepted, a visitor gets the default, and every other value is refused without a look at the list. docs/adr/0043
+// has the reasons.
+
+// isFixed reports whether a visitor cannot choose the value that a filter gives to the parameter p of a question on this
+// connection. all are the parameters of the question, and fed has the filter of each one that has one.
+func isFixed(link server.Link, f filter, p parameters.Parameter, connectionID string, all []parameters.Parameter, fed map[string]filter) bool {
+	return f.Choices.IsStrict() && !link.ShowLists ||
+		p.Choices.IsStrict() && !(link.ShowLists && showsListOf(f, p, connectionID, all, fed))
+}
+
+// showsListOf reports whether the list of a filter is also that of the parameter. Then whoever sees it learns nothing from
+// what the parameter refuses. In doubt it is another one.
+func showsListOf(f filter, p parameters.Parameter, connectionID string, all []parameters.Parameter, fed map[string]filter) bool {
+	shown, asked := f.Choices, p.Choices
+	if shown == nil || shown.From != asked.From || shown.ValueColumn != asked.ValueColumn {
+		return false
+	}
+	switch shown.From {
+	case parameters.FromValues:
+		return maps.Equal(valuesOf(shown), valuesOf(asked))
+	case parameters.FromColumn:
+		if shown.ConnectionID != connectionID || shown.Schema != asked.Schema || shown.Table != asked.Table {
+			return false
+		}
+	case parameters.FromQuestion:
+		if shown.QuestionID == "" || shown.QuestionID != asked.QuestionID {
+			return false
+		}
+	case parameters.FromNothing:
+		return false
+	}
+	// Both have to be narrowed by the same values.
+	narrowed := map[parameters.Dependency]bool{}
+	for _, d := range asked.DependsOn {
+		i := slices.IndexFunc(all, func(other parameters.Parameter) bool { return other.Name == d.On })
+		if i < 0 {
+			return false // The question does not use it, but its default can narrow the list.
+		}
+		from, isFed := fed[d.On]
+		isFed = isFed && from.feedsInto(all[i])
+		switch hasDefault := all[i].Default() != nil; {
+		case !isFed && !hasDefault:
+			continue // It never has a value.
+		case !isFed, hasDefault && from.parameter().Default() == nil:
+			return false // Its own default narrows only this one.
+		}
+		narrowed[parameters.Dependency{On: from.Name, Target: d.Target}] = true
+	}
+	for _, d := range shown.DependsOn {
+		if !narrowed[d] {
+			return false
+		}
+		delete(narrowed, d)
+	}
+	return len(narrowed) == 0
+}
+
+func valuesOf(c *parameters.Choices) map[string]bool {
+	values := map[string]bool{}
+	for _, choice := range c.Values {
+		values[choice.Value] = true
+	}
+	return values
+}
+
+// fixedFilters returns the names of the filters that a visitor cannot change on any of these cards.
+func fixedFilters(ctx context.Context, tx pgx.Tx, link server.Link, dashboardID string, cards []cardBody) (map[string]bool, error) {
+	fixed := map[string]bool{}
+	filters, err := findFilters(ctx, tx, dashboardID) // Those of the visitor do not say where a list comes from.
+	if err != nil || len(filters) == 0 {
+		return fixed, err
+	}
+	var ids []string
+	for _, c := range cards {
+		if c.Question != nil {
+			ids = append(ids, c.Question.ID)
+		}
+	}
+	lists, err := choices.OfQuestions(ctx, tx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	free := map[string]bool{}
+	for _, c := range cards {
+		if c.Question == nil {
+			continue
+		}
+		fed := map[string]filter{}
+		for _, m := range c.Mappings {
+			if i := slices.IndexFunc(filters, func(f filter) bool { return f.Name == m.Filter }); i >= 0 {
+				fed[m.Parameter] = filters[i]
+			}
+		}
+		for _, p := range c.Question.Parameters {
+			f, isFed := fed[p.Name]
+			if !isFed || !f.feedsInto(p) {
+				continue
+			}
+			p.Choices = lists[choices.Key{QuestionID: c.Question.ID, Parameter: p.Name}]
+			if isFixed(link, f, p, c.Question.Connection.ID, c.Question.Parameters, fed) {
+				fixed[f.Name] = true
+			} else {
+				free[f.Name] = true
+			}
+		}
+	}
+	maps.DeleteFunc(fixed, func(name string, _ bool) bool { return free[name] })
+	return fixed, nil
+}
+
+// CheckFixed refuses every value for a filter that a visitor cannot choose on this card, except for its default. It says the
+// same about each of them. declared are the parameters that the question uses, with their lists.
+func (c CardQuery) CheckFixed(link server.Link, given FilterValues, declared []parameters.Parameter) error {
+	for _, name := range slices.Sorted(maps.Keys(c.fed)) {
+		f := c.fed[name]
+		i := slices.IndexFunc(declared, func(p parameters.Parameter) bool { return p.Name == name })
+		if i < 0 || !f.feedsInto(declared[i]) {
+			continue // Every value is refused, because the question changed.
+		}
+		p, value := declared[i], given[f.Name].WithoutEmpty()
+		isDefault := len(value) == 0 || slices.Equal(value, f.parameter().Default())
+		isMissing := f.value(given) == nil && p.Required && p.Default() == nil
+		if isDefault && !isMissing || !isFixed(link, f, p, c.connectionID, declared, c.fed) {
+			continue
+		}
+		if isMissing {
+			return FilterError{server.Invalid("filter_fixed", fmt.Sprintf("This card needs a value for the filter %s, which cannot be chosen with this link.", f.title()))}
+		}
+		return FilterError{server.Invalid("filter_fixed", fmt.Sprintf("The filter %s cannot be changed for this card with this link.", f.title()))}
+	}
+	return nil
+}

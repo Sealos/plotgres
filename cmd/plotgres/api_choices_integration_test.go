@@ -199,10 +199,104 @@ func TestOnlyListedValues(t *testing.T) {
 		t.Errorf("listed values give %s", got)
 	}
 	viewer.send("POST", card, object{"filters": object{"city": []string{"Rome", "Atlantis"}}}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
-	link, _ := a.admin.share(board["id"].(string), object{})
+	link, _ := a.admin.share(board["id"].(string), object{"show_lists": true})
 	shown, cards := link.cards()
 	link.run(shown, cards[0], object{"city": "Atlantis"}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
 	link.run(shown, cards[0], object{"city": "Rome"}).want(http.StatusOK)
+}
+
+// A link that does not show a list says the same about a value that is in it and about one that is not, and asks the
+// database about neither.
+func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.places()
+	id := a.connection()
+	strict := func(column string, more ...any) object { return fromColumn(column, append([]any{"only", true}, more...)...) }
+	places := a.question(id, "SELECT city FROM places WHERE city IS NOT NULL")
+	free := a.question(id, "SELECT coalesce({{city}}::text, 'Nowhere')", "parameters", []object{parameter("city", "text")})
+	// This one has a list of its own, whatever the filter has.
+	own := a.question(id, "SELECT coalesce({{city}}::text, 'Nowhere'), {{country}}::text", "parameters", []object{
+		parameter("city", "text", "default_value", "Bonn", "choices", strict("city", "depends_on", on("country", "country"))), parameter("country", "text")})
+	needs := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "required", true)})
+	byColumn := func(more ...any) object { return strict("city", append([]any{"connection_id", id}, more...)...) }
+	onQuestion := object{"from": "question", "question_id": places, "only": true}
+	byHand := object{"from": "values", "only": true, "values": []object{{"value": "Rome", "label": ""}}}
+
+	const fixed, open = "filter_fixed", ""
+	for _, test := range []struct {
+		name     string
+		question string
+		city     object
+		body     object // of the link
+		listed   string // what "Rome" gives, or open
+		other    string // what "Atlantis" gives
+		isFixed  bool
+	}{
+		{"a column", free, object{"choices": byColumn()}, object{}, fixed, fixed, true},
+		{"a question", free, object{"choices": onQuestion}, object{}, fixed, fixed, true},
+		{"by hand", free, object{"choices": byHand}, object{}, fixed, fixed, true},
+		{"with a default", free, object{"choices": byColumn(), "default_value": "Milan"}, object{}, fixed, fixed, true},
+		{"without a value", needs, object{"choices": byColumn()}, object{}, fixed, fixed, true},
+		{"that takes others", free, object{"choices": fromColumn("city", "connection_id", id)}, object{}, open, open, false},
+		{"of the question", own, object{}, object{}, fixed, fixed, true},
+		{"of the question, and others are shown", own, object{"choices": onQuestion}, object{"show_lists": true}, fixed, fixed, true},
+		{"of the question, narrowed", own, object{"choices": byColumn()}, object{"show_lists": true}, fixed, fixed, true},
+		{"of the question, and it is shown", own, object{"choices": byColumn("depends_on", on("country", "country"))}, object{"show_lists": true}, open, "card_failed", false},
+		{"that is shown", free, object{"choices": byColumn()}, object{"show_lists": true}, open, "value_not_listed", false},
+	} {
+		mappings := feeds("city", "city")
+		if test.question == own {
+			mappings = feeds("city", "city", "country", "country")
+		}
+		city := filter("city", "text")
+		for key, value := range test.city {
+			city[key] = value
+		}
+		board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{with(cardFor(test.question), "mappings", mappings)},
+			"filters": []object{city, filter("country", "text")}}).want(http.StatusCreated).decode()
+		link, _ := a.admin.share(board["id"].(string), test.body)
+		shown, cards := link.cards()
+		if got := shown["filters"].([]any)[0].(object)["fixed"] == true; got != test.isFixed {
+			t.Errorf("%s: fixed is %v", test.name, got)
+		}
+		said := map[string]string{}
+		before := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions")
+		for value, want := range map[string]string{"Rome": test.listed, "Atlantis": test.other} {
+			got := link.run(shown, cards[0], object{"city": value})
+			got.header.Del("Date")
+			got.header.Del("X-Request-Id")
+			said[value] = strings.ReplaceAll(fmt.Sprint(got.status, got.body, got.header), value, "?")
+			if want == open {
+				got.want(http.StatusOK)
+			} else {
+				got.wantError(http.StatusUnprocessableEntity, want)
+			}
+		}
+		if test.listed == test.other && said["Rome"] != said["Atlantis"] {
+			t.Errorf("%s: the answers are %s and %s", test.name, said["Rome"], said["Atlantis"])
+		}
+		if after := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions"); test.listed == fixed && after != before {
+			t.Errorf("%s: it ran %d queries", test.name, after-before)
+		}
+		// The default works, also if somebody sends it.
+		if chosen := test.city["default_value"]; chosen != nil {
+			for _, values := range []object{{}, {"city": chosen}} {
+				if got := link.run(shown, cards[0], values).want(http.StatusOK); !strings.Contains(got.body, chosen.(string)) {
+					t.Errorf("%s: the default gives %s", test.name, got.body)
+				}
+			}
+		} else if test.question != needs {
+			link.run(shown, cards[0], object{}).want(http.StatusOK)
+		} else if got := link.run(shown, cards[0], object{}); !strings.Contains(got.body, "cannot be chosen with this link") {
+			t.Errorf("without a value: %s", got.body)
+		}
+		// The default of the question is none that a visitor knows.
+		if test.question == own && test.isFixed {
+			link.run(shown, cards[0], object{"city": "Bonn"}).wantError(http.StatusUnprocessableEntity, fixed)
+		}
+	}
 }
 
 // A list never shows more than what the person who asks may read at that moment.

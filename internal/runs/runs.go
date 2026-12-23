@@ -485,8 +485,13 @@ func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int)
 	if err != nil {
 		return "", nil, err
 	}
-	filters, err := found.Listed(r.Context(), tx, user, card.DashboardID)
+	filters, err := found.Listed(r.Context(), tx, card.DashboardID)
 	return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
+		if user.Link != nil { // Before anything is looked up in a list, so that the time says nothing either.
+			if err := found.CheckFixed(*user.Link, card.Filters, declared); err != nil {
+				return given{}, err
+			}
+		}
 		values, err := found.ValuesForVisitor(card.Filters, declared)
 		if err != nil {
 			return given{}, err
