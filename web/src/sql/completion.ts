@@ -171,16 +171,19 @@ function isClosed(sql: string, at: number, tokens: readonly Token[], quoted: Tok
   if (rest === "") {
     return true;
   }
-  const inFront = tokenize(rest).at(-1);
-  if (inFront?.kind === "operator" || (inFront?.kind === "punctuation" && inFront.text !== ")") || beforeQuotes.has(keywordOf(inFront) ?? "")) {
+  // What would be the start of another string has its text at once. Behind an end, SQL goes on.
+  if (!/^(?:$|[\s),;:\].|=<>!+*/-])/.test(sql.slice(quoted.to))) {
     return false;
   }
-  if (!/\s/.test(rest)) {
-    return true;
+  const inside = tokenize(rest);
+  if (/\s/.test(rest) && inside.some(({ kind, text }) => kind === "operator" && /[=<>]/.test(text))) {
+    return false;
   }
-  // Read in the other way, there has to be a quote too many. After its end, no word can follow at once.
+  const inFront = inside.at(-1);
+  const canStart = inFront?.kind === "operator" || (inFront?.kind === "punctuation" && inFront.text !== ")") || beforeQuotes.has(keywordOf(inFront) ?? "");
+  // Then it is the end only if there is a quote too many in the other way of reading, and not in this one.
   const isOdd = (all: readonly Token[]) => all.some(isOpen);
-  return !isOdd(tokens) && isOdd(tokenize(sql.slice(at))) && !/^[\p{L}\p{N}_]/u.test(sql.slice(quoted.to));
+  return !canStart || (!isOdd(tokens) && isOdd(tokenize(sql.slice(at))));
 }
 
 /** Behind the string around an offset, or the offset itself if nothing closes the string. */

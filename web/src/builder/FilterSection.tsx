@@ -35,7 +35,9 @@ function keepOperands({ operator, operands }: Filter, { operator: next, operands
   if ((operator === "in_period") !== (next === "in_period")) {
     return [];
   }
-  return operands.slice(0, { none: 0, one: 1, two: 2, many: Infinity }[count]);
+  const kept = operands.slice(0, { none: 0, one: 1, two: 2, many: Infinity }[count]);
+  // Only a list can have the empty text as a value. Elsewhere it means that there is none yet.
+  return count !== "many" && kept.every((value) => value === "") ? [] : kept;
 }
 
 export function FilterSection() {

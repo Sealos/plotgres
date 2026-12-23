@@ -202,6 +202,7 @@ func TestValuesOfForeignTables(t *testing.T) {
 	expectValues(t, conn, "view", "country", FromRows, "ch")
 	expectValues(t, conn, "both_kinds", "country", "")
 	exec(t, conn, `ANALYZE "It's ""other"""; ANALYZE part`)
+	expectValues(t, conn, "joined", "country", FromRows, "ch")
 	expectValues(t, conn, "both_kinds", "country", FromRows, "ch")
 	expectValues(t, conn, "parts", "country", FromRows, "ch")
 }

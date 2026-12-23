@@ -243,15 +243,19 @@ func (p plan) foreign(schemas, tables []string) ([]string, []string) {
 	return schemas, tables
 }
 
-// analyzedSQL is whether PostgreSQL knows how large each of these tables is.
+// analyzedSQL is whether PostgreSQL knows how large each of these tables is. One without a name can be any
+// foreign table, so it asks for all of them.
 const analyzedSQL = `
 SELECT NOT EXISTS (
 	SELECT FROM ROWS FROM (pg_catalog.unnest($1::pg_catalog.text[]), pg_catalog.unnest($2::pg_catalog.text[])) f(schema, name)
-	WHERE NOT EXISTS (
+	WHERE CASE WHEN f.name OPERATOR(pg_catalog.=) '' THEN EXISTS (
+		SELECT FROM pg_catalog.pg_class c
+		WHERE c.relkind OPERATOR(pg_catalog.=) 'f'::pg_catalog."char" AND c.reltuples OPERATOR(pg_catalog.<) 0::pg_catalog.float4
+	) ELSE NOT EXISTS (
 		SELECT FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
 		WHERE n.nspname OPERATOR(pg_catalog.=) f.schema::pg_catalog.name AND c.relname OPERATOR(pg_catalog.=) f.name::pg_catalog.name
 			AND c.reltuples OPERATOR(pg_catalog.>=) 0::pg_catalog.float4
-	)
+	) END
 )`
 
 // isQuickToRead asks the planner. Its guess can be wrong, so there are other limits too. About a foreign table

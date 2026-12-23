@@ -230,6 +230,15 @@ describe("inside of quotes", () => {
     expect(endOfStringAt(before + rest, before.length)).toBe(before.length);
   });
 
+  it.each([
+    "'not| in'", "'100| %' and active", "'a| +'", "'new| york' -- Bob's shop", "'new| york'\n-- it's", "'new| york' and note = 'it", "'pa|id' -- it's", "'|a.' or active",
+  ])("replace all of a string that is closed: %s", (string) => {
+    const [start = "", rest = ""] = string.split("|");
+    const text = `select * from orders where status = ${start}`;
+    const end = text.length + rest.lastIndexOf("'", rest.search(/' |'\n|'$/) + 1) + 1;
+    expect(endOfStringAt(text + rest, text.length)).toBe(end);
+  });
+
   it("replace a value with spaces", () => {
     expect(accept("select * from orders where status = '|not yet' and note = 'x'", "paid")).toBe("select * from orders where status = 'paid' and note = 'x'");
     expect(accept("select * from orders where status = 'not| yet'", "paid")).toBe("select * from orders where status = 'paid'");
