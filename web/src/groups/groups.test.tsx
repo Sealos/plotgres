@@ -93,7 +93,7 @@ it("adds several people at once, and only those who are not in it", async () => 
 it("takes people out, and changes what the group gives", async () => {
   const { sent, routes: answers } = open("/users/groups/s");
   Object.assign(answers, { "DELETE /api/people-groups/s/members/2": done, "PUT /api/people-groups/s/connections/c1": done, "PUT /api/people-groups/s/connections/c2": done, "DELETE /api/people-groups/s/connections/c1": done });
-  fireEvent.click(await screen.findByRole("button", { name: "Take Bo out" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Take out Bo" }));
   await waitFor(() => { expect(sent("DELETE /api/people-groups/s/members/2")).toHaveLength(1); });
   const level = screen.getByLabelText<HTMLSelectElement>("Access to Shop");
   expect([...level.options].map(({ value }) => value)).toEqual(["view", "explore", "sql"]);
@@ -141,8 +141,8 @@ it("shows the groups of a person, and changes only those that are made here", as
   choose("Add to a group", "s");
   press("Add");
   await waitFor(() => { expect(sent("POST /api/people-groups/s/members")).toEqual([{ user_ids: ["3"] }]); });
-  await waitFor(() => { expect(screen.getByRole("button", { name: "Take Cy out of Analysts" }).getAttribute("aria-busy")).not.toBe("true"); });
-  press("Take Cy out of Analysts");
+  await waitFor(() => { expect(screen.getByRole("button", { name: "Take out of Analysts" }).getAttribute("aria-busy")).not.toBe("true"); });
+  press("Take out of Analysts");
   await waitFor(() => { expect(sent("DELETE /api/people-groups/a/members/3")).toHaveLength(1); });
 });
 

@@ -85,7 +85,7 @@ function People({ group, onChanged }: { group: Details; onChanged: () => void })
                 <Button
                   variant="quiet"
                   pending={pending}
-                  aria-label={`Take ${name} out`}
+                  aria-label={`Take out ${name}`}
                   onClick={() => {
                     void send(`${peopleGroupsPath}/${group.id}/members/${id}`, { method: "DELETE" }, `${name} is not in “${group.name}” any more.`, `${name} is still in the group.`);
                   }}

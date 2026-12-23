@@ -44,7 +44,7 @@ export function UserGroups({ user, onChanged }: { user: UserAccount; onChanged: 
                 <Button
                   variant="quiet"
                   pending={pending}
-                  aria-label={`Take ${user.name} out of ${group}`}
+                  aria-label={`Take out of ${group}`}
                   onClick={() => {
                     void send(`${peopleGroupsPath}/${id}/members/${user.id}`, { method: "DELETE" }, `${user.name} is not in “${group}” any more.`, `${user.name} is still in the group.`);
                   }}

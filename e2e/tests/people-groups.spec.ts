@@ -55,7 +55,8 @@ test.describe("as an administrator", () => {
     await page.goto(`/users/${editor.id}/access`);
     await expect(page.getByRole("row", { name: new RegExp(`^${connection.name}`) })).toContainText(`Group “${name}”`);
     await expect(page.getByRole("table", { name: `Groups of ${editor.name}` })).toContainText(name);
-    await screenshot(page, "people-groups-user");
+    await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: `Groups of ${editor.name}` })).toBeVisible(); });
+    await screenshot(page, "people-groups-user", { fullPage: false });
     await page.goto(`/connections/${connection.id}/access`);
     await expect(page.getByRole("table", { name: "Groups with access" })).toContainText(name);
     await expect(page.getByRole("table", { name: "People in these groups" })).toContainText(viewer.name);
@@ -65,7 +66,7 @@ test.describe("as an administrator", () => {
     const running = other.page.request.post(`/api/connections/${connection.id}/run`, { data: { sql: "SELECT pg_sleep(50)" } });
     await expect.poll(async () => ((await (await other.page.request.get("/api/executions")).json()) as { executions: { status: string }[] }).executions[0]?.status).toBe("running");
     await page.goto(`/users/${editor.id}/access`);
-    await page.getByRole("button", { name: `Take ${editor.name} out of ${name}` }).click();
+    await page.getByRole("button", { name: `Take out of ${name}` }).click();
     await expect(page.getByText(`${editor.name} is not in “${name}” any more.`).first()).toBeVisible();
     expect(await (await running).text()).toContain("query_canceled");
     expect(await reaches()).toBeUndefined();
