@@ -300,6 +300,29 @@ export interface Visualization {
 }
 
 /** Written in SQL, or built visually. */
+/** What the first page of the questions or the dashboards says about the others. */
+export interface Rest {
+  /** Whether there are others. They are in the pages of /api/library/items. */
+  more?: boolean;
+  total?: number;
+}
+
+/** A value that things in the library have in common, and how many have it. */
+export interface Facet extends Named {
+  count: number;
+}
+
+/** By what the library can be narrowed, the most frequent first. */
+export interface LibraryFacets {
+  total: number;
+  /** Without what is in the folders inside. They and the types have no names. */
+  folders: readonly Facet[];
+  tags: readonly Facet[];
+  types: readonly Facet[];
+  connections: readonly Facet[];
+  authors: readonly Facet[];
+}
+
 export type QuestionKind = "sql" | "builder";
 
 export interface QuestionSummary extends Named, Filed {

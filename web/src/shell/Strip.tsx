@@ -2,7 +2,9 @@ import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 
-import { type Library, visualizationIcons } from "../app/library";
+import { isQuestion, useLibrary, visualizationIcons } from "../app/library";
+import { useNamed } from "../app/pages";
+import { recentKey } from "../app/recent";
 import { cx, Icon, IconButton, type IconName, Menu, MenuGroup, MenuItem, useWide } from "../ui";
 import { closing, isSame, type OpenTab, pathOf, tabOf, useOpenTabs } from "./openTabs";
 import { useShortcuts } from "./shortcuts";
@@ -30,7 +32,6 @@ const kindNames = { dashboards: "Dashboard", questions: "Question" } as const;
 const narrowest = 112;
 
 interface StripProps {
-  library: Library;
   userId: string;
   /** Before the tabs, where a page can add something. */
   start?: ReactNode;
@@ -40,7 +41,7 @@ interface StripProps {
 }
 
 /** What is open. The current tab is the title of the page below it. */
-export function Strip({ library, userId, start, startRef, title }: StripProps) {
+export function Strip({ userId, start, startRef, title }: StripProps) {
   const location = useLocation();
   const { pathname } = location;
   // A phone does not show the tabs, so no key acts on them.
@@ -51,20 +52,18 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
   const list = useRef<HTMLUListElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(Infinity);
-  const failed = { dashboards: library.dashboards.error !== undefined, questions: library.questions.error !== undefined };
-  const dashboards = library.dashboards.data?.dashboards;
-  const questions = library.questions.data?.questions;
+  const library = useLibrary();
+  const find = useNamed(tabs.map(({ kind, id }) => recentKey(kind, id)));
 
   const shown = tabs.flatMap((tab) => {
-    const items: readonly { id: string; name: string }[] | undefined = tab.kind === "dashboards" ? dashboards : questions;
-    const item = items?.find(({ id }) => id === tab.id);
+    const item = find(recentKey(tab.kind, tab.id));
     // One that was deleted or taken away leaves with it.
-    if (items !== undefined && item === undefined && !isSame(tab, current)) {
+    if (item === null && !isSame(tab, current)) {
       return [];
     }
-    const question = tab.kind === "questions" ? questions?.find(({ id }) => id === tab.id) : undefined;
-    const icon: IconName = tab.kind === "dashboards" ? "dashboards" : question === undefined ? "questions" : visualizationIcons[question.visualization_type];
-    return [{ tab, icon, name: (isSame(tab, current) ? title : undefined) ?? item?.name ?? (items === undefined ? (failed[tab.kind] ? kindNames[tab.kind] : "") : title !== undefined ? "" : "Not found") }];
+    const failed = library?.[tab.kind].error !== undefined;
+    const icon: IconName = item != null && isQuestion(item) ? visualizationIcons[item.visualization_type] : tab.kind;
+    return [{ tab, icon, name: (isSame(tab, current) ? title : undefined) ?? item?.name ?? (item === undefined ? (failed ? kindNames[tab.kind] : "") : title !== undefined ? "" : "Not found") }];
   });
   const page = current !== undefined ? undefined : pages.find(([pattern]) => pattern.test(pathname)) ?? (title === undefined ? undefined : [/./, title, "administration"] as const);
 

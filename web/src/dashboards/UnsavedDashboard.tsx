@@ -1,9 +1,11 @@
 import { useState } from "react";
 
 import { describeError } from "../api/failures";
-import type { Dashboard, QuestionSummary } from "../api/types";
+import type { Dashboard, Named } from "../api/types";
 import { personalFolder } from "../app/folders";
 import { usePageNavigate } from "../app/late";
+import { addressOf, useNamed } from "../app/pages";
+import { recentKey } from "../app/recent";
 import { noteLostTags } from "../app/TagsField";
 import { UnsavedWork } from "../app/UnsavedWork";
 import { draftNames, dropDraft, readDraft, writeDraft } from "../session/drafts";
@@ -39,8 +41,9 @@ export function UnsavedDashboard({ id }: { id: string }) {
     setPending(true);
     try {
       // The server refuses all of it if one question is gone.
-      const { questions } = await api.request<{ questions: readonly QuestionSummary[] }>("/api/questions");
-      const known = new Set(questions.map((question) => question.id));
+      const asked = cards.flatMap(({ question }) => question ?? []);
+      const { items } = asked.length === 0 ? { items: [] } : await api.request<{ items: readonly Named[] }>(addressOf({ items: asked.map(({ id: of }) => ({ kind: "question", id: of })), limit: 200 }));
+      const known = new Set(items.map((question) => question.id));
       // None of the cards is on the new dashboard yet.
       const all = rebase(cards, { cards: [] });
       const kept = all.filter(({ kind, question }) => kind === "text" || (question !== undefined && known.has(question.id)));
@@ -82,12 +85,12 @@ export function UnsavedDashboard({ id }: { id: string }) {
 }
 
 /** The unsaved changes that no entry in the list of dashboards leads to. */
-export function UnlistedDashboards({ listed }: { listed: readonly { id: string }[] }) {
+export function UnlistedDashboards() {
   const { user } = useSession();
+  const ids = draftNames(user.id).flatMap((name) => dashboardOfDraft(name) ?? []);
+  const find = useNamed(ids.map((id) => recentKey("dashboards", id)));
   // Someone who may not edit cannot reach any of them.
-  const reachable = new Set(user.role === "viewer" ? [] : listed.map(({ id }) => id));
-  return draftNames(user.id)
-    .map(dashboardOfDraft)
-    .filter((id) => id !== undefined && !reachable.has(id))
-    .map((id) => <UnsavedDashboard key={id} id={id ?? ""} />);
+  return ids
+    .filter((id) => user.role === "viewer" || find(recentKey("dashboards", id)) === null)
+    .map((id) => <UnsavedDashboard key={id} id={id} />);
 }

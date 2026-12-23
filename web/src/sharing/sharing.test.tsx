@@ -49,7 +49,7 @@ const makeLink = async () => {
 it("gives a viewer only the address for people with an account", async () => {
   const { sent } = open("/dashboards/d1", "viewer");
   await share();
-  expect(screen.getByLabelText("Address")).toBeDefined();
+  expect(await screen.findByLabelText("Address")).toBeDefined();
   expect(screen.queryByText("Everybody with a public link")).toBeNull();
   expect(sent(`GET ${path}`)).toEqual([]);
 });

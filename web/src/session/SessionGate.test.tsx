@@ -220,7 +220,9 @@ describe("another account in another tab", () => {
     const otherUser = () => Response.json({ error: { code: "other_user", message: "Someone else has signed in." } }, { status: 409 });
     const created: string[] = [];
     const details = { name: "Mine", description: "", refresh_seconds: null };
-    sessionStorage.setItem("plotgres.draft.u1.dashboard.gone", JSON.stringify({ details, cards: [], version: 1 }));
+    sessionStorage.setItem("plotgres.draft.u1.dashboard.gone", JSON.stringify({
+      details, cards: [{ key: "a", kind: "question", status: "ready", place: { x: 0, y: 0, width: 6, height: 5 }, question: testQuestion() }], version: 1,
+    }));
     const { routes } = start("/dashboards", "editor", {
       "GET /api/account": () => Response.json(signedIn),
       "POST /api/dashboards": (_, headers) => {
@@ -233,14 +235,14 @@ describe("another account in another tab", () => {
       },
     });
     const offer = await screen.findByRole("button", { name: "Save as a new dashboard" });
-    const questions = hold(routes, "GET /api/questions");
+    const questions = hold(routes, "GET /api/library/items?limit=200&item=question%2Fq1");
     fireEvent.click(offer);
     await waitFor(() => { expect(questions.waiting).toHaveLength(1); });
     signedIn = bob;
     // Also if this tab knows it before the request goes on.
     fireEvent.focus(window);
     expect(await screen.findByRole("button", { name: /Bob/ })).toBeDefined();
-    await questions.answer(0, Response.json({ questions: [] }));
+    await questions.answer(0, Response.json({ items: [] }));
     expect(created).toEqual([]);
   });
 

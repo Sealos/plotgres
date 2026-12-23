@@ -36,6 +36,14 @@
   white-space: nowrap;
 }
 
+.list .room td {
+  padding: 0;
+}
+
+.list tbody.room tr:hover {
+  background: none;
+}
+
 .list time {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

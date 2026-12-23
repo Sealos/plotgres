@@ -40,7 +40,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, library *library.Service) *Servi
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/library/items", Access: server.SignedIn, Handler: server.Answer(s.logger, s.items)},
+		{Method: http.MethodGet, Path: "/api/library/items", Access: server.SignedIn, Handler: http.HandlerFunc(s.items)},
 		{Method: http.MethodGet, Path: "/api/library/facets", Access: server.SignedIn, Handler: http.HandlerFunc(s.facets)},
 	}
 }
@@ -52,10 +52,19 @@ type page struct {
 	NextAfter *string `json:"next_after"`
 }
 
-func (s *Service) items(r *http.Request) (any, error) {
+func (s *Service) items(w http.ResponseWriter, r *http.Request) {
+	found, err := s.page(r)
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	server.WriteUnlessKnown(w, r, found)
+}
+
+func (s *Service) page(r *http.Request) (page, error) {
 	filter, order, limit, err := parse(r)
 	if err != nil {
-		return nil, err
+		return page{}, err
 	}
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	body := page{Items: []any{}}

@@ -8,7 +8,8 @@ import { withFacet } from "../app/library";
 import { droppedItems } from "../app/moving";
 import { TagsField } from "../app/TagsField";
 import { routes } from "../routes";
-import { testQuestion } from "../test/api";
+import { SessionContext } from "../session/session";
+import { testQuestion, testSession } from "../test/api";
 import { Dialog } from "../ui";
 
 const id = (digit: number) => `${String(digit).repeat(8)}-0000-4000-8000-000000000000`;
@@ -492,7 +493,7 @@ describe("tags", () => {
   });
 
   it("that are removed count as entered before the dialog closes", async () => {
-    render(<Dialog open title="Rename" onClose={() => undefined}><TagsField defaultValue={["daily", "money"]} /></Dialog>);
+    render(<SessionContext value={testSession()}><Dialog open title="Rename" onClose={() => undefined}><TagsField defaultValue={["daily", "money"]} /></Dialog></SessionContext>);
     const dialog = screen.getByRole("dialog", { name: "Rename" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove the tag daily" }));
     fireEvent.pointerDown(dialog, { clientX: 5, clientY: 5 });

@@ -1,7 +1,13 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useRef } from "react";
 
 import { cx } from "./cx";
 import styles from "./ListTable.module.css";
+
+// Few installations have so much.
+const LongList = lazy(async () => ({ default: (await import("./LongList")).LongList }));
+
+/** Of a list with more lines, only those are drawn that can be seen. */
+const mostDrawn = 80;
 
 export interface ListColumn<Item> {
   header: string;
@@ -21,8 +27,10 @@ interface ListTableProps<Item> {
   keyOf: (item: Item) => string;
   /** The first column identifies the row, so it usually holds its link. */
   columns: readonly ListColumn<Item>[];
-  /** Goes from one side of the page to the other, right below its bar. */
+  /** Goes from one side of the page to the other, right below its bar. It can be of any length. */
   edge?: boolean;
+  /** Loads more lines. Called when the end of a long list comes close. */
+  onEnd?: (() => void) | undefined;
   /** The line that something beside the list is about, by its key. */
   marked?: string | undefined;
   /** Called when the pointer rests on a line, or the keyboard reaches it. */
@@ -47,12 +55,67 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * A compact list of things to open, such as questions or connections, one line each.
  * For the rows of a query use ResultsTable.
  */
-export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = false, marked, onMark }: ListTableProps<Item>) {
+export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = false, onEnd, marked, onMark }: ListTableProps<Item>) {
   const resting = useRef<number>(undefined);
   useEffect(() => () => { window.clearTimeout(resting.current); }, []);
+  const table = useRef<HTMLTableElement>(null);
   const [first, ...others] = columns;
+  const split = groups ?? [{ key: "", title: "", items }];
+  type Line = { title: string } | { item: Item };
+  const lines = split.map((group): readonly Line[] => [...(group.title === "" ? [] : [{ title: group.title }]), ...group.items.map((item) => ({ item }))]);
+  const count = lines.reduce((sum, { length }) => sum + length, 0);
+
+  const draw = (line: Line, index: number, measure?: (line: Element | null) => void) => {
+    // Where some lines are missing, a screen reader still says which one it is. The first one has the headings.
+    const place = measure === undefined ? {} : { ref: measure, "data-index": index, "aria-rowindex": index + 2 };
+    if ("title" in line) {
+      return (
+        <tr key="title" className={styles.group} {...place}>
+          <th scope="rowgroup" colSpan={columns.length}>{line.title}</th>
+        </tr>
+      );
+    }
+    const { item } = line;
+    return (
+      <tr
+        key={keyOf(item)}
+        {...place}
+        data-marked={marked === keyOf(item) || undefined}
+        {...(onMark === undefined ? {} : {
+          onFocus: () => { onMark(keyOf(item)); },
+          // A pointer on its way to somewhere else changes nothing.
+          onPointerMove: () => {
+            window.clearTimeout(resting.current);
+            resting.current = window.setTimeout(() => { onMark(keyOf(item)); }, rest);
+          },
+          onPointerLeave: () => { window.clearTimeout(resting.current); },
+        })}
+      >
+        <th scope="row">{first?.cell(item)}</th>
+        {others.map(({ header, cell, wideOnly }) => (
+          <td key={header} className={cx(wideOnly === true && styles.wideOnly)}>
+            {cell(item)}
+          </td>
+        ))}
+      </tr>
+    );
+  };
+  /** The groups with their lines from one to another one. */
+  const body = (from = 0, to = count - 1, measure?: (line: Element | null) => void) => {
+    let start = 0;
+    return lines.map((all, index) => {
+      const begins = start;
+      start += all.length;
+      const shown = all.slice(Math.max(0, from - begins), Math.max(0, to + 1 - begins));
+      const group = split[index];
+      return (all.length === 0 || shown.length > 0) && (
+        <tbody key={group?.key ?? group?.title}>{shown.map((line, at) => draw(line, begins + Math.max(0, from - begins) + at, measure))}</tbody>
+      );
+    });
+  };
+  const isLong = edge && count > mostDrawn;
   return (
-    <table className={cx(styles.list, edge && styles.edge)} aria-label={label} onKeyDown={moveBetweenRows}>
+    <table ref={table} className={cx(styles.list, edge && styles.edge)} aria-label={label} aria-rowcount={isLong ? count + 1 : undefined} onKeyDown={moveBetweenRows}>
       <thead>
         <tr>
           {columns.map(({ header, headerHidden, wideOnly }) => (
@@ -62,37 +125,25 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
           ))}
         </tr>
       </thead>
-      {(groups ?? [{ key: "", title: "", items }]).map((group) => (
-        <tbody key={group.key ?? group.title}>
-          {group.title !== "" && (
-            <tr className={styles.group}>
-              <th scope="rowgroup" colSpan={columns.length}>{group.title}</th>
-            </tr>
-          )}
-          {group.items.map((item) => (
-            <tr
-              key={keyOf(item)}
-              data-marked={marked === keyOf(item) || undefined}
-              {...(onMark === undefined ? {} : {
-                onFocus: () => { onMark(keyOf(item)); },
-                // A pointer on its way to somewhere else changes nothing.
-                onPointerMove: () => {
-                  window.clearTimeout(resting.current);
-                  resting.current = window.setTimeout(() => { onMark(keyOf(item)); }, rest);
-                },
-                onPointerLeave: () => { window.clearTimeout(resting.current); },
-              })}
-            >
-              <th scope="row">{first?.cell(item)}</th>
-              {others.map(({ header, cell, wideOnly }) => (
-                <td key={header} className={cx(wideOnly === true && styles.wideOnly)}>
-                  {cell(item)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      ))}
+      {!isLong ? body() : (
+        <Suspense fallback={body(0, mostDrawn / 2)}>
+          <LongList count={count} size={lineHeight} list={table} onEnd={onEnd}>
+            {({ first: from, last: to, before, after, measure }) => (
+              <>
+                {before > 0 && <Room height={before} />}
+                {body(from, to, measure)}
+                {after > 0 && <Room height={after} />}
+              </>
+            )}
+          </LongList>
+        </Suspense>
+      )}
     </table>
   );
 }
+
+/** In pixels, with a mouse. */
+const lineHeight = 40;
+
+/** The place of lines that are not drawn. */
+const Room = ({ height }: { height: number }) => <tbody aria-hidden="true" className={styles.room}><tr><td style={{ height }} /></tr></tbody>;

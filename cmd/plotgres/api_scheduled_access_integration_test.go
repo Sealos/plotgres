@@ -250,6 +250,7 @@ func TestReadingAStoredResultEndsWithTheAccess(t *testing.T) {
 			} else {
 				a.grant(connection, viewer, access.View)
 			}
+			viewer.header = map[string]string{"Accept-Encoding": "identity"} // All of it would fit if it was compressed.
 			response := viewer.start(t.Context(), "POST", "/api/questions/"+question+"/"+route, object{"stored": true})
 			reader := bufio.NewReader(response.Body)
 			if first, err := reader.ReadString('\n'); err != nil || route == "run" && !strings.Contains(first, `"stored"`) {

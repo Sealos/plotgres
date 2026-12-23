@@ -1,16 +1,25 @@
 import { createContext, use } from "react";
 
-import type { DashboardSummary, Folder, QuestionSummary, VisualizationType } from "../api/types";
+import type { DashboardSummary, Facet, Folder, LibraryFacets, QuestionSummary, Rest, VisualizationType } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import type { IconName } from "../ui";
 import { isWithin } from "./folders";
 
 export type LibraryKind = "dashboards" | "questions";
 
+export type DashboardList = { dashboards: readonly DashboardSummary[] } & Rest;
+export type QuestionList = { questions: readonly QuestionSummary[] } & Rest;
+
+/**
+ * What the shell has loaded. A library with up to 200 questions and 200 dashboards is complete with it, and is searched and
+ * filtered here. Of a larger one it has the first ones, and pages.ts asks for the others.
+ */
 export interface Library {
-  dashboards: Resource<{ dashboards: readonly DashboardSummary[] }>;
-  questions: Resource<{ questions: readonly QuestionSummary[] }>;
+  dashboards: Resource<DashboardList>;
+  questions: Resource<QuestionList>;
   folders: Resource<{ folders: readonly Folder[] }>;
+  /** Counts the changes that were made here, after which everything that was loaded in pages is loaded again. */
+  changes: number;
 }
 
 export type LibraryItem = DashboardSummary | QuestionSummary;
@@ -28,16 +37,19 @@ export const LibraryContext = createContext<Library | undefined>(undefined);
 
 export const useLibrary = () => use(LibraryContext);
 
+/** By what the list on the page can be narrowed, which the shell shows beside it. undefined while it is loaded. */
+export const FacetsContext = createContext<LibraryFacets | undefined>(undefined);
+
 /** The list of the shell, or one of its own for a page that is shown without it. */
 export function useDashboards() {
   const library = useLibrary();
-  const own = useResource<{ dashboards: readonly DashboardSummary[] }>(library === undefined ? "/api/dashboards" : undefined);
+  const own = useResource<DashboardList>(library === undefined ? "/api/dashboards" : undefined);
   return library?.dashboards ?? own;
 }
 
 export function useQuestions() {
   const library = useLibrary();
-  const own = useResource<{ questions: readonly QuestionSummary[] }>(library === undefined ? "/api/questions" : undefined);
+  const own = useResource<QuestionList>(library === undefined ? "/api/questions" : undefined);
   return library?.questions ?? own;
 }
 
@@ -49,17 +61,10 @@ export function useFolders() {
   return { folders: data?.folders ?? none, isLoaded: data !== undefined, error, reload };
 }
 
-/** The tags of what this person may see, for suggestions. */
-export function useKnownTags(): readonly string[] {
-  const library = useLibrary();
-  const items = [...(library?.dashboards.data?.dashboards ?? []), ...(library?.questions.data?.questions ?? [])];
-  return [...new Set(items.flatMap(({ tags }) => tags))].sort();
-}
-
 /** Takes a deleted question off the list at once, so that nothing asks for it before the list is loaded again. */
 export function withoutQuestion(questions: Library["questions"] | undefined, id: string) {
   if (questions?.data !== undefined) {
-    questions.replace({ questions: questions.data.questions.filter((question) => question.id !== id) });
+    questions.replace({ ...questions.data, questions: questions.data.questions.filter((question) => question.id !== id) });
   }
 }
 
@@ -119,15 +124,31 @@ export function withFacet(search: URLSearchParams, name: (typeof facetNames)[num
   return next.toString();
 }
 
+/** How often each value occurs, the most frequent first. */
+function count(values: readonly { id: string; name: string }[]): readonly Facet[] {
+  const found = new Map<string, Facet>();
+  for (const { id, name } of values) {
+    found.set(id, { id, name, count: (found.get(id)?.count ?? 0) + 1 });
+  }
+  return [...found.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
+
+/** What the server says about a library that is not loaded completely. */
+export function facetsOf(items: readonly LibraryItem[]): LibraryFacets {
+  const questions = items.filter(isQuestion);
+  return {
+    total: items.length,
+    folders: count(items.map(({ folder_id }) => ({ id: folder_id, name: "" }))),
+    tags: count(items.flatMap(({ tags }) => tags.map((tag) => ({ id: tag, name: tag })))),
+    types: count(questions.map(({ visualization_type }) => ({ id: visualization_type, name: "" }))),
+    connections: count(questions.map(({ connection }) => connection)),
+    authors: count(items.map(({ created_by }) => created_by)),
+  };
+}
+
 /** Whether something can be chosen: what is the same for all items narrows nothing. */
-export const hasChoice = (items: readonly LibraryItem[]) =>
-  [
-    items.map(({ folder_id }) => folder_id),
-    items.map(({ tags }) => tags.join("\n")),
-    items.map(({ created_by }) => created_by.id),
-    items.map((item) => ("connection" in item ? item.connection.id : "")),
-    items.map((item) => ("visualization_type" in item ? item.visualization_type : "")),
-  ].some((values) => new Set(values).size > 1);
+export const hasChoice = ({ total, folders, tags, types, connections, authors }: LibraryFacets) =>
+  [folders, types, connections, authors].some((values) => values.length > 1) || tags.some(({ count: times }) => times < total);
 
 export const fits = (item: LibraryItem, { author, connection, type, folder, tags = [] }: Facets, folders: readonly Folder[]) =>
   (author === undefined || item.created_by.id === author) &&

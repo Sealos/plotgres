@@ -1,20 +1,20 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, use, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { DashboardSummary } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
 import { ItemMenu, useItemActions } from "../app/ItemActions";
-import { fits, readFacets, useDashboards, useFolders } from "../app/library";
+import { FacetsContext, readFacets, useDashboards, useFolders } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
-import { groupByRecent, readRecent } from "../app/recent";
+import { MoreItems } from "../app/MoreItems";
+import { useFiltered } from "../app/pages";
+import { readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
-import { matches } from "../app/search";
 import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
-import { useFound } from "../app/useFound";
 import { useListSearch } from "../app/useListSearch";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -35,7 +35,6 @@ export function DashboardsPage() {
   const facets = readFacets(params);
   const { folders } = useFolders();
   const [search, setSearch] = useListSearch();
-  const byServer = useFound(search);
   const wide = useWide();
   const [creating, setCreating] = useState(false);
   const { act, dialogs } = useItemActions();
@@ -43,9 +42,8 @@ export function DashboardsPage() {
   const needsConnection = user.role === "administrator" && connections?.connections.length === 0;
 
   const [recent] = useState(() => readRecent(user.id));
-  const hasAuthors = new Set(dashboards.data?.dashboards.map(({ created_by }) => created_by.id)).size > 1;
-
-  const hasTags = dashboards.data?.dashboards.some(({ tags }) => tags.length > 0) === true;
+  const offered = use(FacetsContext);
+  const listed = useFiltered("dashboards", facets, folders, search, recent);
 
   const columns: ListColumn<DashboardSummary>[] = [
     {
@@ -53,8 +51,8 @@ export function DashboardsPage() {
       cell: (item) => <RowName icon="dashboards" detail={item.description}><Link to={`/dashboards/${item.id}`}>{item.name}</Link><PrivateMark item={item} /></RowName>,
     },
     // What is the same for all of them tells nothing.
-    ...(hasAuthors ? [{ header: "Author", cell: ({ created_by }: DashboardSummary) => created_by.name, wideOnly: true }] : []),
-    ...(hasTags ? [{ header: "Tags", cell: ({ tags }: DashboardSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
+    ...((offered?.authors.length ?? 0) > 1 ? [{ header: "Author", cell: ({ created_by }: DashboardSummary) => created_by.name, wideOnly: true }] : []),
+    ...((offered?.tags.length ?? 0) > 0 ? [{ header: "Tags", cell: ({ tags }: DashboardSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
   columns.push({
@@ -76,8 +74,8 @@ export function DashboardsPage() {
           <SearchField label="Search dashboards" value={search} onChange={setSearch} />
         )}
       </PageHeader>
-      {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards listed={dashboards.data.dashboards} /></Suspense>}
-      {!wide && <PhoneFilters items={dashboards.data?.dashboards ?? []} folders={folders} address={params} />}
+      {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards /></Suspense>}
+      {!wide && <PhoneFilters offered={offered} folders={folders} address={params} />}
       <ActiveFilters facets={facets} folders={folders} address={params} />
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {
@@ -97,14 +95,15 @@ export function DashboardsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter((item) => fits(item, facets, folders) && (matches(search, item.name, item.description, ...item.tags) || byServer.has(item.id)));
+          const { items: found, groups } = listed;
           return (
             <>
-              {found.length === 0 ? (
+              {found === undefined ? undefined : found.length === 0 ? (
                 <EmptyState title="Nothing found">No dashboard fits the search and the filters.</EmptyState>
               ) : (
-                <ListTable label="Dashboards" items={found} groups={groupByRecent(found, "dashboards", recent)} keyOf={({ id }) => id} columns={columns} edge />
+                <ListTable label="Dashboards" items={found} groups={groups} keyOf={({ id }) => id} columns={columns} edge onEnd={listed.onMore} />
               )}
+              <MoreItems list={listed} failed="The dashboards could not be loaded" />
             </>
           );
         }}

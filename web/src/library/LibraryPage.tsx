@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, use, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import type { Folder } from "../api/types";
@@ -7,11 +7,13 @@ import { folderOptions, nameOfFolder, pathTo, personalFolder, topFolder } from "
 import { ItemMenu, mayChange, useItemActions } from "../app/ItemActions";
 import { readRecent, recentKey } from "../app/recent";
 import { type LibraryView, viewNames, viewsFor } from "../app/views";
-import { fits, iconOf, isQuestion, type LibraryItem, pathOfItem, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";
+import { FacetsContext, fits, iconOf, isQuestion, type LibraryItem, pathOfItem, readFacets, useDashboards, useFolders, useQuestions } from "../app/library";
 import { chosenFrom, countOf, startDrag } from "../app/moving";
 import { ResourceView } from "../app/ResourceView";
 import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
+import { MoreItems } from "../app/MoreItems";
+import { referenceOf, useFirst, usePages } from "../app/pages";
 import { matches } from "../app/search";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
@@ -50,10 +52,13 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
   const [params] = useSearchParams();
   const facets = readFacets(params);
   const [search, setSearch] = useListSearch();
-  const byServer = useFound(search);
+  const isComplete = [useFirst("dashboards"), useFirst("questions")].every((list) => list.isComplete);
+  const isLoaded = dashboards.data !== undefined && questions.data !== undefined;
+  const byServer = useFound(isComplete ? search : "");
   const { act, dialogs } = useItemActions();
   const [folderAction, setFolderAction] = useState<{ action: FolderAction; folder: Folder; open: boolean }>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [recent] = useState(() => readRecent(user.id));
   const canEdit = user.role !== "viewer";
 
   const isPersonal = facets.folder === personalFolder;
@@ -63,17 +68,28 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
   const title = view !== undefined ? viewNames[view] : open === undefined || isTop ? "Library" : open.name;
   usePageTitle(title);
 
-  const items: readonly LibraryItem[] = [...(dashboards.data?.dashboards ?? []), ...(questions.data?.questions ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const items: readonly LibraryItem[] = !isComplete ? [] : [...(dashboards.data?.dashboards ?? []), ...(questions.data?.questions ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   /** Whatever narrows the list looks into the folders inside too, and so do the views. */
   const isNarrowed = search !== "" || Object.keys(facets).some((name) => name !== "folder");
   const isSearching = isNarrowed || view !== undefined;
   /** At the top it looks everywhere, also into the personal folder, which is in no other. */
   const within = (item: LibraryItem) => (isTop && isNarrowed && item.folder_id === personalFolder ? personalFolder : (open?.id ?? topFolder));
-  const [recent] = useState(() => readRecent(user.id));
   const placeOf = (item: LibraryItem) => recent.indexOf(recentKey(isQuestion(item) ? "questions" : "dashboards", item.id));
   const isInView = (item: LibraryItem) =>
     view === "favourites" ? item.favourite === true : view === "mine" ? item.owner.id === user.id : view === "recent" ? placeOf(item) >= 0 : true;
-  const found = items.filter((item) =>
+  // The server does the same with a library that is not loaded completely.
+  const opened = view === "recent" ? recent.map(referenceOf) : undefined;
+  const pages = usePages(isComplete || !isLoaded || opened?.length === 0 ? undefined : {
+    ...facets,
+    ...(view === undefined && { folder: isTop && isNarrowed ? "" : (open?.id ?? topFolder) }),
+    ...(opened !== undefined && { items: opened }),
+    inside: isSearching,
+    own: view === "mine",
+    favourite: view === "favourites",
+    search,
+  });
+  const listed = isComplete || opened?.length === 0 ? { ...pages, items, onMore: undefined } : pages;
+  const found = !isComplete ? [...(pages.items ?? [])] : items.filter((item) =>
     isInView(item) &&
     fits(item, view === undefined ? { ...facets, folder: within(item) } : facets, folders) &&
     (isSearching || open === undefined || item.folder_id === open.id) &&
@@ -153,7 +169,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
       <PageHeader title={title} actions={canEdit && view === undefined && !isPersonal && <>{<Button icon="plus" onClick={() => { setAction("create"); }}>New folder</Button>}{menu}</>}>
         <SearchField label="Search the library" value={search} onChange={setSearch} />
       </PageHeader>
-      {!wide && <div className={styles.narrow}><PlaceSelect folders={folders} /><PhoneFilters items={items} folders={folders} address={params} withFolder={false} /></div>}
+      {!wide && <div className={styles.narrow}><PlaceSelect folders={folders} /><PhoneFilters offered={use(FacetsContext)} folders={folders} address={params} withFolder={false} /></div>}
       {isPersonal && view === undefined && <p className={styles.note}>Only you and administrators can see what is here. Move something to a folder of the team to share it.</p>}
       {path.length > 1 && view === undefined && (
         <nav aria-label="Folders above" className={styles.path}>
@@ -175,7 +191,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
       <ResourceView resource={dashboards} loading="Loading the library" failed="The dashboards could not be loaded">
         {() => (
           <ResourceView resource={questions} loading="Loading the library" failed="The questions could not be loaded">
-            {() => rows.length === 0 ? (
+            {() => listed.items === undefined ? <MoreItems list={listed} failed="The library could not be loaded" /> : rows.length === 0 ? (
               <EmptyState title={view !== undefined && !isNarrowed ? "Nothing here yet" : isSearching ? "Nothing found" : isTop ? "Nothing here yet" : "This folder is empty"}>
                 {view !== undefined && !isNarrowed
                   ? emptyViews[view]
@@ -186,7 +202,10 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
                     : "Nobody has put anything here that you may see."}
               </EmptyState>
             ) : (
-              <ListTable label={title} items={rows.flatMap((group) => group.items)} groups={rows.length > 1 ? rows : undefined} keyOf={keyOf} columns={columns} edge />
+              <>
+                <ListTable label={title} items={rows.flatMap((group) => group.items)} groups={rows.length > 1 ? rows : undefined} keyOf={keyOf} columns={columns} edge onEnd={listed.onMore} />
+                <MoreItems list={listed} failed="The library could not be loaded" />
+              </>
             )}
           </ResourceView>
         )}

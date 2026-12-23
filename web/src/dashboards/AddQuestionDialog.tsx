@@ -3,13 +3,11 @@ import { useState } from "react";
 import { describeError } from "../api/failures";
 import type { QuestionSummary } from "../api/types";
 import { nameOfFolder, personalFolder } from "../app/folders";
-import { useFolders, visualizationNames } from "../app/library";
+import { useFolders, useQuestions, visualizationNames } from "../app/library";
 import { useMove } from "../app/moving";
-import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
-import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
-import { useFound } from "../app/useFound";
+import { useSearched } from "../app/pages";
 import { Badge, Button, Dialog, EmptyState } from "../ui";
 import styles from "./AddQuestionDialog.module.css";
 
@@ -37,9 +35,9 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
   const [chosen, setChosen] = useState<readonly QuestionSummary[]>([]);
   /** Whether some are private, about which the person has to decide. */
   const [isAsking, setIsAsking] = useState(false);
-  const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
+  const questions = useQuestions();
   const [search, setSearch] = useState("");
-  const byServer = useFound(search);
+  const { items: found = [], onMore, loading, error: missing } = useSearched("questions", search);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -76,12 +74,11 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
         if (items.length === 0) {
           return <EmptyState title="No questions yet">Save a question first. It can then be added here.</EmptyState>;
         }
-        const found = items.filter(({ id, name, description, connection, tags }) => matches(search, name, description, connection.name, ...tags) || byServer.has(id));
         return (
           <div className={styles.picker}>
             <SearchField label="Search questions" value={search} onChange={setSearch} autoFocus />
             {notAdded}
-            {found.length === 0 && <p>No question has these words.</p>}
+            {found.length === 0 && <p>{missing !== undefined ? `The questions could not be loaded. ${missing.message}` : loading ? "Loading the questions" : "No question has these words."}</p>}
             <ul className={styles.list} aria-label="Questions">
               {found.map((question) => (
                 <li key={question.id}>
@@ -100,6 +97,7 @@ function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "o
                   </label>
                 </li>
               ))}
+              {onMore !== undefined && <li><Button variant="quiet" pending={loading} onClick={onMore}>Load more</Button></li>}
             </ul>
             <div>
               <Button

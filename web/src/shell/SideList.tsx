@@ -1,9 +1,10 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { Link, type LinkProps, useNavigate } from "react-router";
 
-import type { Folder } from "../api/types";
+import type { Facet, Folder, LibraryFacets, VisualizationType } from "../api/types";
 import { isWithin, nameOfFolder, personalFolder, topFolder, treeOf } from "../app/folders";
-import { type Facets, iconOf, isQuestion, type LibraryItem as Item, type LibraryKind, visualizationIcons, visualizationNames, withFacet } from "../app/library";
+import { type Facets, iconOf, type LibraryItem as Item, type LibraryKind, visualizationIcons, visualizationNames, withFacet } from "../app/library";
+import { useFirst, usePages } from "../app/pages";
 import { matches } from "../app/search";
 import { useFound } from "../app/useFound";
 import { useDropTarget } from "../app/useDropTarget";
@@ -11,6 +12,9 @@ import { viewsFor } from "../app/views";
 import { Button, Icon, type IconName, Kbd, Skeleton } from "../ui";
 import type { Role } from "./navigation";
 import styles from "./SideList.module.css";
+
+// Few installations have so much.
+const LongList = lazy(async () => ({ default: (await import("../ui/LongList")).LongList }));
 
 const words = {
   library: { title: "Library", search: "", all: "Everything" },
@@ -20,11 +24,7 @@ const words = {
 
 interface SideListProps {
   kind: LibraryKind;
-  /** undefined while they load. */
-  items: readonly Item[] | undefined;
   folders: readonly Folder[];
-  /** Why there are none, and how to ask again. */
-  failure?: { message: string; onRetry: () => void } | undefined;
   current: string | undefined;
   /** Left out where tabs above it name it. */
   heading?: boolean;
@@ -35,13 +35,19 @@ interface SideListProps {
 }
 
 /** All dashboards or questions beside the one that is open. The arrow keys go from the search through the list. */
-export function SideList({ kind, items, folders, failure, current, heading = true, search, action }: SideListProps) {
+export function SideList({ kind, folders, current, heading = true, search, action }: SideListProps) {
   const navigate = useNavigate();
   const own = useState("");
   const [text, setText] = search ?? own;
-  const byServer = useFound(text);
+  const { items, total, isComplete, resource } = useFirst(kind);
+  const byServer = useFound(isComplete ? text : "");
+  // A long one comes in pages, in the same order.
+  const pages = usePages(isComplete || items === undefined ? undefined : { kind: kind === "dashboards" ? "dashboard" : "question", order: "folder", search: text });
+  const { error, reload } = isComplete || items === undefined ? resource : pages;
   const side = useRef<HTMLDivElement>(null);
-  const found = items?.filter((item) => matches(text, item.name, item.description, nameOfFolder(folders, item.folder_id), ...item.tags) || byServer.has(item.id));
+  const scroller = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const found: readonly Item[] | undefined = !isComplete ? pages.items : items?.filter((item) => matches(text, item.name, item.description, nameOfFolder(folders, item.folder_id), ...item.tags) || byServer.has(item.id));
   // In the order of the folders. What is at the top needs no heading.
   const groups = found && [...treeOf(folders).map(({ folder: { id } }) => id), personalFolder].map((id) => ({ id, items: found.filter(({ folder_id }) => folder_id === id) }));
   const placed = groups === undefined || found === undefined || folders.length === 0 ? [{ id: topFolder, items: found ?? [] }] : groups;
@@ -63,11 +69,23 @@ export function SideList({ kind, items, folders, failure, current, heading = tru
     }
   }
 
+  type Line = { id: string; heading: string } | { id: string; item: Item };
+  const lines = placed.filter((group) => group.items.length > 0).flatMap((group): readonly Line[] => [
+    ...(group.id === topFolder ? [] : [{ id: `folder ${group.id}`, heading: nameOfFolder(folders, group.id) }]),
+    ...group.items.map((item) => ({ id: item.id, item })),
+  ]);
+  const itemLink = (item: Item) => (
+    <Link to={`/${kind}/${item.id}`} title={item.name} aria-current={item.id === current ? "page" : undefined}>
+      <Icon name={iconOf(item)} size={14} />
+      <span className={styles.name}>{item.name}</span>
+    </Link>
+  );
+
   return (
     <div ref={side} className={styles.side} onKeyDown={onKeyDown}>
       {heading && (
         <div className={styles.head}>
-          <h2>{words[kind].title}<span className={styles.count}>{items?.length}</span></h2>
+          <h2>{words[kind].title}<span className={styles.count}>{items === undefined ? "" : total.toLocaleString("en")}</span></h2>
           {action}
         </div>
       )}
@@ -85,26 +103,36 @@ export function SideList({ kind, items, folders, failure, current, heading = tru
         />
         <Kbd keys="/" />
       </label>
-      <nav aria-label={words[kind].title} className={styles.scroller}>
-        {found === undefined && failure !== undefined ? (
+      <nav ref={scroller} aria-label={words[kind].title} className={styles.scroller}>
+        {found === undefined && error !== undefined ? (
           <div role="alert" className={styles.failure}>
-            <p>The {kind} could not be loaded. {failure.message}</p>
-            <Button onClick={failure.onRetry}>Try again</Button>
+            <p>The {kind} could not be loaded. {error.message}</p>
+            <Button onClick={reload}>Try again</Button>
           </div>
         ) : found === undefined ? (
           <Skeleton shape="rows" />
+        ) : !isComplete ? (
+          // Only what can be seen is drawn, so the lines of all folders are in one list.
+          <Suspense fallback={<Skeleton shape="rows" />}>
+            <div ref={list}>
+              <LongList count={lines.length} size={lineHeight} list={list} scroller={scroller} onEnd={pages.onMore}>
+                {({ first: from, last: to, before, after, measure }) => (
+                  <ul style={{ paddingTop: before, paddingBottom: after }}>
+                    {lines.slice(from, to + 1).map((line, at) => (
+                      <li key={line.id} ref={measure} data-index={from + at}>{"heading" in line ? <h3>{line.heading}</h3> : itemLink(line.item)}</li>
+                    ))}
+                  </ul>
+                )}
+              </LongList>
+            </div>
+          </Suspense>
         ) : (
           placed.filter((group) => group.items.length > 0).map((group) => (
           <section key={group.id}>
           {group.id !== topFolder && <h3>{nameOfFolder(folders, group.id)}</h3>}
           <ul>
             {group.items.map((item) => (
-              <li key={item.id}>
-                <Link to={`/${kind}/${item.id}`} title={item.name} aria-current={item.id === current ? "page" : undefined}>
-                  <Icon name={iconOf(item)} size={14} />
-                  <span className={styles.name}>{item.name}</span>
-                </Link>
-              </li>
+              <li key={item.id}>{itemLink(item)}</li>
             ))}
           </ul>
           </section>
@@ -116,15 +144,8 @@ export function SideList({ kind, items, folders, failure, current, heading = tru
   );
 }
 
-/** How often each value occurs, the most frequent first. */
-function count<Value extends { id: string; name: string }>(values: readonly Value[]) {
-  const found = new Map<string, { value: Value; times: number }>();
-  for (const value of values) {
-    const known = found.get(value.id);
-    found.set(value.id, { value, times: (known?.times ?? 0) + 1 });
-  }
-  return [...found.values()].sort((a, b) => b.times - a.times || a.value.name.localeCompare(b.value.name));
-}
+/** The height of a line of the list in pixels, with a mouse. */
+const lineHeight = 30;
 
 /** The ways to look at the library that are not folders. */
 export function LibraryViews({ role, current }: { role: Role; current: string | null }) {
@@ -144,23 +165,29 @@ function FolderLink({ id, canDrop, ...props }: LinkProps & { id: string; canDrop
 }
 
 /** Narrows the list of the page to a folder, tags, an author, a connection or a kind of chart. */
-export function SideFilters({ kind, items, folders, facets, address, canDrop, more }: Pick<SideListProps, "items" | "folders"> & { kind: LibraryKind | "library"; canDrop: boolean; more?: ReactNode; facets: Facets; address: URLSearchParams }) {
-  const questions = items?.filter(isQuestion) ?? [];
+export function SideFilters({ kind, offered, folders, facets, address, canDrop, more }: Pick<SideListProps, "folders"> & {
+  kind: LibraryKind | "library";
+  offered: LibraryFacets;
+  canDrop: boolean;
+  more?: ReactNode;
+  facets: Facets;
+  address: URLSearchParams;
+}) {
   type Name = Parameters<typeof withFacet>[1];
-  const groups: readonly { name: Name; title: string; icon: IconName; chosen: readonly string[]; values: ReturnType<typeof count<{ id: string; name: string; icon?: IconName }>> }[] = [
-    { name: "tag", title: "Tags", icon: "tag", chosen: facets.tags ?? [], values: count((items ?? []).flatMap(({ tags }) => tags.map((tag) => ({ id: tag, name: tag })))) },
+  const groups: readonly { name: Name; title: string; icon: IconName; chosen: readonly string[]; values: readonly (Facet & { icon?: IconName })[] }[] = [
+    { name: "tag", title: "Tags", icon: "tag", chosen: facets.tags ?? [], values: offered.tags },
     {
       name: "type",
       title: "Shown as",
       icon: "chart",
       chosen: [facets.type ?? []].flat(),
-      values: count(questions.map(({ visualization_type: type }) => ({ id: type, name: visualizationNames[type], icon: visualizationIcons[type] }))),
+      values: offered.types.map((type) => ({ ...type, name: visualizationNames[type.id as VisualizationType], icon: visualizationIcons[type.id as VisualizationType] })),
     },
-    { name: "connection", title: "Connection", icon: "connections", chosen: [facets.connection ?? []].flat(), values: count(questions.map(({ connection }) => connection)) },
-    { name: "author", title: "Author", icon: "user", chosen: [facets.author ?? []].flat(), values: count((items ?? []).map(({ created_by }) => created_by)) },
+    { name: "connection", title: "Connection", icon: "connections", chosen: [facets.connection ?? []].flat(), values: offered.connections },
+    { name: "author", title: "Author", icon: "user", chosen: [facets.author ?? []].flat(), values: offered.authors },
   ];
   const isFiltered = Object.keys(facets).length > 0 || address.has("view");
-  const hasPersonal = canDrop && (kind === "library" || facets.folder === personalFolder || (items ?? []).some(({ folder_id }) => folder_id === personalFolder));
+  const hasPersonal = canDrop && (kind === "library" || facets.folder === personalFolder || offered.folders.some(({ id }) => id === personalFolder));
   const tree = [
     ...(hasPersonal ? [{ folder: { id: personalFolder, name: "Personal" }, level: 1 }] : []),
     ...treeOf(folders).filter(({ level }) => level > 0),
@@ -172,16 +199,12 @@ export function SideFilters({ kind, items, folders, facets, address, canDrop, mo
         <h2>{words[kind].title}</h2>
       </div>
       <nav aria-label="Filters" className={styles.scroller}>
-        {items === undefined ? (
-          <Skeleton shape="rows" />
-        ) : (
-          <>
             <ul>
               <li>
                 <Link to={`/${kind}`} aria-current={isFiltered ? undefined : "true"}>
                   <Icon name={kind === "library" ? "folder" : kind} size={14} />
                   <span className={styles.name}>{words[kind].all}</span>
-                  <span className={styles.count}>{items.length}</span>
+                  <span className={styles.count}>{offered.total.toLocaleString("en")}</span>
                 </Link>
               </li>
               {more}
@@ -195,7 +218,7 @@ export function SideFilters({ kind, items, folders, facets, address, canDrop, mo
                       <FolderLink {...link("folder", id, facets.folder === id)} id={id} canDrop={canDrop}>
                         <Icon name={id === personalFolder ? "lock" : "folder"} size={14} />
                         <span className={styles.name}>{name}</span>
-                        <span className={styles.count}>{items.filter(({ folder_id }) => isWithin(folders, id, folder_id)).length}</span>
+                        <span className={styles.count}>{offered.folders.reduce((sum, inside) => sum + (isWithin(folders, id, inside.id) ? inside.count : 0), 0).toLocaleString("en")}</span>
                       </FolderLink>
                     </li>
                   ))}
@@ -207,21 +230,19 @@ export function SideFilters({ kind, items, folders, facets, address, canDrop, mo
               <section key={name}>
                 <h3>{title}</h3>
                 <ul>
-                  {values.map(({ value, times }) => (
+                  {values.map((value) => (
                     <li key={value.id}>
                       {/* Pressing it again shows all of them. */}
                       <Link {...link(name, value.id, chosen.includes(value.id))}>
                         <Icon name={value.icon ?? icon} size={14} />
                         <span className={styles.name}>{value.name}</span>
-                        <span className={styles.count}>{times}</span>
+                        <span className={styles.count}>{value.count.toLocaleString("en")}</span>
                       </Link>
                     </li>
                   ))}
                 </ul>
               </section>
             ))}
-          </>
-        )}
       </nav>
     </div>
   );
