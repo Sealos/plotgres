@@ -15,6 +15,7 @@ const problems: Record<GroupProblem, string> = {
   unreadable: "what it sent is not a list of names",
   too_many: "there are too many",
   not_sent: "it says only that there are some, usually because there are too many",
+  outdated: "its answer is older than an earlier one, so its clock may be wrong, or somebody held the answer back",
   not_answered: "it did not answer when Plotgres asked for them",
 };
 

@@ -312,7 +312,7 @@ PLOTGRES_OIDC_EDITOR_GROUPS=Data Team; cn=analysts,ou=groups,dc=example
 
 - **What a group gives is apart from what you give by hand.** If somebody leaves the group, only what the group gave ends.
 - **For a connection, the highest access counts**: the one from any group, the exception by hand, or the default. A group never takes access away.
-- **A role from a group takes the place of the one by hand**, also if it is lower. With several groups, the highest role counts. While a group decides, nobody can change the role by hand, and the page of the user says so. When no group decides any more, the role by hand applies again.
+- **A role from a group takes the place of the one by hand**, also if it is lower. With several groups, the highest role counts. While a group decides, nobody can change the role by hand, and the page of the user says so. When the provider says that they are in no such group any more, the role by hand applies again. If somebody only disconnects the provider, a lower role stays, until the person connects the same account again or you choose a role.
 - **New people** get an account if one of their groups gives a role, also without a `DEFAULT_ROLE`. As always, the provider has to verify their email, and its domain has to be in `ALLOWED_DOMAINS` (Microsoft does not need the list).
 - **An account that exists only because of a group ends with the last group.** The person is deactivated and cannot sign in, until they are in such a group again. An administrator who deactivates or activates such a person decides for good, and one who gives them a password makes them independent of the groups.
 

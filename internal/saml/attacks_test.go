@@ -662,9 +662,9 @@ func TestGroupsOfAnAnswer(t *testing.T) {
 		"an empty value":       {attribute(source, value("")), auth.Groups{}},
 		"another attribute":    {attribute("groups", value("a")), auth.Groups{}},
 		"another case":         {attribute(strings.ToUpper(source), value("a")), auth.Groups{}},
-		"only a link to them":  {attribute(source+".link", value("https://graph.example/a")), auth.Groups{Problem: auth.GroupsNotSent}},
+		"only a link to them":  {attribute(groupsLink, value("https://graph.windows.net/a/users/b/getMemberObjects")), auth.Groups{Problem: auth.GroupsNotSent}},
 		"a person and no text": {attribute(source, "<saml:AttributeValue><saml:NameID>a</saml:NameID></saml:AttributeValue>"), auth.Groups{Problem: auth.GroupsUnreadable}},
-		"a link beside some":   {attribute(source, value("a")) + attribute(source+".link", value("x")), auth.Groups{Names: []string{"a"}, Problem: auth.GroupsNotSent}},
+		"a link beside some":   {attribute(source, value("a")) + attribute(groupsLink, value("x")), auth.Groups{Names: []string{"a"}, Problem: auth.GroupsNotSent}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFlow()

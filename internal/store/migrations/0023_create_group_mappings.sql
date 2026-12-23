@@ -32,6 +32,18 @@ CREATE TABLE plotgres.identity_groups (
 );
 CREATE INDEX identity_groups_mapping_id_idx ON plotgres.identity_groups (mapping_id);
 
+-- Groups that gave a role and ended without the provider saying that the person left them: they
+-- disconnected it, or did not sign in there in time. A lower role from there goes on, until the
+-- same identity is confirmed again or an administrator chooses a role. The identity can be gone.
+CREATE TABLE plotgres.role_holds (
+    user_id    uuid NOT NULL REFERENCES plotgres.users ON DELETE CASCADE,
+    issuer     text NOT NULL CHECK (char_length(issuer) BETWEEN 1 AND 1000),
+    subject    text NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 255),
+    mapping_id uuid NOT NULL REFERENCES plotgres.group_mappings ON DELETE CASCADE,
+    PRIMARY KEY (user_id, mapping_id, issuer, subject)
+);
+CREATE INDEX role_holds_mapping_id_idx ON plotgres.role_holds (mapping_id);
+
 ALTER TABLE plotgres.user_identities
     -- When the provider last said in which groups the person is, and how many it named.
     ADD COLUMN groups_read_at timestamptz,
@@ -44,7 +56,7 @@ ALTER TABLE plotgres.users
     -- group, or see role_held. Null if users.role is the one that was given.
     ADD COLUMN role_by_hand  text CHECK (role_by_hand IN ('administrator', 'editor', 'viewer')),
     -- Set if no group decides the role any more, and it stays all the same: last_administrator, or
-    -- the provider that has to say first that the person left the group.
+    -- the provider of the one in role_holds that counts.
     ADD COLUMN role_held     text CHECK (role_held ~ '^[a-z]+(_[a-z]+)*$'),
     -- Set for someone who has an account only because of a group: active, or ended when they are
     -- in none any more. An administrator never decided about them.

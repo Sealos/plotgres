@@ -475,7 +475,7 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		}
 		if before.RoleHeld != nil && change.Role != nil {
 			// A group can give another role than the one that was held.
-			if err := s.settleRoles(ctx, tx, []string{id}, settlement{refuse: true}, recordBy(ctx, tx)); err != nil {
+			if err := s.settleRoles(ctx, tx, []string{id}, true, recordBy(ctx, tx)); err != nil {
 				return err
 			}
 			rows, _ = tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1", id)
@@ -494,16 +494,16 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 // decideByHand notes that an administrator decides about someone for whom a group did, or refuses
 // it while one still does. The update of the user follows.
 func (s *Service) decideByHand(ctx context.Context, tx pgx.Tx, before userBody, change userChange) error {
-	if change.Role != nil && before.RoleByHand != nil {
-		if before.RoleHeld == nil {
+	if change.Role != nil {
+		if before.RoleByHand != nil && before.RoleHeld == nil {
 			if *change.Role != before.Role {
 				return errRoleFromGroup
 			}
-		} else if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET role_by_hand = NULL, role_held = NULL WHERE id = $1", before.ID); err != nil {
-			return fmt.Errorf("give a role by hand: %w", err)
+		} else if err := chooseByHand(ctx, tx, before.ID); err != nil {
+			return err
 		}
 	}
-	if before.GroupAccount == nil || *before.GroupAccount != groupAccountEnded || change.Active == nil {
+	if before.GroupAccount == nil || change.Active == nil || *change.Active == before.Active && before.Active {
 		return nil
 	}
 	// Activating them gives an account that no group ends, and deactivating them one that no
@@ -519,10 +519,22 @@ func (s *Service) decideByHand(ctx context.Context, tx pgx.Tx, before userBody, 
 	return nil
 }
 
+// chooseByHand makes the role of a user the one that an administrator gave, also against what
+// was held.
+func chooseByHand(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET role_by_hand = NULL, role_held = NULL WHERE id = $1", userID); err != nil {
+		return fmt.Errorf("give a role by hand: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.role_holds WHERE user_id = $1", userID); err != nil {
+		return fmt.Errorf("end holds: %w", err)
+	}
+	return nil
+}
+
 // accountByHand is for someone who gets a password from an administrator: with it, they can sign in
 // without the provider. So their account does not end with their groups any more.
 func accountByHand(ctx context.Context, tx pgx.Tx, userID string) error {
-	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = NULL WHERE id = $1 AND group_account = 'active'", userID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = NULL WHERE id = $1", userID); err != nil {
 		return fmt.Errorf("decide about the account by hand: %w", err)
 	}
 	return nil
@@ -598,7 +610,7 @@ func (s *Service) replacePassword(r *http.Request, id, password string, provider
 		if err := accountByHand(ctx, tx, id); err != nil {
 			return err
 		}
-		if _, err := s.endAccess(ctx, tx, id, name, providers, false, recordBy(ctx, tx)); err != nil {
+		if _, err := s.endAccess(ctx, tx, id, name, providers, recordBy(ctx, tx)); err != nil {
 			return err
 		}
 		return recordOn(ctx, tx, audit.PasswordSet, id, name)
@@ -625,10 +637,10 @@ func chosen(disconnect *bool, byDefault providerChoice) providerChoice {
 // returns the names of the providers that it disconnected, see disconnectAll. As
 // revokeAccess, it must run after the statement that changes the user.
 func (s *Service) endAccess(
-	ctx context.Context, tx pgx.Tx, userID, name string, providers providerChoice, byThem bool, record recorder,
+	ctx context.Context, tx pgx.Tx, userID, name string, providers providerChoice, record recorder,
 ) (disconnected []string, err error) {
 	if providers == disconnectProviders {
-		if disconnected, err = s.disconnectAll(ctx, tx, userID, name, byThem, record); err != nil {
+		if disconnected, err = s.disconnectAll(ctx, tx, userID, name, record); err != nil {
 			return nil, err
 		}
 	}

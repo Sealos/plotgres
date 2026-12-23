@@ -364,7 +364,7 @@ func (s *Service) updateMapping(w http.ResponseWriter, r *http.Request) {
 			if changed, err = writeMappedAccess(ctx, tx, before, levels); err != nil || same(before.Role, in.Role) {
 				return err
 			}
-			return s.settleRoles(ctx, tx, members, settlement{refuse: true}, recordBy(ctx, tx))
+			return s.settleRoles(ctx, tx, members, true, recordBy(ctx, tx))
 		})
 	}
 	if err != nil {
@@ -400,7 +400,7 @@ func (s *Service) deleteMapping(w http.ResponseWriter, r *http.Request) {
 			if err := audit.Record(ctx, tx, event); err != nil {
 				return err
 			}
-			return s.settleRoles(ctx, tx, members, settlement{refuse: true}, recordBy(ctx, tx))
+			return s.settleRoles(ctx, tx, members, true, recordBy(ctx, tx))
 		})
 	}
 	if err != nil {

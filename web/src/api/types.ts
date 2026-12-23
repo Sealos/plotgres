@@ -54,7 +54,7 @@ export interface GroupGrant extends ProviderGroup {
   access: AccessLevel;
 }
 
-export type GroupProblem = "unreadable" | "too_many" | "not_sent" | "not_answered";
+export type GroupProblem = "unreadable" | "too_many" | "not_sent" | "not_answered" | "outdated";
 
 export interface SignInProvider {
   /** oidc, google or microsoft. */

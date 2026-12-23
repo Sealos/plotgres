@@ -112,8 +112,12 @@ func identifier(kind, value string) (string, error) {
 	return whole, nil
 }
 
-// linkSuffix is what Microsoft adds to the name of the attribute in place of more than 150 groups.
-const linkSuffix = ".link"
+// Microsoft sends groupsLink in place of the groups of someone who is in more than 150. Its
+// name does not depend on that of the groups. It can also send groups as roles.
+const (
+	groupsLink     = "http://schemas.microsoft.com/claims/groups.link"
+	microsoftRoles = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+)
 
 // groups returns nil if groups are not read. Their names are taken as they are, also with spaces
 // around them: " admins" is another group than "admins". Without the attribute there are none, as
@@ -123,12 +127,10 @@ func (p *Provider) groups(assertion *saml.Assertion) *auth.Groups {
 	if source == "" {
 		return nil
 	}
-	found := &auth.Groups{At: assertion.IssueInstant}
+	found, linked := &auth.Groups{At: assertion.IssueInstant}, false
 	for _, statement := range assertion.AttributeStatements {
 		for _, attribute := range statement.Attributes {
-			if attribute.Name == source+linkSuffix {
-				found.Problem = auth.GroupsNotSent
-			}
+			linked = linked || attribute.Name == groupsLink
 			if attribute.Name != source {
 				continue
 			}
@@ -141,6 +143,11 @@ func (p *Provider) groups(assertion *saml.Assertion) *auth.Groups {
 				}
 			}
 		}
+	}
+	// With the roles of an application, there can be a link beside them for groups that nobody
+	// asked for.
+	if linked && (source != microsoftRoles || len(found.Names) == 0) {
+		found.Problem = auth.GroupsNotSent
 	}
 	if len(found.Names) > auth.MaxGroups {
 		found.Problem = auth.GroupsTooMany

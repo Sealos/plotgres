@@ -46,30 +46,15 @@ type standing struct {
 	GroupAccount *string
 }
 
-// settlement is why the roles of people are looked at again.
-type settlement struct {
-	// confirmed is the provider that has just said in which groups the person is, if one did.
-	confirmed string
-	// missing is a provider whose groups ended without it saying that the person left them:
-	// they disconnected it, or did not sign in there in time. That must never give them more than
-	// they have now.
-	missing string
-	// refuse makes the last administrator an error, for changes that somebody can take back.
-	// Otherwise they keep the role.
-	refuse bool
-}
-
-// after returns the standing that follows from the groups. by is the highest role that one
-// gives, or nil.
-func (u standing) after(by *roleGroup, why settlement) standing {
+// after returns the standing that follows from the groups: the highest role that one gives, or
+// nil, and the highest that is only held, see role_holds. The second can never give more than
+// the role by hand.
+func (u standing) after(by, hold *roleGroup) standing {
 	byHand := u.Role
 	if u.ByHand != nil {
 		byHand = *u.ByHand
 	}
-	next, held := u, ""
-	if u.Held != nil {
-		held = *u.Held
-	}
+	next := u
 	switch {
 	case by != nil:
 		next.Role, next.ByHand, next.Held = by.Role, &byHand, nil
@@ -83,10 +68,8 @@ func (u standing) after(by *roleGroup, why settlement) standing {
 			ended := groupAccountEnded
 			next.Active, next.GroupAccount = false, &ended
 		}
-	case u.ByHand == nil:
-	case rank(byHand) > rank(u.Role) && why.missing != "":
-		next.Held = &why.missing
-	case rank(byHand) > rank(u.Role) && held != "" && held != why.confirmed:
+	case hold != nil && rank(hold.Role) < rank(byHand):
+		next.Role, next.ByHand, next.Held = hold.Role, &byHand, &hold.Provider
 	default:
 		next.Role, next.ByHand, next.Held = byHand, nil, nil
 	}
@@ -107,8 +90,10 @@ func lockAdministrators(ctx context.Context, tx pgx.Tx) ([]string, error) {
 }
 
 // settleRoles gives the users with these identifiers the role that their groups decide, or the
-// one from before if none does. The transaction must have called lockAdministrators.
-func (s *Service) settleRoles(ctx context.Context, tx pgx.Tx, users []string, why settlement, record recorder) error {
+// one by hand if none does. The transaction must have called lockAdministrators. If the last
+// administrator would lose the role, they keep it, or that is an error: refuse is for changes
+// that somebody can take back.
+func (s *Service) settleRoles(ctx context.Context, tx pgx.Tx, users []string, refuse bool, record recorder) error {
 	rows, _ := tx.Query(ctx, `
 		SELECT id::text, name, role, role_by_hand, role_held, active, group_account FROM plotgres.users
 		WHERE id = ANY ($1) ORDER BY created_at DESC, id FOR UPDATE`, users)
@@ -120,12 +105,13 @@ func (s *Service) settleRoles(ctx context.Context, tx pgx.Tx, users []string, wh
 	if err != nil {
 		return err
 	}
+	holds, err := s.roleHolds(ctx, tx, users)
+	if err != nil {
+		return err
+	}
 	for _, before := range people {
-		var by *roleGroup
-		if given := groups[before.ID]; len(given) > 0 {
-			by = &given[0]
-		}
-		if err := s.settleRole(ctx, tx, before, before.after(by, why), by, why.refuse, record); err != nil {
+		by := first(groups[before.ID])
+		if err := s.settleRole(ctx, tx, before, before.after(by, first(holds[before.ID])), by, refuse, record); err != nil {
 			return err
 		}
 	}
@@ -134,10 +120,28 @@ func (s *Service) settleRoles(ctx context.Context, tx pgx.Tx, users []string, wh
 
 // roleGroups returns the groups of users that give a role, the highest first.
 func (s *Service) roleGroups(ctx context.Context, db rowsQuerier, users []string) (map[string][]roleGroup, error) {
-	rows, _ := db.Query(ctx, `
+	return s.givingRoles(ctx, db, `
 		SELECT i.user_id::text, m.provider, m.group_name, m.role
 		FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id JOIN plotgres.group_mappings m ON m.id = g.mapping_id
 		WHERE m.role IS NOT NULL AND ($1::uuid[] IS NULL OR i.user_id = ANY ($1)) ORDER BY m.provider, m.group_name`, users)
+}
+
+// roleHolds is the same for those that ended without a word of the provider.
+func (s *Service) roleHolds(ctx context.Context, db rowsQuerier, users []string) (map[string][]roleGroup, error) {
+	return s.givingRoles(ctx, db, `
+		SELECT h.user_id::text, m.provider, m.group_name, m.role FROM plotgres.role_holds h JOIN plotgres.group_mappings m ON m.id = h.mapping_id
+		WHERE m.role IS NOT NULL AND ($1::uuid[] IS NULL OR h.user_id = ANY ($1)) ORDER BY m.provider, m.group_name`, users)
+}
+
+func first(groups []roleGroup) *roleGroup {
+	if len(groups) == 0 {
+		return nil
+	}
+	return &groups[0]
+}
+
+func (s *Service) givingRoles(ctx context.Context, db rowsQuerier, sql string, users []string) (map[string][]roleGroup, error) {
+	rows, _ := db.Query(ctx, sql, users)
 	found := map[string][]roleGroup{}
 	var (
 		user string

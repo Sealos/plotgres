@@ -40,6 +40,7 @@ const (
 	GroupsTooMany     GroupProblem = "too_many"     // More than MaxGroups.
 	GroupsNotSent     GroupProblem = "not_sent"     // The provider only says that there are some.
 	GroupsUnavailable GroupProblem = "not_answered" // It was asked for them and did not answer.
+	GroupsOutdated    GroupProblem = "outdated"     // The answer is older than one that was used before.
 )
 
 // groupsGive reports whether groups of a provider can give a role with the current settings.
@@ -121,20 +122,15 @@ func (s *Service) groupsGiveRole(ctx context.Context, tx pgx.Tx, person Person) 
 // locked the user. It reports whether they still have an account.
 func (s *Service) applyGroups(ctx context.Context, tx pgx.Tx, user *accountBody, person Person) (active bool, err error) {
 	record := recordByThem(ctx, tx)
-	why := settlement{}
 	if person.Groups != nil {
-		confirmed, err := s.readGroupsOf(ctx, tx, user, person, record)
-		if err != nil {
+		if err := s.readGroupsOf(ctx, tx, user, person, record); err != nil {
 			return false, err
 		}
-		if confirmed {
-			why.confirmed = person.ProviderID
-		}
 	}
-	if why.missing, err = s.endOldGroups(ctx, tx, user.ID, user.Name, record); err != nil {
+	if err := s.endOldGroups(ctx, tx, user.ID, user.Name, record); err != nil {
 		return false, err
 	}
-	if err := s.settleRoles(ctx, tx, []string{user.ID}, why, record); err != nil {
+	if err := s.settleRoles(ctx, tx, []string{user.ID}, false, record); err != nil {
 		return false, err
 	}
 	if err := tx.QueryRow(ctx, "SELECT role, active FROM plotgres.users WHERE id = $1", user.ID).Scan(&user.Role, &active); err != nil {
@@ -143,26 +139,23 @@ func (s *Service) applyGroups(ctx context.Context, tx pgx.Tx, user *accountBody,
 	return active, nil
 }
 
-// readGroupsOf stores in which mapped groups a person is. confirmed is false if they are not known.
-func (s *Service) readGroupsOf(ctx context.Context, tx pgx.Tx, user *accountBody, person Person, record recorder) (confirmed bool, err error) {
+// readGroupsOf stores in which mapped groups a person is. If they are not known, it notes why.
+func (s *Service) readGroupsOf(ctx context.Context, tx pgx.Tx, user *accountBody, person Person, record recorder) error {
 	groups := person.Groups
 	var (
 		identity string
 		last     *time.Time
 	)
-	err = tx.QueryRow(ctx, "SELECT id::text, groups_read_at FROM plotgres.user_identities WHERE issuer = $1 AND subject = $2 AND user_id = $3",
+	err := tx.QueryRow(ctx, "SELECT id::text, groups_read_at FROM plotgres.user_identities WHERE issuer = $1 AND subject = $2 AND user_id = $3",
 		person.Issuer, person.Subject, user.ID).Scan(&identity, &last)
 	if err != nil {
-		return false, fmt.Errorf("find the identity: %w", err)
+		return fmt.Errorf("find the identity: %w", err)
 	}
 	attrs := append(server.RequestAttrs(ctx), slog.String("provider", person.ProviderID), slog.String("user_id", user.ID))
 	if groups.Problem != "" {
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "the groups of a person could not be read, so they keep what the groups gave them before",
 			append(attrs, slog.String("reason", string(groups.Problem)))...)
-		if _, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_problem = $2 WHERE id = $1", identity, groups.Problem); err != nil {
-			return false, fmt.Errorf("note why the groups are not known: %w", err)
-		}
-		return false, nil
+		return noteProblem(ctx, tx, identity, groups.Problem)
 	}
 	// Whole seconds, as in a token. The clock of the provider can be ahead of this one.
 	at := groups.At
@@ -174,71 +167,98 @@ func (s *Service) readGroupsOf(ctx context.Context, tx pgx.Tx, user *accountBody
 		// Someone can hold an answer back while they sign in with a newer one, or two arrive in
 		// the wrong order.
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "the groups of a person were left out, because newer ones are known", attrs...)
-		return false, nil
+		return noteProblem(ctx, tx, identity, GroupsOutdated)
 	}
 	matching, err := s.matching(ctx, tx, person.ProviderID, groups)
 	if err != nil {
-		return false, err
+		return err
 	}
 	ids := make([]string, len(matching))
 	for i, group := range matching {
 		ids[i] = group.ID
 	}
-	if _, err := s.endGroups(ctx, tx, user.ID, user.Name, record, "g.identity_id = $1 AND g.mapping_id <> ALL ($2::uuid[])", identity, ids); err != nil {
-		return false, err
+	if err := s.endGroups(ctx, tx, user.ID, user.Name, record, "g.identity_id = $1 AND g.mapping_id <> ALL ($2::uuid[])", identity, ids); err != nil {
+		return err
+	}
+	// Now it is known whether they left what was held.
+	_, err = tx.Exec(ctx, "DELETE FROM plotgres.role_holds WHERE user_id = $1 AND issuer = $2 AND subject = $3", user.ID, person.Issuer, person.Subject)
+	if err != nil {
+		return fmt.Errorf("end holds: %w", err)
 	}
 	rows, _ := tx.Query(ctx, `INSERT INTO plotgres.identity_groups (identity_id, mapping_id) SELECT $1, unnest($2::uuid[])
 		ON CONFLICT DO NOTHING RETURNING mapping_id::text`, identity, ids)
 	added, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return false, fmt.Errorf("store the groups: %w", err)
+		return fmt.Errorf("store the groups: %w", err)
 	}
 	for _, group := range matching {
 		if slices.Contains(added, group.ID) {
 			err := record(user.ID, user.Name, audit.GroupJoined, audit.Change{Field: "group", New: &group.Name}, audit.Change{Field: "provider", New: s.methods.providerName(person.ProviderID)})
 			if err != nil {
-				return false, err
+				return err
 			}
 		}
 	}
 	_, err = tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_read_at = $2, group_count = $3, groups_problem = NULL WHERE id = $1", identity, at, len(groups.Names))
 	if err != nil {
-		return false, fmt.Errorf("note when the groups were read: %w", err)
+		return fmt.Errorf("note when the groups were read: %w", err)
 	}
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "groups read", append(attrs, slog.Int("groups", len(groups.Names)), slog.Int("mapped", len(matching)))...)
-	return true, nil
+	return nil
 }
 
-// endGroups takes a person out of the groups g that fit the condition. It returns their providers.
-// The caller settles the role.
-func (s *Service) endGroups(ctx context.Context, tx pgx.Tx, id, name string, record recorder, condition string, args ...any) (providers []string, err error) {
+func noteProblem(ctx context.Context, tx pgx.Tx, identity string, problem GroupProblem) error {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_problem = $2 WHERE id = $1", identity, problem); err != nil {
+		return fmt.Errorf("note why the groups are not known: %w", err)
+	}
+	return nil
+}
+
+// endGroups takes a person out of the groups g that fit the condition. The caller settles the role.
+func (s *Service) endGroups(ctx context.Context, tx pgx.Tx, id, name string, record recorder, condition string, args ...any) error {
 	rows, _ := tx.Query(ctx, "DELETE FROM plotgres.identity_groups g USING plotgres.group_mappings m WHERE m.id = g.mapping_id AND "+condition+
 		" RETURNING m.provider, m.group_name", args...)
 	ended, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ Provider, Group string }])
 	if err != nil {
-		return nil, fmt.Errorf("end groups: %w", err)
+		return fmt.Errorf("end groups: %w", err)
 	}
 	for _, one := range ended {
 		if err := record(id, name, audit.GroupLeft, audit.Change{Field: "group", Old: &one.Group}, audit.Change{Field: "provider", Old: s.methods.providerName(one.Provider)}); err != nil {
-			return nil, err
-		}
-		if !slices.Contains(providers, one.Provider) {
-			providers = append(providers, one.Provider)
+			return err
 		}
 	}
-	return providers, nil
+	return nil
 }
 
-// endOldGroups ends what no provider confirmed within the time that administrators set. It
-// returns a provider if there was something.
-func (s *Service) endOldGroups(ctx context.Context, tx pgx.Tx, id, name string, record recorder) (provider string, err error) {
-	providers, err := s.endGroups(ctx, tx, id, name, record, `g.identity_id IN (
-		SELECT i.id FROM plotgres.user_identities i, plotgres.instance_settings
-		WHERE i.user_id = $1 AND i.groups_read_at + make_interval(hours => group_session_hours) <= now())`, id)
-	if err != nil || len(providers) == 0 {
-		return "", err
+// endUnconfirmed is endGroups for those of an identity that end although the provider did not
+// say that the person left them. That must never give anyone a higher role, so it notes them
+// in role_holds.
+func (s *Service) endUnconfirmed(ctx context.Context, tx pgx.Tx, id, name, identity string, record recorder) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO plotgres.role_holds (user_id, issuer, subject, mapping_id)
+		SELECT i.user_id, i.issuer, i.subject, m.id FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id
+		JOIN plotgres.group_mappings m ON m.id = g.mapping_id WHERE i.id = $1 AND i.user_id = $2 AND m.role IS NOT NULL
+		ON CONFLICT DO NOTHING`, identity, id)
+	if err != nil {
+		return fmt.Errorf("hold a role: %w", err)
 	}
-	return providers[0], nil
+	return s.endGroups(ctx, tx, id, name, record, "g.identity_id = (SELECT i.id FROM plotgres.user_identities i WHERE i.id = $1 AND i.user_id = $2)", identity, id)
+}
+
+// endOldGroups ends what no provider confirmed within the time that administrators set.
+func (s *Service) endOldGroups(ctx context.Context, tx pgx.Tx, id, name string, record recorder) error {
+	rows, _ := tx.Query(ctx, `SELECT i.id::text FROM plotgres.user_identities i, plotgres.instance_settings
+		WHERE i.user_id = $1 AND i.groups_read_at + make_interval(hours => group_session_hours) <= now() ORDER BY i.id`, id)
+	old, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("find groups that are too old: %w", err)
+	}
+	for _, identity := range old {
+		if err := s.endUnconfirmed(ctx, tx, id, name, identity, record); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // groupsUntil is when the groups of the user u have to be confirmed again. It is null if they have
@@ -260,9 +280,10 @@ func limitSessions(ctx context.Context, tx pgx.Tx, userID *string) error {
 }
 
 // prepareGroups is for a sign-in with a password, before it locks the user. It reports whether
-// something from groups can end by it, see endOldGroups.
+// something can end by it: groups that are too old, see endOldGroups, or a role that was only
+// kept for lack of another administrator.
 func (s *Service) prepareGroups(ctx context.Context, tx pgx.Tx, userID string) (old bool, err error) {
-	err = tx.QueryRow(ctx, "SELECT coalesce("+groupsUntil+" <= now(), false) FROM plotgres.users u WHERE u.id = $1", userID).Scan(&old)
+	err = tx.QueryRow(ctx, "SELECT coalesce("+groupsUntil+" <= now(), false) OR coalesce(u.role_held = '"+heldAsLast+"', false) FROM plotgres.users u WHERE u.id = $1", userID).Scan(&old)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -307,7 +328,7 @@ func (s *Service) ApplyGroupSettings(ctx context.Context) error {
 			return err
 		}
 		s.logger.LogAttrs(ctx, slog.LevelInfo, "roles change, because the groups that give them changed in the settings", slog.Int("users", len(changed)))
-		return s.settleRoles(ctx, tx, changed, settlement{}, record)
+		return s.settleRoles(ctx, tx, changed, false, record)
 	})
 	if err != nil {
 		return fmt.Errorf("apply the settings for groups: %w", err)
@@ -350,7 +371,7 @@ func (s *Service) endUnreadGroups(ctx context.Context, tx pgx.Tx, record recorde
 		if s.methods.confirms(member.Provider, member.Issuer) {
 			continue
 		}
-		if _, err := s.endGroups(ctx, tx, member.UserID, member.Name, record, "g.identity_id = $1 AND m.provider = $2", member.Identity, member.Provider); err != nil {
+		if err := s.endGroups(ctx, tx, member.UserID, member.Name, record, "g.identity_id = $1 AND m.provider = $2", member.Identity, member.Provider); err != nil {
 			return err
 		}
 	}
@@ -370,6 +391,10 @@ func (s *Service) unsettled(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	holds, err := s.roleHolds(ctx, tx, nil)
+	if err != nil {
+		return nil, err
+	}
 	rows, _ := tx.Query(ctx, "SELECT id::text, name, role, role_by_hand, role_held, active, group_account FROM plotgres.users")
 	people, err := pgx.CollectRows(rows, pgx.RowToStructByPos[standing])
 	if err != nil {
@@ -377,11 +402,7 @@ func (s *Service) unsettled(ctx context.Context, tx pgx.Tx) ([]string, error) {
 	}
 	var changed []string
 	for _, u := range people {
-		var by *roleGroup
-		if given := groups[u.ID]; len(given) > 0 {
-			by = &given[0]
-		}
-		if next := u.after(by, settlement{}); next.Role != u.Role || next.Active != u.Active || (next.ByHand == nil) != (u.ByHand == nil) || !same(next.Held, u.Held) {
+		if next := u.after(first(groups[u.ID]), first(holds[u.ID])); next.Role != u.Role || next.Active != u.Active || (next.ByHand == nil) != (u.ByHand == nil) || !same(next.Held, u.Held) {
 			changed = append(changed, u.ID)
 		}
 	}

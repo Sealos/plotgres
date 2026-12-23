@@ -277,6 +277,9 @@ func TestOnlyTheNewestAnswerCounts(t *testing.T) {
 	a.signsIn(at(in("ada@example.com"), now))
 	a.signsIn(at(in("ada@example.com", "writers"), now.Add(-time.Minute)))
 	a.wantRole("an answer that was held back", id, "viewer")
+	if n := a.count("user_identities WHERE groups_problem = 'outdated'"); n != 1 {
+		t.Error("nobody is told")
+	}
 	// A clock that is wrong for once must not keep later answers out.
 	a.signsIn(at(in("ada@example.com"), now.Add(24*time.Hour)))
 	a.signsIn(at(in("ada@example.com", "writers"), time.Now()))
@@ -355,7 +358,8 @@ func TestTheLastAdministratorStays(t *testing.T) {
 	}
 	// Once there is another one, the next sign-in takes the role.
 	ada.send("PATCH", "/api/users/"+first, object{"role": "administrator"}).want(http.StatusOK)
-	a.signsIn(in("ada@example.com"))
+	// With a password too.
+	a.signedIn("ada@example.com", passwordOf("ada@example.com"))
 	a.wantRole("with another administrator", id, "editor")
 }
 
@@ -454,11 +458,16 @@ func TestAccountsFromGroups(t *testing.T) {
 	if _, answer := a.comeBack(in("ada@example.com", "writers")); answer.errorCode() != "account_deactivated" {
 		t.Errorf("after a start, the answer is %s", answer.Body)
 	}
+	// And one who activates them too: the account does not depend on groups any more.
 	admin.send("PATCH", "/api/users/"+id, object{"active": true}).want(http.StatusOK)
-	a.comeBack(in("ada@example.com"))
-	a.wantRole("in no group again", id, "viewer, inactive")
-	admin.send("PATCH", "/api/users/"+id, object{"active": false}).want(http.StatusOK)
-	if _, answer := a.comeBack(in("ada@example.com", "writers")); answer.errorCode() != "account_deactivated" {
+	a.signsIn(in("ada@example.com"))
+	a.wantRole("activated by hand", id, "viewer")
+
+	fay := a.signsIn(in("fay@example.com", "writers")).send("GET", "/api/account", nil).decode()["id"].(string)
+	a.comeBack(in("fay@example.com"))
+	a.wantRole("in no group", fay, "viewer, inactive")
+	admin.send("PATCH", "/api/users/"+fay, object{"active": false}).want(http.StatusOK)
+	if _, answer := a.comeBack(in("fay@example.com", "writers")); answer.errorCode() != "account_deactivated" {
 		t.Errorf("deactivated after the end, the answer is %s", answer.Body)
 	}
 
@@ -591,7 +600,53 @@ func TestLeavingAProviderDoesNotRaiseTheRole(t *testing.T) {
 	bob := admin.create("bob@example.com", server.RoleEditor)
 	a.signsIn(in("bob@example.com", "readers"))
 	disconnect(admin, "/api/users/"+bob)
-	a.wantRole("an administrator did it", bob, "editor")
+	a.wantRole("an administrator did it, who said nothing about the role", bob, "viewer, held by oidc")
+	// Another account of theirs at the same provider proves nothing about the first one.
+	a.exec("UPDATE plotgres.users SET connect_by_email = true WHERE id = $1", bob)
+	second := in("bob@example.com")
+	second.Subject = "another account"
+	a.signsIn(second)
+	a.wantRole("another account", bob, "viewer, held by oidc")
+	a.exec("DELETE FROM plotgres.user_identities WHERE user_id = $1", bob)
+	a.exec("UPDATE plotgres.users SET connect_by_email = true WHERE id = $1", bob)
+	a.signsIn(in("bob@example.com"))
+	a.wantRole("the same account again", bob, "editor")
+
+	// A new password is no decision about the role either.
+	a.signsIn(in("bob@example.com", "readers"))
+	admin.send("PUT", "/api/users/"+bob+"/password", object{"password": "a password for bob"}).want(http.StatusNoContent)
+	a.wantRole("a new password", bob, "viewer, held by oidc")
+	// A role that is chosen by hand stays the one, also at later sign-ins.
+	admin.send("PATCH", "/api/users/"+bob, object{"role": "administrator"}).want(http.StatusOK)
+	a.exec("UPDATE plotgres.users SET connect_by_email = true WHERE id = $1", bob)
+	a.signsIn(inOther("bob@example.com"))
+	a.wantRole("chosen by hand", bob, "administrator")
+}
+
+// What one provider gave is not released by another one, whatever happens there meanwhile.
+func TestTwoProvidersHoldTheRoleApart(t *testing.T) {
+	t.Parallel()
+	a, admin := groupApp(t)
+	shop := a.connection("Shop", access.None)
+	admin.mapGroup("oidc", "readers", "viewer", nil)
+	admin.mapGroup("saml", "analysts", nil, grants{shop: access.View})
+	admin.mapGroup("saml", "bosses", "editor", nil)
+	id := admin.create("ada@example.com", server.RoleEditor)
+	a.signsIn(in("ada@example.com", "readers"))
+	a.exec("UPDATE plotgres.users SET connect_by_email = true WHERE id = $1", id)
+	a.signsIn(inOther("ada@example.com", "analysts"))
+	admin.send("PUT", "/api/group-settings", object{"session_hours": 8}).want(http.StatusNoContent)
+	a.exec("UPDATE plotgres.user_identities SET groups_read_at = groups_read_at - interval '10 hours'")
+	a.signedIn("ada@example.com", passwordOf("ada@example.com"))
+	a.wantRole("both are too old", id, "viewer, held by oidc")
+	a.signsIn(inOther("ada@example.com"))
+	a.wantRole("the second one is confirmed", id, "viewer, held by oidc")
+	a.signsIn(inOther("ada@example.com", "bosses"))
+	a.wantRole("the second one gives a role", id, "editor")
+	a.signsIn(inOther("ada@example.com"))
+	a.wantRole("and takes it again", id, "viewer, held by oidc")
+	a.signsIn(in("ada@example.com"))
+	a.wantRole("the first one is confirmed", id, "editor")
 }
 
 func TestRecoveringAnAdministratorOfAGroup(t *testing.T) {
@@ -604,6 +659,18 @@ func TestRecoveringAnAdministratorOfAGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.wantRole("recovered", id, "administrator")
+
+	// Someone who only kept the role, although a group gives a lower one.
+	admin.mapGroup("oidc", "readers", "viewer", nil)
+	a.exec("UPDATE plotgres.users SET active = false WHERE email = $1", adminEmail)
+	a.exec("UPDATE plotgres.users SET connect_by_email = true WHERE id = $1", id)
+	a.signsIn(in("ada@example.com", "readers"))
+	a.wantRole("kept", id, "administrator, held by last_administrator")
+	a.exec("UPDATE plotgres.users SET active = true WHERE email = $1", adminEmail)
+	if _, err := a.RecoverAdministrator(t.Context(), "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	a.wantRole("recovered again", id, "administrator")
 }
 
 func TestRolesFromTheEnvironment(t *testing.T) {

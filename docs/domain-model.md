@@ -92,6 +92,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at, groups_read_at, group_count, groups_problem. One for each user and issuer |
 | `group_mappings` | provider, group_name (unique together), role (or null), role_from_environment |
 | `group_mapping_access` | mapping_id, connection_id, access (never `none`) |
+| `role_holds` | user_id, issuer, subject, mapping_id. Groups that gave a role and ended without the provider saying that the person left them |
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in at their last sign-in. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |

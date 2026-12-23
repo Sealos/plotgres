@@ -121,7 +121,7 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 - `PUT /api/groups/{id}` replaces `role` and `access`, and `DELETE` removes the group. Both apply at once to its members. They are 409 `role_from_environment` for a role that the server was started with, and 409 `last_administrator` if nobody could administer Plotgres afterwards.
 - `PUT /api/group-settings` takes `{"session_hours"}`, from 1 to 720, or null.
 - A user has `role_groups`, the groups that give their role, `role_by_hand`, the role that an administrator gave while something else decides, `role_held`, why a role stays although no group gives it any more, and `group_account`, which is `active` or `ended` for someone with an account only because of a group. Changing the `role` is 409 `role_from_group` while a group decides.
-- An identity has `groups_read_at`, `group_count` and `groups_problem`: `unreadable`, `too_many`, `not_sent` or `not_answered`.
+- An identity has `groups_read_at`, `group_count` and `groups_problem`: `unreadable`, `too_many`, `not_sent`, `not_answered` or `outdated`.
 - `GET /api/users/{id}/connections` has `groups` for each connection, and `GET /api/connections/{id}/grants` has `groups` and `members`. They are apart from the grants.
 - A sign-in is 403 `no_group` for someone whose account ended with their last group.
 

@@ -120,7 +120,7 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			record := func(action audit.Action) error { return recordOn(ctx, tx, action, id, name) }
-			if _, err := s.endAccess(ctx, tx, id, name, chosen(input.Disconnect, providerChoice(hasPassword)), false, recordBy(ctx, tx)); err != nil {
+			if _, err := s.endAccess(ctx, tx, id, name, chosen(input.Disconnect, providerChoice(hasPassword)), recordBy(ctx, tx)); err != nil {
 				return err
 			}
 			if hasPassword {
@@ -172,11 +172,8 @@ func (s *Service) RecoverAdministrator(ctx context.Context, email string) (recov
 		if _, err := lockAdministrators(ctx, tx); err != nil {
 			return err
 		}
-		// If a group made them administrator, this decision takes its place: it would end with
-		// the provider.
 		var id, name string
-		err := tx.QueryRow(ctx, `UPDATE plotgres.users SET password_hash = NULL, role_by_hand = NULL, role_held = NULL, group_account = NULL
-			WHERE email = $1 AND role = 'administrator' AND active RETURNING id, name`,
+		err := tx.QueryRow(ctx, "UPDATE plotgres.users SET password_hash = NULL WHERE email = $1 AND role = 'administrator' AND active RETURNING id, name",
 			normalizeEmail(email)).Scan(&id, &name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errors.New("no active administrator has this email")
@@ -185,7 +182,14 @@ func (s *Service) RecoverAdministrator(ctx context.Context, email string) (recov
 			return fmt.Errorf("remove password: %w", err)
 		}
 		record := recordByNobody(ctx, tx)
-		if recovery.Disconnected, err = s.endAccess(ctx, tx, id, name, disconnectProviders, false, record); err != nil {
+		// Whoever runs the command decides that they are administrator, and no group any more.
+		if err := s.endGroups(ctx, tx, id, name, record, "g.identity_id IN (SELECT i.id FROM plotgres.user_identities i WHERE i.user_id = $1)", id); err != nil {
+			return err
+		}
+		if err := errors.Join(chooseByHand(ctx, tx, id), accountByHand(ctx, tx, id)); err != nil {
+			return err
+		}
+		if recovery.Disconnected, err = s.endAccess(ctx, tx, id, name, disconnectProviders, record); err != nil {
 			return err
 		}
 		if link, err = createPasswordLink(ctx, tx, linksFromAdministrators, id, passwordLinkLifetime); err != nil {
@@ -313,7 +317,7 @@ func (s *Service) usePasswordLink(ctx context.Context, token, password string, d
 		}
 		record := recordByThem(ctx, tx)
 		// Whoever forgot the password can still have sessions, and so can someone else.
-		if _, err := s.endAccess(ctx, tx, user.ID, user.Name, chosen(disconnect, user.disconnects()), true, record); err != nil {
+		if _, err := s.endAccess(ctx, tx, user.ID, user.Name, chosen(disconnect, user.disconnects()), record); err != nil {
 			return err
 		}
 		return record(user.ID, user.Name, audit.PasswordChosen)

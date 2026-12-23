@@ -30,9 +30,9 @@ A list with one entry of a wrong type is not known as a whole.
 
 **The role** has to be in `users.role`, which many queries read. It is always the one that applies. While a group decides, `role_by_hand` keeps the other. A role from a group applies also if it is lower. Otherwise a person who was made an editor by hand once would never be a viewer again, whatever the organization decides. With several groups, the highest counts, as for access.
 
-**A role never gets higher because something was not said.** If a person disconnects the provider, or its groups are too old, a lower role from there stays, until this provider or an administrator says otherwise. Without this, someone could get out of a group that lowers their role.
+**A role never gets higher because something was not said.** If somebody disconnects the provider, or its groups are too old, a lower role from there stays. It ends when the same account at the provider is confirmed again, or when an administrator chooses a role. Another provider, another account there, or a new password release nothing. The table `role_holds` remembers it. Without this, someone could get out of a group that lowers their role.
 
-**An account that exists only because of a group ends with it.** If there is no `DEFAULT_ROLE`, the operator lets in only members of groups. Someone who left would still have the default access, and their alerts and reports would go on. So they are deactivated, which stops everything, and come back with the group. An administrator who deactivates them has the last word. Whoever gets a password from an administrator is not one of them any more.
+**An account that exists only because of a group ends with it.** If there is no `DEFAULT_ROLE`, the operator lets in only members of groups. Someone who left would still have the default access, and their alerts and reports would go on. So they are deactivated, which stops everything, and come back with the group. An administrator who deactivates or activates them has the last word. Whoever gets a password from an administrator is not one of them any more.
 
 **Administrators from groups** need a setting for each provider, in the environment and not in the app: an administrator of today must not be able to hand the decision to someone outside.
 

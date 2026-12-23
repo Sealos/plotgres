@@ -652,28 +652,24 @@ func hasIdentity(ctx context.Context, tx pgx.Tx, userID string) (connected bool,
 	return connected, nil
 }
 
-// deleteIdentity also ends what the groups there gave. The caller settles the role with the
-// provider that it returns, which is empty if they gave nothing.
-func (s *Service) deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID, name string, record recorder) (issuer, groupsOf string, err error) {
-	providers, err := s.endGroups(ctx, tx, userID, name, record, "g.identity_id = $1 AND EXISTS (SELECT FROM plotgres.user_identities i WHERE i.id = $1 AND i.user_id = $2)", id, userID)
-	if err != nil {
-		return "", "", err
-	}
-	if len(providers) > 0 {
-		groupsOf = providers[0]
+// deleteIdentity also ends what the groups there gave. The caller settles the role. A lower one
+// stays, whoever disconnects the provider: that says nothing about the role.
+func (s *Service) deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID, name string, record recorder) (issuer string, err error) {
+	if err := s.endUnconfirmed(ctx, tx, userID, name, id, record); err != nil {
+		return "", err
 	}
 	err = tx.QueryRow(ctx, "DELETE FROM plotgres.user_identities WHERE id = $1 AND user_id = $2 RETURNING issuer", id, userID).Scan(&issuer)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", errIdentityNotFound
+		return "", errIdentityNotFound
 	}
 	if err != nil {
-		return "", "", fmt.Errorf("remove identity: %w", err)
+		return "", fmt.Errorf("remove identity: %w", err)
 	}
 	// It can have been allowed again while the user was connected.
 	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET connect_by_email = false WHERE id = $1", userID); err != nil {
-		return "", "", fmt.Errorf("end connecting by email: %w", err)
+		return "", fmt.Errorf("end connecting by email: %w", err)
 	}
-	return issuer, groupsOf, nil
+	return issuer, nil
 }
 
 // removed is what an event says about an identity.
@@ -684,31 +680,25 @@ func (s *Service) removed(issuer string) []audit.Change {
 
 // disconnectAll removes every identity of a user, who must be locked, and returns the names
 // of the providers. record gets each one. The transaction has called lockAdministrators, because
-// the role can change with it. byThem is set if the person decides it themselves.
-func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID, name string, byThem bool, record recorder) ([]string, error) {
+// the role can change with it.
+func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID, name string, record recorder) ([]string, error) {
 	rows, _ := tx.Query(ctx, "SELECT id::text FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id", userID)
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)
 	}
-	var (
-		names []string
-		why   settlement
-	)
+	var names []string
 	for _, id := range ids {
-		issuer, groupsOf, err := s.deleteIdentity(ctx, tx, id, userID, name, record)
+		issuer, err := s.deleteIdentity(ctx, tx, id, userID, name, record)
 		if err != nil {
 			return nil, err
 		}
 		if err := record(userID, name, audit.IdentityRemoved, s.removed(issuer)...); err != nil {
 			return nil, err
 		}
-		if byThem && groupsOf != "" {
-			why.missing = groupsOf
-		}
 		names = append(names, s.methods.label(issuer))
 	}
-	return names, s.settleRoles(ctx, tx, []string{userID}, why, record)
+	return names, s.settleRoles(ctx, tx, []string{userID}, false, record)
 }
 
 // removeOwnIdentity keeps the sessions: whoever removes it is signed in, and can end the
@@ -719,7 +709,7 @@ func (s *Service) removeOwnIdentity(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.asOneselfWithRole(r, func(tx pgx.Tx) error {
 			record := recordBy(ctx, tx)
-			issuer, groupsOf, err := s.deleteIdentity(ctx, tx, id, user.ID, user.Name, record)
+			issuer, err := s.deleteIdentity(ctx, tx, id, user.ID, user.Name, record)
 			if err != nil {
 				return err
 			}
@@ -733,8 +723,7 @@ func (s *Service) removeOwnIdentity(w http.ResponseWriter, r *http.Request) {
 			if err := recordOn(ctx, tx, audit.IdentityRemoved, user.ID, user.Name, s.removed(issuer)...); err != nil {
 				return err
 			}
-			// They do not get out of a lower role in this way.
-			return s.settleRoles(ctx, tx, []string{user.ID}, settlement{missing: groupsOf}, record)
+			return s.settleRoles(ctx, tx, []string{user.ID}, false, record)
 		})
 	}
 	if err != nil {
@@ -774,11 +763,11 @@ func (s *Service) removeIdentity(w http.ResponseWriter, r *http.Request) {
 				return notFoundOr(err, "lock user")
 			}
 			record := recordBy(ctx, tx)
-			issuer, _, err := s.deleteIdentity(ctx, tx, id.String(), userID, name, record)
+			issuer, err := s.deleteIdentity(ctx, tx, id.String(), userID, name, record)
 			if err != nil {
 				return err
 			}
-			if err := s.settleRoles(ctx, tx, []string{userID}, settlement{refuse: true}, record); err != nil {
+			if err := s.settleRoles(ctx, tx, []string{userID}, true, record); err != nil {
 				return err
 			}
 			if len(administrators) > 0 {

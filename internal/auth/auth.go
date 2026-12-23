@@ -135,7 +135,10 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	user, passwordHash, err := s.checkCredentials(ctx, email, input.Password)
-	var session string
+	var (
+		session string
+		ended   bool
+	)
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
 			old, err := s.prepareGroups(ctx, tx, user.ID)
@@ -151,8 +154,12 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if old {
-				if _, err := s.applyGroups(ctx, tx, &user, Person{}); err != nil {
+				active, err := s.applyGroups(ctx, tx, &user, Person{})
+				if err != nil {
 					return err
+				}
+				if ended = !active; ended {
+					return nil // As in SignInFrom.
 				}
 			}
 			if err := limitSessions(ctx, tx, &user.ID); err != nil {
@@ -160,6 +167,9 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedIn, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 		})
+	}
+	if err == nil && ended {
+		err = errNoGroup
 	}
 	attempt.outcome(ctx, err)
 	if err != nil {
