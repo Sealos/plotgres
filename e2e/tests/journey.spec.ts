@@ -71,7 +71,8 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
     await page.getByRole("button", { name: "Create dashboard" }).click();
     await page.getByRole("button", { name: "Add question" }).click();
     await page.getByLabel("Search questions").fill(question);
-    await page.getByRole("dialog").getByRole("button", { name: question }).click();
+    await page.getByRole("dialog").getByRole("checkbox", { name: question }).check();
+    await page.getByRole("button", { name: "Add 1 question" }).click();
     await expect(page.getByRole("region", { name: question }).getByRole("img", { name: /with 24 points/ })).toBeVisible();
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();

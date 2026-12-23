@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
+import { describeError } from "../api/failures";
 import { type Page, PagedView } from "../app/PagedView";
 import styles from "../schedules/owned.module.css";
 import { nextColumn, ownerColumn } from "../schedules/ownedColumns";
 import { useOwnedActions } from "../schedules/useOwnedActions";
 import { describeSchedule, describeTime } from "../schedules/words";
 import { useSession } from "../session/session";
-import { Button, cx, Dialog, EmptyState, type ListColumn, ListTable, MenuItem } from "../ui";
+import { Button, cx, Dialog, EmptyState, type ListColumn, ListTable, MenuItem, useToast } from "../ui";
 import { StateBadge } from "./StateBadge";
-import type { Alert, CheckWithMessages } from "./types";
-import { describeCondition, describeMessages, describeState } from "./words";
+import type { Alert, AlertInput, CheckWithMessages } from "./types";
+import { checkLatest, keepFirst, describeCondition, describeMessages, describeRead, describeState } from "./words";
 
 const mutes = [{ hours: 1, label: "Mute for an hour" }, { hours: 24, label: "Mute for a day" }, { hours: 168, label: "Mute for a week" }];
 
@@ -24,12 +25,27 @@ interface AlertListProps {
 
 /** Alerts with their states and what can be done with each. */
 export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertListProps) {
-  const { user } = useSession();
+  const { api, user } = useSession();
   const [history, setHistory] = useState<Alert>();
   const isAdministrator = user.role === "administrator";
   const { change, menu, dialogs, pathOf } = useOwnedActions<Alert>({
     kind: "alert", again: "is checked again.", lost: <p>Its history is deleted too, and nobody is told any more. This cannot be undone.</p>, onChanged,
   });
+
+  const toast = useToast();
+  const [turning, setTurning] = useState<string>();
+  /** Answers which row is meant by an alert that reads the oldest one. */
+  async function choose(alert: Alert, body: AlertInput, done: string) {
+    setTurning(alert.id);
+    try {
+      await api.request(`/api/alerts/${alert.id}`, { method: "PUT", body });
+      toast("success", `${alert.name} ${done}`);
+      onChanged();
+    } catch (error) {
+      toast("error", `The alert was not changed. ${describeError(error)}`);
+    }
+    setTurning(undefined);
+  }
 
   const own = (alert: Alert) => (isOwner: boolean) => {
     const mute = `${pathOf(alert)}/mute`;
@@ -49,16 +65,29 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const columns: ListColumn<Alert>[] = [
     {
       header: "Name",
-      cell: ({ name, condition, schedule, question, owner, paused }) => (
+      cell: (alert) => { const { name, condition, titles = {}, oldest_by: oldest = null, first_row_meant: isMeant = false, schedule, question, owner, paused } = alert; return (
         <>
           {isWhole && question !== null ? <Link to={`/questions/${question.id}`}>{name}</Link> : name}
           {isWhole && <span className={styles.detail}>{question === null ? (paused?.by === "archive" ? "Its question is in the archive" : "You have no access to its question any more") : `On ${question.name}`}</span>}
-          <span className={styles.detail}>{describeCondition(condition)}</span>
+          <span className={styles.detail}>{describeCondition(condition, titles)}</span>
+          {oldest !== null && !isMeant && (
+            <span className={cx(styles.detail, styles.warning)}>
+              {`The first row was the oldest one by ${titles[oldest] ?? oldest}.`}
+              {owner.id === user.id && question !== null && (
+                <>
+                  {" "}
+                  <Button variant="quiet" aria-label={`Check the latest row for ${name}`} pending={turning === alert.id} onClick={() => { void choose(alert, checkLatest(alert, oldest), "checks the latest row from now on."); }}>Check the latest row</Button>
+                  {" "}
+                  <Button variant="quiet" aria-label={`Keep the first row for ${name}`} disabled={turning === alert.id} onClick={() => { void choose(alert, keepFirst(alert), "goes on with the first row."); }}>Keep the first row</Button>
+                </>
+              )}
+            </span>
+          )}
           <span className={styles.detail}>{describeSchedule(schedule)}</span>
           {isWhole && isAdministrator && <span className={cx(styles.detail, styles.phoneOnly)}>{owner.name}</span>}
           {!isWhole && owner.id !== user.id && <span className={styles.detail}>{`Belongs to ${owner.name}`}</span>}
         </>
-      ),
+      ); },
     },
     { header: "State", cell: (alert) => (
       <>
@@ -104,8 +133,8 @@ function History({ alert: { id } }: { alert: Alert }) {
             { header: "Checked", cell: ({ checked_at: at }) => describeTime(at) },
             {
               header: "Result",
-              cell: ({ state, value, problem }) => (
-                <><StateBadge state={state} /><span className={styles.detail}>{[value ?? "", problem ?? ""].filter((part) => part !== "").join(". ")}</span></>
+              cell: ({ state, problem, ...read }) => (
+                <><StateBadge state={state} /><span className={styles.detail}>{[describeRead(read), problem ?? ""].filter((part) => part !== "").join(". ")}</span></>
               ),
             },
             { header: "Messages", cell: (check) => describeMessages(check).map((text) => <span key={text} className={styles.detail}>{text}</span>) },

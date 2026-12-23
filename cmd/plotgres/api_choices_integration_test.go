@@ -708,3 +708,34 @@ func TestCardsShareTheListOfAFilter(t *testing.T) {
 		t.Errorf("the slow list was tried %d times", got-1)
 	}
 }
+
+// The columns of a built question have a heading for people, who write that one into the settings of a list.
+func TestAListKnowsTheHeadingsOfItsQuestion(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection()
+	source := a.admin.send("POST", "/api/questions", builtOn(id, object{"source": object{"alias": "places", "schema": "public", "table": "places"},
+		"columns": []object{column("places", "country"), column("places", "name", "aggregate", "minimum")}, "sorts": []object{{"column": 0}}})).want(http.StatusCreated).id()
+	question := a.question(id, "SELECT {{by_heading}}::text, {{by_name}}::text", "parameters", []object{
+		parameter("by_heading", "text", "choices", object{"from": "question", "question_id": source, "value_column": "country", "label_column": "Minimum of name"}),
+		parameter("by_name", "text", "choices", object{"from": "question", "question_id": source, "value_column": "country", "label_column": "minimum_name"})})
+	read := func(p *person) {
+		t.Helper()
+		for _, name := range []string{"by_heading", "by_name"} {
+			if got := p.send("POST", listPath(question, name), object{}).listed("choices"); got != "DE=Germany FR=France IT=Italy" {
+				t.Errorf("%s: %q", name, got)
+			}
+		}
+	}
+	read(a.admin)
+	a.admin.schedule(source, daily) // Then the list comes from the stored result.
+	a.admin.send("POST", "/api/questions/"+source+"/run", object{}).want(http.StatusOK)
+	other := a.person("Other", server.RoleViewer) // Nothing is kept for them.
+	a.grant(id, other, access.View)
+	reads := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE for_list")
+	read(other)
+	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE for_list"); got != reads {
+		t.Errorf("the stored result was not used: %d queries", got-reads)
+	}
+}

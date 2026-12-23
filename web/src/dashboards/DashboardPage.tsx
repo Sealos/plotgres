@@ -296,7 +296,7 @@ function OpenDashboard({
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />
           )}
-          <DashboardView cards={dashboard.cards} runs={runs} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
+          <DashboardView cards={dashboard.cards} runs={runs} ask={dashboard.ask} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
         </div>
       )}
       {dialogs}

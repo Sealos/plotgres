@@ -16,48 +16,56 @@ import styles from "./AddQuestionDialog.module.css";
 interface AddQuestionDialogProps {
   open: boolean;
   onClose: () => void;
-  onAdd: (question: QuestionSummary) => Promise<void>;
+  onAdd: (questions: readonly QuestionSummary[]) => Promise<void>;
   /** The folder of the dashboard. If others see it, a private question has to be shared first. */
   folderId: string;
 }
 
-/** Chooses one of the saved questions that this person may see. */
+/** Chooses one or several of the saved questions that this person may see. */
 export function AddQuestionDialog({ open, onClose, onAdd, folderId }: AddQuestionDialogProps) {
   return (
-    <Dialog open={open} title="Add a question" onClose={onClose}>
-      <Questions onAdd={onAdd} folderId={folderId} />
+    <Dialog open={open} title="Add questions" onClose={onClose}>
+      <Questions onAdd={onAdd} onClose={onClose} folderId={folderId} />
     </Dialog>
   );
 }
 
-function Questions({ onAdd, folderId }: Pick<AddQuestionDialogProps, "onAdd" | "folderId">) {
+function Questions({ onAdd, onClose, folderId }: Omit<AddQuestionDialogProps, "open">) {
   const { folders } = useFolders();
   const move = useMove();
-  /** A private one, about which the person has to decide. */
-  const [asking, setAsking] = useState<QuestionSummary>();
+  /** In the order in which they were chosen, which is that of the new cards. */
+  const [chosen, setChosen] = useState<readonly QuestionSummary[]>([]);
+  /** Whether some are private, about which the person has to decide. */
+  const [isAsking, setIsAsking] = useState(false);
   const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
   const [search, setSearch] = useState("");
   const byServer = useFound(search);
-  const [pending, setPending] = useState<string>();
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
-  const add = (question: QuestionSummary, before: Promise<void> = Promise.resolve()) => {
-    setPending(question.id);
-    before.then(() => onAdd(question)).catch((failure: unknown) => {
+  const add = (before: Promise<void> = Promise.resolve()) => {
+    setPending(true);
+    setError(undefined);
+    before.then(() => onAdd(chosen)).catch((failure: unknown) => {
       setError(describeError(failure));
-      setPending(undefined);
+      setPending(false);
     });
   };
+  const hidden = folderId === personalFolder ? [] : chosen.filter((question) => question.folder_id === personalFolder);
+  const notAdded = <div role="alert" className={styles.problem}>{error !== undefined && <p>{`${chosen.length === 1 ? "The question was" : "The questions were"} not added. ${error}`}</p>}</div>;
 
-  if (asking !== undefined) {
+  if (isAsking) {
     const place = nameOfFolder(folders, folderId);
     return (
       <div className={styles.picker}>
-        <p><strong>{asking.name}</strong> is in your personal folder, and others can see this dashboard. Move the question to {place}, so that they can see it too?</p>
-        <div role="alert" className={styles.problem}>{error !== undefined && <p>{`The question was not added. ${error}`}</p>}</div>
+        <p>
+          <strong>{hidden.map(({ name }) => name).join(", ")}</strong>
+          {` ${hidden.length === 1 ? "is" : "are"} in your personal folder, and others can see this dashboard. Move ${hidden.length === 1 ? "the question" : "these questions"} to ${place}, so that they can see ${hidden.length === 1 ? "it" : "them"} too?`}
+        </p>
+        {notAdded}
         <div>
-          <Button variant="primary" data-autofocus pending={pending !== undefined} onClick={() => { add(asking, move([{ kind: "question", id: asking.id }], folderId)); }}>Share and add it</Button>{" "}
-          <Button variant="quiet" onClick={() => { setAsking(undefined); setError(undefined); }}>Back</Button>
+          <Button variant="primary" data-autofocus pending={pending} onClick={() => { add(move(hidden.map(({ id }) => ({ kind: "question", id })), folderId)); }}>{hidden.length === 1 ? "Share and add it" : "Share and add them"}</Button>{" "}
+          <Button variant="quiet" onClick={() => { setIsAsking(false); setError(undefined); }}>Back</Button>
         </div>
       </div>
     );
@@ -72,30 +80,44 @@ function Questions({ onAdd, folderId }: Pick<AddQuestionDialogProps, "onAdd" | "
         return (
           <div className={styles.picker}>
             <SearchField label="Search questions" value={search} onChange={setSearch} autoFocus />
-            <div role="alert" className={styles.problem}>{error !== undefined && <p>{`The question was not added. ${error}`}</p>}</div>
+            {notAdded}
             {found.length === 0 && <p>No question has these words.</p>}
             <ul className={styles.list} aria-label="Questions">
               {found.map((question) => (
                 <li key={question.id}>
-                  <button
-                    type="button"
-                    aria-disabled={pending !== undefined}
-                    onClick={() => {
-                      if (pending === undefined && question.folder_id === personalFolder && folderId !== personalFolder) {
-                        setAsking(question);
-                      } else if (pending === undefined) {
-                        add(question);
-                      }
-                    }}
-                  >
+                  <label>
+                    <input
+                      type="checkbox"
+                      name={`question-${question.id}`}
+                      checked={chosen.some(({ id }) => id === question.id)}
+                      disabled={pending}
+                      onChange={(event) => { setChosen(event.target.checked ? [...chosen, question] : chosen.filter(({ id }) => id !== question.id)); }}
+                    />
                     <span className={styles.name}>{question.name}</span>
                     {question.folder_id === personalFolder && <Badge>Private</Badge>}
                     <Badge>{visualizationNames[question.visualization_type]}</Badge>
                     <span className={styles.connection}>{question.connection.name}</span>
-                  </button>
+                  </label>
                 </li>
               ))}
             </ul>
+            <div>
+              <Button
+                variant="primary"
+                pending={pending}
+                disabled={chosen.length === 0}
+                onClick={() => {
+                  if (hidden.length > 0) {
+                    setIsAsking(true);
+                  } else {
+                    add();
+                  }
+                }}
+              >
+                {chosen.length === 0 ? "Add" : chosen.length === 1 ? "Add 1 question" : `Add ${String(chosen.length)} questions`}
+              </Button>{" "}
+              <Button variant="quiet" onClick={onClose}>Cancel</Button>
+            </div>
           </div>
         );
       }}

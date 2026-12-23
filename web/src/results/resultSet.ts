@@ -5,7 +5,18 @@ export interface ResultColumn {
   name: string;
   /** As PostgreSQL names it: "bigint", "timestamp with time zone", "text[]". */
   type: string;
+  /** What people read in place of the name. Only the builder gives one. */
+  title?: string;
+  /** What the builder cut its dates to. */
+  period?: Period;
+  /** Whether the question sorts by it before anything else, downwards. */
+  newest_first?: boolean;
 }
+
+export type Period = "hour" | "day" | "week" | "month" | "quarter" | "year";
+
+/** The heading of a column. The name stays what files, charts and alerts use. */
+export const headingOf = ({ name, title }: Pick<ResultColumn, "name" | "title">) => title ?? name;
 
 /** An immutable view of a result, however it is stored. */
 export interface ResultSet {
@@ -15,8 +26,14 @@ export interface ResultSet {
   readonly truncated: boolean;
   /** More rows are on their way. */
   readonly partial?: boolean;
+  /** That of the connection, in which periods begin and end. */
+  readonly timeZone?: string | undefined;
+  /** When the query ran, in milliseconds. */
+  readonly askedAt?: number | undefined;
   /** Periods without rows should be there, and some are not, because there would be too many. */
   readonly hasGaps?: boolean;
+  /** There are as many rows as the question itself returns at most, so others can be left out. */
+  readonly limited?: boolean;
   value(row: number, column: number): Value;
 }
 
@@ -41,9 +58,11 @@ export function resultFromColumns(
 export class ResultBuilder {
   readonly #columns: readonly ResultColumn[];
   readonly #rows: (readonly Value[])[] = [];
+  readonly #time: Pick<ResultSet, "timeZone" | "askedAt">;
 
-  constructor(columns: readonly ResultColumn[]) {
+  constructor(columns: readonly ResultColumn[], time: Pick<ResultSet, "timeZone" | "askedAt"> = {}) {
     this.#columns = columns;
+    this.#time = time;
   }
 
   append(rows: readonly (readonly Value[])[]) {
@@ -52,14 +71,16 @@ export class ResultBuilder {
     }
   }
 
-  snapshot(truncated = false, partial = false, hasGaps = false): ResultSet {
+  snapshot(truncated = false, partial = false, { hasGaps = false, limited = false }: Pick<ResultSet, "hasGaps" | "limited"> = {}): ResultSet {
     const rows = this.#rows;
     return {
+      ...this.#time,
       columns: this.#columns,
       rowCount: rows.length,
       truncated,
       partial,
       hasGaps,
+      limited,
       value: (row, column) => rows[row]?.[column] ?? null,
     };
   }
@@ -80,7 +101,7 @@ export function isRightAligned(type: string): boolean {
 }
 
 export function isTemporal(type: string): boolean {
-  return type === "date" || type.startsWith("timestamp");
+  return type === "date" || (type.startsWith("timestamp") && !type.endsWith("[]"));
 }
 
 /** What a person reads. Only booleans differ from PostgreSQL's text, "t" and "f". */

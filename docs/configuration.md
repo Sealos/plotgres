@@ -17,7 +17,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated host names, addresses and networks that Plotgres may connect to, for example `db.example.com, 10.0.0.0/8`. `0.0.0.0`, link-local and cloud metadata addresses are refused even if listed. See [allowed hosts](#allowed-hosts) |
 | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks of your reverse proxies, for example `10.0.0.5, 172.30.0.0/24` |
-| `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on inside the container |
+| `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on. In a container, leave it as it is |
 | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
 | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one CSV export |
 | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
@@ -106,7 +106,7 @@ These are all the settings of the server. The limits of queries are not here: an
 
 ## Add or change a setting
 
-After a change, the container has to be created again: a restart alone keeps the old values. The container holds no data. With Kubernetes, use the [values of the chart](kubernetes.md#settings) instead.
+After a change, the container has to be created again: a restart alone keeps the old values. The container holds no data. With Kubernetes, use the [values of the chart](kubernetes.md#settings) instead. [Without Docker](installation.md#install-the-service), change `/etc/plotgres/plotgres.env` and restart the service.
 
 **With Compose**, add a line under `environment:` of the service `plotgres` in `compose.yaml`. Put the value in quotes:
 

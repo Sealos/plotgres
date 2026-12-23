@@ -638,7 +638,7 @@ func (s *Service) loadStoredList(r *http.Request, j job, into *loadedList) (foun
 		if err != nil || stored == nil {
 			return err
 		}
-		err = stored.Read(r.Context(), into)
+		err = stored.Read(r.Context(), forJob{into, j})
 		switch {
 		case errors.Is(err, results.ErrReplaced):
 			into.choices, into.bytes, into.rows, into.seen, into.cut = nil, 0, 0, nil, false
@@ -687,7 +687,11 @@ func (l *loadedList) Columns(_ context.Context, columns []query.Column) error {
 		if name == "" && l.byPlace {
 			return min(place, len(columns)-1)
 		}
-		return slices.IndexFunc(columns, func(c query.Column) bool { return c.Name == name })
+		if found := slices.IndexFunc(columns, func(c query.Column) bool { return c.Name == name }); found >= 0 || name == "" {
+			return found
+		}
+		// What people read above a column of a built question is not its name.
+		return slices.IndexFunc(columns, func(c query.Column) bool { return c.Title == name })
 	}
 	l.valueAt, l.labelAt = at(l.value, 0), at(l.label, 1)
 	if l.label == "" && l.value != "" {

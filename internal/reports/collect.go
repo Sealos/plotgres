@@ -25,6 +25,7 @@ import (
 	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 // Many mail servers take at most 10 MB, and files grow by a third when they are sent. The
@@ -610,6 +611,9 @@ type both struct {
 	table *table
 	file  *runs.File
 }
+
+// About implements timeline.Aware.
+func (b both) About(run timeline.Run) { b.table.About(run) }
 
 func (b both) Columns(ctx context.Context, columns []query.Column) error {
 	if b.file != nil {

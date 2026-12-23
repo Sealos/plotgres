@@ -422,7 +422,7 @@ For example because the provider is down or its secret expired. Whoever can chan
    docker compose exec plotgres /plotgres password-link ada@example.com
    ```
 
-   With `docker run`, write `docker exec plotgres` in place of `docker compose exec plotgres`, and with Kubernetes `kubectl --namespace plotgres exec deployment/plotgres --`.
+   With `docker run`, write `docker exec plotgres` in place of `docker compose exec plotgres`, and with Kubernetes `kubectl --namespace plotgres exec deployment/plotgres --`. Without Docker, see [the service](installation.md#install-the-service).
 
 The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. It works only for active administrators, and the audit log has it.
 

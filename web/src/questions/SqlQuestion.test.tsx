@@ -94,6 +94,48 @@ it("runs a saved question at once, and unsaved changes only on request", async (
   expect(requests.filter(({ route }) => route.endsWith("/run"))).toEqual([]);
 });
 
+it("says why there are no rows if an optional parameter has no value, and how to write the condition", async () => {
+  const parameters = [{ name: "since", label: "Since", type: "date" as const, default_value: null, required: false }];
+  const question = testQuestion({ sql: "select n from t where day >= {{since}}", parameters });
+  let rows: readonly string[][] = [];
+  routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["n", "bigint"]), ...rows, { ...lastLine, row_count: rows.length }]);
+  open(question);
+  const said = () => screen.queryByText(/^“Since” has no value, so it is NULL\. A comparison with NULL finds no rows, which can be why/);
+  await waitFor(() => { expect(said()).not.toBeNull(); });
+  expect(screen.getByText("[[ AND your_column >= {{since}} ]]")).toBeDefined();
+  // Counting nothing is the same trap.
+  rows = [["0"]];
+  press(/^Run/);
+  await screen.findByText(/^1 row in/);
+  expect(said()).not.toBeNull();
+  // With another number, or a value, there is nothing to explain.
+  rows = [["7"]];
+  press(/^Run/);
+  await waitFor(() => { expect(said()).toBeNull(); });
+  rows = [];
+  fireEvent.change(screen.getByLabelText(/^Since/), { target: { value: "2026-01-01" } });
+  press(/^Run/);
+  await screen.findByText(/^0 rows in/);
+  expect(said()).toBeNull();
+
+  fireEvent.change(screen.getByLabelText(/^Since/), { target: { value: "" } });
+  press(/^Run/);
+  await waitFor(() => { expect(said()).not.toBeNull(); });
+  const runs = sent("POST /api/connections/c1/run").length;
+  press("Make “Since” required");
+  press(/^Run/);
+  await waitFor(() => { expect(screen.getByLabelText(/^Since/).getAttribute("aria-invalid")).toBe("true"); });
+  expect(sent("POST /api/connections/c1/run")).toHaveLength(runs);
+});
+
+it.each(["({{c}}::text IS NULL OR city = {{c}})", "city = coalesce({{c}}, city)", "true [[ and city = {{c}} ]]"])("does not blame a missing value that the query expects: %s", async (condition) => {
+  const parameters = [{ name: "c", label: "City", type: "text" as const, default_value: null, required: false }];
+  routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["n", "bigint"]), { ...lastLine, row_count: 0 }]);
+  open(testQuestion({ sql: `select n from t where ${condition}`, parameters }));
+  await screen.findByText(/^0 rows in/);
+  expect(screen.queryByText(/has no value, so it is NULL/)).toBeNull();
+});
+
 it("does not say that something is back when a built question continues as SQL", async () => {
   sessionStorage.setItem(`${draftKey}new`, JSON.stringify({ connectionId: "c1", sql: "select 2", isJustMade: true }));
   const { unmount } = open();

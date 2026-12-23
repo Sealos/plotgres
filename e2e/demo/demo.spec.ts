@@ -163,7 +163,8 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await page.getByRole("main").getByRole("table").getByRole("link", { name: "Coffee and tea" }).click();
     await page.getByRole("link", { name: "Edit" }).click();
     await page.getByRole("button", { name: "Add question" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "My products" }).click();
+    await page.getByRole("dialog").getByRole("checkbox", { name: "My products" }).check();
+    await page.getByRole("button", { name: "Add 1 question" }).click();
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
@@ -292,6 +293,32 @@ test("a scheduled question keeps its result, and nothing of the account fails", 
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Your account" }).click();
   await expect(title(page, "Your account")).toBeVisible();
+});
+
+test("an alert reads the latest month by the clock of the shop, and everybody sees a dashboard", async ({ page }) => {
+  await page.goto(demo);
+  await goTo(page, "Questions");
+  await page.getByRole("link", { name: "New customers per month" }).first().click();
+  await page.getByRole("button", { name: "More for this question" }).click();
+  await page.getByRole("menuitem", { name: "Alerts" }).click();
+  await page.getByRole("button", { name: "New alert" }).click();
+  const dialog = page.getByRole("dialog", { name: "Alerts" });
+  await dialog.getByLabel("Upper limit").fill("1000000");
+  await expect(dialog.getByLabel("Row", { exact: true })).not.toHaveValue("");
+  await dialog.getByRole("button", { name: "Try it" }).click();
+  await expect(dialog.getByText(/^The condition is not met now\. .* \(not over yet\)\.$/)).toBeVisible();
+  await dialog.getByLabel("Row", { exact: true }).selectOption("");
+  await expect(dialog.getByText(/^The first row is the oldest one by /)).toBeVisible();
+  await dialog.getByRole("button", { name: "Try it" }).click();
+  await expect(dialog.getByText(/^The condition is not met now\. .*, the first row\.$/)).toBeVisible();
+
+  // The visitor is the only person, so nobody is left out.
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  await page.getByRole("button", { name: "Share" }).click();
+  await expect(page.getByText("The demo is only in your browser, so nobody else could open a link to it.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Who does not see all cards" })).toHaveCount(0);
+  await expect(page.getByText(/^Who sees all cards is not known/)).toHaveCount(0);
 });
 
 test("only one tab has the demo at a time", async ({ page, context }) => {

@@ -7,6 +7,8 @@ import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
+import { licences } from "./licences";
+
 const compressible = /\.(html|js|css|svg)$/;
 
 // The server sends these copies as they are, so it never compresses at run time.
@@ -81,7 +83,7 @@ function sharedPage(): Plugin {
 const backend = `http://127.0.0.1:${process.env.PLOTGRES_DEV_PORT ?? "8080"}`;
 
 export default defineConfig({
-  plugins: [react(), sharedPage(), precompress()],
+  plugins: [react(), sharedPage(), precompress(), licences(`${import.meta.dirname}/../bin/web-licences.txt`)],
   build: {
     // Data URLs for fonts or scripts would violate the content security policy.
     assetsInlineLimit: 0,

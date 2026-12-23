@@ -107,7 +107,7 @@ func (s *Service) check(ctx context.Context, run *jobs.Run, a *alert) (finding, 
 	if a.isPrivateToOthers(run.Owner) {
 		return failed("%s", errPrivate.Message), nil
 	}
-	seen := &observation{column: a.condition.Column}
+	seen := observe(&a.condition)
 	summary, err := s.runner.RunForJob(ctx, run.Owner, a.questionID, func(*results.Source) (query.Consumer, error) { return seen, nil })
 	if err == nil {
 		return a.condition.judge(seen, summary), nil
@@ -177,7 +177,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 		*found = failed("%s", errIdentity.Message)
 	}
 	if a.forbidden {
-		found.value = ""
+		found.value, found.date = "", ""
 	}
 
 	var (
@@ -190,13 +190,13 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 		}
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO plotgres.alert_checks (id, alert_id, connection_id, scheduled_for, state, value, problem, notified, dropped)
-		VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''), $8, $9)`,
-		run.ID, run.ScheduleID, a.connectionID, run.ScheduledFor, found.state, s.sealValue(run.ID, found.value), found.problem, len(channels) > 0, dropped)
+		INSERT INTO plotgres.alert_checks (id, alert_id, connection_id, scheduled_for, state, value, row_date, problem, notified, dropped)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, nullif($8, ''), $9, $10)`,
+		run.ID, run.ScheduleID, a.connectionID, run.ScheduledFor, found.state, s.sealValue(run.ID, found.value), s.sealDate(run.ID, found.date), found.problem, len(channels) > 0, dropped)
 	if err == nil && found.state != Cancelled {
 		_, err = tx.Exec(ctx, `
-			UPDATE plotgres.alerts SET state_since = CASE WHEN state = $2 THEN state_since ELSE now() END, state = $2 WHERE schedule_id = $1`,
-			run.ScheduleID, found.state)
+			UPDATE plotgres.alerts SET state_since = CASE WHEN state = $2 THEN state_since ELSE now() END, state = $2, oldest_by = nullif($3, '') WHERE schedule_id = $1`,
+			run.ScheduleID, found.state, found.oldestBy)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("record a check: %w", err)

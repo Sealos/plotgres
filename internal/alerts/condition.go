@@ -1,7 +1,6 @@
 package alerts
 
 import (
-	"context"
 	"fmt"
 	"math/big"
 	"regexp"
@@ -30,8 +29,11 @@ const (
 // Condition is when an alert is triggered. It is also the form in which the API has it.
 type Condition struct {
 	Kind ConditionKind `json:"kind"`
-	// Column is the one whose value in the first row is compared, for the first three kinds.
+	// Column is the one whose value is compared, for the first three kinds.
 	Column string `json:"column,omitempty"`
+	// LatestBy is a column of dates or times. The row with the latest one up to now is compared, or
+	// the first row if it is empty. See the package timeline.
+	LatestBy string `json:"latest_by,omitempty"`
 	// Lower and Upper are decimal numbers. Below has the lower one, Above the upper one and
 	// Outside both. A value that equals one of them is still normal.
 	Lower *string `json:"lower,omitempty"`
@@ -51,13 +53,16 @@ func (c *Condition) validate() error {
 		return server.Invalid("invalid_condition", "The condition must be above, below, outside, rows, no_rows or failure.")
 	}
 	needsLower, needsUpper := c.Kind == Below || c.Kind == Outside, c.Kind == Above || c.Kind == Outside
-	if !c.compares() && c.Column != "" || !needsLower && c.Lower != nil || !needsUpper && c.Upper != nil {
+	if !c.compares() && (c.Column != "" || c.LatestBy != "") || !needsLower && c.Lower != nil || !needsUpper && c.Upper != nil {
 		return server.Invalid("invalid_condition", "The condition has a field that does not belong to its kind.")
 	}
 	if !c.compares() {
 		return nil
 	}
 	if err := server.CheckText("column", c.Column, 1, maxColumnLength); err != nil {
+		return err
+	}
+	if err := server.CheckText("latest_by", c.LatestBy, 0, maxColumnLength); err != nil {
 		return err
 	}
 	for _, bound := range []struct {
@@ -74,15 +79,19 @@ func (c *Condition) validate() error {
 	return nil
 }
 
-// words describes when the condition is met.
-func (c *Condition) words() string {
+// words describes when the condition is met. titleOf is for the names of columns.
+func (c *Condition) words(titleOf func(string) string) string {
+	row := ""
+	if c.LatestBy != "" {
+		row = " in the latest row by " + titleOf(c.LatestBy)
+	}
 	switch c.Kind {
 	case Above:
-		return c.Column + " is above " + *c.Upper
+		return titleOf(c.Column) + " is above " + *c.Upper + row
 	case Below:
-		return c.Column + " is below " + *c.Lower
+		return titleOf(c.Column) + " is below " + *c.Lower + row
 	case Outside:
-		return c.Column + " is below " + *c.Lower + " or above " + *c.Upper
+		return titleOf(c.Column) + " is below " + *c.Lower + " or above " + *c.Upper + row
 	case HasRows:
 		return "The question returns rows"
 	case NoRows:
@@ -96,40 +105,6 @@ func (c *Condition) words() string {
 func number(text string) *big.Rat {
 	parsed, _ := new(big.Rat).SetString(text)
 	return parsed
-}
-
-// observation is a query.Consumer that keeps what a condition needs of a result: how many
-// rows there are, and one value of the first.
-type observation struct {
-	column string // empty if no value is compared
-
-	names   []string // of all columns
-	matches int      // how many columns have the name
-	at      int
-	numeric bool
-	rows    int64
-	value   *string // of a column of numbers. nil is NULL.
-}
-
-// Columns can be called again as long as there was no row, when another form of the
-// statement runs.
-func (o *observation) Columns(_ context.Context, columns []query.Column) error {
-	*o = observation{column: o.column}
-	for i, column := range columns {
-		o.names = append(o.names, column.Name)
-		if o.column != "" && column.Name == o.column {
-			o.matches, o.at, o.numeric = o.matches+1, i, isNumber(column.TypeOID)
-		}
-	}
-	return nil
-}
-
-func (o *observation) Row(_ context.Context, values [][]byte) error {
-	if o.rows++; o.rows == 1 && o.matches == 1 && o.numeric && values[o.at] != nil {
-		value := string(values[o.at])
-		o.value = &value
-	}
-	return nil
 }
 
 // isNumber reports whether a type is bigint, smallint, integer, real, double precision or
@@ -154,11 +129,14 @@ const (
 // finding is the outcome of a check.
 type finding struct {
 	state State
-	// value is the number that was compared, or how many rows there were. It is data of the
-	// connection, unlike the rest.
-	value string
+	// value is the number that was compared, or how many rows there were, and date the one of the
+	// row with the number, for people. They are data of the connection, unlike the rest.
+	value, date string
 	// problem says why it failed, or why the question did.
 	problem string
+	// oldestBy is a column of dates by which the first row is the oldest although there is a later one, or
+	// empty. That is so too if a limit left out more rows.
+	oldestBy string
 }
 
 func failed(format string, args ...any) finding {
@@ -184,32 +162,57 @@ func (c *Condition) judge(o *observation, summary query.Summary) finding {
 			count = "at least " + count
 		}
 		return finding{state: stateIf((summary.Rows > 0) == (c.Kind == HasRows)), value: count}
-	case o.matches == 0:
+	case o.number.matches == 0:
 		return failed("The result has no column %s.", quoted(c.Column))
-	case o.matches > 1:
-		return failed("The result has %d columns with the name %s. Give each one a name of its own.", o.matches, quoted(c.Column))
-	case !o.numeric:
+	case o.number.matches > 1:
+		return failed("The result has %d columns with the name %s. Give each one a name of its own.", o.number.matches, quoted(c.Column))
+	case !o.isNumeric:
 		return failed("The column %s has no numbers. Convert it in the query, for example with ::numeric.", quoted(c.Column))
-	case o.rows == 0:
-		return failed("The question returned no row, so there is no number to compare.")
-	case o.value == nil:
-		return failed("The column %s is NULL in the first row, so there is no number to compare.", quoted(c.Column))
 	}
-	value := *o.value
+	if c.LatestBy != "" {
+		if problem := o.columnProblem(c.LatestBy); problem != "" {
+			return failed("%s", problem)
+		}
+	}
+	if o.rows == 0 {
+		return failed("The question returned no row, so there is no number to compare. If that is normal, let it return 0, for example with count, or choose a condition about rows.")
+	}
+	read, oldestBy := o.readFirst() // Also if there is no number, such as a change in the first period.
+	row := "first"
+	if c.LatestBy != "" {
+		var problem string
+		if read, problem = o.readLatest(c.LatestBy, summary); problem != "" {
+			return failed("%s", problem)
+		}
+		row, oldestBy = "latest", ""
+	}
+	failed := func(format string, args ...any) finding {
+		found := failed(format, args...)
+		found.oldestBy = oldestBy
+		return found
+	}
+	if read.value == nil {
+		return failed("The column %s is NULL in the %s row, so there is no number to compare.", quoted(c.Column), row)
+	}
+	found := finding{date: read.date, oldestBy: oldestBy}
+	value := *read.value
 	switch value {
 	case "NaN":
-		return failed("The column %s is not a number (NaN) in the first row.", quoted(c.Column))
+		return failed("The column %s is not a number (NaN) in the %s row.", quoted(c.Column), row)
 	case "Infinity":
-		return finding{state: stateIf(c.Upper != nil), value: value}
+		found.state, found.value = stateIf(c.Upper != nil), value
+		return found
 	case "-Infinity":
-		return finding{state: stateIf(c.Lower != nil), value: value}
+		found.state, found.value = stateIf(c.Lower != nil), value
+		return found
 	}
 	exact := number(value)
 	if exact == nil {
-		return failed("The column %s has no number in the first row.", quoted(c.Column))
+		return failed("The column %s has no number in the %s row.", quoted(c.Column), row)
 	}
 	met := c.Lower != nil && exact.Cmp(number(*c.Lower)) < 0 || c.Upper != nil && exact.Cmp(number(*c.Upper)) > 0
-	return finding{state: stateIf(met), value: shorten(value)}
+	found.state, found.value = stateIf(met), shorten(value)
+	return found
 }
 
 // shorten is for people. The comparison used the whole number, which can have more than

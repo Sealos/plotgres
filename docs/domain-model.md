@@ -132,9 +132,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `question_schedules` | schedule_id, question_id (one schedule each) |
 | `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps, asked_on |
 | `question_result_chunks` | result_id, position, data |
-| `alerts` | schedule_id, question_id, name, condition, column_name, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
+| `alerts` | schedule_id, question_id, name, condition, column_name, latest_by, oldest_by, first_row_meant, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
-| `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value (encrypted), problem, notified, dropped |
+| `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value and row_date (encrypted), problem, notified, dropped |
 | `reports` | schedule_id, dashboard_id, name, include_files |
 | `report_filters` | report_id, filter_id, position (not a foreign key), value |
 | `report_destinations` | report_id, position, channel, recipient |
@@ -216,6 +216,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user. A private one its owner or an administrator, for this and everything else |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
+| Learn how many people do not see the cards of a dashboard | editor, for the connections with `view`. Only administrators learn who they are |
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, or an administrator |

@@ -27,13 +27,14 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 	var (
 		check  told
 		sealed []byte
+		date   []byte
 		from   origin
 		owner  server.User
 		wanted bool
 	)
 	// A statement of its own, which sees what others did until the locks were free.
 	err = tx.QueryRow(ctx, `
-		SELECT k.state, k.value, k.checked_at, k.connection_id::text, read.forbid_stored_results, u.id::text, u.name, u.role,
+		SELECT k.state, k.value, k.row_date, k.checked_at, k.connection_id::text, read.forbid_stored_results, u.id::text, u.name, u.role,
 			`+answersAgain+`,
 			u.active AND s.paused_at IS NULL AND (a.muted_until IS NULL OR a.muted_until <= now()) AND k.checked_at >= a.condition_since
 				AND EXISTS (SELECT FROM plotgres.alert_destinations d WHERE d.alert_id = k.alert_id AND d.channel = $2 AND d.recipient = $3)
@@ -45,7 +46,7 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 		JOIN plotgres.schedules s ON s.id = k.alert_id
 		JOIN plotgres.users u ON u.id = s.owner_id
 		WHERE k.id = $1`, about.SubjectID, about.To.Channel, about.To.Recipient).
-		Scan(&check.state, &sealed, &check.at, &from.connectionID, &from.forbidden, &owner.ID, &owner.Name, &owner.Role, &check.answersAgain, &wanted)
+		Scan(&check.state, &sealed, &date, &check.at, &from.connectionID, &from.forbidden, &owner.ID, &owner.Name, &owner.Role, &check.answersAgain, &wanted)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !wanted {
 		return delivery.Message{}, delivery.ErrObsolete
 	}
@@ -67,7 +68,7 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 	}
 	check.owner = owner.Name
 	if !a.forbidden && !from.forbidden {
-		check.value = s.openValue(about.SubjectID, sealed)
+		check.value, check.date = s.openValue(about.SubjectID, sealed), s.openDate(about.SubjectID, date)
 	}
 	return a.message(check, s.publicOrigin), nil
 }
@@ -107,6 +108,7 @@ const answersAgain = `(
 type told struct {
 	state State
 	value string // empty if there is none, or it may not be sent
+	date  string // the one of its row, or empty
 	at    time.Time
 	// owner is the name of the person whose alert it is.
 	owner string
@@ -140,14 +142,20 @@ func (a *alert) message(check told, origin string) delivery.Message {
 		m.Fields = append(m.Fields, delivery.Field{Name: "Question", Value: a.questionName})
 	}
 	if a.include.Condition {
-		m.Fields = append(m.Fields, delivery.Field{Name: "Condition", Value: a.condition.words()})
+		m.Fields = append(m.Fields, delivery.Field{Name: "Condition", Value: a.condition.words(a.titleOf)})
 	}
 	if a.include.Value && check.value != "" {
-		label := "Rows"
+		label, value := "Rows", check.value
 		if a.condition.compares() {
-			label = a.condition.Column
+			label = a.titleOf(a.condition.Column)
+			// The owner of an older alert chose to send the value, and nothing of a date.
+			if a.condition.LatestBy == "" {
+				value += " in the first row"
+			} else if check.date != "" {
+				value += " on " + check.date
+			}
 		}
-		m.Fields = append(m.Fields, delivery.Field{Name: label, Value: check.value})
+		m.Fields = append(m.Fields, delivery.Field{Name: label, Value: value})
 	}
 	return m
 }

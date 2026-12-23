@@ -9,6 +9,10 @@
   overflow-wrap: anywhere;
 }
 
+.warning {
+  color: var(--color-warning);
+}
+
 .choices {
   display: grid;
   gap: var(--space-1);

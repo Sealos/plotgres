@@ -20,6 +20,7 @@ import {
   isDefinition,
   moveColumn,
   newColumn,
+  isUnfinished,
   newFilter,
   parameterName,
   removeColumns,
@@ -28,6 +29,9 @@ import {
   startWith,
   tablesOf,
   withPeriods,
+  type Filter,
+  waitsAgain,
+  withWindow,
 } from "./definition";
 import cases from "./column-names.json";
 import { fieldKey, fieldOf, insideKey, insideOf } from "./fields";
@@ -220,6 +224,39 @@ it("tells joins of the same table apart by the column that refers to the other",
   // A key that is also unique.
   expect(matchWords(games, false, false)).toBe("at most one for each row of teams, by home_team_id");
   expect(matchWords({ left_alias: "games", left_columns: ["home_team_id"], right_columns: ["id"] }, false, true)).toBe("at most one for each row of games, by home_team_id");
+});
+
+it("tells a filter that waits for a value from one that asks for an empty text", () => {
+  const waits = (operator: Parameters<typeof newFilter>[0]["operator"], ...operands: string[]) => isUnfinished(newFilter({ operator, operands }));
+  expect([waits("equals"), waits("in"), waits("between", "1", ""), waits("between", "1")]).toEqual([true, true, true, true]);
+  expect([waits("equals", ""), waits("is_empty"), waits("between", "1", "2")]).toEqual([false, false, false]);
+  expect(isUnfinished(newFilter({ operator: "equals", parameter: "city" }))).toBe(false);
+});
+
+it("shows the periods without rows for the first change, and leaves what somebody chose since", () => {
+  const month = newColumn({ alias: "orders", column: "at", time_bucket: "month" });
+  const summary = { ...addGroup(addSummary(start, count), month), fill_periods: false };
+  const changed = withWindow(summary, 1, "change");
+  expect(changed.fill_periods).toBe(true);
+  expect(withWindow({ ...changed, fill_periods: false }, 1, "change_percent")).toMatchObject({ fill_periods: false, columns: [{}, { window_function: "change_percent" }] });
+  expect(withWindow(summary, 1, "running_total").fill_periods).toBe(false);
+});
+
+it("holds the rows only if a filter that they had lost its value", () => {
+  const city = (...operands: string[]) => newFilter({ alias: "orders", column: "city", operator: "equals", operands });
+  const id = (...operands: string[]) => newFilter({ alias: "orders", column: "id", operator: "equals", operands });
+  const holds = (now: readonly Filter[], shown: readonly Filter[]) => waitsAgain({ filters: now }, { filters: shown });
+  expect(holds([city()], [city("Rome")])).toBe(true);
+  expect(holds([city(), id("1")], [city("Rome")])).toBe(true); // Another one came meanwhile.
+  expect(holds([id()], [city("Rome")])).toBe(true); // It got another column.
+  expect(holds([city()], [])).toBe(false);
+  expect(holds([city("Rome"), id()], [city("Rome")])).toBe(false);
+  expect(holds([city("Oslo"), id()], [city("Rome")])).toBe(false);
+  expect(holds([], [city("Rome")])).toBe(false);
+  // One that waited already has nothing to do with one that is removed.
+  expect(holds([id()], [city("Rome"), id()])).toBe(false);
+  expect(holds([city()], [city("Rome"), city()])).toBe(false);
+  expect(holds([city(), id()], [city("Rome"), id()])).toBe(true);
 });
 
 it("says what a percentage of the period needs after its group is gone", () => {

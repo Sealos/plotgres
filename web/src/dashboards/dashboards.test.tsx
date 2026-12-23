@@ -153,10 +153,11 @@ it("refreshes again after each refresh, but not while it runs or nobody looks", 
 
 it("shows every card, also what cannot be shown", () => {
   const runs = new Map([["a", { about, question: testQuestion(), refreshing: false, execution: { state: "failed" as const, error: { message: "division by zero" } } }]]);
-  render(<MemoryRouter><DashboardView cards={[deleted, text, hidden, ready]} runs={runs} /></MemoryRouter>);
+  render(<MemoryRouter><DashboardView cards={[deleted, text, hidden, ready]} runs={runs} ask={["Ada", "Bo"]} /></MemoryRouter>);
   // In reading order, whatever the order of the answer.
   expect(screen.getAllByRole("region").map((card) => card.getAttribute("aria-label"))).toEqual(["Orders", "No access", "Text", "Question deleted"]);
   expect(screen.getByText("division by zero")).toBeDefined();
+  expect(screen.getByText("You do not have access to the data of this card. Ada or Bo can give it to you.")).toBeDefined();
   // Never as HTML.
   expect(screen.getByText("Only <b>paid</b> orders")).toBeDefined();
 });

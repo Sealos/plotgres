@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Sealos/plotgres/internal/readable"
 )
 
 const (
@@ -51,6 +53,9 @@ const settingsSQL = `SELECT
 const identitySQL = `,
 	pg_catalog.set_config('` + IdentitySetting + `', $5, true)`
 
+// clockSQL is another statement than the settings, because its answer needs their time zone.
+const clockSQL = "SELECT pg_catalog.clock_timestamp()"
+
 const typesSQL = `SELECT oid, pg_catalog.format_type(oid, NULL) FROM pg_catalog.pg_type
 	WHERE oid OPERATOR(pg_catalog.=) ANY ($1::pg_catalog.oid[])`
 
@@ -88,8 +93,9 @@ func (e *setupError) Error() string { return "prepare the transaction: " + e.err
 func (e *setupError) Unwrap() error { return e.err }
 
 // begin opens the transaction and prepares the statement, in one round trip.
-// Nothing has run yet if it fails, so it can be repeated on another session.
-func (c *conn) begin(ctx context.Context, r Request) (*pgconn.StatementDescription, error) {
+// Nothing has run yet if it fails, so it can be repeated on another session. now is what
+// Request.Began needs, if that is there.
+func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.StatementDescription, now time.Time, err error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
 	defer cancel()
 	c.input.statusBytes = 0
@@ -99,15 +105,18 @@ func (c *conn) begin(ctx context.Context, r Request) (*pgconn.StatementDescripti
 	pipeline := c.pg.StartPipeline(ctx)
 	pipeline.SendQueryParams(beginSQL, nil, nil, nil, nil)
 	pipeline.SendQueryParams(settings, values, nil, nil, nil)
+	if r.Began != nil {
+		pipeline.SendQueryParams(clockSQL, nil, nil, nil, nil)
+	}
 	pipeline.SendPrepare("", r.SQL, nil)
 	if err := pipeline.Sync(); err != nil {
-		return nil, errors.Join(&setupError{err}, pipeline.Close())
+		return nil, now, errors.Join(&setupError{err}, pipeline.Close())
 	}
-	description, err := readSetup(pipeline)
+	description, now, err = readSetup(pipeline, r.Began != nil)
 	if closeErr := pipeline.Close(); err == nil {
 		err = closeErr
 	}
-	return description, c.setupResult(ctx, err)
+	return description, now, c.setupResult(ctx, err)
 }
 
 // setupResult is err, unless the deadline of ctx sent a cancel request. That
@@ -121,25 +130,54 @@ func (c *conn) setupResult(ctx context.Context, err error) error {
 	return err
 }
 
-func readSetup(pipeline *pgconn.Pipeline) (*pgconn.StatementDescription, error) {
+func readSetup(pipeline *pgconn.Pipeline, hasClock bool) (description *pgconn.StatementDescription, now time.Time, err error) {
 	for range 2 {
 		result, err := pipeline.GetResults()
 		if reader, ok := result.(*pgconn.ResultReader); ok && err == nil {
 			_, err = reader.Close()
 		}
 		if err != nil {
-			return nil, &setupError{err}
+			return nil, now, &setupError{err}
+		}
+	}
+	if hasClock {
+		result, err := pipeline.GetResults()
+		if err == nil {
+			now, err = readClock(result)
+		}
+		if err != nil {
+			return nil, now, &setupError{err}
 		}
 	}
 	result, err := pipeline.GetResults()
 	if err != nil {
-		return nil, err
+		return nil, now, err
 	}
 	description, ok := result.(*pgconn.StatementDescription)
 	if !ok {
-		return nil, fmt.Errorf("unexpected answer %T", result)
+		return nil, now, fmt.Errorf("unexpected answer %T", result)
 	}
-	return description, nil
+	return description, now, nil
+}
+
+// readClock reads the answer to clockSQL. The offset of the time is that of the time zone.
+func readClock(result any) (time.Time, error) {
+	reader, ok := result.(*pgconn.ResultReader)
+	if !ok {
+		return time.Time{}, fmt.Errorf("unexpected answer %T", result)
+	}
+	var text string
+	if reader.NextRow() && len(reader.Values()) == 1 {
+		text = string(reader.Values()[0])
+	}
+	if _, err := reader.Close(); err != nil {
+		return time.Time{}, err
+	}
+	now, ok := readable.Parse(text)
+	if !ok || !now.HasOffset {
+		return time.Time{}, errUnwanted
+	}
+	return now.At, nil
 }
 
 func milliseconds(d time.Duration) []byte { return strconv.AppendInt(nil, d.Milliseconds(), 10) }

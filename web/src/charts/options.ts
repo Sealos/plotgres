@@ -4,7 +4,7 @@ import type { ComposeOption } from "echarts/core";
 
 import type { ColorSlot } from "./colors";
 import { browserLanguage, createFormat, type Format } from "./format";
-import { endsOf, isBlank, percentage, type PieChart, type Series, type SeriesChart } from "./model";
+import { endsOf, isBlank, manyPoints, percentage, type PieChart, type Series, type SeriesChart } from "./model";
 import { categoryLabelSize } from "./names";
 import { buildTooltip } from "./tooltip";
 
@@ -21,9 +21,6 @@ export interface ChartColors {
   axis: string;
   font: string;
 }
-
-/** Above this many points, drawing is simplified and not animated. */
-const manyPoints = 2000;
 
 /** Shapes tell scatter series apart where colours alone may not. */
 const symbols = ["circle", "rect", "triangle", "diamond", "pin", "arrow", "roundRect", "emptyCircle"];
@@ -110,7 +107,7 @@ const day = 86_400_000;
  */
 function timeTicks({ x, format: { dates }, areDays }: SeriesChart, most: number): number[] | undefined {
   const [first, last] = [Number(x[0]), Number(x.at(-1))];
-  if (dates !== "month" && dates !== "year") {
+  if (dates !== "month" && dates !== "quarter" && dates !== "year") {
     const count = Math.floor((last - first) / day) + 1;
     return areDays && count <= most ? Array.from({ length: count }, (_, index) => first + index * day) : undefined;
   }
@@ -118,7 +115,7 @@ function timeTicks({ x, format: { dates }, areDays }: SeriesChart, most: number)
   const date = new Date(first);
   const start = date.getUTCFullYear() * 12 + date.getUTCMonth();
   const count = (last - first) / (30.4 * day);
-  const steps = [...(dates === "month" ? [1, 2, 3, 6] : []), ...[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].map((years) => years * 12)];
+  const steps = [...(dates === "month" ? [1, 2, 3, 6] : dates === "quarter" ? [3, 6] : []), ...[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].map((years) => years * 12)];
   const step = steps.find((months) => count / months <= most) ?? 120_000;
   const ticks: number[] = [];
   for (let month = (Math.floor(start / step) + 1) * step; Date.UTC(2000, month - 24_000) <= last; month += step) {
@@ -194,6 +191,7 @@ export function seriesOption(
   width: number,
   animate: boolean,
   height = 300,
+  averaged: ReadonlySet<string> = new Set(),
 ): ChartOption {
   const { type, x, format, limits } = chart;
   const series = chart.series.filter((item) => !hidden.has(item.key));
@@ -250,13 +248,13 @@ export function seriesOption(
                 }];
           });
         return buildTooltip(
-          chart.overTime ? chart.xText(index) : `${chart.xLabel}: ${chart.xText(index)}`,
+          `${chart.overTime ? "" : `${chart.xLabel}: `}${chart.xText(index)}${index === chart.goingOn ? " (not over yet)" : ""}`,
           rows,
           rows.some(({ change }) => change !== undefined) ? `Change since ${chart.xText(index - 1)}` : undefined,
         );
       },
     },
-    series: series.flatMap((item) => drawSeries(chart, item, colors, many)),
+    series: series.flatMap((item) => drawSeries(chart, item, colors, many, averaged.has(item.key))),
   };
 }
 
@@ -289,7 +287,7 @@ const placeLabel =
     // ECharts has no way to hide a single label, so it goes to where nobody sees it.
     inside && (rect.width < labelRect.width + 4 || rect.height < labelRect.height + 2) ? { x: -1000, y: -1000 } : { hideOverlap: true };
 
-function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean): AnySeries[] {
+function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean, isAveraged: boolean): AnySeries[] {
   const { type, x, xAxis, stacked } = chart;
   const color = colors.series[item.color];
   // Text on the canvas is not HTML, so labels are safe here.
@@ -347,11 +345,15 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
           itemStyle: { color, ...(stacked && !many ? { borderColor: colors.surface, borderWidth: 1 } : {}) },
           data: many
             ? points
-            : item.numbers.map((value) => ({
+            : item.numbers.map((value, index) => ({
                 value,
                 // The end of a bar below zero is its lower one.
                 ...(labelled(chart) && !stacked && (value ?? 0) < 0 ? { label: { position: "bottom" as const } } : {}),
-                itemStyle: { borderRadius: stacked ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0] },
+                itemStyle: {
+                  borderRadius: stacked ? 0 : (value ?? 0) < 0 ? [0, 0, 3, 3] : [3, 3, 0, 0],
+                  // Not a whole one yet.
+                  ...(index === chart.goingOn ? { opacity: 0.45, borderColor: color, borderWidth: 1, borderType: "dashed" as const } : {}),
+                },
               })),
         },
       ];
@@ -364,13 +366,13 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         showSymbol: labelled(chart),
         symbol: "circle",
         symbolSize: 8,
-        lineStyle: { color, width: 2 },
+        lineStyle: { color, width: item.isDense ? 1 : 2 },
         emphasis: { lineStyle: { width: 2 }, itemStyle: { color, borderColor: colors.surface, borderWidth: 2 } },
         ...(type === "area" ? { areaStyle: { color, opacity: stacked ? 0.45 : 0.1 } } : {}),
         ...(stacked ? { stack: "all" } : {}),
         // Keeps the peaks when there are more points than pixels. Series of a
         // stack must keep the same points, and "lttb" breaks lines with NULLs.
-        ...(stacked || labelled(chart) ? {} : { sampling: item.numbers.includes(null) ? furthestFromMean : "lttb" }),
+        ...(stacked || labelled(chart) ? {} : { sampling: isAveraged ? "average" : item.numbers.includes(null) ? furthestFromMean : "lttb" }),
         data: points,
       };
       // No line reaches a point without neighbours, so it needs a mark to be seen.
@@ -381,11 +383,36 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
           : [],
       );
       // Stacked positions depend on the series below, which only the line knows.
+      const { goingOn } = chart;
+      const has = (index: number) => (item.numbers[index] ?? null) !== null;
+      if (goingOn !== undefined && has(goingOn) && (has(goingOn - 1) || has(goingOn + 1)) && !stacked && !many) {
+        // The way to a period that is not over yet is dashed, and so is the one from there to what is after now. Both parts
+        // have a place for every point, so that a tooltip finds the same one in each.
+        const only = (keeps: (index: number) => boolean) => points.map((point, index) => (keeps(index) ? point : Array.isArray(point) ? [point[0] ?? 0, null] : null)) as typeof points;
+        return [
+          { ...line, sampling: furthestFromMean, data: only((index) => index !== goingOn) },
+          {
+            ...line,
+            id: `${seriesId(item)}-going-on`,
+            data: only((index) => Math.abs(index - goingOn) <= 1),
+            lineStyle: { color, width: 2, type: "dashed" },
+            ...(type === "area" ? { areaStyle: { color, opacity: 0.04 } } : {}),
+            sampling: "none",
+            ...(labelled(chart) ? { label: { ...line.label, formatter: ({ dataIndex }: { dataIndex: number }) => (dataIndex === goingOn ? chart.format.number(item.valueAt(goingOn) ?? "") : "") } } : {}),
+          },
+          ...(alone.length === 0 || labelled(chart) ? [] : [marksOf(item, alone, color)]),
+        ];
+      }
       if (alone.length === 0 || stacked || labelled(chart)) {
         return [stacked && alone.length > 0 ? { ...line, showSymbol: true } : line];
       }
-      return [
-        line,
+      return [line, marksOf(item, alone, color)];
+    }
+  }
+}
+
+/** A mark for each point that no line reaches. */
+const marksOf = (item: Series, points: readonly (number | string)[][], color: string): ScatterSeriesOption => (
         {
           id: `${seriesId(item)}-alone`,
           type: "scatter",
@@ -393,12 +420,8 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
           silent: true,
           tooltip: { show: false },
           itemStyle: { color },
-          data: alone,
-        },
-      ];
-    }
-  }
-}
+          data: [...points],
+        });
 
 /** A ring without names: those stand beside it, see Chart. */
 export function pieOption(
