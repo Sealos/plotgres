@@ -147,7 +147,7 @@ it("lists the tables before a link is made, for the cards that it shows", async 
   await share();
   const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
   const names = (connection: string) => within(tables.getByRole("list", { name: `Tables of ${connection}` })).getAllByRole("listitem").map(({ textContent }) => textContent);
-  expect(names("Shop")).toEqual(["orders", "hr.pay"]);
+  expect(names("Shop")).toEqual(["hr.pay", "orders"]);
   expect(tables.getByText("And 1 table whose name your access does not let you see.")).toBeDefined();
   expect(tables.getByText("1 table whose name your access does not let you see.")).toBeDefined();
   expect(tables.getByText("There can be more: Salaries calls peek, and a function of the database can read any table.")).toBeDefined();

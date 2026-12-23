@@ -60,8 +60,8 @@ const mostShown = 30;
 
 function Connection({ connection, tables, cards, cardName }: ShownConnection & { cardName: (id: string) => string | undefined }) {
   const [isWhole, setIsWhole] = useState(false);
-  const used = [...new Set(cards.flatMap((card) => card.tables))].sort((a, b) => a - b).flatMap((index) => tables[index] ?? []);
-  const names = used.flatMap(({ schema, name }) => (name === undefined ? [] : [schema === undefined || schema === "public" ? name : `${schema}.${name}`]));
+  const used = [...new Set(cards.flatMap((card) => card.tables))].flatMap((index) => tables[index] ?? []);
+  const names = used.flatMap(({ schema, name }) => (name === undefined ? [] : [schema === undefined || schema === "public" ? name : `${schema}.${name}`])).sort((a, b) => a.localeCompare(b));
   const hidden = used.length - names.length;
   const doubtful = cards.filter(({ doubt }) => doubt !== "");
   return (

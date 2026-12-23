@@ -53,7 +53,7 @@ export function PublicSummary({ tables, count, filtered, onFilter }: {
         <button type="button" aria-pressed={filtered} className={styles.filter} onClick={() => { onFilter(!filtered); }}>
           <Icon name="public" size={14} />
           <span>{`${count.toLocaleString("en")} ${count === 1 ? "table" : "tables"} used by public links`}</span>
-          <span className={styles.action}>{filtered ? "Show all" : "Show only these"}</span>
+          <span className={styles.action}>{filtered ? "Show all" : "Only these"}</span>
         </button>
       )}
       {tables.state === "loading" && <p className={cx(styles.notice, styles.late)}>Looking for tables that public links use.</p>}
