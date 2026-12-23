@@ -14,7 +14,8 @@ import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
 import { LinkTable } from "./LinkTable";
 import styles from "./sharing.module.css";
-import { type CreatedLink, dashboardLinksPath, type DashboardSharing } from "./types";
+import { ShownTables } from "./ShownTables";
+import { type CreatedLink, dashboardLinksPath, type DashboardSharing, dashboardTablesPath } from "./types";
 
 interface ShareDialogProps {
   open: boolean;
@@ -133,6 +134,7 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
+  const [chosen, setChosen] = useState("");
   const cards = dashboard.cards.filter(({ kind, status }) => kind === "question" && status === "ready");
 
   async function create(values: FormData) {
@@ -161,10 +163,20 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
       </p>
       <FormFields saving={pending}>
         <div className={styles.choices}>
-          <Select name="card" label="Show" options={[{ value: "", label: "The whole dashboard" }, ...cards.map((card) => ({ value: card.id, label: `Only ${nameOf(card)}` }))]} />
+          <Select name="card" label="Show" value={chosen} onChange={({ target }) => { setChosen(target.value); }} options={[{ value: "", label: "The whole dashboard" }, ...cards.map((card) => ({ value: card.id, label: `Only ${nameOf(card)}` }))]} />
           <Select name="expires" label="The link ends" defaultValue="30" options={ends} />
         </div>
       </FormFields>
+      <ShownTables
+        path={dashboardTablesPath(dashboard.id)}
+        card={chosen === "" ? undefined : chosen}
+        cardName={(id) => {
+          const card = cards.find((other) => other.id === id);
+          return card && nameOf(card);
+        }}
+      >
+        The link uses these tables. People see of them what the cards show:
+      </ShownTables>
       <div><Button type="submit" variant="primary" icon="link" pending={pending}>Make public link</Button></div>
     </Form>
   );

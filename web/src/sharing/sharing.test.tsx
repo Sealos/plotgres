@@ -128,6 +128,42 @@ it("says who can allow public links", async () => {
   expect(screen.queryByRole("button", { name: "Make public link" })).toBeNull();
 });
 
+it("lists the tables before a link is made, for the cards that it shows", async () => {
+  const other: Card = { ...card, id: "b", title: "Salaries", y: 4 };
+  open("/dashboards/d1", "editor", {
+    "GET /api/dashboards/d1": () => Response.json({ ...dashboard, cards: [card, other] }),
+    "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
+    "GET /api/dashboards/d1/public-tables": () => Response.json({
+      connections: [
+        {
+          connection: { id: "c1", name: "Shop" }, tables: [{ schema: "public", name: "orders" }, { schema: "hr", name: "pay" }, {}],
+          cards: [{ id: "a", tables: [0], doubt: "" }, { id: "b", tables: [1, 2], doubt: "function", functions: ["peek"] }],
+        },
+        { connection: { id: "c2", name: "Stock" }, tables: [{}], cards: [{ id: "b", tables: [0], doubt: "" }] },
+      ],
+    }),
+  });
+  await share();
+  const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
+  const names = (connection: string) => within(tables.getByRole("list", { name: `Tables of ${connection}` })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(names("Shop")).toEqual(["orders", "hr.pay"]);
+  expect(tables.getByText("And 1 table whose name your access does not let you see.")).toBeDefined();
+  expect(tables.getByText("1 table whose name your access does not let you see.")).toBeDefined();
+  expect(tables.getByText("There can be more: Salaries calls peek, and a function of the database can read any table.")).toBeDefined();
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "a" } });
+  expect(names("Shop")).toEqual(["orders"]);
+  expect(tables.queryByText("Stock")).toBeNull();
+  expect(tables.queryByText(/There can be more/)).toBeNull();
+});
+
+it("says that the tables are not known, and still makes a link", async () => {
+  open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json({ ...off, enabled: true }) });
+  await share();
+  expect(await screen.findByText(/^Plotgres does not know now which tables that are/)).toBeDefined();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Make public link" }).disabled).toBe(false);
+});
+
 it("makes a link, shows it once with the code for other sites, and withdraws it", async () => {
   let sharing: DashboardSharing = { ...off, enabled: true, embed_origins: ["https://a.example"] };
   const { sent } = open("/dashboards/d1", "editor", {
@@ -248,6 +284,25 @@ it("lets an administrator allow links, list the sites and withdraw any link", as
   fireEvent.click(within(region).getAllByRole("button", { name: "Withdraw the link to Sales" })[0] ?? region);
   press("Withdraw link");
   await waitFor(() => { expect(screen.getAllByRole("button", { name: "Withdraw the link to Sales" })).toHaveLength(1); });
+});
+
+it("asks for the tables of a link only when an administrator opens them", async () => {
+  const { sent } = open("/settings", "administrator", {
+    "GET /api/sharing": () => Response.json({ enabled: true, enabled_source: "app", embed_origins: [], embed_origins_source: "app" }),
+    "GET /api/share-links": () => Response.json({ links: [link], next_before: null }),
+    "GET /api/share-links/l1/tables": () => Response.json({
+      connections: [{ connection: { id: "c1", name: "Shop" }, tables: [{ schema: "public", name: "orders" }], cards: [{ id: "a", tables: [0], doubt: "failed" }] }],
+    }),
+  });
+  const summary = await screen.findByText("Tables", { selector: "summary" });
+  expect(sent("GET /api/share-links/l1/tables")).toEqual([]);
+  const disclosure = summary.closest("details");
+  if (disclosure !== null) {
+    disclosure.open = true;
+    fireEvent(disclosure, new Event("toggle"));
+  }
+  expect(within(await screen.findByRole("list", { name: "Tables of Shop" })).getByText("orders")).toBeDefined();
+  expect(screen.getByText("There can be more: one card does not work now, so PostgreSQL does not say what it reads.")).toBeDefined();
 });
 
 it("does not offer to change what the server sets", async () => {

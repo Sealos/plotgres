@@ -1,0 +1,17 @@
+import { Icon } from "../ui";
+import styles from "./PublicPlaces.module.css";
+import { type PublicStatus, statusWords } from "./publicTables";
+
+/** Beside the name of a table. `text` replaces the words, for something that has tables. */
+export function PublicMark({ status, text }: { status: PublicStatus; text?: string | undefined }) {
+  if (status === "no") {
+    return null;
+  }
+  const words = text ?? statusWords[status];
+  return (
+    <span className={status === "yes" ? styles.public : styles.maybe} title={words.charAt(0).toUpperCase() + words.slice(1)}>
+      {status === "yes" ? <Icon name="public" size={13} /> : <span aria-hidden="true">?</span>}
+      <span className="visually-hidden">, {words}</span>
+    </span>
+  );
+}

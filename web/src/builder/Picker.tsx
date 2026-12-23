@@ -1,6 +1,8 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matches } from "../app/search";
+import { PublicMark } from "../schema/PublicMark";
+import type { PublicStatus } from "../schema/publicTables";
 import { cx, Icon, type IconName } from "../ui";
 import styles from "./Picker.module.css";
 
@@ -12,6 +14,8 @@ export interface PickerOption {
   /** On a line of its own. */
   description?: string | undefined;
   icon?: IconName;
+  /** Whether public links use it, if it is a table. */
+  publicStatus?: PublicStatus | undefined;
   /** It opens something else, so the list closes also where several can be chosen. */
   leadsOn?: boolean;
 }
@@ -152,7 +156,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
         {shown.map((group) => (
           <div key={group.label} role="group" aria-label={group.label}>
             <div className={styles.heading} aria-hidden="true">{group.label}</div>
-            {group.options.map(({ key, label: name, detail, description, icon }) => {
+            {group.options.map(({ key, label: name, detail, description, icon, publicStatus }) => {
               const isSelected = selected?.has(key) === true;
               return (
                 <div
@@ -169,6 +173,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
                   {selected !== undefined && <span className={styles.slot}>{isSelected && <Icon name="check" />}</span>}
                   {icon !== undefined && <Icon name={icon} size={14} />}
                   <span className={styles.name} title={name}>{name}</span>
+                  {publicStatus !== undefined && <PublicMark status={publicStatus} />}
                   {detail !== undefined && <span className={styles.detail}>{detail}</span>}
                   {description !== undefined && <span className={styles.description}>{description}</span>}
                 </div>

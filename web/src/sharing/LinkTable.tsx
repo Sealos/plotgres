@@ -7,7 +7,8 @@ import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Badge, Button, ConfirmDialog, type ListColumn, ListTable, useToast } from "../ui";
 import styles from "./sharing.module.css";
-import { type ShareLink, linksPath } from "./types";
+import { ShownTables } from "./ShownTables";
+import { type ShareLink, linksPath, linkTablesPath } from "./types";
 
 interface LinkTableProps {
   links: readonly ShareLink[];
@@ -41,6 +42,7 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
             {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.
           </span>
           {link.stopped !== null && <span className={styles.detail}>{whyStopped[link.stopped]}</span>}
+          {isWhole && <LinkTables link={link} works={link.works && enabled} />}
         </>
       ),
     },
@@ -55,6 +57,21 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
       <ListTable label="Public links" items={links} keyOf={({ id }) => id} columns={columns} />
       <RevokeDialog link={asked} onClose={() => { setAsked(undefined); }} onRevoked={onRevoked} />
     </>
+  );
+}
+
+/** The databases are asked only for a link that somebody opens. */
+function LinkTables({ link, works }: { link: ShareLink; works: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className={styles.disclosure} onToggle={(event) => { setOpen(event.currentTarget.open); }}>
+      <summary>Tables<span className="visually-hidden"> that the link to {link.dashboard.name} uses</span></summary>
+      {open && (
+        <ShownTables path={linkTablesPath(link.id)} cardName={() => undefined}>
+          {works ? "It uses these tables. People see of them what its cards show:" : "It would use these tables if it worked:"}
+        </ShownTables>
+      )}
+    </details>
   );
 }
 

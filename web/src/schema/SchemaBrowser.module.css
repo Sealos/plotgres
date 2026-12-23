@@ -161,7 +161,8 @@
 }
 
 .row > .insert:first-of-type,
-.name + .insert {
+.name + .insert,
+.name + span + .insert {
   margin-left: auto;
 }
 

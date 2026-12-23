@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 
 import type { ApiError } from "../api/errors";
 import { describeError } from "../api/failures";
+import type { PublicTables } from "../schema/publicTables";
 import type { Catalog } from "../sql/catalog";
 import type { ParameterDeclaration } from "../sql/parameters";
 import { Button, ErrorState, Icon, IconButton, LoadingState } from "../ui";
@@ -17,7 +18,7 @@ import { TablesSection } from "./TablesSection";
 
 interface BuilderPanelProps {
   connectionId: string;
-  schema: { catalog: Catalog | undefined; loading?: boolean; error?: string | undefined; onRefresh: () => void };
+  schema: { catalog: Catalog | undefined; loading?: boolean; error?: string | undefined; onRefresh: () => void; publicTables?: PublicTables };
   /** Undefined until a table is chosen. */
   definition: Definition | undefined;
   onChange: (definition: Definition) => void;
@@ -64,7 +65,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
         <div className={styles.tables}>
           <OptionList
             label="Search tables"
-            groups={tableGroups(catalog)}
+            groups={tableGroups(catalog, schema.publicTables)}
             empty="The connection cannot read any table."
             autoFocus
             onChoose={(key) => {
@@ -184,7 +185,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
             <Button variant="quiet" onClick={failure.onRetry}>Try again</Button>
           </div>
         )}
-        <TablesSection catalog={schema.catalog} />
+        <TablesSection catalog={schema.catalog} publicTables={schema.publicTables} />
         <FilterSection />
         {!isSummary(definition) && <ColumnsSection />}
         <SummarySection />

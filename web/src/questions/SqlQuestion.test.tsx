@@ -26,6 +26,7 @@ beforeEach(() => {
   sessionStorage.clear();
   routes = {
     "GET /api/connections/c1/schema": () => Response.json({ loaded_at: "", schemas: [] }),
+    "GET /api/connections/c1/public-tables": () => Response.json({ tables: [], places: [] }),
     "POST /api/connections/c1/run": () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
     "GET /api/folders": () => Response.json({ folders: [{ id: topFolder, name: "Team", parent_id: null }] }),
   };
