@@ -391,7 +391,8 @@ func TestLimitsOnConcurrency(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
 	m := newManager(t, func(o *Options) {
-		o.MaxTotal, o.MaxPerPrincipal, o.MaxPerDashboard, o.Wait = 4, 3, 2, 100*time.Millisecond
+		o.MaxTotal, o.MaxPerPrincipal, o.MaxPerDashboard = 4, 3, 2
+		o.Wait, o.OwnWait = 100*time.Millisecond, 100*time.Millisecond
 	})
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -431,6 +432,36 @@ func TestLimitsOnConcurrency(t *testing.T) {
 	awaitSlots(t, m, 3) // The slot is free once the session is reset.
 	if _, _, err := execute(t, m, fifth); err != nil {
 		t.Errorf("after a slot became free: %v", err)
+	}
+}
+
+// One person leaves room for others, however many queries they start.
+func TestNobodyTakesAWholeConnection(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, func(o *Options) { o.Wait, o.OwnWait = 50*time.Millisecond, 200*time.Millisecond })
+	for most, own := range map[int]int{1: 1, 2: 1, 3: 2, 5: 3} {
+		ctx, stop := context.WithCancel(t.Context())
+		start := func(principal string) (Request, <-chan error) {
+			r := d.request("SELECT pg_sleep(60)")
+			r.Principal, r.Connection.ID, r.Connection.MaxConnections = principal, fmt.Sprint(most), most
+			return r, background(ctx, m, r, new(table))
+		}
+		for range own {
+			r, _ := start("a")
+			d.awaitActive(r.ID)
+		}
+		_, done := start("a")
+		var busy *BusyError
+		if err := wait(t, done); !errors.As(err, &busy) || busy.Limit != LimitPrincipalConnection {
+			t.Errorf("query %d of %d: %v", own+1, most, err)
+		}
+		if most > own {
+			r, _ := start("b")
+			d.awaitActive(r.ID)
+		}
+		stop()
+		awaitSlots(t, m, 0)
 	}
 }
 

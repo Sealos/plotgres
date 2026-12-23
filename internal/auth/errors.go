@@ -14,6 +14,7 @@ var (
 	errWrongPassword       = &server.APIError{Status: http.StatusForbidden, Code: "wrong_password", Message: "The current password is wrong."}
 	errTooManyAttempts     = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_attempts", Message: "Too many failed attempts. Wait a moment and try again."}
 	errTooManyParallel     = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_parallel_attempts", Message: "Too many attempts from this address at the same time. Try again in a moment."}
+	errTooManyResets       = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_requests", Message: "Too many requests for a new password. Wait a few minutes and try again."}
 	errBusy                = &server.APIError{Status: http.StatusServiceUnavailable, Code: "busy", Message: "The server is busy. Try again in a moment."}
 
 	errSetupComplete     = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}
@@ -24,6 +25,8 @@ var (
 	errUserInactive      = &server.APIError{Status: http.StatusConflict, Code: "user_inactive", Message: "This user is deactivated. Activate the user first."}
 	errSessionNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such session. It may have ended already."}
 	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
+
+	errRecipientNotAllowed = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "recipient_not_allowed", Message: "Plotgres may not send email to this domain. Give the person the link yourself, or ask whoever runs Plotgres to change PLOTGRES_SMTP_ALLOWED_DOMAINS."}
 
 	errInvalidEmail    = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_email", Message: "Enter a valid email address."}
 	errInvalidName     = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "invalid_name", Message: "The name must have 1 to 100 characters."}

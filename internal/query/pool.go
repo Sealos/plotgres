@@ -42,6 +42,7 @@ type pool struct {
 	id       string
 	target   pgdial.Target
 	identity bool
+	programs bool
 	idle     []*conn // the most recently used is last
 	inUse    int
 	max      int
@@ -53,7 +54,7 @@ type pool struct {
 }
 
 func (p *pool) serves(c Connection) bool {
-	return p.identity == c.ExposeUserIdentity && p.target.Equal(c.Target)
+	return p.identity == c.ExposeUserIdentity && p.programs == c.AllowServerPrograms && p.target.Equal(c.Target)
 }
 
 // pools does not limit how many connections are in use, because the limiter
@@ -87,7 +88,7 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 	current := p.byID[c.ID]
 	if current == nil || !current.serves(c) {
 		discarded = p.retire(c.ID)
-		current = &pool{id: c.ID, target: c.Target, identity: c.ExposeUserIdentity}
+		current = &pool{id: c.ID, target: c.Target, identity: c.ExposeUserIdentity, programs: c.AllowServerPrograms}
 		p.byID[c.ID] = current
 	}
 	current.max = c.MaxConnections
@@ -129,7 +130,7 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 			p.mu.Unlock()
 		}
 	}()
-	opened, err := p.connect(ctx, c.Target, c.ExposeUserIdentity)
+	opened, err := p.connect(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -308,10 +309,10 @@ func closeSession(pg *pgconn.PgConn) {
 }
 
 // connect opens a session and refuses it if its role can do too much.
-func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdentity bool) (*conn, error) {
+func (p *pools) connect(ctx context.Context, c Connection) (*conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
-	cfg, err := p.dialer.Config(target)
+	cfg, err := p.dialer.Config(c.Target)
 	if err != nil {
 		return nil, err
 	}
@@ -335,7 +336,7 @@ func (p *pools) connect(ctx context.Context, target pgdial.Target, exposesIdenti
 		}
 	}()
 	err = inspect(ctx, pg, func(ctx context.Context, in inspector) error {
-		return in.refusal(ctx, exposesIdentity, p.metadataSystem)
+		return in.refusal(ctx, c, p.metadataSystem)
 	})
 	if err == nil && canceled.Load() {
 		err = ctx.Err() // The request is on its way and would stop the first query.

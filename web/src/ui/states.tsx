@@ -51,11 +51,11 @@ export function Skeleton({ shape }: { shape: keyof typeof sizes }) {
   );
 }
 
-/** Says what is awaited to screen readers, and shows its outline. */
-export function LoadingState({ children, shape = "rows" }: { children: string; shape?: keyof typeof sizes }) {
+/** Says what is awaited to screen readers, and shows its outline. With `visible`, everyone reads why it takes long. */
+export function LoadingState({ children, shape = "rows", visible = false }: { children: string; shape?: keyof typeof sizes; visible?: boolean }) {
   return (
     <div role="status" className={styles.loading}>
-      <span className="visually-hidden">{children}</span>
+      <span className={visible ? styles.reason : "visually-hidden"}>{children}</span>
       <Skeleton shape={shape} />
     </div>
   );

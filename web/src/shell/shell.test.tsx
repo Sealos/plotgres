@@ -174,6 +174,10 @@ describe("the keyboard", () => {
     key("g");
     key("u");
     await waitFor(() => { expect(path()).toBe("/users"); });
+    key("g");
+    key("s");
+    await waitFor(() => { expect(path()).toBe("/settings"); });
+    await waitFor(() => { expect(tabs().at(-1)).toBe("Settings"); });
   });
 
   it("takes the brackets of keyboards that write them with AltGr", async () => {

@@ -107,8 +107,9 @@ function OpenDashboard({
   const { user } = useSession();
   const navigate = usePageNavigate();
   const wide = useWide();
-  const { runs, start, stop, running, finishedAt } = useCardRuns();
+  const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
+  const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
@@ -162,8 +163,13 @@ function OpenDashboard({
     refresh: resource.reload,
   });
 
+  const cancelAll = () => {
+    cancel();
+    refresh.current?.focus(); // The button that was pressed goes away.
+  };
+
   useShortcuts({
-    r: editing || refreshing ? undefined : resource.reload,
+    r: editing || resource.loading ? undefined : resource.reload,
     e: editing || !canEdit ? undefined : () => { void navigate(`${path}/edit${search}`); },
   });
 
@@ -204,10 +210,16 @@ function OpenDashboard({
         }
         actions={
           <>
-            {wide ? (
-              <Button variant="quiet" keys="R" pending={refreshing} onClick={resource.reload}>Refresh</Button>
+            {running && (wide ? (
+              <Button icon="stop" onClick={cancelAll}>Cancel</Button>
             ) : (
-              <IconButton icon="refresh" label="Refresh" pending={refreshing} onClick={resource.reload} />
+              <IconButton icon="stop" label="Cancel" onClick={cancelAll} />
+            ))}
+            {/* Also while cards run or wait: they start again then. */}
+            {wide ? (
+              <Button ref={refresh} variant="quiet" keys="R" pending={resource.loading} onClick={resource.reload}>Refresh</Button>
+            ) : (
+              <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
             )}
             {canEdit && (
               <>

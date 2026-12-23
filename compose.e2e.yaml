@@ -20,18 +20,39 @@ services:
       timeout: 5s
       retries: 120
 
+  # Takes every email and shows it at port 8025. Only over TLS and with the password.
+  mail:
+    image: axllent/mailpit:v1.35.1
+    entrypoint: ["sh", "-c", 'printf "%s\n" "$$SAMPLE_TLS_PEM" >/tmp/tls.pem && exec /mailpit']
+    environment:
+      SAMPLE_TLS_PEM: ${SAMPLE_TLS_PEM:-}
+      MP_SMTP_TLS_CERT: /tmp/tls.pem
+      MP_SMTP_TLS_KEY: /tmp/tls.pem
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH: "plotgres:smtp-password"
+    ports: ["127.0.0.1::8025"]
+
   server:
     build: .
     # Without E2E_IMAGE, an image of this copy's own, removed at the end.
     image: ${E2E_IMAGE:-}
-    depends_on: { postgres: { condition: service_healthy } }
+    depends_on: { postgres: { condition: service_healthy }, mail: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://plotgres:plotgres@postgres/plotgres?sslmode=disable
       PLOTGRES_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       PLOTGRES_PUBLIC_URL: ${E2E_URL}
       # The private networks of Docker, so that tests can choose their address.
       PLOTGRES_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      PLOTGRES_SMTP_HOST: mail
+      PLOTGRES_SMTP_PORT: "1025"
+      PLOTGRES_SMTP_USERNAME: plotgres
+      PLOTGRES_SMTP_PASSWORD: smtp-password
+      PLOTGRES_SMTP_FROM: Plotgres <plotgres@example.com>
+      PLOTGRES_SMTP_ALLOWED_DOMAINS: example.com
+      # In addition to the authorities of the image.
+      SSL_CERT_DIR: /run/ca
     ports: ["127.0.0.1:${E2E_PORT}:8080"]
+    volumes: ["${E2E_CA_DIR:-/tmp}:/run/ca:ro"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges"]

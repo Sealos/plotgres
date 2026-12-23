@@ -93,9 +93,17 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
       }
     },
     async *stream<T>(path: string, options: RequestOptions = {}) {
+      const sentAt = performance.now();
       const response = await send(path, options, "application/x-ndjson");
-      if (response.body !== null) {
-        yield* readLines(response.body, options.signal) as AsyncGenerator<T[]>;
+      if (response.body === null) {
+        return;
+      }
+      for await (const lines of readLines(response.body, options.signal)) {
+        // The session can end after the answer began. It has a status of 200 then.
+        if (isSignedOut(lines.at(-1))) {
+          onSignedOut(sentAt);
+        }
+        yield lines as T[];
       }
     },
     async download(path: string, options: RequestOptions = {}) {
@@ -112,6 +120,10 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
     },
   };
 }
+
+/** Whether the last line of a stream has the error that is otherwise a 401. */
+const isSignedOut = (line: unknown): boolean =>
+  (line as { error?: { code?: unknown } | null } | null | undefined)?.error?.code === "sign_in_required";
 
 /** Reads `attachment; filename=a.csv` and `filename*=UTF-8''a.csv`, which has any character. */
 function fileName(disposition: string | null): string {

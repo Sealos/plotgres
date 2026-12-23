@@ -23,19 +23,19 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
   const connections = useConnections();
   const navigate = usePageNavigate();
   const toast = useToast();
-  const { test, start } = useConnectionTest(connection?.id);
+  const [initial] = useState(() => (connection === undefined ? newConnection : toConnectionValues(connection)));
+  const { test, start } = useConnectionTest(initial, connection?.id);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   const [changed, setChanged] = useState(false);
   const { dialog, leave } = useUnsavedChanges(changed);
-  const [initial] = useState(() => (connection === undefined ? newConnection : toConnectionValues(connection)));
 
   async function save(values: ConnectionValues) {
     setSaving(true);
     try {
       const { name } = await api.request<ConnectionDetails>(
         connection === undefined ? "/api/connections" : `/api/connections/${connection.id}`,
-        { method: connection === undefined ? "POST" : "PUT", body: toConnectionInput(values) },
+        { method: connection === undefined ? "POST" : "PUT", body: toConnectionInput(values, initial) },
       );
       connections.reload();
       toast("success", `${name} was saved.`);

@@ -1,0 +1,162 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { describeError } from "../api/failures";
+import type { Delivery, EmailSettings } from "../api/types";
+import { useResource } from "../api/useResource";
+import { PagedView } from "../app/PagedView";
+import { PageSection } from "../app/PageSection";
+import { ResourceView } from "../app/ResourceView";
+import { RowName } from "../app/RowName";
+import { TimeAgo } from "../app/TimeAgo";
+import { NotFoundPage } from "../pages/NotFoundPage";
+import { useSession } from "../session/session";
+import { PageHeader } from "../shell/AppShell";
+import { Badge, Button, EmptyState, Form, type FormErrors, ListTable, useToast } from "../ui";
+import { usePageTitle } from "../ui/usePageTitle";
+import { type DeliveryPage, describeKind, statusNames } from "./deliveries";
+import { type EmailAnswer, emailPath } from "./email";
+import styles from "./settings.module.css";
+
+/** What whoever runs the server configured, for administrators. */
+export function SettingsPage() {
+  const { user } = useSession();
+  return user.role === "administrator" ? <Settings /> : <NotFoundPage />;
+}
+
+function Settings() {
+  usePageTitle("Settings");
+  const email = useResource<EmailAnswer>(emailPath);
+  return (
+    <>
+      <PageHeader title="Settings" description="Set by the server. To change them, change its environment variables and start it again." />
+      <ResourceView resource={email} loading="Loading the settings" failed="The settings could not be loaded">
+        {({ settings }) => (
+          <div>
+            <PageSection title="Email" description="For links to choose a password.">
+              {settings === null ? (
+                <p>
+                  Email is not set up, so you hand over the links yourself. To set it up, set <code>PLOTGRES_SMTP_HOST</code>,{" "}
+                  <code>PLOTGRES_SMTP_FROM</code> and <code>PLOTGRES_PUBLIC_URL</code>.
+                </p>
+              ) : (
+                <Email settings={settings} />
+              )}
+            </PageSection>
+          </div>
+        )}
+      </ResourceView>
+      <h2 className={styles.heading}>Messages</h2>
+      <Messages />
+    </>
+  );
+}
+
+const tlsNames: Record<EmailSettings["tls"], string> = {
+  starttls: "STARTTLS, required",
+  tls: "TLS",
+  disable: "None: everyone on the way can read the messages",
+};
+
+function Email({ settings: { host, port, tls, username, from, allowed_domains: domains } }: { settings: EmailSettings }) {
+  const facts: [string, string, string][] = [
+    ["Server", `${host}, port ${String(port)}`, "PLOTGRES_SMTP_HOST"],
+    ["Encryption", tlsNames[tls], "PLOTGRES_SMTP_TLS"],
+    ["User", username === "" ? "None" : username, "PLOTGRES_SMTP_USERNAME"],
+    ["Password", username === "" ? "None" : "Set, not shown", "PLOTGRES_SMTP_PASSWORD"],
+    ["From", from, "PLOTGRES_SMTP_FROM"],
+    ["Recipients", domains.length === 0 ? "Every domain" : `Only at ${domains.join(", ")}`, "PLOTGRES_SMTP_ALLOWED_DOMAINS"],
+  ];
+  return (
+    <>
+      <dl className={styles.facts}>
+        {facts.map(([name, value, variable]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value} <code className={styles.variable}>{variable}</code></dd>
+          </div>
+        ))}
+      </dl>
+      <TestMessage />
+    </>
+  );
+}
+
+function TestMessage() {
+  const { api, user } = useSession();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+
+  async function send() {
+    setPending(true);
+    try {
+      await api.request("/api/email/test", { method: "POST" });
+      setErrors(undefined);
+      toast("success", `The server accepted a test message to ${user.email}. Look for it there.`);
+    } catch (error) {
+      setErrors({ form: describeError(error) });
+    }
+    setPending(false);
+  }
+
+  return (
+    <Form pending={pending} errors={errors} onSubmit={() => { void send(); }}>
+      <div><Button type="submit" pending={pending}>Send a test to {user.email}</Button></div>
+    </Form>
+  );
+}
+
+function Messages() {
+  return (
+    <PagedView<DeliveryPage, Delivery>
+      path="/api/deliveries"
+      itemsOf={({ deliveries }) => deliveries}
+      loading="Loading the messages"
+      failed="The messages could not be loaded"
+      more="Show older ones"
+    >
+      {(deliveries) => deliveries.length === 0 ? (
+        <EmptyState title="No messages">Messages of the last 30 days appear here, also those that could not be sent.</EmptyState>
+      ) : (
+        <ListTable
+          label="Messages"
+          edge
+          items={deliveries}
+          keyOf={({ id }) => id}
+          columns={[
+            {
+              header: "Message",
+              cell: (delivery) => (
+                <RowName
+                  icon="mail"
+                  detail={
+                    <>
+                      To <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {delivery.recipient}
+                      {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
+                    </>
+                  }
+                >
+                  {describeKind(delivery)}
+                </RowName>
+              ),
+            },
+            { header: "Status", cell: (delivery) => <Status delivery={delivery} /> },
+            { header: "Asked for", cell: ({ created_at }) => <TimeAgo time={created_at} />, wideOnly: true },
+          ]}
+        />
+      )}
+    </PagedView>
+  );
+}
+
+function Status({ delivery: { status, attempts, next_attempt_at: next } }: { delivery: Delivery }) {
+  return (
+    <>
+      {status === "failed" ? <Badge tone="warning">{statusNames[status]}</Badge> : statusNames[status]}
+      {status === "waiting" && attempts > 0 && next !== null && (
+        <span className={styles.detail}>{attempts === 1 ? "1 attempt" : `${String(attempts)} attempts`}, next <TimeAgo time={next} /></span>
+      )}
+    </>
+  );
+}

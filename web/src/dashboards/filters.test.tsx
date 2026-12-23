@@ -153,7 +153,7 @@ describe("the filters of an open dashboard", () => {
     const { sent } = start("/dashboards/d1?since=2026-01-31");
     await screen.findByRole("form", { name: "Filters" });
     type(/^City/, "Osl");
-    await waitFor(() => { expect(screen.getByRole("button", { name: "Refresh" }).getAttribute("aria-busy")).toBeNull(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(); });
     press("Refresh");
     await waitFor(() => { expect(sent(ordersRun)).toHaveLength(2); });
     expect(field(/^City/)).toBe("Osl");

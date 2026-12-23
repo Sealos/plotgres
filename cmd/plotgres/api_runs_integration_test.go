@@ -533,7 +533,7 @@ func TestExecutionsOfACrashedInstanceEnd(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	go a.modules.background(ctx)
+	go a.modules.background(ctx, ctx)
 	a.await("the end of the lost execution", func() bool { return status(crashed) == "interrupted" })
 	if status(running) != "running" || status(elsewhere) != "running" {
 		t.Errorf("status = %s here, %s in another instance", status(running), status(elsewhere))
@@ -737,7 +737,7 @@ func heapGrowth(f func()) int64 {
 // It does not run in parallel, because it measures the memory of the process.
 func TestSmallRequestsDoNotGrowMemory(t *testing.T) {
 	a := newAPI(t)
-	id := a.connection("max_connections", 8, "byte_limit_megabytes", 1000)
+	id := a.connection("max_connections", 16, "byte_limit_megabytes", 1000) // One person can use half of them.
 	viewer := a.person("Viewer", server.RoleViewer)
 	a.grant(id, viewer, access.View)
 	places := func(count int) string { return "SELECT '' IN (" + strings.Repeat("{{a}},", count-1) + "{{a}})" }

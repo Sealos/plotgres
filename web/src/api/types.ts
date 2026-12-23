@@ -31,6 +31,35 @@ export interface PasswordLink {
   expires_at: string;
 }
 
+/** How the server sends email. It has no password here. */
+export interface EmailSettings {
+  host: string;
+  port: number;
+  tls: "starttls" | "tls" | "disable";
+  /** Empty if the server needs none. */
+  username: string;
+  from: string;
+  /** Empty if every domain is allowed. */
+  allowed_domains: readonly string[];
+}
+
+/** A message to a person, which can still be waiting. */
+export interface Delivery {
+  id: string;
+  channel: string;
+  kind: string;
+  user: Named;
+  recipient: string;
+  status: "waiting" | "sent" | "failed" | "cancelled";
+  attempts: number;
+  created_at: string;
+  /** null unless it is waiting, and also while it is being sent. */
+  next_attempt_at: string | null;
+  finished_at: string | null;
+  /** Why the last attempt failed. */
+  error: string | null;
+}
+
 /** What a user may do with a connection, and why. */
 export interface UserConnection extends Named {
   default_access: AccessLevel;
@@ -72,6 +101,8 @@ export interface ConnectionSettings {
   time_zone: string;
   default_access: AccessLevel;
   expose_user_identity: boolean;
+  /** Older servers do not know it. They can still answer during an update. */
+  allow_server_programs?: boolean;
 }
 
 export interface ConnectionInput extends ConnectionSettings {

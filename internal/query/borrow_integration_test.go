@@ -25,7 +25,7 @@ func TestBorrowSharesTheSessionsOfTheConnection(t *testing.T) {
 	before := value(t, m, d.request(pid))
 	var during string
 	// What it leaves behind must not reach the next query.
-	err := m.Borrow(t.Context(), d.conn, func(ctx context.Context, pg *pgconn.PgConn) error {
+	err := m.Borrow(t.Context(), "user", d.conn, func(ctx context.Context, pg *pgconn.PgConn) error {
 		results, err := pg.Exec(ctx, pid+"; SET work_mem = '99MB'; BEGIN").ReadAll()
 		if err == nil {
 			during = string(results[0].Rows[0][0])
@@ -50,7 +50,7 @@ func TestBorrowReplacesADeadSession(t *testing.T) {
 	d.await("the session is idle", "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"' AND state = 'idle')")
 	d.exec("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '" + d.reader + "'")
 	d.await("the end of the session", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
-	if err := m.Borrow(t.Context(), d.conn, selecting("SELECT 1")); err != nil {
+	if err := m.Borrow(t.Context(), "user", d.conn, selecting("SELECT 1")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -62,7 +62,7 @@ func TestBorrowDoesNotStartAgainAfterTheTimeout(t *testing.T) {
 	value(t, m, d.request("SELECT 1"))
 	d.conn.StatementTimeout = 100 * time.Millisecond
 	calls := 0
-	err := m.Borrow(t.Context(), d.conn, func(ctx context.Context, pg *pgconn.PgConn) error {
+	err := m.Borrow(t.Context(), "user", d.conn, func(ctx context.Context, pg *pgconn.PgConn) error {
 		calls++
 		// The session is lost if the server does not even answer the cancel request.
 		<-ctx.Done()
@@ -76,18 +76,18 @@ func TestBorrowDoesNotStartAgainAfterTheTimeout(t *testing.T) {
 
 func TestBorrowEnds(t *testing.T) {
 	t.Parallel()
-	d, m := newDatabase(t), newManager(t, func(o *Options) { o.Wait = 50 * time.Millisecond })
+	d, m := newDatabase(t), newManager(t, func(o *Options) { o.Wait, o.OwnWait = 50*time.Millisecond, 50*time.Millisecond })
 
 	short := d.conn
 	short.StatementTimeout = 200 * time.Millisecond
-	if err := m.Borrow(t.Context(), short, selecting("SELECT pg_sleep(20)")); !errors.Is(err, ErrTimedOut) {
+	if err := m.Borrow(t.Context(), "user", short, selecting("SELECT pg_sleep(20)")); !errors.Is(err, ErrTimedOut) {
 		t.Errorf("after the timeout: %v", err)
 	}
 	d.awaitNoneActive()
 
 	// The connection allows one session, and this one is taken.
-	err := m.Borrow(t.Context(), d.conn, func(context.Context, *pgconn.PgConn) error {
-		return m.Borrow(t.Context(), d.conn, selecting("SELECT 1"))
+	err := m.Borrow(t.Context(), "user", d.conn, func(context.Context, *pgconn.PgConn) error {
+		return m.Borrow(t.Context(), "user", d.conn, selecting("SELECT 1"))
 	})
 	// Not just any failure: the data server can refuse a session too.
 	if busy := new(BusyError); !errors.As(err, &busy) || busy.Limit != LimitConnection {
@@ -96,7 +96,7 @@ func TestBorrowEnds(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
-	go func() { ended <- m.Borrow(ctx, d.conn, selecting("SELECT pg_sleep(20)")) }()
+	go func() { ended <- m.Borrow(ctx, "user", d.conn, selecting("SELECT pg_sleep(20)")) }()
 	d.await("the statement", "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE state = 'active' AND usename = '"+d.reader+"')")
 	cancel()
 	if err := <-ended; !errors.Is(err, ErrCanceled) {
@@ -104,11 +104,11 @@ func TestBorrowEnds(t *testing.T) {
 	}
 	d.awaitNoneActive()
 
-	if err := m.Borrow(t.Context(), d.conn, selecting("SELECT nonsense")); sqlState(err) != "42703" {
+	if err := m.Borrow(t.Context(), "user", d.conn, selecting("SELECT nonsense")); sqlState(err) != "42703" {
 		t.Errorf("a wrong statement: %v", err)
 	}
 	m.Close()
-	if err := m.Borrow(t.Context(), d.conn, selecting("SELECT 1")); !errors.Is(err, ErrClosed) {
+	if err := m.Borrow(t.Context(), "user", d.conn, selecting("SELECT 1")); !errors.Is(err, ErrClosed) {
 		t.Errorf("after Close: %v", err)
 	}
 }

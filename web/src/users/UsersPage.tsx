@@ -10,6 +10,7 @@ import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
+import { useCanEmail } from "../settings/email";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
 import { Button, EmptyState, ListTable } from "../ui";
@@ -27,6 +28,7 @@ export function UsersPage() {
 function Users({ ownId }: { ownId: string }) {
   usePageTitle("Users");
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
+  const canEmail = useCanEmail();
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<NewPasswordLink>();
@@ -75,6 +77,7 @@ function Users({ ownId }: { ownId: string }) {
       </ResourceView>
       <AddUserDialog
         open={adding}
+        canEmail={canEmail}
         onClose={() => { setAdding(false); }}
         onAdded={(link) => {
           if (link !== undefined) {

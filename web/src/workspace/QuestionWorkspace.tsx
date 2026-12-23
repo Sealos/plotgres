@@ -6,7 +6,7 @@ import type { Outdated } from "../runs/answer";
 import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
-import { type Execution, formatDuration, type QueryError, rowsText } from "./execution";
+import { type Execution, formatDuration, type QueryError, rowsText, runningText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { WorkspaceListContext } from "./listContext";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
@@ -440,7 +440,9 @@ export function Answer({
       const isEarlier = execution.result === undefined;
       const shown = execution.result ?? (earlier !== undefined && keeps(earlier) ? earlier : undefined);
       return shown === undefined ? (
-        <LoadingState shape={shape}>Running the query</LoadingState>
+        <LoadingState shape={shape} visible={execution.state === "running" && execution.waiting !== undefined}>
+          {execution.state === "running" ? runningText(execution) : ""}
+        </LoadingState>
       ) : (
         // The same element before and after, so that what was opened or switched off in it stays.
         <div className={styles.answer} data-earlier={isEarlier || undefined} inert={isEarlier}>{draw(shown)}</div>
@@ -479,11 +481,11 @@ function Status({ execution, note }: { execution: Execution; note: string | fals
       {execution.state === "running" && (
         <>
           {execution.result !== undefined && `${rowsText(execution.result)}, `}
-          <Elapsed key={execution.startedAt} startedAt={execution.startedAt} />
+          <Elapsed key={execution.startedAt} startedAt={execution.startedAt} what={execution.waiting === undefined ? "running" : "waiting"} />
         </>
       )}
       <span role="status">
-        {execution.state === "running" ? <span className="visually-hidden">Running the query</span> : text}
+        {execution.state === "running" ? <span className="visually-hidden">{runningText(execution)}</span> : text}
         {typeof note === "string" && <> <Badge tone="warning">{note}</Badge></>}
       </span>
     </div>
@@ -491,7 +493,7 @@ function Status({ execution, note }: { execution: Execution; note: string | fals
 }
 
 /** Counts up. Not announced, because it never stops changing. */
-function Elapsed({ startedAt }: { startedAt: number }) {
+function Elapsed({ startedAt, what }: { startedAt: number; what: "running" | "waiting" }) {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -502,5 +504,5 @@ function Elapsed({ startedAt }: { startedAt: number }) {
     };
   }, [startedAt]);
   // Tenths are enough while it moves.
-  return <span aria-hidden="true">running for {elapsed < 60_000 ? `${(elapsed / 1000).toFixed(1)} s` : formatDuration(elapsed)}</span>;
+  return <span aria-hidden="true">{what} for {elapsed < 60_000 ? `${(elapsed / 1000).toFixed(1)} s` : formatDuration(elapsed)}</span>;
 }

@@ -1,0 +1,39 @@
+.heading {
+  margin: var(--space-5) 0 var(--space-1);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.facts dt,
+.variable {
+  color: var(--color-text-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.variable {
+  display: block;
+  font-size: var(--text-small);
+}
+
+.detail {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}

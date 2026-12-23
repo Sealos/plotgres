@@ -26,3 +26,7 @@
 .access:focus {
   outline: none;
 }
+
+.choice {
+  margin-top: var(--space-3);
+}

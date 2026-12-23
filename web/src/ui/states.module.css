@@ -33,6 +33,19 @@
   min-height: 0;
 }
 
+/* Why it takes longer than usual, above the outline. */
+.reason {
+  display: block;
+  padding: var(--space-1) var(--card-x, var(--space-3)) 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.loading:has(> .reason) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
 /* Blocks at the places of what will be there. */
 .skeleton {
   display: grid;
@@ -40,7 +53,8 @@
   gap: var(--space-3);
   height: 100%;
   min-height: 0;
-  padding: var(--space-3);
+  /* In a card, below its title. */
+  padding: var(--space-3) var(--card-x, var(--space-3));
   overflow: hidden;
   animation: appear 200ms 250ms both;
 }
