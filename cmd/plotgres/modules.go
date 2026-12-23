@@ -180,12 +180,12 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored}, calendars)
-	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, runs.ExportLimits{
+	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
-	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
+	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, cfg.Sharing)
 	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API)
 	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
 	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)

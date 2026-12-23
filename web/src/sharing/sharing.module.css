@@ -75,3 +75,63 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
+
+.tables {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--color-sunken);
+  overflow-wrap: anywhere;
+}
+
+.tables ul {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tables ul.tableNames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.doubt {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.doubt svg {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--color-warning);
+}
+
+/* Above the link of the whole line. */
+.disclosure {
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: 100%;
+  font-weight: 400;
+}
+
+.disclosure[open] {
+  width: auto;
+}
+
+.disclosure summary {
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+  width: fit-content;
+  color: var(--color-link);
+  cursor: pointer;
+}
+
+.disclosure[open] summary {
+  margin-bottom: var(--space-2);
+}

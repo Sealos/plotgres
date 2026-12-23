@@ -6,6 +6,7 @@ import type { ChartSpec } from "../charts/model";
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
 import { SqlEditor, type SqlEditorHandle } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
+import { toPublicTables } from "../schema/publicTables";
 import { SchemaBrowser } from "../schema/SchemaBrowser";
 import { PageHeader } from "../shell/AppShell";
 import { declarationsFor, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
@@ -174,6 +175,14 @@ export function ParametersPage() {
   );
 }
 
+const somePublic = toPublicTables({
+  tables: [{ schema: "public", name: "customers", places: [0, 1] }, { schema: "public", name: "orders", places: [0] }],
+  places: [
+    { dashboard: { id: "d1", name: "Sales" }, question: { id: "q1", name: "Revenue by country" }, links: 2, paused: false, doubt: "" },
+    { dashboard: { id: "d1", name: "Sales" }, question: { id: "q2", name: "Best customers" }, links: 1, paused: false, doubt: "function", functions: ["score"] },
+  ],
+}, undefined, () => undefined);
+
 export function SchemaPage() {
   const toast = useToast();
   const large = useMemo(() => largeCatalog(), []);
@@ -185,7 +194,7 @@ export function SchemaPage() {
     <>
       <PageHeader title="Schema browser" />
       <div className={styles.row}>
-        <div className={styles.browser}><SchemaBrowser {...common} catalog={shopCatalog} /></div>
+        <div className={styles.browser}><SchemaBrowser {...common} catalog={shopCatalog} publicTables={somePublic} /></div>
         <div className={styles.browser}><SchemaBrowser {...common} catalog={large} /></div>
         <div className={styles.browser}><SchemaBrowser {...common} catalog={undefined} error="The host does not accept connections on this port." /></div>
       </div>

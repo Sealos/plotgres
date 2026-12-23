@@ -267,6 +267,7 @@ func (s *Service) runJob(asked *http.Request, j job, consumer query.Consumer) (q
 	if aware, ok := consumer.(timeline.Aware); ok {
 		j.began = func(now time.Time) { aware.About(timeline.Run{Now: timeline.At(now), Visualization: j.visualization}) }
 	}
+	j.recorder, _ = consumer.(*results.Recorder)
 	user := server.CurrentUser(r.Context())
 	watched, end := context.WithCancelCause(r.Context())
 	defer end(nil)

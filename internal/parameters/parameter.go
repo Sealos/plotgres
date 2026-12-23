@@ -219,6 +219,20 @@ func (t Template) Used(declared []Parameter) []Parameter {
 	return used
 }
 
+// Relax makes no parameter required that is only in optional parts, because they are for the case that it has no value.
+// The web app does the same while somebody writes.
+func (t Template) Relax(declared []Parameter) {
+	for i, p := range declared {
+		if p.Required && slices.Contains(t.Names, p.Name) && !slices.ContainsFunc(t.places, func(at place) bool { return at.name == p.Name && !t.isInPart(at) }) {
+			declared[i].Required = false
+		}
+	}
+}
+
+func (t Template) isInPart(at place) bool {
+	return slices.ContainsFunc(t.parts, func(part optionalPart) bool { return part.start < at.start && at.end < part.end })
+}
+
 // Bind returns the statements to try, in this order. The template must have been
 // checked with the same declarations. An optional part is there only if each of its
 // parameters has a value.

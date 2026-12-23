@@ -130,8 +130,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
-| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps, asked_on |
+| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps, asked_on, tables_doubt |
 | `question_result_chunks` | result_id, position, data |
+| `question_result_tables` | result_id, relation_id, schema_name, table_name |
 | `alerts` | schedule_id, question_id, name, condition, column_name, latest_by, oldest_by, first_row_meant, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
 | `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value and row_date (encrypted), problem, notified, dropped |
@@ -221,6 +222,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, or an administrator |
+| See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |
 | Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |

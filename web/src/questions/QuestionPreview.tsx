@@ -6,9 +6,8 @@ import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { fromSent } from "../builder/definition";
 import { stepsOf } from "../builder/words";
+import { SqlText } from "../editor/SqlText";
 import { labelOf } from "../sql/parameters";
-import { tokenize } from "../sql/tokens";
-import { keywords, statementKeywords } from "../sql/vocabulary";
 import { Icon } from "../ui";
 import { toDeclaration } from "./draft";
 import styles from "./QuestionPreview.module.css";
@@ -58,34 +57,12 @@ export function QuestionPreview({ question }: { question: QuestionSummary }) {
             ) : sql !== undefined && (
               <section>
                 <h3>SQL</h3>
-                <Sql text={sql} />
+                <pre tabIndex={0} aria-label="SQL" className={styles.sql}><SqlText text={sql} /></pre>
               </section>
             )}
           </>
         )}
       </ResourceView>
     </article>
-  );
-}
-
-const vocabulary = new Set([...keywords, ...statementKeywords].flatMap((phrase) => phrase.split(" ")));
-/** Longer ones are shown without colours. */
-const longestColored = 30_000;
-
-/** SQL to read, with the colours of the editor but without loading it. */
-function Sql({ text }: { text: string }) {
-  const tokens = text.length > longestColored ? [] : tokenize(text);
-  const parts: { kind: string | undefined; text: string }[] = [];
-  let end = 0;
-  for (const { kind, from, to } of tokens) {
-    const word = text.slice(from, to);
-    parts.push({ kind: undefined, text: text.slice(end, from) }, { kind: kind === "word" && vocabulary.has(word.toLowerCase()) ? "keyword" : kind, text: word });
-    end = to;
-  }
-  parts.push({ kind: undefined, text: text.slice(end) });
-  return (
-    <pre tabIndex={0} aria-label="SQL" className={styles.sql}>
-      {parts.map((part, index) => (part.kind === undefined ? part.text : <span key={index} data-kind={part.kind}>{part.text}</span>))}
-    </pre>
   );
 }

@@ -4,6 +4,7 @@ import { isAborted } from "../api/errors";
 import { describeError, toApiError } from "../api/failures";
 import { useResource } from "../api/useResource";
 import { useLatest } from "../app/late";
+import { usePublicTables } from "../schema/publicTables";
 import { useSession } from "../session/session";
 import type { Catalog } from "../sql/catalog";
 
@@ -13,6 +14,7 @@ export function useSchema(connectionId: string | undefined) {
   const path = connectionId === undefined ? undefined : `/api/connections/${connectionId}/schema`;
   const { data, error, loading, reload, replace, fail } = useResource<Catalog>(path);
   const [refresh, setRefresh] = useState<{ path: string | undefined }>();
+  const publicTables = usePublicTables(connectionId, data?.loaded_at);
   const latest = useLatest();
   useEffect(() => latest.stop, [latest, path]);
 
@@ -41,6 +43,7 @@ export function useSchema(connectionId: string | undefined) {
   return {
     connectionId,
     catalog: data,
+    publicTables,
     loading: loading || refreshing,
     error: refreshing || error === undefined ? undefined : describeError(error),
     onRefresh: () => { void readAgain(); },

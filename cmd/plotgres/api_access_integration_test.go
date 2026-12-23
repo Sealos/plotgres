@@ -60,12 +60,15 @@ func withQuestion(path string, body object) func(*api, scene) request {
 }
 
 var policies = map[string]policy{
-	"GET /api/sharing":                      {server.Administrator, "", 200, at("/api/sharing", nil)},
-	"PUT /api/sharing":                      {server.Administrator, "", 200, at("/api/sharing", object{"enabled": false})},
-	"GET /api/share-links":                  {server.Administrator, "", 200, at("/api/share-links", nil)},
-	"DELETE /api/share-links/{id}":          {server.SignedIn, "", 404, at("/api/share-links/{session}", nil)},
-	"GET /api/dashboards/{id}/share-links":  {server.Editor, "", 200, at("/api/dashboards/{dashboard}/share-links", nil)},
-	"POST /api/dashboards/{id}/share-links": {server.Editor, "", 422, at("/api/dashboards/{dashboard}/share-links", object{"expires_in_days": 0})},
+	"GET /api/sharing":                        {server.Administrator, "", 200, at("/api/sharing", nil)},
+	"PUT /api/sharing":                        {server.Administrator, "", 200, at("/api/sharing", object{"enabled": false})},
+	"GET /api/share-links":                    {server.Administrator, "", 200, at("/api/share-links", nil)},
+	"DELETE /api/share-links/{id}":            {server.SignedIn, "", 404, at("/api/share-links/{session}", nil)},
+	"GET /api/dashboards/{id}/share-links":    {server.Editor, "", 200, at("/api/dashboards/{dashboard}/share-links", nil)},
+	"POST /api/dashboards/{id}/share-links":   {server.Editor, "", 422, at("/api/dashboards/{dashboard}/share-links", object{"expires_in_days": 0})},
+	"GET /api/share-links/{id}/tables":        {server.Editor, "", 404, at("/api/share-links/{session}/tables", nil)},
+	"GET /api/dashboards/{id}/public-tables":  {server.Editor, "", 200, at("/api/dashboards/{dashboard}/public-tables", nil)},
+	"GET /api/connections/{id}/public-tables": {server.Editor, access.Explore, 200, at("/api/connections/{connection}/public-tables", nil)},
 	// None of these people has a link. The tests of public links have some.
 	"GET /api/public/dashboard":               {server.PublicLink, "", 404, at("/api/public/dashboard", nil)},
 	"POST /api/public/cards/{key}/run":        {server.PublicLink, "", 404, at("/api/public/cards/{card}/run", object{})},

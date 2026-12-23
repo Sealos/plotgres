@@ -523,7 +523,8 @@ it("asks for a value with the present one as its default", async () => {
 it("offers to continue in SQL only to people who may write it, as another question", async () => {
   open(built());
   fireEvent.click(await screen.findByRole("tab", { name: "SQL" }));
-  expect(await screen.findByText("SELECT n")).toBeDefined();
+  expect((await screen.findByRole("group", { name: "SQL" })).textContent).toBe("SELECT n");
+  expect(screen.getByText("SELECT").dataset.kind).toBe("keyword");
   expect(screen.queryByRole("button", { name: "Continue in SQL" })).toBeNull();
 });
 
@@ -1036,4 +1037,22 @@ it("warns of a materialized view that is not filled, in place of an error", asyn
   expect(await screen.findByText(/^orders has no data yet, so it cannot be asked/)).toBeDefined();
   expect(await screen.findByText("No data yet")).toBeDefined();
   expect(screen.queryByText("The query failed")).toBeNull();
+});
+
+it("says so while it is not known whether its table is public", async () => {
+  let answer: (response: Response) => void = () => undefined;
+  server = serve({
+    "GET /api/connections/c1/schema": () => Response.json(catalog),
+    "GET /api/connections/c1/public-tables": () => new Promise<Response>((resolve) => { answer = resolve; }),
+    [choose]: () => chooses(),
+    [compile]: () => works(),
+    "GET /api/folders": () => Response.json({ folders: [{ id: topFolder, name: "Team", parent_id: null }] }),
+    [run]: () => ndjson([columnsLine(["n", "integer"]), ["1"], lastLine]),
+  });
+  open(built());
+  await settled();
+  expect(await screen.findByText("Looking for tables that public links use.")).toBeDefined();
+  await act(async () => { answer(Response.json({ tables: [{ schema: "public", name: "orders", places: [0] }], places: [{ dashboard: null, question: null, links: 1, paused: false, doubt: "" }] })); await Promise.resolve(); });
+  expect(await screen.findByText(", used by a public link")).toBeDefined();
+  expect(screen.queryByText("Looking for tables that public links use.")).toBeNull();
 });

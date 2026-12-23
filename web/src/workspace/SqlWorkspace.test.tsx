@@ -288,3 +288,14 @@ it.each([
 ])("formats %d ms as %s", (milliseconds, text) => {
   expect(formatDuration(milliseconds)).toBe(text);
 });
+
+it("suggests the SQL that works if WHERE has only an optional part, and runs it without a value", async () => {
+  const onRun = vi.fn();
+  const state: ParameterDeclaration = { name: "state", label: "", type: "text", defaultValue: null, required: true };
+  await open({ sql: "SELECT * from orders where [[ status == {{state}} ]]", declarations: [state], onRun });
+  expect(screen.getByRole("note").textContent).toContain("PostgreSQL compares with a single =.");
+  click("Correct it");
+  expect(screen.queryByRole("note")).toBeNull();
+  click("Run");
+  expect(onRun).toHaveBeenCalledWith({ sql: "SELECT * from orders where true [[ AND status = {{state}} ]]", from: 0, values: { state: null } });
+});
