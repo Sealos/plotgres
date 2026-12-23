@@ -98,7 +98,7 @@ type body struct {
 	Paused     *jobs.Pause `json:"paused"`
 	NextRunAt  time.Time   `json:"next_run_at"`
 	// LastCheck is that of this condition, or nil.
-	LastCheck  *checkBody  `json:"last_check"`
+	LastCheck *checkBody `json:"last_check"`
 }
 
 type checkBody struct {

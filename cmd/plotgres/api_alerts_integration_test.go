@@ -456,7 +456,9 @@ func TestMessagesThatWereCancelledAreToldLater(t *testing.T) {
 	question := a.question(a.connection(), sql)
 	for how, end := range map[string][2]func(path, id string){
 		"mute": {
-			func(path, _ string) { a.admin.send("POST", path+"/mute", object{"until": time.Now().Add(time.Hour)}).want(204) },
+			func(path, _ string) {
+				a.admin.send("POST", path+"/mute", object{"until": time.Now().Add(time.Hour)}).want(204)
+			},
 			func(path, _ string) { a.admin.send("POST", path+"/mute", object{"until": nil}).want(204) },
 		},
 		"pause": {
