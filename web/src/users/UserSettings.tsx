@@ -13,9 +13,10 @@ import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { useCanEmail } from "../settings/email";
 import { LastMessage } from "../settings/LastMessage";
-import type { Role } from "../shell/navigation";
+import { type Role, roleNames } from "../shell/navigation";
 import { Button, Checkbox, ConfirmDialog, Form, type FormErrors, requireFields, Select, TextField, useToast } from "../ui";
 import { Identities } from "./Identities";
+import { describeGroup, useProviderName } from "./groups";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
 import { roleOptions, UserStatus, userErrorFields } from "./users";
 import styles from "./users.module.css";
@@ -62,6 +63,17 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   const [shown, setShown] = useState(() => detailsOf(user));
   const [values, setValues] = useState(shown);
   const passwords = useSignInMethods().methods?.password !== false;
+  const providerName = useProviderName();
+  // A group decides, unless its role is only held: see docs/sign-in.md.
+  const fromGroup = (user.role_by_hand ?? null) !== null && (user.role_held ?? null) === null;
+  // When no group decides any more, for example after a provider was disconnected, the field starts with the
+  // role that is left. Until then nobody could change it.
+  const [wasFromGroup, setWasFromGroup] = useState(fromGroup);
+  if (wasFromGroup !== fromGroup) {
+    setWasFromGroup(fromGroup);
+    setShown({ ...shown, role: user.role });
+    setValues({ ...values, role: user.role });
+  }
   const { dialog } = useUnsavedChanges(detailFields.some((field) => values[field] !== shown[field]));
 
   async function save() {
@@ -107,16 +119,39 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
         <Select
           name="role"
           label="Role"
-          value={values.role}
+          value={fromGroup ? user.role : values.role}
+          disabled={fromGroup}
           onChange={({ target }) => { setValues({ ...values, role: target.value as Role }); }}
           options={roleOptions}
-          hint={own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
+          hint={fromGroup || user.role_held ? <WhyRole user={user} providerName={providerName} /> : own ? "If you give up your role, you cannot come back to this page." : "Applies at once, also where they are signed in."}
         />
         <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>
       </Form>
       {dialog}
     </>
   );
+}
+
+const order: readonly Role[] = ["viewer", "editor", "administrator"];
+
+/** Why the role is another one than was given by hand. */
+function WhyRole({ user, providerName }: { user: UserAccount; providerName: (id: string) => string }) {
+  const { role_by_hand: byHand, role_held: held, role_held_for_good: forGood, role_groups: groups = [] } = user;
+  const before = byHand ? ` The role by hand is ${roleNames[byHand]}.` : "";
+  if (held === "last_administrator") {
+    return `No group makes them administrator any more. The role stays, because nobody else can sign in as one, and ends when they sign in after someone else can.${before}`;
+  }
+  if (held) {
+    return forGood
+      ? `A group at ${providerName(held)} gave this role, but Plotgres cannot read the groups of that account any more. No sign-in ends it. It stays until you give them another role, or remove the group in the settings.${before}`
+      : `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you give them another role, so that nobody gets a higher role by signing in another way.${before}`;
+  }
+  // A lower role is held after another sign-in: see docs/adr/0024-groups-of-providers.md.
+  const isLower = byHand && order.indexOf(user.role) < order.indexOf(byHand);
+  const end = isLower
+    ? "It lasts until they sign in there without the group. Another way to sign in does not end it, because it is lower than the role by hand."
+    : "It lasts until they sign in without the group, or in another way, such as with a password.";
+  return `It comes from the group ${groups.map((group) => describeGroup(group, providerName)).join(", ")}, so it cannot be changed here. ${end}${before}`;
 }
 
 type Action = "link" | "invite" | "sessions" | "deactivate" | "connect";
@@ -290,6 +325,8 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
             : hasPassword
             ? "This user can sign in."
             : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
+          : user.group_account === "ended"
+          ? "This user had an account only because of a group at a sign-in provider, and is in none any more. If they come back to one, they can sign in again. To prevent that, choose Deactivate."
           : "This user cannot sign in. What they made is still there."}{" "}
         {lastSignIn === null ? "No sign-in is recorded. Sign-ins from before Plotgres was updated can be missing." : <>Last sign-in: <TimeAgo time={lastSignIn} />.</>}
       </p>
@@ -304,12 +341,15 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>
           </>
         ) : (
-          <Button
-            pending={pending}
-            onClick={() => { void activate(); }}
-          >
-            Activate
-          </Button>
+          <>
+            <Button
+              pending={pending}
+              onClick={() => { void activate(); }}
+            >
+              Activate
+            </Button>
+            {user.group_account === "ended" && <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>}
+          </>
         )}
       </div>
       {connected.length > 0 && <Identities key={connected.length} user={user} onRemoved={onOutdated} onRefused={onRefused} />}

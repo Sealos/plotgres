@@ -13,6 +13,7 @@ import { useSession } from "../session/session";
 import { TokenSection } from "../tokens/TokenSection";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
+import styles from "./AccountPage.module.css";
 import { identityName } from "./identityName";
 import { ProviderSection } from "./ProviderSection";
 import { Badge, Button, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
@@ -29,6 +30,7 @@ export function AccountPage() {
     <>
       <PageHeader title="Your account" description={`${user.email}, ${roleNames[user.role].toLowerCase()}`} />
       <div>
+        <GroupsEnded identities={signIn.data?.identities ?? []} />
         <PageSection title="Name" description="Others see it on what you make.">
           <NameForm />
         </PageSection>
@@ -42,6 +44,16 @@ export function AccountPage() {
         <Sessions sessions={sessions} />
       </div>
     </>
+  );
+}
+
+/** Why someone has less than before: their last sign-in was with a password. */
+function GroupsEnded({ identities }: { identities: readonly Identity[] }) {
+  const names = identities.filter((identity) => identity.groups_ended_by_password).map((identity) => identityName(identity, identities)).join(" or ");
+  return names !== "" && (
+    <p className={styles.notice}>
+      <strong>What your groups at {names} gave you has ended,</strong> because you signed in with your password: sign out, and sign in through {names} to get back what they still give.
+    </p>
   );
 }
 

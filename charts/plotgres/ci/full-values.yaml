@@ -49,6 +49,12 @@ signIn:
     name: Example Inc.
     allowedDomains: [example.com, example.org]
     defaultRole: viewer
+    groupsClaim: /realm_access/roles
+    groupsScope: groups
+    viewerGroups: ["cn=readers,ou=groups", "Data $(TEAM)"]
+    editorGroups: [writers]
+    administratorGroups: [bosses]
+    administratorsFromGroups: true
     existingSecret: { name: providers, key: oidc }
   google:
     clientId: made-up.apps.googleusercontent.com
@@ -60,6 +66,11 @@ signIn:
     tenants: [00000000-0000-4000-8000-000000000002, consumers]
     allowedDomains: [example.com]
     defaultRole: viewer
+    groupsClaim: groups
+    viewerGroups: [0760b6cf-170e-4a14-91b3-4b78e0739963]
+    editorGroups: [0760b6cf-170e-4a14-91b3-4b78e0739964]
+    administratorGroups: [0760b6cf-170e-4a14-91b3-4b78e0739965]
+    administratorsFromGroups: true
     clientSecret: made-up
   saml:
     metadataUrl: https://login.example.com/saml/metadata?app=plotgres
@@ -70,6 +81,11 @@ signIn:
     idAttribute: employeeNumber
     allowedDomains: [example.com, example.org]
     defaultRole: viewer
+    groupsAttribute: memberOf
+    viewerGroups: [readers]
+    editorGroups: [writers]
+    administratorGroups: [bosses]
+    administratorsFromGroups: true
 smtp:
   host: smtp.example.com
   port: 465

@@ -187,6 +187,18 @@ func (s *Flows) LogCancelled(ctx context.Context, provider, why string) {
 		append(server.RequestAttrs(ctx), slog.String("provider", provider), slog.String("error", Brief(why)))...)
 }
 
+// MappedGroups returns the groups of a provider that give something, see auth.Service.
+func (s *Flows) MappedGroups(ctx context.Context, provider string) ([]string, error) {
+	return s.auth.MappedGroups(ctx, provider)
+}
+
+// LogGroups notes why the groups of someone could not be read. The person is not told, and keeps
+// what they had.
+func (s *Flows) LogGroups(ctx context.Context, provider string, why error) {
+	s.logger.LogAttrs(ctx, slog.LevelWarn, "the groups of a person are not known",
+		append(server.RequestAttrs(ctx), slog.String("provider", provider), slog.String("error", Why(why)))...)
+}
+
 // Brief cuts texts that can be from a provider, or have its whole answer.
 func Brief(text string) string {
 	runes := []rune(text)

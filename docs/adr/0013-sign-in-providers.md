@@ -45,6 +45,8 @@ An address with other letters than ASCII never connects or creates an account. I
 
 **Requests to the provider** follow [ADR 8](0008-outbound-connections.md), with one addition: the hosts of a configured provider count as listed. The operator named the provider in the same place as the list. Hosts that only the metadata names do not count. Requests need TLS, take at most 10 seconds and 1 MiB, follow no redirects and use no proxy. The metadata is read at the first sign-in, so a provider that is down does not stop the start. It is kept for an hour, which is also how long a withdrawn key can still work. An unknown key is looked up at once.
 
+**Groups** at a provider can give roles and access, see [ADR 24](0024-groups-of-providers.md).
+
 **Settings** are environment variables only. The page for administrators shows them without the secrets.
 
 **The way back in** when passwords are turned off is in the hands of whoever can change the settings: turn them on again, and if nobody has a password, `plotgres password-link`. The last administrator who can sign in with the current settings cannot be removed.

@@ -25,11 +25,14 @@ const (
 // TokenPausesAt is an expression for when the tokens of a person pause, or null if they do not. u is their row
 // in plotgres.users, and i that of plotgres.instance_settings. Whoever signs in only through a provider can have
 // left the company without anybody telling Plotgres: that they do not come back is all that it can notice. Somebody
-// with a password signs in without a provider, so for them it would say nothing.
+// with a password signs in without a provider, so for them it would say nothing. But it does if they have
+// something from groups: a sign-in with a password ends that, so the last one was through the provider. That stays so when an administrator removes the group: a token that
+// is paused must not go on by that. What it gave must
+// not last longer than in a session either, see GroupsUntil.
 func TokenPausesAt(terms TokenTerms) string {
 	days := "coalesce(" + terms.SignInDays + ", i.api_token_sign_in_days)"
-	return "(CASE WHEN " + days + " > 0 AND (" + terms.OnlyProviders + " OR u.password_hash IS NULL)" +
-		" THEN coalesce(u.last_sign_in_at, u.created_at) + make_interval(days => " + days + ") END)"
+	return "least(CASE WHEN " + days + " > 0 AND (" + terms.OnlyProviders + " OR u.password_hash IS NULL OR u.groups_confirmed_at IS NOT NULL OR " + HasGroups + ")" +
+		" THEN coalesce(u.last_sign_in_at, u.created_at) + make_interval(days => " + days + ") END, " + GroupsUntil + ", u.groups_confirmed_at + " + groupTime + ")"
 }
 
 // TokenState is an expression for the state of a row t of plotgres.api_tokens. This is the only place that decides

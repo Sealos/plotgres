@@ -459,6 +459,54 @@
             "clientSecretFile": {
               "type": "string",
               "description": "PLOTGRES_OIDC_CLIENT_SECRET_FILE. Checked by the templates, because an error of the schema would print the value."
+            },
+            "groupsClaim": {
+              "type": "string",
+              "description": "PLOTGRES_OIDC_GROUPS_CLAIM"
+            },
+            "groupsScope": {
+              "type": "string",
+              "description": "PLOTGRES_OIDC_GROUPS_SCOPE"
+            },
+            "viewerGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_OIDC_VIEWER_GROUPS"
+            },
+            "editorGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_OIDC_EDITOR_GROUPS"
+            },
+            "administratorGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_OIDC_ADMINISTRATOR_GROUPS"
+            },
+            "administratorsFromGroups": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS"
             }
           }
         },
@@ -543,6 +591,55 @@
             "clientSecretFile": {
               "type": "string",
               "description": "PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE. Checked by the templates, because an error of the schema would print the value."
+            },
+            "groupsClaim": {
+              "type": "string",
+              "enum": [
+                "",
+                "groups",
+                "roles"
+              ],
+              "description": "PLOTGRES_MICROSOFT_GROUPS_CLAIM"
+            },
+            "viewerGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_MICROSOFT_VIEWER_GROUPS"
+            },
+            "editorGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_MICROSOFT_EDITOR_GROUPS"
+            },
+            "administratorGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS"
+            },
+            "administratorsFromGroups": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS"
             }
           }
         },
@@ -595,6 +692,50 @@
                 "editor"
               ],
               "description": "PLOTGRES_SAML_DEFAULT_ROLE"
+            },
+            "groupsAttribute": {
+              "type": "string",
+              "description": "PLOTGRES_SAML_GROUPS_ATTRIBUTE"
+            },
+            "viewerGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_SAML_VIEWER_GROUPS"
+            },
+            "editorGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_SAML_EDITOR_GROUPS"
+            },
+            "administratorGroups": {
+              "type": "array",
+              "maxItems": 200,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "^[^;]+$"
+              },
+              "description": "PLOTGRES_SAML_ADMINISTRATOR_GROUPS"
+            },
+            "administratorsFromGroups": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS"
             }
           }
         }
