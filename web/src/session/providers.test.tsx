@@ -99,6 +99,27 @@ it("sends the answer of a provider once, and goes on", async () => {
   expect(router.state.location.pathname).toBe("/dashboards");
 });
 
+it("sends the form of a provider with SAML once, and keeps nothing of it", async () => {
+  sessionStorage.setItem("plotgres.saml", JSON.stringify({ response: "PHg+", state: "S" }));
+  const { sent } = open("/sign-in/saml/callback", {
+    "POST /api/sign-in/saml/complete": refused("sign_in_not_confirmed", "The provider did not confirm who you are."),
+  });
+  expect(await screen.findByText("The provider did not confirm who you are.")).toBeDefined();
+  expect(sent("POST /api/sign-in/saml/complete")).toEqual([{ response: "PHg+", state: "S" }]);
+  expect(sessionStorage.getItem("plotgres.saml")).toBeNull();
+});
+
+it.each([undefined, "no JSON", "null", `{"response":1}`])("lets the server refuse an answer of SAML that is not there: %s", async (stored) => {
+  if (stored !== undefined) {
+    sessionStorage.setItem("plotgres.saml", stored);
+  }
+  const { sent } = open("/sign-in/saml/callback?code=C&state=S", {
+    "POST /api/sign-in/saml/complete": refused("sign_in_not_started", "This sign-in did not start in this browser."),
+  });
+  expect(await screen.findByText("This sign-in did not start in this browser.")).toBeDefined();
+  expect(sent("POST /api/sign-in/saml/complete")).toEqual([{ response: "", state: "" }]);
+});
+
 it("says why someone cannot sign in, in the words of Plotgres", async () => {
   open("/sign-in/google/callback?error=access_denied&state=S&error_description=Call+this+number", {
     "POST /api/sign-in/google/complete": refused("no_account", "No account is connected to you."),
@@ -257,6 +278,23 @@ it("shows administrators the settings of the server, without secrets, and with t
   // The address from before leads to all settings.
   expect(router.state.location.pathname).toBe("/settings");
   expect(await screen.findByText(/smtp.example.com, port 587/)).toBeDefined();
+});
+
+it("shows what a provider with SAML has to know", async () => {
+  open("/settings", {
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/email": () => Response.json({ settings: null }),
+    "GET /api/sign-in/settings": () => Response.json({
+      password: true,
+      providers: [{
+        id: "saml", name: "Example", redirect_url: "https://plotgres.example/api/sign-in/saml/acs", entity_id: "urn:example:plotgres",
+        metadata_url: "https://plotgres.example/api/sign-in/saml/metadata", settings: [{ variable: "PLOTGRES_SAML_NAME", value: "Example" }],
+      }],
+    }),
+  });
+  expect(await screen.findByText("urn:example:plotgres")).toBeDefined();
+  expect(screen.getByText("https://plotgres.example/api/sign-in/saml/acs")).toBeDefined();
+  expect(screen.getByText("https://plotgres.example/api/sign-in/saml/metadata")).toBeDefined();
 });
 
 const email = { host: "smtp.example.com", port: 587, tls: "starttls", username: "", from: "p@example.com", allowed_domains: [] };

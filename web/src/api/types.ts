@@ -67,6 +67,9 @@ export interface SignInSettings {
   password: boolean;
   providers: readonly (SignInProvider & {
     redirect_url: string;
+    /** What Plotgres is called at a provider with SAML, and where it describes itself. */
+    entity_id?: string;
+    metadata_url?: string;
     /** `value` is null for a secret. */
     settings: readonly { variable: string; value: string | null }[];
   })[];
