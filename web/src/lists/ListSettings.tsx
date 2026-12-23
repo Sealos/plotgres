@@ -72,15 +72,9 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
 
 /** What it means that only the values of the list count, also for people who cannot see where they come from. */
 function hintFor({ from }: Choices, isFilter: boolean): string {
-  const other = "Every other value is refused. Without it, people can also type one.";
-  switch (from) {
-    case "question":
-      return `${other} People who cannot see that question then have only the default.`;
-    case "column":
-      return isFilter ? `${other} People without access to that connection then have only the default.` : other;
-    default:
-      return other;
-  }
+  const others = from === "question" ? ", and people who cannot see that question have only the default"
+    : from === "column" && isFilter ? ", and people without access to that connection have only the default" : "";
+  return `Every other value is refused${others}. Without this, people can also type one.`;
 }
 
 const separator = " = ";

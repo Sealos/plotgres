@@ -282,7 +282,7 @@ test.describe("with periods and lists", () => {
     await page.getByRole("combobox", { name: "Search tables" }).fill("customers");
     await page.keyboard.press("Enter");
     await dialog.getByLabel("Column with the value").selectOption("country");
-    await expect(dialog.getByRole("checkbox", { name: "Only values of this list" })).toHaveAccessibleDescription(/People without access to that connection then have only the default\.$/);
+    await expect(dialog.getByRole("checkbox", { name: "Only values of this list" })).toHaveAccessibleDescription(/people without access to that connection have only the default/);
     await screenshot(page, "filters-list-settings");
     await dialog.getByRole("button", { name: "Add filter" }).click();
     await dialog.getByRole("button", { name: "Done" }).click();
