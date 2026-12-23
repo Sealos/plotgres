@@ -9,18 +9,15 @@ import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
 import styles from "./Details.module.css";
 
-const plural = (count: number, one: string) => (count === 1 ? `1 ${one}` : `${String(count)} ${one}s`);
-
-/** Alerts or reports, by the names of those that the person may see, and how many others there are. */
-function Scheduled({ kind, mine, others, onClose }: { kind: "alert" | "report"; mine: readonly Named[]; others: number; onClose: () => void }) {
+/** Alerts or reports that the person may see. */
+function Scheduled({ kind, items, onClose }: { kind: "alert" | "report"; items: readonly Named[]; onClose: () => void }) {
   return (
     <>
       <dt>{kind === "alert" ? "Alerts" : "Reports"}</dt>
       <dd>
-        {mine.length === 0 && others === 0 ? "None that you can see" : (
+        {items.length === 0 ? "None that you can see" : (
           <ul>
-            {mine.map(({ id, name }) => <li key={id}><Link to={`/${kind}s`} onClick={onClose}>{name}</Link></li>)}
-            {others > 0 && <li>{`${plural(others, kind)} of other people`}</li>}
+            {items.map(({ id, name }) => <li key={id}><Link to={`/${kind}s`} onClick={onClose}>{name}</Link></li>)}
           </ul>
         )}
       </dd>
@@ -59,10 +56,10 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
                   </ul>
                 )}
               </dd>
-              {usage.data !== undefined && <Scheduled kind="alert" mine={usage.data.alerts} others={usage.data.other_alerts} onClose={onClose} />}
+              {usage.data !== undefined && <Scheduled kind="alert" items={usage.data.alerts} onClose={onClose} />}
             </>
           )}
-          {dashboardUsage.data !== undefined && <Scheduled kind="report" mine={dashboardUsage.data.reports} others={dashboardUsage.data.other_reports} onClose={onClose} />}
+          {dashboardUsage.data !== undefined && <Scheduled kind="report" items={dashboardUsage.data.reports} onClose={onClose} />}
           {dashboardUsage.data !== undefined && dashboardUsage.data.public_links > 0 && <><dt>Public links</dt><dd>{`${String(dashboardUsage.data.public_links)}, which stop if it becomes private`}</dd></>}
           {dashboardUsage.error !== undefined && <><dt>Reports</dt><dd>{dashboardUsage.error.message}</dd></>}
         </dl>

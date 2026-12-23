@@ -49,6 +49,14 @@ func (c chore) Run(ctx context.Context, run *Run) error {
 	return c.run(ctx, run)
 }
 
+// diary is a chore with a history of its own.
+type diary struct{ chore }
+
+func (d diary) Ended(ctx context.Context, tx pgx.Tx, run *Run, reason string, missed bool) error {
+	_, err := tx.Exec(ctx, "INSERT INTO diary (run_id, scheduled_for, reason, missed) VALUES ($1, $2, $3, $4)", run.ID, run.ScheduledFor, reason, missed)
+	return err
+}
+
 // world is a metadata database with an owner of schedules.
 type world struct {
 	t     *testing.T

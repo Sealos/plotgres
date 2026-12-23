@@ -203,7 +203,7 @@ Some filters act on cards that a person cannot see:
 - `GET /api/library/private` has the private items of others, with their `kind` and `owner`.
 - `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too.
 - `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
-- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `other_alerts` and `other_reports` say how many more there are, and are 0 for viewers. So is `public_links`, the number of links to the dashboard that work or would if public links are turned on.
+- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
 - An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
 
@@ -454,17 +454,18 @@ The answers have the same fields, and these:
 {
   "id": "7c1d…", "dashboard": {"id": "4a8e…", "name": "Sales"}, "owner": {"id": "5b1e…", "name": "Ada", "active": true},
   "paused": null, "next_run_at": "2026-02-02T06:00:00Z",
-  "last_run": {"id": "0f3c…", "ran_at": "2026-01-26T06:00:02Z", "problem": null, "missing": 1, "dropped": 0}
+  "last_run": {"id": "0f3c…", "ran_at": "2026-01-26T06:00:02Z", "problem": null, "missing": 1, "missed": false, "dropped": 0}
 }
 ```
 
 - `problem` is why nothing was sent, `missing` how many cards could not be included, and `dropped` how many messages were not made, because the reports of the owner had made 200 within a day.
+- `missed` is true if the next time came before the report was done. `ran_at` is then when it should have run, and `problem` says why, and how many times it stands for if there were several in a row.
 - `lost_filters` is how many values the report has for filters that the user cannot see on the dashboard. Nothing is sent until the report is saved again. The lists of all reports have neither this nor `filters`.
 - `dashboard` is null if the user may not see it any more, or if it is in the archive.
 - `GET /api/dashboards/{id}/reports` has the user's `reports` of a dashboard, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured, and `may_test` is whether the user can get a test.
 - `POST /api/dashboards/{id}/reports/preview` takes the same body, runs the cards as the user, and answers with `title`, `html`, `text`, the `files` with their `name` and `bytes`, and `omitted` with the `title` and `reason` of each missing card. `POST .../test` sends the same as an email to the user, and answers with 204. Both ignore the recipients and store nothing. The answer can take minutes. Another request of the same user meanwhile gets 429 `too_many_previews`.
 - `pause` and `resume` answer with 204, as those of alerts. Administrators use the routes of [all schedules](#all-schedules), where `kind` is `report`.
-- `GET /api/reports/{id}/runs` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each run also has `omitted`, where a `title` is null if the user may not know it, and `messages` as the checks of an alert.
+- `GET /api/reports/{id}/runs` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each run also has `omitted`, where a `title` is null if the user may not see the card, and `messages` as the checks of an alert.
 
 ## Audit events
 

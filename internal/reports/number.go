@@ -1,10 +1,8 @@
 package reports
 
 import (
-	"math"
 	"math/big"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -24,42 +22,83 @@ func styleOf(v questions.Visualization) numberStyle {
 	return numberStyle{kind: v.NumberStyle, decimals: v.Decimals, prefix: v.NumberPrefix, suffix: v.NumberSuffix}
 }
 
-// finite is a number as PostgreSQL writes it. NaN and Infinity stay as they are, and so do
-// numbers that are too long to be read.
-var finite = regexp.MustCompile(`^-?[0-9]{1,400}(\.([0-9]{1,100}))?(e([+-]?[0-9]{1,3}))?$`)
+// finite is a number as PostgreSQL writes it. NaN and Infinity stay as they are.
+var finite = regexp.MustCompile(`^-?[0-9]+(?:\.([0-9]+))?(?:e([+-]?[0-9]{1,3}))?$`)
+
+// maxDigits is the length of a number that is read. Longer ones stay as they are.
+const maxDigits = 1000
+
+// read returns a number with its exact digits after the point, also for one such as 5e-05. It
+// returns nil for what is no number.
+func read(text string) (number *big.Rat, decimals int) {
+	match := finite.FindStringSubmatch(text)
+	if match == nil || len(text) > maxDigits {
+		return nil, 0
+	}
+	number, _ = new(big.Rat).SetString(text)
+	exponent, _ := strconv.Atoi(match[2])
+	return number, max(0, len(match[1])-exponent)
+}
 
 // write returns a number for people. It is rounded only if the style asks for it.
 func (s numberStyle) write(text string) string {
-	match := finite.FindStringSubmatch(text)
-	if match == nil {
+	if s.fromFiveDigits {
+		// A cell has no room for all the zeros of 3.2e-25.
+		if digits, exponent, found := strings.Cut(text, "e"); found {
+			return s.write(digits) + "e" + exponent
+		}
+	}
+	number, digits := read(text)
+	if number == nil {
 		return text
 	}
-	number, _ := new(big.Rat).SetString(text)
-	exponent, _ := strconv.Atoi(match[4])
-	digits, percent := max(0, len(match[2])-exponent), ""
+	unit := ""
 	switch s.kind {
 	case "percent":
 		number.Mul(number, big.NewRat(100, 1))
-		digits, percent = min(max(digits-2, 0), 2), "%"
+		digits, unit = 2, "%"
 	case "compact":
-		if s.decimals == nil {
-			return s.withUnits(compact(number))
+		s.fromFiveDigits = true
+		round := func(number *big.Rat) string { return significant(number, 3) }
+		if s.decimals != nil {
+			round = func(number *big.Rat) string { return number.FloatString(*s.decimals) }
 		}
-		var unit string
-		number, unit = shorten(number)
-		percent = unit
+		short, thousands := shorten(number, round)
+		return s.withUnits(s.group(withoutSign(short)) + thousands)
 	}
 	if s.decimals != nil {
 		digits = *s.decimals
 	}
 	written := number.FloatString(digits)
-	if s.kind == "percent" && s.decimals == nil {
+	// So many digits come from a division, and the app leaves the zeros out too.
+	if s.decimals == nil && (s.kind == "percent" || digits > 20) {
 		written = withoutZeros(written)
 	}
-	if strings.Trim(written, "-0.") == "" {
-		written = strings.TrimPrefix(written, "-")
+	return s.withUnits(s.group(withoutSign(written)) + unit)
+}
+
+// notZero writes a number that is not zero, and never as one: with more digits than the style
+// asks for, if it is that small.
+func (s numberStyle) notZero(text string) string {
+	written := s.write(text)
+	number, _ := read(text)
+	if number == nil || written != s.write("0") {
+		return written
 	}
-	return s.withUnits(s.group(written) + percent)
+	unit := ""
+	if s.kind == "percent" {
+		number.Mul(number, big.NewRat(100, 1))
+		unit = "%"
+	}
+	return s.withUnits(significant(number, 2) + unit)
+}
+
+// withoutSign takes it from a number that was rounded to zero.
+func withoutSign(written string) string {
+	if strings.Trim(written, "-0.") == "" {
+		return strings.TrimPrefix(written, "-")
+	}
+	return written
 }
 
 func (s numberStyle) withUnits(written string) string {
@@ -101,57 +140,74 @@ func withoutZeros(written string) string {
 
 var units = []string{"", "K", "M", "B", "T"}
 
-// shorten divides a number by the largest unit that fits.
-func shorten(number *big.Rat) (*big.Rat, string) {
-	thousand, unit := big.NewRat(1000, 1), 0
+// shorten divides a number by the largest unit that fits after it is rounded: 999,999 is 1M.
+func shorten(number *big.Rat, round func(*big.Rat) string) (written, unit string) {
+	thousand := big.NewRat(1000, 1)
 	number = new(big.Rat).Set(number)
-	for ; unit < len(units)-1 && new(big.Rat).Abs(number).Cmp(thousand) >= 0; unit++ {
-		number.Quo(number, thousand)
-	}
-	return number, units[unit]
-}
-
-// compact writes a number with three digits and a unit.
-func compact(number *big.Rat) string {
-	short, unit := shorten(number)
-	approximate, _ := short.Float64()
-	digits := 2
-	if approximate != 0 {
-		digits = min(max(2-int(math.Floor(math.Log10(math.Abs(approximate)))), 0), 20)
-	}
-	written := withoutZeros(short.FloatString(digits))
-	if i := slices.Index(units, unit); strings.TrimPrefix(written, "-") == "1000" && i < len(units)-1 {
-		written, unit = strings.Replace(written, "1000", "1", 1), units[i+1]
-	}
-	return written + unit
-}
-
-// change says how a number differs from an earlier one, such as "+5 (+10%) from 50". It is
-// empty if one of them is no number.
-func (s numberStyle) change(now, before string) string {
-	if !finite.MatchString(now) || !finite.MatchString(before) {
-		return ""
-	}
-	a, _ := new(big.Rat).SetString(now)
-	b, _ := new(big.Rat).SetString(before)
-	difference := new(big.Rat).Sub(a, b)
-	digits := func(text string) int {
-		_, fraction, _ := strings.Cut(text, ".")
-		return len(fraction)
-	}
-	text := s.write(difference.FloatString(min(max(digits(now), digits(before)), 100)))
-	if difference.Sign() > 0 {
-		text = "+" + text
-	}
-	if b.Sign() != 0 && difference.Sign() != 0 {
-		share := new(big.Rat).Quo(difference, new(big.Rat).Abs(b))
-		percent := withoutZeros(share.Mul(share, big.NewRat(100, 1)).FloatString(1)) + "%"
-		if difference.Sign() > 0 {
-			percent = "+" + percent
+	for _, unit = range units {
+		written = round(number)
+		if rounded, _ := new(big.Rat).SetString(written); rounded.Abs(rounded).Cmp(thousand) < 0 {
+			break
 		}
-		text += " (" + percent + ")"
+		if unit != units[len(units)-1] {
+			number.Quo(number, thousand)
+		}
 	}
-	return text + " from " + s.write(before)
+	return written, unit
+}
+
+// significant writes a number with at most this many digits that are not zeros before or after
+// the others.
+func significant(number *big.Rat, most int) string {
+	approximate, _ := number.Float64()
+	if approximate == 0 {
+		return "0"
+	}
+	_, after, _ := strings.Cut(strconv.FormatFloat(approximate, 'e', -1, 64), "e")
+	exponent, _ := strconv.Atoi(after)
+	digits := most - 1 - exponent
+	if digits >= 0 {
+		return withoutZeros(number.FloatString(digits))
+	}
+	zeros := strings.Repeat("0", -digits)
+	unit, _ := new(big.Rat).SetString("1" + zeros)
+	return new(big.Rat).Quo(number, unit).FloatString(0) + zeros
+}
+
+// compare says how a number differs from an earlier one with this name, such as "+5 (+10%) from
+// 50, last year". Where nothing can be calculated, it has only the earlier one.
+func (s numberStyle) compare(now, before *string, name string) string {
+	if before == nil {
+		return name + ": " + nullText
+	}
+	b, decimals := read(*before)
+	if now == nil || b == nil {
+		return name + ": " + s.write(*before)
+	}
+	a, more := read(*now)
+	if a == nil {
+		return name + ": " + s.write(*before)
+	}
+	difference := new(big.Rat).Sub(a, b)
+	exact, sign := difference.FloatString(max(decimals, more)), ""
+	text := s.write(exact)
+	if difference.Sign() != 0 {
+		text = s.notZero(exact)
+	}
+	if difference.Sign() > 0 {
+		sign = "+"
+	}
+	text = sign + text
+	if b.Sign() != 0 {
+		share := difference.Quo(difference, new(big.Rat).Abs(b))
+		if share.Sign() != 0 && new(big.Rat).Abs(share).Cmp(big.NewRat(5, 10_000)) < 0 {
+			text += " (less than 0.1%)"
+		} else {
+			percent := withoutZeros(share.Mul(share, big.NewRat(100, 1)).FloatString(1))
+			text += " (" + sign + numberStyle{}.group(percent) + "%)"
+		}
+	}
+	return text + " from " + s.write(*before) + ", " + name
 }
 
 // Numbers that name something, such as an order or a year, are no amounts. These are the rules

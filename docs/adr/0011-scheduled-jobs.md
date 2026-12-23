@@ -24,13 +24,14 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 - While the job runs, its instance renews the lease every 30 seconds. If it dies, another instance takes the run after two minutes at most, plus the minute until it looks.
 - If the instance cannot renew the lease, it stops the job before the lease ends. Each claim of a run has a number. Whoever has an old one can record nothing, and `Run.Save` refuses what the job wants to store.
 - An instance that is asked to stop gives its runs back at once. Jobs have 5 seconds for that in total, while requests end. If one does not listen, its run is taken after the lease.
-- An instance runs at most four jobs at a time. A kind of which there can be very many, such as alerts, has at most two of them. One that takes long, such as [reports](0021-scheduled-reports.md), has one.
+- An instance runs at most four jobs at a time. A kind of which there can be very many, such as alerts, has at most two of them. One that takes long, such as [reports](0021-scheduled-reports.md), has one, and its owners take turns: the schedule of whoever had one least recently is next, whatever has been due longest. `claimed_at` has the last time of each schedule.
 
 **Failures**
 
 - A run has five attempts, with 1, 2, 4 and 8 minutes between them. Only attempts that failed, or were lost with their instance, count. A run that is given back because the server stops, or because the owner changed, goes on at once with as many attempts left as before. A kind can say that another attempt is useless.
 - When a regular time has come, it replaces the run that is still open, whatever that one waits for. The old run ends as `replaced`, or as `failed` if it had no attempt left. The new one has its own time and all five attempts. A run in progress is not stopped for that.
 - A job that crashes Plotgres does not do so for ever. The schedule counts how often in a row an instance disappeared while it ran, also across runs that replace each other. After five times it is paused, and administrators see why. It starts again when someone changes it, gives it to another owner or resumes it. One that an administrator paused does not start again when its owner changes it. Any attempt that ends by itself, well or not, sets the count back to zero. One that is given back by a requested stop leaves it as it is.
+- A kind can have a history of its own. It is told about every run that ended without success, and about the times that passed without one, in the same transaction.
 - After downtime a schedule runs once, for the latest time that it missed, and then at its next regular time.
 
 **Owners**

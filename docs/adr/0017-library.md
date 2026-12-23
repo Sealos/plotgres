@@ -37,7 +37,7 @@ With many questions and dashboards, a flat list is not enough. People want to pu
 
 **A person's own order.** Favourites are stored on the server, so they are there in every browser. What was opened last stays in the browser, as before: it changes with every visit, and storing it would tell the server who looks at what.
 
-**Owner, author and editor** are three people. The author never changes, the owner decides who sees something, and the last editor is who changed what it asks or shows. Where a question is used lists only dashboards that the person can see. Of the alerts and reports that depend on something, people see their own, administrators all, and editors how many others there are, because they can stop them.
+**Owner, author and editor** are three people. The author never changes, the owner decides who sees something, and the last editor is who changed what it asks or shows. Where a question is used lists only dashboards that the person can see. Of the alerts and reports that depend on something, people see their own, and administrators all. The question before something is deleted says that they stop, whether there are any or not.
 
 **Deleting a folder that is not empty needs a choice** about its contents: they move to the folder above, or go to the archive as far as the person may delete them. The answer of the server does not say what is in it, because that can include questions that this person may not see.
 

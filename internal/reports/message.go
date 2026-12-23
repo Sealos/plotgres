@@ -54,8 +54,9 @@ func (s *Service) message(name, owner string, parts []part) delivery.Message {
 
 // compose writes the message with what a run found when it is sent. It returns
 // delivery.ErrObsolete if nobody should get it any more: the report was changed, paused or
-// given to someone else, the recipient was removed, the owner may not see any of it or send the
-// dashboard any more, a connection does not allow it any more, or there is a newer one for the same recipient.
+// given to someone else, the recipient was removed, an email should have files now or should not, the owner may
+// not see any of it or send the dashboard any more, a connection does not allow it any more, or there is a newer
+// one for the same recipient.
 func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request) (delivery.Message, error) {
 	err := lockForMessage(ctx, tx, about.SubjectID)
 	if errors.Is(err, pgx.ErrNoRows) { // The report was deleted.
@@ -75,6 +76,8 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 	err = tx.QueryRow(ctx, `
 		SELECT r.name, r.dashboard_id::text, k.parts, u.id::text, u.name, u.role,
 			u.active AND s.paused_at IS NULL AND s.suspended_at IS NULL AND s.owner_id = k.owner_id
+				-- Whether there are files does not matter to Slack, which never gets any.
+				AND ($2 <> 'email' OR k.files = r.include_files)
 				AND EXISTS (SELECT FROM plotgres.report_destinations d WHERE d.report_id = k.report_id AND d.channel = $2 AND d.recipient = $3)
 				AND NOT EXISTS (SELECT FROM plotgres.deliveries n JOIN plotgres.report_runs later ON later.id = n.subject_id
 					WHERE n.kind = 'report' AND later.report_id = k.report_id AND later.scheduled_for > k.scheduled_for AND n.channel = $2 AND n.recipient = $3)

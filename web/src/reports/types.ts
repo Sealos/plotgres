@@ -19,6 +19,8 @@ export interface ReportRun {
   problem: string | null;
   /** How many cards could not be included. */
   missing: number;
+  /** Whether the next time came before it was done. `ran_at` is then when it should have run. */
+  missed: boolean;
   /** How many messages were left out, because the owner had as many as allowed. */
   dropped: number;
 }

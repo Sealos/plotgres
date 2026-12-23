@@ -1,53 +1,86 @@
 package reports
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
 
-func TestNumbers(t *testing.T) {
-	two, none := 2, 0
-	for _, test := range []struct {
-		style      numberStyle
-		text, want string
-	}{
-		{numberStyle{}, "1234567.890", "1,234,567.890"},
-		{numberStyle{}, "-1234", "-1,234"},
-		{numberStyle{}, "999", "999"},
-		{numberStyle{}, "9007199254740993", "9,007,199,254,740,993"},
-		{numberStyle{}, "1.5e-07", "0.00000015"},
-		{numberStyle{}, "3e+20", "300,000,000,000,000,000,000"},
-		{numberStyle{}, "NaN", "NaN"},
-		{numberStyle{}, "1e999999", "1e999999"},
-		{numberStyle{fromFiveDigits: true}, "2026", "2026"},
-		{numberStyle{fromFiveDigits: true}, "12026", "12,026"},
-		{numberStyle{kind: "plain"}, "12026", "12026"},
-		{numberStyle{decimals: &two, prefix: "€"}, "-1234.565", "-€1,234.57"},
-		{numberStyle{decimals: &none}, "-0.4", "0"},
-		{numberStyle{decimals: &none, suffix: " kg"}, "0.5", "1 kg"},
-		{numberStyle{kind: "percent"}, "0.12345", "12.35%"},
-		{numberStyle{kind: "percent"}, "0.5", "50%"},
-		{numberStyle{kind: "compact"}, "1234567", "1.23M"},
-		{numberStyle{kind: "compact"}, "999999", "1M"},
-		{numberStyle{kind: "compact"}, "0.012345", "0.0123"},
-		{numberStyle{kind: "compact"}, "0", "0"},
-		{numberStyle{kind: "compact"}, "-1500", "-1.5K"},
-		{numberStyle{kind: "compact", decimals: &two}, "1500", "1.50K"},
-	} {
-		if got := test.style.write(test.text); got != test.want {
-			t.Errorf("%+v writes %s as %s, want %s", test.style, test.text, got, test.want)
+// cases are what the tests of the web app check too, so that a report never shows another
+// number than the app.
+type cases struct {
+	Numbers []struct {
+		Style         style
+		Text, Written string
+	}
+	Cells   []struct{ Column, Text, Written string }
+	Changes []struct {
+		Style       style
+		Now, Before *string
+		Written     string
+	}
+	Lines []struct {
+		Name, Type string
+		Rows       [][]*string
+		Points     [][]string
+	}
+	Bars []struct {
+		Name    string
+		Rows    [][]*string
+		Lengths []float64
+	}
+	Pies []struct {
+		Name   string
+		Rows   [][]*string
+		Slices [][]string
+	}
+}
+
+type style struct {
+	Numbers, Prefix, Suffix string
+	Decimals                *int
+}
+
+func (s style) number() numberStyle {
+	return numberStyle{kind: s.Numbers, decimals: s.Decimals, prefix: s.Prefix, suffix: s.Suffix}
+}
+
+func readCases(t *testing.T) (c cases) {
+	t.Helper()
+	content, err := os.ReadFile("../../web/src/charts/reportCases.json")
+	if err == nil {
+		err = json.Unmarshal(content, &c)
+	}
+	if err != nil || len(c.Numbers)*len(c.Cells)*len(c.Changes)*len(c.Lines)*len(c.Bars)*len(c.Pies) == 0 {
+		t.Fatalf("the cases cannot be read: %v", err)
+	}
+	return c
+}
+
+func TestNumbersAreThoseOfTheApp(t *testing.T) {
+	c := readCases(t)
+	for _, test := range c.Numbers {
+		if got := test.Style.number().write(test.Text); got != test.Written {
+			t.Errorf("%+v writes %s as %s, want %s", test.Style, test.Text, got, test.Written)
+		}
+	}
+	for _, test := range c.Cells {
+		if got := styleOfColumn(test.Column, true).write(test.Text); got != test.Written {
+			t.Errorf("%s in the column %s is %s, want %s", test.Text, test.Column, got, test.Written)
+		}
+	}
+	for _, test := range c.Changes {
+		if got := test.Style.number().compare(test.Now, test.Before, "before"); got != test.Written {
+			t.Errorf("the change is %q, want %q", got, test.Written)
 		}
 	}
 }
 
-func TestChanges(t *testing.T) {
-	for _, test := range []struct{ now, before, want string }{
-		{"55", "50", "+5 (+10%) from 50"},
-		{"45.5", "50", "-4.5 (-9%) from 50"},
-		{"5", "-10", "+15 (+150%) from -10"},
-		{"5", "0", "+5 from 0"},
-		{"5", "5", "0 from 5"},
-		{"NaN", "5", ""},
-	} {
-		if got := (numberStyle{}).change(test.now, test.before); got != test.want {
-			t.Errorf("from %s to %s is %q, want %q", test.before, test.now, got, test.want)
+func TestNumbersThatAreTooLongStay(t *testing.T) {
+	for _, text := range []string{"1e999999", strings.Repeat("1", maxDigits+1)} {
+		if got := (numberStyle{}).write(text); got != text {
+			t.Errorf("%s is %s", text, got)
 		}
 	}
 }

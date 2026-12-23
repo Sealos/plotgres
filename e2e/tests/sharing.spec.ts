@@ -156,7 +156,7 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("alertdialog")).toContainText("Its public links stop at once");
     await screenshot(page, "archive-public-dashboard");
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete dashboard" }).click();
-    await expect(page.getByText("is in the archive now.")).toBeVisible();
+    await expect(page.getByRole("status").getByText(`${dashboard.name} is in the archive now.`)).toBeVisible();
     await visitor.reload();
     await expect(gone).toBeVisible();
 

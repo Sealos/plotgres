@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -194,13 +195,144 @@ func TestMissingCardsAreNamed(t *testing.T) {
 	for _, o := range owner.reportRuns(id)[0]["omitted"].([]any) {
 		reasons[o.(object)["title"]] += o.(object)["reason"].(string)
 	}
-	if run["missing"] != 6.0 || len(reasons) != 5 || !strings.Contains(reasons["Broken"], "42P01") || !strings.Contains(reasons["Needy"], "no default") {
+	if run["missing"] != 6.0 || len(reasons) != 6 || reasons["A card that was deleted"] != "Its question was deleted." || !strings.Contains(reasons[nil], "no access") || !strings.Contains(reasons["Broken"], "42P01") || !strings.Contains(reasons["Needy"], "no default") {
 		t.Errorf("%v are missing: %v", run["missing"], reasons)
 	}
 	wantTexts(t, "the email", readable(t, mail.Messages()[0]), []string{
 		"6 of 7 cards are missing.", "n: 12", "A card that cannot be shown", "The owner of this report has no access to it.", "Its question was deleted.",
 		"Personal", "shows each person other rows", "Kept", "does not allow its data in reports", "Broken", "Its query failed or took too long.", "Needy", "does not fit the settings",
 	}, []string{"Hidden", "42P01", "nowhere", "secret_column", "Closed", a.reader, "Gone"})
+
+	// Only what somebody may not see has no name.
+	text := a.dashboard(object{"kind": "text", "body": "Text", "x": 0, "y": 0, "width": 6, "height": 4})
+	id = owner.report(text["id"], weekly())
+	a.deliver(id)
+	a.exec(`INSERT INTO plotgres.report_omissions (run_id, card_id, reason) SELECT k.id, c, 'Too long.' FROM plotgres.report_runs k, unnest($2::uuid[]) c WHERE k.report_id = $1`,
+		id, []string{cardsOf(text)[0]["id"].(string), "ffffffff-0000-4000-8000-000000000000"})
+	var titles []string
+	for _, o := range owner.reportRuns(id)[0]["omitted"].([]any) {
+		titles = append(titles, fmt.Sprint(o.(object)["title"]))
+	}
+	if slices.Sort(titles); !slices.Equal(titles, []string{"A card that was deleted", "A text"}) {
+		t.Errorf("the missing cards are %q", titles)
+	}
+}
+
+// The next time replaces a report that is late, but it stays in the history.
+func TestMissedReportsAreInTheHistory(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail))
+	connection := a.connection()
+	board := a.dashboard(cardFor(a.question(connection, "SELECT 1 AS n")))
+	id := a.admin.report(board["id"], weekly("schedule", object{"frequency": "interval", "interval_minutes": 60}))
+	pass := func(interval string) {
+		a.exec("UPDATE plotgres.schedules SET next_run_at = now() - $1::text::interval, due_at = now() - $1::text::interval, updated_at = now() - interval '1 month'", interval)
+	}
+	recorded := func(count int) func() bool {
+		return func() bool {
+			return a.nothingDue() && scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.report_runs") == count
+		}
+	}
+	pass("3 hours 1 minute")
+	a.runJobs(recorded(2))
+	runs := a.admin.reportRuns(id)
+	if runs[0]["problem"] != nil || runs[0]["missed"] != false || runs[1]["missed"] != true || !strings.HasPrefix(fmt.Sprint(runs[1]["problem"]), "3 times in a row were missed. ") {
+		t.Errorf("the runs are %v", runs)
+	}
+	// A change of the schedule takes the time that is overdue away.
+	other := a.admin.report(board["id"], weekly())
+	a.exec("UPDATE plotgres.schedules SET next_run_at = now() - interval '1 day' WHERE id = $1", other)
+	for range 2 {
+		a.admin.send("PUT", "/api/reports/"+other, weekly("schedule", object{"frequency": "daily", "time": "08:00", "time_zone": "UTC"})).want(http.StatusOK)
+	}
+	if got := a.admin.reportRuns(other); len(got) != 1 || got[0]["missed"] != true || !strings.Contains(fmt.Sprint(got[0]["problem"]), "was changed before it could begin") {
+		t.Errorf("the runs after a change are %v", got)
+	}
+	a.admin.send("DELETE", "/api/reports/"+other, nil).want(http.StatusNoContent)
+	// One that waits for another attempt.
+	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "port", 1)).want(http.StatusOK)
+	a.runDue(func() bool {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.schedule_runs WHERE status = 'waiting'") == 1
+	})
+	a.admin.send("PUT", "/api/connections/"+connection, a.settings).want(http.StatusOK)
+	pass("1 second")
+	a.runJobs(recorded(4))
+	// Time went by faster than for the first one, so they are not in order.
+	runs = a.admin.reportRuns(id)
+	if runs[0]["problem"] != nil || !slices.ContainsFunc(runs, func(run object) bool {
+		return run["missed"] == true && strings.HasPrefix(fmt.Sprint(run["problem"]), "The next regular time came first. ")
+	}) {
+		t.Errorf("the runs are %v", runs)
+	}
+}
+
+// Slack gets no files, so nothing about them matters to a message that waits for it.
+func TestAChangeLeavesOtherMessagesAlone(t *testing.T) {
+	t.Parallel()
+	slack, bo := object{"channel": "slack", "recipient": "#sales"}, object{"channel": "email", "recipient": "bo@example.com"}
+	for name, test := range map[string]struct {
+		before, after []any // report fields
+		mails         int
+	}{
+		"an address is added":   {[]any{"include_files", true, "destinations", []object{slack}}, []any{"include_files", true, "destinations", []object{slack, bo}}, 0},
+		"an address is removed": {[]any{"include_files", true, "destinations", []object{slack, bo}}, []any{"include_files", true, "destinations", []object{slack}}, 0},
+		"files are added":       {[]any{"destinations", []object{slack, bo}}, []any{"include_files", true, "destinations", []object{slack, bo}}, 0},
+		"another name and time": {[]any{"include_files", true, "destinations", []object{slack, bo}},
+			[]any{"include_files", true, "destinations", []object{slack, bo}, "name", "Other", "schedule", object{"frequency": "daily", "time": "08:00", "time_zone": "UTC"}}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mail, workspace := (&testsmtp.Server{}).Start(t), new(testslack.Server).Start(t)
+			a := newAPI(t, withMail(mail))
+			a.useSlack(workspace)
+			a.admin.send("PUT", "/api/slack", viaToken()).want(http.StatusOK)
+			board := a.dashboard(cardFor(a.question(a.connection(), "SELECT 1 AS n")))
+			id := a.admin.report(board["id"], weekly(test.before...))
+			a.deliver(id)
+			a.admin.send("PUT", "/api/reports/"+id, weekly(test.after...)).want(http.StatusOK)
+			a.post()
+			a.awaitSent()
+			if len(workspace.Requests()) != 1 || len(mail.Messages()) != test.mails || a.contents() != 0 {
+				t.Errorf("%d messages to Slack, %d emails, %d parts", len(workspace.Requests()), len(mail.Messages()), a.contents())
+			}
+		})
+	}
+}
+
+// A report is changed for the dashboard as it is, not for one of which a part is older.
+func TestAChangeWaitsForTheDashboard(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail))
+	question := a.question(a.connection(), "SELECT {{n}}::int AS n", "parameters", []object{{"name": "n", "type": "integer", "required": true}})
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{{"name": "n", "label": "Number", "type": "integer"}},
+		"cards": []object{with(cardFor(question), "mappings", feeds("n", "n"))}}).want(http.StatusCreated).decode()
+	report := weekly("filters", object{"n": "7"})
+	id := a.admin.report(board["id"], report)
+	tx, err := a.metadata.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, sql := range []string{"SELECT FROM plotgres.dashboards FOR UPDATE", "DELETE FROM plotgres.dashboard_filters"} {
+		if _, err := tx.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answered := make(chan answer, 1)
+	go func() { answered <- a.admin.send("PUT", "/api/reports/"+id, report) }()
+	a.await("the wait of the change", func() bool {
+		var waits bool
+		if err := tx.QueryRow(t.Context(), "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY (pg_blocking_pids(pid)))").Scan(&waits); err != nil {
+			t.Fatal(err)
+		}
+		return waits || len(answered) > 0
+	})
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	(<-answered).wantError(http.StatusUnprocessableEntity, "unknown_filter")
 }
 
 func TestReportEndsWithTheAccess(t *testing.T) {
@@ -238,6 +370,15 @@ func TestAWaitingReportIsDropped(t *testing.T) {
 		"identity": {func(a *api, _ *person, connection, _ string) {
 			a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "expose_user_identity", true)).want(http.StatusOK)
 		}, true},
+		// Its own parts are deleted at once, and the others when the message is due.
+		"connection deleted": {func(a *api, _ *person, connection, _ string) {
+			question := scan[string](a.t, a.metadata, "SELECT id::text FROM plotgres.questions")
+			a.admin.destroy("question", question)
+			a.admin.send("DELETE", "/api/connections/"+connection, nil).want(http.StatusNoContent)
+			if a.contents() != 1 {
+				a.t.Errorf("%d parts are left of a connection that was deleted", a.contents())
+			}
+		}, false},
 		"paused": {func(_ *api, owner *person, _, id string) {
 			owner.send("POST", "/api/reports/"+id+"/pause", nil).want(http.StatusNoContent)
 		}, true},
@@ -255,7 +396,7 @@ func TestAWaitingReportIsDropped(t *testing.T) {
 		}, false},
 		"other content": {func(_ *api, owner *person, _, id string) {
 			owner.send("PUT", "/api/reports/"+id, weekly("include_files", true)).want(http.StatusOK)
-		}, true},
+		}, false},
 		"deleted": {func(_ *api, owner *person, _, id string) {
 			owner.send("DELETE", "/api/reports/"+id, nil).want(http.StatusNoContent)
 		}, true},

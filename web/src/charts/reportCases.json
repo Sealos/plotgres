@@ -1,0 +1,108 @@
+{
+  "numbers": [
+    { "style": {}, "text": "1234567.890", "written": "1,234,567.890" },
+    { "style": {}, "text": "2026", "written": "2,026" },
+    { "style": {}, "text": "1.5e-07", "written": "0.00000015" },
+    { "style": {}, "text": "3e+20", "written": "300,000,000,000,000,000,000" },
+    { "style": {}, "text": "0.500000000000000000000000", "written": "0.5" },
+    { "style": {}, "text": "NaN", "written": "NaN" },
+    { "style": { "suffix": " kg" }, "text": "-Infinity", "written": "-Infinity" },
+    { "style": { "numbers": "plain" }, "text": "12026.50", "written": "12026.50" },
+    { "style": { "decimals": 2, "prefix": "€" }, "text": "-1234.565", "written": "-€1,234.57" },
+    { "style": { "decimals": 0 }, "text": "-0.4", "written": "0" },
+    { "style": { "decimals": 0 }, "text": "2.5", "written": "3" },
+    { "style": { "numbers": "percent" }, "text": "0.12345", "written": "12.35%" },
+    { "style": { "numbers": "percent" }, "text": "0.5", "written": "50%" },
+    { "style": { "numbers": "percent" }, "text": "123.4", "written": "12,340%" },
+    { "style": { "numbers": "percent", "decimals": 1 }, "text": "5e-04", "written": "0.1%" },
+    { "style": { "numbers": "compact" }, "text": "0", "written": "0" },
+    { "style": { "numbers": "compact" }, "text": "1234567", "written": "1.23M" },
+    { "style": { "numbers": "compact" }, "text": "999999", "written": "1M" },
+    { "style": { "numbers": "compact" }, "text": "-1500", "written": "-1.5K" },
+    { "style": { "numbers": "compact" }, "text": "0.012345", "written": "0.0123" },
+    { "style": { "numbers": "compact" }, "text": "0.0001", "written": "0.0001" },
+    { "style": { "numbers": "compact" }, "text": "1234567000000000", "written": "1230T" },
+    { "style": { "numbers": "compact" }, "text": "1234567000000000000", "written": "1,230,000T" },
+    { "style": { "numbers": "compact", "decimals": 2 }, "text": "1500", "written": "1.50K" },
+    { "style": { "numbers": "compact", "decimals": 2 }, "text": "999999", "written": "1.00M" },
+    { "style": { "numbers": "compact", "decimals": 0 }, "text": "999.5", "written": "1K" }
+  ],
+  "cells": [
+    { "column": "total", "text": "2026", "written": "2026" },
+    { "column": "total", "text": "12345.60", "written": "12,345.60" },
+    { "column": "total", "text": "3.2e-25", "written": "3.2e-25" },
+    { "column": "total", "text": "1e+15", "written": "1e+15" },
+    { "column": "order_id", "text": "12345", "written": "12345" }
+  ],
+  "changes": [
+    { "style": {}, "now": "55", "before": "50", "written": "+5 (+10%) from 50, before" },
+    { "style": {}, "now": "45.5", "before": "50", "written": "-4.5 (-9%) from 50, before" },
+    { "style": {}, "now": "5", "before": "-10", "written": "+15 (+150%) from -10, before" },
+    { "style": {}, "now": "-15", "before": "-10", "written": "-5 (-50%) from -10, before" },
+    { "style": {}, "now": "5", "before": "0", "written": "+5 from 0, before" },
+    { "style": {}, "now": "5", "before": "5", "written": "0 (0%) from 5, before" },
+    { "style": {}, "now": "0", "before": "0", "written": "0 from 0, before" },
+    { "style": {}, "now": "5e-05", "before": "2e-05", "written": "+0.00003 (+150%) from 0.00002, before" },
+    { "style": {}, "now": "1.5e+15", "before": "1e+15", "written": "+500,000,000,000,000 (+50%) from 1,000,000,000,000,000, before" },
+    { "style": {}, "now": "1000", "before": "1", "written": "+999 (+99,900%) from 1, before" },
+    { "style": {}, "now": "100001", "before": "100000", "written": "+1 (less than 0.1%) from 100,000, before" },
+    { "style": {}, "now": "99999", "before": "100000", "written": "-1 (less than 0.1%) from 100,000, before" },
+    { "style": { "decimals": 0 }, "now": "10.4", "before": "10", "written": "+0.4 (+4%) from 10, before" },
+    { "style": { "numbers": "percent" }, "now": "0.5", "before": "0.49999", "written": "+0.001% (less than 0.1%) from 50%, before" },
+    { "style": {}, "now": "NaN", "before": "5", "written": "before: 5" },
+    { "style": {}, "now": "5", "before": "Infinity", "written": "before: Infinity" },
+    { "style": {}, "now": null, "before": "1234", "written": "before: 1,234" },
+    { "style": {}, "now": "5", "before": null, "written": "before: NULL" }
+  ],
+  "lines": [
+    {
+      "name": "dates in no order, one twice, one without a date and one without a value",
+      "type": "date",
+      "rows": [["2026-01-03", "3"], [null, "9"], ["2026-01-01", "1"], ["2026-01-02", null], ["2026-01-03", "4"], ["infinity", "8"], ["2025-12-31", "0"]],
+      "points": [["2025-12-31", "0"], ["2026-01-01", "1"], ["2026-01-03", "3"], ["2026-01-03", "4"]]
+    },
+    {
+      "name": "times with offsets",
+      "type": "timestamp with time zone",
+      "rows": [["2026-10-25 02:00:00+01", "3"], ["2026-10-25 02:30:00+02", "2"], ["2026-10-25 00:00:00+05:30", "1"], ["2026-10-25 02:30:00.5+02", "2.5"]],
+      "points": [["2026-10-25 00:00:00+05:30", "1"], ["2026-10-25 02:30:00+02", "2"], ["2026-10-25 02:30:00.5+02", "2.5"], ["2026-10-25 02:00:00+01", "3"]]
+    },
+    {
+      "name": "times that are all midnight",
+      "type": "timestamp without time zone",
+      "rows": [["2026-02-01 00:00:00", "2"], ["2026-01-01 00:00:00", "1"]],
+      "points": [["2026-01-01", "1"], ["2026-02-01", "2"]]
+    },
+    {
+      "name": "numbers, not by their text",
+      "type": "numeric",
+      "rows": [["10", "3"], ["9.5", "2"], ["NaN", "7"], ["-1", "1"], [null, "8"]],
+      "points": [["-1", "1"], ["9.5", "2"], ["10", "3"]]
+    },
+    {
+      "name": "text keeps the order of the result",
+      "type": "text",
+      "rows": [["b", "1"], [null, "2"], ["a", "3"], ["", "4"], ["c", "NaN"]],
+      "points": [["b", "1"], ["NULL", "2"], ["a", "3"], ["(empty)", "4"]]
+    },
+    {
+      "name": "text that looks like a time",
+      "type": "text",
+      "rows": [["2026-01-02 00:00:00", "1"], ["2026-01-01 00:00:00", "2"]],
+      "points": [["2026-01-02 00:00:00", "1"], ["2026-01-01 00:00:00", "2"]]
+    },
+    {
+      "name": "truth is text too",
+      "type": "boolean",
+      "rows": [["t", "1"], ["f", "2"]],
+      "points": [["true", "1"], ["false", "2"]]
+    }
+  ],
+  "bars": [
+    { "name": "in the order of the result", "rows": [["b", "5"], ["a", "10"], ["c", null], ["d", "NaN"], ["e", "0"]], "lengths": [0.5, 1, 0, 0, 0] },
+    { "name": "one below zero", "rows": [["a", "10"], ["b", "-5"]], "lengths": null }
+  ],
+  "pies": [
+    { "name": "the largest first", "rows": [["a", "5"], ["b", null], ["c", "10"], ["d", "5"], ["e", "0.5"]], "slices": [["c", "10"], ["a", "5"], ["d", "5"], ["e", "0.5"]] }
+  ]
+}

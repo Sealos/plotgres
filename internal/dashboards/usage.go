@@ -17,30 +17,17 @@ import (
 // Everything here says what stops when a question or a dashboard is made private or deleted. The packages of
 // alerts and reports are built on this one, so their tables are read here.
 
-// scheduled are the alerts or reports about something.
-type scheduled struct {
-	mine []questions.Named
-	// others is how many more there are, for those who could stop them. Whose they are and what they are
-	// called is nobody else's business.
-	others int
-}
-
-func findScheduled(ctx context.Context, tx pgx.Tx, user server.User, table, column, id string) (scheduled, error) {
-	found := scheduled{mine: []questions.Named{}}
+// findScheduled returns the alerts or reports about something: those of the user, and all for an administrator.
+// That others have some is not told, as in their own lists.
+func findScheduled(ctx context.Context, tx pgx.Tx, user server.User, table, column, id string) ([]questions.Named, error) {
+	found := []questions.Named{}
 	rows, _ := tx.Query(ctx, `
-		SELECT i.schedule_id::text, i.name, s.owner_id = $2 OR $3
+		SELECT i.schedule_id::text, i.name
 		FROM `+table+` i JOIN plotgres.schedules s ON s.id = i.schedule_id
-		WHERE i.`+column+` = $1 ORDER BY lower(i.name), i.schedule_id`, id, user.ID, user.Role == server.RoleAdministrator)
-	var (
-		item questions.Named
-		mine bool
-	)
-	_, err := pgx.ForEachRow(rows, []any{&item.ID, &item.Name, &mine}, func() error {
-		if mine {
-			found.mine = append(found.mine, item)
-		} else if user.Role != server.RoleViewer {
-			found.others++
-		}
+		WHERE i.`+column+` = $1 AND (s.owner_id = $2 OR $3) ORDER BY lower(i.name), i.schedule_id`, id, user.ID, user.Role == server.RoleAdministrator)
+	var item questions.Named
+	_, err := pgx.ForEachRow(rows, []any{&item.ID, &item.Name}, func() error {
+		found = append(found, item)
 		return nil
 	})
 	if err != nil {
@@ -53,9 +40,8 @@ func findScheduled(ctx context.Context, tx pgx.Tx, user server.User, table, colu
 // with its alerts.
 func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 	answer := struct {
-		Dashboards  []questions.Named `json:"dashboards"`
-		Alerts      []questions.Named `json:"alerts"`
-		OtherAlerts int               `json:"other_alerts"`
+		Dashboards []questions.Named `json:"dashboards"`
+		Alerts     []questions.Named `json:"alerts"`
 	}{Dashboards: []questions.Named{}}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if _, _, err := questions.Open(ctx, tx, user, id); err != nil {
@@ -69,8 +55,7 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 		for _, d := range found {
 			answer.Dashboards = append(answer.Dashboards, questions.Named{ID: d.ID, Name: d.Name})
 		}
-		alerts, err := findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id)
-		answer.Alerts, answer.OtherAlerts = alerts.mine, alerts.others
+		answer.Alerts, err = findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id)
 		return err
 	})
 }
@@ -79,16 +64,15 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 // also their number while public links are turned off for all, because they count again afterwards.
 func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 	var answer struct {
-		Reports      []questions.Named `json:"reports"`
-		OtherReports int               `json:"other_reports"`
-		PublicLinks  int               `json:"public_links"`
+		Reports     []questions.Named `json:"reports"`
+		PublicLinks int               `json:"public_links"`
 	}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if err := library.RequireDashboard(ctx, tx, user, id); err != nil {
 			return err
 		}
-		reports, err := findScheduled(ctx, tx, user, "plotgres.reports", "dashboard_id", id)
-		answer.Reports, answer.OtherReports = reports.mine, reports.others
+		var err error
+		answer.Reports, err = findScheduled(ctx, tx, user, "plotgres.reports", "dashboard_id", id)
 		if err != nil || user.Role == server.RoleViewer {
 			return err
 		}

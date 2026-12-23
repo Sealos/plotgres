@@ -109,7 +109,7 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
             ))}
           </fieldset>
         )}
-        <TimingFields timing={timing} label="Send it" atMostHourly />
+        <TimingFields timing={timing} label="Send it" leastMinutes={60} />
       </FormFields>
       <TimingWords timing={timing} />
       <FormFields saving={pending}>

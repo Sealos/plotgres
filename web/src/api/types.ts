@@ -480,16 +480,14 @@ export interface AuditEvent {
 /** Where a question is used, as far as the person may see it. */
 export interface QuestionUsage {
   dashboards: readonly Named[];
+  /** Those of the person, or all for an administrator. */
   alerts: readonly Named[];
-  /** How many alerts of other people there are. Viewers are not told. */
-  other_alerts: number;
 }
 
 /** What depends on a dashboard. */
 export interface DashboardUsage {
+  /** Those of the person, or all for an administrator. */
   reports: readonly Named[];
-  /** The same for reports. */
-  other_reports: number;
   /** How many public links show it. Viewers are not told. */
   public_links: number;
 }

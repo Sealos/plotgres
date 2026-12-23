@@ -111,7 +111,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
 | `embed_origins` | origin, position. The sites that may show public links |
 | `executions` | user_id, share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
-| `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, paused_at, paused_by_owner, suspended_at |
+| `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
 | `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation |
@@ -122,7 +122,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `reports` | schedule_id, dashboard_id, name, include_files |
 | `report_filters` | report_id, filter_id (not a foreign key), value |
 | `report_destinations` | report_id, position, channel, recipient |
-| `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, parts, dropped |
+| `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, missed, parts, files, dropped |
 | `report_omissions` | run_id, card_id, reason |
 | `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |
@@ -179,7 +179,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Delete something in the archive for good | its owner or an administrator, who may also edit it |
 | Duplicate a question | editor with the level needed to edit it |
 | Find a question by its SQL | editor with `sql` |
-| Mark favourites, see where something is used | whoever may open it. Of alerts and reports, one's own, and as an editor how many others there are |
+| Mark favourites, see where something is used | whoever may open it. Of alerts and reports only one's own, or all as an administrator |
 | Schedule a question, change or remove its schedule | editor with the level needed to edit it. Whoever saves the schedule becomes its owner |
 | See a stored result, and when the question runs | `view` on the connection, each time |
 | Make an alert on a question, try and change one's own | `view` on the connection. Every check needs it too |

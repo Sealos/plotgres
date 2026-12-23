@@ -49,8 +49,10 @@ func (r *report) content() content {
 }
 
 func (c content) same(other content) bool {
-	return c.dashboardID == other.dashboardID && c.files == other.files && maps.Equal(c.values, other.values)
+	return c.dashboardID == other.dashboardID && c.files == other.files && c.sameValues(other)
 }
+
+func (c content) sameValues(other content) bool { return maps.Equal(c.values, other.values) }
 
 // find returns a report, or access.ErrNotFound. The caller checks who asks.
 func find(ctx context.Context, db access.DB, id string) (*report, error) {

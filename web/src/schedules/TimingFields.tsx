@@ -12,22 +12,28 @@ const choices: readonly { value: Choice; label: string }[] = [
 ];
 const minutes = [5, 10, 15, 30];
 
+/** Those that the server accepts, with the chosen one, which can come from the API. */
+const intervalsFrom = (least: number, chosen: number) =>
+  [...new Set([...minutes, chosen])].filter((value) => value >= least).sort((a, b) => a - b);
+
 /** Those that the browser knows, and the chosen one. */
 const timeZones = (chosen: string) => [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), chosen])].sort();
 
-export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed }, label = "Run it", autoFocus = false, atMostHourly = false }: {
+export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed }, label = "Run it", autoFocus = false, leastMinutes = 5 }: {
   timing: Timing;
   label?: string;
   autoFocus?: boolean;
-  atMostHourly?: boolean;
+  /** The shortest interval that the server accepts for this kind of job. */
+  leastMinutes?: number;
 }) {
+  const intervals = intervalsFrom(leastMinutes, fields.interval_minutes);
   return (
     <>
       <Select
         name="frequency"
         label={label}
         data-autofocus={autoFocus || undefined}
-        options={atMostHourly ? choices.filter(({ value }) => value !== "interval" || value === choice) : choices}
+        options={choices.flatMap((option) => (option.value !== "interval" || leastMinutes < 60 ? [option] : intervals.length === 0 ? [] : [{ ...option, label: "At another interval" }]))}
         value={choice}
         onChange={(event) => { setChoice(event.target.value as Choice); }}
       />
@@ -37,7 +43,7 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
           label="Minutes between two runs"
           value={String(fields.interval_minutes)}
           onChange={(event) => { set({ interval_minutes: Number(event.target.value) }); }}
-          options={[...new Set([...minutes, fields.interval_minutes])].sort((a, b) => a - b).map((value) => ({ value: String(value), label: String(value) }))}
+          options={intervals.map((value) => ({ value: String(value), label: String(value) }))}
         />
       )}
       {choice === "weekly" && (

@@ -18,7 +18,9 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 **What a run does**
 
 - It opens the dashboard as its owner, at that time, and runs the question of each card with the same code as a person who looks at it. The queries wait behind people and count within the limits of each connection. They are in the history, marked as scheduled. It does not read a [stored result](0014-stored-results.md), which can be old.
-- The cards run one after the other, and an instance runs one report at a time. All cards together have 15 minutes. So reports hold up neither people nor other jobs.
+- The cards run one after the other, and an instance runs one report at a time. So reports hold up neither people nor other jobs. All cards together have 5 minutes, as in the preview: a report that can be previewed can be sent, and the others do not wait long for it.
+- **The owners take turns.** The next report is that of whoever had one least recently, and among those of one person the one that has been due longest. Another attempt is a turn too. So 20 slow reports of one person delay someone else by one of them.
+- **No time vanishes from the history.** If the next time comes before a report was done, or before it could begin, the history has it as missed, with the reason. Several times in a row that nobody began are one entry with their number, of which a calendar counts at most two months. If its owner changes the schedule of a report that is overdue, that is an entry too. An entry has the time when the report should have run, and is deleted when that is older than the history is kept.
 - A card that could not be included has its place, with a reason for people who do not know Plotgres. The history has the reason for the owner, with the error code. A card that the owner may not see has no name, not even for the owner, because its title can reveal something.
 - If a database was away or busy, the whole report is tried again, as every job. Only the last attempt goes out with cards that are missing for that reason.
 - **If no card with a question may be included, nothing is sent**, also not the texts. So a report ends when its owner loses the access.
@@ -30,8 +32,15 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 
 - Messages are otherwise written when they are sent, and their text is not stored ([ADR 12](0012-messages.md)). For a report, that would run every query again for each recipient and each attempt, and recipients would get different numbers.
 - So what a run finds is in `report_contents`, compressed and then encrypted with AES-256-GCM and the key of the passwords. There is one row for each card. Each is bound to the run, to its place and to how many there are.
-- **It is deleted in the transaction that records the end of the last message**, whether that was sent, failed or was cancelled. Messages are tried for 24 hours, so this is the longest time. It is also deleted at once when the report is paused by its owner, gets other content or is deleted, when the dashboard goes to the archive, when a connection is deleted, and when a connection must not be in reports any more. What an instance left behind is deleted after 2 days.
-- Before each sending, the access of the owner to every connection in it is checked again, also to those of which it has only the name of a card that is missing, and whether the owner may still see the dashboard and each question. If any of it is lost, or the report was paused, given to someone else or has a newer run for the same recipient, the message is cancelled.
+- **It is deleted in the transaction that records the end of the last message**, whether that was sent, failed or was cancelled. Messages are tried for 24 hours, so this is the longest time while an instance runs. What was left behind is deleted after 2 days.
+- **All of it is deleted at once**, in the same transaction, when its owner pauses the report or changes the values of its filters, when the report or its dashboard is deleted, also if the dashboard only goes to the archive, and when a connection with data in it must not be in reports any more. When a connection is deleted, only its parts are deleted at once.
+- **Everything else is found before each sending**, and cancels the message. Until then nobody gets it, but what the run found stays, until the next attempt of the last message. That is the case if
+  - the owner lost the access to a connection in it, also to one of which it has only the name of a card that is missing, or was deactivated,
+  - an administrator paused the report or gave it to someone else,
+  - the recipient was removed, or there is a newer run for the same one,
+  - it is an email, and the report now has files and had none, or the other way round,
+  - a part is gone, because its connection was deleted.
+- A change that does not concern a message leaves it alone. A message to Slack still arrives after an email address was added, or files were chosen.
 - The text of the message, with the name of the owner and the link, is still written when it is sent.
 
 **What a message has**
@@ -53,7 +62,8 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 
 - **There is no headless browser**, which would add several hundred megabytes to an image of about 20, and a large target.
 - Bars and slices with one series have a bar beside each row, made of table cells. A line with one series is drawn with up to 30 columns, also of table cells, and as block characters such as ▁▃▂█ in plain text and in Slack. Beside it are its first, last, lowest and highest value. Both need no picture, work with blocked images, and say most of what such a chart says at a glance.
-- Charts with several series, scatter plots and pivot tables are tables. The link shows the chart.
+- Charts with several series, scatter plots and pivot tables are tables of the rows of the result. The link shows the chart.
+- **A report never shows another number than the app.** The points of a line are in the order of its axis and not in that of the result, the slices of a pie begin with the largest, and values have the format of the chart. The server does this again in Go, so `web/src/charts/reportCases.json` has cases that the tests of both sides check. Two things differ, and neither is another number: the language is always English, and dates are written as 2026-01-31.
 
 **Before it is saved**
 

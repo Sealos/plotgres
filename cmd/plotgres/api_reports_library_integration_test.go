@@ -67,6 +67,9 @@ func TestReportsOfTheArchiveStandStill(t *testing.T) {
 		t.Errorf("messages = %q, and the report ran %d times", got, len(a.admin.reportRuns(report)))
 	}
 
+	a.exec("UPDATE plotgres.schedules SET next_run_at = now() - interval '15 days', due_at = now() - interval '15 days', updated_at = now() - interval '20 days' WHERE id = $1", report)
+	// Otherwise the earlier run would be the newer one.
+	a.exec("UPDATE plotgres.report_runs SET scheduled_for = scheduled_for - interval '30 days' WHERE report_id = $1", report)
 	owner.send("POST", "/api/library/restore", these(ref("dashboard", dashboard))).want(http.StatusNoContent)
 	if by := colleague.reportOf(paused)["paused"].(object)["by"]; by != "owner" {
 		t.Errorf("the report that was paused before is paused by %v", by)
@@ -74,7 +77,14 @@ func TestReportsOfTheArchiveStandStill(t *testing.T) {
 	if r := colleague.reportOf(report); r["paused"] != nil || r["dashboard"].(object)["id"] != dashboard {
 		t.Errorf("the report is %v", r)
 	}
-	a.runDue(func() bool { return len(a.admin.reportRuns(report)) == 2 })
+	// Once for the times that it missed there, and once for the latest.
+	a.runJobs(func() bool { return len(a.admin.reportRuns(report)) == 3 })
+	missed := slices.ContainsFunc(a.admin.reportRuns(report), func(run object) bool {
+		return run["missed"] == true && strings.Contains(run["problem"].(string), "in the archive")
+	})
+	if !missed {
+		t.Errorf("the history does not say why times are missing: %v", a.admin.reportRuns(report))
+	}
 	a.awaitSent()
 	if got := titles(mail); !slices.Contains(got, "bo Weekly numbers") || slices.Contains(got, "bo Paused") {
 		t.Errorf("messages = %q", got)
@@ -190,14 +200,13 @@ func TestUsageHasAlertsAndReports(t *testing.T) {
 	dashboard := owner.dashboardIn("", cardFor(question))
 	alert, report := colleague.alert(question, returnsRows), colleague.report(dashboard, weekly())
 	for _, test := range []struct {
-		who    *person
-		mine   bool
-		others float64
-	}{{owner, false, 1}, {colleague, true, 0}, {viewer, false, 0}, {a.admin, true, 0}} {
+		who  *person
+		mine bool
+	}{{owner, false}, {colleague, true}, {viewer, false}, {a.admin, true}} {
 		for path, want := range map[string][2]string{"/api/questions/" + question: {"alerts", alert}, "/api/dashboards/" + dashboard: {"reports", report}} {
 			got := test.who.send("GET", path+"/usage", nil).want(http.StatusOK).decode()
 			mine := got[want[0]].([]any)
-			if got["other_"+want[0]] != test.others || (len(mine) == 1) != test.mine || test.mine && mine[0].(object)["id"] != want[1] {
+			if (len(mine) == 1) != test.mine || test.mine && mine[0].(object)["id"] != want[1] {
 				t.Errorf("%s finds %v", path, got)
 			}
 		}
