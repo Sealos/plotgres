@@ -443,6 +443,13 @@ gh attestation verify plotgres-1.2.3.tgz --repo Sealos/plotgres \
   --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
 ```
 
+For [the program without Docker](installation.md#without-docker), from version 0.3.0 on:
+
+```sh
+gh attestation verify plotgres_linux_amd64.tar.gz --repo Sealos/plotgres \
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
+```
+
 A tag such as `latest` moves. To run exactly what you checked, use the digest that the command prints.
 
 ## Report a vulnerability

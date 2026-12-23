@@ -5,6 +5,7 @@
 !cmd
 !internal
 !web
+!scripts/go-licences.sh
 web/dist
 web/demo/dist
 web/demo/generated
