@@ -74,7 +74,7 @@ test.describe("as an administrator", () => {
     await expect(settings.getByText("Each site must be an address")).toBeVisible();
     await settings.getByLabel("Sites that may show them in a frame").fill("https://intranet.example.com");
     await settings.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("Saved. Public links are allowed.")).toBeVisible();
+    await expect(page.getByRole("status").getByText("Saved. Public links are allowed.")).toBeVisible();
     await settings.scrollIntoViewIfNeeded();
     await screenshot(page, "sharing-settings");
   });
