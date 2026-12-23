@@ -151,8 +151,8 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	h.mu.Unlock()
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql) VALUES ($1, $2, $3, $4, $5, $6)`,
-			id, user.ID, j.connectionID, j.questionID, j.kind, j.sql)
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, scheduled) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			id, user.ID, j.connectionID, j.questionID, j.kind, j.sql, j.scheduled)
 		if err != nil || !j.export {
 			return err
 		}
@@ -372,10 +372,13 @@ type entry struct {
 	SQL        *string          `json:"sql"`
 	// SQLCut is whether SQL is only the beginning.
 	SQLCut bool `json:"sql_cut"`
+	// Scheduled is whether a schedule of the user ran it.
+	Scheduled bool `json:"scheduled"`
 }
 
+// listOwn leaves out what schedules ran: people look for what they wrote.
 func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
-	s.list(w, r, newestFirst, "e.user_id = $1", server.CurrentUser(r.Context()).ID)
+	s.list(w, r, newestFirst, "e.user_id = $1 AND NOT e.scheduled", server.CurrentUser(r.Context()).ID)
 }
 
 // listAll can be filtered by user_id, connection_id and status, and sorted by
@@ -542,7 +545,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.connection_id
+			c.id, c.name, q.id, q.name, q.connection_id, e.scheduled
 		FROM plotgres.executions e
 		JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
@@ -577,7 +580,7 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		connectionID, connectionName, questionID, questionName, questionOn *string
 	)
 	err := row.Scan(&e.ID, &e.User.ID, &e.User.Name, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionOn)
+		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &e.Scheduled)
 	if err != nil {
 		return entry{}, err
 	}

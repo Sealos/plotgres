@@ -31,6 +31,9 @@ type User struct {
 	// SessionID is that of the session in which they sent it. It stays the same if the
 	// session gets a new token meanwhile.
 	SessionID string
+	// Scheduled is whether a schedule of theirs acts for them, so that there is no session.
+	// Only WithOwner sets it.
+	Scheduled bool
 }
 
 // ErrNotSignedIn is what Options.Authenticate returns for a request without a
@@ -61,6 +64,13 @@ func WithCurrentUser(ctx context.Context, user User) (context.Context, error) {
 		return nil, ErrRoleTooLow
 	}
 	return context.WithValue(ctx, userKey, user), nil
+}
+
+// WithOwner makes CurrentUser return the owner of a schedule, for work that no request
+// started. The caller makes sure that they are active.
+func WithOwner(ctx context.Context, owner User) context.Context {
+	owner.SessionID, owner.Scheduled = "", true
+	return context.WithValue(context.WithValue(ctx, policyKey, SignedIn), userKey, owner)
 }
 
 // permits reports whether a signed-in user with this role satisfies the policy.

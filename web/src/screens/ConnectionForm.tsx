@@ -89,6 +89,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     byteLimitMegabytes: number("byteLimitMegabytes"),
     timeZone: text("timeZone"),
     exposeUserIdentity: values.has("exposeUserIdentity"),
+    forbidStoredResults: values.has("forbidStoredResults"),
     allowServerPrograms: values.has("allowServerPrograms"),
   };
 }
@@ -262,9 +263,15 @@ export function ConnectionForm({
               defaultChecked={initial.exposeUserIdentity}
               hint={
                 <>
-                  For row-level security. Policies can read the user from <code>plotgres.user</code>.
+                  For row-level security. Policies can read the user from <code>plotgres.user</code>. Its questions then cannot be scheduled.
                 </>
               }
+            />
+            <Checkbox
+              name="forbidStoredResults"
+              label="Do not store results"
+              defaultChecked={initial.forbidStoredResults}
+              hint="Questions on this connection cannot be scheduled then. Results that are stored now are deleted."
             />
           </Section>
 

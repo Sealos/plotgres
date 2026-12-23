@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -30,19 +31,22 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodGet, Path: "/api/schedules", Access: server.Administrator, Handler: http.HandlerFunc(s.listSchedules)},
 		{Method: http.MethodPut, Path: "/api/schedules/{id}/owner", Access: server.Administrator, Handler: http.HandlerFunc(s.reassign)},
+		{Method: http.MethodPost, Path: "/api/schedules/{id}/pause", Access: server.Administrator, Handler: http.HandlerFunc(s.pause)},
 		{Method: http.MethodPost, Path: "/api/schedules/{id}/resume", Access: server.Administrator, Handler: http.HandlerFunc(s.resume)},
 		{Method: http.MethodGet, Path: "/api/schedule-runs", Access: server.Administrator, Handler: http.HandlerFunc(s.listRuns)},
 	}
 }
 
-type ownerBody struct {
+// Owner is the user whose access a job has.
+type Owner struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// Active is false if the schedule stands still until it has another owner.
 	Active bool `json:"active"`
 }
 
-type runBody struct {
+// LastRun is one time that a job ran, as the API shows it.
+type LastRun struct {
 	ID           string     `json:"id"`
 	Status       string     `json:"status"`
 	Failures     int        `json:"failures"` // attempts that failed or were lost
@@ -52,24 +56,31 @@ type runBody struct {
 	Error        *string    `json:"error"`
 }
 
-type pauseBody struct {
+// Pause says since when a schedule stands still, and why.
+type Pause struct {
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason"`
 }
 
-const pauseReason = "Plotgres stopped several times in a row while this ran. Perhaps it needs too much memory."
+const (
+	crashReason = "Plotgres stopped several times in a row while this ran. Perhaps it needs too much memory."
+	adminReason = "An administrator paused it."
+)
 
-type scheduleBody struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Title     string    `json:"title"`
-	Owner     ownerBody `json:"owner"`
-	Schedule  Schedule  `json:"schedule"`
-	NextRunAt time.Time `json:"next_run_at"`
+// State is a schedule with what it did last, as the API shows it.
+type State struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	// Subject is what it is about, or nil for a kind of a newer version.
+	Subject   *audit.Target `json:"subject"`
+	Owner     Owner         `json:"owner"`
+	Schedule  Schedule      `json:"schedule"`
+	NextRunAt time.Time     `json:"next_run_at"`
 	// Paused is nil unless the schedule waits for someone to act.
-	Paused *pauseBody `json:"paused"`
+	Paused *Pause `json:"paused"`
 	// LastRun can still be running. It is nil before the first one.
-	LastRun *runBody `json:"last_run"`
+	LastRun *LastRun `json:"last_run"`
 }
 
 // listSchedules answers with all of them, those that run next first.
@@ -80,32 +91,83 @@ func (s *Service) listSchedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
-		Schedules []scheduleBody `json:"schedules"`
+		Schedules []State `json:"schedules"`
 	}{schedules})
 }
 
-func (s *Service) schedules(ctx context.Context) ([]scheduleBody, error) {
-	rows, _ := s.db.Query(ctx, `
-		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at,
+func (s *Service) schedules(ctx context.Context) ([]State, error) {
+	schedules, err := states(ctx, s.db, nil)
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string][]string{}
+	for _, b := range schedules {
+		ids[b.Kind] = append(ids[b.Kind], b.ID)
+	}
+	subjects, err := s.subjects(ctx, s.db, ids)
+	for i := range schedules {
+		if subject, known := subjects[schedules[i].ID]; known {
+			schedules[i].Title, schedules[i].Subject = subject.Name, &subject
+		}
+	}
+	return schedules, err
+}
+
+// Find returns a schedule without its title, or access.ErrNotFound. It is for the feature
+// that the schedule belongs to, which decides who may see what of it.
+func Find(ctx context.Context, db access.DB, id string) (State, error) {
+	found, err := states(ctx, db, &id)
+	if err != nil {
+		return State{}, err
+	}
+	if len(found) == 0 {
+		return State{}, access.ErrNotFound
+	}
+	return found[0], nil
+}
+
+// LastEnded returns the latest run of a schedule that is over, or nil if there is none.
+func LastEnded(ctx context.Context, db access.DB, id string) (*LastRun, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT id::text, status, failures, scheduled_for, started_at, ended_at, error FROM plotgres.schedule_runs
+		WHERE schedule_id = $1 AND ended_at IS NOT NULL ORDER BY started_at DESC, id DESC LIMIT 1`, id)
+	last, err := pgx.CollectExactlyOneRow(rows, pgx.RowToAddrOfStructByPos[LastRun])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil //nolint:nilnil // There is none, which is not an error.
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the last run of a schedule: %w", err)
+	}
+	return last, nil
+}
+
+func states(ctx context.Context, db access.DB, only *string) ([]State, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at, s.losses,
 			r.id::text, r.status, r.failures, r.scheduled_for, r.started_at, r.ended_at, r.error, `+scheduleColumns+`
 		FROM plotgres.schedules s
 		JOIN plotgres.users u ON u.id = s.owner_id
 		LEFT JOIN LATERAL (
 			SELECT * FROM plotgres.schedule_runs WHERE schedule_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1) r ON true
-		ORDER BY s.next_run_at, s.id`)
-	schedules, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (scheduleBody, error) {
+		WHERE $1::uuid IS NULL OR s.id = $1
+		ORDER BY s.next_run_at, s.id`, only)
+	schedules, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (State, error) {
 		var (
-			b                       scheduleBody
+			b                       State
 			runID, status           *string
 			failures                *int
 			scheduledFor, startedAt *time.Time
 			pausedAt                *time.Time
-			run                     runBody
+			losses                  int
+			run                     LastRun
 		)
-		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt,
+		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt, &losses,
 			&runID, &status, &failures, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
 		if pausedAt != nil {
-			b.Paused = &pauseBody{*pausedAt, pauseReason}
+			b.Paused = &Pause{*pausedAt, crashReason}
+			if losses == 0 {
+				b.Paused.Reason = adminReason
+			}
 		}
 		if err == nil && runID != nil {
 			run.ID, run.Status, run.Failures, run.ScheduledFor, run.StartedAt = *runID, *status, *failures, *scheduledFor, *startedAt
@@ -116,42 +178,33 @@ func (s *Service) schedules(ctx context.Context) ([]scheduleBody, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list schedules: %w", err)
 	}
-	ids := map[string][]string{}
-	for _, b := range schedules {
-		ids[b.Kind] = append(ids[b.Kind], b.ID)
-	}
-	titles, err := s.titles(ctx, s.db, ids)
-	for i := range schedules {
-		schedules[i].Title = titles[schedules[i].ID]
-	}
-	return schedules, err
+	return schedules, nil
 }
 
-// titles asks each kind for those of its schedules. A kind of a newer version has none.
-func (s *Service) titles(ctx context.Context, db access.DB, ids map[string][]string) (map[string]string, error) {
-	all := map[string]string{}
+// subjects asks each kind for those of its schedules. A kind of a newer version has none.
+func (s *Service) subjects(ctx context.Context, db access.DB, ids map[string][]string) (map[string]audit.Target, error) {
+	all := map[string]audit.Target{}
 	for name, ids := range ids {
 		kind, known := s.kinds[name]
 		if !known {
 			continue
 		}
-		titles, err := kind.Titles(ctx, db, ids)
+		subjects, err := kind.Subjects(ctx, db, ids)
 		if err != nil {
-			return nil, fmt.Errorf("name the schedules of %s: %w", name, err)
+			return nil, fmt.Errorf("find what the schedules of %s are about: %w", name, err)
 		}
-		for id, title := range titles {
-			all[id] = title
-		}
+		maps.Copy(all, subjects)
 	}
 	return all, nil
 }
 
 type historyBody struct {
-	runBody
-	ScheduleID string    `json:"schedule_id"`
-	Kind       string    `json:"kind"`
-	Title      string    `json:"title"`
-	Owner      ownerBody `json:"owner"` // of the last attempt
+	LastRun
+	ScheduleID string        `json:"schedule_id"`
+	Kind       string        `json:"kind"`
+	Title      string        `json:"title"`
+	Subject    *audit.Target `json:"subject"`
+	Owner      Owner         `json:"owner"` // of the last attempt
 }
 
 // listRuns answers with one page, newest first. It can be filtered by schedule_id and
@@ -222,9 +275,11 @@ func (s *Service) history(r *http.Request) ([]historyBody, error) {
 			ids[b.Kind] = append(ids[b.Kind], b.ScheduleID)
 		}
 	}
-	titles, err := s.titles(r.Context(), s.db, ids)
+	subjects, err := s.subjects(r.Context(), s.db, ids)
 	for i := range runs {
-		runs[i].Title = titles[runs[i].ScheduleID]
+		if subject, known := subjects[runs[i].ScheduleID]; known {
+			runs[i].Title, runs[i].Subject = subject.Name, &subject
+		}
 	}
 	return runs, err
 }
@@ -240,6 +295,28 @@ func (s *Service) reassign(w http.ResponseWriter, r *http.Request) {
 	}
 	s.change(w, r, "schedule reassigned", func(ctx context.Context, tx pgx.Tx, id string) error {
 		return s.changeOwner(ctx, tx, id, in.OwnerID)
+	})
+}
+
+// pause keeps a schedule from running until an administrator resumes it. A run in
+// progress goes on.
+func (s *Service) pause(w http.ResponseWriter, r *http.Request) {
+	s.change(w, r, "schedule paused", func(ctx context.Context, tx pgx.Tx, id string) error {
+		if _, err := lock(ctx, tx, id); err != nil {
+			return err
+		}
+		var kind string
+		// Without losses, it was not a job that crashed: see Change and states.
+		err := tx.QueryRow(ctx, `
+			UPDATE plotgres.schedules SET losses = 0, paused_at = now(), updated_at = now()
+			WHERE id = $1 AND paused_at IS NULL RETURNING kind`, id).Scan(&kind)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // It is already.
+		}
+		if err != nil {
+			return fmt.Errorf("pause a schedule: %w", err)
+		}
+		return s.audit(ctx, tx, audit.SchedulePaused, id, kind)
 	})
 }
 
@@ -317,11 +394,11 @@ func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string
 }
 
 func (s *Service) audit(ctx context.Context, tx pgx.Tx, action audit.Action, id, kind string, changes ...audit.Change) error {
-	titles, err := s.titles(ctx, tx, map[string][]string{kind: {id}})
+	subjects, err := s.subjects(ctx, tx, map[string][]string{kind: {id}})
 	if err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, audit.Event{
-		Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Schedule(id, titles[id]), Changes: changes,
+		Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Schedule(id, subjects[id].Name), Changes: changes,
 	})
 }

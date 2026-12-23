@@ -30,13 +30,13 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 
 - A run has five attempts, with 1, 2, 4 and 8 minutes between them. Only attempts that failed, or were lost with their instance, count. A run that is given back because the server stops, or because the owner changed, goes on at once with as many attempts left as before. A kind can say that another attempt is useless.
 - When a regular time has come, it replaces the run that is still open, whatever that one waits for. The old run ends as `replaced`, or as `failed` if it had no attempt left. The new one has its own time and all five attempts. A run in progress is not stopped for that.
-- A job that crashes Plotgres does not do so for ever. The schedule counts how often in a row an instance disappeared while it ran, also across runs that replace each other. After five times it is paused, and administrators see why. It starts again when someone changes it, gives it to another owner or resumes it. Any attempt that ends by itself, well or not, sets the count back to zero. One that is given back by a requested stop leaves it as it is.
+- A job that crashes Plotgres does not do so for ever. The schedule counts how often in a row an instance disappeared while it ran, also across runs that replace each other. After five times it is paused, and administrators see why. It starts again when someone changes it, gives it to another owner or resumes it. One that an administrator paused does not start again when its owner changes it. Any attempt that ends by itself, well or not, sets the count back to zero. One that is given back by a requested stop leaves it as it is.
 - After downtime a schedule runs once, for the latest time that it missed, and then at its next regular time.
 
 **Owners**
 
 - A job has the current access of the owner of its schedule. The owner is read again for each attempt. If the role or the email changes meanwhile, the attempt is stopped and another one starts. The kind checks the access as a request would.
-- Schedules of a deactivated user stand still. A run in progress is told to stop within half a minute and ends as `canceled`. An administrator can give the schedule to someone else, which is an audit event. A schedule that is overdue then runs once, soon.
+- Schedules of a deactivated user stand still. A run in progress is told to stop within half a minute and ends as `canceled`. A query of a [scheduled question](0014-stored-results.md) stops sooner. An administrator can give the schedule to someone else, which is an audit event. A schedule that is overdue then runs once, soon.
 
 **People first**
 
@@ -45,7 +45,7 @@ Stored results, alerts and reports all need work that runs at certain times, wit
 
 **What administrators see**
 
-The API lists schedules, runs and failures, and changes owners. There is no screen yet, because there is no kind of job yet, so it would always be empty. The first feature with a kind adds it.
+The API lists schedules, runs and failures, changes owners, and pauses schedules and starts them again. The screen is under **Activity**. [ADR 14](0014-stored-results.md) has the first kind of job.
 
 ## Alternatives
 

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Question } from "../api/types";
 import { useSchema } from "../connections/useSchema";
 import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
-import type { RunRequest } from "../runs/run";
+import { type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
@@ -15,7 +15,7 @@ import { ChartPane } from "./ChartPane";
 import { declarationsForPast, emptyDraft, toParameters, toSqlDraft } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
-import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
+import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { useFittingView } from "./useFittingView";
 import { hasColumnsOf, suggestChart } from "./visualization";
@@ -52,9 +52,13 @@ export function SqlQuestion(props: QuestionEditorProps) {
       return undefined;
     }
     const { values } = resolved;
+    const about = { connectionId: connection.id, query: sql, values };
+    if (answering.scheduled === true) {
+      return { request: { ...savedRun(answering, values, { stored: true }), questionVersion: answering.version }, about };
+    }
     return {
       request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: toParameters(sql, declarations), values } },
-      about: { connectionId: connection.id, query: sql, values },
+      about,
     };
   }, [answering]);
   useEffect(() => {
@@ -75,6 +79,11 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
   useFittingView(execution, draft.chart, view, setView);
+  /** Of the rows on the screen, unless something changed since. */
+  const stored = outdated === undefined ? answer.stored : undefined;
+  /** Whether running this is running the saved question, whose result is stored for everyone. */
+  const isSaved = ({ sql, from }: SqlRequest) => saved?.scheduled === true && !changed && from === 0 && sql === saved.sql;
+
   const result = resultOf(execution);
   const suggestion = useMemo(() => result && suggestChart(result), [result]);
 
@@ -115,6 +124,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         values={values}
         onValuesChange={setValues}
         execution={execution}
+        stored={stored}
         outdated={outdated}
         onRun={(request) => {
           onConnection(() => {
@@ -122,9 +132,14 @@ export function SqlQuestion(props: QuestionEditorProps) {
             if (view === "plan") {
               setView(draft.showAs);
             }
-            void start(requestFor("run", request), aboutOf(request));
+            const asked = saved !== undefined && isSaved(request)
+              ? { ...savedRun(saved, request.values, { stored: false }), questionVersion: saved.version }
+              : requestFor("run", request);
+            void start(asked, aboutOf(request));
           });
         }}
+        notice={noticeOf(editing, stored)}
+        runLabel={saved?.scheduled === true && !changed ? "Run now" : "Run"}
         onCancel={cancel}
         onSave={editing.save}
         saving={saving}
@@ -165,13 +180,18 @@ export function SqlQuestion(props: QuestionEditorProps) {
           <Button
             variant="quiet"
             pending={exporting}
-            onClick={() => { onConnection(() => { runWhole((request) => { void startExport(requestFor("export", request)); }); }); }}
+            onClick={() => { onConnection(() => { runWhole((request) => { void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, request.values, stored) : requestFor("export", request)); }); }); }}
           >
             Export as CSV
           </Button>
         }
       />
-      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} />
+      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} onScheduled={(question) => {
+        if (!changed) {
+          setValues({});
+          setAnswering(question);
+        }
+      }} />
       <HistoryDialog
         open={dialog === "history"}
         onClose={() => { setDialog(undefined); }}

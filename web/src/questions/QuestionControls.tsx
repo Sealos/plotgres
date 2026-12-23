@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import type { Question } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { usePageNavigate } from "../app/late";
+import type { StoredInfo } from "../runs/run";
+import { ScheduleDialog } from "../schedules/ScheduleDialog";
+import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { Icon, IconButton, Menu, MenuItem } from "../ui";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { ConflictDialog } from "./ConflictDialog";
@@ -32,6 +35,13 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
   );
 }
 
+/** What a scheduled question says about its answer, or undefined for another one. */
+export function noticeOf<D extends Draft>({ saved, schedule, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
+  return saved?.scheduled === true
+    ? <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />
+    : undefined;
+}
+
 /** What is done rarely with a question as a whole. */
 export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children }: {
   editing: QuestionDraft<D>;
@@ -45,6 +55,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
     <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
+      {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
       {children}
       {changed && (saved === undefined
         ? <MenuItem onSelect={() => { discard(); onStartAgain(); }}>Start again</MenuItem>
@@ -63,10 +74,12 @@ interface QuestionDialogsProps<D extends Draft> {
   suggestion: NamedChartSpec | undefined;
   /** Called with a newer version of someone else, to show it. */
   onLoad: (newest: Question) => void;
+  /** Called when it got its first schedule, so that there is a result without waiting for the first run. */
+  onScheduled: (question: Question) => void;
 }
 
 /** Saving, conflicts with other people and deleting. */
-export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, onLoad }: QuestionDialogsProps<D>) {
+export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, onLoad, onScheduled }: QuestionDialogsProps<D>) {
   const { saved, draft, dialog, setDialog, conflict, setConflict, saving, write, saveOver } = editing;
   const close = () => { setDialog(undefined); };
   return (
@@ -96,6 +109,19 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, on
         onOverwrite={(next) => write(next, saved?.id)}
         onSaveCopy={(next) => write({ ...next, name: `${next.name} (copy)`, version: undefined }, undefined)}
       />
+      {saved !== undefined && (
+        <ScheduleDialog
+          open={dialog === "schedule"}
+          questionId={saved.id}
+          onClose={close}
+          onChanged={(schedule) => {
+            editing.changeSchedule(schedule);
+            if (saved.scheduled !== true && schedule.schedule !== null) {
+              onScheduled({ ...saved, scheduled: true });
+            }
+          }}
+        />
+      )}
       <DeleteDialog
         kind="question"
         item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}

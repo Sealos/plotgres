@@ -20,7 +20,8 @@ type ndjson struct {
 	r           *http.Request
 	batches     *batches
 	job         job
-	executionID string // empty until it begins
+	begun       bool
+	executionID string // empty for a stored result
 }
 
 type columnBody struct {
@@ -32,23 +33,26 @@ type columnBody struct {
 // that something happens. What a saved question is at that moment follows at once, because it
 // can be newer than what the client knows.
 func (o *ndjson) begin(executionID string) {
-	begun := o.executionID != ""
 	o.executionID = executionID
-	if begun {
+	if o.begun {
 		return
 	}
+	o.begun = true
 	h := o.w.Header()
 	h.Set("Content-Type", "application/x-ndjson")
 	h.Set("Cache-Control", "no-store")
 	// Reverse proxies such as nginx would otherwise collect the lines.
 	h.Set("X-Accel-Buffering", "no")
-	h.Set(executionHeader, executionID)
+	if executionID != "" { // A stored result has none.
+		h.Set(executionHeader, executionID)
+	}
 	o.w.WriteHeader(http.StatusOK)
 	if o.job.questionID != nil {
 		_ = o.line(struct {
-			ConnectionID string `json:"connection_id"`
-			Version      int    `json:"question_version"`
-		}{o.job.connectionID, o.job.version}) // If this fails, so does the next one.
+			ConnectionID string      `json:"connection_id"`
+			Version      int         `json:"question_version"`
+			Stored       *storedBody `json:"stored,omitempty"`
+		}{o.job.connectionID, o.job.version, describeStored(o.job)}) // If this fails, so does the next one.
 	}
 }
 
@@ -67,7 +71,7 @@ func (o *ndjson) Columns(ctx context.Context, columns []query.Column) error {
 		described[i] = columnBody{column.Name, column.Type}
 	}
 	return o.line(struct {
-		ExecutionID string       `json:"execution_id"`
+		ExecutionID string       `json:"execution_id,omitempty"`
 		Columns     []columnBody `json:"columns"`
 	}{o.executionID, described})
 }
@@ -120,7 +124,7 @@ func appendString(b, value []byte, spill spill) []byte {
 
 func (o *ndjson) end(summary query.Summary, failed *failure) {
 	o.batches.end()
-	if o.executionID == "" { // Nothing was sent, so the status can say it. It cannot have succeeded.
+	if !o.begun { // Nothing was sent, so the status can say it. It cannot have succeeded.
 		server.WriteError(o.w, o.r, failed.status, failed.Code, failed.Message)
 		return
 	}

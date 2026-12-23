@@ -9,6 +9,7 @@ import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { dropDraft, readDraft } from "../session/drafts";
+import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { useShortcuts } from "../shell/shortcuts";
@@ -22,7 +23,7 @@ import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
 import { givenTo, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { UnsavedDashboard } from "./UnsavedDashboard";
-import { type CardJob, sameValues, useCardRuns } from "./useCardRuns";
+import { asFresh, type CardJob, sameValues, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
@@ -86,7 +87,7 @@ const jobsOf = ({ id, version, cards, filters }: Dashboard, values: ParameterInp
         key,
         path: `/api/dashboards/${id}/cards/${key}/run`,
         // With another version, the server could use filters or defaults that are not on the screen.
-        body: { version, filters: valuesFor(mappings, values) },
+        body: { version, filters: valuesFor(mappings, values), ...(question.scheduled === true && { stored: true }) },
         values: givenTo(mappings, values, filters),
         question,
         version,
@@ -157,6 +158,8 @@ function OpenDashboard({
   }, [isOld, dashboard.version, reload]);
 
   const refreshing = running || resource.loading;
+  /** When the oldest of the stored results on the screen ran. */
+  const oldest = dashboard.cards.flatMap(({ id }) => runs.get(id)?.stored?.at ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   useAutoRefresh({
     seconds: editing ? null : dashboard.refresh_seconds,
     busy: refreshing,
@@ -206,6 +209,8 @@ function OpenDashboard({
         status={
           <span className={styles.updated}>
             {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
+            {/* A phone has no room for it, and each card says it too. */}
+            {wide && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}
           </span>
         }
         actions={
@@ -254,7 +259,7 @@ function OpenDashboard({
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />
           )}
-          <DashboardView cards={dashboard.cards} runs={runs} />
+          <DashboardView cards={dashboard.cards} runs={runs} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
         </div>
       )}
       <DeleteDialog

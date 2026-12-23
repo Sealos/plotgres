@@ -45,7 +45,11 @@ const (
 	AccessGranted Action = "access_granted"
 	AccessRemoved Action = "access_removed"
 
+	ScheduleCreated    Action = "schedule_created"
+	ScheduleChanged    Action = "schedule_changed"
+	ScheduleDeleted    Action = "schedule_deleted"
 	ScheduleReassigned Action = "schedule_reassigned"
+	SchedulePaused     Action = "schedule_paused"
 	ScheduleResumed    Action = "schedule_resumed"
 
 	ConnectionCreated Action = "connection_created"
@@ -63,10 +67,11 @@ var kinds = map[string][]Action{
 	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded},
 	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
 		AccountStarted, IdentityAdded, IdentityRemoved},
-	"access":     {AccessGranted, AccessRemoved, ScheduleReassigned, ScheduleResumed},
+	"access":     {AccessGranted, AccessRemoved},
+	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted},
+	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted},
 }
 
 // Named is something at the time of the event.

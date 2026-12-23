@@ -4,7 +4,7 @@ import type { Question } from "../api/types";
 import { useSession } from "../session/session";
 import { type Execution, nowWaiting, type Waiting } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
-import { type Outcome, type RunRequest, run } from "../runs/run";
+import { type Outcome, type RunRequest, run, type StoredInfo } from "../runs/run";
 
 /**
  * How many cards run at once on one connection. One person can run three queries there if it
@@ -35,11 +35,16 @@ export interface CardRun {
   /** The one that ran, loaded again if it was newer than what the page knew. */
   question: Question;
   refreshing: boolean;
+  /** There if the rows were stored before. */
+  stored?: StoredInfo | undefined;
   /** Whether the answer is for other values of the filters than those that are asked for now. */
   outdated?: boolean;
   /** The version of the dashboard that it was for. */
   version?: number | undefined;
 }
+
+/** The same card, without a stored result. */
+export const asFresh = (job: CardJob): CardJob => ({ ...job, body: { ...job.body, stored: false } });
 
 /** What a card asks: its question with the values of the filters. */
 export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">, values: Asked["values"] = {}): Asked =>
@@ -111,14 +116,21 @@ export function useCardRuns() {
   ): Promise<Omit<CardRun, "refreshing">> => {
     const asked = askedBy(question, values);
     let about = asked;
-    const execution = await run(api, { path, body }, signal, { onSource: (source) => { about = ranFrom(asked, source); }, onState });
+    let stored: StoredInfo | undefined;
+    const execution = await run(api, { path, body }, signal, {
+      onSource: (source) => {
+        about = ranFrom(asked, source);
+        ({ stored } = source);
+      },
+      onState,
+    });
     if (about.query === asked.query || signal.aborted) {
-      return { execution, about, question };
+      return { execution, about, question, stored };
     }
     const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its answer." } };
     try {
       const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
-      return newer.version === about.query ? { execution, about, question: newer } : { execution: changed, about: askedBy(newer, values), question: newer };
+      return newer.version === about.query ? { execution, about, question: newer, stored } : { execution: changed, about: askedBy(newer, values), question: newer };
     } catch {
       return { execution: changed, about: asked, question };
     }

@@ -31,13 +31,15 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/questions`, `GET /api/questions/{id}` | any | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
+| `GET /api/questions/{id}/schedule` | any | `view` |
+| `PUT /api/questions/{id}/schedule`, `DELETE /api/questions/{id}/schedule` | editor | the level to edit the question |
 | `GET /api/dashboards`, `GET /api/dashboards/{id}` | any | |
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
-| `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
+| `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
 | `GET /api/audit-events` | administrator | |
 | `GET /api/email`, `POST /api/email/test`, `GET /api/deliveries` | administrator | |
 
@@ -97,6 +99,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - Everyone else sees only `id`, `name` and `access`.
 - A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
 - `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
+- `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
 
 ## Schema
 
@@ -186,7 +189,7 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 
 - Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
-- The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead.
+- The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead. Both can have [`stored`](#stored-results).
 
 - A value is sent to PostgreSQL once for each place that uses it, so there are limits, also when a question is saved:
   - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
@@ -206,7 +209,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 {"row_count":2,"duration_ms":12.4,"truncated":false}
 ```
 
-1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it.
+1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it. If the result was stored, there is also `stored`, see [stored results](#stored-results).
 2. A line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
 3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
 4. An array is a row. Each value is PostgreSQL's text, or `null`.
@@ -244,6 +247,16 @@ The `export` routes take the same bodies as `run`, and answer with a CSV file wi
 - A text that a spreadsheet would run as a formula gets a `'` in front.
 - This protects only a spreadsheet that separates the fields at commas. In some countries they expect semicolons, and then the second half of `a;=1+1`, or a new line inside of a text, can become a cell of its own and a formula. Fields with a semicolon or a tab are quoted, but this helps only in the first column. Their content is not changed, because lists and indented lines look the same. When you do not trust the data, import the file and choose the comma as the only separator instead of opening it.
 
+## Stored results
+
+A question with `"scheduled": true` runs on a [schedule](#schedule-of-a-question), and its last result with the default values is stored.
+
+- With `{"stored": true}` in the body, `run` answers with the stored result, if there is one for these values. Otherwise the query runs. `export` does the same, except if the stored result was cut at a limit of the connection.
+- Then the first line has `"stored": {"at": "2026-01-31T06:00:04Z", "old": false}`. `at` is when its query started. `old` is true if a newer one should be there by now, because the last run failed, is late or was paused. `problem` says why, for the owner of the schedule, administrators and those who may edit the question. No query runs, so there is no `execution_id` and there are no lines with `state`. The columns follow at once. `duration_ms` is that of the query at that time.
+- The access is checked as for a query, also while the rows are sent. If it ends, the last line has the error `sign_in_required`, `not_found` or `forbidden`, and an export is cut.
+- Without `stored`, the query runs. If it ends well and has the default values, its result replaces the stored one for everyone. One that was cancelled, or whose client left, does not.
+- If the result is replaced while it is read, the last line has the error `stored_result_replaced`. Send the request again.
+
 ## History
 
 Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built.
@@ -252,17 +265,41 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
+`scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves these out.
+
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
 
 ## Schedules
 
-No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-scheduled-jobs.md) describes how they work.
+[ADR 11](adr/0011-scheduled-jobs.md) describes how they work.
+
+### Schedule of a question
+
+`PUT /api/questions/{id}/schedule` takes when the question runs, in the form of `schedule` below, and answers as `GET` does. It creates the schedule or changes it, and makes the user its owner. `DELETE` removes it with the stored result, and answers with 204, also if there is none.
+
+```json
+{
+  "schedule": {"frequency": "daily", "time": "07:00", "time_zone": "Europe/Rome"},
+  "owner": {"id": "5b1e…", "name": "Ada", "active": true},
+  "next_run_at": "2026-02-01T06:00:00Z", "paused": null, "last_run": null,
+  "result": {"at": "2026-01-31T06:00:04Z", "old": false, "row_count": 12},
+  "refusal": null
+}
+```
+
+- Without a schedule, everything is null. `refusal` says to those who could make one why there cannot be one.
+- `interval_minutes` is at least 5 here.
+- `error` in `last_run` is null for people who may not edit the question, unless they are the owner or an administrator.
+- `PUT` is refused with 422 `schedule_identity` if the connection tells the database who runs a query, `stored_results_forbidden` if an administrator does not allow it there, and `schedule_needs_defaults` if a required parameter has no default. It is refused with 409 `too_many_schedules` if the user has as many as [allowed](configuration.md#stored-results).
+
+### All schedules
 
 `GET /api/schedules` has all of them, those that run next first:
 
 ```json
 {
-  "id": "7c1d…", "kind": "example", "title": "Sales by month",
+  "id": "7c1d…", "kind": "question_result", "title": "Sales by month",
+  "subject": {"kind": "question", "id": "9d2b…", "name": "Sales by month"},
   "owner": {"id": "5b1e…", "name": "Ada", "active": true},
   "schedule": {"frequency": "weekly", "time": "08:30", "weekdays": [1, 5], "time_zone": "Europe/Rome"},
   "next_run_at": "2026-02-02T07:30:00Z",
@@ -275,7 +312,9 @@ No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-schedul
 ```
 
 - `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
-- `paused` is null, or has `at` and a `reason` for people: Plotgres stopped five times in a row while the job ran. The schedule then stands still until someone changes it, gives it to another owner or sends `POST /api/schedules/{id}/resume`, which answers with 204, also if it is not paused.
+- `paused` is null, or has `at` and a `reason` for people: an administrator paused it, or Plotgres stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the second case it also starts again when it is changed.
+- `POST /api/schedules/{id}/pause` and `resume` answer with 204, also if nothing changes. A run in progress goes on. Pausing does not stop an editor from deleting the schedule and making a new one: `forbid_stored_results` of the [connection](#connections) does.
+- `subject` is what the schedule is about. It is null for a kind that this version does not know.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
 - `last_run` is null before the first run, and once old runs are deleted. Its `error` is null while another attempt runs. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed`, `canceled` because the owner was deactivated, or `replaced` because the next regular time came before it ended. `failures` counts the attempts that failed or were lost with their instance.
 - `PUT /api/schedules/{id}/owner` takes `{"owner_id"}` and answers with 204. Someone who is not active is refused with 422 `invalid_owner`, also if they are the owner already.
@@ -300,5 +339,5 @@ No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-schedul
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
 - `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs` and the `owner` of a schedule.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

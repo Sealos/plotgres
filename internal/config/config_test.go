@@ -368,6 +368,17 @@ func TestSecretsAreNeverPrinted(t *testing.T) {
 	}
 }
 
+func TestLimitsOfStoredResults(t *testing.T) {
+	cfg, err := Load(env(nil))
+	if err != nil || cfg.ResultMegabytes != 10 || cfg.ResultTotalMegabytes != 1000 || cfg.ResultDays != 35 || cfg.SchedulesPerUser != 50 {
+		t.Errorf("defaults: %+v, %v", cfg, err)
+	}
+	_, err = Load(env(map[string]string{"PLOTGRES_RESULT_MAX_MEGABYTES": "20", "PLOTGRES_RESULT_TOTAL_MEGABYTES": "10"}))
+	if err == nil || !strings.Contains(err.Error(), "PLOTGRES_RESULT_TOTAL_MEGABYTES") {
+		t.Errorf("one result can be larger than all together: %v", err)
+	}
+}
+
 // mailEnv is a complete configuration of email.
 func mailEnv(overrides map[string]string) func(string) string {
 	values := map[string]string{

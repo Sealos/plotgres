@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 type object = map[string]any
@@ -160,4 +161,34 @@ func TestReassign(t *testing.T) {
 	c.sendError("PUT", path, `{"owner_id": "`+w.user("Third", server.RoleEditor)+`"}`, 401, "sign_in_required")
 	w.exec("UPDATE plotgres.users SET role = 'editor'")
 	c.sendError("PUT", path, `{"owner_id": "`+heir+`"}`, 403, "forbidden")
+}
+
+func TestPause(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(nil)
+	c := w.client(s)
+	id := w.schedule(hourly)
+	paused := func() any { return c.send("GET", "/api/schedules", "", 200)["schedules"].([]any)[0].(object)["paused"] }
+	w.exec("UPDATE plotgres.schedules SET losses = 2")
+	for range 2 { // The second one changes nothing.
+		c.send("POST", "/api/schedules/"+id+"/pause", "{}", 204)
+	}
+	if pause, ok := paused().(object); !ok || pause["reason"] != adminReason {
+		t.Fatalf("paused = %v", paused())
+	}
+	w.pass(id, "1 hour")
+	w.nothingDue(s)
+	// Whoever may change the schedule cannot start it.
+	err := store.InTx(t.Context(), w.db, func(tx pgx.Tx) error { return Change(t.Context(), tx, id, hourly) })
+	if err != nil || paused() == nil {
+		t.Errorf("after a change: %v, %v", paused(), err)
+	}
+	w.pass(id, "1 hour")
+	c.send("POST", "/api/schedules/"+id+"/resume", "{}", 204)
+	w.claim(s)
+	if got := get[string](w, "SELECT string_agg(action, ', ' ORDER BY occurred_at) FROM plotgres.audit_events"); got != "schedule_paused, schedule_resumed" {
+		t.Errorf("audit log = %s", got)
+	}
+	c.sendError("POST", "/api/schedules/00000000-0000-4000-8000-000000000000/pause", "{}", 404, "not_found")
 }

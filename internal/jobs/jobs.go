@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -25,9 +26,9 @@ import (
 type Kind interface {
 	// Name is stored with each schedule, such as question_result. It never changes.
 	Name() string
-	// Titles tells administrators what schedules are about, such as the name of a
-	// question, by the identifier of the schedule.
-	Titles(ctx context.Context, db access.DB, scheduleIDs []string) (map[string]string, error)
+	// Subjects tells administrators what schedules are about, such as a question, by the
+	// identifier of the schedule.
+	Subjects(ctx context.Context, db access.DB, scheduleIDs []string) (map[string]audit.Target, error)
 	// Run does the work once. It checks what the owner may do now, limits its own time,
 	// and must return soon after ctx ends. It can be called again for the same run, also
 	// after it succeeded if that could not be recorded.

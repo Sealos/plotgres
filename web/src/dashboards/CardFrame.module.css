@@ -50,6 +50,17 @@
   white-space: nowrap;
 }
 
+/* How old a stored result is. The description gives way to it. */
+.age {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A few letters of it say nothing: then it goes to a second line, which is not shown. */
 .header:not(:has(button)) {
   flex-wrap: wrap;
@@ -61,8 +72,11 @@
   flex-basis: 5rem;
 }
 
-.header button {
+/* Buttons are higher than the line, and do not move it. */
+.header > :not(h2, p, .age) {
+  flex: none;
   align-self: center;
+  margin-block: calc((1.25rem - var(--control-height)) / 2);
 }
 
 /* Nor do a few letters beside buttons. */
@@ -73,7 +87,8 @@
 }
 
 /* Without a description, the buttons still stand at the end. */
-.header h2:not(:has(+ p)) {
+.header h2:not(:has(~ :is(p, .age))),
+.age:not(:has(+ p)) {
   flex-grow: 1;
 }
 
@@ -188,9 +203,9 @@
   overflow: visible;
 }
 
-/* A phone shows the whole grid: the title has the first line, and the buttons share the second one. */
+/* A phone shows the whole grid while it is edited: the title has the first line, and the buttons share the second one. */
 @container (width < 14rem) {
-  .header:has(button) {
+  .header:has([data-drag-handle]) {
     --control-height: 1.75rem;
 
     flex-wrap: wrap;
@@ -198,16 +213,20 @@
     padding-right: var(--card-x) !important;
   }
 
-  .header:has(button) h2 {
+  .header:has([data-drag-handle]) h2 {
     flex-basis: 100%;
   }
 
-  .header:has(button) p {
+  .header:has([data-drag-handle]) > :not(h2, p) {
+    margin-block: 0;
+  }
+
+  .header:has([data-drag-handle]) p {
     display: none;
   }
 
   /* There is no room beside them. The dashboard itself has it. */
-  .header:has(button) + .content .chart {
+  .header:has([data-drag-handle]) + .content .chart {
     --toggle-visibility: hidden;
   }
 }

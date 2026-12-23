@@ -151,9 +151,23 @@ What is needed rarely is folded away: the legend, values in the chart, names and
 - **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.
 - **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
+## Schedules
+
+Open a saved question that you may edit, and choose **Schedule** in its menu: every few minutes, every hour, every day, on chosen days or every month, with a time and a time zone. The question then runs by itself, and its result is stored. Everyone who may open the question sees it at once, also on dashboards.
+
+- **Above the result** you see from when it is, such as "From 07:00 today", and when the question runs next. **Run now** gets a new result, for everyone. On a dashboard, each card with a schedule has a button for that, and says when its result is from. **Live** means that the card just ran.
+- **Old** means that there should be a newer result by now. The last run failed or is late, and the earlier result stays. You see the reason if you own the schedule or may edit the question. A run that fails because of the query is tried again at the next regular time.
+- **Only the default values of the parameters are used.** With other values, also from a [filter of a dashboard](#filters-of-a-dashboard), the question runs as always.
+- **It runs with your access**, as it is at that time. If you lose the access to the connection, it fails. If you are deactivated, it stands still until an administrator gives the schedule to someone else. Whoever saves the schedule becomes its owner.
+- **If you change the SQL, a default or the connection**, the stored result is deleted. A new name or chart keeps it.
+- A result that is too large is not stored. Return fewer rows, for example by summarizing them.
+- Connections that tell the database who runs a query cannot have schedules, and administrators can turn them off for others.
+
+Administrators see all schedules under **Activity**, with their runs and failures. They can pause one, start it again or give it to someone else. Pausing does not stop an editor from removing the schedule and making a new one. To forbid schedules for a connection, choose **Do not store results** in its settings.
+
 ## Export as CSV
 
-The button with the arrow runs the question again and saves the whole result, not only the rows on the screen. Everyone who may open a question may also export it.
+The button with the arrow runs the question again and saves the whole result, not only the rows on the screen. If the result on the screen was stored by a schedule, the file has exactly that one, unless it was cut at a limit. Everyone who may open a question may also export it.
 
 - **An export has its own limits**: 1,000,000 rows or 1,000 MB, unless [the server is set differently](configuration.md#all-settings). The time limit of the connection applies too.
 - **Look at the last row.** If it starts with `INCOMPLETE:`, the export reached a limit and rows are missing. If an export fails, you get an error, and normally no file.

@@ -69,6 +69,22 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_AUDIT_DAYS
   value: {{ int64 . | quote }}
 {{- end }}
+{{- with .resultMaxMegabytes }}
+- name: PLOTGRES_RESULT_MAX_MEGABYTES
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- with .resultTotalMegabytes }}
+- name: PLOTGRES_RESULT_TOTAL_MEGABYTES
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- with .resultDays }}
+- name: PLOTGRES_RESULT_DAYS
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- with .schedulesPerUser }}
+- name: PLOTGRES_SCHEDULES_PER_USER
+  value: {{ int64 . | quote }}
+{{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
   value: {{ . | quote }}
@@ -213,6 +229,10 @@ PLOTGRES_EXPORT_MAX_MEGABYTES: settings.exportMaxMegabytes
 PLOTGRES_HISTORY_DAYS: settings.historyDays
 PLOTGRES_HISTORY_MAX_ROWS: settings.historyMaxRows
 PLOTGRES_AUDIT_DAYS: settings.auditDays
+PLOTGRES_RESULT_MAX_MEGABYTES: settings.resultMaxMegabytes
+PLOTGRES_RESULT_TOTAL_MEGABYTES: settings.resultTotalMegabytes
+PLOTGRES_RESULT_DAYS: settings.resultDays
+PLOTGRES_SCHEDULES_PER_USER: settings.schedulesPerUser
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords

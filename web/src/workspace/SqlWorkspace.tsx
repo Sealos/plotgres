@@ -5,6 +5,7 @@ import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from ".
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
+import type { StoredInfo } from "../runs/run";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
 import { indexCatalog } from "../sql/catalog";
 import {
@@ -46,6 +47,7 @@ export interface SqlWorkspaceProps {
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   /** See QuestionWorkspace. */
+  stored?: StoredInfo | undefined;
   outdated?: Outdated | undefined;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
@@ -56,6 +58,9 @@ export interface SqlWorkspaceProps {
    * schema of each table. Without it, the sizes of the tables are not known.
    */
   onExplain?: ((request: SqlRequest, analyze: boolean) => void) | undefined;
+  /** See QuestionWorkspace. */
+  runLabel?: string;
+  notice?: ReactNode;
   /** Buttons for the question as a whole, after Save. */
   actions?: ReactNode;
   /** More buttons beside those of the editor. */
@@ -164,9 +169,10 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         title={props.title}
         subtitle={props.subtitle}
         execution={execution}
+        stored={props.stored}
         outdated={props.outdated}
         planOutdated={props.planOutdated}
-        runLabel={hasSelection ? "Run selection" : "Run"}
+        runLabel={hasSelection ? "Run selection" : (props.runLabel ?? "Run")}
         onRun={runCurrent}
         onCancel={props.onCancel}
         onSave={props.onSave}
@@ -266,6 +272,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
             onSelectionChange={setHasSelection}
           />
         }
+        notice={props.notice}
         parameters={
           parameters.length === 0 ? undefined : (
             <ParameterInputs

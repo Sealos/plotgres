@@ -71,6 +71,8 @@ type Question struct {
 	CreatedBy     Named                  `json:"created_by"`
 	CreatedAt     time.Time              `json:"created_at"`
 	UpdatedAt     time.Time              `json:"updated_at"`
+	// Scheduled is whether the results are stored, see the package results.
+	Scheduled bool `json:"scheduled"`
 }
 
 // UsedParameters leaves out the parameters that nothing uses, such as those in a part of the
@@ -104,11 +106,21 @@ type Service struct {
 	logger   *slog.Logger
 	recheck  access.Recheck
 	compiler *Compiler
+	results  Results
+}
+
+// Results is told when what is stored for a question is not its answer any more, in the
+// transaction of the change. It is the Service of the package results.
+type Results interface {
+	// QuestionChanged is called after a question began to ask something else.
+	QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error
+	// QuestionDeleted is called before a question is deleted.
+	QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs) *Service {
-	return &Service{db, logger, recheck, newCompiler(catalogs)}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results) *Service {
+	return &Service{db, logger, recheck, newCompiler(catalogs), results}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -136,7 +148,7 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	found := make(map[string]Question, len(ids))
 	rows, _ := db.Query(ctx, `
 		SELECT q.id, c.id, c.name, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, q.version, u.id, u.name, q.created_at, q.updated_at,
-			`+visualizationColumns+`
+			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), `+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
 		JOIN plotgres.users u ON u.id = q.created_by
@@ -144,7 +156,7 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 		WHERE q.id = ANY ($1)`, ids, withSQL)
 	var q Question
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL,
-		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.CreatedAt, &q.UpdatedAt}, q.Visualization.fields()...), func() error {
+		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled}, q.Visualization.fields()...), func() error {
 		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
 		found[q.ID] = q
 		return nil
@@ -373,16 +385,30 @@ func (s *Service) asksTheSame(r *http.Request, in input) (bool, error) {
 		q, _, err = Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
 		return err
 	})
-	if err != nil || q.Kind != KindBuilder {
-		return false, err
-	}
-	// As JSON, in which it does not matter whether an empty list is nil.
-	saved, err := json.Marshal([]any{q.Connection.ID, q.Definition, q.Parameters})
 	if err != nil {
 		return false, err
 	}
-	next, err := json.Marshal([]any{in.ConnectionID, in.Definition, append([]parameters.Parameter{}, in.Parameters...)})
+	return sameQuery(q, in)
+}
+
+// sameQuery reports whether a change leaves alone what a question asks, and with which
+// defaults. Its labels do not matter.
+func sameQuery(q Question, in input) (bool, error) {
+	// As JSON, in which it does not matter whether an empty list is nil.
+	saved, err := json.Marshal([]any{q.Connection.ID, q.SQL, q.Definition, withoutLabels(q.Parameters)})
+	if err != nil {
+		return false, err
+	}
+	next, err := json.Marshal([]any{in.ConnectionID, in.SQL, in.Definition, withoutLabels(in.Parameters)})
 	return bytes.Equal(saved, next), err
+}
+
+func withoutLabels(declared []parameters.Parameter) []parameters.Parameter {
+	unlabelled := append([]parameters.Parameter{}, declared...)
+	for i := range unlabelled {
+		unlabelled[i].Label = ""
+	}
+	return unlabelled
 }
 
 // ParseSQL validates SQL that a person wrote.
@@ -418,10 +444,18 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if q.Kind != in.Kind {
 			return "", server.Invalid("invalid_kind", "The kind of a question cannot change. Save a new question instead.")
 		}
+		same, err := sameQuery(q, in)
+		if err != nil {
+			return "", err
+		}
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.questions
-			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now()
-			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL)
+			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(),
+				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
+			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same)
+		if err == nil && !same {
+			err = s.results.QuestionChanged(ctx, tx, q.ID)
+		}
 		return q.ID, err
 	})
 }
@@ -520,6 +554,9 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		id = q.ID
+		if err := s.results.QuestionDeleted(ctx, tx, id); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, "DELETE FROM plotgres.questions WHERE id = $1", id); err != nil {
 			return err
 		}

@@ -172,7 +172,7 @@ func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
 // Recheck is an access.Recheck.
 func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	ctx := r.Context()
-	user := server.User{SessionID: server.CurrentUser(ctx).SessionID}
+	user := server.User{SessionID: server.CurrentUser(ctx).SessionID, Scheduled: server.CurrentUser(ctx).Scheduled}
 	err := tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", server.CurrentUser(ctx).ID).
 		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -181,8 +181,10 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	if err != nil {
 		return nil, fmt.Errorf("check user: %w", err)
 	}
-	if err := s.CheckOwnSession(tx, r); err != nil {
-		return nil, err
+	if !user.Scheduled {
+		if err := s.CheckOwnSession(tx, r); err != nil {
+			return nil, err
+		}
 	}
 	return server.WithCurrentUser(ctx, user)
 }

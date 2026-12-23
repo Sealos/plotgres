@@ -3,6 +3,8 @@ import { createPortal, flushSync } from "react-dom";
 
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
+import type { StoredInfo } from "../runs/run";
+import { StoredAge } from "../schedules/ScheduleStrip";
 import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
@@ -43,6 +45,8 @@ export interface QuestionWorkspaceProps {
   text?: string;
   /** What is wrong in the editor before anything is sent. A phone shows the editor for each new one. */
   mistake?: object | undefined;
+  /** Above the parameters, about the question as a whole. */
+  notice?: ReactNode;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
   /** Buttons for the question as a whole, after Save. */
@@ -55,6 +59,8 @@ export interface QuestionWorkspaceProps {
   changed?: boolean;
 
   execution: Execution;
+  /** If the rows were stored before, and did not come from a run of now. */
+  stored?: StoredInfo | undefined;
   /** If the rows belong to something else than what is on the screen now. */
   outdated?: Outdated | undefined;
   runLabel?: string;
@@ -98,12 +104,14 @@ export function QuestionWorkspace({
   editorFirst = false,
   text,
   mistake,
+  notice,
   parameters,
   actions,
   tools,
   resultActions,
   changed = false,
   execution,
+  stored,
   outdated,
   runLabel = "Run",
   onRun,
@@ -364,6 +372,7 @@ export function QuestionWorkspace({
               )}
             </>
           )}
+          {notice !== undefined && <div className={styles.notice}>{notice}</div>}
           {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
           <section aria-label="Result" hidden={!showsResult} className={styles.result}>
             <Tabs
@@ -373,7 +382,7 @@ export function QuestionWorkspace({
               onSelect={onViewChange}
               aside={
                 <div className={styles.about}>
-                  <Status execution={execution} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />
+                  <Status execution={execution} stored={shown === "plan" ? undefined : stored} note={shown === "plan" ? noteOf("Plan", planOutdated) : "result" in execution && noteOf("Rows", outdated)} />
                   {resultActions}
                 </div>
               }
@@ -466,10 +475,12 @@ function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
   );
 }
 
-function Status({ execution, note }: { execution: Execution; note: string | false | undefined }) {
+function Status({ execution, stored, note }: { execution: Execution; stored: StoredInfo | undefined; note: string | false | undefined }) {
+  // A phone has the age only above, with the schedule.
+  const wide = useWide();
   let text = "";
   if (execution.state === "succeeded") {
-    text = `${rowsText(execution.result)} in ${formatDuration(execution.duration)}`;
+    text = stored === undefined ? `${rowsText(execution.result)} in ${formatDuration(execution.duration)}` : rowsText(execution.result);
   } else if (execution.state === "failed" && execution.duration !== undefined) {
     text = `Failed after ${formatDuration(execution.duration)}`;
   } else if (execution.state === "cancelled" && execution.duration !== undefined) {
@@ -485,6 +496,7 @@ function Status({ execution, note }: { execution: Execution; note: string | fals
       )}
       <span role="status">
         {execution.state === "running" ? <span className="visually-hidden">{runningText(execution)}</span> : text}
+        {execution.state === "succeeded" && stored !== undefined && wide && <>, <StoredAge stored={stored} continues /></>}
         {typeof note === "string" && <> <Badge tone="warning">{note}</Badge></>}
       </span>
     </div>

@@ -102,7 +102,7 @@ Press **Save** and name it `Orders per month`. **Show it as** decides what a das
 3. Drag the card by its title, and change its size at the corner. **Add text** adds a card with an explanation.
 4. Press **Save**.
 
-A dashboard runs its questions again each time somebody opens it. **Edit**, then **Name and refresh**, lets it refresh by itself while somebody looks at it. To change the start for all cards at once, [add a filter](daily-use.md#filters-of-a-dashboard).
+A dashboard runs its questions again each time somebody opens it, except those that have [a schedule](daily-use.md#schedules). **Edit**, then **Name and refresh**, lets it refresh by itself while somebody looks at it. To change the start for all cards at once, [add a filter](daily-use.md#filters-of-a-dashboard).
 
 This is the same dashboard with three more questions:
 

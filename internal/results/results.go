@@ -1,0 +1,192 @@
+// Package results runs saved questions on schedules and stores their results, so that
+// everyone who may run a question can see its last answer at once.
+//
+// A result is stored for a question with the default values of its parameters. It is about
+// one version of what the question asks and of where its connection leads, and is deleted
+// with them. Whoever shows one checks the access of the person, as for a run.
+package results
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/retention"
+	"github.com/Sealos/plotgres/internal/secret"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// Limits bound what is stored.
+type Limits struct {
+	Bytes      int64 // of one result, as it is stored
+	TotalBytes int64 // of all results. The oldest are deleted first.
+	Schedules  int   // of one person
+}
+
+// Service stores the results and manages the schedules of questions.
+type Service struct {
+	db      *pgxpool.Pool
+	logger  *slog.Logger
+	recheck access.Recheck
+	keys    *secret.Keyring
+	limits  Limits
+}
+
+// New returns a Service.
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, limits Limits) *Service {
+	return &Service{db, logger, recheck, keys, limits}
+}
+
+// Retention returns how long results are kept.
+func Retention(days int) []retention.Rule {
+	return []retention.Rule{
+		{Name: "stored results", Table: "plotgres.question_results", Time: "started_at", Days: days},
+		// No query takes longer than a day, so these are of instances that are gone.
+		{Name: "incomplete results", Table: "plotgres.question_results", Time: "started_at", Where: "completed_at IS NULL", Days: 2},
+	}
+}
+
+// Source is what a result is about: one version of a question on one version of its
+// connection.
+type Source struct {
+	QuestionID    string
+	queryVersion  int
+	connectionID  string
+	sourceVersion int
+	// at is when it was read, and so before the query ran.
+	at time.Time
+}
+
+// refusal is why the results of a question cannot be stored.
+var (
+	errIdentity = server.Invalid("schedule_identity",
+		"This connection tells the database who runs a query, so each person can get other rows. A stored result would show everyone the same ones.")
+	errForbidden = server.Invalid("stored_results_forbidden", "An administrator does not allow stored results for this connection.")
+)
+
+// SourceOf returns what to store a result of this question for, or nil if it has no schedule
+// or its connection does not allow it. db must be the snapshot from which the question
+// itself is read, so that both are the same version.
+func (s *Service) SourceOf(ctx context.Context, db access.DB, questionID string) (*Source, error) {
+	source, scheduled, refused, err := sourceOf(ctx, db, questionID)
+	if err != nil || !scheduled || refused != nil {
+		return nil, err
+	}
+	return source, nil
+}
+
+// sourceOf also tells whether the question has a schedule, and why it may not have one.
+func sourceOf(ctx context.Context, db access.DB, questionID string) (source *Source, scheduled bool, refused *server.APIError, err error) {
+	var exposed, forbidden bool
+	source = &Source{QuestionID: questionID}
+	rows, _ := db.Query(ctx, `
+		SELECT q.query_version, c.id::text, c.source_version, now(), c.expose_user_identity, c.forbid_stored_results,
+			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id)
+		FROM plotgres.questions q JOIN plotgres.connections c ON c.id = q.connection_id
+		WHERE q.id = $1`, questionID)
+	tag, err := pgx.ForEachRow(rows, []any{&source.queryVersion, &source.connectionID, &source.sourceVersion, &source.at,
+		&exposed, &forbidden, &scheduled}, func() error { return nil })
+	if err != nil {
+		return nil, false, nil, fmt.Errorf("find what a result is about: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, false, nil, access.ErrNotFound
+	}
+	switch {
+	case exposed:
+		refused = errIdentity
+	case forbidden:
+		refused = errForbidden
+	}
+	return source, scheduled, refused, nil
+}
+
+// Stored is a result that can be shown. Read has its rows.
+type Stored struct {
+	// At is when its query started. The data is not older.
+	At      time.Time
+	Summary query.Summary
+	// Old is whether a newer result should be there by now.
+	Old bool
+	// Problem is why it is not. Not everyone may see it, see MaySeeProblem.
+	Problem string
+	ownerID string
+	now     time.Time
+
+	id     string
+	pieces *secret.Pieces
+	db     *pgxpool.Pool
+}
+
+// MaySeeProblem reports whether someone may learn why a result is old: the owner of the
+// schedule, administrators, and whoever may edit the question.
+func (r *Stored) MaySeeProblem(user server.User, mayEdit bool) bool {
+	return mayEdit || user.ID == r.ownerID || user.Role == server.RoleAdministrator
+}
+
+// Find returns the stored result for a source, or nil if there is none that can be read.
+func (s *Service) Find(ctx context.Context, source Source) (*Stored, error) {
+	return s.find(ctx, s.db, source)
+}
+
+func (s *Service) find(ctx context.Context, db access.DB, source Source) (*Stored, error) {
+	var (
+		r          = &Stored{db: s.db}
+		keyID      string
+		scheduleID string
+		duration   float64
+	)
+	rows, _ := db.Query(ctx, `
+		SELECT r.id::text, r.key_id, r.started_at, now(), r.row_count, r.duration_ms, coalesce(r.truncation, ''), s.schedule_id::text
+		FROM plotgres.question_results r JOIN plotgres.question_schedules s ON s.question_id = r.question_id
+		WHERE r.question_id = $1 AND r.completed_at IS NOT NULL AND r.query_version = $2 AND r.connection_id = $3 AND r.source_version = $4`,
+		source.QuestionID, source.queryVersion, source.connectionID, source.sourceVersion)
+	tag, err := pgx.ForEachRow(rows, []any{&r.id, &keyID, &r.At, &r.now, &r.Summary.Rows, &duration, &r.Summary.Truncation, &scheduleID},
+		func() error { return nil }) // There is at most one.
+	if err != nil {
+		return nil, fmt.Errorf("find a stored result: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, nil //nolint:nilnil // There is none, which is not an error.
+	}
+	r.Summary.Duration = time.Duration(duration * float64(time.Millisecond))
+	r.pieces, err = s.keys.OpenPieces(keyID, source.purpose(r.id))
+	if err != nil {
+		// The next run replaces it.
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "a stored result cannot be read", slog.String("question_id", source.QuestionID), slog.Any("error", err))
+		return nil, nil //nolint:nilnil // As above.
+	}
+	return r, judge(ctx, db, r, scheduleID)
+}
+
+// purpose says what a result belongs to, for its key. Everything has a fixed length or no
+// spaces.
+func (s Source) purpose(resultID string) string {
+	return fmt.Sprintf("plotgres stored result 1 %s question %s %d connection %s %d", resultID, s.QuestionID, s.queryVersion, s.connectionID, s.sourceVersion)
+}
+
+// QuestionChanged deletes the result of a question that asks something else now. It
+// belongs to the transaction of the change.
+func (s *Service) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return deleteResults(ctx, tx, "question_id", questionID)
+}
+
+// ConnectionChanged is the same for all questions of a connection that can lead to other
+// data now, or whose results may not be stored any more.
+func (s *Service) ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
+	return deleteResults(ctx, tx, "connection_id", connectionID)
+}
+
+// deleteResults also deletes those that still arrive.
+func deleteResults(ctx context.Context, tx pgx.Tx, column, id string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.question_results WHERE "+column+" = $1", id); err != nil {
+		return fmt.Errorf("delete stored results: %w", err)
+	}
+	return nil
+}

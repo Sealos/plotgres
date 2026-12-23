@@ -21,6 +21,7 @@ import (
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -39,14 +40,15 @@ type Service struct {
 	recheck     access.Recheck
 	compiler    *questions.Compiler
 	history     *history
+	results     *results.Service
 	flights     *flights
 	export      ExportLimits
 }
 
 // New returns a Service that must be closed before queries and db.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	recheck access.Recheck, compiler *questions.Compiler, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger), &flights{byKey: map[string]*flight{}}, export}
+	recheck access.Recheck, compiler *questions.Compiler, results *results.Service, export ExportLimits) *Service {
+	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger), results, &flights{byKey: map[string]*flight{}}, export}
 }
 
 // Routes returns the endpoints of this package.
@@ -102,6 +104,15 @@ type job struct {
 	rebuild func(context.Context) (questions.Built, error)
 	// export is whether the result becomes a file.
 	export bool
+	// scheduled is whether nobody waits for it, see RunForJob.
+	scheduled bool
+	// source is what a stored result of this job would be about. It is nil if none is stored,
+	// for example because the values are not the default ones.
+	source *results.Source
+	// acceptStored is whether a stored result does instead of a new one, and stored is the one
+	// that is delivered.
+	acceptStored bool
+	stored       *results.Stored
 }
 
 // needed is the level that the user needs on the connection as long as the query runs.
@@ -207,6 +218,8 @@ func (j job) apiError(problems questions.Problems) *server.APIError {
 
 type valuesInput struct {
 	Values parameters.Values `json:"values"`
+	// Stored accepts the stored result of a scheduled question.
+	Stored bool `json:"stored"`
 }
 
 func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, error) {
@@ -218,9 +231,11 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	if err != nil {
 		return job{}, false, err
 	}
-	return s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
+	j, ok, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
 		return id, func([]parameters.Parameter) (parameters.Values, error) { return in.Values, nil }, nil
 	})
+	j.acceptStored = in.Stored
+	return j, ok, err
 }
 
 // card runs the question of a card. Only the filters of the dashboard can give it values.
@@ -229,6 +244,8 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 		Filters dashboards.FilterValues `json:"filters"`
 		// Version is that of the dashboard which the client shows.
 		Version *int `json:"version"`
+		// Stored accepts the stored result of a scheduled question.
+		Stored bool `json:"stored"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -247,7 +264,7 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 			return card.Values(in.Filters, declared)
 		}, err
 	})
-	j.dashboardID = dashboardID
+	j.dashboardID, j.acceptStored = dashboardID, in.Stored
 	return j, ok, err
 }
 
@@ -260,6 +277,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	var (
 		q       questions.Question
 		level   access.Level
+		source  *results.Source
 		resolve valuesFor
 	)
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
@@ -268,7 +286,10 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		if err != nil {
 			return err
 		}
-		q, level, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
+		if q, level, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id); err != nil {
+			return err
+		}
+		source, err = s.results.SourceOf(r.Context(), tx, id)
 		return err
 	})
 	if err != nil {
@@ -285,6 +306,9 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	values, err := resolve(used)
 	if err != nil {
 		return job{}, false, err
+	}
+	if areDefaults(q.Parameters, values) {
+		j.source = source
 	}
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.connectionID, j.needed(), func(r *http.Request, level access.Level) error {
@@ -327,6 +351,9 @@ type output interface {
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
+	if s.deliverStored(w, r, &j, func() output { return &ndjson{w: w, r: r, batches: b, job: j} }) {
+		return
+	}
 	s.run(w, r, j, b, &ndjson{w: w, r: r, batches: b, job: j})
 }
 
@@ -334,6 +361,9 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end()
 	j.export = true
+	if s.deliverStored(w, r, &j, func() output { return &csv{w: w, r: r, name: j.name, batches: b} }) {
+		return
+	}
 	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b})
 }
 
@@ -358,7 +388,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	ctx, end := context.WithCancelCause(r.Context())
 	defer end(nil)
 	r = r.WithContext(ctx)
-	defer s.history.watchReader(access.Use{SessionID: user.SessionID, ConnectionID: j.connectionID, Needed: j.needed()}, end)()
+	defer s.history.watchReader(access.UseBy(user, j.connectionID, j.needed()), end)()
 	refuse := func(id string, err error) { out.end(query.Summary{}, s.explain(r, j, parameters.Statement{}, id, err)) }
 
 	principal := query.UserPrincipal(user.ID)
@@ -450,6 +480,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	request := query.Request{
 		Connection: connection,
 		Dashboard:  j.dashboardID,
+		Background: j.scheduled,
 		// The email, because it is what policies and tables in a company's own
 		// database can know.
 		UserIdentity: user.Email,
@@ -462,7 +493,11 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		},
 		Admitted: admitted,
 	}
-	statement, summary, err := tryStatements(ctx, execution, request, j.statements, f)
+	to, recorder := s.recorded(ctx, j, f)
+	if recorder != nil {
+		defer recorder.Discard()
+	}
+	statement, summary, err := tryStatements(ctx, execution, request, j.statements, to)
 	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
 		if next, buildErr := rebuild(); buildErr != nil {
@@ -471,7 +506,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
 		} else {
-			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, f)
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, to)
 			if isOutdated(err) {
 				s.compiler.NotRebuilt(j.connectionID, next.SQL)
 			}
@@ -483,7 +518,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		helped := buildErr == nil && next.SQL != j.sql
 		// If some rows were delivered, only the next run can use the new schema.
 		if helped && summary.Rows == 0 {
-			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, f)
+			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, to)
 			helped = !isFailedCast(err)
 		}
 		if !helped && ctx.Err() == nil && !questions.IsPassing(buildErr) {
@@ -505,6 +540,9 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	// Recorded first, so that whoever sees the end also finds it in the history. It does
 	// nothing for what never had a place.
 	s.history.finish(id, result)
+	if recorder != nil && err == nil {
+		recorder.Save(summary) // Also before anyone sees the end.
+	}
 	f.statement, f.summary, f.err = statement, summary, err
 }
 
