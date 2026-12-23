@@ -99,7 +99,7 @@ var ErrTokenRequired = &APIError{http.StatusUnauthorized, "invalid_token",
 
 // ErrTokenPaused says why a token does not work that is right otherwise. Whoever has it learns nothing else.
 var ErrTokenPaused = &APIError{http.StatusUnauthorized, "token_paused",
-	"This token is paused, because the person whose access it has has not signed in to Plotgres for too long. It works again as soon as they sign in."}
+	"This token is paused, because the person whose access it has has not signed in to Plotgres for too long. It works again as soon as they sign in. If they get access from a group of their company, they have to do that with the account of the company, and not with a password."}
 
 // ErrScope is for a token without what a request needs, see ChallengeScope.
 func ErrScope(needed ...Scope) *APIError {
