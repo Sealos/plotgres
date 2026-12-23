@@ -70,6 +70,13 @@ A query is one SQL statement. Plotgres runs it in a read-only transaction, in wh
 
 Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
 
+## Look at a table
+
+Choose a table in the schema, beside the SQL editor or on the page of its connection, and press **Preview**. You see its first 100 rows without writing a query. This also works for views. It needs the access **Explore**.
+
+- The rows are in no particular order, and only the columns are there that the connection may read.
+- It is a query like any other: it has the limits of the connection, and appears in [your recent queries](#your-recent-queries). Closing it stops the query.
+
 ## Questions without SQL
 
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
@@ -276,6 +283,7 @@ The plan is a table. Each step stands above the steps whose rows it uses. **Own 
 
 **Recent queries** lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
 
-- You see only your own queries. Those whose SQL you may not see any more are not in the list.
+- **Search** finds queries by words in their SQL, and by the name of the saved question that ran. All words have to be there, in any order. You can also see only the queries of one connection.
+- You see only your own queries. Those whose SQL you may not see any more are neither in the list nor found: you lost the access to the connection, or the question became private to someone else.
 - The history has the SQL, but neither the results nor the values of parameters.
 - Administrators see the queries of everybody. Old ones are deleted, by default after 90 days. Do not write secrets into a query.

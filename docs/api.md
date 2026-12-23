@@ -25,6 +25,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
+| `POST /api/connections/{id}/preview` | editor | `explore` |
 | `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
 | `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
@@ -143,6 +144,8 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 `GET /api/connections/{id}/schema` describes the schemas, tables, columns and keys that the role of the connection can read. `internal/catalog/catalog.go` lists the fields. The first request reads them from the database, and later ones come from memory until `POST /api/connections/{id}/schema/refresh` reads them again. Both answer with the same body. Each instance has its own copy, so a refresh does not reach the others. Changed settings of the connection apply at once everywhere.
 
 Reading can take a while, here and for the routes of the builder below. If the access of the user ends meanwhile, it stops within about a second, and the answer is 401, 403 or 404.
+
+`POST /api/connections/{id}/preview` takes `{"schema", "table"}` and answers with a [result stream](#result-stream) of the first 100 rows of a table or a view, in no particular order. It has the columns that the role can read. The query has the limits of the connection, and is in the history as a built one. If the role cannot read such a table, the answer is 422 `invalid_definition`. A materialized view that was never filled fails with the `sqlstate` `55000`.
 
 ## Visualizations
 
@@ -329,7 +332,11 @@ A question with `"scheduled": true` runs on a [schedule](#schedule-of-a-question
 
 ## History
 
-Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built.
+Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built. If the question is private to someone else now, its name and its SQL are `null` too.
+
+`GET /api/executions` takes `connection_id`, and `q` to search. `q` has at most 200 characters. An entry is found if each word is somewhere in its SQL or in the name of its question, in upper or lower case. The first 20 different words count. What is `null` in an entry is not searched. One page of a search looks at 100,000 entries, so it can have few or none although `next_before` is there. A connection without `view` answers 404.
+
+`run` and `export` on a connection, also those of the builder, take a `question_id`. If the user may see that question, and it asks exactly what was sent, apart from an `EXPLAIN` before it, the history names it. Otherwise the field changes nothing.
 
 `status` is `running`, `succeeded`, `failed`, `canceled`, `timed_out` or `interrupted`. The last one means that the instance running the query stopped without recording its end. This is noticed after two minutes.
 

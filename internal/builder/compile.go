@@ -135,6 +135,26 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	return query, nil
 }
 
+// Preview is a query for the first rows of a table, with every column that the role of the
+// connection can read. A question cannot have as many columns as a table. The error is of type
+// Errors if there is no such table.
+func Preview(c *catalog.Catalog, schema, table string, rows int) (*Query, error) {
+	b := &compiler{catalog: c, relations: map[string]relation{}}
+	from := b.relation("source", "previewed", schema, table, relation{})
+	if len(b.errors) > 0 {
+		return nil, b.errors
+	}
+	query := &Query{}
+	selected := []string{}
+	for _, column := range b.relations["previewed"].table.Columns {
+		query.Columns = append(query.Columns, column.Name)
+		selected = append(selected, quoteIdentifier(column.Name))
+	}
+	query.head = "SELECT " + strings.Join(selected, ", ") + "\nFROM " + from
+	query.tail = fmt.Sprintf("\nLIMIT %d", rows)
+	return query, nil
+}
+
 // Bind gives the statement to run. A parameter that is not in values has no value,
 // so its filters are skipped. An empty text is a value. The error is of type Errors.
 func (q *Query) Bind(values map[string]string) (Statement, error) {

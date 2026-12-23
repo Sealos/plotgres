@@ -206,6 +206,14 @@ func (s *Service) deleteForGood(w http.ResponseWriter, r *http.Request) {
 		}
 		for kind, ids := range idsOf(items) {
 			table, _ := kind.table()
+			if kind == Question {
+				// The history then knows nothing of the question any more, but what it asked stays private.
+				if _, err := tx.Exec(ctx, `
+					UPDATE plotgres.executions e SET private_to = `+OwnerOf("q")+`
+					FROM plotgres.questions q WHERE q.id = e.question_id AND q.id = ANY ($1) AND q.folder_id IS NULL`, ids); err != nil {
+					return fmt.Errorf("hide the queries of private questions: %w", err)
+				}
+			}
 			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE id = ANY ($1)", ids); err != nil {
 				return fmt.Errorf("delete items: %w", err)
 			}
