@@ -332,6 +332,14 @@ func TestImportShares(t *testing.T) {
 		t.Errorf("the folders are %q", paths)
 	}
 
+	// Without the connection, everything that is here stays, and so do the cards.
+	cards := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.cards")
+	left := o.run(a.admin, object{"folder_id": library.Top, "connections": []object{{"id": "1", "action": "left_out"}}})
+	wantAction(t, left, "dashboards", "Shop today", "unchanged")
+	if now := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.cards"); now != cards {
+		t.Errorf("%d cards became %d", cards, now)
+	}
+
 	// What the person took back stays private.
 	revenue := itemOf(t, report, "questions", "States")["local_id"].(string)
 	a.admin.send("POST", "/api/library/move", object{"items": []object{{"kind": "question", "id": revenue}}, "folder_id": library.Personal}).want(http.StatusNoContent)
@@ -442,4 +450,39 @@ func TestImportWithOneConnection(t *testing.T) {
 	}
 	report := newOther(t, "metabase-66").run(a.admin, object{"folder_id": ""})
 	wantAction(t, report, "dashboards", "Shop today", "create")
+}
+
+// TestImportMeetsWhatIsPrivate has the cases in which a card would show something private to others. They must not stop the
+// whole import.
+func TestImportMeetsWhatIsPrivate(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	first := o.run(a.admin, object{"leave_out": []object{{"kind": "dashboard", "id": "1"}}})
+	second := a.person("Second", server.RoleAdministrator)
+	report := o.run(second, nil)
+	wantAction(t, report, "dashboards", "Shop today", "create")
+	if notes := fmt.Sprint(itemOf(t, report, "dashboards", "Shop today")["notes"]); !strings.Contains(notes, "private to somebody else") {
+		t.Errorf("the notes are %s", notes)
+	}
+
+	// Somebody shared it by hand, and took it back later.
+	id := itemOf(t, first, "questions", "Pivot")["local_id"].(string)
+	for _, folder := range []string{library.Top, library.Personal} {
+		a.admin.send("POST", "/api/library/move", object{"items": []object{{"kind": "question", "id": id}}, "folder_id": folder}).want(http.StatusNoContent)
+	}
+	report = o.run(a.admin, object{"folder_id": library.Top})
+	if itemOf(t, report, "questions", "Pivot")["moves"] != false || itemOf(t, report, "questions", "States")["moves"] != true {
+		t.Error("the import did not see who shared what")
+	}
+
+	// The key of another installation, with the name of the first one.
+	m := newOther(t, "metabase-66")
+	m.run(a.admin, nil)
+	n := newOther(t, "metabase-58")
+	for _, one := range a.admin.send("GET", "/api/imports/sources", nil).decode()["sources"].([]any) {
+		if source := one.(object); source["product"] == "metabase" {
+			a.admin.send("POST", "/api/imports/preview", n.body(object{"same_as": source["id"]})).wantError(http.StatusConflict, "other_installation")
+		}
+	}
 }

@@ -460,9 +460,9 @@ type PlacedCard struct {
 }
 
 // Put saves a complete dashboard within a larger change, for the person of the request. id is empty for a new one. The one
-// with an id keeps its folder, its owner and its tags, and a filter that has the name of an earlier one stays that filter.
+// with an id must still have this version, and keeps its folder, its owner and its tags, and a filter that has the name of an earlier one stays that filter.
 // Every card needs a place. It returns the version, and the identifiers of the cards in their order.
-func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, d Draft, cards []PlacedCard) (saved Summary, cardIDs []string, err error) {
+func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft, cards []PlacedCard) (saved Summary, cardIDs []string, err error) {
 	filters := slices.Clone(d.Filters)
 	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, FolderID: d.FolderID, Tags: &d.Tags}
 	for _, c := range cards {
@@ -483,7 +483,7 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, d Draft, cards 
 	write := insert
 	if id != "" {
 		in.Tags = nil
-		if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR UPDATE", id); err != nil {
+		if err := lockVersion(ctx, tx, id, version); err != nil {
 			return Summary{}, nil, err
 		}
 		before, err := findFilters(ctx, tx, id)
@@ -497,9 +497,6 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, d Draft, cards 
 			}
 		}
 		write = func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
-			if err := library.RequireDashboard(ctx, tx, server.CurrentUser(ctx), id); err != nil {
-				return "", err
-			}
 			return id, replace(ctx, tx, id, in)
 		}
 	}

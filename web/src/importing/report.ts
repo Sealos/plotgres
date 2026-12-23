@@ -89,6 +89,9 @@ export function describePlan({ action, moves }: ImportedItem): string {
   if (!moves) {
     return plans[action];
   }
+  if (action === "changed_here") {
+    return "Moved to a folder of the team, with what somebody changed here";
+  }
   return action === "update" ? "Updated, and moved to a folder of the team" : "Moved to a folder of the team";
 }
 

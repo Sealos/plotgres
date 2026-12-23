@@ -3,7 +3,6 @@ package questions
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 
@@ -177,8 +176,8 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
 }
 
 // Put saves a draft in SQL within a larger change, for the person of the request. id is empty for a new question. The one
-// with an id keeps its folder, its owner and its tags. It returns the question as it is then.
-func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, d Draft) (Question, error) {
+// with an id must still have this version, and keeps its folder, its owner and its tags. It returns the question as it is then.
+func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft) (Question, error) {
 	in, err := d.input()
 	if err != nil {
 		return Question{}, err
@@ -191,15 +190,8 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, d Draft) (Quest
 	}
 	write := insert
 	if id != "" {
-		in.Tags = nil
+		in.Tags, in.Version = nil, version
 		write = func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
-			err := tx.QueryRow(ctx, "SELECT version FROM plotgres.questions WHERE id = $1 FOR UPDATE", id).Scan(&in.Version)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return "", access.ErrNotFound
-			}
-			if err != nil {
-				return "", fmt.Errorf("lock a question: %w", err)
-			}
 			return s.replace(ctx, tx, id, in)
 		}
 	}

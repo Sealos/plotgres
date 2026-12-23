@@ -124,7 +124,7 @@ func (s *Service) writeQuestion(ctx context.Context, tx pgx.Tx, p *plan, r *item
 	if r.Action == Update {
 		id = r.LocalID
 	}
-	saved, err := s.questions.Put(ctx, tx, id, draft)
+	saved, err := s.questions.Put(ctx, tx, id, r.local.version, draft)
 	if err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func (s *Service) writeDashboard(ctx context.Context, tx pgx.Tx, p *plan, r *ite
 			cards[i].ID = "" // Those of a dashboard that was deleted are gone.
 		}
 	}
-	saved, cardIDs, err := s.dashboards.Put(ctx, tx, id, draft, cards)
+	saved, cardIDs, err := s.dashboards.Put(ctx, tx, id, r.local.version, draft, cards)
 	if err != nil {
 		return err
 	}

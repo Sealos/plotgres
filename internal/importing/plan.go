@@ -109,7 +109,7 @@ func (r *itemReport) writes() bool { return r.Action == Create || r.Action == Up
 
 // exists is whether it is in Plotgres after the import, and not in the archive.
 func (r *itemReport) exists() bool {
-	return r.writes() || r.Action == Unchanged || r.Action == ChangedIn || r.Action == LeftOut && r.local.isThere()
+	return r.writes() || r.Action == Unchanged || r.Action == ChangedIn || (r.Action == LeftOut || r.Action == Impossible) && r.local.isThere()
 }
 
 // Report is what a dry run and an import say.
@@ -130,11 +130,14 @@ type Report struct {
 type plan struct {
 	Report
 	in         choices
+	userID     string                    // of whoever imports
 	questions  map[string]*foundQuestion // by the identifier there
 	dashboards map[string]*foundDashboard
 	of         map[string]*itemReport // of the questions
 	order      []string               // of the questions: one that gives a list comes first
 	cards      map[string]localCard
+	// unread has the questions that the reader could not convert, so that it is not known which filters act on them.
+	unread map[string]bool
 }
 
 // localItem is what an earlier import made of something.
@@ -147,6 +150,7 @@ type localItem struct {
 	archived   bool
 	private    bool
 	wasPrivate bool
+	ownerID    string
 	// connectionID is that of a question.
 	connectionID string
 	// privateQuestions are those that a dashboard has now.
@@ -184,11 +188,11 @@ func readLocal(ctx context.Context, tx pgx.Tx, sourceID string) (localState, err
 			private = `ARRAY(SELECT q.id::text FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id WHERE c.dashboard_id = t.id AND q.folder_id IS NULL AND q.archived_at IS NULL ORDER BY q.id)`
 		}
 		rows, _ := tx.Query(ctx, `
-			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, `+connection+`, `+private+`
+			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, coalesce(t.owner_id::text, t.created_by::text, ''), `+connection+`, `+private+`
 			FROM plotgres.imported_items i LEFT JOIN plotgres.`+string(kind)+`s t ON t.id = i.`+string(kind)+`_id
 			WHERE i.source_id = $1 AND i.kind = $2`, sourceID, kind)
 		var l localItem
-		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.connectionID, &l.privateQuestions}, func() error {
+		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.ownerID, &l.connectionID, &l.privateQuestions}, func() error {
 			l.known = true
 			state.items[kind][external] = l
 			return nil
@@ -208,9 +212,9 @@ func readLocal(ctx context.Context, tx pgx.Tx, sourceID string) (localState, err
 
 // connectionHere is a connection of Plotgres that can be used.
 type connectionHere struct {
-	ID, Name, Host, Database string
-	Port                     int
-	DefaultAccess            access.Level
+	ID, Name, Host, Database, Username string
+	Port                               int
+	DefaultAccess                      access.Level
 }
 
 func hashOf(parts ...any) []byte {
@@ -224,7 +228,7 @@ func hashOf(parts ...any) []byte {
 
 // decide makes the plan. It only reads. f stays as it is, so that the plan can be made again.
 func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, in choices) (*plan, error) {
-	p := &plan{in: in, questions: map[string]*foundQuestion{}, dashboards: map[string]*foundDashboard{}, of: map[string]*itemReport{}, Report: Report{
+	p := &plan{in: in, userID: server.CurrentUser(ctx).ID, unread: map[string]bool{}, questions: map[string]*foundQuestion{}, dashboards: map[string]*foundDashboard{}, of: map[string]*itemReport{}, Report: Report{
 		Product: f.Product, Version: f.Version, Tested: isTested(f.Product, f.Version), Address: address,
 		Connections: []*connectionReport{}, Questions: []*itemReport{}, Dashboards: []*itemReport{}, Other: append([]string{}, f.Other...),
 	}}
@@ -246,6 +250,7 @@ func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, 
 		copied.Notes, copied.Parameters = slices.Clone(q.Notes), slices.Clone(q.Parameters)
 		copied.clean()
 		p.questions[q.ID] = &copied
+		p.unread[q.ID] = q.Why != nil
 		p.decideQuestion(&copied, local.items[library.Question][q.ID])
 	}
 	p.settleLists()
@@ -270,6 +275,9 @@ func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, 
 // fingerprint covers what the report says, what is written, and from which versions it began.
 func (p *plan) fingerprint() string {
 	parts := []any{p.Report, p.in.FolderID}
+	for _, c := range p.Connections {
+		parts = append(parts, c.draft)
+	}
 	for _, list := range [][]*itemReport{p.Questions, p.Dashboards} {
 		for _, r := range list {
 			parts = append(parts, r.hash, r.local.version, r.reconnected)
@@ -278,12 +286,16 @@ func (p *plan) fingerprint() string {
 	return hex.EncodeToString(hashOf(parts...))
 }
 
+// maxNewPlaces is below the limit for the tests of connections, which counts them too.
+const maxNewPlaces = 15
+
 func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local localState) error {
-	rows, _ := tx.Query(ctx, "SELECT id::text, name, host, database, port, default_access FROM plotgres.connections ORDER BY created_at, id")
+	rows, _ := tx.Query(ctx, "SELECT id::text, name, host, database, username, port, default_access FROM plotgres.connections ORDER BY created_at, id")
 	here, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connectionHere])
 	if err != nil {
 		return fmt.Errorf("list connections: %w", err)
 	}
+	places := map[string]bool{}
 	for _, c := range f.Connections {
 		r := &connectionReport{ID: c.ID, Name: cut(oneLine(c.Name), 100), Database: cut(oneLine(c.Database), 100), Notes: append([]note{}, c.Notes...), DefaultAccess: access.None}
 		r.Address = cut(oneLine(fmt.Sprintf("%s:%d", c.Host, c.Port)), 300)
@@ -292,7 +304,9 @@ func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local 
 		choice := connectionChoice{Action: Create}
 		at := slices.IndexFunc(p.in.Connections, func(chosen connectionChoice) bool { return chosen.ID == c.ID })
 		used := slices.IndexFunc(here, func(h connectionHere) bool { return h.ID == local.connections[c.ID] })
-		same := slices.IndexFunc(here, func(h connectionHere) bool { return h.Host == c.Host && h.Port == c.Port && h.Database == c.Database })
+		same := slices.IndexFunc(here, func(h connectionHere) bool {
+			return h.Host == c.Host && h.Port == c.Port && h.Database == c.Database && h.Username == c.Username
+		})
 		switch {
 		case at >= 0:
 			choice = p.in.Connections[at]
@@ -304,6 +318,9 @@ func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local 
 		switch r.Action = choice.Action; choice.Action {
 		case Create:
 			r.Problem = c.problem
+			if places[r.Address] = true; len(places) > maxNewPlaces {
+				r.Problem = fmt.Sprintf("One import can add databases on at most %d servers. Leave this one out and import again afterwards.", maxNewPlaces)
+			}
 		case Use:
 			id, err := access.ParseID(choice.ConnectionID)
 			i := slices.IndexFunc(here, func(h connectionHere) bool { return h.ID == id })
@@ -340,9 +357,9 @@ func (p *plan) decideItem(r *itemReport, kind library.Kind) {
 		r.Action = Create
 	case l.archived:
 		r.Action = ArchivedIn
-	case l.version != l.imported && !again && !same:
+	case l.version != l.imported && !again:
 		r.Action = ChangedIn
-	case same && (l.version == l.imported || !again):
+	case same && l.version == l.imported:
 		r.Action = Unchanged
 	default:
 		r.Action = Update
@@ -455,6 +472,14 @@ func (p *plan) finishQuestion(r *itemReport) {
 	p.decidePrivacy(r, q.Private)
 }
 
+// ownerOf returns to whom something is private: to whoever imports it, if it is new.
+func ownerOf(r *itemReport, userID string) string {
+	if r.local.isThere() {
+		return r.local.ownerID
+	}
+	return userID
+}
+
 func notesOf(i *item) []note {
 	if i.Why != nil {
 		return []note{*i.Why}
@@ -462,23 +487,23 @@ func notesOf(i *item) []note {
 	return append([]note{}, i.Notes...)
 }
 
-// parametersHere returns the parameters of questions that stay as somebody made them, by the identifier there. Filters
-// must fit those, and not what the other product has.
+// parametersHere returns the parameters that questions use which are not as the import made them, by the identifier there.
+// Filters must fit those, and not what the other product has.
 func parametersHere(ctx context.Context, tx pgx.Tx, p *plan) (map[string][]parameters.Parameter, error) {
-	external, ids := map[string]string{}, []string{}
-	for _, r := range p.Questions {
-		if r.exists() && !r.writes() {
-			external[r.LocalID] = r.ID
-			ids = append(ids, r.LocalID)
-		}
-	}
-	found, err := questions.Find(ctx, tx, ids...)
-	if err != nil {
-		return nil, err
-	}
 	here := map[string][]parameters.Parameter{}
-	for id, q := range found {
-		here[external[id]] = q.Parameters
+	for _, r := range p.Questions {
+		if !r.exists() || r.writes() || r.Action == Unchanged {
+			continue
+		}
+		q, _, err := questions.Open(ctx, tx, server.CurrentUser(ctx), r.LocalID)
+		if err != nil {
+			return nil, err
+		}
+		used, err := q.UsedParameters()
+		if problem := new(server.APIError); err != nil && !errors.As(err, &problem) {
+			return nil, err
+		}
+		here[r.ID] = used
 	}
 	return here, nil
 }
@@ -503,6 +528,9 @@ func (p *plan) decideDashboard(d *foundDashboard, l localItem, here map[string][
 			return true
 		case q.Private && sharedHere:
 			d.approximate(fmt.Sprintf("The card %q is left out, because its question is private and others see this dashboard.", q.Name), "Share the question and import again.")
+			return true
+		case q.Private && ownerOf(q, p.userID) != ownerOf(r, p.userID):
+			d.approximate(fmt.Sprintf("The card %q is left out, because its question is private to somebody else.", q.Name), "Share the question and import again.")
 			return true
 		case q.Private && p.in.FolderID != library.Personal: // Otherwise everything is private.
 			private = "It has a question that stays private."
@@ -545,9 +573,15 @@ func (p *plan) decideDashboard(d *foundDashboard, l localItem, here map[string][
 			private = "It has a question that stays private."
 		}
 	}
-	r.Result, r.Notes = d.result(), notesOf(&d.item)
+	incomplete := slices.ContainsFunc(d.Cards, func(c foundCard) bool { return p.unread[c.QuestionID] })
 	r.hash = hashOf(d.Name, d.Description, d.RefreshSeconds, d.Filters, d.Cards)
+	r.Result = d.result()
 	p.decideItem(r, library.Dashboard)
+	if incomplete && r.Action == Update && !slices.Contains(p.in.Overwrite, reference{library.Dashboard, r.ID}) {
+		r.Action = Unchanged
+		d.approximate("It stays as it is, because one of its questions cannot be read there now.", "Correct the question there and import again.")
+	}
+	r.Result, r.Notes = d.result(), notesOf(&d.item)
 	if d.Private != "" {
 		private = d.Private
 	}

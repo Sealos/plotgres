@@ -219,32 +219,40 @@ func isTested(product Product, version string) bool {
 	return major >= 58 && major <= 66
 }
 
-// findSource returns the identifier of the source that a request is about, or nothing for a new one.
-func findSource(ctx context.Context, tx pgx.Tx, product Product, instance, sameAs string) (string, error) {
-	condition, value := "instance = $2", instance
-	if sameAs != "" {
-		id, err := access.ParseID(sameAs)
-		if err != nil {
-			return "", err
-		}
-		condition, value = "id::text = $2", id
-	}
-	rows, _ := tx.Query(ctx, "SELECT id::text FROM plotgres.import_sources WHERE product = $1 AND "+condition, product, value)
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	switch {
-	case err != nil:
+var errOtherSource = &server.APIError{Status: http.StatusConflict, Code: "other_installation",
+	Message: "This is another installation than the one that you chose. Choose the right one, or another one."}
+
+// findSource returns the identifier of the source that a request is about, or nothing for a new one. An earlier source with
+// a new address must not be one that is known to be another installation: their questions have the same numbers.
+func findSource(ctx context.Context, tx pgx.Tx, in input, instance string) (string, error) {
+	rows, _ := tx.Query(ctx, "SELECT id::text, instance, address FROM plotgres.import_sources WHERE product = $1", in.Product)
+	type source struct{ ID, Instance, Address string }
+	sources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[source])
+	if err != nil {
 		return "", fmt.Errorf("find the source of an import: %w", err)
-	case len(ids) > 0:
-		return ids[0], nil
-	case sameAs != "":
-		return "", access.ErrNotFound
 	}
-	return "", nil
+	found := ""
+	for _, s := range sources {
+		if s.Instance == instance {
+			found = s.ID
+		}
+	}
+	if in.SameAs == "" || found != "" && strings.EqualFold(in.SameAs, found) {
+		return found, nil
+	}
+	i := slices.IndexFunc(sources, func(s source) bool { return strings.EqualFold(s.ID, in.SameAs) })
+	switch {
+	case i < 0:
+		return "", access.ErrNotFound
+	case found != "", instance != in.Address && sources[i].Instance != sources[i].Address: // Both have names of their own.
+		return "", errOtherSource
+	}
+	return sources[i].ID, nil
 }
 
 func (s *Service) preview(r *http.Request, in input, f *found) (p *plan, err error) {
 	err = s.asAdministrator(r, func(ctx context.Context, tx pgx.Tx) error {
-		sourceID, err := findSource(ctx, tx, in.Product, f.Instance, in.SameAs)
+		sourceID, err := findSource(ctx, tx, in, f.Instance)
 		if err != nil {
 			return err
 		}
@@ -256,7 +264,7 @@ func (s *Service) preview(r *http.Request, in input, f *found) (p *plan, err err
 
 func (s *Service) run(r *http.Request, in input, f *found) (p *plan, err error) {
 	err = s.asAdministrator(r, func(ctx context.Context, tx pgx.Tx) error {
-		sourceID, err := findSource(ctx, tx, in.Product, f.Instance, in.SameAs)
+		sourceID, err := findSource(ctx, tx, in, f.Instance)
 		if err != nil {
 			return err
 		}

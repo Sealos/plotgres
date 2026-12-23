@@ -268,6 +268,13 @@ func (n *names) of(original string) string {
 	return name
 }
 
+// as decides of which name the one for an original is made.
+func (n *names) as(original, wanted string) {
+	if _, ok := n.given[original]; !ok {
+		n.given[original] = n.fresh(wanted)
+	}
+}
+
 // fresh returns a name that nothing has yet.
 func (n *names) fresh(original string) string {
 	name := strings.Trim(notInName.ReplaceAllString(original, "_"), "_")
@@ -304,6 +311,18 @@ func useArrays(sql string, declared []parameters.Parameter) string {
 	}
 	return sql
 }
+
+// keepUsed leaves out the parameters that only comments have. No filter can act on them.
+func (q *foundQuestion) keepUsed() {
+	if template, err := parameters.Parse(q.SQL); err == nil {
+		q.Parameters = template.Used(q.Parameters)
+	}
+}
+
+// orderedBy is the end of SQL after which a number would be the place of a column.
+var orderedBy = regexp.MustCompile(`(?i)\b(?:order|group)\s+by\s+(?:[^,()]*,\s*)*$`)
+
+var errOrder = errors.New("a value decides by which column the rows are ordered or grouped. Plotgres gives PostgreSQL only values")
 
 // checkStatements notes SQL with several statements. Only one can run.
 func (q *foundQuestion) checkStatements() {

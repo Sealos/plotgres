@@ -124,6 +124,9 @@ func (c *mbConverter) tag(ctx context.Context, out *text, name string, tags map[
 	}
 	switch t.Type {
 	case "text", "number", "date", "boolean":
+		if orderedBy.MatchString(out.whole.String()) && out.optional == nil || out.optional != nil && orderedBy.MatchString(out.whole.String()+out.optional.String()) {
+			return because("Its SQL cannot be converted: "+errOrder.Error()+".", "Copy the SQL by hand, and use CASE.")
+		}
 		out.add(c.variable(t, out))
 		return nil
 	case "snippet":
@@ -255,7 +258,7 @@ func (c *mbConverter) variable(t mbTag, out *text) string {
 
 // choices are the list of values that a parameter has in Metabase. field is the column of a field filter.
 func (c *mbConverter) choices(s mbParameter, p parameters.Parameter, field *mbField) *parameters.Choices {
-	list := mbChoices(&c.question.item, s, p)
+	list := c.reader.listOf(&c.question.item, s, p)
 	if list != nil || field == nil || s.QueryType == "none" || field.HasValues != "list" && s.QueryType != "list" {
 		return list
 	}
@@ -265,8 +268,8 @@ func (c *mbConverter) choices(s mbParameter, p parameters.Parameter, field *mbFi
 	return &parameters.Choices{From: parameters.FromColumn, Schema: field.Table.Schema, Table: field.Table.Name, ValueColumn: field.Name}
 }
 
-// mbChoices reads a list that somebody chose: written by hand, or from a question.
-func mbChoices(i *item, s mbParameter, p parameters.Parameter) *parameters.Choices {
+// listOf reads a list that somebody chose: written by hand, or from a question.
+func (r *mbReader) listOf(i *item, s mbParameter, p parameters.Parameter) *parameters.Choices {
 	if s.QueryType == "none" || p.Type == parameters.Period || p.Type == parameters.Boolean {
 		return nil
 	}
@@ -290,9 +293,29 @@ func mbChoices(i *item, s mbParameter, p parameters.Parameter) *parameters.Choic
 		}
 		ref, _ := parseFieldRef(s.SourceConfig["value_field"])
 		label, _ := parseFieldRef(s.SourceConfig["label_field"])
-		return &parameters.Choices{From: parameters.FromQuestion, QuestionID: strconv.Itoa(id), ValueColumn: ref.name, LabelColumn: label.name}
+		value, known := r.columnOf(id, ref)
+		if !known {
+			i.approximate(fmt.Sprintf("The list of values of %s takes the first column of its question, which can be another one than in Metabase.", labelOf(p)), "Look at the list, and choose the column.")
+		}
+		text, _ := r.columnOf(id, label)
+		return &parameters.Choices{From: parameters.FromQuestion, QuestionID: strconv.Itoa(id), ValueColumn: value, LabelColumn: text}
 	}
 	return nil
+}
+
+// columnOf returns the name of a column in the result of a question.
+func (r *mbReader) columnOf(cardID int, ref fieldRef) (string, bool) {
+	if ref.name != "" {
+		return ref.name, true
+	}
+	if card := r.cards[cardID]; card != nil && ref.id != 0 {
+		for _, column := range card.Columns {
+			if column.ID == ref.id {
+				return column.Name, true
+			}
+		}
+	}
+	return "", false
 }
 
 // checkedList returns the list if Plotgres accepts it.
@@ -573,7 +596,11 @@ func (c *mbConverter) built(ctx context.Context, query mbQuery, wanted []fieldTa
 					return "", err
 				}
 			}
-			condition, err := c.filter(target.slug, target.key(), target.label, target.widget, column, field, nil, false)
+			// Two dashboards can have filters with the same name for different columns.
+			for _, end := range []string{"", "_from", "_to"} {
+				c.names.as(target.key()+end, target.slug+end)
+			}
+			condition, err := c.filter(target.key(), target.key(), target.label, target.widget, column, field, nil, false)
 			if known := new(reason); errors.As(err, &known) {
 				continue
 			}

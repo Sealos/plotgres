@@ -11,6 +11,7 @@ import { useFolders } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
+import { accessNames } from "../connections/access";
 import { inDemo } from "../demo";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
@@ -85,8 +86,11 @@ function Steps({ sources }: { sources: readonly ImportSource[] }) {
       const report = await api.request<ImportReport>("/api/imports/preview", { method: "POST", body: { ...from, ...wanted, plan: "" }, signal });
       if (!signal.aborted) {
         setOrigin(from);
+        // What the person chose meanwhile stays, and needs another look.
         setSeen({ report, choices: wanted });
-        setChoices(wanted);
+        if (seen === undefined) {
+          setChoices(wanted);
+        }
       }
     } catch (error) {
       if (!isAborted(error, signal)) {
@@ -267,7 +271,7 @@ function ConnectionChoice({ connection, choices, onChange }: { connection: Impor
           ...(data?.connections ?? []).map(({ id, name }) => ({ value: id, label: `Use ${name}` })),
           { value: "left_out", label: "Leave out, with its questions" },
         ]}
-        hint={`${connection.database} at ${connection.address}`}
+        hint={`${connection.database} at ${connection.address}${chosen.action === "use" && chosen.connection_id === connection.connection_id ? `. Access to this connection for everyone: ${accessNames[connection.default_access]}` : ""}`}
         error={connection.problem === undefined || chosen.action !== "create" ? undefined : `This cannot be created: ${connection.problem} Use another one, or leave it out.`}
       />
       <Notes notes={chosen.action === "create" ? connection.notes : []} />

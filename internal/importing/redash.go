@@ -318,6 +318,7 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 			one.skip("Plotgres cannot convert its SQL, because "+err.Error()+".", "Copy the SQL by hand.")
 			continue
 		}
+		one.keepUsed()
 		one.checkStatements()
 	}
 	return converted

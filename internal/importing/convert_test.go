@@ -1,6 +1,7 @@
 package importing
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"slices"
@@ -249,6 +250,8 @@ func TestRedashSQL(t *testing.T) {
 		{"a name in quotes", `SELECT "{{my word}}" FROM t`, word, ""},
 		{"a part of a name", "SELECT * FROM t_{{n}}", digits, "SELECT * FROM t_{{n}}"},
 		{"digits without quotes", "x = {{n}}", digits, "x = {{n}}"},
+		{"the place of a column", "SELECT * FROM t ORDER BY a, {{n}}", digits, ""},
+		{"a limit after an order", "SELECT * FROM t ORDER BY a LIMIT {{n}}", digits, "SELECT * FROM t ORDER BY a LIMIT {{n}}"},
 		{"a comment", "SELECT 1 -- {{my word}}\n", word, "SELECT 1 -- {{my word}}\n"},
 		{"a day and a time", "x <= '{{d}} 23:59:59'", day, "x <= ({{d}}::date + time '23:59:59')"},
 		{"a range", "x BETWEEN '{{r.start}}' AND '{{r.end}}'", span, "x BETWEEN {{r.start}} AND ({{r.end}}::date - 1)"},
@@ -307,4 +310,44 @@ func TestAddresses(t *testing.T) {
 			t.Errorf("%q became %q at %q, %v", text, address, place, err)
 		}
 	}
+}
+
+// compiler answers as Metabase would for a question of its builder on one table.
+type compiler struct{ asker }
+
+func (c compiler) get(_ context.Context, path string, target any) error {
+	name := map[string]string{"/api/field/1": "created_at", "/api/field/2": "shipped_at"}[path]
+	return json.Unmarshal([]byte(`{"id": 1, "name": "`+name+`", "base_type": "type/DateTime", "table": {"name": "orders", "schema": "public"}}`), target)
+}
+
+func (c compiler) compile(_ context.Context, _ string, query, target any) error {
+	encoded, err := json.Marshal(query)
+	if err != nil {
+		return err
+	}
+	sql, word := "SELECT count(*) FROM orders", " WHERE "
+	for id, name := range map[string]string{"1": "created_at", "2": "shipped_at"} {
+		if strings.Contains(string(encoded), `["field",`+id+`,null]`) {
+			sql, word = sql+word+`"public"."orders"."`+name+`" IS NULL`, " AND "
+		}
+	}
+	target.(*mbCompiled).Query = sql
+	return nil
+}
+
+// Two dashboards can have a filter with the same name, for different columns of the same question.
+func TestFiltersWithTheSameName(t *testing.T) {
+	r := &mbReader{ask: compiler{}, databases: map[int]mbDatabase{1: {Engine: "postgres"}}, open: map[string]bool{"root": true}}
+	card := &mbCard{ID: 7, Name: "Orders", Display: "table", DatabaseID: 1, Query: json.RawMessage(`{"database":1,"type":"query","query":{"source-table":1}}`)}
+	targets := []fieldTarget{{ref: fieldRef{id: 1}, widget: "date/range", slug: "date"}, {ref: fieldRef{id: 2}, widget: "date/range", slug: "date"}}
+	q, err := r.question(t.Context(), card, targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := q.inputs[targets[0].key()], q.inputs[targets[1].key()]
+	if first == "" || second == "" || first == second {
+		t.Fatalf("the parameters are %q and %q in\n%s", first, second, q.SQL)
+	}
+	contains(t, q.SQL, `"created_at" >= {{`+first+`.start}}`)
+	contains(t, q.SQL, `"shipped_at" >= {{`+second+`.start}}`)
 }

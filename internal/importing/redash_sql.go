@@ -112,6 +112,9 @@ func (q *rdQuestion) convertSQL() error {
 			if err != nil {
 				return err
 			}
+			if orderedBy.MatchString(out.String()) {
+				return errOrder
+			}
 			expression, err := input.unquoted(side)
 			if err != nil {
 				return err

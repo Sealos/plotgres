@@ -47,6 +47,7 @@ type (
 	mbColumn struct {
 		Name     string `json:"name"`
 		BaseType string `json:"base_type"`
+		ID       int    `json:"id,omitempty"` // of the field, if it is one
 	}
 	mbCard struct {
 		ID           int             `json:"id"`
@@ -382,6 +383,7 @@ func (r *mbReader) question(ctx context.Context, c *mbCard, wanted []fieldTarget
 	if err != nil {
 		return nil, err
 	}
+	q.keepUsed()
 	q.checkStatements()
 	return q, nil
 }

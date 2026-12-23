@@ -110,4 +110,4 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - **Public links and embedded dashboards** are not imported. Their addresses would be others in any case.
 - **History** of queries and of changes stays there.
 - **Texts** on dashboards are shown as they were written, with the signs of Markdown.
-- One import reads at most 5,000 questions and 1,000 dashboards, and a dashboard has at most 100 cards and 20 filters.
+- One import reads at most 5,000 questions and 1,000 dashboards, and adds databases on at most 15 servers. A dashboard has at most 100 cards and 20 filters.

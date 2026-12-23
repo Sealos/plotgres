@@ -96,7 +96,7 @@ func (r *mbReader) dashboard(m *mbDashboard) *foundDashboard {
 
 func (r *mbReader) candidate(p mbParameter, cards []mbDashcard, places map[int]int) candidate {
 	next := candidate{name: cmp.Or(p.Slug, p.Name), label: cmp.Or(oneLine(p.Name), p.Slug), several: p.Multi == nil || *p.Multi, values: valuesOf(p.Default), linked: len(p.Linked) > 0}
-	next.choices = func(i *item, f parameters.Parameter) *parameters.Choices { return mbChoices(i, p, f) }
+	next.choices = func(i *item, f parameters.Parameter) *parameters.Choices { return r.listOf(i, p, f) }
 	for _, c := range cards {
 		for _, m := range c.Mappings {
 			at, placed := places[c.ID]
