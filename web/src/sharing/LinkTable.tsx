@@ -17,7 +17,8 @@ interface LinkTableProps {
   isWhole?: boolean;
   /** Whether there are public links at all. If not, none of them works. */
   enabled: boolean;
-  onRevoked: () => void;
+  /** With the identifier of the link. */
+  onRevoked: (id: string) => void;
 }
 
 const whyStopped = { private: "Its dashboard is private. It works again when that is shared.", archive: "Its dashboard is in the archive. It works again when that is restored." } as const;
@@ -57,7 +58,7 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
   );
 }
 
-function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefined; onClose: () => void; onRevoked: () => void }) {
+function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefined; onClose: () => void; onRevoked: (id: string) => void }) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -72,7 +73,7 @@ function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefine
       await api.request(`${linksPath}/${id}`, { method: "DELETE" });
       close();
       toast("success", "The link does not work any more.");
-      onRevoked();
+      onRevoked(id);
     } catch (failure) {
       setError(describeError(failure));
     }
