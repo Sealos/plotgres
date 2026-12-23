@@ -32,7 +32,7 @@ Each setup has a code of its own, such as `k3f9x2ab`. It is part of the name of 
 
 ### Undo it
 
-**How to undo it** has SQL for both sides. **Keep it when you set this up.** The first part stops, and changes nothing, if a view still uses the tables.
+**How to undo it** has SQL for both sides. **Keep it when you set this up.** The first part stops, and changes nothing, if a view still uses the tables, or if you have added a user mapping for somebody else since. Drop those yourself first, and do not use `CASCADE`: `DROP USER MAPPING FOR … SERVER …;`
 
 Everything that a setup makes has a comment with its code, and the undo looks for that. If a name belongs to something else, because the setup failed or somebody else made it, the undo stops and changes nothing. If you have lost the SQL, enter the same names and tables again, with the code in **More names**. `\des+` in `psql` shows it for the foreign server, and `\du+` for the user on the other server, which is all there is if part 2 failed.
 
@@ -42,7 +42,9 @@ The user on the other server gets `SELECT` on the tables, and nothing else from 
 
 ### Who owns the tables
 
-The new schema and its tables belong to a role of their own, as which nobody can sign in. Its name ends in `_owner`. PostgreSQL uses the user mapping of the owner, and not that of whoever is asking, for `ANALYZE` and for views. With this role, no administrator needs a user mapping, and nobody keeps the password for that. The administrator who ran part 2 becomes a member of it. Everybody who is a member, and every superuser, can read the password of the other database.
+The new schema and its tables belong to a role of their own, as which nobody can sign in. Its name ends in `_owner`. PostgreSQL uses the user mapping of the owner, and not that of whoever is asking, for `ANALYZE` and for views. With this role, no administrator needs a user mapping, and nobody keeps the password for that. The administrator who ran part 2 becomes a member of it. Everybody who is a member, and every superuser, can read the password of the other database. Up to PostgreSQL 15, so can everybody with `CREATEROLE`, because they can make themselves a member.
+
+So **never run part 2 as the user of the connection**. It would become a member, and everybody who may write SQL on the connection could read the password.
 
 ### Encryption
 
@@ -68,10 +70,12 @@ Each script sets its own `search_path`, because others can have put functions, o
 
 ### If the import fails
 
+Part 1 has already made the user on the other server then, with its password. If you change anything in the form, the next SQL has another code and makes another user. So **run part 2 of the undo first**, before you write new SQL.
+
 - **A type does not exist.** Create the same type, such as an enum, in the database of the connection first, or leave out the table.
 - **A collation does not exist.** Write `OPTIONS (import_collate 'false')` at the end of `IMPORT FOREIGN SCHEMA`. Comparing and sorting texts can then differ between the two servers.
 - **Permission denied for a schema.** A type of the tables is in a schema of this database that not everybody may use. The import runs as [the owner of the tables](#who-owns-the-tables), so add `GRANT USAGE ON SCHEMA … TO …_owner;` before `SET LOCAL ROLE`.
-- **Permission denied for something else.** `CREATE EXTENSION` needs a superuser, or a role to which your provider allows it. For the rest, a role is enough that has `CREATEROLE`, `CREATE` on the database and `USAGE` on the foreign data wrapper `postgres_fdw`.
+- **Permission denied for something else.** `CREATE EXTENSION` needs a superuser, or a role to which your provider allows it. For the rest, a role is enough that has `CREATEROLE`, `CREATE` on the database and `USAGE` on the foreign data wrapper `postgres_fdw`, and that inherits the rights of its roles, which is so unless it was made with `NOINHERIT`.
 
 ## Use it
 
@@ -93,6 +97,7 @@ A view reads foreign tables with the user mapping of **its own owner**, and so d
 
 ```sql
 BEGIN;
+SET LOCAL search_path = pg_catalog, pg_temp;
 SET LOCAL ROLE plotgres_support_server_k3f9x2ab_owner;
 CREATE MATERIALIZED VIEW support.tickets_by_day AS
   SELECT date_trunc('day', created_at) AS day, count(*) AS tickets
@@ -101,14 +106,15 @@ GRANT SELECT ON support.tickets_by_day TO reporting;
 COMMIT;
 ```
 
+- Do not leave out the line with `search_path`. The owner of the tables can read the password of the other database, and a function that somebody else put into the schema `public` could do so in its name. Write the schema before your own tables and functions.
 - An administrator can refresh it with `REFRESH MATERIALIZED VIEW`. PostgreSQL then acts as the owner of the view.
-- If the view also reads tables of this database, grant the owner `USAGE` on their schema and `SELECT` on them. The undo takes that back.
+- If the view also reads tables of this database, grant the owner `USAGE` on their schema and `SELECT` on them. The undo takes that back, if whoever runs it may: a superuser, or who granted it.
 - Whoever may read the view needs no user mapping. From PostgreSQL 15 on, a view with `security_invoker = true` uses that of whoever is asking.
 - Drop these views before you undo the setup. It stops as long as the owner has any.
 
 ### If the other table changes
 
-The columns of a foreign table are a copy from the day of the import. A new column does not appear, and a column that was renamed or removed makes questions fail. Drop the foreign table, import it again and grant `SELECT` on it, as at the end of part 2: in one transaction, after `SET LOCAL ROLE` with [the owner of the tables](#who-owns-the-tables). Importing also needs a user mapping.
+The columns of a foreign table are a copy from the day of the import. A new column does not appear, and a column that was renamed or removed makes questions fail. Drop the foreign table, import it again and grant `SELECT` on it, as at the end of part 2: in one transaction, after `SET LOCAL search_path = pg_catalog, pg_temp` and `SET LOCAL ROLE` with [the owner of the tables](#who-owns-the-tables). Importing also needs a user mapping.
 
 ## If something fails
 
