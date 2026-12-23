@@ -138,16 +138,15 @@ func (c check) allowed(t Type, typeName string) []string {
 		return nil
 	}
 	kind, casts := typeName, []string{typeName}
-	switch t.Category {
-	case CategoryText:
+	switch {
+	case t.Category == CategoryText:
 		kind, casts = kindText, []string{"text", "character varying"}
-	case CategoryNumber:
+	case t.Category == CategoryNumber:
 		kind = kindNumber
 		if casts = widerNumbers(typeName); casts == nil {
 			return nil
 		}
-	case CategoryEnum:
-	default:
+	case t.Category != CategoryEnum:
 		return nil
 	}
 	if slices.ContainsFunc(c.casts, func(name string) bool { return !slices.Contains(casts, name) }) {

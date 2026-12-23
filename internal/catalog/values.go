@@ -170,18 +170,14 @@ func loadColumnValues(ctx context.Context, conn *pgconn.PgConn, prepare func(con
 		if err != nil {
 			return err
 		}
-		switch types.resolve(known.typeOID).Category {
-		case CategoryText:
-			isFit = true
-			if types.innermost(known.typeOID) == "character" { // Its spaces at the end mean nothing.
-				for i := range known.values {
-					known.values[i] = strings.TrimRight(known.values[i], " ")
-				}
+		category, name := types.resolve(known.typeOID).Category, types.innermost(known.typeOID)
+		numeric = category == CategoryNumber
+		// Nobody writes the numbers of the other types exactly.
+		isFit = category == CategoryText || numeric && !known.isKey && slices.Contains([]string{"smallint", "integer", "bigint", "numeric"}, name)
+		if name == "character" { // Its spaces at the end mean nothing.
+			for i := range known.values {
+				known.values[i] = strings.TrimRight(known.values[i], " ")
 			}
-		case CategoryNumber:
-			// Nobody writes the numbers of the other types exactly.
-			isFit = !known.isKey && slices.Contains([]string{"smallint", "integer", "bigint", "numeric"}, types.innermost(known.typeOID))
-			numeric = true
 		}
 		return nil
 	})
@@ -193,6 +189,7 @@ func loadColumnValues(ctx context.Context, conn *pgconn.PgConn, prepare func(con
 		return commonValues(known.values, numeric, FromStatistics), nil
 	case no:
 		return nothing, nil
+	case unknown: // The rows can tell.
 	}
 
 	var values []string
