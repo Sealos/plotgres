@@ -44,8 +44,8 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 			VALUES ('00000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000001', now());
 		INSERT INTO plotgres.alerts (schedule_id, question_id, name, condition, column_name, upper_bound, repeat, include_question, include_condition, include_value)
 			VALUES ('00000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000003', 'A', 'above', 'n', 1, 'once', true, true, true);
-		INSERT INTO plotgres.alert_checks (id, alert_id, scheduled_for, state, notified)
-			VALUES ('00000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000007', now(), 'normal', false);
+		INSERT INTO plotgres.alert_checks (id, alert_id, connection_id, scheduled_for, state, notified)
+			VALUES ('00000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000007', '00000000-0000-0000-0000-000000000002', now(), 'normal', false);
 		INSERT INTO plotgres.questions (id, connection_id, name, kind, created_by)
 			VALUES ('00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000002', 'B', 'builder', '00000000-0000-0000-0000-000000000001');
 		INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name)
@@ -125,6 +125,9 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.alerts SET pause_minutes = 5":                      "23514",
 		"UPDATE plotgres.alerts SET state = 'normal'":                       "23514",
 		"UPDATE plotgres.alert_checks SET state = 'failed'":                 "23514", // Why?
+		"UPDATE plotgres.alert_checks SET state = 'cancelled'":              "23514",
+		"UPDATE plotgres.alert_checks SET connection_id = NULL":             "23502",
+		"UPDATE plotgres.alert_checks SET dropped = -1":                     "23514",
 		"INSERT INTO plotgres.deliveries (channel, kind, user_id, recipient, expires_at) SELECT 'email', 'alert', created_by, 'a', now() FROM plotgres.dashboards": "23514",
 		"INSERT INTO plotgres.schedule_runs (schedule_id, owner_id, scheduled_for) SELECT schedule_id, owner_id, now() FROM plotgres.schedule_runs":                "23505",
 	} {

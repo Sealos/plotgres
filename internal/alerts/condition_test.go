@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/results"
 )
 
 func text(value string) *string { return &value }
@@ -127,10 +128,13 @@ func TestRowsAndFailures(t *testing.T) {
 			t.Errorf("%s, %+v: %+v", test.kind, test.summary, got)
 		}
 		want := finding{Failed, "", "Why"}
+		if got := c.judgeFailure(&results.RunError{Message: "Why"}); got != want {
+			t.Errorf("%s fails because of Plotgres: %+v", test.kind, got)
+		}
 		if test.kind == Failure {
 			want.state = Triggered
 		}
-		if got := c.judgeFailure("Why"); got != want {
+		if got := c.judgeFailure(&results.RunError{Message: "Why", Database: true}); got != want {
 			t.Errorf("%s fails: %+v", test.kind, got)
 		}
 	}
@@ -151,7 +155,7 @@ func TestConditionsThatAreRefused(t *testing.T) {
 	}
 }
 
-// clock lets an alert be checked every ten minutes, as record does.
+// clock lets an alert be checked every ten minutes, as tell does.
 type clock struct {
 	telling
 	now time.Time
@@ -207,20 +211,51 @@ func TestWhenRecipientsAreTold(t *testing.T) {
 	}
 }
 
-// The day on which the clocks go forward has 23 hours.
-func TestAPauseOfADayOnADailySchedule(t *testing.T) {
+// The day on which the clocks go forward has 23 hours. That counts only for checks at a time of
+// the day: every other pause is a full one.
+func TestAPauseOfDays(t *testing.T) {
 	last := time.Date(2026, 3, 28, 7, 0, 0, 0, time.UTC)
-	told := telling{repeat: AfterPause, pause: 24 * time.Hour, told: Triggered, toldFor: last}
-	if !told.due(Triggered, last.Add(23*time.Hour)) || told.due(Triggered, last.Add(12*time.Hour)) {
-		t.Error("the next day is not a day later")
+	for _, test := range []struct {
+		byDay               bool
+		pause, since, first time.Duration // first is when the pause is over
+	}{
+		{true, day, 12 * time.Hour, 23 * time.Hour},
+		{true, 7 * day, 6 * day, 7*day - time.Hour},
+		{true, 25 * time.Hour, day, 25 * time.Hour},
+		{false, day, 23 * time.Hour, day},
+		{false, 7 * day, 7*day - time.Hour, 7 * day},
+		{false, time.Hour, 59 * time.Minute, time.Hour},
+	} {
+		told := telling{knowledge: knowledge{told: Triggered, toldFor: last}, repeat: AfterPause, pause: test.pause, byDay: test.byDay}
+		if told.due(Triggered, last.Add(test.since)) || !told.due(Triggered, last.Add(test.first)) {
+			t.Errorf("a pause of %s, by day %t: %t after %s and %t after %s", test.pause, test.byDay,
+				told.due(Triggered, last.Add(test.since)), test.since, told.due(Triggered, last.Add(test.first)), test.first)
+		}
+	}
+}
+
+// Who could not be reached is tried once a day, whatever is found and however often others are told.
+func TestAFailingRecipientIsToldOnceADay(t *testing.T) {
+	failed := time.Date(2026, 3, 1, 7, 0, 0, 0, time.UTC)
+	for _, repeat := range []Repeat{Once, EveryCheck, AfterPause} {
+		told := telling{knowledge: knowledge{failedFor: failed}, repeat: repeat, pause: time.Hour}
+		for _, found := range []State{Triggered, Failed} {
+			if told.due(found, failed.Add(23*time.Hour)) || !told.due(found, failed.Add(day)) {
+				t.Errorf("%s, %s: not a day later", repeat, found)
+			}
+		}
+		if told.due(Normal, failed.Add(day)) {
+			t.Errorf("%s: someone who knows of nothing hears that all is normal again", repeat)
+		}
 	}
 }
 
 func TestMessagesHaveOnlyWhatWasChosen(t *testing.T) {
 	a := &alert{name: "Stock is low", questionID: "q1", questionName: "Zebra stock", condition: Condition{Kind: Below, Column: "pieces", Lower: text("12.5")}}
 	at := time.Date(2026, 3, 1, 8, 5, 0, 0, time.UTC)
+	again := false
 	everything := func(state State) string {
-		m := a.message(state, "7", at, "https://plotgres.example.com")
+		m := a.message(told{state: state, value: "7", at: at, owner: "Ada Example", answersAgain: again}, "https://plotgres.example.com")
 		lines := append([]string{m.Title}, m.Paragraphs...)
 		for _, field := range m.Fields {
 			lines = append(lines, field.Name+": "+field.Value)
@@ -234,9 +269,18 @@ func TestMessagesHaveOnlyWhatWasChosen(t *testing.T) {
 				t.Errorf("%s has %q: %s", state, secret, got)
 			}
 		}
-		if !strings.Contains(got, "Stock is low") || !strings.Contains(got, "https://plotgres.example.com/questions/q1") || !strings.Contains(got, "1 March 2026 at 08:05 UTC") {
+		if !strings.Contains(got, "Stock is low") || !strings.Contains(got, "https://plotgres.example.com/questions/q1") || !strings.Contains(got, "1 March 2026 at 08:05 UTC") ||
+			!strings.Contains(got, "Ada Example") {
 			t.Errorf("%s: %s", state, got)
 		}
+	}
+	// Without an alarm, none can be over.
+	if got := everything(Normal); !strings.Contains(got, "is not met any more") {
+		t.Errorf("after an alarm: %s", got)
+	}
+	again = true
+	if got := everything(Normal); !strings.Contains(got, "answers again") || strings.Contains(got, "any more") || strings.Contains(got, "Back to normal") {
+		t.Errorf("after failures: %s", got)
 	}
 	a.include = inclusion{Question: true, Condition: true, Value: true}
 	for _, want := range []string{"\nQuestion: Zebra stock\n", "\nCondition: pieces is below 12.5\n", "\npieces: 7\n"} {

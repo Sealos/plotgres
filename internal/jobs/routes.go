@@ -58,9 +58,21 @@ type LastRun struct {
 
 // Pause says since when a schedule stands still, and why.
 type Pause struct {
-	At     time.Time `json:"at"`
-	Reason string    `json:"reason"`
+	At time.Time `json:"at"`
+	// By is who did it. Only an administrator ends the pause of one.
+	By     Pauser `json:"by"`
+	Reason string `json:"reason"`
 }
+
+// Pauser is who paused a schedule.
+type Pauser string
+
+// Who can pause a schedule. Plotgres does it if the job crashed.
+const (
+	ByOwner         Pauser = "owner"
+	ByAdministrator Pauser = "administrator"
+	ByPlotgres      Pauser = "plotgres"
+)
 
 const (
 	crashReason = "Plotgres stopped several times in a row while this ran. Perhaps it needs too much memory."
@@ -178,12 +190,12 @@ func states(ctx context.Context, db access.DB, all bool, ids []string) ([]State,
 		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt, &byOwner, &losses,
 			&runID, &status, &failures, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
 		if pausedAt != nil {
-			b.Paused = &Pause{*pausedAt, crashReason}
+			b.Paused = &Pause{*pausedAt, ByPlotgres, crashReason}
 			switch {
 			case byOwner:
-				b.Paused.Reason = ownerReason
+				b.Paused.By, b.Paused.Reason = ByOwner, ownerReason
 			case losses == 0:
-				b.Paused.Reason = adminReason
+				b.Paused.By, b.Paused.Reason = ByAdministrator, adminReason
 			}
 		}
 		if err == nil && runID != nil {

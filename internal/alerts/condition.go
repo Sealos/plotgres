@@ -22,7 +22,8 @@ const (
 	Outside ConditionKind = "outside"
 	HasRows ConditionKind = "rows"
 	NoRows  ConditionKind = "no_rows"
-	// Failure is met if the question itself fails.
+	// Failure is met if PostgreSQL returns an error for the query or ends it after its time, or
+	// if the data server cannot be reached.
 	Failure ConditionKind = "failure"
 )
 
@@ -102,7 +103,8 @@ func number(text string) *big.Rat {
 type observation struct {
 	column string // empty if no value is compared
 
-	matches int // how many columns have the name
+	names   []string // of all columns
+	matches int      // how many columns have the name
 	at      int
 	numeric bool
 	rows    int64
@@ -114,6 +116,7 @@ type observation struct {
 func (o *observation) Columns(_ context.Context, columns []query.Column) error {
 	*o = observation{column: o.column}
 	for i, column := range columns {
+		o.names = append(o.names, column.Name)
 		if o.column != "" && column.Name == o.column {
 			o.matches, o.at, o.numeric = o.matches+1, i, isNumber(column.TypeOID)
 		}
@@ -143,6 +146,9 @@ const (
 	Triggered State = "triggered"
 	// Failed means that nobody can say whether the condition is met.
 	Failed State = "failed"
+	// Cancelled is a check whose query a person ended. It says nothing, so an alert never has
+	// this state.
+	Cancelled State = "cancelled"
 )
 
 // finding is the outcome of a check.

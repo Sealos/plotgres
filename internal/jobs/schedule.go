@@ -47,6 +47,10 @@ type Schedule struct {
 	TimeZone string `json:"time_zone,omitempty"`
 }
 
+// IsByDay reports whether the times are a day or more apart by the calendar, where a day can
+// have 23 hours.
+func (s *Schedule) IsByDay() bool { return s.Frequency != Interval }
+
 var (
 	timeOfDay = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 

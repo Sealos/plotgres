@@ -110,6 +110,8 @@ type checkBody struct {
 	// Problem is why there is no answer, or why the question failed.
 	Problem  *string `json:"problem"`
 	Notified bool    `json:"notified"`
+	// Dropped is how many messages were not made, because the owner had as many as allowed.
+	Dropped int `json:"dropped"`
 }
 
 // describe adds the schedules and the last checks to alerts, for the current user.
@@ -127,18 +129,27 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 		return nil, err
 	}
 	rows, _ := db.Query(ctx, `
-		SELECT a.id, k.id::text, k.checked_at, k.state, k.value, k.problem, k.notified
+		SELECT a.id, k.id::text, k.checked_at, k.state, k.value, k.problem, k.notified, k.dropped, k.connection_id::text, c.forbid_stored_results
 		FROM (SELECT schedule_id::text AS id, condition_since FROM plotgres.alerts WHERE schedule_id = ANY ($1::uuid[])) a, LATERAL (
-			SELECT * FROM plotgres.alert_checks k WHERE k.alert_id = a.id::uuid AND k.checked_at >= a.condition_since ORDER BY checked_at DESC, id DESC LIMIT 1) k`, ids)
+			SELECT * FROM plotgres.alert_checks k WHERE k.alert_id = a.id::uuid AND k.checked_at >= a.condition_since ORDER BY checked_at DESC, id DESC LIMIT 1) k
+		JOIN plotgres.connections c ON c.id = k.connection_id`, ids)
 	var (
 		id     string
 		last   checkBody
 		sealed []byte
+		from   origin
 		checks = map[string]checkBody{}
-		values = map[string]*string{}
 	)
-	_, err = pgx.ForEachRow(rows, []any{&id, &last.ID, &last.CheckedAt, &last.State, &sealed, &last.Problem, &last.Notified}, func() error {
-		checks[id], values[id] = last, s.shown(last.ID, sealed)
+	byID := map[string]*alert{}
+	for _, a := range alerts {
+		byID[a.id] = a
+	}
+	_, err = pgx.ForEachRow(rows, []any{&id, &last.ID, &last.CheckedAt, &last.State, &sealed, &last.Problem, &last.Notified, &last.Dropped, &from.connectionID, &from.forbidden}, func() error {
+		check := last
+		if byID[id].showsValue(levels, from) {
+			check.Value = s.shown(check.ID, sealed)
+		}
+		checks[id] = check
 		return nil
 	})
 	if err != nil {
@@ -152,14 +163,10 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 		}
 		b := body{ID: a.id, Name: a.name, Owner: state.Owner, Condition: a.condition, Schedule: state.Schedule, Repeat: a.repeat, Include: a.include,
 			Destinations: a.destinations, State: a.state, StateSince: a.stateSince, MutedUntil: a.mutedUntil, Paused: state.Paused, NextRunAt: state.NextRunAt}
-		visible := levels.Of(a.connectionID).Allows(access.View)
-		if visible {
+		if levels.Of(a.connectionID).Allows(access.View) {
 			b.Question = &questions.Named{ID: a.questionID, Name: a.questionName}
 		}
 		if last, ok := checks[a.id]; ok {
-			if visible && !a.forbidden {
-				last.Value = values[a.id]
-			}
 			b.LastCheck = &last
 		}
 		bodies = append(bodies, b)
@@ -328,7 +335,7 @@ func (s *Service) validateDestinations(ctx context.Context, in *input) error {
 		if accepted, err := s.outbox.Accepts(ctx, delivery.Destination(d)); err != nil {
 			return err
 		} else if !accepted {
-			return server.Invalid("recipient_not_allowed", "This Plotgres may not send messages to "+d.Recipient+".")
+			return refusedRecipient(d)
 		}
 		if !slices.Contains(unique, d) {
 			unique = append(unique, d)
@@ -336,6 +343,17 @@ func (s *Service) validateDestinations(ctx context.Context, in *input) error {
 	}
 	in.Destinations = unique
 	return nil
+}
+
+// refusedRecipient has a code for each channel, so that a form can tell them apart.
+func refusedRecipient(d destination) error {
+	switch {
+	case d.Channel != delivery.Slack:
+		return server.Invalid("recipient_not_allowed", "This Plotgres may not send messages to "+d.Recipient+".")
+	case d.Recipient == delivery.SlackWebhook:
+		return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to the channel of the webhook any more.")
+	}
+	return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to "+d.Recipient+" in Slack.")
 }
 
 // saving reads and validates an alert before save stores it.
@@ -555,7 +573,11 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		if b, err = s.describeOne(ctx, tx, after); err != nil {
 			return err
 		}
-		return record(ctx, tx, audit.AlertChanged, after, changesOf(before, after, !sameSchedule(old.Schedule, b.Schedule))...)
+		changes := changesOf(before, after, !sameSchedule(old.Schedule, b.Schedule))
+		if len(changes) == 0 {
+			return nil
+		}
+		return record(ctx, tx, audit.AlertChanged, after, changes...)
 	})
 	if err != nil {
 		return nil, err
@@ -652,6 +674,8 @@ type tryBody struct {
 	State   State   `json:"state"`
 	Value   *string `json:"value"`
 	Problem *string `json:"problem"`
+	// Columns are the names of those that the result has, if there was one.
+	Columns []string `json:"columns"`
 }
 
 // try runs the question as the user and compares the result with a condition. It neither
@@ -663,6 +687,7 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	seen := &observation{column: in.Condition.Column}
 	found, err := func() (finding, error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
@@ -689,13 +714,12 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 		if err := in.Condition.validate(); err != nil {
 			return finding{}, err
 		}
-		seen := &observation{column: in.Condition.Column}
 		summary, err := s.runner.RunForPerson(r, id, seen)
 		if known := new(results.RunError); errors.As(err, &known) {
 			if known.Canceled {
 				return failed("%s", known.Message), nil
 			}
-			return in.Condition.judgeFailure(known.Message), nil
+			return in.Condition.judgeFailure(known), nil
 		}
 		if err != nil {
 			return finding{}, err
@@ -706,7 +730,7 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	b := tryBody{State: found.state}
+	b := tryBody{State: found.state, Columns: append([]string{}, seen.names...)}
 	if found.value != "" {
 		b.Value = &found.value
 	}
@@ -745,7 +769,7 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 		if timeErr != nil || idErr != nil {
 			return nil, server.ErrInvalidCursor
 		}
-		args, condition = append(args, at, lastID), "(checked_at, id) < ($2, $3)"
+		args, condition = append(args, at, lastID), "(k.checked_at, k.id) < ($2, $3)"
 	}
 	answer := struct {
 		Checks     []*historyBody `json:"checks"`
@@ -757,18 +781,18 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		level, err := access.On(ctx, tx, server.CurrentUser(ctx), a.connectionID)
+		levels, err := access.All(ctx, tx, server.CurrentUser(ctx))
 		if err != nil {
 			return err
 		}
-		visible := level.Allows(access.View) && !a.forbidden
 		rows, _ := tx.Query(ctx, `
-			SELECT id::text, checked_at, state, value, problem, notified FROM plotgres.alert_checks
-			WHERE alert_id = $1 AND `+condition+` ORDER BY checked_at DESC, id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+			SELECT k.id::text, k.checked_at, k.state, k.value, k.problem, k.notified, k.dropped, c.id::text, c.forbid_stored_results
+			FROM plotgres.alert_checks k JOIN plotgres.connections c ON c.id = k.connection_id
+			WHERE k.alert_id = $1 AND `+condition+` ORDER BY k.checked_at DESC, k.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
 		answer.Checks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*historyBody, error) {
-			b, sealed := &historyBody{Messages: []messageBody{}}, []byte(nil)
-			err := row.Scan(&b.ID, &b.CheckedAt, &b.State, &sealed, &b.Problem, &b.Notified)
-			if visible {
+			b, sealed, from := &historyBody{Messages: []messageBody{}}, []byte(nil), origin{}
+			err := row.Scan(&b.ID, &b.CheckedAt, &b.State, &sealed, &b.Problem, &b.Notified, &b.Dropped, &from.connectionID, &from.forbidden)
+			if a.showsValue(levels, from) {
 				b.Value = s.shown(b.ID, sealed)
 			}
 			return b, err

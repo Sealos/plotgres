@@ -61,6 +61,10 @@ func (k kept) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string)
 	return errors.Join(k.Service.QuestionDeleted(ctx, tx, questionID), alerts.QuestionDeleted(ctx, tx, questionID))
 }
 
+func (k kept) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return errors.Join(k.Service.QuestionChanged(ctx, tx, questionID), alerts.QuestionChanged(ctx, tx, questionID))
+}
+
 func (k kept) ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
 	return errors.Join(k.Service.ConnectionChanged(ctx, tx, connectionID), alerts.ConnectionChanged(ctx, tx, connectionID))
 }
@@ -118,6 +122,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts)
+	m.jobs.KeepToHalf(m.alerts.Name())
 	return m, nil
 }
 

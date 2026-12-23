@@ -118,7 +118,8 @@ func (a *api) post() {
 // hourPasses moves what is known about an alert into the past.
 func (a *api) hourPasses() {
 	a.t.Helper()
-	a.exec("UPDATE plotgres.alerts SET told_for = told_for - interval '1 hour', muted_until = muted_until - interval '1 hour'")
+	a.exec("UPDATE plotgres.alerts SET muted_until = muted_until - interval '1 hour'")
+	a.exec("UPDATE plotgres.alert_destinations SET told_for = told_for - interval '1 hour'")
 }
 
 func (a *api) stock(n string) { a.execData("UPDATE counter SET n = " + n) }
@@ -170,7 +171,7 @@ func TestAlertIsToldOnceAndWhenItIsNormalAgain(t *testing.T) {
 	a.awaitMail(mail, "ada Alert: Stock", "bo Alert: Stock")
 	content := mail.Messages()[0].Content
 	if !strings.Contains(content, "n: 10.5") || !strings.Contains(content, "https://plotgres.example.com/questions/"+question) ||
-		strings.Contains(content, "above") || strings.Contains(content, "Question: ") {
+		!strings.Contains(content, "This alert belongs to Owner") || strings.Contains(content, "above") || strings.Contains(content, "Question: ") {
 		t.Errorf("the message is %s", content)
 	}
 	a.check(id)
@@ -186,7 +187,7 @@ func TestAlertIsToldOnceAndWhenItIsNormalAgain(t *testing.T) {
 	a.awaitMail(mail, sent...)
 	a.stock("2")
 	a.check(id)
-	a.awaitMail(mail, append(sent, "ada Back to normal: Stock", "bo Back to normal: Stock")...)
+	a.awaitMail(mail, append(sent, "ada Alert has answers again: Stock", "bo Alert has answers again: Stock")...)
 	want := []string{"normal 1", "triggered 10.5 told", "triggered 10.5", "normal 1 told", "failed told", "normal 2 told"}
 	if got := a.admin.checks(id); !slices.Equal(got, want) {
 		t.Errorf("the history is %q, want %q", got, want)
@@ -267,8 +268,9 @@ func TestMuteAndPause(t *testing.T) {
 
 	stands := func(reason any) {
 		t.Helper()
+		by := map[any]any{"The owner paused it.": "owner", "An administrator paused it.": "administrator"}
 		paused, _ := owner.alertOf(id)["paused"].(object)
-		if paused["reason"] != reason {
+		if paused["reason"] != reason || paused["by"] != by[reason] {
 			t.Errorf("paused = %v, want %v", paused, reason)
 		}
 	}
@@ -587,6 +589,9 @@ func TestTryACondition(t *testing.T) {
 		{broken, object{"kind": "no_rows"}, "failed", nil},
 	} {
 		got := try(test.question, test.condition).want(http.StatusOK).decode()
+		if columns := got["columns"].([]any); len(columns) != map[string]int{question: 2, broken: 0}[test.question] || len(columns) > 0 && columns[0] != "n" {
+			t.Errorf("%v: the columns are %v", test.condition, columns)
+		}
 		if got["state"] != test.state || got["value"] != test.value || (got["problem"] != nil) != (test.state == "failed" || test.question == broken) {
 			t.Errorf("%v gives %v", test.condition, got)
 		}
@@ -700,12 +705,18 @@ func TestChangeAnAlert(t *testing.T) {
 	if !slices.Equal(fields, []string{"name", "condition", "schedule"}) {
 		t.Errorf("the event has %q", fields)
 	}
+	// Saving the same again is no event.
+	events := len(a.admin.events("?kind=alert"))
+	a.admin.send("PUT", "/api/alerts/"+id, alertWhen(object{"kind": "above", "column": "n", "upper": "30.0"}, "schedule", daily)).want(http.StatusOK)
+	if got := len(a.admin.events("?kind=alert")); got != events {
+		t.Errorf("%d new events without a change", got-events)
+	}
 	if last := a.check(id); last["state"] != "normal" {
 		t.Errorf("the check is %v", last)
 	}
 	for range 60 {
-		a.exec(`INSERT INTO plotgres.alert_checks (id, alert_id, scheduled_for, checked_at, state, notified)
-			SELECT gen_random_uuid(), $1, now(), now() - interval '1 day', 'normal', false`, id)
+		a.exec(`INSERT INTO plotgres.alert_checks (id, alert_id, connection_id, scheduled_for, checked_at, state, notified)
+			SELECT gen_random_uuid(), $1, (SELECT id FROM plotgres.connections), now(), now() - interval '1 day', 'normal', false`, id)
 	}
 	page := a.admin.send("GET", "/api/alerts/"+id+"/checks", nil).want(http.StatusOK).decode()
 	rest := a.admin.send("GET", "/api/alerts/"+id+"/checks?before="+page["next_before"].(string), nil).want(http.StatusOK).decode()
@@ -725,9 +736,9 @@ func TestAlertsGoToSlack(t *testing.T) {
 		return alertWhen(above10, "include", object{"value": true}, "destinations", []object{{"channel": "slack", "recipient": channel}})
 	}
 	path := "/api/questions/" + question + "/alerts"
-	a.admin.send("POST", path, toSlack("#sales")).wantError(http.StatusUnprocessableEntity, "recipient_not_allowed")
+	a.admin.send("POST", path, toSlack("#sales")).wantError(http.StatusUnprocessableEntity, "channel_not_allowed")
 	a.admin.send("PUT", "/api/slack", viaToken()).want(http.StatusOK)
-	a.admin.send("POST", path, toSlack("#other")).wantError(http.StatusUnprocessableEntity, "recipient_not_allowed")
+	a.admin.send("POST", path, toSlack("#other")).wantError(http.StatusUnprocessableEntity, "channel_not_allowed")
 	id := a.admin.alert(question, toSlack("#sales"))
 	a.check(id)
 	a.await("a message", func() bool { return len(fake.Requests()) == 1 })

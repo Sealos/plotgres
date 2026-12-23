@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
-	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/results"
@@ -61,11 +59,14 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	if err != nil {
 		return err
 	}
-	found, failure := s.check(ctx, run, a)
+	read, failure := s.check(ctx, run, a)
 	if ctx.Err() != nil {
 		return context.Cause(ctx) // It says nothing about the question.
 	}
-	var channels []string
+	var (
+		channels []string
+		found    finding // is what was read, unless it may not be used
+	)
 	err = run.Save(ctx, func(tx pgx.Tx) (err error) {
 		if failure != nil && !failure.Final {
 			if retried, err := run.WillRetry(ctx, tx); err != nil {
@@ -74,6 +75,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 				return errRetried
 			}
 		}
+		found = read
 		channels, err = s.record(ctx, tx, run, a, &found)
 		return err
 	})
@@ -85,7 +87,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		return failure
 	case err != nil:
 		return err
-	case found.state != Failed:
+	case found.state != Failed && found.state != Cancelled:
 		return nil
 	}
 	// It is recorded, so another attempt would find the same check.
@@ -112,20 +114,21 @@ func (s *Service) check(ctx context.Context, run *jobs.Run, a *alert) (finding, 
 	case errors.Is(err, access.ErrNotFound):
 		return failed(noAccess), nil
 	case errors.As(err, &known) && known.Canceled:
-		return failed("%s", known.Message), nil
+		return finding{state: Cancelled, problem: known.Message}, nil
 	case errors.As(err, &known):
-		return a.condition.judgeFailure(known.Message), &jobs.Failure{Message: known.Message, Final: !known.Passing, Err: known.Err}
+		return a.condition.judgeFailure(known), &jobs.Failure{Message: known.Message, Final: !known.Passing, Err: known.Err}
 	}
 	const message = "Something went wrong. The server log has the details."
-	return a.condition.judgeFailure(message), &jobs.Failure{Message: message, Err: err}
+	return failed(message), &jobs.Failure{Message: message, Err: err}
 }
 
-// judgeFailure is judge for a question that failed.
-func (c *Condition) judgeFailure(problem string) finding {
-	if c.Kind == Failure {
-		return finding{state: Triggered, problem: problem}
+// judgeFailure is judge for a question without a result. If the reason is Plotgres, nobody
+// knows whether the question itself would fail.
+func (c *Condition) judgeFailure(why *results.RunError) finding {
+	if c.Kind == Failure && why.Database {
+		return finding{state: Triggered, problem: why.Message}
 	}
-	return finding{state: Failed, problem: problem}
+	return failed("%s", why.Message)
 }
 
 // record stores what a check found together with the messages about it, so that there is never
@@ -158,83 +161,39 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 	}
 	// What was read must not be told for someone who lost the access meanwhile.
 	mayTell := true
-	if err := access.Require(ctx, tx, run.Owner, a.connectionID, access.View); errors.Is(err, access.ErrNotFound) {
+	err = access.Require(ctx, tx, run.Owner, a.connectionID, access.View)
+	switch {
+	case errors.Is(err, access.ErrNotFound):
 		*found, mayTell = failed(noAccess), false
-	} else if err != nil {
+	case err != nil:
 		return nil, err
+	case a.identity: // Somebody turned it on after the check began, perhaps before the query did.
+		*found = failed("%s", errIdentity.Message)
 	}
 	if a.forbidden {
 		found.value = ""
 	}
 
-	if err := a.forgetUntold(ctx, tx); err != nil {
-		return nil, err
-	}
-	notify := mayTell && a.telling().due(found.state, run.ScheduledFor)
-	var to []destination
-	if notify {
-		for _, d := range a.destinations {
-			if s.outbox.Has(d.Channel) { // Otherwise the message would wait for ever.
-				to = append(to, d)
-			}
+	var (
+		channels []string
+		dropped  int
+	)
+	if mayTell && found.state != Cancelled {
+		if channels, dropped, err = s.tell(ctx, tx, a, run.Owner.ID, run.ID, found.state, run.ScheduledFor); err != nil {
+			return nil, err
 		}
 	}
-	if len(to) > 0 {
-		a.told, a.toldFor = &found.state, &run.ScheduledFor
-	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO plotgres.alert_checks (id, alert_id, scheduled_for, state, value, problem, notified) VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7)`,
-		run.ID, run.ScheduleID, run.ScheduledFor, found.state, s.sealValue(run.ID, found.value), found.problem, len(to) > 0)
-	if err == nil {
+		INSERT INTO plotgres.alert_checks (id, alert_id, connection_id, scheduled_for, state, value, problem, notified, dropped)
+		VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''), $8, $9)`,
+		run.ID, run.ScheduleID, a.connectionID, run.ScheduledFor, found.state, s.sealValue(run.ID, found.value), found.problem, len(channels) > 0, dropped)
+	if err == nil && found.state != Cancelled {
 		_, err = tx.Exec(ctx, `
-			UPDATE plotgres.alerts SET state_since = CASE WHEN state = $2 THEN state_since ELSE now() END, state = $2,
-				told_state = $3, told_for = $4
-			WHERE schedule_id = $1`, run.ScheduleID, found.state, a.told, a.toldFor)
+			UPDATE plotgres.alerts SET state_since = CASE WHEN state = $2 THEN state_since ELSE now() END, state = $2 WHERE schedule_id = $1`,
+			run.ScheduleID, found.state)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("record a check: %w", err)
 	}
-	var channels []string
-	for _, d := range to {
-		err := s.outbox.Add(ctx, tx, delivery.Request{
-			To: delivery.Destination(d), Kind: delivery.Alert, UserID: run.Owner.ID, SubjectID: run.ID, Within: deliveryTime,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Contains(channels, d.Channel) {
-			channels = append(channels, d.Channel)
-		}
-	}
 	return channels, nil
-}
-
-// forgetUntold corrects what recipients know, if every message about it was cancelled before it
-// was sent, for example because the alert was muted or paused meanwhile. They then know what
-// the messages before it said.
-func (a *alert) forgetUntold(ctx context.Context, tx pgx.Tx) error {
-	const cancelled = `EXISTS (SELECT FROM plotgres.deliveries d WHERE d.kind = 'alert' AND d.subject_id = k.id)
-		AND NOT EXISTS (SELECT FROM plotgres.deliveries d WHERE d.kind = 'alert' AND d.subject_id = k.id AND d.status <> 'cancelled')`
-	if a.told == nil {
-		return nil
-	}
-	var untold bool
-	err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT FROM plotgres.alert_checks k WHERE k.alert_id = $1 AND k.scheduled_for = $2 AND k.notified AND `+cancelled+`)`,
-		a.id, a.toldFor).Scan(&untold)
-	if err != nil {
-		return fmt.Errorf("find cancelled messages: %w", err)
-	}
-	if !untold {
-		return nil // Also if the check is so old that it was deleted.
-	}
-	a.told, a.toldFor = nil, nil
-	err = tx.QueryRow(ctx, `
-		SELECT k.state, k.scheduled_for FROM plotgres.alert_checks k
-		WHERE k.alert_id = $1 AND k.notified AND k.checked_at >= $2 AND NOT (`+cancelled+`)
-		ORDER BY k.checked_at DESC, k.id DESC LIMIT 1`, a.id, a.conditionSince).Scan(&a.told, &a.toldFor)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("find what recipients know: %w", err)
-	}
-	return nil
 }

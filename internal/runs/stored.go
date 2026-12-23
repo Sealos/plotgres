@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/results"
@@ -236,7 +238,7 @@ func refusedJob(err error) error {
 	case strings.HasPrefix(known.Code, "data_server_"), strings.HasPrefix(known.Code, "refused_"): // Or the server.
 		message = "The database could not be read. An administrator can test the connection to see why."
 	}
-	return &results.RunError{Message: message, Passing: isPassing(known.Status, known.Code, "")}
+	return &results.RunError{Message: message, Passing: isPassing(known.Status, known.Code, ""), Database: isUnreachable(known.Code)}
 }
 
 func failedJob(f *failure, err error) error {
@@ -249,7 +251,19 @@ func failedJob(f *failure, err error) error {
 	case f.status >= http.StatusInternalServerError:
 		return err // Only the log says more.
 	}
-	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState)}
+	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState),
+		Database: f.Code == "sql_error" || f.Code == "query_timed_out" || isUnreachable(f.Code)}
+}
+
+// isUnreachable reports whether a query could not run because of the data server or the way to
+// it. The other codes that begin like this are rules of Plotgres, such as a host that is not
+// allowed.
+func isUnreachable(code string) bool {
+	category, found := strings.CutPrefix(code, "data_server_")
+	return found && slices.Contains([]pgdial.Category{
+		pgdial.NameResolution, pgdial.Unreachable, pgdial.TimedOut, pgdial.TLS, pgdial.Authentication, pgdial.NoDatabase,
+		pgdial.TooMany, pgdial.Unavailable, pgdial.Lost, pgdial.Rejected,
+	}, pgdial.Category(category))
 }
 
 // isPassing reports whether it is worth trying the same query again soon. A query that

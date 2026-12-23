@@ -30,6 +30,10 @@ type RunError struct {
 	Message string
 	// Passing is whether another attempt can succeed although nobody changes anything.
 	Passing bool
+	// Database is whether the question itself failed: PostgreSQL returned an error for the
+	// query or ended it after its time, or the data server cannot be reached. Without it,
+	// the reason is Plotgres, for example one of its limits.
+	Database bool
 	// Canceled is whether a person ended it, which says nothing about the question.
 	Canceled bool
 	Err      error // can be nil

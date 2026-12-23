@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/jobs"
 )
 
 // repetition is how often recipients are told, as the API has it.
@@ -33,7 +34,7 @@ type destination struct {
 	Recipient string `json:"recipient"`
 }
 
-// alert is one as it is stored, without its schedule.
+// alert is one as it is stored, with only the frequency of its schedule.
 type alert struct {
 	id             string // also that of its schedule
 	name           string
@@ -50,18 +51,17 @@ type alert struct {
 	include             inclusion
 	state               *State // nil before the first check
 	stateSince          *time.Time
-	told                *State
-	toldFor             *time.Time
 	mutedUntil          *time.Time // nil also if it is over
+	schedule            jobs.Schedule
 	destinations        []destination
+	known               map[destination]knowledge // as it is stored, see correct
 }
 
-func (a *alert) telling() telling {
-	t := telling{repeat: a.repeat.Kind, pause: time.Duration(a.repeat.PauseMinutes) * time.Minute, muted: a.mutedUntil != nil}
-	if a.told != nil {
-		t.told, t.toldFor = *a.told, *a.toldFor
+func (a *alert) telling(d destination) telling {
+	return telling{
+		knowledge: a.known[d], repeat: a.repeat.Kind, pause: time.Duration(a.repeat.PauseMinutes) * time.Minute,
+		byDay: a.schedule.IsByDay(), muted: a.mutedUntil != nil,
 	}
-	return t
 }
 
 // find returns an alert, or access.ErrNotFound. The caller checks who asks.
@@ -83,7 +83,7 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 		SELECT a.schedule_id::text, a.name, q.id::text, q.name, c.id::text, c.name, c.expose_user_identity, c.forbid_stored_results,
 			a.condition, coalesce(a.column_name, ''), a.lower_bound::text, a.upper_bound::text, a.condition_since,
 			a.repeat, coalesce(a.pause_minutes, 0), a.include_question, a.include_condition, a.include_value,
-			a.state, a.state_since, a.told_state, a.told_for, CASE WHEN a.muted_until > now() THEN a.muted_until END
+			a.state, a.state_since, CASE WHEN a.muted_until > now() THEN a.muted_until END, s.frequency
 		FROM plotgres.alerts a
 		JOIN plotgres.schedules s ON s.id = a.schedule_id
 		JOIN plotgres.questions q ON q.id = a.question_id
@@ -91,11 +91,11 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 		WHERE `+condition+`
 		ORDER BY lower(a.name), a.schedule_id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*alert, error) {
-		a := &alert{destinations: []destination{}}
+		a := &alert{destinations: []destination{}, known: map[destination]knowledge{}}
 		err := row.Scan(&a.id, &a.name, &a.questionID, &a.questionName, &a.connectionID, &a.connectionName, &a.identity, &a.forbidden,
 			&a.condition.Kind, &a.condition.Column, &a.condition.Lower, &a.condition.Upper, &a.conditionSince,
 			&a.repeat.Kind, &a.repeat.PauseMinutes, &a.include.Question, &a.include.Condition, &a.include.Value,
-			&a.state, &a.stateSince, &a.told, &a.toldFor, &a.mutedUntil)
+			&a.state, &a.stateSince, &a.mutedUntil, &a.schedule.Frequency)
 		return a, err
 	})
 	if err != nil {
@@ -106,12 +106,17 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 		byID[a.id], ids[i] = a, a.id
 	}
 	var (
-		id string
-		d  destination
+		id      string
+		d       destination
+		told    *State
+		toldFor *time.Time
 	)
-	rows, _ = db.Query(ctx, "SELECT alert_id::text, channel, recipient FROM plotgres.alert_destinations WHERE alert_id = ANY ($1) ORDER BY alert_id, position", ids)
-	_, err = pgx.ForEachRow(rows, []any{&id, &d.Channel, &d.Recipient}, func() error {
+	rows, _ = db.Query(ctx, "SELECT alert_id::text, channel, recipient, told_state, told_for FROM plotgres.alert_destinations WHERE alert_id = ANY ($1) ORDER BY alert_id, position", ids)
+	_, err = pgx.ForEachRow(rows, []any{&id, &d.Channel, &d.Recipient, &told, &toldFor}, func() error {
 		byID[id].destinations = append(byID[id].destinations, d)
+		if told != nil {
+			byID[id].known[d] = knowledge{told: *told, toldFor: *toldFor}
+		}
 		return nil
 	})
 	if err != nil {
@@ -137,10 +142,18 @@ func write(ctx context.Context, tx pgx.Tx, id, questionID string, in *input) err
 			lower_bound = excluded.lower_bound, upper_bound = excluded.upper_bound, repeat = excluded.repeat, pause_minutes = excluded.pause_minutes,
 			include_question = excluded.include_question, include_condition = excluded.include_condition, include_value = excluded.include_value`,
 		id, questionID, in.Name, c.Kind, c.Column, c.Lower, c.Upper, in.Repeat.Kind, pause, i.Question, i.Condition, i.Value)
-	batch.Queue("DELETE FROM plotgres.alert_destinations WHERE alert_id = $1", id)
-	for position, d := range in.Destinations {
-		batch.Queue("INSERT INTO plotgres.alert_destinations (alert_id, position, channel, recipient) VALUES ($1, $2, $3, $4)", id, position+1, d.Channel, d.Recipient)
+	channels, names := make([]string, len(in.Destinations)), make([]string, len(in.Destinations))
+	for i, d := range in.Destinations {
+		channels[i], names[i] = d.Channel, d.Recipient
 	}
+	// Those that stay keep what they were told.
+	batch.Queue(`
+		DELETE FROM plotgres.alert_destinations
+		WHERE alert_id = $1 AND (channel, recipient) NOT IN (SELECT * FROM unnest($2::text[], $3::text[]))`, id, channels, names)
+	batch.Queue(`
+		INSERT INTO plotgres.alert_destinations (alert_id, position, channel, recipient)
+		SELECT $1, position, channel, recipient FROM unnest($2::text[], $3::text[]) WITH ORDINALITY chosen (channel, recipient, position)
+		ON CONFLICT (alert_id, channel, recipient) DO UPDATE SET position = excluded.position`, id, channels, names)
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("store an alert: %w", err)
 	}
@@ -151,8 +164,10 @@ func write(ctx context.Context, tx pgx.Tx, id, questionID string, in *input) err
 // transaction, which can have waited for a check to end.
 func restart(ctx context.Context, tx pgx.Tx, id string) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE plotgres.alerts SET condition_since = clock_timestamp(), state = NULL, state_since = NULL, told_state = NULL, told_for = NULL
-		WHERE schedule_id = $1`, id)
+		UPDATE plotgres.alerts SET condition_since = clock_timestamp(), state = NULL, state_since = NULL WHERE schedule_id = $1`, id)
+	if err == nil {
+		_, err = tx.Exec(ctx, "UPDATE plotgres.alert_destinations SET told_state = NULL, told_for = NULL WHERE alert_id = $1", id)
+	}
 	if err != nil {
 		return fmt.Errorf("restart an alert: %w", err)
 	}

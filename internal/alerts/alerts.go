@@ -74,18 +74,43 @@ func QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
 }
 
 // ConnectionChanged deletes the values in the history of checks if nothing from this
-// connection may be stored any more.
+// connection may be stored any more: those that came from it, and those of the questions that
+// are on it now.
 func ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
+	return forgetValues(ctx, tx, "(k.connection_id = $1 OR q.connection_id = $1)", connectionID)
+}
+
+// QuestionChanged deletes them if the question moved to a connection where nothing may be
+// stored.
+func QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
+	return forgetValues(ctx, tx, "q.id = $1", questionID)
+}
+
+func forgetValues(ctx context.Context, tx pgx.Tx, which, id string) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE plotgres.alert_checks k SET value = NULL
 		FROM plotgres.alerts a
 		JOIN plotgres.questions q ON q.id = a.question_id
-		JOIN plotgres.connections c ON c.id = q.connection_id
-		WHERE k.alert_id = a.schedule_id AND k.value IS NOT NULL AND c.id = $1 AND c.forbid_stored_results`, connectionID)
+		JOIN plotgres.connections present ON present.id = q.connection_id, plotgres.connections read
+		WHERE k.alert_id = a.schedule_id AND read.id = k.connection_id AND k.value IS NOT NULL
+			AND (read.forbid_stored_results OR present.forbid_stored_results) AND `+which, id)
 	if err != nil {
 		return fmt.Errorf("delete the values of checks: %w", err)
 	}
 	return nil
+}
+
+// origin is the connection that a check read. Its rules hold for the value, and also those of
+// the connection where the question is now.
+type origin struct {
+	connectionID string
+	// forbidden is whether nothing that comes from it may be stored.
+	forbidden bool
+}
+
+// showsValue reports whether someone with these levels may see the value of a check.
+func (a *alert) showsValue(levels access.Levels, from origin) bool {
+	return !a.forbidden && !from.forbidden && levels.Of(a.connectionID).Allows(access.View) && levels.Of(from.connectionID).Allows(access.View)
 }
 
 // sealValue encrypts what a check found, because the key protects everything that is stored of
