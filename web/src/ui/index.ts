@@ -14,4 +14,4 @@ export { Tabs } from "./Tabs";
 export { ToastProvider } from "./Toast";
 export { useToast } from "./toastContext";
 export { Tooltip } from "./Tooltip";
-export { useVeryWide, useWide } from "./useWide";
+export { useVeryWide, useWide, useWidest } from "./useWide";

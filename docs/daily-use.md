@@ -4,7 +4,7 @@ What helps when you work with Plotgres every day. [Getting started](getting-star
 
 ## Finding your way
 
-The rail at the left leads to dashboards, questions and the other pages. In a wide window it has words beside its icons. **Hide the words** below them makes room, for you in this browser. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
+The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1440 pixels it has words beside its icons. **Hide the words** below them makes room, for you in this browser. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
 - **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.

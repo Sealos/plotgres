@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { AppShell } from "./AppShell";
 
-vi.mock("../ui/useWide", () => ({ useWide: () => true, useVeryWide: () => true }));
+vi.mock("../ui/useWide", () => ({ useWide: () => true, useVeryWide: () => true, useWidest: () => true }));
 
 beforeEach(() => { localStorage.clear(); });
 

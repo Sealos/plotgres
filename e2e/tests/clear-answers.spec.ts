@@ -135,6 +135,9 @@ test.describe("as an administrator", () => {
 
   test("the navigation has words, which a person can hide", async ({ page }) => {
     await page.goto("/questions");
+    await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Hide the words" })).toBeHidden(); // The page needs the room.
+    await page.setViewportSize({ width: 1440, height: 900 });
     await expect(page.getByRole("button", { name: "Hide the words" })).toBeVisible();
     await screenshot(page, "clear-navigation-words");
     await page.getByRole("button", { name: "Hide the words" }).click();

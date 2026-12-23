@@ -4,7 +4,7 @@ import { NavLink, useLocation, useNavigate } from "react-router";
 
 import { inDemo } from "../demo";
 import { setTheme, type ThemeChoice, useThemeChoice } from "../theme/theme";
-import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useVeryWide, useWide } from "../ui";
+import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useWide, useWidest } from "../ui";
 import styles from "./AppShell.module.css";
 import { useRailWords } from "./railWords";
 import { type Frame, FrameContext, useFrame } from "./frame";
@@ -99,9 +99,9 @@ export function AppShell({
   }
   const going = useGoing(items);
   const wide = useWide();
-  const veryWide = useVeryWide();
+  const widest = useWidest();
   const [words, setWords] = useRailWords(user.id ?? "");
-  const hasWords = veryWide && words;
+  const hasWords = widest && words;
   const [start, setStart] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const [column, setColumn] = useState<HTMLElement | null>(null);
@@ -148,7 +148,7 @@ export function AppShell({
                 ))}
               </ul>
             </nav>
-            {veryWide && (
+            {widest && (
               <IconButton icon="panel" label={hasWords ? "Hide the words" : "Show the words"} side="right" className={cx(styles.tool)} onClick={() => { setWords(!words); }} />
             )}
             {onShowShortcuts !== undefined && (
