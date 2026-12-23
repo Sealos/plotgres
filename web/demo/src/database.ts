@@ -1,0 +1,116 @@
+import DatabaseWorker from "./database.worker?worker";
+import type { DatabaseSetup, FromDatabase, PostgresFiles, ToDatabase } from "./messages";
+
+const stopped = "the query was stopped";
+
+/** Whether `restart` ended what ran. */
+export const isStopped = (error: unknown) => error instanceof Error && error.message === stopped;
+
+/**
+ * The files of a new PostgreSQL server. Making them takes a lot of memory, which a browser
+ * gets back only from a worker that ends.
+ */
+export function createEmpty(files: PostgresFiles): Promise<Blob> {
+  const worker = new DatabaseWorker();
+  return new Promise<Blob>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<FromDatabase>) => {
+      if (data.type === "created") {
+        resolve(data.empty);
+      } else {
+        reject(new Error(data.type === "failed" ? data.reason : data.type));
+      }
+    };
+    worker.onerror = (event) => { reject(new Error(event.message)); };
+    worker.postMessage({ type: "create", files } satisfies ToDatabase);
+  }).finally(() => { worker.terminate(); });
+}
+
+/** A PostgreSQL server in a worker. It does one thing at a time, and whoever uses it waits for each. */
+export class Database {
+  /** The version of PostgreSQL. */
+  ready: Promise<string>;
+  /** Called if the browser refuses to keep changes. */
+  onNotStored: (() => void) | undefined;
+  #worker: Worker | undefined;
+  #onData: ((bytes: Uint8Array<ArrayBuffer>) => void) | undefined;
+  #settle: ((outcome: FromDatabase) => void) | undefined;
+  #opening = false;
+  /** Gives up what waits until the database is open. */
+  #stopWaiting: (() => void) | undefined;
+  readonly #onStored: (() => void)[] = [];
+  readonly #files: PostgresFiles;
+  readonly #setup: DatabaseSetup;
+
+  constructor(files: PostgresFiles, setup: DatabaseSetup) {
+    this.#files = files;
+    this.#setup = setup;
+    this.ready = this.#open();
+  }
+
+  /** Sends messages of the PostgreSQL protocol, and gives the answer to onData while it arrives. */
+  async execute(message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this.#stopWaiting = () => { reject(new Error(stopped)); };
+      this.ready.then(() => { resolve(); }, reject);
+    });
+    this.#onData = onData;
+    await this.#send({ type: "execute", message }, [message.buffer]);
+  }
+
+  /** Resolves once every change so far survives the end of the page. */
+  stored(): Promise<void> {
+    return new Promise((resolve) => {
+      this.#onStored.push(resolve);
+      this.#worker?.postMessage({ type: "store" } satisfies ToDatabase);
+    });
+  }
+
+  /** Gives up what runs, the only way to stop it, and starts again. What was only in memory is made again. */
+  restart() {
+    if (this.#opening) {
+      this.#stopWaiting?.(); // It is new already, and making it again would only take longer.
+      return;
+    }
+    this.#worker?.terminate();
+    this.#settle?.({ type: "failed", reason: stopped });
+    this.ready = this.#open();
+  }
+
+  async #open(): Promise<string> {
+    const worker = new DatabaseWorker();
+    this.#worker = worker;
+    worker.onmessage = ({ data }: MessageEvent<FromDatabase>) => {
+      if (data.type === "data") {
+        this.#onData?.(data.bytes);
+      } else if (data.type === "stored") {
+        this.#onStored.shift()?.();
+      } else if (data.type === "notStored") {
+        this.onNotStored?.();
+      } else {
+        this.#settle?.(data);
+      }
+    };
+    worker.onerror = (event) => { this.#settle?.({ type: "failed", reason: event.message }); };
+    this.#opening = true;
+    try {
+      const answer = await this.#send({ type: "open", files: this.#files, ...this.#setup });
+      return answer.type === "open" ? answer.version : "";
+    } finally {
+      this.#opening = false;
+    }
+  }
+
+  #send(message: ToDatabase, transfer: Transferable[] = []): Promise<FromDatabase> {
+    return new Promise((resolve, reject) => {
+      this.#settle = (outcome) => {
+        this.#settle = undefined;
+        if (outcome.type === "failed") {
+          reject(new Error(outcome.reason));
+        } else {
+          resolve(outcome);
+        }
+      };
+      this.#worker?.postMessage(message, transfer);
+    });
+  }
+}

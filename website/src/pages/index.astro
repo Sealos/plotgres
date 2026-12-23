@@ -41,6 +41,7 @@ const start = example("installation.md", "docker compose up");
       </p>
       <p class="actions">
         <a class="button" href="#install">Install Plotgres</a>
+        <a class="button secondary" href={page("demo")}>Try it in your browser</a>
         <a href={page("getting-started")}>See how it works</a>
       </p>
     </div>
@@ -179,6 +180,16 @@ const start = example("installation.md", "docker compose up");
 
   .button:hover {
     background: var(--color-accent-hover);
+  }
+
+  .button.secondary {
+    border-color: var(--color-control-border);
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+
+  .button.secondary:hover {
+    background: var(--color-hover);
   }
 
   @media (width >= 56rem) {

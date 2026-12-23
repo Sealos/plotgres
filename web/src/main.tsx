@@ -14,6 +14,7 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <RouterProvider router={createBrowserRouter(routes)} />
+    {/* The demo on the website is not at the root of its address. */}
+    <RouterProvider router={createBrowserRouter(routes, { basename: import.meta.env.BASE_URL })} />
   </StrictMode>,
 );
