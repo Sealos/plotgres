@@ -111,6 +111,18 @@
   color: var(--color-warning);
 }
 
+/* Above the link of the whole line. */
+.disclosure {
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.disclosure[open] {
+  width: auto;
+}
+
 .disclosure summary {
   min-height: 1.5rem;
   line-height: 1.5rem;
