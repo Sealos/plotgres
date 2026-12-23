@@ -54,7 +54,7 @@ func NewClients(publicOrigin string) *Clients {
 	local := strings.HasPrefix(publicOrigin, "http://")
 	return newClients(local, func(ctx context.Context, host string, port uint16) (net.Conn, error) {
 		if local && config.IsLocalhost(host) {
-			return pgdial.NewDialer(nil, nil).Dial(ctx, host, port)
+			return pgdial.NewDialer([]string{host}, nil).Dial(ctx, host, port) // Listed, because of OrbStack: see ADR 8.
 		}
 		return pgdial.NewPublicDialer().Dial(ctx, host, port)
 	})

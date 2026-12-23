@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 
 import type { APIRequestContext, Page } from "@playwright/test";
 
+import { expectAccessible } from "../accessibility.ts";
+import { startApplication } from "../application.ts";
 import { accounts, url } from "../environment.ts";
 import { expect, screenshot, signedOut, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
@@ -24,13 +26,13 @@ const secretIn = async (page: Page, name: string) => page.getByRole("textbox", {
 
 test.beforeAll(async ({ playwright, sessionOf }) => {
   const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
-  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90, sign_in_days: 30 } });
+  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90, sign_in_days: 30, application_hosts: [] } });
   await request.dispose();
 });
 
 test.afterAll(async ({ playwright, sessionOf }) => {
   const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
-  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90, sign_in_days: 30 } });
+  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90, sign_in_days: 30, application_hosts: [] } });
   await request.dispose();
 });
 
@@ -232,6 +234,95 @@ function runExample(command: string, args: readonly string[], cwd: string, env: 
     });
   });
 }
+
+test.describe("an application that knows only the address", () => {
+  test("is connected by signing in, and ends when it is revoked", async ({ page, library, browser, sessionOf, browserErrors }) => {
+    browserErrors.expect(/status of 401/);
+    const application = await startApplication();
+    try {
+      // Nobody can connect it at first.
+      await library.send("PUT", "/api/api-settings", { enabled: true, mcp: true });
+      expect(await application.discover()).toBeUndefined();
+      const administration = await browser.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
+      const settings = await administration.newPage();
+      await settings.goto("/settings#api");
+      const section = settings.getByRole("region", { name: "API and MCP server" });
+      await section.getByLabel(/^Applications that people connect by signing in/).fill(application.host);
+      await section.getByRole("button", { name: "Save" }).click();
+      await expect(section.getByText(`Applications of ${application.host} need only this address.`)).toBeVisible();
+
+      const connection = await library.connection({ default_access: "none" });
+      const person = await library.user("editor");
+      await library.grant(connection, person, "sql");
+      const start = await application.discover();
+      expect(start).toBeDefined();
+      await page.goto(start ?? "");
+      // Signing in is as always, and leads back to what the application asks for.
+      await page.getByLabel("Email").fill(person.email);
+      await page.getByRole("textbox", { name: "Password" }).fill(person.password);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      const heading = page.getByRole("heading", { name: "Connect an application" });
+      await expect(heading).toBeVisible();
+      await expect(page.getByText(application.host)).toBeVisible();
+      await expect(page.getByText("Plotgres cannot tell which one it is.")).toBeVisible();
+      await expect(page).toHaveURL(`${url}/connect`);
+      await expectAccessible(page, async () => { await expect(heading).toBeVisible(); });
+      await page.getByLabel("Run SQL").check();
+      await page.getByRole("textbox", { name: "Your password in Plotgres" }).fill(person.password);
+      await page.getByRole("button", { name: "Connect", exact: true }).click();
+      await expect(page.getByText("The application is connected.")).toBeVisible();
+      await application.fetchTokens();
+      expect(await application.use("run_sql", { connection_id: connection.id, sql: "select 41 + 1 as answer" })).toContain('"42"');
+      await application.refresh();
+      expect(await application.use("run_sql", { connection_id: connection.id, sql: "select 42 + 1 as answer" })).toContain('"43"');
+
+      await page.goto("/account#tokens");
+      await expect(page.getByRole("table", { name: "Your access tokens" })).toContainText(`Application of ${application.host}`);
+      await settings.reload();
+      await expect(settings.getByRole("table", { name: "Access tokens" })).toContainText(`Application of ${application.host}`);
+      await settings.getByRole("button", { name: `Revoke the token ${application.name}` }).click();
+      await settings.getByRole("button", { name: "Revoke token" }).click();
+      await expect(settings.getByText(`The token ${application.name} does not work any more.`).first()).toBeVisible();
+      expect(await application.use("list_connections", {})).toBeUndefined();
+      await administration.close();
+    } finally {
+      await application.stop();
+    }
+  });
+
+  for (const [provider, signIn] of Object.entries({
+    "Example Inc.": async (page: Page) => {
+      await page.getByPlaceholder("email address").fill("nele@example.org");
+      await page.getByPlaceholder("password").fill("made-up password");
+      await page.getByRole("button", { name: "Login" }).click();
+    },
+    "Example SAML": async (page: Page) => {
+      await page.getByRole("textbox", { name: "Email" }).fill(unique("application").toLowerCase().replaceAll(" ", "-"));
+      await page.getByRole("combobox", { name: "Domain" }).selectOption("example.org");
+      await page.getByRole("button", { name: "Sign In" }).click();
+    },
+  })) {
+    test(`is connected after signing in with ${provider}`, async ({ page, library, browserErrors }) => {
+      browserErrors.expect(/status of 401/);
+      const application = await startApplication({ state: "s".repeat(1500) }); // More than a provider can bring back.
+      try {
+        await library.send("PUT", "/api/api-settings", { enabled: true, mcp: true, application_hosts: [application.host] });
+        await page.goto(await application.discover() ?? "");
+        await page.getByRole("button", { name: `Sign in with ${provider}` }).click();
+        await signIn(page);
+        await expect(page.getByRole("heading", { name: "Connect an application" })).toBeVisible();
+        // There is no password to ask for.
+        await expect(page.getByRole("textbox", { name: "Your password in Plotgres" })).toHaveCount(0);
+        await page.getByRole("button", { name: "Connect", exact: true }).click();
+        await expect(page.getByText("The application is connected.")).toBeVisible();
+        await application.fetchTokens();
+        expect(await application.use("list_connections", {})).toContain("connections");
+      } finally {
+        await application.stop();
+      }
+    });
+  }
+});
 
 test.describe("the examples of the guide", () => {
   test.use({ role: "administrator" });
