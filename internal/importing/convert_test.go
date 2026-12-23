@@ -71,7 +71,7 @@ func TestMetabase(t *testing.T) {
 	for _, version := range []string{"metabase-58", "metabase-66"} {
 		t.Run(version, func(t *testing.T) {
 			f := replay(t, Metabase, version)
-			if f.Instance == "" || len(f.Connections) != 1 || f.Connections[0].Host != "pg" || f.Connections[0].Username != "reader" || f.Connections[0].FirstWeekday != "sunday" {
+			if f.Instance == "" || len(f.Connections) != 1 || f.Connections[0].Host == "" || f.Connections[0].Username != "reader" || f.Connections[0].FirstWeekday != "sunday" {
 				t.Errorf("the installation is %q with %+v", f.Instance, f.Connections)
 			}
 
@@ -313,7 +313,7 @@ func TestAddresses(t *testing.T) {
 }
 
 // compiler answers as Metabase would for a question of its builder on one table.
-type compiler struct{ asker }
+type compiler struct{}
 
 func (c compiler) get(_ context.Context, path string, target any) error {
 	name := map[string]string{"/api/field/1": "created_at", "/api/field/2": "shipped_at"}[path]

@@ -58,7 +58,7 @@
         {
          "base-type": "type/DateTimeWithLocalTZ",
          "temporal-unit": "month",
-         "lib/uuid": "127aa5c5-344a-4a82-b704-b3e27896ad7e",
+         "lib/uuid": "4ff92f3a-6e9a-49f3-afcf-39c7800bfc16",
          "effective-type": "type/DateTimeWithLocalTZ"
         },
         9
@@ -70,19 +70,19 @@
        [
         "count",
         {
-         "lib/uuid": "8d657e9f-441d-4f6c-8194-fe34e17ce76d"
+         "lib/uuid": "ca80c2f8-e3f1-4618-9668-709c409319ae"
         }
        ],
        [
         "sum",
         {
-         "lib/uuid": "c4ed8ef7-30db-42e5-9291-9d3c296be215"
+         "lib/uuid": "7e5686c9-3c67-4834-8637-6875b01d676f"
         },
         [
          "field",
          {
           "base-type": "type/Decimal",
-          "lib/uuid": "2a32e7ad-9485-4334-bd4c-70bcad0aecf8",
+          "lib/uuid": "9a7437cc-9e63-47c9-89df-802df60b84b3",
           "effective-type": "type/Decimal"
          },
          8
@@ -93,13 +93,13 @@
        [
         "=",
         {
-         "lib/uuid": "a086bbb9-01a5-4b1f-abc5-61f03df2d896"
+         "lib/uuid": "48e8f206-46b8-4ed0-a725-452fddd542fa"
         },
         [
          "field",
          {
           "base-type": "type/Text",
-          "lib/uuid": "4135e44b-d0fd-4600-9902-71f005029ed0",
+          "lib/uuid": "0f7a92a6-4ae2-42ed-9a8b-457fcdbb92b6",
           "effective-type": "type/Text"
          },
          7
@@ -124,7 +124,8 @@
    "result_metadata": [
     {
      "name": "created_at",
-     "base_type": "type/DateTimeWithLocalTZ"
+     "base_type": "type/DateTimeWithLocalTZ",
+     "id": 9
     },
     {
      "name": "count",
@@ -256,7 +257,7 @@
       "template-tags": [
        {
         "type": "card",
-        "id": "be4f1bf4-4b96-4fa4-b1e7-11d36c204a7d",
+        "id": "de3ab83d-af58-47f2-87e5-b3d9c342013a",
         "name": "#2",
         "display-name": "#2",
         "card-id": 2
@@ -300,7 +301,7 @@
       "template-tags": [
        {
         "default": "10",
-        "id": "2b996bbe-9bd9-43f7-a536-87b835c8fa0f",
+        "id": "fcab6e14-d438-424d-93d4-53dda0e4038d",
         "name": "least",
         "display-name": "least",
         "type": "number",
@@ -308,7 +309,7 @@
        },
        {
         "alias": "c.country",
-        "id": "9a7521e0-43fd-4cc1-96bc-e1bf4dcb6bf5",
+        "id": "295d7129-615e-4916-8882-ea123ae3099d",
         "name": "country",
         "display-name": "country",
         "type": "dimension",
@@ -369,7 +370,7 @@
       "template-tags": [
        {
         "default": "month",
-        "id": "2348491d-ff62-4219-bfc8-fb15e0373941",
+        "id": "a4e897a4-9a3e-4290-899a-d805b353eb76",
         "name": "unit",
         "display-name": "unit",
         "type": "temporal-unit",
@@ -418,7 +419,7 @@
       "template-tags": [
        {
         "default": "past30days~",
-        "id": "b428c8bb-dc78-4303-9955-9c1b4831256a",
+        "id": "93664002-1d84-44ec-83b7-000f1c2e60b5",
         "name": "created",
         "display-name": "created",
         "type": "dimension",
@@ -427,13 +428,13 @@
        },
        {
         "display-name": "status",
-        "id": "96381068-89cf-4f73-91ef-fd3155715b77",
+        "id": "b03f4a81-4089-4535-9c71-f31afd52fb69",
         "name": "status",
         "type": "text"
        },
        {
         "snippet-name": "real orders",
-        "id": "68c92c39-51c8-4279-8c3a-a68671aa3f1b",
+        "id": "eb523be7-414c-4ec9-9b0c-c45f82ec96fa",
         "name": "snippet: real orders",
         "display-name": "snippet: real orders",
         "type": "snippet",
@@ -545,7 +546,7 @@
       "template-tags": [
        {
         "type": "date",
-        "id": "030ea7db-89ef-42aa-b7a4-9b696688e95b",
+        "id": "a6a4eeed-0be4-456e-adff-6b9c6e5ac168",
         "name": "since",
         "display-name": "since",
         "default": "2026-01-15"
@@ -891,7 +892,7 @@
     "engine": "postgres",
     "details": {
      "dbname": "shop",
-     "host": "pg",
+     "host": "shop",
      "password": "**MetabasePass**",
      "port": 5432,
      "schema-filters-type": "all",
@@ -932,19 +933,19 @@
  ],
  "/api/pulse": [],
  "/api/session/properties": {
-  "site-uuid": "bf621a71-750e-4111-8029-99caebc9b690",
+  "site-uuid": "9cd95f61-0674-4dee-8b98-b032a37f6ca6",
   "version": {
    "tag": "v0.66.3"
   },
   "report-timezone": "",
   "start-of-week": "sunday"
  },
- "POST /api/dataset/native c27b63f246f6": {
-  "query": "SELECT\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") AS \"created_at\",\n  COUNT(*) AS \"count\",\n  SUM(\"public\".\"orders\".\"total\") AS \"sum\"\nFROM\n  \"public\".\"orders\"\nWHERE\n  (\n    (\"public\".\"orders\".\"status\" = 'paid')\n    OR (\"public\".\"orders\".\"status\" = 'it''s')\n  )\n  AND (\"public\".\"orders\".\"created_at\" IS NULL)\nGROUP BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\")\nORDER BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") ASC",
+ "POST /api/dataset/native da785e5e10f1": {
+  "query": "SELECT\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") AS \"created_at\",\n  COUNT(*) AS \"count\",\n  SUM(\"public\".\"orders\".\"total\") AS \"sum\"\nFROM\n  \"public\".\"orders\"\nWHERE\n  (\"public\".\"orders\".\"status\" = 'paid')\n  OR (\"public\".\"orders\".\"status\" = 'it''s')\nGROUP BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\")\nORDER BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") ASC",
   "params": null
  },
- "POST /api/dataset/native c808ca71d212": {
-  "query": "SELECT\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") AS \"created_at\",\n  COUNT(*) AS \"count\",\n  SUM(\"public\".\"orders\".\"total\") AS \"sum\"\nFROM\n  \"public\".\"orders\"\nWHERE\n  (\"public\".\"orders\".\"status\" = 'paid')\n  OR (\"public\".\"orders\".\"status\" = 'it''s')\nGROUP BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\")\nORDER BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") ASC",
+ "POST /api/dataset/native ef69eb7230ae": {
+  "query": "SELECT\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") AS \"created_at\",\n  COUNT(*) AS \"count\",\n  SUM(\"public\".\"orders\".\"total\") AS \"sum\"\nFROM\n  \"public\".\"orders\"\nWHERE\n  (\n    (\"public\".\"orders\".\"status\" = 'paid')\n    OR (\"public\".\"orders\".\"status\" = 'it''s')\n  )\n  AND (\"public\".\"orders\".\"created_at\" IS NULL)\nGROUP BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\")\nORDER BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") ASC",
   "params": null
  }
 }

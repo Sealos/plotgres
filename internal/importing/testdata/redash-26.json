@@ -345,7 +345,7 @@
   "type": "pg",
   "options": {
    "dbname": "shop",
-   "host": "pg",
+   "host": "shop",
    "password": "--------",
    "port": 5432,
    "sslmode": "disable",

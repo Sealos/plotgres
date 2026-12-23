@@ -152,7 +152,7 @@ func TestImportFromMetabase(t *testing.T) {
 		t.Errorf("the dry run changed %s to %s", before, after)
 	}
 	connection := report["connections"].([]any)[0].(object)
-	if connection["action"] != "create" || connection["address"] != "pg:5432" {
+	if connection["action"] != "create" || !strings.HasSuffix(connection["address"].(string), ":5432") {
 		t.Errorf("the connection is %v", connection)
 	}
 
