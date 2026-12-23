@@ -145,7 +145,7 @@ func checkAddress(channel, address string) (config.Secret, error) {
 			return config.Secret{}, invalidAddress("The address " + problem + ".")
 		}
 	} else if !config.ValidWebhookAddress(address) {
-		return config.Secret{}, invalidAddress("The address must start with https:// and have no user, password or #.")
+		return config.Secret{}, invalidAddress("The address must start with https:// and have no user, password or #. Write an international host in its xn-- form.")
 	}
 	return config.NewSecret([]byte(address)), nil
 }

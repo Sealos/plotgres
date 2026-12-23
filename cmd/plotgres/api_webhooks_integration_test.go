@@ -186,6 +186,7 @@ func TestTheKeyForWebhooksIsReplaced(t *testing.T) {
 	d.useWebhooks(fake)
 	a.admin.at(d).send("POST", "/api/webhooks/test", object{"channel": "webhook", "name": "Stock"}).wantError(http.StatusUnprocessableEntity, "webhook_failed")
 	a.admin.at(d).send("PUT", "/api/webhooks/"+id, object{}).wantError(http.StatusUnprocessableEntity, "address_required")
+	a.admin.at(d).send("PUT", "/api/webhooks/"+id, object{"address": hookAddress}).wantError(http.StatusUnprocessableEntity, "signing_secret_required")
 	a.admin.at(d).send("PUT", "/api/webhooks/"+id, object{"address": hookAddress, "new_signing_secret": true}).want(http.StatusOK)
 	a.admin.at(d).send("POST", "/api/webhooks/test", object{"channel": "webhook", "name": "Stock"}).want(http.StatusNoContent)
 }
@@ -207,12 +208,16 @@ func TestAlertsGoToWebhooksAndTeams(t *testing.T) {
 	owner.send("POST", path, alertWhen(above10, "destinations", []object{toNamed("webhook", "Sales")})).wantError(http.StatusUnprocessableEntity, "channel_not_allowed")
 	// The value is not included, so it is nowhere in the messages.
 	quiet := owner.alert(question, alertWhen(above10, "include", object{}, "destinations", []object{toNamed("webhook", "Stock"), toNamed("teams", "Sales")}))
-	fake.Say(&testslack.Answer{Status: http.StatusServiceUnavailable})
+	fake.Say(&testslack.Answer{Status: http.StatusServiceUnavailable, Header: map[string]string{"Retry-After": "1"}})
 	a.post()
 	a.check(quiet)
 	a.await("two attempts", func() bool {
 		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE attempts = 1 AND NOT sending AND status = 'waiting'") == 2
 	})
+	// A receiver that asks for one second is not asked every second, and nobody else waits for it.
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE next_attempt_at < now() + interval '30 seconds'") + scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.delivery_pauses"); n != 0 {
+		t.Errorf("%d messages or channels have a short pause", n)
+	}
 	fake.Say(nil)
 	a.exec("UPDATE plotgres.deliveries SET next_attempt_at = now()")
 	a.modules.outbox.Wake("webhook")

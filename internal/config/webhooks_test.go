@@ -60,6 +60,7 @@ func TestWrongWebhooksAreRefused(t *testing.T) {
 		{hook("Stock=https://hunter2@example.com/", "Stock="+signingSecret), "must start with https://"},
 		{hook("Stock=https://example.com:0/", "Stock="+signingSecret), "must start with https://"},
 		{hook("Stock=https://example.com/#hunter2", "Stock="+signingSecret), "must start with https://"},
+		{hook("Stock=https://hünter2.example/hunter2", "Stock="+signingSecret), "xn-- form"},
 		{hook("Stock=https:///hunter2", "Stock="+signingSecret), "must start with https://"},
 		{hook("Stock=https://example.com/", ""), "must have a secret with the name"},
 		{hook("Stock=https://example.com/", "Orders="+signingSecret), "must have a secret with the name"},

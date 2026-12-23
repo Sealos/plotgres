@@ -78,8 +78,7 @@ Answer within 15 seconds, and do longer work afterwards. Plotgres looks only at 
 | Status | What Plotgres does |
 |---|---|
 | 200 to 299 | The message has arrived |
-| 429 or 503 | Tries again, after `Retry-After` in seconds if you send it, but at most an hour later |
-| 408, 425, any other from 500 on, or no answer | Tries again after 1, 5 and 15 minutes, then after 1 hour and every 3 hours |
+| 408, 425, 429, from 500 on, or no answer | Tries again after 1, 5 and 15 minutes, then after 1 hour and every 3 hours. With 429 or 503, `Retry-After` in seconds can make this later, by up to an hour |
 | Anything else, also a redirect | Makes no other attempt |
 
 - Attempts end after a day. Before each one, Plotgres checks again whether the message is still wanted. So one about an old check does not arrive after a newer one, and nothing arrives if the owner of the alert lost the access.

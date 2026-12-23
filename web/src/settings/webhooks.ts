@@ -29,4 +29,5 @@ export const fieldsOfErrors: Readonly<Record<string, string>> = {
   name_taken: "name",
   invalid_address: "address",
   address_required: "address",
+  signing_secret_required: "renew",
 };

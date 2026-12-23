@@ -36,6 +36,7 @@ var (
 	errUnknown      = server.Invalid("channel_not_allowed", "There is no address with this name.")
 	errNoSignature  = server.Invalid("invalid_secret", "Teams has no signing secret.")
 	errEnterAgain   = server.Invalid("address_required", "Enter the address again, because the stored one cannot be read with the present encryption key.")
+	errRenew        = server.Invalid("signing_secret_required", "Also make a new signing secret, because the stored one cannot be read with the present encryption key.")
 	errTooManyTests = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests", Message: "Too many test messages. Wait a minute and try again."}
 )
 
@@ -214,8 +215,11 @@ func (s *Service) replace(w http.ResponseWriter, r *http.Request) (any, error) {
 		after, err := s.decrypt(before)
 		if err != nil {
 			// With another encryption key, both have to be new.
-			if in.Address == nil || before.channel == delivery.Webhook && !in.NewSigningSecret {
+			if in.Address == nil {
 				return errEnterAgain
+			}
+			if before.channel == delivery.Webhook && !in.NewSigningSecret {
+				return errRenew
 			}
 			after = &config.Webhook{Name: before.name}
 		}

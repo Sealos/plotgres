@@ -54,7 +54,9 @@ func ValidWebhookAddress(address string) bool {
 
 func webhookAddress(address string) (*url.URL, bool) {
 	parsed, err := url.Parse(address)
-	if err != nil || len(address) > maxWebhookAddress || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || strings.Contains(address, "#") {
+	if err != nil || len(address) > maxWebhookAddress || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || strings.Contains(address, "#") ||
+		// The policy for addresses compares the name that is dialled, which is always ASCII.
+		strings.ContainsFunc(parsed.Host, func(r rune) bool { return r > unicode.MaxASCII }) {
 		return nil, false
 	}
 	if port := parsed.Port(); port != "" {
@@ -122,7 +124,7 @@ func webhooks(getenv func(string) string) (teams, others []Webhook, err error) {
 	for i := range others {
 		w := &others[i]
 		if !ValidWebhookAddress(string(w.Address.Reveal())) {
-			refuse("%s: address %d must start with https:// and have no user, password or #", source, i+1)
+			refuse("%s: address %d must start with https:// and have no user, password or #; write an international host in its xn-- form", source, i+1)
 		}
 		at := slices.IndexFunc(secrets, func(s Webhook) bool { return strings.EqualFold(s.Name, w.Name) })
 		if at < 0 {

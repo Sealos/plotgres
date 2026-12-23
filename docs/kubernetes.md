@@ -347,7 +347,7 @@ Do it in this order, so that at every moment each pod, including one that Kubern
    kubectl --namespace plotgres rollout status deployment/plotgres
    ```
 
-4. Open each connection in Plotgres and save it, which encrypts its password with the new key.
+4. Open each connection in Plotgres and save it, which encrypts its password with the new key. Under **Settings**, also save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
 5. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved in step 4 then needs its password again.
 
 If you replace the key because someone may have seen it, also change the passwords of the databases.

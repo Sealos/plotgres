@@ -115,7 +115,7 @@ type Error struct {
 	// channel did not say.
 	RetryAfter time.Duration
 	// OnlyThis means that RetryAfter is about this message and not about the channel, because
-	// its recipients have nothing to do with each other.
+	// its recipients have nothing to do with each other. The usual delay is then the least.
 	OnlyThis bool
 }
 
@@ -452,12 +452,13 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 	delay := delays[min(d.attempt, len(delays))-1]
 	return o.finish(ctx, d, `
 		UPDATE plotgres.deliveries SET error = $4, sending = false,
-			next_attempt_at = CASE WHEN $7::interval > '0' THEN now() + $7::interval
-				ELSE least(now() + $5::interval, now() + (expires_at - created_at) / 4, expires_at - $6::interval) END,
+			next_attempt_at = CASE WHEN $7::interval > '0' AND NOT $8 THEN now() + $7::interval
+				-- Many receivers always ask for a second, also when they are away for hours.
+				ELSE greatest(now() + $7::interval, least(now() + $5::interval, now() + (expires_at - created_at) / 4, expires_at - $6::interval)) END,
 			status = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN 'failed' ELSE 'waiting' END,
 			finished_at = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN now() END
 		WHERE id = $1 AND attempts = $2 AND status = 'waiting' RETURNING status`,
-		failure.Permanent, reason, delay, lastChance, failure.RetryAfter)
+		failure.Permanent, reason, delay, lastChance, failure.RetryAfter, failure.OnlyThis)
 }
 
 // sent records what cannot be undone, so it does not matter whether the message was
