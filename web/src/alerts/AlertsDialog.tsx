@@ -30,7 +30,7 @@ function OpenDialog({ onClose, ...props }: Omit<AlertsDialogProps, "open">) {
   const [changed, setChanged] = useState(false);
   const { ask, dialog } = useUnsavedChanges(changed);
   return (
-    <Dialog open wide title={props.alert === undefined ? "Alerts" : "Edit alert"} onClose={() => { ask(onClose); }}>
+    <Dialog open wide title={props.alert === undefined ? "Alerts" : "Edit alert"} loses={false} onClose={() => { ask(onClose); }}>
       <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
       {dialog}
     </Dialog>

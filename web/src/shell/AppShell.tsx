@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router";
 
+import { inDemo } from "../demo";
 import { setTheme, type ThemeChoice, useThemeChoice } from "../theme/theme";
 import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useWide } from "../ui";
 import styles from "./AppShell.module.css";
@@ -248,7 +249,7 @@ function AccountItems({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "u
         ))}
       </MenuGroup>
       <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>
-      <MenuItem onSelect={onSignOut}>Sign out</MenuItem>
+      {!inDemo && <MenuItem onSelect={onSignOut}>Sign out</MenuItem>}
     </>
   );
 }

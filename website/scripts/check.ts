@@ -19,6 +19,8 @@ import { base, docsRoot, origin, repository, repositoryRoot } from "../src/site.
 
 const problems: string[] = [];
 const root = "dist";
+/** The app itself, which `make demo` builds. It is not always there. */
+const demoPage = "demo/index.html";
 
 interface Element {
   name: string;
@@ -67,7 +69,22 @@ function loaded({ name, attributes }: Element): string[] {
  * What the content security policy must allow for this page to work, and may allow
  * at most. It is written again here, so that a mistake in the policy is noticed.
  */
-function neededSources(elements: Element[]): Record<string, string[]> {
+function neededSources(file: string, elements: Element[]): Record<string, string[]> {
+  if (file === demoPage) {
+    return {
+      "default-src": ["'none'"],
+      // Only its workers compile WebAssembly, and they do not have the policy of the page.
+      "script-src": ["'self'"],
+      // The libraries for charts and the editor add styles.
+      "style-src": ["'self'", "'unsafe-inline'"],
+      "img-src": ["'self'", "data:"],
+      "font-src": ["'self'"],
+      "connect-src": ["'self'"],
+      "worker-src": ["'self'"],
+      "base-uri": ["'none'"],
+      "form-action": ["'self'"],
+    };
+  }
   const inline = (name: string) =>
     elements
       .filter((element) => element.name === name && element.attributes.src === undefined)
@@ -92,7 +109,9 @@ let links = 0;
 function checkInternal(file: string, url: URL) {
   links++;
   const target = fileOf(url.pathname);
-  if (target === undefined) {
+  if (target === undefined && url.pathname === `${base}demo/`) {
+    console.warn(`${file}: the demo is not built, so the link to it leads nowhere`);
+  } else if (target === undefined) {
     problems.push(`${file}: ${url.pathname} does not exist`);
   } else if (url.hash !== "" && !anchors.get(target)?.has(decodeURIComponent(url.hash.slice(1)))) {
     problems.push(`${file}: ${url.pathname} has no anchor ${url.hash}`);
@@ -142,7 +161,7 @@ for (const [file, elements] of pages) {
   if (policies.length !== 1) {
     report(`has ${policies.length} content security policies instead of one`);
   } else {
-    const needed = new Map(Object.entries(neededSources(elements)).map(([name, sources]) => [name, new Set(sources)]));
+    const needed = new Map(Object.entries(neededSources(file, elements)).map(([name, sources]) => [name, new Set(sources)]));
     for (const name of new Set([...needed.keys(), ...directives.keys()])) {
       const expected = needed.get(name) ?? new Set();
       const actual = directives.get(name) ?? new Set();
@@ -271,6 +290,22 @@ if (main.length !== 1) {
     } finally {
       rmSync(folder, { recursive: true });
     }
+  }
+}
+
+// The demo gives its visitors copies of the work of others. Its build writes this file, and
+// these are parts of it from each of its sources.
+if (files.includes(demoPage)) {
+  const path = join(root, "demo/licences.txt");
+  const titles = existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
+  for (const name of ["Plotgres", "Go", "github.com/jackc/pgx/v5", "@electric-sql/pglite", "async-mutex", "tinytar", "shell-quote, in PGlite", "PostgreSQL, in PGlite", "ICU, in PGlite", "react", "echarts"]) {
+    if (!titles.some((line, index) => (line === name || line.startsWith(`${name} `)) && /^=+$/.test(titles[index - 1] ?? "") && /^=+$/.test(titles[index + 1] ?? ""))) {
+      problems.push(`demo/licences.txt: the licence of ${name} is missing`);
+    }
+  }
+  // From the file NOTICE of github.com/coreos/go-oidc, which is not in its LICENSE.
+  if (!titles.includes("CoreOS Project")) {
+    problems.push("demo/licences.txt: the notices of the Go modules are missing");
   }
 }
 

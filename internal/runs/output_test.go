@@ -89,7 +89,9 @@ func TestSignsOfLife(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		b := newBatches(recorder)
 		question := "q"
-		o := &ndjson{w: recorder, batches: b, job: job{questionID: &question, connectionID: "c", version: 3}}
+		request := httptest.NewRequest(http.MethodPost, "/", nil)
+		request.Header.Set(statesHeader, "1")
+		o := &ndjson{w: recorder, r: request, batches: b, job: job{questionID: &question, connectionID: "c", version: 3}}
 		expect := func(want ...string) {
 			t.Helper()
 			synctest.Wait()

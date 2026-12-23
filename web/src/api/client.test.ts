@@ -24,6 +24,13 @@ describe("requests", () => {
     });
   });
 
+  it("asks for the lines about the state of a query, but only with a stream", async () => {
+    const { api, fetch } = setUp(() => Promise.resolve(Response.json({ row_count: 0 })));
+    await api.stream("/api/rows").next();
+    await api.request("/api/things");
+    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("Plotgres-Result-States"))).toEqual(["1", null]);
+  });
+
   it("says that it is JSON even without a body, which the server requires", async () => {
     const { api, fetch } = setUp(() => Promise.resolve(new Response(null, { status: 204 })));
     expect(await api.request("/api/session", { method: "DELETE" })).toBeUndefined();

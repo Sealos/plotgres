@@ -13,6 +13,11 @@ import (
 
 const executionHeader = "Plotgres-Execution-Id"
 
+// statesHeader is how a client says that it knows the lines about the state. The web app of
+// 0.1.0 takes them for the end of the result, and a page that is open during an update would
+// show no rows.
+const statesHeader = "Plotgres-Result-States"
+
 // ndjson streams a result to the web app, one JSON value in each line. The format
 // is described in docs/api.md.
 type ndjson struct {
@@ -57,6 +62,10 @@ func (o *ndjson) begin(executionID string) {
 }
 
 func (o *ndjson) tell(now state) {
+	if o.r.Header.Get(statesHeader) == "" {
+		o.batches.start() // It at least learns that the server has begun.
+		return
+	}
 	line, _ := json.Marshal(struct {
 		ExecutionID string `json:"execution_id"`
 		State       state  `json:"state"`

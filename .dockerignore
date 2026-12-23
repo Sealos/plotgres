@@ -6,4 +6,6 @@
 !internal
 !web
 web/dist
+web/demo/dist
+web/demo/generated
 web/node_modules

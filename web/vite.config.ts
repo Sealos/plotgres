@@ -54,7 +54,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["{src,demo/src}/**/*.test.{ts,tsx}"],
     // Style sheets are empty in tests, except where their text is what is tested.
     css: { include: /\?raw$/ },
     // Only stops what hangs. Loading the editor alone can take seconds on a busy machine.

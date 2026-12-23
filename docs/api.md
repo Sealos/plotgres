@@ -252,7 +252,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 ```
 
 1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it. If the result was stored, there is also `stored`, see [stored results](#stored-results).
-2. A line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
+2. Only if the request has the header `Plotgres-Result-States: 1`: a line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
 3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
 4. An array is a row. Each value is PostgreSQL's text, or `null`.
 5. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
@@ -261,7 +261,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 
 Problems that are known before the first line, such as a missing parameter, have an HTTP status and the usual error body instead. After it, the status is 200 whatever happens, and `error` in the last line has the same `code`. So look for `sign_in_required` there too.
 
-A query needs a place, because the queries that run at once are [limited](adr/0005-query-execution.md) for each person, dashboard and connection. Until it has one, `state` says what it waits for, and it is not in the history.
+A query needs a place, because the queries that run at once are [limited](adr/0005-query-execution.md) for each person, dashboard and connection. Until it has one, `state` says what it waits for if the client asked for these lines, and it is not in the history.
 
 - With `waiting_for_own`, a limit is reached by the person's own queries alone, such as that of the dashboard. It waits up to 5 minutes, in the order of arrival.
 - With `waiting_for_others`, it waits 10 seconds.

@@ -189,3 +189,51 @@ func TestAnotherAttemptKeepsThePlace(t *testing.T) {
 		}
 	}
 }
+
+// A page that is open during an update still has the web app of the version before. That of
+// 0.1.0 takes every object that it does not know for the end, and would show no rows.
+func TestAnOlderWebAppGetsOnlyWhatItKnows(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection("max_connections", 1)
+	question := a.question(connection, "SELECT generate_series(1, 3)")
+	card := a.dashboard(cardFor(question))
+	slow, unlock := a.lock(4722)
+	first := a.admin.start(t.Context(), "POST", "/api/connections/"+connection+"/run", object{"sql": slow})
+	a.awaitActive(1)
+
+	older := *a.admin
+	older.older = true
+	answers := map[string]chan string{}
+	for _, path := range []string{
+		"/api/questions/" + question + "/run",
+		"/api/dashboards/" + card["id"].(string) + "/cards/" + cardsOf(card)[0]["id"].(string) + "/run",
+	} {
+		answer := make(chan string, 1)
+		answers[path] = answer
+		response := older.start(t.Context(), "POST", path, object{}) // It waits, and says only what it runs.
+		go func() { answer <- readAll(t, response) }()
+	}
+	// SQL that is not saved has no first line, but the status arrives while it waits.
+	sql := older.start(t.Context(), "POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"})
+	if sql.StatusCode != http.StatusOK || sql.Header.Get("Plotgres-Execution-Id") == "" {
+		t.Errorf("while it waits: %d %v", sql.StatusCode, sql.Header)
+	}
+	unlock()
+	readAll(t, first)
+	if r := parse(t, readAll(t, sql)); len(r.rows) != 1 || r.states != nil {
+		t.Errorf("SQL: %v %v", r.rows, r.last)
+	}
+	for path, answer := range answers {
+		content := <-answer
+		ends := 0
+		for line := range strings.Lines(content) {
+			if !strings.HasPrefix(line, "[") && !strings.Contains(line, `"question_version"`) && !strings.Contains(line, `"columns"`) {
+				ends++
+			}
+		}
+		if r := parse(t, content); ends != 1 || len(r.rows) != 3 || r.states != nil {
+			t.Errorf("%s: %s", path, content)
+		}
+	}
+}

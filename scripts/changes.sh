@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints "code=false" if a pull request changes only documents, which need no images,
-# end-to-end tests or integration tests, and "code=true" otherwise.
+# end-to-end tests or integration tests, and "code=true" otherwise. In the same way,
+# "demo=false" means that nothing changed of what the demo on the website is made of.
 #
 # Jobs run this as their first step and skip the others. They are not skipped as a
 # whole, because pull requests wait for a result with the name of each job, and a
@@ -10,6 +11,7 @@
 set -euo pipefail
 
 code=true
+demo=true
 # Not for a push to master: the run of the commit before may have been skipped for
 # this one, which then has to test the changes of both.
 if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
@@ -19,5 +21,10 @@ if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
 	if [[ -n $changed ]] && ! grep --quiet --invert-match --extended-regexp '^(docs/|website/|[^/]+\.md$)' <<<"$changed"; then
 		code=false
 	fi
+	if [[ -n $changed ]] && ! grep --quiet --extended-regexp \
+		'^(cmd/|internal/|web/|website/|e2e/(demo/|package\.json|pnpm-)|go\.(mod|sum)|Makefile|scripts/(build-demo-server|changes)\.sh|\.github/workflows/website\.yml)' <<<"$changed"; then
+		demo=false
+	fi
 fi
 echo "code=$code"
+echo "demo=$demo"
