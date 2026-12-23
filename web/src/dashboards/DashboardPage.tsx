@@ -7,6 +7,7 @@ import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
+import { useLibrary } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { listsOfDashboard } from "../lists/load";
@@ -125,6 +126,7 @@ function OpenDashboard({
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const library = useLibrary();
   const [comparing, setComparing] = useState(false);
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
@@ -313,7 +315,10 @@ function OpenDashboard({
         kind={dashboardVersions}
         warning={sharing.data?.public === true && <p>This dashboard has a public link. Everybody who has it sees the restored version.</p>}
         onClose={() => { setComparing(false); }}
-        onRestored={resource.replace}
+        onRestored={(restored) => {
+          resource.replace(restored);
+          library?.dashboards.reload(); // Its name is there too.
+        }}
       />
       <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />
       <DeleteDialog

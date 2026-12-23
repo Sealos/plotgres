@@ -66,7 +66,7 @@ export function noticeOf<D extends Draft>({ saved, schedule, alerts, usedOn, set
 function UsedOn({ questionId }: { questionId: string }) {
   const { data } = useResource<QuestionUsage>(`/api/questions/${questionId}/usage`);
   const count = data?.dashboards.length ?? 0;
-  return count === 0 ? null : <p>{count === 1 ? "1 dashboard shows this question, and then this version." : `${String(count)} dashboards show this question, and then this version.`}</p>;
+  return count === 0 ? null : <p>{count === 1 ? "1 dashboard shows this question, so it changes too." : `${String(count)} dashboards show this question, so they change too.`}</p>;
 }
 
 /** What is done rarely with a question as a whole. */

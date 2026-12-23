@@ -47,7 +47,7 @@ export function VersionsDialog<Content, Saved extends Restored>({ open, onClose,
   );
 }
 
-function Versions<Content, Saved extends Restored>({ path, name, kind, blocked, warning, onRestored }: VersionsProps<Content, Saved>) {
+function Versions<Content, Saved extends Restored>({ path, kind, blocked, warning, onRestored }: VersionsProps<Content, Saved>) {
   const { api } = useSession();
   const toast = useToast();
   const [chosen, setChosen] = useState<number>();
@@ -75,7 +75,7 @@ function Versions<Content, Saved extends Restored>({ path, name, kind, blocked, 
       setChosen(undefined);
       setLost(saved.left_out ?? []);
       setRound((before) => before + 1);
-      toast("success", `${name} is as in version ${String(version)} again.`);
+      toast("success", `Version ${String(version)} was restored.`);
       onRestored(saved);
     } catch (failure) {
       if (toApiError(failure).code === "version_conflict") {
