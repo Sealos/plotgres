@@ -56,4 +56,10 @@ export function describeAge(timestamp: string, now = Date.now()): string {
   return `From ${clock.format(at)} ${nearDay(at, today) ?? `on ${farDay(at, today)}`}`;
 }
 
+/** When something runs next. Says whose time it is, if the schedule has another time zone with another time. */
+export function describeNextRun(timestamp: string, { time }: Pick<ScheduleTimes, "time">, now = Date.now()): string {
+  const isElsewhere = time !== undefined && clock.format(new Date(timestamp)) !== time;
+  return `Next run: ${describeTime(timestamp, now)}${isElsewhere ? ", your time" : ""}`;
+}
+
 export const ownTimeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;

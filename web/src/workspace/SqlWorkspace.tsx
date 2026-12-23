@@ -57,6 +57,7 @@ export interface SqlWorkspaceProps {
    */
   onExplain?: ((request: SqlRequest, analyze: boolean) => void) | undefined;
   /** See QuestionWorkspace. */
+  runLabel?: string;
   notice?: ReactNode;
   /** More buttons for the question as a whole, after those of the editor. */
   actions?: ReactNode;
@@ -161,7 +162,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         execution={execution}
         outdated={props.outdated}
         planOutdated={props.planOutdated}
-        runLabel={hasSelection ? "Run selection" : "Run"}
+        runLabel={hasSelection ? "Run selection" : (props.runLabel ?? "Run")}
         onRun={runCurrent}
         onCancel={props.onCancel}
         onSave={props.onSave}

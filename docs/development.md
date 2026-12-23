@@ -60,11 +60,12 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/audit` | Audit events: recording and listing them |
 | `internal/retention` | The job that deletes old records |
 | `internal/jobs` | Work on a schedule: when, as whom, retries and history |
+| `internal/results` | Schedules of questions, and their stored results |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
-| `internal/secret` | Encryption of connection passwords |
+| `internal/secret` | Encryption of connection passwords and stored results |
 | `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
@@ -82,6 +83,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
+| `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/activity` | What everybody does and did, for administrators |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
@@ -128,7 +130,7 @@ server.Route{
 
 ## Add a kind of job
 
-`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. There is no kind of job yet. To add one:
+`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. `internal/results/job.go` is an example. To add one:
 
 1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
 2. Implement `jobs.Kind`, and give it to `jobs.New` in `cmd/plotgres/modules.go`.
@@ -140,6 +142,15 @@ server.Route{
 - Return soon after the context ends. Set a time limit for everything that waits.
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
+
+## Stored results
+
+`internal/results` stores the results of questions with a schedule. [ADR 12](adr/0012-stored-results.md) has the reasons.
+
+- A result is about a `Source`: one version of what the question asks, on one version of its connection. Read it in the snapshot from which you read the question, with `SourceOf`. If you add something that changes what a question returns, increase one of the two versions with it, in `sameQuery` or in `source` of a connection.
+- A `Recorder` is a `query.Consumer`, so it can stand beside another one. What it stores is visible only after `Complete`.
+- `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
+- An alert can be another `query.Consumer` for the same run. `Runner` runs a question for a job.
 
 ## Users and sessions
 

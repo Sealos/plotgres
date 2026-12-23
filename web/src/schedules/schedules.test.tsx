@@ -33,7 +33,8 @@ const strip = () => screen.findByRole("group", { name: "Schedule" });
 beforeEach(() => { clearDrafts(); });
 
 describe("a scheduled question", () => {
-  const { sql: _, ...withoutSql } = testQuestion({ access: "view", scheduled: true });
+  const withoutSql = testQuestion({ access: "view", scheduled: true });
+  delete withoutSql.sql;
 
   it("shows a viewer the stored result, its age and a new one on request", async () => {
     const { sent } = open("/questions/q1", {
@@ -44,7 +45,7 @@ describe("a scheduled question", () => {
     expect(await within(await strip()).findByText("From 07:00 today")).toBeDefined();
     expect(await within(await strip()).findByText("Every day at 07:00, Europe/Rome")).toBeDefined();
     expect(within(await strip()).queryByRole("button")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() => { expect(screen.queryByText("From 07:00 today")).toBeNull(); });
     expect(sent("POST /api/questions/q1/run")).toEqual([{ values: {}, stored: true }, { values: {} }]);
   });
@@ -69,7 +70,7 @@ describe("a scheduled question", () => {
     });
     expect(await within(await strip()).findByText("From 07:00 today")).toBeDefined();
     expect(screen.queryByText("Rows of an earlier query")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() => { expect(screen.queryByText("From 07:00 today")).toBeNull(); });
     expect(sent("POST /api/questions/q1/run")).toEqual([{ values: {}, stored: true }, { values: {} }]);
     expect(sent("POST /api/connections/c1/run")).toEqual([]);

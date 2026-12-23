@@ -106,6 +106,7 @@ contains 'puts brackets around IPv6 addresses' '@[fd00::1]:5432/' "${minimal[@]}
 contains 'quotes the names of Secrets' 'key: "1"' "${minimal[@]}" --set database.url=,database.existingSecret.name=a --set-string database.existingSecret.key=1
 contains 'writes large numbers in full' '"2000000"' "${full[@]}"
 contains 'writes a large history in full' '"3000000"' "${full[@]}"
+contains 'sets the limits of stored results' '"5000"' "${full[@]}"
 contains 'the port follows the listen address' 'containerPort: 9000' "${full[@]}"
 contains 'pins the image by digest' 'plotgres:1.2.3@sha256:0123' "${full[@]}"
 

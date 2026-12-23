@@ -136,6 +136,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
           });
         }}
         notice={noticeOf(editing, stored)}
+        runLabel={saved?.scheduled === true && !changed ? "Run now" : "Run"}
         onCancel={cancel}
         onSave={editing.save}
         saving={saving}

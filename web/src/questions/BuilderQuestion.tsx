@@ -267,6 +267,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           />
         )}
         notice={noticeOf(editing, stored)}
+        runLabel={editing.saved?.scheduled === true && !editing.changed ? "Run now" : "Run"}
         execution={execution}
         outdated={outdated}
         idle={

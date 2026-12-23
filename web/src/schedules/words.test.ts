@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ScheduleTimes } from "../api/types";
-import { describeAge, describeSchedule, describeTime } from "./words";
+import { describeAge, describeNextRun, describeSchedule, describeTime } from "./words";
 
 const at = { time: "07:00", time_zone: "Europe/Rome" };
 
@@ -31,5 +31,8 @@ describe("a schedule in words", () => {
     expect(describeAge(time(2025, 11, 31, 7, 0), now)).toBe("From 07:00 on Dec 31, 2025");
     expect(describeTime(time(2026, 2, 11, 7, 0), now)).toBe("tomorrow at 07:00");
     expect(describeTime(time(2026, 2, 12, 7, 0), now)).toBe("Mar 12 at 07:00");
+    expect(describeNextRun(time(2026, 2, 11, 7, 0), { time: "07:00" }, now)).toBe("Next run: tomorrow at 07:00");
+    expect(describeNextRun(time(2026, 2, 11, 7, 0), { time: "13:00" }, now)).toBe("Next run: tomorrow at 07:00, your time");
+    expect(describeNextRun(time(2026, 2, 10, 9, 35), {}, now)).toBe("Next run: today at 09:35");
   });
 });

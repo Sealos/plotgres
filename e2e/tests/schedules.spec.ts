@@ -42,6 +42,7 @@ test.describe("as an editor", () => {
     // The first result was stored at once.
     await page.reload();
     await expect(strip(page)).toContainText(/From \d\d:\d\d today/);
+    await expect(page.getByRole("img", { name: /with 6 points/ })).toBeVisible();
     await screenshot(page, "scheduled-question");
 
     const viewer = await browser.newContext({ storageState: signedOut });
@@ -51,13 +52,14 @@ test.describe("as an editor", () => {
     await expect(strip(other)).toContainText(/From \d\d:\d\d today/);
     await expect(strip(other).getByRole("button")).toHaveCount(0);
     await other.setViewportSize({ width: 390, height: 844 });
+    await expect(other.getByRole("img", { name: /with 6 points/ })).toBeVisible();
     await screenshot(other, "scheduled-question-viewer-phone");
     const download = other.waitForEvent("download");
     await other.getByRole("button", { name: "Export as CSV" }).click();
     expect((await download).suggestedFilename()).toBe(`${question.name}.csv`);
 
     // Running it now is for everyone.
-    await other.getByRole("button", { name: "Run", exact: true }).click();
+    await other.getByRole("button", { name: "Run now" }).click();
     await expect(strip(other)).not.toContainText("From");
     await viewer.close();
 

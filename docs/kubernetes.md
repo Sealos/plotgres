@@ -124,6 +124,10 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.historyDays` | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the history of queries is kept |
 | `settings.historyMaxRows` | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most |
 | `settings.auditDays` | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the audit log is kept |
+| `settings.resultMaxMegabytes` | `PLOTGRES_RESULT_MAX_MEGABYTES` | 10 | Size of one [stored result](configuration.md#stored-results), as it is stored, so compressed |
+| `settings.resultTotalMegabytes` | `PLOTGRES_RESULT_TOTAL_MEGABYTES` | 1000 | Size of all stored results together. The oldest are deleted first |
+| `settings.resultDays` | `PLOTGRES_RESULT_DAYS` | 30 | Days that a stored result is kept, unless a newer one replaces it |
+| `settings.schedulesPerUser` | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 

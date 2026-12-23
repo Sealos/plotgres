@@ -20,6 +20,18 @@ openssl rand -base64 32
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
 
+### Stored results
+
+The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres. Nothing else of your data is stored.
+
+- **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back.
+- If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
+- The access to the connection is checked each time a result is shown. Results are deleted when the question, its defaults or the database of the connection change.
+- **Tell the database who runs a query** and stored results exclude each other, because each person can get other rows.
+- To have none, choose **Do not store results** in a connection. This also deletes those that are there.
+
+[ADR 12](adr/0012-stored-results.md) describes this.
+
 ## A read-only role for your data
 
 Plotgres reads your data and never changes it: each query runs in a read-only transaction that is rolled back. That is a second line of defence, not the first. A function in the database can have effects outside of a transaction. **What the role may do in PostgreSQL is the real limit.**
@@ -183,9 +195,9 @@ Every editor can change and delete every dashboard. With the level Explore, an e
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
 
-The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections, access and schedules, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 Old entries of both are deleted. [How long they are kept](configuration.md#history-and-audit-log) is a setting.
 

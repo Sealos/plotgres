@@ -22,6 +22,10 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
 | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most. The oldest are deleted first |
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
+| `PLOTGRES_RESULT_MAX_MEGABYTES` | 10 | Size of one [stored result](#stored-results), as it is stored, so compressed |
+| `PLOTGRES_RESULT_TOTAL_MEGABYTES` | 1000 | Size of all stored results together. The oldest are deleted first |
+| `PLOTGRES_RESULT_DAYS` | 30 | Days that a stored result is kept, unless a newer one replaces it |
+| `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
@@ -144,9 +148,20 @@ Plotgres stores every query that somebody runs, and what people do: who signed i
 
 - **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. Very long queries take more space, so lower the number if they are common.
 - **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
-- Runs of [schedules](adr/0011-scheduled-jobs.md) have the same limits as the history, counted separately. No feature uses schedules yet.
+- Runs of [schedules](adr/0011-scheduled-jobs.md) have the same limits as the history, counted separately.
 - To keep days practically for ever, set 36500, which is 100 years. 0 is refused.
 - PostgreSQL uses the space of deleted entries for new ones. It does not give it back to the disk by itself.
+
+## Stored results
+
+The last result of each question [with a schedule](daily-use.md#schedules) is stored in the database of Plotgres, encrypted with [the encryption key](security.md#stored-results). Old ones are deleted by themselves:
+
+- **One result** can have 10 MB. It is compressed, so that is often 30 to 50 MB of data. The limits of the connection for rows and size apply before. A larger result is not stored: the question then runs for each person, and the run of the schedule says why.
+- **All results together** can have 1,000 MB. When a new one does not fit, the oldest are deleted. The limit for one result cannot be higher than this one. PostgreSQL can need up to twice as much space on the disk if results are replaced often.
+- **After 30 days** a result is deleted, for example that of a schedule that is paused.
+- **One person** can have 50 scheduled questions. An administrator can give someone more than that.
+
+To allow no stored results at all, turn them off in each connection, under **Access**.
 
 ## Logs
 

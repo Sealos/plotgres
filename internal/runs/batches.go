@@ -88,7 +88,7 @@ func (b *batches) flush() {
 	b.stopTimer()
 	if b.err == nil && len(b.pending) > 0 {
 		b.sent = true
-		if _, b.err = b.w.Write(b.pending); b.err == nil {
+		if _, b.err = b.w.Write(b.pending); b.err == nil { //nolint:gosec // NDJSON or CSV, which no browser shows as a page.
 			b.err = b.controller.Flush()
 		}
 	}

@@ -124,6 +124,7 @@ export function QuestionView({
           onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, answer.stored)); }); }}
         />
       }
+      runLabel={scheduled ? "Run now" : "Run"}
       notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={outdated === undefined ? answer.stored : undefined} /> : undefined}
       parameters={
         <>

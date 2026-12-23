@@ -9,7 +9,7 @@ import { useSession } from "../session/session";
 import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, Select, TextField, useToast } from "../ui";
 import { describeLastRun } from "./ScheduleStrip";
 import styles from "./schedules.module.css";
-import { dayNames, describeSchedule, describeTime, ownTimeZone } from "./words";
+import { dayNames, describeNextRun, describeSchedule, ownTimeZone } from "./words";
 
 export const schedulePath = (questionId: string) => `/api/questions/${questionId}/schedule`;
 
@@ -208,11 +208,11 @@ function ScheduleForm({ questionId, current, onClose, onChanged }: Omit<Schedule
 /** Those that the browser knows, and the chosen one. */
 const timeZones = (chosen: string) => [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), chosen])].sort();
 
-function ScheduleFacts({ schedule: { owner, next_run_at, paused, last_run } }: { schedule: QuestionSchedule }) {
+function ScheduleFacts({ schedule: { schedule, owner, next_run_at, paused, last_run } }: { schedule: QuestionSchedule }) {
   return (
     <ul>
       {owner !== null && <li>{`Runs with the access of ${owner.name}${owner.active ? "" : ", who was deactivated, so it stands still"}`}</li>}
-      {paused !== null ? <li>{`Paused. ${paused.reason}`}</li> : next_run_at !== null && <li>{`Next run: ${describeTime(next_run_at)}`}</li>}
+      {paused !== null ? <li>{`Paused. ${paused.reason}`}</li> : schedule !== null && next_run_at !== null && <li>{describeNextRun(next_run_at, schedule)}</li>}
       {last_run !== null && <li>{describeLastRun(last_run)}{last_run.error !== null && `: ${last_run.error}`}</li>}
     </ul>
   );
