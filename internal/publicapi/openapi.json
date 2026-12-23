@@ -1451,7 +1451,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /dashboards/ and the identifier.",
+            "description": "The address of its page. If the server has no PLOTGRES_PUBLIC_URL, it is only the path, such as /questions/ and the identifier.",
             "type": "string"
           },
           "version": {
