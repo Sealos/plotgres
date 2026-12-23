@@ -7,8 +7,13 @@ import { isNumeric, isReference, isTemporal, type Period, type ResultColumn, typ
  * for alerts and reports, and timelineCases.json has examples that the tests of both check.
  *
  * The rule: the latest row is the one with the latest date up to now. A period that has begun
- * counts, also while it is not over. A date after now does not count.
+ * counts, also while it is not over. A date after now does not count. But a time that is less than a minute
+ * ahead does, because clocks differ, unless it is a whole minute: that is how periods and plans begin.
  */
+
+/** How far other clocks can be ahead. */
+const skew = 60_000;
+const hasBegunAt = (time: number, now: number) => time <= now || (time < now + skew && time % 60_000 !== 0);
 
 /** When a query ran, as far as it is known. */
 export interface Moment {
@@ -48,10 +53,10 @@ export function momentOf({ timeZone, askedAt }: Pick<ResultSet, "timeZone" | "as
         return true;
       }
       if (hasOffset(text)) {
-        return time.instant <= askedAt;
+        return hasBegunAt(time.instant, askedAt);
       }
       if (now !== undefined) {
-        return time.clock <= now;
+        return hasBegunAt(time.clock, now);
       }
       return time.clock <= askedAt - 12 * hour ? true : time.clock > askedAt + 14 * hour ? false : undefined;
     },
@@ -75,12 +80,16 @@ export interface Axis {
   x?: string | number | null | undefined;
 }
 
+/** Also money and durations, which charts do not draw. */
+const isAmount = (type: string) => isNumeric(type) || type === "money" || type === "interval";
+
 const isOnly = (columns: readonly ResultColumn[], name: string) => columns.filter((column) => column.name === name).length === 1;
 
 /**
  * The position of the column by which a result is a time series, as far as its columns tell. A list of things that
  * have a date is none: of invoices by their due date, the first ones matter. So it has to be the axis of a
- * chart, a date that the builder cut to a period, or the only column besides amounts.
+ * chart, a date that the builder cut to a period, or the only column besides amounts. A text or a boolean beside
+ * the date can belong to a series as well as to a list, so it is none.
  */
 export function timeColumn(columns: readonly ResultColumn[], axis?: Axis): number | undefined {
   if (axis !== undefined && ["line", "area", "bar", "scatter", "pivot"].includes(axis.type)) {
@@ -94,7 +103,7 @@ export function timeColumn(columns: readonly ResultColumn[], axis?: Axis): numbe
   if (cut >= 0) {
     return cut;
   }
-  const others = columns.flatMap(({ name, type }, index) => (isNumeric(type) && !isReference(name) ? [] : [index]));
+  const others = columns.flatMap(({ name, type }, index) => (isAmount(type) && !isReference(name) ? [] : [index]));
   const [only] = others;
   return others.length === 1 && only !== undefined && isTemporal(columns[only]?.type ?? "") ? only : undefined;
 }
@@ -132,14 +141,29 @@ export function seriesBy(result: ResultSet, axis?: Axis): string | undefined {
   return (rises || falls) && hasSeveral && !isEndless ? column.name : undefined;
 }
 
-/** Whether the first row of a time series is the oldest one, although another one is clearly the latest. */
+/** Whether no row is older than the first one, although there is a later one up to now. */
 export function isOldestFirst(result: ResultSet, column: number, moment: Moment): boolean {
-  const { texts, times, rises, hasSeveral, isEndless } = datesOf(result, column);
-  if (times[0] === undefined || !rises || !hasSeveral || isEndless || result.truncated || result.limited === true) {
-    return false;
-  }
-  const latest = latestRow(result, column, moment);
-  return latest !== undefined && latest > 0 && texts.filter((_, row) => times[row] === times[latest]).length === 1;
+  const { texts, times } = datesOf(result, column);
+  const [first] = times;
+  return first !== undefined && times.every((time) => time === undefined || time >= first) &&
+    times.some((time, row) => time !== undefined && time > first && moment.hasBegun(texts[row] ?? null) !== false);
+}
+
+/**
+ * The name of the column by which the first row is the oldest one, so that an alert should not read it without a
+ * word. If the result can be a time series, only its own dates count.
+ */
+export function oldestBy(result: ResultSet, axis?: Axis): string | undefined {
+  const { columns } = result;
+  const moment = momentOf(result);
+  const isNamed = (at: number) => columns[at]?.name !== "" && isOnly(columns, columns[at]?.name ?? "");
+  const isDated = (at: number) => datesOf(result, at).times.some((time) => time !== undefined);
+  const series = timeColumn(columns, axis);
+  const candidates = series !== undefined && isNamed(series) && isDated(series)
+    ? [series]
+    : columns.flatMap(({ type }, at) => (isTemporal(type) && isNamed(at) ? [at] : []));
+  const found = candidates.find((at) => isOldestFirst(result, at, moment));
+  return found === undefined ? undefined : columns[found]?.name;
 }
 
 /**

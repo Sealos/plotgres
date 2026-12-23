@@ -388,9 +388,9 @@ describe("sorting by a heading", () => {
     const onSort = vi.fn();
     const limited = (is: boolean) => ({ ...resultFromColumns(columns, values), limited: is });
     const { rerender } = render(<ResultsTable result={limited(true)} label="Orders" onSort={onSort} />);
-    expect(screen.queryByText(/The question has a limit/)).toBeNull();
+    expect(screen.queryByText(/A limit can have left out others/)).toBeNull();
     fireEvent.click(heading("^n"));
-    expect(screen.getByText("Only these 4 rows are sorted. The question has a limit, so there can be more")).toBeDefined();
+    expect(screen.getByText("Only these 4 rows are sorted. A limit can have left out others")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Keep this order in the question" }));
     expect(screen.getByRole("dialog", { name: "Other rows can come" }).textContent).toContain("The question returns at most 4 rows, and the order decides which rows these are.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

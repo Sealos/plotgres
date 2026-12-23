@@ -39,6 +39,46 @@ func TestTheLatestRowIsUpToNow(t *testing.T) {
 	}
 }
 
+// The clock of whoever writes the rows can be ahead of the one of the data server.
+func TestRowsOfAClockThatIsAheadCount(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	question := a.question(a.connection("time_zone", "America/Los_Angeles"), "SELECT now() - interval '1 hour' AS at, 5 AS n UNION ALL SELECT now() + interval '20.000001 seconds', 500 UNION ALL SELECT now() + interval '1 hour', 0 ORDER BY at DESC")
+	got := a.admin.send("POST", "/api/questions/"+question+"/alerts/test", object{"condition": object{"kind": "above", "column": "n", "upper": "100", "latest_by": "at"}}).want(http.StatusOK).decode()
+	if got["state"] != "triggered" || got["value"] != "500" {
+		t.Errorf("the latest row is %v", got)
+	}
+}
+
+// The form learns also of a list that its first row is the oldest, with the columns and with a try.
+func TestTheOldestRowOfAList(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	question := a.question(a.connection(), "SELECT day::date, 'a' AS host, 5 AS n FROM generate_series(timestamp '2026-01-01', '2026-01-04', '1 day') day LIMIT 4")
+	for _, condition := range []object{{"kind": "rows"}, {"kind": "above", "column": "n", "upper": "1"}} {
+		got := a.admin.send("POST", "/api/questions/"+question+"/alerts/test", object{"condition": condition}).want(http.StatusOK).decode()
+		if got["oldest_by"] != "day" || got["series_by"] != nil || condition["column"] != nil && got["date"] != "2026-01-01" {
+			t.Errorf("%v: %v", condition, got)
+		}
+	}
+}
+
+// The first rows of a table can be sorted on the page, which must not pass for the order of all.
+func TestAPreviewTellsItsLimit(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	a.execData("CREATE TABLE many AS SELECT generate_series(1, 101) AS n")
+	a.execData("GRANT SELECT ON many TO " + a.reader)
+	connection := a.connection()
+	for name, want := range map[string]string{"many": "true", "items": "<nil>"} {
+		got := parse(t, a.admin.send("POST", "/api/connections/"+connection+"/preview", object{"schema": "public", "table": name}).want(http.StatusOK).body)
+		if is := fmt.Sprint(got.last["limited"]); is != want {
+			t.Errorf("%s: %s, want %s", name, is, want)
+		}
+	}
+}
+
 // A result says that its question has a limit, and that the latest rows are there all the same.
 func TestResultsTellTheOrderAndTheLimit(t *testing.T) {
 	t.Parallel()

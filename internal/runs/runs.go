@@ -138,6 +138,8 @@ type job struct {
 	deadline time.Time
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
+	// began is query.Request.Began.
+	began func(now time.Time)
 	// source is what a stored result of this job would be about. It is nil if none is stored,
 	// for example because the values are not the default ones.
 	source *results.Source
@@ -298,7 +300,7 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request) (job, bool, er
 	if err != nil {
 		return job{}, false, err
 	}
-	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
+	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true, order: questions.Order{Limit: questions.PreviewRows}}
 	err = s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 		j.setLevel(level)
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
@@ -703,6 +705,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 			}
 		},
 		Admitted: admitted,
+		Began:    j.began,
 	}
 	to, recorder := s.recorded(ctx, j, f)
 	if recorder != nil {

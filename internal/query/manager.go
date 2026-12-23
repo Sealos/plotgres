@@ -82,6 +82,10 @@ type Request struct {
 	// data server. An error ends it. It can be nil. See Execution.Leave for when it is
 	// called again.
 	Admitted func() error
+	// Began is called with the clock of the data server, in the time zone of the connection, once the
+	// statement is ready and before the consumer gets anything. The clock is read in the transaction of the
+	// statement, right before it, without another round trip. It can be nil.
+	Began func(now time.Time)
 	// Background is for work that nobody waits for. It gets a slot only after
 	// everyone else who waits, and at most half of those of the connection.
 	Background bool
@@ -703,8 +707,11 @@ func (r *run) prepare(ctx context.Context) ([]Column, *pgconn.StatementDescripti
 			return nil, nil, err
 		}
 		r.conn = c
-		description, err := c.begin(ctx, r.request)
+		description, now, err := c.begin(ctx, r.request)
 		if err == nil {
+			if r.request.Began != nil {
+				r.request.Began(now)
+			}
 			columns, err := r.manager.pools.columns(ctx, c, description, r.request.SQL)
 			return columns, description, err
 		}

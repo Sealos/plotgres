@@ -18,7 +18,7 @@ func TestSeriesAndTheirLatestRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var file struct {
-		Instant, Clock time.Time
+		Now            time.Time
 		Types, Periods map[string]string
 		Cases          []struct {
 			Name          string
@@ -31,6 +31,7 @@ func TestSeriesAndTheirLatestRow(t *testing.T) {
 			Limited     bool
 			NewestFirst string `json:"newest_first"`
 			Series      *string
+			Oldest      bool
 			By          string
 			Latest      *int
 		}
@@ -38,7 +39,7 @@ func TestSeriesAndTheirLatestRow(t *testing.T) {
 	if err := json.Unmarshal(content, &file); err != nil || len(file.Cases) == 0 {
 		t.Fatalf("%d cases, %v", len(file.Cases), err)
 	}
-	now := At(file.Instant, file.Clock)
+	now := At(file.Now)
 	for _, test := range file.Cases {
 		columns := make([]query.Column, len(test.Columns))
 		for i, name := range test.Columns {
@@ -70,6 +71,9 @@ func TestSeriesAndTheirLatestRow(t *testing.T) {
 		if by == "" {
 			continue
 		}
+		if got := follow(only(columns, by)).FirstIsOldest(); got != test.Oldest {
+			t.Errorf("%s: the first row is the oldest: %t", test.Name, got)
+		}
 		got, why := follow(only(columns, by)).Find(query.Summary{Limited: test.Limited})
 		if (why == Known) != (test.Latest != nil) || test.Latest != nil && got != *test.Latest {
 			t.Errorf("%s: the latest is %d, unknown for %d", test.Name, got, why)
@@ -79,7 +83,7 @@ func TestSeriesAndTheirLatestRow(t *testing.T) {
 
 func TestPeriodsThatGoOn(t *testing.T) {
 	// 00:30 in Rome, where the year is over.
-	rome := At(time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 30, 0, 0, time.UTC))
+	rome := At(time.Date(2027, 1, 1, 0, 30, 0, 0, time.FixedZone("", 3600)))
 	for _, test := range []struct {
 		text, period string
 		want         bool

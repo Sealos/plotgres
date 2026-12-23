@@ -168,6 +168,8 @@ describe("the form of an alert", () => {
     const chosen = screen.getByLabelText<HTMLSelectElement>("Row");
     expect(chosen.value).toBe("");
     expect([...chosen.options].map(({ label }) => label)).toEqual(["The latest by last_seen", "The first row"]);
+    // Also before anything is tried, because no other sign is there.
+    expect(screen.queryAllByText("The first row is the oldest one by last_seen.")).toHaveLength(rows.length - 1);
   });
 
   it("reads the columns if there is no result, or says why it cannot", async () => {
@@ -180,9 +182,23 @@ describe("the form of an alert", () => {
     await screen.findByLabelText("Name");
     press("Read the columns");
     expect(await screen.findByText("The columns could not be read. The query took longer than this connection allows.")).toBeDefined();
-    finding = { state: "triggered", value: "2", problem: null, fields: monthly, series_by: "ordered_at_month" };
+    finding = { state: "triggered", value: "2", problem: null, fields: monthly, series_by: "ordered_at_month", oldest_by: "ordered_at_month" };
     press("Read the columns");
     await waitFor(() => { expect(screen.getByLabelText<HTMLSelectElement>("Row").value).toBe("ordered_at_month"); });
+    expect(screen.queryByText(/These times have no time zone/)).toBeNull();
+    fill("Row", "");
+    expect(screen.getByText("The first row is the oldest one by Month of ordered at.")).toBeDefined();
+  });
+
+  it("says where times without a time zone are", async () => {
+    open("/questions/q1", {
+      "GET /api/questions/q1/alerts": () => Response.json(settings),
+      "POST /api/questions/q1/run": () => ndjson([sourceLine(3), columnsLine(["at", "timestamp without time zone"], ["n", "integer"]), ["2026-01-01 10:00:00", "1"], ["2026-01-01 11:00:00", "2"], { ...lastLine, row_count: 2 }]),
+    }, "viewer");
+    await screen.findByText(/^2 rows in/);
+    press("Alerts");
+    fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
+    expect(await screen.findByText(/These times have no time zone, so they count as times in that of the connection\./)).toBeDefined();
   });
 
   it("says that it uses the saved question while there are unsaved changes", async () => {

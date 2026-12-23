@@ -351,19 +351,23 @@ const datesOf = (headings: readonly Heading[], column: LocatedColumn, format: Fo
 
 function prepareKpi(result: ResultSet, { series: [{ column, label }], compare, format }: Located): PreparedChart {
   const rows = plural(result.rowCount, "row", "rows");
-  const notes = result.truncated ? [`From the first of more than ${rows}.`] : result.rowCount > 1 ? [`From the first of ${rows}.`] : [];
+  const from = result.truncated ? `From the first of more than ${rows}` : result.rowCount > 1 ? `From the first of ${rows}` : undefined;
+  let isOldest = false;
+  const notes: string[] = [];
   // It has no axis, but its row can have a date.
   const dates = timeColumn(result.columns);
   const dated = dates === undefined ? undefined : result.columns[dates];
   if (dates !== undefined && dated !== undefined && result.partial !== true) {
     const moment = momentOf(result);
-    if (isOldestFirst(result, dates, moment)) {
-      notes.splice(0, 1, `From the first of ${rows}, which is the oldest.`);
-    }
+    isOldest = isOldestFirst(result, dates, moment);
     const first = result.value(0, dates);
-    if (first !== null && dated.period !== undefined && moment.isGoingOn(first, dated.period)) {
-      notes.push(notOver(writeStart(first, dated.period)));
+    const period = periodOf(dated, Array.from({ length: result.rowCount }, (_, row) => result.value(row, dates)));
+    if (first !== null && period !== undefined && moment.isGoingOn(first, period)) {
+      notes.push(notOver(writeStart(first, period)));
     }
+  }
+  if (from !== undefined) {
+    notes.unshift(`${from}${isOldest ? ", which is the oldest" : ""}.`);
   }
   return {
     state: "ready",

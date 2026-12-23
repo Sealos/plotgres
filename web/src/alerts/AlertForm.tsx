@@ -6,7 +6,7 @@ import { useLatest } from "../app/late";
 import { RecipientFields } from "../recipients/RecipientFields";
 import { type SlackChannels, useRecipients } from "../recipients/recipients";
 import { isNumeric, isReference, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
-import { type Axis, seriesBy } from "../results/timeline";
+import { type Axis, oldestBy as findOldest, seriesBy } from "../results/timeline";
 import styles from "../schedules/owned.module.css";
 import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
@@ -63,7 +63,7 @@ export function AlertForm({ questionId, alert, settings, slack, result, axis, is
   /** Until somebody chooses, a new alert reads the latest row of a time series, and the first one of anything else. */
   const [row, setRow] = useState<string | undefined>(alert?.condition.column === undefined ? undefined : (alert.condition.latest_by ?? firstRow));
   const latestBy = row ?? datesIn(fields).find(({ name: each }) => each === series)?.name ?? firstRow;
-  const [oldestBy, setOldestBy] = useState(alert?.oldest_by ?? null);
+  const [oldestBy, setOldestBy] = useState(() => alert?.oldest_by ?? (result && findOldest(result, axis)) ?? null);
   /** Whether the first row is meant although it is the oldest. */
   const [isFirstMeant, setFirstMeant] = useState(alert?.first_row_meant ?? false);
   const [lower, setLower] = useState(alert?.condition.lower ?? "");
@@ -154,9 +154,10 @@ export function AlertForm({ questionId, alert, settings, slack, result, axis, is
         {comparesNumber(kind) && (
           <ComparedNumber questionId={questionId} fields={fields} titles={titles} column={column} onColumn={setColumn} latestBy={latestBy} onLatestBy={setRow}
             oldestBy={isFirstMeant ? null : oldestBy} onKeepFirst={() => { setRow(firstRow); setFirstMeant(true); }} mayGrow={hasLower}
-            onFields={(next, by) => {
+            onFields={(next, by, oldest) => {
               setFields(next);
               setSeries(by);
+              setOldestBy(oldest);
               if (column === "") {
                 setColumn(onlyNumber(next));
               }
@@ -215,7 +216,7 @@ interface ComparedNumberProps {
   onKeepFirst: () => void;
   /** Whether a number that is not whole yet can meet the condition. */
   mayGrow: boolean;
-  onFields: (fields: readonly ResultColumn[], seriesBy: string | undefined) => void;
+  onFields: (fields: readonly ResultColumn[], seriesBy: string | undefined, oldestBy: string | null) => void;
 }
 
 /** Which number is compared: its column and its row. */
@@ -235,11 +236,11 @@ function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy
     setPending(true);
     setProblem("");
     try {
-      const { fields: found = [], series_by: by, problem: why } = await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition: { kind: "rows" } } });
+      const { fields: found = [], series_by: by, oldest_by: oldest = null, problem: why } = await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition: { kind: "rows" } } });
       if (found.length === 0) {
         setProblem(`The columns could not be read. ${why ?? "The question returned none."}`);
       } else {
-        onFields(found, by ?? undefined);
+        onFields(found, by ?? undefined, oldest);
       }
     } catch (error) {
       setProblem(`The columns could not be read. ${describeError(error)}`);
@@ -262,7 +263,7 @@ function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy
         options={[...having(latestBy, dates).map((name) => ({ value: name, label: `The latest by ${title(name)}` })), { value: firstRow, label: "The first row" }]}
         hint={latestBy === firstRow
           ? "In the order of the question."
-          : `The row with the latest date up to now. Later dates, such as those of a forecast, do not count. A period that has begun does, also while it is not over.${mayGrow ? " So the number of this month or day can still grow, and be below a limit until then." : ""} If the latest row is not certain, the check has no answer.`} />
+          : `The row with the latest date up to now. Later dates, such as those of a forecast, do not count. A period that has begun does, also while it is not over.${mayGrow ? " So the number of this month or day can still grow, and be below a limit until then." : ""} ${dates.some(({ name, type }) => name === latestBy && type === "timestamp without time zone") ? " These times have no time zone, so they count as times in that of the connection." : ""} If the latest row is not certain, the check has no answer.`} />
       {latestBy === firstRow && oldestBy !== null && (
         <div className={styles.try}>
           <span className={styles.warning} role="status">{`The first row is the oldest one by ${title(oldestBy)}.`}</span>

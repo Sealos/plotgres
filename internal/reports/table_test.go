@@ -310,7 +310,7 @@ func TestValuesOfChartsHaveTheirFormat(t *testing.T) {
 }
 
 // now is in the middle of December.
-var now = timeline.At(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC), time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+var now = timeline.At(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 
 func sectionNow(t *testing.T, v questions.Visualization, summary query.Summary, columns []query.Column, rows ...[2]string) delivery.Section {
 	t.Helper()
@@ -376,7 +376,37 @@ func TestReportsMarkWhatIsNotOver(t *testing.T) {
 			t.Errorf("the trend is %q, want %q", got, want)
 		}
 	}
+	// Tables, bars and several series are tables in a report.
+	sql, both := query.Column{Name: "month", Type: "date"}, drawn(questions.Line, "month", "n")
+	both.Series = append(both.Series, questions.Series{Column: "month"})
+	for name, test := range map[string]struct {
+		v      questions.Visualization
+		column query.Column
+		rows   [][2]string
+		want   string
+	}{
+		"a table":                {questions.Visualization{Type: questions.Table}, month, months[:3], "[Oct 2026 Nov 2026 Dec 2026, not over yet]"},
+		"the last of more":       {questions.Visualization{Type: questions.Table}, month, months, "[Oct 2026 Nov 2026 Dec 2026, not over yet]"},
+		"bars":                   {drawn(questions.Bar, "month", "n"), month, months[:3], "[Oct 2026 Nov 2026 Dec 2026, not over yet]"},
+		"several series":         {both, month, months[:3], "[Oct 2026 Nov 2026 Dec 2026, not over yet]"},
+		"SQL":                    {questions.Visualization{Type: questions.Table}, sql, months[:3], "[2026-10-01 2026-11-01 2026-12-01, not over yet]"},
+		"SQL without any period": {questions.Visualization{Type: questions.Table}, sql, months[1:3], "[2026-11-01 2026-12-01]"},
+	} {
+		dates := []string{}
+		for _, row := range sectionNow(t, test.v, query.Summary{}, []query.Column{test.column, n}, test.rows...).Table.Rows {
+			dates = append(dates, row[0])
+		}
+		if fmt.Sprint(dates) != test.want {
+			t.Errorf("%s: %v, want %s", name, dates, test.want)
+		}
+	}
+	if got := sectionNow(t, drawn(questions.Line, "month", "n"), query.Summary{Limited: true}, []query.Column{month, n}, months[:3]...).TrendNote; !strings.HasSuffix(got, "The question has a limit, so other rows can be missing.") {
+		t.Errorf("the trend at the limit is %q", got)
+	}
 	kpi := questions.Visualization{Type: questions.KPI, Series: []questions.Series{{Column: "n"}}}
+	if got := sectionNow(t, kpi, query.Summary{Truncation: query.TruncatedRows}, []query.Column{month, n}, months[:3]...).Note; got != "From the first of more than 3 rows, which is the oldest." {
+		t.Errorf("the note of a cut result is %q", got)
+	}
 	for want, rows := range map[string][][2]string{
 		"From the first of 3 rows, which is the oldest.":                                      months[:3],
 		"From the first of 2 rows. Dec 2026 is not over yet, so its values can still change.": {months[2], months[1]},

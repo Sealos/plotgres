@@ -102,11 +102,13 @@ describe("a period that is not over yet", () => {
   });
 
   it("is named beside a key figure, and so is an oldest row", () => {
-    const notes = (rows: Value[][]) => {
-      const ready = prepareChart(resultOf([month, count], rows, during), { ...line, type: "kpi" });
+    const notes = (rows: Value[][], changes: Partial<ResultSet> = {}, column: ResultColumn = month) => {
+      const ready = prepareChart(resultOf([column, count], rows, { ...during, ...changes }), { ...line, type: "kpi" });
       return ready.state === "ready" ? ready.notes : [];
     };
     expect(notes(months)).toEqual(["From the first of 3 rows, which is the oldest."]);
+    expect(notes(months, { truncated: true })).toEqual(["From the first of more than 3 rows, which is the oldest."]);
+    expect(notes(months.toReversed(), {}, { name: month.name, type: month.type })).toEqual(["From the first of 3 rows.", "Dec 2026 is not over yet, so its values can still change."]);
     expect(notes(months.toReversed())).toEqual(["From the first of 3 rows.", "Dec 2026 is not over yet, so its values can still change."]);
   });
 

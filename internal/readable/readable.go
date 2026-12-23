@@ -5,6 +5,7 @@ package readable
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -63,16 +64,23 @@ func Start(clock time.Time, period string) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
 
-// PeriodOf returns what dates in order were probably cut to, or an empty text: they are all the start of a
+// PeriodOf returns what dates were probably cut to, or an empty text: they are all the start of a
 // period, there are three or more, and two follow each other. GROUP BY date_trunc is how a
 // series is made. web/src/charts/periods.ts has the same rule.
 func PeriodOf(texts []string) string {
 	var clocks []time.Time
 	for _, text := range texts {
-		if stamp, ok := Parse(text); ok && (len(clocks) == 0 || !stamp.Clock().Equal(clocks[len(clocks)-1])) {
+		if stamp, ok := Parse(text); ok {
 			clocks = append(clocks, stamp.Clock())
 		}
 	}
+	return PeriodOfClocks(clocks)
+}
+
+// PeriodOfClocks is PeriodOf for what Stamp.Clock returns. It sorts them.
+func PeriodOfClocks(clocks []time.Time) string {
+	slices.SortFunc(clocks, time.Time.Compare)
+	clocks = slices.CompactFunc(clocks, time.Time.Equal)
 	if len(clocks) < 3 {
 		return ""
 	}

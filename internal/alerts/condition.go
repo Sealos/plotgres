@@ -134,8 +134,8 @@ type finding struct {
 	value, date string
 	// problem says why it failed, or why the question did.
 	problem string
-	// oldestBy is a column of dates by which the first row is the oldest and another one clearly
-	// the latest, or empty.
+	// oldestBy is a column of dates by which the first row is the oldest although there is a later one, or
+	// empty. That is so too if a limit left out more rows.
 	oldestBy string
 }
 
@@ -177,15 +177,14 @@ func (c *Condition) judge(o *observation, summary query.Summary) finding {
 	if o.rows == 0 {
 		return failed("The question returned no row, so there is no number to compare. If that is normal, let it return 0, for example with count, or choose a condition about rows.")
 	}
-	read, row, oldestBy := o.first, "first", ""
+	read, oldestBy := o.readFirst() // Also if there is no number, such as a change in the first period.
+	row := "first"
 	if c.LatestBy != "" {
 		var problem string
 		if read, problem = o.readLatest(c.LatestBy, summary); problem != "" {
 			return failed("%s", problem)
 		}
-		row = "latest"
-	} else if summary.Truncation == query.Complete && !summary.Limited {
-		oldestBy = o.oldestBy() // Also if there is no number, such as a change in the first period.
+		row, oldestBy = "latest", ""
 	}
 	failed := func(format string, args ...any) finding {
 		found := failed(format, args...)

@@ -276,14 +276,18 @@ func (t *table) content(summary query.Summary) delivery.Section {
 	var s delivery.Section
 	if s.Figures = t.figures(); len(s.Figures) > 0 {
 		if summary.Truncation != query.Complete {
-			s.Note = "From the first of more than " + rowsInWords(t.count) + "."
-		} else if t.count > 1 && t.dates != nil && t.dates.FirstIsOldest() {
-			s.Note = "From the first of " + rowsInWords(t.count) + ", which is the oldest."
+			s.Note = "From the first of more than " + rowsInWords(t.count)
 		} else if t.count > 1 {
-			s.Note = "From the first of " + rowsInWords(t.count) + "."
+			s.Note = "From the first of " + rowsInWords(t.count)
+		}
+		if s.Note != "" && t.dates != nil && t.dates.FirstIsOldest() {
+			s.Note += ", which is the oldest"
+		}
+		if s.Note != "" {
+			s.Note += "."
 		}
 		if t.dates != nil && t.rows[0][t.timeline] != nil {
-			if at := *t.rows[0][t.timeline]; t.dates.IsGoingOn(at) {
+			if at := *t.rows[0][t.timeline]; t.dates.GoingOn()(at) {
 				s.Note = strings.TrimSpace(s.Note + " " + readable.Date(at, t.columns[t.timeline].Period) + " is not over yet, so its values can still change.")
 			}
 		}
@@ -304,11 +308,18 @@ func (t *table) content(summary query.Summary) delivery.Section {
 		s.Table.Columns = append(s.Table.Columns, delivery.Column{Name: oneLine([]byte(column.Heading())), Right: timeline.IsNumeric(column.Type) || column.Type == "money"})
 		write[i] = t.writer(i)
 	}
+	isGoingOn := func(string) bool { return false }
+	if t.dates != nil {
+		isGoingOn = t.dates.GoingOn()
+	}
 	for _, row := range t.rows {
 		cells := make([]string, len(shown))
 		for i := range cells {
 			if cells[i] = nullText; row[i] != nil {
 				cells[i] = delivery.Shorten(write[i](*row[i]), maxCell)
+				if i == t.timeline && isGoingOn(*row[i]) {
+					cells[i] += ", not over yet" // As in the trend.
+				}
 			}
 		}
 		s.Table.Rows = append(s.Table.Rows, cells)
@@ -453,8 +464,12 @@ func (t *table) trend(summary query.Summary) (line, note string) {
 	if at := slices.IndexFunc(points, func(p point) bool { return t.isLater(p) }); at > 0 {
 		upToNow = " Up to now " + write(points[at-1]) + " (" + when(points[at-1]) + ")."
 	}
+	missing := ""
+	if summary.Limited {
+		missing = " The question has a limit, so other rows can be missing."
+	}
 	return line, "From " + write(first) + " (" + when(first) + ") to " + write(last) + " (" + when(last) +
-		")." + upToNow + " Lowest " + write(slices.MinFunc(points, byValue)) + ", highest " + write(slices.MaxFunc(points, byValue)) + "."
+		")." + upToNow + " Lowest " + write(slices.MinFunc(points, byValue)) + ", highest " + write(slices.MaxFunc(points, byValue)) + "." + missing
 }
 
 // isLater reports whether a point is after now.

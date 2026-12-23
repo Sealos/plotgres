@@ -710,6 +710,9 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 	}
 	b := tryBody{State: found.state, Value: textOrNil(found.value), Date: textOrNil(found.date), Problem: textOrNil(found.problem),
 		Columns: []string{}, Fields: []field{}, OldestBy: textOrNil(found.oldestBy), SeriesBy: textOrNil(seen.seriesBy())}
+	if oldest := seen.oldest(); !in.Condition.compares() && oldest != nil {
+		b.OldestBy = &oldest.column.Name // For the form, which reads the columns in this way.
+	}
 	for _, column := range seen.columns {
 		b.Columns, b.Fields = append(b.Columns, column.Name), append(b.Fields, field{column.Name, column.Type, column.Title, column.Period})
 	}

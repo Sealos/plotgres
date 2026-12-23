@@ -5,6 +5,7 @@ package query
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"strings"
@@ -374,5 +375,50 @@ func TestErrorTextsAreShortened(t *testing.T) {
 		if len(text) > maxErrorText+len("…") || len(text) < maxErrorText || !utf8.ValidString(text) || !strings.HasSuffix(text, "é…") {
 			t.Errorf("%d bytes that end with %q", len(text), text[len(text)-10:])
 		}
+	}
+}
+
+// The clock is that of the data server, once the query has its place.
+func TestTheClockOfTheServer(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	m := newManager(t, nil)
+	first := d.request("SELECT pg_sleep(20)")
+	running := make(chan struct{})
+	go func() {
+		defer close(running)
+		_, _, _ = execute(t, m, first)
+	}()
+	d.awaitActive(first.ID)
+
+	var (
+		began []time.Time
+		calls int
+		got   = &table{}
+	)
+	second := d.request("SELECT now(), clock_timestamp()")
+	second.Connection.TimeZone = "Pacific/Kiritimati"
+	second.Began = func(now time.Time) { began, calls = append(began, now), got.calls }
+	done := make(chan error)
+	go func() {
+		_, err := m.Execute(t.Context(), second, got)
+		done <- err
+	}()
+	awaitWaiting(t, m, 1)
+	arrived := d.scalar("SELECT clock_timestamp()") // A row that comes while the query waits.
+	m.Cancel(first.ID)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	<-running
+	if len(began) != 1 || calls != 0 {
+		t.Fatalf("the clock came %d times, after %d calls of Columns", len(began), calls)
+	}
+	text := began[0].Format("2006-01-02 15:04:05.999999-07")
+	if _, offset := began[0].Zone(); offset != 14*3600 {
+		t.Errorf("the clock shows %s", text)
+	}
+	if d.scalar(fmt.Sprintf("SELECT timestamptz '%s' < timestamptz '%s' AND timestamptz '%[2]s' BETWEEN '%s' AND '%s'", arrived, text, got.rows[0][0], got.rows[0][1])) != "t" {
+		t.Errorf("a row arrived at %s, and the query began at %s: %v", arrived, text, got.rows)
 	}
 }

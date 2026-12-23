@@ -220,17 +220,22 @@ An alert runs a question at certain times, and tells people when its answer need
 
 If the result is a time series, a new alert reads the row with the **latest** date, wherever it is in the result. For anything else, such as a list of servers with the time when each was last seen, it reads the **first row** in the order of the question. You can always choose the other one, or another column of dates.
 
-A time series is the same as [in a report](#reports): periods of the builder, a chart over dates, or dates in order with nothing but numbers beside them.
+A time series is the same as [in a report](#reports): periods of the builder, a chart over dates, or dates in order with nothing but numbers, money and durations beside them. A text or a boolean beside the dates can also belong to a list, so a new alert then reads the first row. If that is the oldest one by a column of dates and a later one is there, the form says so, and **Try it** shows its date. That is a hint to choose the latest row, or to sort the question. For a list, **Keep the first row** ends it.
 
 **The latest is the latest date up to now.** Later dates, such as those of a forecast or of a calendar that goes on to the end of the month, do not count. A period that has begun counts, also while it is not over. Charts and reports use the same rule.
 
-- An alert on a number **below** a limit can so be met at the beginning of each month, when little has happened yet. Filter the present month out in the question if you do not want that.
+**Now** is what the clock of the data server shows when the query begins, for alerts and reports. Programs that write rows can have a clock that is a little ahead, so a time that is less than a minute later still counts, unless it is a whole minute, as the beginning of the next hour or day is. Two things to know:
+
+- A column of the type `timestamp without time zone` does not say where its times are. Plotgres takes them for times in the time zone of the connection. If they are in UTC and the connection is west of it, the newest hours count as later, and the alert reads an older row. Set the time zone of the connection to UTC, or convert the column, as in `at AT TIME ZONE 'UTC'`.
+- Charts use the clock of the browser. If that is wrong, a chart can show another latest value than an alert.
+
+- An alert on a number **below** a limit can so be met at the beginning of each month, when little has happened yet. Filter the present month out in the question if you do not want that. The value then says “not over yet”, also for periods of SQL, which Plotgres knows as [charts](#charts) do.
 - Rows whose date is `NULL` do not count. If the result has only one row and that has no date, it is read all the same, as for a count that found nothing.
 - In some cases nobody can say which row is the latest. Then the check has no answer, and says why:
   - Several rows have the latest date, with different numbers. Let the question return one row for each date, or filter it.
   - A date is `infinity`, which often means “still valid”.
   - Every date is after now.
-  - Rows are missing, because the result reached the limit of the connection or of the question. It has an answer if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`.
+  - Rows are missing, because the result reached the limit of the connection or of the question. It has an answer if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`, without its table: Plotgres does not recognize `ORDER BY o.day DESC`.
 
 Plotgres sees a limit only at the end of the SQL. One inside, as in `FROM (SELECT … ORDER BY day LIMIT 100)`, is a part of what you ask.
 
@@ -271,7 +276,7 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 | Everything else | A table |
 | A text | The text |
 
-- A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
 - Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.

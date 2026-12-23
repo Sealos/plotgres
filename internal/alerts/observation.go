@@ -22,16 +22,17 @@ type observation struct {
 	number    place
 	isNumeric bool
 	rows      int64
-	first     reading
+	first     *string // the value in the first row, as in reading
 	// series is the column by which the result can be a time series, and latest that of latestBy. They
-	// can be the same one, or nil.
+	// can be the same one, or nil. others are the other columns of dates, if the first row is read.
 	series, latest *sequence
+	others         []*sequence
 }
 
 // place is where a column is, and how many have its name.
 type place struct{ at, matches int }
 
-// reading is the value of a column of numbers in one row, and the date of the row for people. A
+// reading is the value of a column of numbers in one row, and the date of the row. A
 // value of nil is NULL.
 type reading struct {
 	value *string
@@ -42,9 +43,10 @@ type reading struct {
 type sequence struct {
 	*timeline.Dates
 	at     int
-	name   string
-	period string
-	// row is the latest one so far, and differ whether several have its date and other numbers.
+	column query.Column
+	first  string // the date of the first row, as PostgreSQL wrote it
+	// row is the latest one so far, with its date in the same way, and differ whether several have that and
+	// other numbers.
 	row    reading
 	differ bool
 }
@@ -63,7 +65,7 @@ func (o *observation) Columns(_ context.Context, columns []query.Column) error {
 		o.isNumeric = o.number.matches == 1 && isNumber(columns[o.number.at].TypeOID)
 	}
 	follow := func(at int) *sequence {
-		return &sequence{Dates: timeline.Follow(o.run.Now, columns[at]), at: at, name: columns[at].Name, period: columns[at].Period}
+		return &sequence{Dates: timeline.Follow(o.run.Now, columns[at]), at: at, column: columns[at]}
 	}
 	// A name that two columns have cannot be chosen.
 	if at := timeline.Column(o.run.Visualization, columns); at >= 0 && o.find(columns[at].Name).matches == 1 {
@@ -72,6 +74,11 @@ func (o *observation) Columns(_ context.Context, columns []query.Column) error {
 	if by := o.find(o.latestBy); o.latestBy != "" && by.matches == 1 && isDate(columns[by.at].TypeOID) {
 		if o.latest = o.series; o.series == nil || o.series.at != by.at {
 			o.latest = follow(by.at)
+		}
+	}
+	for at, column := range columns {
+		if o.latestBy == "" && isDate(column.TypeOID) && column.Name != "" && o.find(column.Name).matches == 1 && (o.series == nil || o.series.at != at) {
+			o.others = append(o.others, follow(at))
 		}
 	}
 	return nil
@@ -99,40 +106,39 @@ func (o *observation) Row(_ context.Context, values [][]byte) error {
 	if o.latest != nil && o.latest != o.series {
 		o.latest.add(values[o.latest.at], value)
 	}
+	for _, other := range o.others {
+		other.add(values[other.at], value)
+	}
 	if o.rows == 1 {
-		o.first.value = textOf(value)
-		// Only the date of a time series is that of its rows. Any other one can be about something else.
-		s := o.series
-		if o.latest != nil {
-			s = o.latest
-		}
-		if s != nil {
-			o.first.date = s.write(values[s.at])
-		}
+		o.first = textOf(value)
 	}
 	return nil
 }
 
 func (s *sequence) add(date, value []byte) {
-	switch s.Add(date) {
+	place := s.Add(date)
+	if s.Rows == 1 {
+		s.first = string(date)
+	}
+	switch place {
 	case timeline.Latest:
-		s.row, s.differ = reading{textOf(value), s.write(date)}, false
+		s.row, s.differ = reading{textOf(value), string(date)}, false
 	case timeline.Tied:
 		s.differ = s.differ || !sameNumber(s.row.value, value)
 	case timeline.NotLatest:
 	}
 }
 
-// write returns the date of a row for people, or an empty text.
-func (s *sequence) write(date []byte) string {
-	text := string(date)
-	if _, ok := readable.Parse(text); !ok {
+// write returns the date of a row for people, or an empty text. All rows must be there.
+func (s *sequence) write(date string) string {
+	if _, ok := readable.Parse(date); !ok {
 		return ""
 	}
-	if s.IsGoingOn(text) {
-		return readable.Date(text, s.period) + " (not over yet)"
+	text := readable.Date(date, s.column.Period)
+	if s.GoingOn()(date) {
+		return text + " (not over yet)"
 	}
-	return readable.Date(text, s.period)
+	return text
 }
 
 func textOf(value []byte) *string {
@@ -180,30 +186,64 @@ func (o *observation) readLatest(by string, summary query.Summary) (read reading
 	case timeline.Endless:
 		return read, fmt.Sprintf("The column %s has infinity in some rows, which often means “still valid”. Plotgres cannot tell whether one of them is the latest. Choose another column or the first row, or filter these rows.", name)
 	case timeline.Cut:
-		return read, fmt.Sprintf("The result has more rows than the connection allows, so the latest one may be missing. Sort the question by %s before anything else, with the newest first, or let it return fewer rows.", name)
+		return read, fmt.Sprintf("The result has more rows than the connection allows, so the latest one may be missing. Sort the question by %s before anything else, with the newest first, or let it return fewer rows."+plainName, name)
 	case timeline.Limited:
-		return read, fmt.Sprintf("The question can leave out rows by a limit or an offset of its own, so the latest one may be missing. Sort it by %s before anything else, with the newest first, or remove the limit.", name)
+		return read, fmt.Sprintf("The question can leave out rows by a limit or an offset of its own, so the latest one may be missing. Sort it by %s before anything else, with the newest first, or remove the limit."+plainName, name)
 	case timeline.AllLater:
-		return read, fmt.Sprintf("Every date in the column %s is after now, so there is no latest row yet. Choose the first row if you mean the next one.", name)
+		return read, fmt.Sprintf("Every date in the column %s is after now, so there is no latest row yet. Choose the first row if you mean the next one."+s.zoneHint(), name)
 	case timeline.Undated:
 		return read, fmt.Sprintf("No row has a date in the column %s, so there is no latest row.", name)
 	}
 	if row == 1 && o.rows == 1 {
-		return o.first, ""
+		return reading{o.first, s.write(s.first)}, ""
 	}
 	if s.differ {
 		return read, fmt.Sprintf("Several rows have the latest date in the column %s, with different numbers. Let the question return one row for each date.", name)
 	}
-	return s.row, ""
+	return reading{s.row.value, s.write(s.row.date)}, ""
 }
 
-// oldestBy returns the column of a time series whose first row is the oldest one and one other row the latest,
-// or an empty text.
-func (o *observation) oldestBy() string {
-	if o.series == nil || !o.series.FirstIsOldest() {
+// plainName is for SQL, see questions.OrderOfSQL.
+const plainName = " In SQL, write only the name of the column there, without its table and without a function."
+
+// zoneHint is empty if the times say themselves where they are.
+func (s *sequence) zoneHint() string {
+	if s.column.TypeOID != timestampWithoutZone {
 		return ""
 	}
-	return o.series.name
+	return " Its times have no time zone, so they count as times in that of the connection."
+}
+
+// readFirst returns the first row, and the column by which it is the oldest one, or an empty text.
+func (o *observation) readFirst() (read reading, oldestBy string) {
+	// Only the date of a time series is that of its rows. Any other one can be about something else, so it is
+	// there only where the row is probably not the one that is meant.
+	dated := o.series
+	if oldest := o.oldest(); oldest != nil {
+		dated, oldestBy = oldest, oldest.column.Name
+	}
+	read.value = o.first
+	if dated != nil {
+		read.date = dated.write(dated.first)
+	}
+	return read, oldestBy
+}
+
+// oldest returns the column of dates by which the first row is the oldest one although there is a later one, or nil. If the
+// result can be a time series, only its own dates count.
+func (o *observation) oldest() *sequence {
+	if o.series != nil && o.series.Dated > 0 {
+		if o.series.FirstIsOldest() {
+			return o.series
+		}
+		return nil
+	}
+	for _, other := range o.others {
+		if other.FirstIsOldest() {
+			return other
+		}
+	}
+	return nil
 }
 
 // seriesBy returns the column by which the result is a time series, or an empty text.
@@ -211,8 +251,10 @@ func (o *observation) seriesBy() string {
 	if o.series == nil || !o.series.IsSeries() {
 		return ""
 	}
-	return o.series.name
+	return o.series.column.Name
 }
 
+const timestampWithoutZone = 1114
+
 // isDate reports whether a type is date, timestamp or timestamp with time zone.
-func isDate(oid uint32) bool { return slices.Contains([]uint32{1082, 1114, 1184}, oid) }
+func isDate(oid uint32) bool { return slices.Contains([]uint32{1082, timestampWithoutZone, 1184}, oid) }

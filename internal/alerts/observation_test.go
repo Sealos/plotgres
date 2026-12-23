@@ -36,7 +36,7 @@ func plain(newestFirst bool) []query.Column {
 }
 
 // now is in the middle of December, in Rome.
-var now = timeline.At(time.Date(2026, 12, 23, 11, 30, 0, 0, time.UTC), time.Date(2026, 12, 23, 12, 30, 0, 0, time.UTC))
+var now = timeline.At(time.Date(2026, 12, 23, 12, 30, 0, 0, time.FixedZone("", 3600)))
 
 func readWith(t *testing.T, c Condition, summary query.Summary, columns []query.Column, rows ...[3]string) (finding, *observation) {
 	t.Helper()
@@ -90,11 +90,13 @@ func TestTheRowThatCounts(t *testing.T) {
 		"the first row, which is the latest": {first, whole, falling, finding{state: Triggered, value: "593", date: "Dec 2026 (not over yet)"}},
 		"the first row in no order":          {first, whole, [][3]string{{november, "800"}, {october, "851"}, {december, "593"}}, finding{state: Normal, value: "800", date: "Nov 2026"}},
 		"the first row alone":                {first, whole, rising[:1], finding{state: Normal, value: "851", date: "Oct 2026"}},
-		"the first row of a cut result":      {first, cut, rising, finding{state: Normal, value: "851", date: "Oct 2026"}},
+		"the first row of a cut result":      {first, cut, rising, finding{state: Normal, value: "851", date: "Oct 2026", oldestBy: "month"}},
+		"the first row at the limit":         {first, query.Summary{Limited: true}, rising, finding{state: Normal, value: "851", date: "Oct 2026", oldestBy: "month"}},
 		"the first row without a date":       {first, whole, [][3]string{{"", "1"}, {october, "851"}, {december, "593"}}, finding{state: Triggered, value: "1"}},
-		"the first row of several dates":     {first, whole, [][3]string{{october, "851"}, {december, "1"}, {december, "2"}}, finding{state: Normal, value: "851", date: "Oct 2026"}},
-		// The date of something else in the row is not that of the number.
-		"the first row by another column": {first, whole, [][3]string{{"", "851", "2026-01-01"}, {"", "593", "2026-01-02"}}, finding{state: Normal, value: "851"}},
+		"the first row of several dates":     {first, whole, [][3]string{{october, "851"}, {december, "1"}, {december, "2"}}, finding{state: Normal, value: "851", date: "Oct 2026", oldestBy: "month"}},
+		// The date of something else in the row can be another one than that of the number, so it is there only
+		// with the notice.
+		"the first row by another column": {first, whole, [][3]string{{"", "851", "2026-01-01"}, {"", "593", "2026-01-02"}}, finding{state: Normal, value: "851", date: "2026-01-01", oldestBy: "due"}},
 		// The change since the period before is always NULL there.
 		"NULL in the first row, which is the oldest": {first, whole, [][3]string{{october, ""}, {november, "5"}},
 			finding{state: Failed, problem: "The column “n” is NULL in the first row, so there is no number to compare.", oldestBy: "month"}},
@@ -134,6 +136,7 @@ func TestTheRowThatCounts(t *testing.T) {
 		"a cut result with only a date":     {latest, cut, [][3]string{{december, "1"}, {december, "1"}}, "the latest one may be missing"},
 		"a cut result that falls by chance": {latest, cut, falling, "the latest one may be missing"},
 		"as many rows as the limit":         {latest, query.Summary{Limited: true}, rising, "by a limit or an offset of its own"},
+		"a table before the name":           {latest, query.Summary{Limited: true}, falling, "In SQL, write only the name of the column there, without its table"},
 		"still valid":                       {latest, whole, [][3]string{{october, "851"}, {"infinity", "2"}}, "“still valid”"},
 		"one row after now":                 {latest, whole, [][3]string{{"2027-01-01 00:00:00+01", "900"}}, "is after now"},
 		"only rows after now":               {latest, whole, [][3]string{{"2027-01-01 00:00:00+01", "1"}, {"2027-02-01 00:00:00+01", "2"}}, "is after now"},
@@ -161,6 +164,62 @@ func TestTheRowThatCounts(t *testing.T) {
 	_ = twice.Columns(t.Context(), []query.Column{{Name: "n", TypeOID: numeric}, {Name: "month", TypeOID: dates}, {Name: "month", TypeOID: dates}})
 	if got := latest.judge(twice, query.Summary{}); !strings.Contains(got.problem, "2 columns with the name “month”") {
 		t.Errorf("two columns of dates with one name: %+v", got)
+	}
+}
+
+// A result that is no time series can still have been meant as one.
+func TestTheOldestRowOfAnyResult(t *testing.T) {
+	first := Condition{Kind: Above, Column: "n", Upper: text("1000")}
+	columns := sampleColumns()
+	columns[0].Period, columns[0].Type, columns[0].TypeOID = "", "text", words // Such as the name of a host.
+	for name, test := range map[string]struct {
+		rows [][3]string
+		want finding
+	}{
+		"the oldest first":               {[][3]string{{"a", "5", "2026-12-01"}, {"b", "6", "2026-12-02"}}, finding{state: Normal, value: "5", date: "2026-12-01", oldestBy: "due"}},
+		"several with the latest date":   {[][3]string{{"a", "5", "2026-12-01"}, {"a", "6", "2026-12-02"}, {"b", "7", "2026-12-02"}}, finding{state: Normal, value: "5", date: "2026-12-01", oldestBy: "due"}},
+		"the oldest by chance":           {[][3]string{{"a", "5", "2026-12-01"}, {"b", "6", "2026-12-20"}, {"c", "7", "2026-12-03"}}, finding{state: Normal, value: "5", date: "2026-12-01", oldestBy: "due"}},
+		"another one is older":           {[][3]string{{"a", "5", "2026-12-02"}, {"b", "6", "2026-12-20"}, {"c", "7", "2026-12-01"}}, finding{state: Normal, value: "5"}},
+		"what is due first":              {[][3]string{{"a", "5", "2026-12-24"}, {"b", "6", "2026-12-25"}}, finding{state: Normal, value: "5"}},
+		"the last one before a forecast": {[][3]string{{"a", "5", "2026-12-23"}, {"b", "6", "2026-12-24"}}, finding{state: Normal, value: "5"}},
+	} {
+		if got, _ := readWith(t, first, query.Summary{}, columns, test.rows...); got != test.want {
+			t.Errorf("%s: %+v, want %+v", name, got, test.want)
+		}
+	}
+}
+
+// In SQL the dates themselves tell that they are periods, as in charts.
+func TestPeriodsOfSQLAreNotOver(t *testing.T) {
+	latest := Condition{Kind: Below, Column: "n", Lower: text("700"), LatestBy: "month"}
+	months := [][3]string{{october, "851", "1"}, {november, "800", "1"}, {december, "593", "1"}}
+	for name, test := range map[string]struct {
+		rows [][3]string
+		date string
+	}{
+		"rising":        {months, "2026-12-01 (not over yet)"},
+		"in no order":   {[][3]string{months[2], months[0], months[1]}, "2026-12-01 (not over yet)"},
+		"two are few":   {months[1:], "2026-12-01"},
+		"no months":     {[][3]string{{october, "1", "1"}, {"2026-11-05 10:07:00+01", "1", "1"}, {december, "593", "1"}}, "2026-12-01"},
+		"after its end": {[][3]string{{"2026-09-01 00:00:00+02", "1", "1"}, months[0], {november, "593", "1"}}, "2026-11-01"},
+	} {
+		if got, _ := readWith(t, latest, query.Summary{}, plain(false), test.rows...); got.value != "593" || got.date != test.date {
+			t.Errorf("%s: %+v, want the date %q", name, got, test.date)
+		}
+	}
+}
+
+func TestTimesWithoutAZoneAreExplained(t *testing.T) {
+	latest := Condition{Kind: Below, Column: "n", Lower: text("700"), LatestBy: "month"}
+	for _, has := range []bool{true, false} {
+		columns := plain(false)
+		if columns[0].TypeOID = timestamps; !has {
+			columns[0].TypeOID, columns[0].Type = timestampWithoutZone, "timestamp without time zone"
+		}
+		got, _ := readWith(t, latest, query.Summary{}, columns, [3]string{"2026-12-23 14:00:00", "1", "1"})
+		if got.state != Failed || strings.Contains(got.problem, "Its times have no time zone") == has {
+			t.Errorf("with a time zone %t: %+v", has, got)
+		}
 	}
 }
 

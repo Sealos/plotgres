@@ -4,6 +4,10 @@
 //
 // The rule: the latest row is the one with the latest date up to now. A period that has begun
 // counts, also while it is not over. A date after now does not count.
+//
+// Now is what the clock of the data server showed when the query began. Whoever writes the rows can have
+// another clock, so a time that is less than a minute ahead still counts, unless it is a whole minute: that is
+// how periods and plans begin, and tomorrow must not count a minute before midnight.
 package timeline
 
 import (
@@ -17,25 +21,32 @@ import (
 	"github.com/Sealos/plotgres/internal/readable"
 )
 
-// Moment is when a query ran. The zero value is not known, and then every date counts.
+// skew is how far other clocks can be ahead.
+const skew = time.Minute
+
+// Moment is when a query began. The zero value is not known, and then every date counts.
 type Moment struct {
 	instant time.Time
 	// clock is what a clock in the time zone of the connection showed, as if that were UTC.
 	clock time.Time
 }
 
-// At returns the moment of an instant at which a clock in the time zone of the connection showed this.
-func At(instant, clock time.Time) Moment { return Moment{instant, clock} }
+// At returns the moment of a time, whose offset is that of the time zone of the connection.
+func At(now time.Time) Moment { return Moment{now, readable.Stamp{At: now}.Clock()} }
 
-// HasBegun reports whether a date is not after now.
+// HasBegun reports whether a date is not after now, see skew.
 func (m Moment) HasBegun(date readable.Stamp) bool {
-	switch {
-	case m.instant.IsZero():
+	if m.instant.IsZero() {
 		return true
-	case date.HasOffset:
-		return !date.At.After(m.instant)
 	}
-	return !date.At.After(m.clock)
+	now := m.clock
+	if date.HasOffset {
+		now = m.instant
+	}
+	if !date.At.After(now) {
+		return true
+	}
+	return date.At.Before(now.Add(skew)) && !date.At.Equal(date.At.Truncate(time.Minute))
 }
 
 // IsGoingOn reports whether the period that begins with a date is not over yet.
@@ -49,13 +60,15 @@ type Run struct {
 	Visualization questions.Visualization
 }
 
-// Aware is a query.Consumer that needs to know it. It is told before the columns.
+// Aware is a query.Consumer that needs to know it. It is told before the columns, and again if another form
+// of the statement runs.
 type Aware interface{ About(run Run) }
 
 // Column returns the position of the column by which a result is a time series, as far as its columns tell, or
 // -1. A list of things that have a date is none: of invoices by their due date, the first ones
 // matter. So it has to be the axis of a chart, a date that the builder cut to a period, or the
-// only column besides amounts. A pie and a key figure have no axis.
+// only column besides amounts. A pie and a key figure have no axis. A text or a boolean beside the date can
+// belong to a series as well as to a list, such as that of servers with when each was last seen, so it is none.
 func Column(v questions.Visualization, columns []query.Column) int {
 	if v.XColumn != nil && slices.Contains([]questions.ChartType{questions.Line, questions.Area, questions.Bar, questions.Scatter, questions.Pivot}, v.Type) {
 		if at := only(columns, *v.XColumn); at >= 0 && IsTemporal(columns[at].Type) {
@@ -69,7 +82,7 @@ func Column(v questions.Visualization, columns []query.Column) int {
 			return i
 		case IsTemporal(column.Type) && found < 0:
 			found = i
-		case !IsNumeric(column.Type) || IsReference(column.Name):
+		case !isAmount(column.Type) || IsReference(column.Name):
 			found = len(columns) // Something else than amounts.
 		}
 	}
@@ -93,6 +106,10 @@ func only(columns []query.Column, name string) int {
 func IsNumeric(name string) bool {
 	return slices.Contains([]string{"smallint", "integer", "bigint", "numeric", "real", "double precision"}, name)
 }
+
+// isAmount is also true for money and durations, which charts do not draw. A list with them beside the date
+// is no other one than with numbers.
+func isAmount(name string) bool { return IsNumeric(name) || name == "money" || name == "interval" }
 
 // IsTemporal reports whether a type is date, timestamp or timestamp with time zone.
 func IsTemporal(name string) bool {
@@ -121,15 +138,23 @@ type Dates struct {
 	// Rows, Dated, Later and Endless count the rows, those with a date, those with one after now, and those
 	// with infinity.
 	Rows, Dated, Later, Endless int
-	// Latest is the number of the latest row that counts, from 1, or 0. Ties are how many have its date.
-	Latest, Ties int
+	// Latest is the number of the latest row that counts, from 1, or 0.
+	Latest       int
 	at           readable.Stamp // of the latest row
 	first, last  readable.Stamp // that has one
 	firstDated   bool           // whether the first row has a date
 	rises, falls bool           // whether no row has an earlier, or a later, date than the one before
 	// passed is whether an older row, or one without a date, came after all with the latest date.
 	passed bool
+	// isOldest is whether no row has an earlier date than the first one.
+	isOldest bool
+	// starts are what clocks showed at the dates, as long as they can be the starts of periods.
+	starts []time.Time
+	mixed  bool // whether they cannot
 }
+
+// maxStarts is twice as many as there can be, which is more than a year of hours.
+const maxStarts = 20_000
 
 // Place is where a row is compared with those before.
 type Place int
@@ -165,19 +190,48 @@ func (d *Dates) Add(text []byte) Place {
 		d.rises, d.falls = d.rises && !date.At.Before(d.last.At), d.falls && !date.At.After(d.last.At)
 	}
 	d.last = date
+	d.isOldest = d.firstDated && (d.Dated == 1 || d.isOldest && !date.At.Before(d.first.At))
+	d.collect(date.Clock())
 	switch {
 	case !d.now.HasBegun(date):
 		d.Later++
 		return NotLatest
 	case d.Latest == 0 || date.At.After(d.at.At):
-		d.at, d.Latest, d.Ties, d.passed = date, d.Rows, 1, false
+		d.at, d.Latest, d.passed = date, d.Rows, false
 		return Latest
 	case date.At.Equal(d.at.At):
-		d.Ties++
 		return Tied
 	}
 	d.passed = true
 	return NotLatest
+}
+
+// collect keeps the dates from which Period infers something.
+func (d *Dates) collect(clock time.Time) {
+	switch n := len(d.starts); {
+	case d.mixed || d.column.Period != "" || n > 0 && d.starts[n-1].Equal(clock):
+		return
+	case !readable.Start(clock, "hour").Equal(clock):
+		d.starts, d.mixed = nil, true
+		return
+	}
+	if d.starts = append(d.starts, clock); len(d.starts) < maxStarts {
+		return
+	}
+	// The same dates come again for each group.
+	slices.SortFunc(d.starts, time.Time.Compare)
+	if d.starts = slices.CompactFunc(d.starts, time.Time.Equal); len(d.starts) > maxStarts/2 {
+		d.starts, d.mixed = nil, true
+	}
+}
+
+// Period returns what the dates were cut to. The builder says so, and of SQL the dates themselves tell, as in
+// charts. It is empty if they do not. All rows must be there.
+func (d *Dates) Period() string {
+	if d.column.Period != "" {
+		return d.column.Period
+	}
+	return readable.PeriodOfClocks(slices.Clone(d.starts))
 }
 
 // IsRising reports whether no date so far was earlier than the one before.
@@ -194,9 +248,10 @@ func (d *Dates) IsSeries() bool {
 	return d.column.Period != "" || (d.rises || d.falls) && d.Endless == 0 && d.Dated > 1 && !d.last.At.Equal(d.first.At)
 }
 
-// FirstIsOldest reports whether the first row is the oldest one although another one is clearly the latest.
+// FirstIsOldest reports whether no row is older than the first one, although there is a later one up to now. It
+// says nothing about whether the latest one is known, and nothing about rows that a limit left out.
 func (d *Dates) FirstIsOldest() bool {
-	return d.firstDated && d.Rises() && d.Latest > 1 && d.Ties == 1
+	return d.isOldest && d.Latest > 1 && d.at.At.After(d.first.At)
 }
 
 // Unknown is why nobody can say which row is the latest.
@@ -244,8 +299,12 @@ func (d *Dates) Find(summary query.Summary) (int, Unknown) {
 // on to an older date.
 func (d *Dates) isLatestThere() bool { return d.column.NewestFirst && d.falls && d.passed }
 
-// IsGoingOn reports whether the period of a date of this column is not over yet.
-func (d *Dates) IsGoingOn(text string) bool {
-	date, ok := readable.Parse(text)
-	return ok && d.now.IsGoingOn(date, d.column.Period)
+// GoingOn returns what reports whether the period of a date of this column is not over yet. It asks Period
+// only once, so all rows must be there.
+func (d *Dates) GoingOn() func(text string) bool {
+	period := d.Period()
+	return func(text string) bool {
+		date, ok := readable.Parse(text)
+		return ok && d.now.IsGoingOn(date, period)
+	}
 }

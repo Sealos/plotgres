@@ -558,7 +558,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
           {count(rowCount, "row")}, {count(columns.length, "column")}
         </span>
         {result.truncated && <Badge tone="warning">{sort === undefined ? "Cut at the limit, more rows exist" : "Only these rows are sorted, more exist"}</Badge>}
-        {isLimited && sort !== undefined && <Badge tone="warning">{`Only these ${count(rowCount, "row")} are sorted. The question has a limit, so there can be more`}</Badge>}
+        {isLimited && sort !== undefined && <Badge tone="warning">{`Only these ${count(rowCount, "row")} are sorted. A limit can have left out others`}</Badge>}
         {sort !== undefined && result.partial === true && <span>Sorted once all rows are here</span>}
         {onKeep !== undefined && result.partial !== true && (
           <Button variant="quiet" onClick={() => { if (isLimited || result.truncated) { setAsking(true); } else { onKeep(); } }}>{result.truncated ? "Sort all rows in the database" : "Keep this order in the question"}</Button>

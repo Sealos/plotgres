@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { type Period, resultFromColumns, type ResultSet, type Value } from "./resultSet";
-import { latestRow, momentOf, seriesBy } from "./timeline";
+import { isOldestFirst, latestRow, momentOf, seriesBy } from "./timeline";
 import saved from "./timelineCases.json";
 
 // internal/timeline, which alerts and reports ask, has the same cases.
 interface Cases {
-  instant: string;
+  now: string;
   time_zone: string;
   types: Readonly<Record<string, string>>;
   periods: Readonly<Record<string, Period>>;
@@ -20,12 +20,14 @@ interface Cases {
     series: string | null;
     by?: string;
     latest?: number | null;
+    /** Whether the first row is the oldest one although there is a later one up to now. */
+    oldest?: boolean;
   }[];
 }
 const cases = saved as unknown as Cases;
-const time = { timeZone: cases.time_zone, askedAt: Date.parse(cases.instant) };
+const time = { timeZone: cases.time_zone, askedAt: Date.parse(cases.now) };
 
-it.each(cases.cases)("knows of $name whether they are a series, and the latest", ({ columns, rows, visualization, limited = false, newest_first: newest, series, by, latest }) => {
+it.each(cases.cases)("knows of $name whether they are a series, and the latest", ({ columns, rows, visualization, limited = false, newest_first: newest, series, by, latest, oldest = false }) => {
   const result: ResultSet = {
     ...resultFromColumns(
       columns.map((name) => ({ name, type: cases.types[name] ?? "", ...(cases.periods[name] === undefined ? {} : { period: cases.periods[name] }), ...(newest === name ? { newest_first: true } : {}) })),
@@ -38,6 +40,7 @@ it.each(cases.cases)("knows of $name whether they are a series, and the latest",
   expect(found ?? null).toBe(series);
   const column = by ?? found;
   if (column !== undefined) {
+    expect(isOldestFirst(result, columns.indexOf(column), momentOf(result))).toBe(oldest);
     expect(latestRow(result, columns.indexOf(column), momentOf(result))).toBe(typeof latest === "number" ? latest - 1 : undefined);
   }
 });
