@@ -21,7 +21,8 @@ type quiet struct {
 	not string
 	// hidden are requests that name something of someone else. It must look like something that does not exist.
 	hidden []naming
-	// lists are addresses that name nothing. Their answers are the same whether private things exist or not.
+	// lists are addresses that name nothing. Their answers are the same whether private things exist or not. What does
+	// not begin with a slash is a tool of the MCP server with its arguments.
 	lists []string
 	// own are addresses of what a colleague made about something, before that became private.
 	own []string
@@ -151,6 +152,41 @@ var quietRoutes = map[string]quiet{
 	"GET /api/library/archive": {lists: []string{"/api/library/archive"}},
 	"GET /api/library/search":  {lists: []string{"/api/library/search?q=zebra", "/api/library/search?q=stripes", "/api/library/search?q=savanna", "/api/library/search?q=owner"}},
 
+	"GET /api/account/tokens":         {not: oneself},
+	"POST /api/account/tokens":        {not: oneself},
+	"DELETE /api/account/tokens/{id}": {not: oneself},
+
+	"GET /api/v1/connections":             {lists: []string{"/api/v1/connections"}},
+	"GET /api/v1/connections/{id}/schema": {not: onlyConnection},
+	"POST /api/v1/connections/{id}/run":   {not: onlyConnection},
+	"GET /api/v1/questions":               {lists: []string{"/api/v1/questions", "/api/v1/questions?q=zebra", "/api/v1/questions?q=savanna", "/api/v1/questions?q=owner"}},
+	"POST /api/v1/questions":              {not: "It answers with what was sent."},
+	"GET /api/v1/questions/{id}":          {hidden: one("question", "/api/v1/questions/ID", nil)},
+	"PATCH /api/v1/questions/{id}":        {hidden: one("question", "/api/v1/questions/ID", object{"version": 1, "name": "New"})},
+	"POST /api/v1/questions/{id}/run": {hidden: []naming{
+		{"question", "/api/v1/questions/ID/run", object{}},
+		{"question", "/api/v1/questions/ID/run", object{"stored": true}},
+	}},
+	"GET /api/v1/dashboards":        {lists: []string{"/api/v1/dashboards", "/api/v1/dashboards?q=zebra"}},
+	"GET /api/v1/dashboards/{id}":   {hidden: one("dashboard", "/api/v1/dashboards/ID", nil), own: []string{"/api/v1/dashboards/{dashboard}"}},
+	"PATCH /api/v1/dashboards/{id}": {hidden: one("dashboard", "/api/v1/dashboards/ID", object{"version": 1, "name": "New"})},
+	"POST /api/v1/dashboards/{id}/cards/{card_id}/run": {hidden: []naming{
+		{"dashboard", "/api/v1/dashboards/ID/cards/{card}/run", object{}},
+		{"card", "/api/v1/dashboards/{dashboard}/cards/ID/run", object{}},
+	}},
+	"GET /api/v1/executions":              {lists: []string{"/api/v1/executions"}},
+	"POST /api/v1/executions/{id}/cancel": {hidden: one("execution", "/api/v1/executions/ID/cancel", nil)},
+	"GET /api/v1/openapi.json":            {not: "It is the same for everybody."},
+	"POST /api/mcp": {
+		hidden: []naming{
+			{"question", "/api/mcp", call("get_question", object{"id": "ID"})},
+			{"question", "/api/mcp", call("run_question", object{"id": "ID"})},
+			{"dashboard", "/api/mcp", call("get_dashboard", object{"id": "ID"})},
+		},
+		lists: []string{"search {}", `search {"query":"zebra"}`, "list_connections {}"},
+		own:   []string{`get_dashboard {"id":"{dashboard}"}`},
+	},
+
 	"GET /api/executions":              {lists: []string{"/api/executions", "/api/executions?q=zebra", "/api/executions?q=stripes", "/api/executions?connection_id={connection}"}},
 	"POST /api/executions/{id}/cancel": {hidden: one("execution", "/api/executions/ID/cancel", nil)},
 }
@@ -190,6 +226,24 @@ func (p *person) makeSecrets(connection string) secrets {
 	return made
 }
 
+// read answers with one of quiet.lists or quiet.own.
+func (p *person) read(path string) string {
+	p.a.t.Helper()
+	if strings.HasPrefix(path, "/") {
+		return p.send("GET", path, nil).want(http.StatusOK).body
+	}
+	name, arguments, _ := strings.Cut(path, " ")
+	var decoded object
+	if err := json.Unmarshal([]byte(arguments), &decoded); err != nil {
+		p.a.t.Fatal(err)
+	}
+	got := p.tool(name, decoded)
+	if got.failed {
+		p.a.t.Fatalf("%s: %s", path, got.text)
+	}
+	return got.text
+}
+
 var zebra = regexp.MustCompile(`(?i)zebra|savanna|stripes`)
 
 // named reports whether a text says something about secrets.
@@ -209,7 +263,7 @@ func (s secrets) named(text string) bool {
 func TestPrivateItemsAreHidden(t *testing.T) {
 	t.Parallel()
 	mail := (&testsmtp.Server{}).Start(t)
-	a := newAPI(t, withMail(mail), publicLinksOn)
+	a := newAPI(t, withMail(mail), publicLinksOn, tokensOn)
 	known := map[string]bool{}
 	for _, route := range a.modules.routes() {
 		if route.Access != server.SignedIn && route.Access != server.Editor {
@@ -240,11 +294,22 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 	colleague.report(board, weekly())
 	colleague.send("POST", "/api/questions/"+shared+"/run", object{}).want(http.StatusOK)
 	fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id)
+	// What is for tokens is tried with that of a colleague, of an administrator and of nobody.
+	tokens := map[string]*person{"a colleague": colleague.issue("Program", allScopes...), "an administrator": a.admin.issue("Program", allScopes...),
+		"nobody": a.service("Service", "editor", allScopes, connection, "sql")}
+	senders := func(name string) map[string]*person {
+		if _, isForTokens := tokenPolicies[name]; isForTokens {
+			return tokens
+		}
+		return map[string]*person{"a session": colleague}
+	}
 	lists := func() map[string]string {
 		answers := map[string]string{}
-		for _, q := range quietRoutes {
-			for _, path := range q.lists {
-				answers[path] = colleague.send("GET", fill.Replace(path), nil).want(http.StatusOK).body
+		for name, q := range quietRoutes {
+			for of, who := range senders(name) {
+				for _, path := range q.lists {
+					answers[path+" of "+of] = who.read(fill.Replace(path))
+				}
 			}
 		}
 		return answers
@@ -267,20 +332,25 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for i, id := range private[r.kind] {
-				send := func(id string) string {
-					fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id, "{dashboard}", private["dashboard"][i], "{card}", private["card"][i], "ID", id)
-					got := colleague.send(method, fill.Replace(r.path), json.RawMessage(fill.Replace(string(encoded))))
-					if zebra.MatchString(got.body) {
-						t.Errorf("%s names what is private: %s", name, got.body)
+			for of, who := range senders(name) {
+				for i, id := range private[r.kind] {
+					send := func(id string) string {
+						fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id, "{dashboard}", private["dashboard"][i], "{card}", private["card"][i], "ID", id)
+						got := who.send(method, fill.Replace(r.path), json.RawMessage(fill.Replace(string(encoded))))
+						if zebra.MatchString(got.body) {
+							t.Errorf("%s names what is private: %s", name, got.body)
+						}
+						if strings.Contains(got.body, `"isError":true`) {
+							return "404 as a tool says it: " + got.body
+						}
+						if got.status < 400 {
+							return fmt.Sprint(got.status, got.body)
+						}
+						return got.failure()
 					}
-					if got.status < 400 {
-						return fmt.Sprint(got.status, got.body)
+					if hidden, missing := send(id), send(missingID); hidden != missing || !strings.HasPrefix(hidden, "404") {
+						t.Errorf("%s %s of %s: hidden %q, missing %q", name, encoded, of, hidden, missing)
 					}
-					return got.failure()
-				}
-				if hidden, missing := send(id), send(missingID); hidden != missing || !strings.HasPrefix(hidden, "404") {
-					t.Errorf("%s %s: hidden %q, missing %q", name, encoded, hidden, missing)
 				}
 			}
 		}
@@ -320,10 +390,15 @@ func (a *api) whatBecomesPrivateIsQuiet(mail *testsmtp.Server, connection string
 	a.awaitSent()
 
 	private := secrets{"question": {question}, "dashboard": {board}}
-	for _, q := range quietRoutes {
+	token := colleague.issue("Program", allScopes...)
+	for name, q := range quietRoutes {
+		who := colleague
+		if _, isForTokens := tokenPolicies[name]; isForTokens {
+			who = token
+		}
 		for _, path := range append(q.own, q.lists...) {
 			path = strings.NewReplacer("{connection}", connection).Replace(fill.Replace(path))
-			if got := colleague.send("GET", path, nil).want(http.StatusOK).body; private.named(got) {
+			if got := who.read(path); private.named(got) {
 				t.Errorf("%s names what became private: %s", path, got)
 			}
 		}

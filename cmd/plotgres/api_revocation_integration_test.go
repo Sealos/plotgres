@@ -263,7 +263,11 @@ func (p *person) sendLate(method, path string, body any, change func()) answer {
 	}
 	r.ContentLength = int64(len(encoded))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+	if p.token != "" {
+		r.Header.Set("Authorization", "Bearer "+p.token)
+	} else {
+		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+	}
 	r.Header.Set("Expect", "100-continue")
 	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}}
 	response, err := client.Do(r)

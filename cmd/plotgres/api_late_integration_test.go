@@ -41,6 +41,8 @@ type lateRequest struct {
 	more []loss
 	// password is whether it checks a password first, which nobody has who is not active.
 	password bool
+	// tool is for a tool of the MCP server, whose refusals are answers with the status 200.
+	tool bool
 	// change is for a route that works only with another configuration.
 	change func(*config.Config)
 }
@@ -163,6 +165,24 @@ const (
 
 // noCards is for what sends a dashboard to others. Whoever may see none of its cards has nothing to send.
 var noCards = []loss{{"no access to the cards", noGrant, []int{http.StatusUnprocessableEntity}}}
+
+// newToken makes a token without a password, because the person has none.
+func newToken(path string, body object) func(*lateScene, *person) request {
+	return func(l *lateScene, who *person) request {
+		l.exec("UPDATE plotgres.users SET password_hash = NULL, last_sign_in_at = now() WHERE id = $1", who.id)
+		return request{path, with(body, "name", "Program", "scopes", []string{"library:read"}, "expires_in_days", 1)}
+	}
+}
+
+// onTool uses a tool about a question of an administrator, or about the connection.
+func onTool(name string, arguments object) func(*lateScene, *person) request {
+	return func(l *lateScene, _ *person) request {
+		if arguments["sql"] != nil {
+			return request{"/api/mcp", call(name, with(arguments, "connection_id", l.connection))}
+		}
+		return request{"/api/mcp", call(name, with(arguments, "id", l.question(l.connection, "SELECT 1")))}
+	}
+}
 
 const nobodySignedIn = "Nobody is signed in there, so there is no access to lose."
 
@@ -343,6 +363,48 @@ var lateRequests = map[string]lateRequest{
 	"DELETE /api/slack":    {make: withSlack("", nil)},
 	"POST /api/slack/test": {make: withSlack("/test", object{})},
 	"POST /api/email/test": {make: ask("/api/email/test", nil)},
+
+	"POST /api/account/tokens": {make: newToken("/api/account/tokens", object{})},
+	"DELETE /api/account/tokens/{id}": {make: func(_ *lateScene, who *person) request {
+		return request{"/api/account/tokens/" + who.issue("Program", "library:read").id, nil}
+	}},
+	"POST /api/tokens": {make: newToken("/api/tokens", object{"role": "viewer"})},
+	"DELETE /api/tokens/{id}": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/tokens/" + l.person("Bo", server.RoleViewer).issue("Program", "library:read").id, nil}
+	}},
+	"PUT /api/api-settings": {make: func(l *lateScene, _ *person) request {
+		l.exec("UPDATE plotgres.instance_settings SET api_token_max_days = 90")
+		return request{"/api/api-settings", object{"max_days": 80}}
+	}},
+
+	// These are sent with a token of the person.
+	"POST /api/v1/connections/{id}/run": {make: ask("/api/v1/connections/{connection}/run", object{"sql": "SELECT 1"})},
+	"POST /api/v1/questions": {needs: access.SQL, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/questions", object{"connection_id": l.connection, "name": "New", "sql": "SELECT 1"}}
+	}},
+	"PATCH /api/v1/questions/{id}": {private: true, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/questions/" + l.question(l.connection, "SELECT 1"), object{"version": 1, "name": "New", "sql": "SELECT 2"}}
+	}},
+	"POST /api/v1/questions/{id}/run": {private: true, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/questions/" + l.question(l.connection, "SELECT 1") + "/run", object{}}
+	}},
+	"POST /api/v1/questions/{id}/run: a stored result": {private: true, make: func(l *lateScene, who *person) request {
+		stored := onStored("/run")(l, who)
+		return request{strings.Replace(stored.path, "/api/", "/api/v1/", 1), stored.body}
+	}},
+	"PATCH /api/v1/dashboards/{id}": {private: true, make: func(l *lateScene, _ *person) request {
+		return request{"/api/v1/dashboards/" + l.dashboard()["id"].(string), object{"version": 1, "name": "New"}}
+	}},
+	"POST /api/v1/dashboards/{id}/cards/{card_id}/run": {private: true, make: func(l *lateScene, who *person) request {
+		card := onDashboard("/cards/{card}/run", object{})(l, who)
+		return request{strings.Replace(card.path, "/api/", "/api/v1/", 1), card.body}
+	}},
+	"POST /api/v1/executions/{id}/cancel": {make: func(l *lateScene, who *person) request {
+		return request{"/api/v1/executions/" + scan[string](l.t, l.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, status, token_id, token_name)
+			SELECT gen_random_uuid(), $1, $2, 'sql', 'SELECT 1', 'running', id, name FROM plotgres.api_tokens WHERE user_id = $1 RETURNING id::text`, who.id, l.connection) + "/cancel", nil}
+	}},
+	"POST /api/mcp":          {tool: true, private: true, needs: access.View, make: onTool("run_question", object{})},
+	"POST /api/mcp: any SQL": {tool: true, needs: access.SQL, make: onTool("run_sql", object{"sql": "SELECT 1"})},
 }
 
 // loss is a way to lose what a request needs. $1 is the person.
@@ -351,8 +413,23 @@ type loss struct {
 	statuses  []int
 }
 
+// losesToken is what ends a token, in the place of a session.
+var losesToken = []loss{
+	{"revoked", "DELETE FROM plotgres.api_tokens WHERE user_id = $1", []int{http.StatusUnauthorized}},
+	{"expired", "UPDATE plotgres.api_tokens SET created_at = now() - interval '2 days', expires_at = now() WHERE user_id = $1", []int{http.StatusUnauthorized}},
+	{"paused", pause, []int{http.StatusUnauthorized}},
+}
+
+// policyOf also says whether the route is for tokens.
+func policyOf(name string) (p policy, isForTokens bool) {
+	if p, found := tokenPolicies[routeOf(name)]; found {
+		return p.policy, true
+	}
+	return policies[routeOf(name)], false
+}
+
 // losses returns those that matter for a request.
-func (request lateRequest) losses(p policy) []loss {
+func (request lateRequest) losses(p policy, isForTokens bool) []loss {
 	const refused, hidden = http.StatusForbidden, http.StatusNotFound
 	deactivated := []int{http.StatusUnauthorized}
 	if p.role == server.Administrator || request.password {
@@ -362,11 +439,15 @@ func (request lateRequest) losses(p policy) []loss {
 	if request.needs != "" {
 		level = request.needs
 	}
-	all := []loss{
-		{"deactivated", "UPDATE plotgres.users SET active = false WHERE id = $1", deactivated},
-		{"signed out", "DELETE FROM plotgres.sessions WHERE user_id = $1", []int{http.StatusUnauthorized}},
-		{"expired", expire, []int{http.StatusUnauthorized}},
-		{"not used", neglect, []int{http.StatusUnauthorized}},
+	all := []loss{{"deactivated", "UPDATE plotgres.users SET active = false WHERE id = $1", deactivated}}
+	if isForTokens {
+		all = append(all, losesToken...)
+	} else {
+		all = append(all, []loss{
+			{"signed out", "DELETE FROM plotgres.sessions WHERE user_id = $1", []int{http.StatusUnauthorized}},
+			{"expired", expire, []int{http.StatusUnauthorized}},
+			{"not used", neglect, []int{http.StatusUnauthorized}},
+		}...)
 	}
 	if p.role != server.SignedIn {
 		all = append(all, loss{"lower role", demote, []int{refused}})
@@ -443,6 +524,7 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	l.useSlack(slack)
 	l.createItems()
 	l.allowLinks()
+	l.exec("UPDATE plotgres.instance_settings SET api_tokens_enabled = true, mcp_enabled = true")
 	l.connection = l.api.connection()
 	l.other = l.sql(l.connection, "Other")
 	l.second = connectLike(t, l.metadata)
@@ -453,8 +535,16 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 func (l *lateScene) messages() int { return len(l.mail.Messages()) + len(l.slack.Requests()) }
 
 // sender returns someone who may send a request.
-func (l *lateScene) sender(late lateRequest, p policy) *person {
+func (l *lateScene) sender(late lateRequest, p policy, isForTokens bool) *person {
 	l.t.Helper()
+	if isForTokens {
+		owner := l.sql(l.connection, "Person")
+		token := owner.issue("Program", allScopes...)
+		// Otherwise the first request notes the use of the token, which is a change.
+		l.exec("UPDATE plotgres.api_tokens SET last_used_at = now() + interval '1 day' WHERE id = $1", token.id)
+		token.id = owner.id
+		return token
+	}
 	if p.role == server.Administrator || late.role == server.RoleAdministrator {
 		return l.person("Person", server.RoleAdministrator)
 	}
@@ -463,11 +553,15 @@ func (l *lateScene) sender(late lateRequest, p policy) *person {
 
 func (l *lateScene) try(name string) {
 	l.t.Helper()
-	late, p := lateRequests[name], policies[routeOf(name)]
+	late := lateRequests[name]
+	p, isForTokens := policyOf(name)
 	method, _, _ := strings.Cut(name, " ")
 	messages := l.messages()
 	check := func(how string, end loss, got answer, before string) {
 		l.t.Helper()
+		if late.tool && got.status == http.StatusOK && strings.Contains(got.body, `"isError":true`) {
+			got.status = end.statuses[0]
+		}
 		if !slices.Contains(end.statuses, got.status) {
 			l.t.Errorf("%s, %s %s: status %d, want %d: %s", name, end.name, how, got.status, end.statuses, got.body)
 		}
@@ -478,8 +572,8 @@ func (l *lateScene) try(name string) {
 			l.t.Errorf("%s, %s %s: it sent a message", name, end.name, how)
 		}
 	}
-	for i, end := range late.losses(p) {
-		who := l.sender(late, p)
+	for i, end := range late.losses(p, isForTokens) {
+		who := l.sender(late, p, isForTokens)
 		r := late.make(l, who)
 		if r.body != nil {
 			// The body arrives after the end.
@@ -496,7 +590,7 @@ func (l *lateScene) try(name string) {
 			if i > 0 {
 				continue
 			}
-			who = l.sender(late, p)
+			who = l.sender(late, p, isForTokens)
 			r = late.make(l, who)
 		}
 		// The end is not visible yet when the request arrives, so the request has to wait for it.
@@ -504,9 +598,9 @@ func (l *lateScene) try(name string) {
 		check("in a transaction", end, got, before)
 	}
 	// Otherwise the refusals say nothing.
-	who := l.sender(late, p)
+	who := l.sender(late, p, isForTokens)
 	r := late.make(l, who)
-	if got := who.send(method, r.path, r.body); got.status >= 300 || strings.Contains(got.body, `"error":{`) {
+	if got := who.send(method, r.path, r.body); got.status >= 300 || strings.Contains(got.body, `"error":{`) || strings.Contains(got.body, `"isError":true`) {
 		l.t.Errorf("%s: nobody lost anything, and it answers %d: %s", name, got.status, got.body)
 	}
 }

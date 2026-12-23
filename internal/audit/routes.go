@@ -42,6 +42,8 @@ type eventBody struct {
 	Connection *Named    `json:"connection"`
 	Changes    []Change  `json:"changes"`
 	IPAddress  *string   `json:"ip_address"`
+	// Token is there if it was done with one. Without an actor, it is a service token.
+	Token *Named `json:"token"`
 }
 
 // filter turns the query of the address into conditions.
@@ -121,7 +123,7 @@ func (s *Service) find(ctx context.Context, conditions []string, args []any) ([]
 	where := strings.Join(append([]string{"true"}, conditions...), " AND ")
 	rows, _ := s.db.Query(ctx, `
 		SELECT e.id, e.occurred_at, e.action, e.actor_id, e.actor_name, e.target_kind, e.target_id, e.target_name,
-			e.connection_id, e.connection_name, host(e.ip_address), c.fields, c.old_values, c.new_values
+			e.connection_id, e.connection_name, host(e.ip_address), e.token_id, e.token_name, c.fields, c.old_values, c.new_values
 		FROM plotgres.audit_events e
 		CROSS JOIN LATERAL (
 			SELECT array_agg(field ORDER BY position) AS fields, array_agg(old_value ORDER BY position) AS old_values,
@@ -138,13 +140,13 @@ func (s *Service) find(ctx context.Context, conditions []string, args []any) ([]
 
 func scanEvent(row pgx.CollectableRow) (eventBody, error) {
 	var (
-		e                                                                                  = eventBody{Changes: []Change{}}
-		actorID, actorName, targetKind, targetID, targetName, connectionID, connectionName *string
-		fields                                                                             []string
-		before, after                                                                      []*string
+		e                                                                                                      = eventBody{Changes: []Change{}}
+		actorID, actorName, targetKind, targetID, targetName, connectionID, connectionName, tokenID, tokenName *string
+		fields                                                                                                 []string
+		before, after                                                                                          []*string
 	)
 	err := row.Scan(&e.ID, &e.OccurredAt, &e.Action, &actorID, &actorName, &targetKind, &targetID, &targetName,
-		&connectionID, &connectionName, &e.IPAddress, &fields, &before, &after)
+		&connectionID, &connectionName, &e.IPAddress, &tokenID, &tokenName, &fields, &before, &after)
 	if err != nil {
 		return eventBody{}, err
 	}
@@ -156,6 +158,9 @@ func scanEvent(row pgx.CollectableRow) (eventBody, error) {
 	}
 	if connectionID != nil {
 		e.Connection = &Named{*connectionID, *connectionName}
+	}
+	if tokenID != nil {
+		e.Token = &Named{*tokenID, *tokenName}
 	}
 	for i, field := range fields {
 		e.Changes = append(e.Changes, Change{field, before[i], after[i]})

@@ -1,6 +1,6 @@
 # HTTP API
 
-The web app and the server are one release, so this API can change with any version. [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
+The web app and the server are one release, so this API can change with any version. For your own programs, use [the public API](public-api.md), which stays. The addresses here accept no access token. [Development](development.md#add-a-route) describes what all routes share: sessions, errors and content types. The [domain model](domain-model.md#permissions) has the rules behind the access levels.
 
 ## Routes
 
@@ -20,6 +20,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/account/identities`, `POST /api/account/identities/{provider}`, `DELETE /api/account/identities/{id}` | any, for their own | |
 | `GET /api/sign-in/settings` | administrator | |
 | `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
+| `GET` and `POST /api/account/tokens`, `DELETE /api/account/tokens/{id}` | any, for their own | |
+| `GET` and `POST /api/tokens`, `DELETE /api/tokens/{id}`, `GET` and `PUT /api/api-settings` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
 | `POST /api/connections`, `PUT` and `DELETE /api/connections/{id}` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
@@ -229,6 +231,16 @@ The two routes for visitors take the token in the header `Plotgres-Link`. They n
 - `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}`, the rows, and at the end `{"row_count", "truncated", "has_gaps", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
 - Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_empty` if there is no data yet, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
+## Access tokens
+
+[ADR 23](adr/0023-public-api.md) has the reasons, and [the guide](public-api.md) the addresses that accept a token.
+
+- `GET /api/api-settings` answers with `enabled`, `max_days`, `sign_in_days` and `mcp`, each with a `_source`, which is `environment` or `app`, and `needs_password`. `PUT` takes one or more of the four. It is 409 `set_by_environment` for what the environment decides.
+- `GET /api/account/tokens` has the user's `tokens`, and what a new one needs: `enabled`, `mcp`, `max_days` and `needs_password`. `POST` takes `name`, `scopes`, `expires_in_days` and, if `needs_password` is true, the `password`: otherwise 403 `wrong_password`. It is 409 `password_changed` if that changed meanwhile. It answers with `{"token", "secret"}`. This is the only answer with the secret. It is 403 `api_tokens_off` if there are none, and 409 `too_many_tokens` for a person with 50.
+- `POST /api/tokens` makes a service token. It takes a `role`, which is `editor` or `viewer`, and `grants`, such as `[{"connection_id": "5b1e…", "access": "view"}]`. `GET /api/tokens` has the tokens of everybody, in pages of 50 like the history. Of a service token, `user` is null.
+- Each token has `pauses_at`, when it stops until its person signs in again, or null if it never does, and `paused`. [When people leave](public-api.md#when-people-leave) says why.
+- `DELETE` revokes a token. A token that expired stays in the lists for 30 days.
+
 ## Built questions
 
 A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definition` from which the server makes the SQL. The kind never changes. `internal/builder/definition.go` describes the definition and what it means:
@@ -349,6 +361,8 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
 `public` is true if a visitor ran the query through a public link of the user. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves both out.
+
+`token` has the `id` and the `name` of the access token that ran the query, and is null otherwise. `user` is null for a service token, which is nobody. `GET /api/executions` also has what the tokens of the user ran.
 
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
 
@@ -496,9 +510,10 @@ The answers have the same fields, and these:
 }
 ```
 
+- `token` is the access token with which it was done, or null. With a service token, there is no `actor`.
 - `actor` is null if nobody was signed in. `target` is null if it is the actor, and also for a renamed tag and after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, a renamed `tag`, and the method and channels for Slack.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, a renamed `tag`, what an access token may do and its end, the settings for the API, and the method and channels for Slack.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `api`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

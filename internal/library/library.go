@@ -53,7 +53,7 @@ func MaySee(user server.User, folder, ownerID string) bool {
 	if user.Link != nil {
 		return folder != Personal
 	}
-	return folder != Personal || ownerID == user.ID || user.Role == server.RoleAdministrator
+	return folder != Personal || ownerID == user.ID || user.Role == server.RoleAdministrator // Which no token has.
 }
 
 // RequireQuestion returns access.ErrNotFound if a user may not know about a question any more, or if it is in

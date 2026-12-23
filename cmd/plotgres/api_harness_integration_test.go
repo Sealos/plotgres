@@ -108,7 +108,7 @@ func (a *api) serve() {
 	if a.modules, err = newModules(a.config, metadata, logger); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate,
+	srv, err := server.New(server.Options{Logger: logger, TrustedProxies: a.config.TrustedProxies, Authenticate: a.modules.authentication.Authenticate, EnterToken: a.modules.tokens.Enter,
 		EmbedOrigins: a.modules.sharing.EmbedOrigins, Routes: a.modules.routes()})
 	if err != nil {
 		t.Fatal(err)
@@ -193,6 +193,10 @@ type person struct {
 	address string
 	// older is true for the web app of a version that does not know the lines about the state.
 	older bool
+	// token is an access token, which is sent if there is one.
+	token string
+	// header is what else is sent.
+	header map[string]string
 }
 
 // person creates a user and a session without the cost of hashing passwords.
@@ -239,6 +243,12 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 	}
 	if p.meant != "" {
 		r.Header.Set("Plotgres-User-Id", p.meant)
+	}
+	if p.token != "" {
+		r.Header.Set("Authorization", "Bearer "+p.token)
+	}
+	for name, value := range p.header {
+		r.Header.Set(name, value)
 	}
 	if p.address != "" {
 		r.Header.Set("X-Forwarded-For", p.address)

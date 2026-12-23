@@ -76,6 +76,9 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/alerts` | Alerts on the results of questions: conditions, checks and their messages |
 | `internal/reports` | Scheduled reports of dashboards: what they have, and their messages |
 | `internal/recipients` | To whom alerts and reports go |
+| `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
+| `internal/publicapi` | The versioned API for programs, and its OpenAPI description |
+| `internal/mcp` | The MCP server, and its tools |
 | `internal/sharing` | Public links: the settings, the links, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
@@ -103,6 +106,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/library` | The page with all folders, and the dialogs for moving and deleting |
 | `web/src/sharing` | The dialog to share a dashboard, and the list of public links |
+| `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
@@ -139,6 +143,7 @@ server.Route{
 ```
 
 - `Access` is required: `Public`, `SignedIn`, `Editor`, `Administrator`, or `PublicLink` for visitors, where nobody looks at the session. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
+- With `Scopes`, a route is for [access tokens](#the-public-api) and nothing else. Without, it knows no tokens.
 - A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
@@ -203,6 +208,21 @@ server.Route{
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.
 - If a dashboard, a card or a connection gets a new rule for who may see it, visitors have to follow it. `api_sharing_integration_test.go` has a test for each way in which a link ends.
 - What `web/src/shared` imports gets into the page for visitors. The build fails if that is the router, the session, the shell or the editor.
+
+## The public API
+
+[ADR 23](adr/0023-public-api.md) has the reasons.
+
+- **`internal/publicapi` is a promise.** Add addresses and fields, but never remove or rename one. To add an address, add it to `endpoints` and to the table in `cmd/plotgres/api_tokens_integration_test.go`, and write the description again with `go test ./internal/publicapi -update`.
+- A request with a token has a `server.User` with `Token` in the place of a session. `internal/access` knows what that means. If you check access in the usual ways, it holds for tokens too.
+- With a service token, `User.ID` is that of the token, and is in no table of users. Use `User.PersonID()` for a column that refers to a person: it is nil then. `audit.CurrentUser` does so too.
+- No token has the role of an administrator, so a check for that role always refuses them.
+- What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
+- `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
+- With `InspectsToken`, a route has limits of its own, so that it also answers a token that is at those for its other requests.
+- A tool of the MCP server needs a scope and the sentence `asData` in its description. It must not change anything. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
+- The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
+- `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.
 
 ## Users and sessions
 

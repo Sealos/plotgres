@@ -45,8 +45,8 @@ func (s *Service) Routes() []server.Route {
 	}
 }
 
-// summary is a dashboard in the list.
-type summary struct {
+// Summary is a dashboard in the list.
+type Summary struct {
 	ID             string          `json:"id"`
 	Name           string          `json:"name"`
 	Description    string          `json:"description"`
@@ -66,14 +66,14 @@ type summary struct {
 }
 
 type body struct {
-	summary
+	Summary
 	Filters []filterBody `json:"filters"`
 	Cards   []cardBody   `json:"cards"`
 }
 
 // selectSummaries returns the dashboards for which a condition is true, whose alias is d. $1 is the user
 // who asks. What is in the archive is never there.
-func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]summary, error) {
+func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]Summary, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
@@ -81,7 +81,7 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("d")+`
 		WHERE d.archived_at IS NULL AND `+condition+`
 		ORDER BY lower(d.name), d.id`, args...)
-	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d summary, err error) {
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Summary, err error) {
 		var editorID, editorName *string
 		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.Favourite)
 		d.UpdatedBy = questions.NamedOrNil(editorID, editorName)
@@ -93,14 +93,19 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 	return found, nil
 }
 
+// List returns the dashboards that belong into the lists of a user.
+func (s *Service) List(ctx context.Context, user server.User) ([]Summary, error) {
+	return selectSummaries(ctx, s.db, library.Listed("d", "$1"), user.ID)
+}
+
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	found, err := selectSummaries(r.Context(), s.db, library.Listed("d", "$1"), server.CurrentUser(r.Context()).ID)
+	found, err := s.List(r.Context(), server.CurrentUser(r.Context()))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
-		Dashboards []summary `json:"dashboards"`
+		Dashboards []Summary `json:"dashboards"`
 	}{found})
 }
 
@@ -213,20 +218,8 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return "", err
 		}
-		// The lock on the row also protects the cards, which only change with it.
-		var version int
-		err = tx.QueryRow(ctx, "SELECT version FROM plotgres.dashboards WHERE id = $1 FOR UPDATE", id).Scan(&version)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return "", access.ErrNotFound
-		case err != nil:
+		if err := lockVersion(ctx, tx, id, in.Version); err != nil {
 			return "", err
-		}
-		if err := library.RequireDashboard(ctx, tx, server.CurrentUser(ctx), id); err != nil {
-			return "", err
-		}
-		if version != in.Version {
-			return "", ErrVersionConflict
 		}
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.dashboards

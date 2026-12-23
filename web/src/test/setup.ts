@@ -51,6 +51,9 @@ HTMLDialogElement.prototype.close = function () {
 
 const openPopovers = new WeakSet<HTMLElement>();
 HTMLElement.prototype.togglePopover = function (this: HTMLElement, options) {
+  if (!this.isConnected) {
+    throw new DOMException("Invalid on disconnected popover elements.", "InvalidStateError"); // As browsers do.
+  }
   const wasOpen = openPopovers.has(this);
   const open = typeof options === "boolean" ? options : !wasOpen;
   if (open !== wasOpen) {

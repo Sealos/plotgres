@@ -53,7 +53,7 @@ func (s *Service) archive(w http.ResponseWriter, r *http.Request) {
 // archiveOne is how a question or a dashboard is deleted by its own address.
 func (s *Service) archiveOne(kind Kind) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		in := together{Items: []reference{{kind, r.PathValue("id")}}}
+		in := together{Items: []Reference{{kind, r.PathValue("id")}}}
 		s.answer(w, r, string(kind)+" archived", s.changeItems(r, in, nil, s.archiveItems))
 	})
 }
@@ -101,7 +101,7 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
 }
 
 // lockDashboardsOf locks the dashboards that show questions, before these, in the order of whoever saves one.
-func lockDashboardsOf(ctx context.Context, tx pgx.Tx, items []reference) error {
+func lockDashboardsOf(ctx context.Context, tx pgx.Tx, items []Reference) error {
 	questions := []string{}
 	for _, i := range items {
 		if i.Kind == Question {
@@ -247,13 +247,13 @@ func FavouriteOf(kind Kind, id, user string) string {
 // favourite marks something for the user alone, or ends that.
 func (s *Service) favourite(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		reference
+		Reference
 		Favourite bool `json:"favourite"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	chosen, err := parseSelection([]reference{in.reference})
+	chosen, err := parseSelection([]Reference{in.Reference})
 	if err == nil {
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 			ctx, err := s.recheck(tx, r)

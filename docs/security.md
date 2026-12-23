@@ -8,7 +8,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 | Between | Plotgres makes sure that |
 |---|---|
-| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else |
+| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else, and with an [access token](#access-tokens) what it is for |
 | Another website and the browser of your people | it cannot act in their name |
 | A person and a connection | they do only what their role and [access level](getting-started.md#roles-and-access-levels) allow. It is checked again for every request, and while a query runs |
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
@@ -109,6 +109,34 @@ What Plotgres does:
 - The history has the queries of visitors, marked, with the maker of the link and the version of the question in place of the SQL. The audit log has every link that was made or withdrawn, and by whom.
 
 [ADR 18](adr/0018-public-links.md) has the reasons.
+
+### Access tokens
+
+With an [access token](public-api.md), a program reads data without signing in. There are none until an administrator allows them, or `PLOTGRES_API_TOKENS` does. Before you do:
+
+- **A token is as good as a password for the data that it opens**, and lies in files, scripts and other services. Choose a short longest time, and give each program its own token with only what it needs.
+- **Everyone can then make tokens with their own access**, also viewers. You see all of them in the settings, and can revoke each.
+- Programs that look for secrets in code can find tokens by their beginning, `plotgres_pat_` and `plotgres_svc_`.
+
+What Plotgres does:
+
+- A token never does more than its person may at that moment, and less if it has fewer scopes. It cannot sign in, change accounts, users, tokens, settings and connections, or make public links. The token of an administrator does not administer anything.
+- It stops within a second, also what it runs, when it is revoked or expires, when its person is deactivated or loses the access, and when an administrator turns tokens off. All tokens of a person end when their password changes or is reset, because someone else could have made one. **Ending the sessions of a person does not end their tokens**: revoke those too if someone else used the account.
+- **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net. It does not exist for people with a password.
+- It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
+- Making one needs the password. People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
+- Pages of other sites cannot use the API, also not with a token.
+- Service tokens are no users. They have only the access that you name.
+- The history has every query with the name of the token. The audit log has every token that was made or revoked, with what it could do, and the token of everything that was done with one.
+
+### AI applications
+
+The [MCP server](public-api.md#the-mcp-server) lets an AI application read data. It is off until you allow it, also if tokens are allowed.
+
+- **What an application reads leaves your network**, unless its model runs there too. Decide who may do that with which data.
+- **A model can follow instructions that somebody wrote into the data.** Plotgres tells it not to, but that is no protection. The tools only read, so the danger is what else the application can do with the data. [What to look out for](public-api.md#before-you-connect-an-ai-application).
+
+[ADR 23](adr/0023-public-api.md) has the reasons.
 
 ## A read-only role for your data
 
@@ -347,7 +375,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts, reports, public links and the settings for Slack, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

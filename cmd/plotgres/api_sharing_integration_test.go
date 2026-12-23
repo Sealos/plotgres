@@ -918,7 +918,7 @@ func TestNothingIsReadBeforeTheLimits(t *testing.T) {
 	a := newAPI(t)
 	send := func(route server.Route) (status, read int) {
 		body := &unread{}
-		r := httptest.NewRequestWithContext(t.Context(), route.Method, strings.NewReplacer("{provider}", "x", "{key}", "x").Replace(route.Path), body)
+		r := httptest.NewRequestWithContext(t.Context(), route.Method, strings.NewReplacer("{provider}", "x", "{key}", "x", "{id}", "x", "{card_id}", "x").Replace(route.Path), body)
 		r.ContentLength = -1
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -927,10 +927,16 @@ func TestNothingIsReadBeforeTheLimits(t *testing.T) {
 	}
 	routes := 0
 	for _, route := range a.modules.routes() {
-		if route.Access != server.Public && route.Access != server.PublicLink {
+		if route.Access != server.Public && route.Access != server.PublicLink && len(route.Scopes) == 0 {
 			continue
 		}
 		routes++
+		if len(route.Scopes) > 0 { // Without a token, nothing is read at all.
+			if status, read := send(route); status != http.StatusUnauthorized || read > 0 {
+				t.Errorf("%s %s: %d after %d bytes", route.Method, route.Path, status, read)
+			}
+			continue
+		}
 		// The limit is reached after some attempts, and then holds for a moment.
 		status, read := send(route)
 		for attempts := 0; read > 0 && attempts < 500; attempts++ {
