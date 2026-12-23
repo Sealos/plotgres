@@ -37,14 +37,18 @@ openssl rand -base64 32
 **Make a backup of the key, and keep it apart from the backups of the database.** Someone who has both can read the passwords. Someone who has only one cannot.
 
 - The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres.
-- The key also protects the [second factors](#a-second-factor) of people. If you replace it, keep the old one as a previous key until everyone has signed in again. Without it, they need a recovery code or a reset.
+- The key also protects the [second factors](#a-second-factor) of people. If you replace it, keep the old one as a previous key until everyone has signed in with a code from the app again. Without it, they need a recovery code or a reset.
 - If you lose the key, you have to enter the password, the client key and the SSH key of every connection again, and connect Slack again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). What is stored for a connection gets the new key when it is saved again, and a second factor when the person signs in with a code from the app. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows what shares a key. When it gives one row, nothing there needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
 
   ```sql
   SELECT key_id, string_agg(name, ', ') AS connections FROM (
     SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
+    UNION ALL SELECT client_key_key_id, name || ' (client key)' FROM plotgres.connections WHERE client_key_key_id IS NOT NULL
+    UNION ALL SELECT ssh_key_key_id, name || ' (SSH key)' FROM plotgres.connections WHERE ssh_key_key_id IS NOT NULL
+    UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || ')'
+      FROM plotgres.second_factors JOIN plotgres.users ON users.id = user_id
     UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
   ) AS encrypted GROUP BY key_id;
   ```

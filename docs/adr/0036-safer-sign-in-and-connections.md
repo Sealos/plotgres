@@ -22,7 +22,7 @@ A password that leaks opens an account of Plotgres, and with it the databases be
 
 **A code works once.** The period of the last code is stored, and only later ones count. Two sign-ins at the same time wait for each other at the row of the user.
 
-**Attempts are counted for each user in the database**, besides the limits of ADR 7. Only someone who knows the password gets this far, so stopping them cannot lock out a stranger's victim. From the fifth wrong code in a row, each one stops further codes, first for a minute, then twice as long each time, up to an hour. That leaves about 24 guesses a day, each with a chance of 3 in a million. Every wrong code is in the activity log, because it means that somebody has the password.
+**Attempts are counted for each user in the database**, besides the limits of ADR 7. Only someone who knows the password gets this far, so stopping them cannot lock out a stranger's victim. From the fifth wrong code in a row, each one stops further codes, first for a minute, then twice as long each time, up to an hour. That leaves about 24 guesses a day, each with a chance of 3 in a million. Every wrong code is in the activity log, with a sentence of its own, because it means that somebody has the password.
 
 **Ten recovery codes** of 80 random bits, shown once and stored as SHA-256 hashes. They are too long to guess, so they also work while codes of the app are stopped, and need no slow hash. Each works once. New ones come only with a new second factor, which is one part less.
 
@@ -47,7 +47,7 @@ What an attacker could try:
 
 ### SSH tunnel
 
-**Plotgres speaks SSH itself**, with `golang.org/x/crypto/ssh`, from a module that is already there. The image has no `ssh` program, and running one would mean files with keys and command lines.
+**Plotgres speaks SSH itself**, with `golang.org/x/crypto/ssh`, from a module that is already there. With all the code of this decision, the binary grows by 0.6 MB, from 17.5 to 18.1 MB without the web app. The image has no `ssh` program, and running one would mean files with keys and command lines.
 
 **Only a private key signs in.** No passwords of SSH, no agent, no jump over several servers. A passphrase is used once, when the key is entered. After that the key is stored without it, encrypted with the encryption key: a passphrase next to its key protects nothing.
 
@@ -62,6 +62,8 @@ What an attacker could try:
 - So without a list, an administrator can reach what the SSH server can. The account at the SSH server should be allowed only this destination (`PermitOpen` or `permitopen=`). The guide shows it.
 
 **One tunnel for all sessions with the same settings**, key included. Someone who tests a wrong key therefore never gets through on a tunnel that another key opened. A tunnel closes with its last session, so the limits and the idle time of sessions are also those of tunnels, and there is no second clock. If it breaks, its sessions break too, and the next query opens a new one, as after a restart of the database. A question every 15 seconds finds a tunnel that nobody answers any more.
+
+**A server that does not let go of a closed session** gets no new ones through that tunnel. The next query opens another tunnel, and the old one closes with its last session.
 
 **Each session has a pipe of its own between PostgreSQL's protocol and the tunnel**, because channels of SSH know no time limits, on which cancelling and every limit of queries depend. Requests to cancel take the same tunnel.
 
