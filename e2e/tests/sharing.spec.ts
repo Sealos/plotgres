@@ -100,10 +100,10 @@ test.describe("as an editor", () => {
 
     const context = await stranger(browser);
     const visitor = await context.newPage();
-    const requests: { url: string; referer: string | undefined; cookie: string | undefined }[] = [];
+    const sent: Promise<{ url: string; referer: string | undefined; cookie: string | undefined }>[] = [];
     visitor.on("request", (request) => {
-      const headers = request.headers();
-      requests.push({ url: request.url().replace(/#.*/, ""), referer: headers.referer, cookie: headers.cookie });
+      // Only this has the cookies too.
+      sent.push(request.allHeaders().then(({ referer, cookie }) => ({ url: request.url().replace(/#.*/, ""), referer, cookie })));
     });
     await visitor.goto(address);
     await expect(visitor.getByRole("heading", { name: dashboard.name })).toBeVisible();
@@ -113,6 +113,7 @@ test.describe("as an editor", () => {
     await expect(visitor.getByRole("link")).toHaveCount(0);
     await screenshot(visitor, "shared");
     // The token is in no address that a server or a proxy writes down, and the app stays away.
+    const requests = await Promise.all(sent);
     expect(requests.length).toBeGreaterThan(5);
     expect(requests.filter(({ url: requested, referer, cookie }) => requested.includes(token) || (referer ?? "") !== "" || cookie !== undefined)).toEqual([]);
     expect(requests.filter(({ url: requested }) => /CodeEditor|DashboardEditor|DashboardPage|BuilderQuestion|\/assets\/index/.test(requested))).toEqual([]);
@@ -160,10 +161,10 @@ test("another site shows a dashboard only if it is listed", async ({ page, libra
   content = code("/embed?theme=dark");
   // Someone who is signed in at this browser sees the same, and their session is not used.
   await signIn(page.context().request, accounts.viewer);
-  const cookies: (string | undefined)[] = [];
+  const sent: Promise<Record<string, string>>[] = [];
   page.on("request", (request) => {
     if (request.url().includes("/api/public/")) {
-      cookies.push(request.headers().cookie);
+      sent.push(request.allHeaders());
     }
   });
   await page.goto(listed.origin);
@@ -181,8 +182,9 @@ test("another site shows a dashboard only if it is listed", async ({ page, libra
   // Nothing in it scrolls, and it gets smaller again.
   expect(await inFrame(page, () => document.documentElement.scrollHeight - document.documentElement.clientHeight)).toBe(0);
   await screenshot(page, "embedded-dark");
-  expect(cookies.length).toBeGreaterThan(0);
-  expect(cookies.filter((cookie) => cookie !== undefined)).toEqual([]);
+  const headers = await Promise.all(sent);
+  expect(headers.map((each) => each["plotgres-link"])).toContain(token);
+  expect(headers.filter(({ cookie }) => cookie !== undefined)).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => (await heights()).at(-1)?.data.height ?? 0).not.toBe(last?.data.height);
   await page.setViewportSize({ width: 1280, height: 720 });
