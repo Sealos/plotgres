@@ -29,3 +29,40 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+
+.audience,
+.audience ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.audience > li {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--color-warning-soft);
+}
+
+.audience > li > p {
+  display: flex;
+  gap: var(--space-2);
+  max-width: none;
+}
+
+.audience > li > p > svg {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--color-warning);
+}
+
+.audience li li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}

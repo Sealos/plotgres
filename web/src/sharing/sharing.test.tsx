@@ -30,6 +30,7 @@ function open(address: string, role: string, more: Record<string, Handler> = {})
     "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3)]),
     "GET /api/slack": () => Response.json({ settings: null }),
     "GET /api/email": () => Response.json({ settings: null }),
+    "GET /api/dashboards/d1/audience": () => Response.json({ connections: [] }),
     ...more,
   });
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [address] })} />);
@@ -44,6 +45,38 @@ it("gives a viewer only the address for people with an account", async () => {
   expect(screen.getByLabelText("Address")).toBeDefined();
   expect(screen.queryByText("Everybody with a public link")).toBeNull();
   expect(sent(`GET ${path}`)).toEqual([]);
+});
+
+it("says who will not see a card, and lets an administrator change that at once", async () => {
+  const shop = { connection: { id: "c1", name: "Shop" }, cards: ["a"], count: 2 };
+  let people = [{ id: "u2", name: "Vic" }, { id: "u3", name: "Eve" }];
+  const { sent } = open("/dashboards/d1", "administrator", {
+    [`GET ${path}`]: () => Response.json(off),
+    "GET /api/dashboards/d1/audience": () => Response.json({ connections: people.length === 0 ? [] : [{ ...shop, count: people.length, people }] }),
+    "PUT /api/connections/c1/grants/u2": () => {
+      people = people.slice(1);
+      return new Response(null, { status: 204 });
+    },
+    "PUT /api/connections/c1/grants/u3": () => Response.json({ error: { code: "forbidden", message: "Not any more." } }, { status: 403 }),
+  });
+  await share();
+  const list = within(await screen.findByRole("list", { name: "Who does not see all cards" }));
+  expect(list.getByText(/^2 people/).parentElement?.textContent).toBe("2 people with an account do not see the data of Shop: By city.");
+  press("Give Vic access to Shop");
+  expect(await screen.findByText(/^1 person/)).toBeDefined();
+  expect(sent("PUT /api/connections/c1/grants/u2")).toEqual([{ access: "view" }]);
+  press("Give Eve access to Shop");
+  expect((await screen.findAllByText("The access was not changed. Not any more.")).length).toBeGreaterThan(0);
+});
+
+it("tells an editor how many people do not see a card, and who can help", async () => {
+  open("/dashboards/d1", "editor", {
+    [`GET ${path}`]: () => Response.json(off),
+    "GET /api/dashboards/d1/audience": () => Response.json({ connections: [{ connection: { id: "c1", name: "Shop" }, cards: ["a"], count: 1 }] }),
+  });
+  await share();
+  expect((await screen.findByText("1 person")).parentElement?.textContent).toContain("does not see the data of Shop: By city. An administrator can give them access.");
+  expect(screen.queryByRole("button", { name: /Give/ })).toBeNull();
 });
 
 it("says who can allow public links", async () => {

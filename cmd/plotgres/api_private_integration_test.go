@@ -75,6 +75,7 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 		{"PUT", "/api/dashboards/ID", dashboard, object{"name": "New", "version": 7, "cards": []any{}}},
 		{"DELETE", "/api/dashboards/ID", dashboard, nil},
 		{"GET", "/api/dashboards/ID/usage", dashboard, nil},
+		{"GET", "/api/dashboards/ID/audience", dashboard, nil},
 		{"GET", "/api/dashboards/ID/share-links", dashboard, nil},
 		{"POST", "/api/dashboards/ID/share-links", dashboard, object{}},
 		{"GET", "/api/dashboards/ID/reports", dashboard, nil},

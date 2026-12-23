@@ -199,6 +199,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user. A private one its owner or an administrator, for this and everything else |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
+| Learn how many people do not see the cards of a dashboard | editor, for the connections with `view`. Only administrators learn who they are |
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, or an administrator |

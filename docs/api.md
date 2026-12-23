@@ -54,6 +54,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/library/search` | any | |
 | `POST /api/library/favourite`, `GET /api/questions/{id}/usage` | any | `view` |
 | `GET /api/dashboards/{id}/usage` | any | |
+| `GET /api/dashboards/{id}/audience` | editor | |
 | `GET /api/library/private` | administrator | |
 | `POST /api/tags/rename` | administrator | |
 | `GET` and `POST /api/dashboards/{id}/share-links` | editor | `view` for each card that a new link would show |
@@ -205,6 +206,8 @@ Some filters act on cards that a person cannot see:
 - `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too. A private question can be on a dashboard that was shared while it was in the archive. Restoring it then answers 409 `restored_question_private`, unless `private_questions` is `share`, which puts it into the folder of the dashboard, or `remove`, which takes it off.
 - `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
 - `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers.
+- `GET /api/dashboards/{id}/audience` says who will not see all of a dashboard. `connections` has each connection of its cards without which some active people are, with the ids of those `cards`, the `count` of the people and, only for administrators, the first 100 of them as `people`. Connections that the editor may not use are left out, and it is empty for a private dashboard.
+- A dashboard has `ask` if the person has no access to one of its cards: the names of up to three administrators.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
 - An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
 

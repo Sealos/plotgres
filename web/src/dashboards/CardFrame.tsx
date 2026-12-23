@@ -44,12 +44,14 @@ interface CardFrameProps {
   heading?: ReactNode;
   /** Whether to say if the rows were stored before, and when. */
   showsAge?: boolean;
+  /** The names of administrators, if the person has no access to a card. */
+  ask?: readonly string[] | undefined;
   /** Buttons beside the title. */
   actions?: ReactNode;
 }
 
 /** A card with its content. What goes wrong stays inside. */
-export function CardFrame({ card, run: last, heading, showsAge = false, actions }: CardFrameProps) {
+export function CardFrame({ card, run: last, heading, showsAge = false, ask, actions }: CardFrameProps) {
   const run = card.question && runFor(last, card.question);
   const title = titleOf(card);
   const description = card.status === "ready" ? card.question?.description : undefined;
@@ -68,7 +70,7 @@ export function CardFrame({ card, run: last, heading, showsAge = false, actions 
       )}
       <div className={styles.content} data-outdated={last?.outdated === true || undefined}>
         <ErrorBoundary title="This card cannot be shown" resetKey={run?.execution}>
-          <Content card={card} run={run} />
+          <Content card={card} run={run} ask={ask} />
         </ErrorBoundary>
       </div>
       {run?.refreshing === true && run.execution.state !== "running" && <div className={styles.refreshing} aria-hidden="true" />}
@@ -76,9 +78,9 @@ export function CardFrame({ card, run: last, heading, showsAge = false, actions 
   );
 }
 
-function Content({ card, run }: Pick<CardFrameProps, "card" | "run">) {
+function Content({ card, run, ask = [] }: Pick<CardFrameProps, "card" | "run" | "ask">) {
   if (card.status === "no_access") {
-    return <p className={styles.note}>You do not have access to the data of this card. An administrator can give it to you.</p>;
+    return <p className={styles.note}>{`You do not have access to the data of this card. ${ask.length === 0 ? "An administrator" : ask.join(" or ")} can give it to you.`}</p>;
   }
   if (card.status === "question_deleted") {
     return <p className={styles.note}>The question of this card was deleted. An editor can remove the card.</p>;

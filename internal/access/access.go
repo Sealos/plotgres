@@ -180,6 +180,39 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 	return found, nil
 }
 
+// Person is somebody with an account.
+type Person struct{ ID, Name string }
+
+// WithoutView returns the active people who may not see the data of each of these connections, by
+// their names. Administrators always may.
+func WithoutView(ctx context.Context, db DB, connectionIDs []string) (map[string][]Person, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT c.id::text, u.id::text, u.name, u.role, c.default_access, g.access
+		FROM plotgres.connections c
+		JOIN plotgres.users u ON u.active AND u.role <> 'administrator'
+		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
+		WHERE c.id = ANY ($1::uuid[]) AND coalesce(g.access, c.default_access) = 'none'
+		ORDER BY lower(u.name), u.id`, connectionIDs)
+	var (
+		id        string
+		p         Person
+		role      server.Role
+		byDefault Level
+		grant     *Level
+		found     = map[string][]Person{}
+	)
+	_, err := pgx.ForEachRow(rows, []any{&id, &p.ID, &p.Name, &role, &byDefault, &grant}, func() error {
+		if !Effective(role, byDefault, grant).Allows(View) {
+			found[id] = append(found[id], p)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find who has no access: %w", err)
+	}
+	return found, nil
+}
+
 // RequireAdministrator checks, in the transaction of a change, that the user still
 // is an active administrator. How they signed in does not matter: whoever takes that away
 // ends their session, which the caller checks. The lock makes a change of that wait. A visitor

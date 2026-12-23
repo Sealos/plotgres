@@ -2,13 +2,17 @@ import { useState } from "react";
 
 import type { ApiError } from "../api/errors";
 import { describeError, toApiError, toFormErrors } from "../api/failures";
-import type { PasswordLink, UserAccount } from "../api/types";
+import type { AccessLevel, ConnectionSettings, Named, PasswordLink, UserAccount } from "../api/types";
+import { useResource } from "../api/useResource";
 import { useLatest } from "../app/late";
+import { accessNames, levelsFor } from "../connections/access";
+import type { Role } from "../shell/navigation";
 import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
 import type { NewPasswordLink } from "./PasswordLinkDialog";
 import { roleOptions, userErrorFields } from "./users";
+import styles from "./users.module.css";
 
 interface AddUserDialogProps {
   open: boolean;
@@ -38,6 +42,10 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
   const attempt = useLatest();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
+  const [role, setRole] = useState<Role>("viewer");
+  const [levels, setLevels] = useState<Readonly<Record<string, AccessLevel>>>({});
+  // Without them, the user can still be added.
+  const connections = useResource<{ connections: readonly (Named & Pick<ConnectionSettings, "default_access">)[] }>("/api/connections").data?.connections ?? [];
   const passwords = useSignInMethods().methods?.password !== false;
 
   async function add(values: FormData) {
@@ -45,7 +53,7 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
     const sends = values.has("send_email");
     setPending(true);
     try {
-      const { name, email, password_link: link } = await api.request<UserAccount & { password_link?: PasswordLink }>("/api/users", {
+      const { id, name, email, password_link: link } = await api.request<UserAccount & { password_link?: PasswordLink }>("/api/users", {
         method: "POST",
         body: {
           name: textOf(values, "name").trim(),
@@ -54,6 +62,16 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
           ...(sends ? { send_email: true } : {}),
         },
       });
+      const failed: string[] = [];
+      for (const connection of role === "administrator" ? [] : connections) {
+        const access = levels[connection.id];
+        if (access !== undefined && access !== connection.default_access) {
+          await api.request(`/api/connections/${connection.id}/grants/${id}`, { method: "PUT", body: { access } }).catch(() => { failed.push(connection.name); });
+        }
+      }
+      if (failed.length > 0) {
+        toast("error", `${name} was added, but the access to ${failed.join(" and ")} was not saved. Choose it again on their page.`);
+      }
       if (link === undefined) {
         toast("success", `${name} was added. ${
           !sends ? "They sign in through a provider with this email."
@@ -94,7 +112,8 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
           hint={(passwords ? "They sign in with it." : "Use the one that they have at the provider, which connects them.")
             + (canEmail ? "" : passwords ? " Plotgres sends nothing there: you get a link to give to them." : " Plotgres sends nothing there.")}
         />
-        <Select name="role" label="Role" defaultValue="viewer" options={roleOptions} />
+        <Select name="role" label="Role" value={role} options={roleOptions} onChange={(event) => { setRole(event.target.value as Role); }} />
+        <DataAccess role={role} connections={connections} levels={levels} onChange={setLevels} />
         {canEmail && (
           <Checkbox
             name="send_email"
@@ -109,5 +128,41 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
         <Button variant="quiet" onClick={onClose}>Cancel</Button>
       </div>
     </Form>
+  );
+}
+
+interface DataAccessProps {
+  role: Role;
+  connections: readonly (Named & Pick<ConnectionSettings, "default_access">)[];
+  /** What was chosen. The others have the default. */
+  levels: Readonly<Record<string, AccessLevel>>;
+  onChange: (levels: Readonly<Record<string, AccessLevel>>) => void;
+}
+
+/** Which data the new person will see, so that their first dashboard is not a surprise. */
+function DataAccess({ role, connections, levels, onChange }: DataAccessProps) {
+  if (connections.length === 0) {
+    return null;
+  }
+  if (role === "administrator") {
+    return <p>Administrators see the data of every connection.</p>;
+  }
+  const levelOf = ({ id, default_access: byDefault }: DataAccessProps["connections"][number]) => levels[id] ?? byDefault;
+  const hidden = connections.filter((connection) => levelOf(connection) === "none").map(({ name }) => name);
+  return (
+    <fieldset className={styles.data}>
+      <legend>What they can use</legend>
+      {connections.map((connection) => (
+        <Select
+          key={connection.id}
+          name={`access-${connection.id}`}
+          label={connection.name}
+          value={levelOf(connection)}
+          options={levelsFor(role, levelOf(connection)).map(({ value, label }) => ({ value, label: value === connection.default_access ? `${label} (default)` : label }))}
+          onChange={(event) => { onChange({ ...levels, [connection.id]: event.target.value as AccessLevel }); }}
+        />
+      ))}
+      <p role="status">{hidden.length === 0 ? "" : `They will not see the data of ${hidden.join(", ")}. Cards with it say “No access”. Choose ${accessNames.view} to show it to them.`}</p>
+    </fieldset>
   );
 }

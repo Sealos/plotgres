@@ -9,6 +9,7 @@ import { nameOf } from "../dashboards/CardFrame";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
 import { Button, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
+import { Audience } from "./Audience";
 import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
 import { LinkTable } from "./LinkTable";
@@ -37,6 +38,7 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
           copy="Copy address"
           copied="The address was copied."
         />
+        {sharing !== undefined && <Audience dashboard={dashboard} />}
       </section>
       {sharing !== undefined && (
         <section className={styles.section} aria-labelledby="share-public">
