@@ -270,10 +270,13 @@ describe("the builder", () => {
     click("Value: IT");
     server.routes[page.list] = () => new Promise((resolve) => { answer = () => { resolve(Response.json({ choices: [{ value: "DE", label: "DE" }], selected: [], more: false })); }; });
     fireEvent.change(await screen.findByRole("combobox", { name: /for Value$/ }), { target: { value: "D" } });
+    const asked = server.sent(page.list).length;
     click(/^Run/);
+    await waitFor(() => { expect(server.sent(page.list).length).toBeGreaterThan(asked); });
     fireEvent.click(button(/^Remove country is IT/));
     answer();
     await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
     expect(button(/^city is Rome/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^country is/ })).toBeNull();
   });
 });

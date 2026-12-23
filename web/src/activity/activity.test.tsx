@@ -190,7 +190,7 @@ describe("the queries of everybody", () => {
   it("tells the queries of lists from those that people ran", async () => {
     openAt("/activity/queries", { "GET /api/executions/all": executions([entry({ sql: "select 1" }), entry({ id: "x2", sql: "select city", for_list: true })]) });
     const table = within(await screen.findByRole("table", { name: "Queries" }));
-    expect(table.getAllByText("List of values")).toHaveLength(1);
+    expect(table.getAllByText("List of values").map((badge) => badge.closest("tr")?.textContent)).toEqual([expect.stringContaining("select city")]);
     fireEvent.click(table.getByRole("button", { name: "select city" }));
     expect(screen.getByText(/^It read the values of a list from which people choose/)).toBeDefined();
   });
