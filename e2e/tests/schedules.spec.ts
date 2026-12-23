@@ -111,12 +111,13 @@ test.describe("as an administrator", () => {
     await library.send("PUT", `${path}/schedule`, daily);
     await page.request.post(`${path}/run`, { data: {} });
     await passTime(question);
+    await expect.poll(async () => {
+      const answer = await library.send<{ last_run: { status: string } | null }>("GET", `${path}/schedule`);
+      return answer.last_run?.status;
+    }, { timeout: 90_000, intervals: [1000] }).toBe("succeeded");
     await page.goto("/activity/schedules");
     const row = page.getByRole("table", { name: "Schedules" }).getByRole("row", { name: question.name });
-    await expect(async () => {
-      await page.reload();
-      await expect(row).toContainText("Succeeded", { timeout: 3000 });
-    }).toPass({ timeout: 90_000 });
+    await expect(row).toContainText("Succeeded");
     await expect(page.getByRole("table", { name: "Runs" })).toContainText(question.name);
 
     // As if the database had refused it.
