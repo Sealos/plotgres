@@ -1,7 +1,7 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 
 import { matches } from "../app/search";
-import { PublicMark } from "../schema/PublicMark";
+import { PublicLookup, PublicMark } from "../schema/PublicMark";
 import type { PublicStatus } from "../schema/publicTables";
 import { cx, Icon, type IconName } from "../ui";
 import styles from "./Picker.module.css";
@@ -80,6 +80,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
   const activeIndex = moved < 0 ? best : moved;
   const active = options[activeIndex];
   const isEmpty = groups.every((group) => group.options.length === 0);
+  const isLookingForPublic = useMemo(() => groups.some((group) => group.options.some(({ publicStatus }) => publicStatus === "unknown")), [groups]);
   /** Whether Enter was pressed on a search before there was anything to search. */
   const waits = useRef(false);
   const chooseActive = useEffectEvent(() => {
@@ -156,6 +157,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
           onKeyDown={onKeyDown}
         />
       </label>
+      {isLookingForPublic && <PublicLookup />}
       {options.length === 0 && (
         <p role="status" className={styles.note}>{isEmpty || query.trim() === "" ? empty : `Nothing has “${query.trim()}” in its name.`}</p>
       )}

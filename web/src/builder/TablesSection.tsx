@@ -1,6 +1,6 @@
 import type { Catalog } from "../sql/catalog";
 import { MaterializedViewWarning } from "../schema/MaterializedView";
-import { PublicMark } from "../schema/PublicMark";
+import { PublicLookup, PublicMark } from "../schema/PublicMark";
 import type { PublicTables } from "../schema/publicTables";
 import { Button, Checkbox, Icon, IconButton, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
@@ -83,6 +83,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
   const wrong = noticesAt(problems, "source");
   return (
     <Section section="joins" title="Table" add="Add a table" groups={groups} empty="There is no other table." onAdd={add}>
+      {[source, ...joins].some(({ schema, table }) => publicTables?.statusOf(schema, table) === "unknown") && <PublicLookup />}
       <ul className={styles.items}>
         <li className={styles.item}>
           <div className={styles.line}>

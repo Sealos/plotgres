@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { Button, cx, Icon } from "../ui";
+import { Button, Icon } from "../ui";
+import { PublicLookup } from "./PublicMark";
 import styles from "./PublicPlaces.module.css";
 import { explainDoubt, type PublicPlace, type PublicTables } from "./publicTables";
 
@@ -59,7 +60,7 @@ export function PublicSummary({ tables, count, filtered, onFilter }: {
           <span className={styles.action}>{filtered ? "Show all" : "Only these"}</span>
         </button>
       )}
-      {tables.state === "loading" && <p className={cx(styles.notice, styles.late)}>Looking for tables that public links use.</p>}
+      {tables.state === "loading" && <PublicLookup />}
       {tables.state === "failed" && (
         <div role="status" className={styles.notice}>
           <p>{`Plotgres does not know now which tables public links use. ${tables.error ?? ""}`}</p>

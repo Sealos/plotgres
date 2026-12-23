@@ -1,4 +1,4 @@
-import { Icon } from "../ui";
+import { cx, Icon } from "../ui";
 import styles from "./PublicPlaces.module.css";
 import { type PublicStatus, statusWords } from "./publicTables";
 
@@ -15,3 +15,6 @@ export function PublicMark({ status, text }: { status: PublicStatus; text?: stri
     </span>
   );
 }
+
+/** While the answer is on its way, no table has a mark, and this says that it means nothing. */
+export const PublicLookup = () => <p className={cx(styles.notice, styles.late)}>Looking for tables that public links use.</p>;
