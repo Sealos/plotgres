@@ -748,7 +748,7 @@ func TestAlertReadsTheLatestRow(t *testing.T) {
 	}
 	latest := with(condition, "latest_by", "made_at_month")
 	found := a.admin.send("POST", "/api/questions/"+question+"/alerts/test", object{"condition": latest}).want(http.StatusOK).decode()
-	if found["state"] != "triggered" || found["value"] != "2" || found["date"] != "May 2026" || found["oldest_by"] != nil {
+	if found["state"] != "triggered" || found["value"] != "2" || found["date"] != "May 2026" || found["oldest_by"] != "made_at_month" {
 		t.Errorf("a try: %v", found)
 	}
 	if field := found["fields"].([]any)[0].(object); field["title"] != "Month of made at" || field["period"] != "month" || field["type"] != "timestamp with time zone" {
