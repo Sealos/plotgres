@@ -3,7 +3,6 @@ import { Link } from "react-router";
 
 import type { UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
-import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
@@ -37,12 +36,7 @@ function Users({ ownId }: { ownId: string }) {
 
   return (
     <>
-      <PageHeader title="Users" actions={
-        <>
-          <LinkButton to="/users/sign-in" variant="quiet" icon="key">Sign-in</LinkButton>
-          <Button icon="plus" onClick={() => { setAdding(true); }}>Add user</Button>
-        </>
-      } />
+      <PageHeader title="Users" actions={<Button icon="plus" onClick={() => { setAdding(true); }}>Add user</Button>} />
       <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded" back={startPage}>
         {({ users: items }) => {
           const found = items.filter(({ name, email, role }) => matches(search, name, email, roleNames[role]));

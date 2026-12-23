@@ -101,9 +101,11 @@ test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
 
   test("the settings of the server and the providers of a user are shown", async ({ page, browser }) => {
-    await page.goto("/users");
-    await page.getByRole("link", { name: "Sign-in" }).click();
-    await expect(page.getByRole("heading", { name: "Sign-in", exact: true })).toBeVisible();
+    await page.goto("/users/sign-in");
+    // The address from before leads to all settings.
+    await expect(page).toHaveURL("/settings");
+    await expect(page.getByRole("heading", { name: "Sign-in with Example Inc." })).toBeVisible();
+    await expect(page.getByText("mail, port 1025")).toBeVisible();
     const settings = page.getByRole("table", { name: "Settings of Example Inc." });
     await expect(settings.getByRole("row", { name: /PLOTGRES_OIDC_CLIENT_SECRET/ })).toContainText("Set");
     await expect(page.getByText("made-up-client-secret")).toHaveCount(0);
@@ -156,7 +158,7 @@ test.describe("on a phone", () => {
     test.use({ role: "administrator" });
 
     test("the settings fit", async ({ page }) => {
-      await page.goto("/users/sign-in");
+      await page.goto("/settings");
       await expect(page.getByRole("table", { name: "Settings of Microsoft" })).toBeVisible();
       expect(await fits(page)).toBe(true);
       await screenshot(page, "phone-sign-in-settings");

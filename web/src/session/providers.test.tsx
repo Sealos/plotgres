@@ -234,9 +234,11 @@ it("does not let someone without a password lock themselves out", async () => {
   expect(screen.queryByLabelText("Current password")).toBeNull();
 });
 
-it("shows administrators the settings of the server, without secrets", async () => {
-  open("/users/sign-in", {
+it("shows administrators the settings of the server, without secrets, and with those of email", async () => {
+  const { router } = open("/users/sign-in", {
     "GET /api/account": () => Response.json(ada),
+    "GET /api/email": () => Response.json({ settings: email }),
+    "GET /api/deliveries": () => Response.json({ deliveries: [], next_before: null }),
     "GET /api/sign-in/settings": () => Response.json({
       password: false,
       providers: [{
@@ -250,4 +252,45 @@ it("shows administrators the settings of the server, without secrets", async () 
   expect(screen.getByRole("row", { name: /PLOTGRES_GOOGLE_CLIENT_ID/ }).textContent).toContain("abc");
   expect(screen.getByText("https://plotgres.example/sign-in/google/callback")).toBeDefined();
   expect(screen.queryByRole("textbox")).toBeNull();
+  // The address from before leads to all settings.
+  expect(router.state.location.pathname).toBe("/settings");
+  expect(await screen.findByText(/smtp.example.com, port 587/)).toBeDefined();
+});
+
+const email = { host: "smtp.example.com", port: 587, tls: "starttls", username: "", from: "p@example.com", allowed_domains: [] };
+
+it("tells someone new by email how to sign in while passwords are off", async () => {
+  const { sent } = open("/users", {
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/sign-in": () => Response.json({ password: false, providers: [google] }),
+    "GET /api/email": () => Response.json({ settings: email }),
+    "GET /api/users": () => Response.json({ users: [] }),
+    "POST /api/users": () => Response.json(cy, { status: 201 }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Add user" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect((await dialog.findByLabelText<HTMLInputElement>("Tell them by email")).checked).toBe(true);
+  expect(dialog.queryByText(/link/)).toBeNull();
+  fireEvent.input(dialog.getByLabelText("Name"), { target: { value: "Cy" } });
+  fireEvent.input(dialog.getByLabelText("Email"), { target: { value: "cy@example.com" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+  expect((await screen.findAllByText("Cy was added. An email that says how to sign in is on its way to cy@example.com.")).length).toBeGreaterThan(0);
+  expect(sent("POST /api/users")).toEqual([{ name: "Cy", email: "cy@example.com", role: "viewer", send_email: true }]);
+});
+
+it("asks in one place whether to disconnect the providers and to send the link", async () => {
+  const { sent } = open("/users/u2", {
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/email": () => Response.json({ settings: email }),
+    "GET /api/users": () => Response.json({ users: [{ ...cy, has_password: true, has_identity: true, connected_providers: ["Google"], can_allow_email: false }] }),
+    "GET /api/users/u2/identities": () => Response.json({ identities: [identity] }),
+    "POST /api/users/u2/password-link": () => new Response(null, { status: 204 }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Reset password" }));
+  const dialog = within(screen.getByRole("alertdialog"));
+  expect((await dialog.findByLabelText<HTMLInputElement>("Send the link by email")).checked).toBe(true);
+  fireEvent.click(dialog.getByLabelText("Also disconnect them"));
+  fireEvent.click(dialog.getByRole("button", { name: "Reset password" }));
+  await screen.findAllByText("A link to choose a password is on its way to Cy.");
+  expect(sent("POST /api/users/u2/password-link")).toEqual([{ has_password: true, disconnect_providers: false, send_email: true }]);
 });

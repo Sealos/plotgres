@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -46,17 +47,24 @@ func (s *Service) checkRecipient(address string) error {
 	return nil
 }
 
-// emailLink asks for a message with a link from an administrator. The link is made when
-// the message is sent, so that nothing stored can open the account.
-func (s *Service) emailLink(ctx context.Context, tx pgx.Tx, kind delivery.Kind, userID, name, address string) error {
+// addMessage asks for a message from an administrator. A link in it is made when the message
+// is sent, so that nothing stored can open the account.
+func (s *Service) addMessage(ctx context.Context, tx pgx.Tx, kind delivery.Kind, userID, name, address string) error {
 	err := s.outbox.Add(ctx, tx, delivery.Request{Channel: delivery.Email, Kind: kind, UserID: userID, Recipient: address, Within: passwordLinkLifetime})
 	if err != nil {
 		return err
 	}
-	return recordOn(ctx, tx, audit.PasswordEmailAsked, userID, name)
+	action := audit.PasswordEmailAsked
+	if s.methods.PasswordsOff {
+		action = audit.InvitationAsked
+	}
+	return recordOn(ctx, tx, action, userID, name)
 }
 
 func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+	if s.methods.PasswordsOff {
+		return s.composeInvitationToProvider(ctx, tx, userID, recipient)
+	}
 	name, link, err := s.linkFor(ctx, tx, linksFromAdministrators, userID, recipient, passwordLinkLifetime)
 	return delivery.Message{
 		Title:      "Choose your password for Plotgres",
@@ -64,6 +72,26 @@ func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, userID, reci
 		Link:       link,
 		Note:       "The link works once and for 24 hours. A newer one replaces it. If you do not know what this is about, ignore this message.",
 	}, err
+}
+
+// composeInvitationToProvider says how to sign in while passwords are turned off. Its link
+// opens nothing by itself.
+func (s *Service) composeInvitationToProvider(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+	name, _, err := lockRecipient(ctx, tx, userID, recipient)
+	if err != nil {
+		return delivery.Message{}, err
+	}
+	providers := s.methods.connecting(recipient, nil)
+	if len(providers) == 0 {
+		return delivery.Message{}, delivery.ErrObsolete // The settings changed meanwhile.
+	}
+	return delivery.Message{
+		Title: "You have an account on Plotgres",
+		Paragraphs: []string{"Hello " + name + ",", "You have an account on Plotgres at " + s.publicOrigin + ". You need no password for it. Sign in with " +
+			strings.Join(providers, " or ") + ", with your account there that has the email " + recipient + "."},
+		Link: &delivery.Link{Label: "Open Plotgres", URL: s.publicOrigin},
+		Note: "If you do not know what this is about, ignore this message.",
+	}, nil
 }
 
 func (s *Service) composePasswordReset(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
@@ -88,17 +116,14 @@ func (s *Service) composePasswordForgotten(ctx context.Context, tx pgx.Tx, userI
 
 // linkFor makes a link and returns the name of the user, unless the reason for it is gone.
 func (s *Service) linkFor(ctx context.Context, tx pgx.Tx, table linkTable, userID, recipient string, lifetime time.Duration) (name string, link *delivery.Link, err error) {
-	var (
-		address             string
-		active, hasPassword bool
-	)
-	// This waits for changes of the user, and Outbox then sees whether they cancelled it.
-	err = tx.QueryRow(ctx, "SELECT name, email, active, password_hash IS NOT NULL FROM plotgres.users WHERE id = $1 FOR UPDATE", userID).
-		Scan(&name, &address, &active, &hasPassword)
-	if err != nil {
-		return name, nil, fmt.Errorf("lock user: %w", err)
+	if s.methods.PasswordsOff {
+		return "", nil, delivery.ErrObsolete // It was asked for before the settings changed.
 	}
-	if !active || address != recipient || table == linksFromAdministrators && hasPassword {
+	name, hasPassword, err := lockRecipient(ctx, tx, userID, recipient)
+	if err != nil {
+		return name, nil, err
+	}
+	if table == linksFromAdministrators && hasPassword {
 		return name, nil, delivery.ErrObsolete
 	}
 	made, err := createPasswordLink(ctx, tx, table, userID, lifetime)
@@ -107,6 +132,24 @@ func (s *Service) linkFor(ctx context.Context, tx pgx.Tx, table linkTable, userI
 	}
 	// After the #, so that it reaches neither the log of a proxy nor another site.
 	return name, &delivery.Link{Label: "Choose a password", URL: s.publicOrigin + "/choose-password#" + made.Token}, nil
+}
+
+// lockRecipient returns ErrObsolete if the user is not active or has another address now. It
+// waits for changes of the user, and Outbox then sees whether they cancelled the message.
+func lockRecipient(ctx context.Context, tx pgx.Tx, userID, recipient string) (name string, hasPassword bool, err error) {
+	var (
+		address string
+		active  bool
+	)
+	err = tx.QueryRow(ctx, "SELECT name, email, active, password_hash IS NOT NULL FROM plotgres.users WHERE id = $1 FOR UPDATE", userID).
+		Scan(&name, &address, &active, &hasPassword)
+	if err != nil {
+		return name, false, fmt.Errorf("lock user: %w", err)
+	}
+	if !active || address != recipient {
+		return name, false, delivery.ErrObsolete
+	}
+	return name, hasPassword, nil
 }
 
 // forgottenPassword is a request that was accepted.
@@ -123,6 +166,10 @@ func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 	}
 	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	if err := s.checkPasswordsOn(); err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	address := normalizeEmail(input.Email)

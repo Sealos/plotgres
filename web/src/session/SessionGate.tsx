@@ -341,27 +341,6 @@ function SetupPage({
 
 type SignIn = (values: SignInValues) => Promise<void>;
 
-<<<<<<< HEAD
-function SignInPage({ onSubmit }: { onSubmit: SignIn }) {
-  usePageTitle("Sign in");
-  const { pathname, search, hash } = useLocation();
-  return <SignInScreen {...useSignInMethods()} returnTo={pathname + search + hash} {...useAttempt(onSubmit, toFormErrors)} />;
-}
-
-function SignInAgain({ email, onSubmit }: { email: string; onSubmit: SignIn }) {
-  const attempt = useAttempt(onSubmit, toFormErrors);
-  // The form is there at once, because the dialog moves the focus to it.
-  const { methods, retry } = useSignInMethods();
-  const { password, providers } = methods ?? passwordOnly;
-  return (
-    <>
-      {password && <SignInForm email={email} {...attempt} />}
-      {/* In another tab, because leaving this one would lose what is not saved. */}
-      <ProviderLinks providers={providers} returnTo="/" alternative={password} newTab />
-      <ProvidersFailed retry={retry} />
-    </>
-  );
-=======
 /** Whether a link for a new password can be sent. It asks the server unless that is `known`. */
 function usePasswordReset(api: ApiClient, known?: boolean) {
   const [passwordReset, setPasswordReset] = useState(known);
@@ -389,10 +368,29 @@ function usePasswordReset(api: ApiClient, known?: boolean) {
 /** `known` is missing for someone who just signed out. */
 function SignInPage({ api, known, onSubmit }: { api: ApiClient; known: boolean | undefined; onSubmit: SignIn }) {
   usePageTitle("Sign in");
-  return <SignInScreen passwordReset={usePasswordReset(api, known)} {...useAttempt(onSubmit, toFormErrors)} />;
+  const { pathname, search, hash } = useLocation();
+  return (
+    <SignInScreen
+      {...useSignInMethods()}
+      returnTo={pathname + search + hash}
+      passwordReset={usePasswordReset(api, known)}
+      {...useAttempt(onSubmit, toFormErrors)}
+    />
+  );
 }
 
 function SignInAgain({ api, email, onSubmit }: { api: ApiClient; email: string; onSubmit: SignIn }) {
-  return <SignInForm email={email} passwordReset={usePasswordReset(api)} {...useAttempt(onSubmit, toFormErrors)} />;
->>>>>>> origin/email-delivery
+  const attempt = useAttempt(onSubmit, toFormErrors);
+  const passwordReset = usePasswordReset(api);
+  // The form is there at once, because the dialog moves the focus to it.
+  const { methods, retry } = useSignInMethods();
+  const { password, providers } = methods ?? passwordOnly;
+  return (
+    <>
+      {password && <SignInForm email={email} passwordReset={passwordReset} {...attempt} />}
+      {/* In another tab, because leaving this one would lose what is not saved. */}
+      <ProviderLinks providers={providers} returnTo="/" alternative={password} newTab />
+      <ProvidersFailed retry={retry} />
+    </>
+  );
 }

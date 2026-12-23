@@ -159,6 +159,7 @@ signIn:
       key: PLOTGRES_MICROSOFT_CLIENT_SECRET
     # PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: path in the container, see extraVolumes.
     clientSecretFile: ""
+
 # -- Email -----------------------------------------------------------------------
 # For links to choose a password. Optional: without a host, Plotgres sends no email and
 # administrators hand over the links. Also needs settings.publicUrl.

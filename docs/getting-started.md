@@ -110,7 +110,7 @@ This is the same dashboard with three more questions:
 
 ## Invite a colleague
 
-Each person gets a link to choose a password. Plotgres sends it if you set up [email](configuration.md#email). Otherwise you give it to them yourself.
+Each person gets a link to choose a password. Plotgres sends it if you set up [email](configuration.md#email). Otherwise you give it to them yourself. People can also [sign in through a provider](sign-in.md), such as Google.
 
 1. Open **Users**, then **Add user**. Enter the name and the email, and choose a role.
 2. With email, Plotgres sends the link. Without it, or if you do not want that, Plotgres shows the link once. Copy it, and send it in a way that only this person can read: whoever has it can use it.

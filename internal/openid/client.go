@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +19,20 @@ const (
 	maxResponseSize = 1 << 20
 )
 
-type dialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+type dialFunc func(ctx context.Context, host string, port uint16) (net.Conn, error)
+
+// forHTTP makes dial fit an http.Transport.
+func (dial dialFunc) forHTTP(ctx context.Context, _, address string) (net.Conn, error) {
+	host, service, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, fmt.Errorf("address of the provider: %w", err)
+	}
+	port, err := strconv.ParseUint(service, 10, 16)
+	if err != nil {
+		return nil, fmt.Errorf("port of the provider: %w", err)
+	}
+	return dial(ctx, host, uint16(port))
+}
 
 // newClient returns a client for the servers of one provider. dial applies the policy for
 // outbound connections, which a proxy would get around. No provider has to redirect
@@ -27,7 +41,7 @@ func newClient(dial dialFunc, issuer string) *http.Client {
 	return &http.Client{
 		Timeout: requestTimeout,
 		Transport: &limitedTransport{issuer, &http.Transport{
-			DialContext:            dial,
+			DialContext:            dial.forHTTP,
 			ForceAttemptHTTP2:      true,
 			TLSHandshakeTimeout:    requestTimeout / 2,
 			MaxResponseHeaderBytes: 64 << 10,

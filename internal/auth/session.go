@@ -153,7 +153,11 @@ func deleteSessions(ctx context.Context, tx pgx.Tx, condition string, args ...an
 // Otherwise a session that was just ended could still end others or change its
 // user. The transaction must have locked the user, as whoever ends sessions does.
 func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	return checkSession(r.Context(), tx, server.CurrentUser(r.Context()))
+}
+
+// checkSession is the same for a public route, which finds the user itself.
+func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
 	// Not by the token: it changes with the password, see renewSession.
 	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.sessions s WHERE s.id = $1 AND s.user_id = $2 AND "+access.ValidSession, user.SessionID, user.ID)
 	if err != nil {

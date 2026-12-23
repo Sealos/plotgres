@@ -78,15 +78,21 @@ func (m Methods) label(issuer string) string {
 	return issuer
 }
 
-// canConnect reports whether a provider may vouch for an email, and is not one of those that
-// the user is connected to.
-func (m Methods) canConnect(email string, connected []string) bool {
+// connecting returns the names of the providers that may vouch for an email. Those that the
+// user is connected to are left out.
+func (m Methods) connecting(email string, connected []string) (names []string) {
 	_, domain, _ := strings.Cut(email, "@")
-	return isASCII(email) && slices.ContainsFunc(m.Providers, func(p Provider) bool {
-		return slices.ContainsFunc(p.Issuers, func(i Issuer) bool {
+	if !isASCII(email) {
+		return nil
+	}
+	for _, p := range m.Providers {
+		if slices.ContainsFunc(p.Issuers, func(i Issuer) bool {
 			return slices.Contains(i.Domains, domain) && !slices.Contains(connected, i.URL)
-		})
-	})
+		}) {
+			names = append(names, p.Name)
+		}
+	}
+	return names
 }
 
 func isASCII(text string) bool {
@@ -142,7 +148,7 @@ func (s *Service) SignInFrom(w http.ResponseWriter, r *http.Request, provider st
 	)
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
-			if user, err = findPerson(ctx, tx, person, provider); err != nil {
+			if user, err = s.findPerson(ctx, tx, person, provider); err != nil {
 				return err
 			}
 			if session, err = createSessionWithoutPassword(ctx, tx, user.ID); err != nil {
@@ -185,7 +191,7 @@ func reasonOf(err error) string {
 
 // findPerson returns the user of a person, locked, and connects or creates one if that is
 // allowed. The user is returned even with an error if they are known.
-func findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (user accountBody, err error) {
+func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (user accountBody, err error) {
 	user, err = findIdentity(ctx, tx, person)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return user, err
@@ -206,7 +212,7 @@ func findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) 
 		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active, &byEmail)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return createPerson(ctx, tx, person, provider)
+		return s.createPerson(ctx, tx, person, provider)
 	case err != nil:
 		return accountBody{}, fmt.Errorf("find the user by email: %w", err)
 	case !active:
@@ -225,7 +231,7 @@ func findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) 
 		return user, errNotByEmail
 	}
 	// Whoever has the link is not needed any more to get in, and may be someone else.
-	if err := deletePasswordLink(ctx, tx, user.ID); err != nil {
+	if err := deletePasswordLinks(ctx, tx, user.ID); err != nil {
 		return user, err
 	}
 	return user, addIdentity(ctx, tx, person, provider, user, audit.IdentityAdded)
@@ -269,7 +275,7 @@ func findIdentity(ctx context.Context, tx pgx.Tx, person Person) (user accountBo
 	return user, nil
 }
 
-func createPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (accountBody, error) {
+func (s *Service) createPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (accountBody, error) {
 	if person.NewRole == "" {
 		return accountBody{}, errNoAccount
 	}
@@ -286,7 +292,7 @@ func createPerson(ctx context.Context, tx pgx.Tx, person Person, provider string
 	if err != nil {
 		return accountBody{}, err
 	}
-	created, err := insertUser(ctx, tx, a, nil)
+	created, err := s.insertUser(ctx, tx, a, nil)
 	if err != nil {
 		return accountBody{}, err
 	}
@@ -380,10 +386,10 @@ func (s *Service) AddIdentityFrom(w http.ResponseWriter, r *http.Request, userID
 			if err := lockUser(ctx, tx, userID); err != nil {
 				return err
 			}
-			if err := s.checkSession(tx, r, userID); err != nil {
+			if err := checkSession(ctx, tx, current); err != nil {
 				return err
 			}
-			return connectIdentity(ctx, tx, person, provider, accountBody(current))
+			return connectIdentity(ctx, tx, person, provider, accountOf(current))
 		})
 	}
 	attempt.outcome(ctx, err)

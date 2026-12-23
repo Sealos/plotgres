@@ -26,6 +26,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
@@ -58,6 +59,8 @@ type issuerServer struct {
 	broken   bool
 	post     bool // The client is registered for client_secret_post.
 	metadata object
+	// answering runs before a code is exchanged, if it is set.
+	answering func()
 }
 
 func newKey(t *testing.T) *rsa.PrivateKey {
@@ -114,6 +117,9 @@ func (i *issuerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/userinfo"):
 		reply(http.StatusOK, i.info)
 	case strings.HasSuffix(r.URL.Path, "/token"):
+		if i.answering != nil {
+			i.answering()
+		}
 		id, given, _ := r.BasicAuth()
 		if i.post {
 			id, given = r.PostFormValue("client_id"), r.PostFormValue("client_secret")
@@ -221,7 +227,7 @@ func openApp(t *testing.T, databaseURL string, methods config.SignIn, google, mi
 		providers = append(providers, newProvider(c, google, microsoft))
 	}
 	a := &app{t: t, db: metadata.Pool(), logs: logs}
-	a.auth = auth.New(a.db, logger, origin, auth.Methods{PasswordsOff: methods.PasswordsOff, Providers: providers.Methods(origin)})
+	a.auth = auth.New(a.db, logger, origin, delivery.New(a.db, logger), auth.Methods{PasswordsOff: methods.PasswordsOff, Providers: providers.Methods(origin)})
 	a.openid = New(a.auth, logger, keys, dialer, origin, providers)
 	srv, err := server.New(server.Options{Logger: logger, PublicOrigin: origin, Authenticate: a.auth.Authenticate, Routes: append(a.auth.Routes(), a.openid.Routes()...)})
 	if err != nil {

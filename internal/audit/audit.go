@@ -37,9 +37,10 @@ const (
 	PasswordSet         Action = "password_set" // by an administrator
 	PasswordLinkCreated Action = "password_link_created"
 	PasswordEmailAsked  Action = "password_email_requested"
-	PasswordForgotten   Action = "password_forgotten" // someone asked for a link at the sign-in
-	PasswordReset       Action = "password_reset"     // removed by an administrator
-	PasswordChosen      Action = "password_chosen"    // with a link
+	InvitationAsked     Action = "invitation_requested" // an email that says how to sign in without a password
+	PasswordForgotten   Action = "password_forgotten"   // someone asked for a link at the sign-in
+	PasswordReset       Action = "password_reset"       // removed by an administrator
+	PasswordChosen      Action = "password_chosen"      // with a link
 
 	AccessGranted Action = "access_granted"
 	AccessRemoved Action = "access_removed"
@@ -60,7 +61,7 @@ const (
 // kinds group the actions, to filter by them.
 var kinds = map[string][]Action{
 	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded},
-	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, PasswordForgotten, PasswordReset, PasswordChosen,
+	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
 		AccountStarted, IdentityAdded, IdentityRemoved},
 	"access":     {AccessGranted, AccessRemoved, ScheduleReassigned, ScheduleResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},

@@ -4,7 +4,7 @@ People can sign in with an account that they already have at Google, at Microsof
 
 **`PLOTGRES_PUBLIC_URL` is required**, because the provider sends people back to this address. [Add or change a setting](configuration.md#add-or-change-a-setting) says where to write the variables. With Kubernetes, use [the values of the chart](kubernetes.md#sign-in-providers).
 
-If a setting is missing or wrong, Plotgres does not start, and the log says what to change. Administrators see what is set under **Users**, then **Sign-in**. Secrets are not shown there.
+If a setting is missing or wrong, Plotgres does not start, and the log says what to change. Administrators see what is set under **Settings**. Secrets are not shown there.
 
 ## Who can sign in
 
@@ -155,7 +155,7 @@ PLOTGRES_OIDC_DEFAULT_ROLE=viewer
 
 ## Turn off passwords
 
-With `PLOTGRES_PASSWORD_SIGN_IN=false`, people can sign in only through a provider. Passwords stay stored, but do not work, and there are no links to choose one. It needs a provider that can find people by their email, so one of the `ALLOWED_DOMAINS` settings has to be set.
+With `PLOTGRES_PASSWORD_SIGN_IN=false`, people can sign in only through a provider. Passwords stay stored, but do not work, and there are no links to choose one, also not [by email](configuration.md#email). An invitation by email then says how to sign in, if a provider has the domain of the person in its list. It needs a provider that can find people by their email, so one of the `ALLOWED_DOMAINS` settings has to be set.
 
 Do it in this order:
 
@@ -199,7 +199,7 @@ The page says what the person can do. The log of Plotgres says the rest, in the 
 
 | Message or entry | Reason |
 |---|---|
-| The provider shows an error about the redirect address | It is not registered exactly as Plotgres sends it. Compare it with the one under **Users**, then **Sign-in** |
+| The provider shows an error about the redirect address | It is not registered exactly as Plotgres sends it. Compare it with the one under **Settings** |
 | "This sign-in did not start in this browser" | More than 10 minutes passed, cookies are blocked, or the page was opened at another address than `PLOTGRES_PUBLIC_URL` |
 | "No account in Plotgres is connected to you" | There is no `DEFAULT_ROLE` and nobody added this email, the provider did not verify the email, or its domain is not in the list for Google |
 | "This account cannot be used here" | The account is not in the domains or tenants of the settings, or the provider does not say that its email is verified. The log says which |

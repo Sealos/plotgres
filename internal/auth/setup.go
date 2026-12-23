@@ -88,7 +88,7 @@ func (s *Service) getSetup(w http.ResponseWriter, r *http.Request) {
 		Needed bool `json:"needed"`
 		// PasswordReset is whether people can ask for a new password by email.
 		PasswordReset bool `json:"password_reset"`
-	}{needed, s.outbox.Has(delivery.Email)})
+	}{needed, !s.methods.PasswordsOff && s.outbox.Has(delivery.Email)})
 }
 
 type setupInput struct {
@@ -153,7 +153,7 @@ func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, s
 		if _, err := tx.Exec(ctx, "UPDATE plotgres.instance_settings SET setup_token_hash = NULL"); err != nil {
 			return err
 		}
-		if user, err = insertUser(ctx, tx, account, &passwordHash); err != nil {
+		if user, err = s.insertUser(ctx, tx, account, &passwordHash); err != nil {
 			return err
 		}
 		if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {

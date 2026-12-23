@@ -75,7 +75,7 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 		// Disconnect is true by default if there is a password to reset: whoever knew it can
 		// have connected a provider of their own.
 		Disconnect *bool `json:"disconnect_providers"`
-		SendEmail   bool  `json:"send_email"`
+		SendEmail  bool  `json:"send_email"`
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return
@@ -137,7 +137,7 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 				if hasPassword {
 					kind = delivery.PasswordReset
 				}
-				return s.emailLink(ctx, tx, kind, id, name, email)
+				return s.addMessage(ctx, tx, kind, id, name, email)
 			}
 			if link, err = createPasswordLink(ctx, tx, linksFromAdministrators, id, passwordLinkLifetime); err != nil || hasPassword {
 				return err
@@ -188,10 +188,10 @@ func (s *Service) RecoverAdministrator(ctx context.Context, email string) (recov
 		if err != nil {
 			return err
 		}
-		if err := revokeSessions(ctx, tx, id); err != nil {
+		if err := revokeAccess(ctx, tx, id); err != nil {
 			return err
 		}
-		if link, err = createPasswordLink(ctx, tx, id); err != nil {
+		if link, err = createPasswordLink(ctx, tx, linksFromAdministrators, id, passwordLinkLifetime); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordReset, Target: audit.User(id, name)})

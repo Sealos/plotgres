@@ -16,6 +16,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -114,7 +115,9 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 		return err
 	}
 	defer metadata.Close()
-	authentication := auth.New(metadata.Pool(), slog.New(slog.DiscardHandler), cfg.PublicOrigin, auth.Methods{
+	logger := slog.New(slog.DiscardHandler)
+	// It has no channel, because this command sends nothing.
+	authentication := auth.New(metadata.Pool(), logger, cfg.PublicOrigin, delivery.New(metadata.Pool(), logger), auth.Methods{
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: openid.Providers(cfg.SignIn.Providers).Methods(cfg.PublicOrigin),
 	})
 	recovery, err := authentication.RecoverAdministrator(ctx, email)

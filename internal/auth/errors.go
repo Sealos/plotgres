@@ -27,17 +27,18 @@ var (
 	errSessionNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such session. It may have ended already."}
 	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
 
-	errRecipientNotAllowed = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "recipient_not_allowed", Message: "Plotgres may not send email to this domain. Give the person the link yourself, or ask whoever runs Plotgres to change PLOTGRES_SMTP_ALLOWED_DOMAINS."}
-	errPasswordsOff       = &server.APIError{Status: http.StatusForbidden, Code: "password_sign_in_off", Message: "Signing in with a password is turned off on this server."}
-	errNoAccount          = &server.APIError{Status: http.StatusForbidden, Code: "no_account", Message: "No account in Plotgres is connected to you. Ask an administrator to add you. If you have a password for Plotgres, sign in with it and connect this provider on the page of your account."}
-	errDeactivated        = &server.APIError{Status: http.StatusForbidden, Code: "account_deactivated", Message: "Your account is deactivated. Ask an administrator."}
-	errOtherIdentity      = &server.APIError{Status: http.StatusConflict, Code: "other_identity", Message: "Your account in Plotgres is connected to someone else at this provider. Ask an administrator to remove that connection."}
-	errNotByEmail         = &server.APIError{Status: http.StatusConflict, Code: "not_by_email", Message: "There is an account in Plotgres with your email, but it is not connected to you. If it is yours, sign in with your password and connect this provider on the page of your account, or ask an administrator."}
-	errIdentityTaken      = &server.APIError{Status: http.StatusConflict, Code: "identity_taken", Message: "Another account in Plotgres is already connected to this one."}
-	errIdentityNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such connection to a provider."}
-	errOnlyIdentity       = &server.APIError{Status: http.StatusConflict, Code: "only_way_in", Message: "You have no password to sign in with, so you would not get in again. Ask an administrator."}
-	errAdministratorFirst = &server.APIError{Status: http.StatusForbidden, Code: "setup_needed", Message: "Plotgres is not set up yet. Create the administrator first, with the token from the server log."}
-	errNotForThem         = &server.APIError{Status: http.StatusForbidden, Code: "other_person", Message: "Someone else is signed in at this browser now. Start again from your account."}
+	errRecipientNotAllowed = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "recipient_not_allowed", Message: "Plotgres may not send email to this domain. Tell the person yourself, without email, or ask whoever runs Plotgres to change PLOTGRES_SMTP_ALLOWED_DOMAINS."}
+	errNoProvider          = &server.APIError{Status: http.StatusUnprocessableEntity, Code: "no_provider_for_email", Message: "No sign-in provider can connect this email with the current settings, so there is nothing to tell this person yet."}
+	errPasswordsOff        = &server.APIError{Status: http.StatusForbidden, Code: "password_sign_in_off", Message: "Signing in with a password is turned off on this server."}
+	errNoAccount           = &server.APIError{Status: http.StatusForbidden, Code: "no_account", Message: "No account in Plotgres is connected to you. Ask an administrator to add you. If you have a password for Plotgres, sign in with it and connect this provider on the page of your account."}
+	errDeactivated         = &server.APIError{Status: http.StatusForbidden, Code: "account_deactivated", Message: "Your account is deactivated. Ask an administrator."}
+	errOtherIdentity       = &server.APIError{Status: http.StatusConflict, Code: "other_identity", Message: "Your account in Plotgres is connected to someone else at this provider. Ask an administrator to remove that connection."}
+	errNotByEmail          = &server.APIError{Status: http.StatusConflict, Code: "not_by_email", Message: "There is an account in Plotgres with your email, but it is not connected to you. If it is yours, sign in with your password and connect this provider on the page of your account, or ask an administrator."}
+	errIdentityTaken       = &server.APIError{Status: http.StatusConflict, Code: "identity_taken", Message: "Another account in Plotgres is already connected to this one."}
+	errIdentityNotFound    = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such connection to a provider."}
+	errOnlyIdentity        = &server.APIError{Status: http.StatusConflict, Code: "only_way_in", Message: "You have no password to sign in with, so you would not get in again. Ask an administrator."}
+	errAdministratorFirst  = &server.APIError{Status: http.StatusForbidden, Code: "setup_needed", Message: "Plotgres is not set up yet. Create the administrator first, with the token from the server log."}
+	errNotForThem          = &server.APIError{Status: http.StatusForbidden, Code: "other_person", Message: "Someone else is signed in at this browser now. Start again from your account."}
 
 	// ErrNotConfirmed is for an answer of a provider that does not prove who someone is.
 	ErrNotConfirmed = &server.APIError{Status: http.StatusForbidden, Code: "sign_in_not_confirmed", Message: "The provider did not confirm who you are. Start again. If it happens again, the server log says why."}

@@ -12,7 +12,7 @@ export const roleOptions: readonly { value: Role; label: string }[] = [
 export const startPage = { to: "/", label: "Go to the start page" };
 
 /** The fields of a user, by the code of the error about them. */
-export const userErrorFields = { invalid_name: "name", invalid_email: "email", email_taken: "email", recipient_not_allowed: "email", invalid_role: "role" };
+export const userErrorFields = { invalid_name: "name", invalid_email: "email", email_taken: "email", recipient_not_allowed: "email", no_provider_for_email: "email", invalid_role: "role" };
 
 export function UserStatus({ user: { active, has_password, has_identity }, passwords = true }: { user: UserAccount; passwords?: boolean | undefined }) {
   if (!active) {

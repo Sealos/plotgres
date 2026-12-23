@@ -65,7 +65,7 @@ func (s *Service) scanUser(row pgx.CollectableRow) (userBody, error) {
 		user.HasIdentity = user.HasIdentity || s.methods.opens(issuer, user.Domains[i])
 		user.ConnectedProviders = append(user.ConnectedProviders, s.methods.label(issuer))
 	}
-	user.CanAllowEmail = user.Active && !user.ConnectByEmail && s.methods.canConnect(user.Email, user.Issuers)
+	user.CanAllowEmail = user.Active && !user.ConnectByEmail && len(s.methods.connecting(user.Email, user.Issuers)) > 0
 	return user, err
 }
 
@@ -130,11 +130,11 @@ func checkPasswordSize(password string) error {
 }
 
 // insertUser adds a user without a password if passwordHash is nil.
-func insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash *string) (userBody, error) {
+func (s *Service) insertUser(ctx context.Context, tx pgx.Tx, a account, passwordHash *string) (userBody, error) {
 	rows, _ := tx.Query(ctx, `
 		INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ($1, $2, $3, $4)
 		RETURNING `+userColumns, a.email, a.name, a.role, passwordHash)
-	user, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[userBody])
+	user, err := pgx.CollectExactlyOneRow(rows, s.scanUser)
 	if err != nil {
 		return userBody{}, emailTakenOr(err, "insert user")
 	}
@@ -221,14 +221,15 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 // createUser returns a link to choose a password, unless the request has one or wants
-// the link to be sent, or passwords are turned off.
+// the link to be sent. While passwords are turned off there is no link, and the email says
+// how to sign in through a provider.
 func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email    string      `json:"email"`
 		Name     string      `json:"name"`
 		Role     server.Role `json:"role"`
 		Password *string     `json:"password"`
-		// SendEmail sends the link to the person instead of returning it.
+		// SendEmail sends an invitation to the person instead of returning the link.
 		SendEmail bool `json:"send_email"`
 	}
 	if !server.ReadJSON(w, r, &input) {
@@ -257,23 +258,29 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 		}
 		if input.SendEmail {
 			if passwordHash != nil {
-				return server.Invalid("invalid_send_email", "Send either a password or send_email, because the email has a link to choose one.")
+				return server.Invalid("invalid_send_email", "Send either a password or send_email, because an email is for someone who has none.")
 			}
 			if err := s.checkRecipient(account.email); err != nil {
 				return err
 			}
+			if s.methods.PasswordsOff && len(s.methods.connecting(account.email, nil)) == 0 {
+				return errNoProvider
+			}
 		}
 		return s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
-			if created.userBody, err = insertUser(ctx, tx, account, passwordHash); err != nil {
+			if created.userBody, err = s.insertUser(ctx, tx, account, passwordHash); err != nil {
 				return err
 			}
 			role := string(created.Role)
 			err := recordOn(ctx, tx, audit.UserCreated, created.ID, created.Name, audit.Change{Field: "role", New: &role})
-			if err != nil || passwordHash != nil || s.methods.PasswordsOff {
+			if err != nil || passwordHash != nil {
 				return err
 			}
 			if input.SendEmail {
-				return s.emailLink(ctx, tx, delivery.Invitation, created.ID, created.Name, created.Email)
+				return s.addMessage(ctx, tx, delivery.Invitation, created.ID, created.Name, created.Email)
+			}
+			if s.methods.PasswordsOff {
+				return nil
 			}
 			link, err := createPasswordLink(ctx, tx, linksFromAdministrators, created.ID, passwordLinkLifetime)
 			if err != nil {

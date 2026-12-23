@@ -96,31 +96,23 @@ func (d *Dialer) resolve(ctx context.Context, host string) ([]string, error) {
 	return checked, nil
 }
 
-<<<<<<< HEAD
-// Dial connects to host:port under the same policy, for protocols other than that of
-// PostgreSQL.
-func (d *Dialer) Dial(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, &Error{Category: NotAllowed, err: err}
-	}
-=======
 // Dial connects to something other than PostgreSQL under the same policy. The error is
 // an Error if it has a category.
 func (d *Dialer) Dial(ctx context.Context, host string, port uint16) (net.Conn, error) {
->>>>>>> origin/email-delivery
+	ctx, cancel := context.WithTimeout(ctx, attemptTimeout)
+	defer cancel()
 	addresses, err := d.resolve(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-<<<<<<< HEAD
 	var failures []error
-	for _, checked := range addresses {
+	for i, address := range addresses {
 		conn, err := func() (net.Conn, error) {
-			// Leaves time for the next address if nothing answers at this one.
-			attempt, cancel := context.WithTimeout(ctx, attemptTimeout/3)
+			// One that does not answer leaves the others their share of the time.
+			deadline, _ := ctx.Deadline()
+			attempt, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(addresses)-i))
 			defer cancel()
-			return d.dial(attempt, network, net.JoinHostPort(checked, port))
+			return d.dial(attempt, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port))))
 		}()
 		if err == nil {
 			return conn, nil
@@ -142,19 +134,6 @@ func (d *Dialer) Allowing(names ...string) *Dialer {
 		wider.names = append(wider.names, normalizeHost(name))
 	}
 	return &wider
-=======
-	for _, address := range addresses {
-		// One that does not answer must not take the time of the others.
-		attempt, cancel := context.WithTimeout(ctx, attemptTimeout)
-		var conn net.Conn
-		conn, err = d.dial(attempt, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port))))
-		cancel()
-		if err == nil {
-			return conn, nil
-		}
-	}
-	return nil, Categorize(err)
->>>>>>> origin/email-delivery
 }
 
 // Config returns the settings for pgconn. pgconn also uses them to send cancel

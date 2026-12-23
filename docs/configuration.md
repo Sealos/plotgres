@@ -174,7 +174,7 @@ If an address is refused, the message tells administrators why and what helps.
 
 ## Email
 
-With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. Without one, administrators hand over the links, and nothing else is missing. Every provider of email has an SMTP server, so no particular one is needed.
+With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. Without one, administrators hand over the links, and nothing else is missing. While [passwords are turned off](sign-in.md#turn-off-passwords), new users get a message that says how to sign in, and no one gets a link to choose a password. Every provider of email has an SMTP server, so no particular one is needed.
 
 Four settings are usually enough, besides the [public address](#the-public-address):
 

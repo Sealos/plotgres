@@ -639,6 +639,27 @@ func TestAddingAProviderToAnAccount(t *testing.T) {
 	a.browser().signIn(i, "oidc", i.url, nil).wantError("no_account")
 }
 
+// A session that ends while the provider answers must not connect anyone any more.
+func TestAnEndedSessionAddsNoProvider(t *testing.T) {
+	t.Parallel()
+	i := newIssuerServer(t)
+	a := newApp(t, with(openID(i.url)), "", "")
+	admin := a.session(a.user("admin@example.com", "administrator"))
+	id := admin.send("POST", "/api/users", object{"email": "ada@example.org", "name": "Ada", "role": "viewer", "password": password}).want(http.StatusCreated).body["id"].(string)
+	ada := a.session(id)
+	address := ada.send("POST", "/api/account/identities/oidc", object{"password": password}).want(http.StatusOK).body["url"].(string)
+	code, state := i.approve(address, i.url, object{"email": "ada@example.org", "email_verified": true})
+	i.set(func() {
+		i.answering = func() { a.exec("DELETE FROM plotgres.sessions WHERE user_id = $1", id) }
+	})
+	if got := ada.complete("oidc", code, state); got.status != http.StatusUnauthorized {
+		t.Errorf("status %d, %v", got.status, got.body)
+	}
+	if n := a.text("SELECT count(*) FROM plotgres.user_identities"); n != "0" {
+		t.Errorf("%s identities", n)
+	}
+}
+
 func TestPasswordsOff(t *testing.T) {
 	t.Parallel()
 	i := newIssuerServer(t)
