@@ -109,7 +109,7 @@ func (s *Service) placesOn(ctx context.Context, tx pgx.Tx, user server.User, con
 		paused := s.isForbidden() || !l.works || !shows[l.maker] || l.questionArchived || !library.MaySee(visitorOf(l.maker), l.questionFolder, l.questionOwner)
 		seesDashboard := !l.dashboardArchived && library.MaySee(user, l.dashboardFolder, l.dashboardOwner)
 		seesQuestion := !l.questionArchived && library.MaySee(user, l.questionFolder, l.questionOwner)
-		if paused && !(seesDashboard && seesQuestion) {
+		if paused && (!seesDashboard || !seesQuestion) {
 			continue
 		}
 		k := key{l.dashboard.ID, l.question.ID, paused}
