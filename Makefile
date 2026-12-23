@@ -213,6 +213,12 @@ smoke-test: image ## Test the container image against a fresh PostgreSQL
 quick-start: ## Follow the installation and the first steps of docs on clean machines, with the released image
 	node e2e/quick-start/run.ts
 
+# See docs/benchmarks.md for SET, MACHINE, ROUNDS, TRIAL, BEFORE, AFTER and BENCHMARK_PORT.
+.PHONY: benchmark
+benchmark: ## Measure what Plotgres needs, beside its last release or, with SET=products, beside others
+	node --test e2e/benchmark/*.test.ts
+	node e2e/benchmark/run.ts
+
 # What fails and what is only reported: see scripts/scan.sh.
 .PHONY: scan-go
 scan-go: ## Look for known vulnerabilities in the Go code
