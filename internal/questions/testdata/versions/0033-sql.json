@@ -1,0 +1,110 @@
+{
+  "connection_id": "f7935a40-ac2c-4074-9eb8-0a3ca9f1c5a8",
+  "name": "Question",
+  "description": "Text",
+  "kind": "sql",
+  "sql": "SELECT {{country}}::text, {{city}}::text[], {{place}}::text",
+  "definition": null,
+  "parameters": [
+    {
+      "name": "country",
+      "label": "Country",
+      "type": "text",
+      "default_value": "IT",
+      "required": false,
+      "choices": {
+        "from": "values",
+        "only": true,
+        "values": [
+          {
+            "value": "IT",
+            "label": "Italy"
+          },
+          {
+            "value": "DE",
+            "label": "Germany"
+          }
+        ]
+      }
+    },
+    {
+      "name": "city",
+      "label": "",
+      "type": "text",
+      "default_value": null,
+      "multiple": true,
+      "default_values": [
+        "Rome"
+      ],
+      "required": false,
+      "choices": {
+        "from": "question",
+        "question_id": "7668d693-134f-497a-9f3f-edcef26a7819",
+        "value_column": "city",
+        "label_column": "city",
+        "depends_on": [
+          {
+            "on": "country",
+            "target": "country"
+          }
+        ]
+      }
+    },
+    {
+      "name": "place",
+      "label": "",
+      "type": "text",
+      "default_value": "x",
+      "required": true,
+      "choices": {
+        "from": "column",
+        "schema": "public",
+        "table": "places",
+        "value_column": "city",
+        "label_column": "name",
+        "depends_on": [
+          {
+            "on": "country",
+            "target": "country"
+          }
+        ]
+      }
+    }
+  ],
+  "visualization": {
+    "type": "bar",
+    "x_column": "a",
+    "group_column": "b",
+    "compare_column": null,
+    "combine": "sum",
+    "stacked": true,
+    "show_legend": true,
+    "show_labels": true,
+    "show_totals": true,
+    "x_title": "X",
+    "y_title": "Y",
+    "y_min": 1,
+    "y_max": 9,
+    "number_style": "compact",
+    "decimals": 2,
+    "number_prefix": "<",
+    "number_suffix": ">",
+    "date_style": "iso",
+    "series": [
+      {
+        "column": "c",
+        "label": "C",
+        "color": 3
+      },
+      {
+        "column": "d",
+        "label": "",
+        "color": null
+      }
+    ]
+  },
+  "tags": [
+    "a",
+    "b"
+  ]
+}

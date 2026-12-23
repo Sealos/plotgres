@@ -42,6 +42,7 @@ import (
 	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/tokens"
+	"github.com/Sealos/plotgres/internal/versions"
 )
 
 const bytesPerMegabyte = 1_000_000
@@ -77,7 +78,10 @@ type modules struct {
 
 // kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
 // on what concerns the alerts and reports too.
-type kept struct{ *results.Service }
+type kept struct {
+	*results.Service
+	versions versions.Keeper
+}
 
 func (k kept) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
 	return errors.Join(k.Service.QuestionDeleted(ctx, tx, questionID), alerts.QuestionDeleted(ctx, tx, questionID))
@@ -101,6 +105,10 @@ func (kept) DashboardRestored(ctx context.Context, tx pgx.Tx, dashboardID string
 
 func (kept) DashboardDeleted(ctx context.Context, tx pgx.Tx, dashboardID string) error {
 	return reports.DashboardDeleted(ctx, tx, dashboardID)
+}
+
+func (k kept) DashboardChanging(ctx context.Context, tx pgx.Tx, dashboardID string) error {
+	return dashboards.KeepVersion(ctx, tx, k.versions, dashboardID)
 }
 
 func (kept) CopyQuestion(ctx context.Context, tx pgx.Tx, questionID, ownerID string) (string, error) {
@@ -157,27 +165,29 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		Bytes: int64(cfg.ResultMegabytes) * bytesPerMegabyte, TotalBytes: int64(cfg.ResultTotalMegabytes) * bytesPerMegabyte,
 		Schedules: cfg.SchedulesPerUser,
 	}, calendars)
+	keeper := versions.Keeper{Most: cfg.VersionCount}
+	content := kept{stored, keeper}
 	m := &modules{
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
 		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
 		samlProvider:   samlProvider,
-		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, kept{stored}),
+		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, content),
 		results:        stored,
 		calendars:      calendars,
-		dashboards:     dashboards.New(db, logger, authentication.Recheck),
+		dashboards:     dashboards.New(db, logger, authentication.Recheck, keeper),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
-			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows),
+			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows), versions.Retention(cfg.VersionDays),
 				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention()})...),
 		email:  email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
 		slack:  workspace,
 		outbox: outbox,
 	}
-	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
+	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, content)
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
-	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored}, calendars)
+	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, content, calendars, keeper)
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)

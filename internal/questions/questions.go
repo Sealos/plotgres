@@ -26,6 +26,7 @@ import (
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/versions"
 )
 
 // MaxSQLLength is in characters.
@@ -151,6 +152,7 @@ type Service struct {
 	results  Results
 	// calendars say with which day weeks begin, for the SQL that people see.
 	calendars *calendar.Source
+	versions  versions.Keeper
 }
 
 // Results is told when what is stored for a question is not its answer any more, in the
@@ -161,8 +163,8 @@ type Results interface {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source) *Service {
-	return &Service{db, logger, recheck, newCompiler(catalogs), results, calendars}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source, keeper versions.Keeper) *Service {
+	return &Service{db, logger, recheck, newCompiler(catalogs), results, calendars, keeper}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -175,6 +177,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/questions", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
+		{Method: http.MethodGet, Path: "/api/questions/{id}/versions", Access: server.Editor, Handler: http.HandlerFunc(s.listVersions)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/versions/{version}/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restoreVersion)},
 	}...)
 }
 
@@ -376,7 +380,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, q.For(level))
 }
 
-// input is a question as an editor sends it.
+// input is a question as an editor sends it. An earlier version is one too, see contentOf.
 type input struct {
 	ConnectionID  string                 `json:"connection_id"`
 	Name          string                 `json:"name"`
@@ -388,13 +392,15 @@ type input struct {
 	Visualization Visualization          `json:"visualization"`
 	// FolderID is where a new question goes, or empty for the folder at the top. It is ignored for others,
 	// which are moved with the library.
-	FolderID string `json:"folder_id"`
+	FolderID string `json:"folder_id,omitempty"`
 	// Tags stay as they are if they are left out.
 	Tags *[]string `json:"tags"`
 	// KnownTags are those from which the editor began, see library.WriteTags.
-	KnownTags []string `json:"known_tags"`
+	KnownTags []string `json:"known_tags,omitempty"`
 	// Version is the one that was edited. It is ignored for a new question.
-	Version int `json:"version"`
+	Version int `json:"version,omitempty"`
+	// restores is the earlier version that this is, or nil.
+	restores *int
 }
 
 var errVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
@@ -578,11 +584,14 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 			return "", errNobodyToName
 		}
 	}
+	if err := s.versions.Keep(ctx, tx, library.Question, q.ID, contentOf(q)); err != nil {
+		return "", err
+	}
 	_, err = tx.Exec(ctx, `
 			UPDATE plotgres.questions
-			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(), updated_by = $7, updated_with_token = $8,
+			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(), updated_by = $7, updated_with_token = $8, restored_from = $9,
 				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
-			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil)
+			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil, in.restores)
 	if err == nil && !same {
 		err = s.results.QuestionChanged(ctx, tx, q.ID)
 	}

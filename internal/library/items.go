@@ -509,6 +509,7 @@ func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next
 			return nil, err
 		}
 		// With another version, so that an editor who has the dashboard open does not put the old question back.
+		// Nobody changed what the dashboard shows, so its history does not have the one before.
 		_, err = tx.Exec(ctx, `
 			WITH changed AS (UPDATE plotgres.cards SET question_id = $2 WHERE question_id = $1 AND dashboard_id = ANY ($3) RETURNING dashboard_id)
 			UPDATE plotgres.dashboards d SET version = version + 1, updated_by = `+EditorOf("d")+` WHERE id IN (SELECT dashboard_id FROM changed)`, i.ID, id, dashboards)

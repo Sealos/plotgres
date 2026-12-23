@@ -1,0 +1,104 @@
+{
+  "name": "Every",
+  "description": "Text",
+  "refresh_seconds": 60,
+  "tags": [
+    "a",
+    "b"
+  ],
+  "filters": [
+    {
+      "id": "766b5d06-0316-4058-b46a-de79babe9abf",
+      "name": "country",
+      "label": "Country",
+      "type": "text",
+      "default_value": "IT",
+      "choices": {
+        "from": "values",
+        "only": true,
+        "values": [
+          {
+            "value": "IT",
+            "label": "Italy"
+          },
+          {
+            "value": "DE",
+            "label": "Germany"
+          }
+        ]
+      }
+    },
+    {
+      "id": "c9b51612-1525-4a3c-9a19-0138ca6320c7",
+      "name": "city",
+      "label": "",
+      "type": "text",
+      "default_value": null,
+      "multiple": true,
+      "default_values": [
+        "Rome"
+      ],
+      "choices": {
+        "from": "question",
+        "question_id": "7668d693-134f-497a-9f3f-edcef26a7819",
+        "value_column": "city",
+        "label_column": "city",
+        "depends_on": [
+          {
+            "on": "country",
+            "target": "country"
+          }
+        ]
+      }
+    },
+    {
+      "id": "83d37911-06d4-4647-8fc5-b363ab530bed",
+      "name": "place",
+      "label": "",
+      "type": "text",
+      "default_value": null,
+      "choices": {
+        "from": "column",
+        "connection_id": "f7935a40-ac2c-4074-9eb8-0a3ca9f1c5a8",
+        "schema": "public",
+        "table": "places",
+        "value_column": "city",
+        "label_column": "name",
+        "depends_on": [
+          {
+            "on": "country",
+            "target": "country"
+          }
+        ]
+      }
+    }
+  ],
+  "cards": [
+    {
+      "id": "aba6fa51-e858-4995-af44-912ca0843683",
+      "kind": "text",
+      "question_id": null,
+      "title": "T",
+      "body": "Words",
+      "x": 7,
+      "y": 0,
+      "width": 5,
+      "height": 2
+    },
+    {
+      "id": "6b1d9f7e-9ddf-4f74-abcb-d12bec4db456",
+      "kind": "question",
+      "question_id": "3a971709-01a8-4660-a4df-eee14311baed",
+      "title": "Title",
+      "body": null,
+      "x": 1,
+      "y": 2,
+      "width": 6,
+      "height": 4,
+      "feeds": {
+        "city": "c9b51612-1525-4a3c-9a19-0138ca6320c7",
+        "country": "766b5d06-0316-4058-b46a-de79babe9abf"
+      }
+    }
+  ]
+}

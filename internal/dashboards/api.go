@@ -232,7 +232,7 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (View, error) {
 				return "", err
 			}
 		}
-		return id, replace(ctx, tx, id, in)
+		return id, s.replace(ctx, tx, id, in)
 	})
 	return saved.view(), err
 }

@@ -135,10 +135,8 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
 	if q.Version != e.Version { // What follows is made of this version.
 		return Question{}, errVersionConflict
 	}
-	in := input{
-		ConnectionID: q.Connection.ID, Name: q.Name, Description: q.Description, Kind: q.Kind, SQL: q.SQL, Definition: q.Definition,
-		Parameters: q.Parameters, Visualization: q.Visualization, Tags: e.Tags, Version: e.Version,
-	}
+	in := contentOf(q)
+	in.Tags, in.Version = e.Tags, e.Version
 	if e.Name != nil {
 		in.Name = *e.Name
 	}

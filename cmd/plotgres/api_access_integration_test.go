@@ -59,6 +59,19 @@ func withQuestion(path string, body object) func(*api, scene) request {
 	}
 }
 
+// restored is a request for the first version of the question, which this changes before.
+func restored(question func(connection, sql string, changes ...any) object) func(*api, scene) request {
+	return func(a *api, s scene) request {
+		path := "/api/questions/" + s.question
+		a.admin.send("PUT", path, question(s.connection, "SELECT 1", "name", "New", "version", 1)).want(http.StatusOK)
+		return request{path + "/versions/1/restore", object{"version": 2}}
+	}
+}
+
+func countOn(connection, _ string, changes ...any) object {
+	return builtOn(connection, countItems, changes...)
+}
+
 var policies = map[string]policy{
 	"GET /api/sharing":                        {server.Administrator, "", 200, at("/api/sharing", nil)},
 	"PUT /api/sharing":                        {server.Administrator, "", 200, at("/api/sharing", object{"enabled": false})},
@@ -175,9 +188,17 @@ var policies = map[string]policy{
 	"DELETE /api/folders/{id}":                      {server.Editor, "", 404, at("/api/folders/{session}", nil)},
 	"POST /api/library/move":                        {server.Editor, access.SQL, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
 	// Whose it is counts too: see TestTakingOver.
-	"POST /api/library/transfer":         {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
-	"GET /api/library/owners":            {server.Editor, "", 200, at("/api/library/owners", nil)},
-	"GET /api/library/private":           {server.Administrator, "", 200, at("/api/library/private", nil)},
+	"POST /api/library/transfer":                          {server.Editor, "", 422, withQuestion("/api/library/transfer", object{"owner_id": "x"})},
+	"GET /api/library/owners":                             {server.Editor, "", 200, at("/api/library/owners", nil)},
+	"GET /api/library/private":                            {server.Administrator, "", 200, at("/api/library/private", nil)},
+	"GET /api/questions/{id}/versions":                    {server.Editor, access.SQL, 200, at("/api/questions/{question}/versions", nil)},
+	"POST /api/questions/{id}/versions/{version}/restore": {server.Editor, access.SQL, 200, restored(questionOn)},
+	"GET /api/dashboards/{id}/versions":                   {server.Editor, "", 200, at("/api/dashboards/{dashboard}/versions", nil)},
+	"POST /api/dashboards/{id}/versions/{version}/restore": {server.Editor, "", 200, func(a *api, s scene) request {
+		path := "/api/dashboards/" + s.dashboard
+		a.admin.send("PUT", path, object{"name": "New", "version": 1, "cards": []object{}}).want(http.StatusOK)
+		return request{path + "/versions/1/restore", object{"version": 2}}
+	}},
 	"GET /api/questions/{id}/usage":      {server.SignedIn, access.View, 200, at("/api/questions/{question}/usage", nil)},
 	"GET /api/dashboards/{id}/audience":  {server.Editor, "", 200, at("/api/dashboards/{dashboard}/audience", nil)},
 	"GET /api/dashboards/{id}/usage":     {server.SignedIn, "", 200, at("/api/dashboards/{dashboard}/usage", nil)},
@@ -266,10 +287,12 @@ var builderPolicies = map[string]policy{
 	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
-	"POST /api/library/archive":                     {server.Editor, access.Explore, 204, withQuestion("/api/library/archive", object{})},
-	"POST /api/library/move":                        {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
-	"POST /api/dashboards":                          policies["POST /api/dashboards"],
-	"POST /api/dashboards/{id}/cards/{card_id}/run": policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
+	"GET /api/questions/{id}/versions":                    {server.Editor, access.Explore, 200, at("/api/questions/{question}/versions", nil)},
+	"POST /api/questions/{id}/versions/{version}/restore": {server.Editor, access.Explore, 200, restored(countOn)},
+	"POST /api/library/archive":                           {server.Editor, access.Explore, 204, withQuestion("/api/library/archive", object{})},
+	"POST /api/library/move":                              {server.Editor, access.Explore, 204, withQuestion("/api/library/move", object{"folder_id": library.Top})},
+	"POST /api/dashboards":                                policies["POST /api/dashboards"],
+	"POST /api/dashboards/{id}/cards/{card_id}/run":       policies["POST /api/dashboards/{id}/cards/{card_id}/run"],
 }
 
 // want is the status that a person must get.

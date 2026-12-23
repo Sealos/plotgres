@@ -146,6 +146,8 @@ type Content interface {
 	DashboardArchived(ctx context.Context, tx pgx.Tx, dashboardID string) error
 	DashboardRestored(ctx context.Context, tx pgx.Tx, dashboardID string) error
 	DashboardDeleted(ctx context.Context, tx pgx.Tx, dashboardID string) error
+	// DashboardChanging is called before a dashboard gets another version. It is locked.
+	DashboardChanging(ctx context.Context, tx pgx.Tx, dashboardID string) error
 	// CopyQuestion makes a private copy for somebody else, without a schedule and alerts, and returns its identifier.
 	CopyQuestion(ctx context.Context, tx pgx.Tx, questionID, ownerID string) (string, error)
 }
