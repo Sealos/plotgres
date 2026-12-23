@@ -195,6 +195,8 @@ function DeleteDialog({ open, group, onClose }: { open: boolean; group: Details;
   const navigate = usePageNavigate();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
+  // Administrators have everything without the group, and who is deactivated has nothing.
+  const affected = group.access.length === 0 ? 0 : group.people.filter(({ role, active }) => active && role !== "administrator").length;
 
   async function remove() {
     setPending(true);
@@ -223,9 +225,9 @@ function DeleteDialog({ open, group, onClose }: { open: boolean; group: Details;
       onConfirm={() => { void remove(); }}
     >
       <p>
-        {group.members === 0 || group.access.length === 0
+        {affected === 0
           ? "Nobody loses access."
-          : `${countPeople(group.members)} ${group.members === 1 ? "loses" : "lose"} at once what only this group gives, and what they run with it stops.`}
+          : `${countPeople(affected)} ${affected === 1 ? "loses" : "lose"} at once what only this group gives, and what they run with it stops.`}
         {" "}Their accounts stay, and so does what you gave them by hand. This cannot be undone.
       </p>
     </ConfirmDialog>

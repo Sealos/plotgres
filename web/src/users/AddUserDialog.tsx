@@ -47,7 +47,8 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
   const [levels, setLevels] = useState<Readonly<Record<string, AccessLevel>>>({});
   // Without them, the user can still be added.
   const connections = useResource<{ connections: readonly (Named & Pick<ConnectionSettings, "default_access">)[] }>("/api/connections").data?.connections ?? [];
-  const groups = useResource<{ groups: readonly PeopleGroup[] }>(peopleGroupsPath).data?.groups ?? [];
+  const loadedGroups = useResource<{ groups: readonly PeopleGroup[] }>(peopleGroupsPath);
+  const groups = loadedGroups.data?.groups ?? [];
   const [joined, setJoined] = useState<readonly string[]>([]);
   const passwords = useSignInMethods().methods?.password !== false;
 
@@ -123,6 +124,7 @@ function AddUserForm({ canEmail, onClose, onAdded, onRefused }: Omit<AddUserDial
             + (canEmail ? "" : passwords ? " Plotgres sends nothing there: you get a link to give to them." : " Plotgres sends nothing there.")}
         />
         <Select name="role" label="Role" value={role} options={roleOptions} onChange={(event) => { setRole(event.target.value as Role); }} />
+        {role !== "administrator" && loadedGroups.error !== undefined && <p role="alert">The groups could not be loaded. You can add the person to them later, on their page.</p>}
         {role !== "administrator" && groups.length > 0 && (
           <fieldset className={styles.data}>
             <legend>Groups</legend>

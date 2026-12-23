@@ -143,6 +143,7 @@ function Groups({ connection, groups, members, onChanged }: {
         {groups.length === 0 ? "No group gives access to this connection." : "Everyone in these groups gets at least this access, beside what is above. The highest counts."}{" "}
         <Link to="/users/groups">All groups</Link>
       </p>
+      {here.error !== undefined && <p role="alert">The groups could not be loaded. {here.error.message}</p>}
       {candidates.length > 0 && (
         <form
           className={styles.add}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import type { UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
@@ -22,18 +22,11 @@ import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
 import { startPage, UserStatus } from "./users";
 import styles from "./users.module.css";
 
+/** The people, and at /users/groups the groups. One component for both, so that the tab that was chosen keeps the focus. */
 export function UsersPage() {
-  return <People section="users" />;
-}
-
-/** The same page, with the groups that people are in. */
-export function UserGroupsPage() {
-  return <People section="groups" />;
-}
-
-function People({ section }: { section: "users" | "groups" }) {
   const { user } = useSession();
   const navigate = useNavigate();
+  const section = useLocation().pathname.endsWith("/groups") ? "groups" : "users";
   if (user.role !== "administrator") {
     return <NotFoundPage />;
   }

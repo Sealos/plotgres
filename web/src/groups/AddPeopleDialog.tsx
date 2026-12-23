@@ -3,6 +3,7 @@ import { useState } from "react";
 import { describeError } from "../api/failures";
 import type { UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
+import { useLatest } from "../app/late";
 import { ResourceView } from "../app/ResourceView";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
@@ -35,6 +36,7 @@ function Choice({ group, people, onClose, onAdded }: Omit<AddPeopleDialogProps, 
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<readonly string[]>([]);
+  const attempt = useLatest();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
@@ -43,12 +45,16 @@ function Choice({ group, people, onClose, onAdded }: Omit<AddPeopleDialogProps, 
       setErrors({ form: "Choose at least one person." });
       return;
     }
+    const signal = attempt.begin();
     setPending(true);
     try {
       await api.request(`${peopleGroupsPath}/${group.id}/members`, { method: "POST", body: { user_ids: chosen } });
       toast("success", `${countPeople(chosen.length)} ${chosen.length === 1 ? "was" : "were"} added to “${group.name}”.`);
       onAdded();
     } catch (error) {
+      if (signal.aborted) {
+        toast("error", `Nobody was added to “${group.name}”. ${describeError(error)}`);
+      }
       setErrors({ form: describeError(error) });
       setPending(false);
     }

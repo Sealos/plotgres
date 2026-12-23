@@ -11,7 +11,7 @@ import { accessNames } from "../connections/access";
 import { inDemo } from "../demo";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames, type Role } from "../shell/navigation";
-import { Button, EmptyState, ListTable, Menu, MenuItem } from "../ui";
+import { Button, EmptyState, ListTable, LoadingState, Menu, MenuItem } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { startPage } from "../users/users";
 import { GroupDialog } from "./GroupDialog";
@@ -71,7 +71,9 @@ export function GroupList() {
           return (
             <>
               {providers.error !== undefined && <p role="alert">The groups at sign-in providers could not be loaded. {providers.error.message}</p>}
-              {rows.length === 0 ? (
+              {rows.length === 0 && providers.data === undefined && !inDemo ? (
+                providers.error === undefined && <LoadingState>Loading the groups</LoadingState>
+              ) : rows.length === 0 ? (
                 <EmptyState title="No groups yet">Make a group, put people into it, and choose what they can use. Whoever joins later gets the same.</EmptyState>
               ) : found.length === 0 ? (
                 <EmptyState title="No group found">No group has these words in its name or its connections.</EmptyState>
@@ -101,7 +103,7 @@ export function GroupList() {
           );
         }}
       </ResourceView>
-      <NameDialog open={adding === "here"} onClose={() => { setAdding(undefined); }} />
+      <NameDialog open={adding === "here"} onClose={() => { setAdding(undefined); }} onMade={here.reload} />
       <GroupDialog
         open={adding === "provider"}
         mapping={undefined}

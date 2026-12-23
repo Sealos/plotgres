@@ -87,7 +87,7 @@ export const routes: RouteObject[] = [
           { path: "users/sign-in", loader: () => redirect("/settings") },
           {
             path: "users/groups",
-            lazy: async () => ({ Component: (await import("./users/UsersPage")).UserGroupsPage }),
+            lazy: async () => ({ Component: (await import("./users/UsersPage")).UsersPage }),
           },
           {
             path: "users/groups/:id",

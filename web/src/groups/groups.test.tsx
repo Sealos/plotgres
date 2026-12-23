@@ -50,6 +50,29 @@ it("lists the groups beside the people, and makes one", async () => {
   expect(sent("POST /api/people-groups")).toEqual([{ name: "Sales" }, { name: "Sales" }]);
 });
 
+it("keeps the focus on the tab that the arrow keys choose", async () => {
+  open("/users");
+  const first = await screen.findByRole("tab", { name: "People" });
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowRight" });
+  await waitFor(() => { expect(screen.getByRole("tab", { name: "Groups" }).getAttribute("aria-selected")).toBe("true"); });
+  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Groups" }));
+});
+
+it("stays where the person is if a group is made after its dialog was closed", async () => {
+  const { routes: answers, router } = open("/users/groups");
+  let answer: () => void = () => undefined;
+  answers["POST /api/people-groups"] = () => new Promise((resolve) => { answer = () => { resolve(Response.json(sales, { status: 201 })); }; });
+  await screen.findByRole("row", { name: /Sales/ });
+  press("Make a group");
+  fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Late" } });
+  press("Make group");
+  press("Cancel");
+  answer();
+  expect((await screen.findAllByText(/The group “Late” was made/)).length).toBeGreaterThan(0);
+  expect(router.state.location.pathname).toBe("/users/groups");
+});
+
 it("adds several people at once, and only those who are not in it", async () => {
   const { sent, routes: answers } = open("/users/groups/s");
   answers["POST /api/people-groups/s/members"] = done;
@@ -92,6 +115,8 @@ it("takes people out, and changes what the group gives", async () => {
 it("says how many people lose something before a group is deleted", async () => {
   const { sent, routes: answers, router } = open("/users/groups/s");
   answers["DELETE /api/people-groups/s"] = done;
+  // Neither of the others has anything from the group.
+  answers["GET /api/people-groups/s"] = () => Response.json({ ...sales, members: 3, people: [person("1", "Ada", "administrator"), person("2", "Bo"), { ...person("4", "Gone"), active: false }] });
   fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
   expect(screen.getByText(/1 person loses at once what only this group gives/)).toBeDefined();
   press("Delete group");
