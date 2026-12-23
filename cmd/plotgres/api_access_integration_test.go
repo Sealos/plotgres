@@ -272,7 +272,11 @@ func TestEveryRouteForEveryone(t *testing.T) {
 			s := v.scene()
 			who, request := a.person("Someone", server.RoleAdministrator), p.request(a, s)
 			who.meant = s.other.id
-			who.send(method, request.path, request.body).wantError(http.StatusConflict, "other_user")
+			if refused := who.send(method, request.path, request.body); strings.HasSuffix(request.path, "/saml/acs") {
+				refused.want(http.StatusConflict) // Its refusals are pages.
+			} else {
+				refused.wantError(http.StatusConflict, "other_user")
+			}
 			who.meant = who.id
 			if got := who.send(method, request.path, request.body); got.status != p.allowed {
 				t.Errorf("the named user gets %d, want %d: %s", got.status, p.allowed, got.body)

@@ -42,6 +42,7 @@ const refusal = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width">
 <meta name="color-scheme" content="light dark">
 <title>Sign in - Plotgres</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>body { max-width: 32rem; margin: 15vh auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif }</style>
 </head>
 <body>
