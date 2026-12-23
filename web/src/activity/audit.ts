@@ -8,6 +8,7 @@ export const eventKinds = [
   { value: "user", label: "Users and passwords" },
   { value: "access", label: "Access" },
   { value: "schedule", label: "Schedules" },
+  { value: "alert", label: "Alerts" },
   { value: "connection", label: "Connections" },
   { value: "export", label: "Exports" },
   { value: "deletion", label: "Deletions" },
@@ -41,6 +42,13 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   schedule_paused: (target) => `Paused the schedule of ${target ?? ""}`,
   schedule_reassigned: (target) => `Gave the schedule of ${target ?? ""} to someone else`,
   schedule_resumed: (target) => `Started the paused schedule of ${target ?? ""} again`,
+  alert_created: (target, connection) => `Made the alert ${target ?? ""} on ${connection ?? ""}`,
+  alert_changed: (target) => `Changed the alert ${target ?? ""}`,
+  alert_deleted: (target) => `Deleted the alert ${target ?? ""}`,
+  alert_muted: (target) => `Muted the alert ${target ?? ""}`,
+  alert_unmuted: (target) => `Ended the mute of the alert ${target ?? ""}`,
+  alert_paused: (target) => `Paused the alert ${target ?? ""}`,
+  alert_resumed: (target) => `Started the paused alert ${target ?? ""} again`,
   connection_created: (target) => `Added the connection ${target ?? ""}`,
   connection_changed: (target) => `Changed the connection ${target ?? ""}`,
   connection_deleted: (target) => `Deleted the connection ${target ?? ""}`,
@@ -81,8 +89,8 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
-  if (field === "owner") {
-    return value; // A name, whatever it is.
+  if (field === "owner" || field === "recipients") {
+    return value === "" ? "nobody" : value; // Names and addresses, whatever they are.
   }
   if (["active", "connect_by_email", "allow_server_programs"].includes(field)) {
     return value === "true" ? "yes" : "no";

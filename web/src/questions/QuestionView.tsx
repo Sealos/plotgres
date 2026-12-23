@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
+import { AlertsDialog } from "../alerts/AlertsDialog";
 import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ParameterInputs } from "../editor/Parameters";
@@ -46,6 +47,7 @@ export function QuestionView({
   // Only on this screen: nothing here is saved.
   const [chart, setChart] = useState(() => toChartSpec(question.visualization));
   const [view, setView] = useState<ResultView>(chart === undefined ? "table" : "chart");
+  const [alerting, setAlerting] = useState(false);
   const [loaded, setLoaded] = useState(question);
   if (loaded !== question) {
     // It was loaded again, for example after signing in again, so it also runs again.
@@ -117,18 +119,22 @@ export function QuestionView({
       onViewChange={setView}
       chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
       actions={
-        <IconButton
-          icon="download"
-          label="Export as CSV"
-          pending={exporting}
-          onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, answer.stored)); }); }}
-        />
+        <>
+          <IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />
+          <IconButton
+            icon="download"
+            label="Export as CSV"
+            pending={exporting}
+            onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, answer.stored)); }); }}
+          />
+        </>
       }
       runLabel={scheduled ? "Run now" : "Run"}
       notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={outdated === undefined ? answer.stored : undefined} /> : undefined}
       parameters={
         <>
           {notice}
+          <AlertsDialog open={alerting} questionId={id} onClose={() => { setAlerting(false); }} />
           {declarations.length > 0 && (
             <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} onSubmit={run} />
           )}

@@ -27,7 +27,7 @@ export interface QuestionEditorProps {
   onCreated: (question: Question) => void;
 }
 
-export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule";
+export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule" | "alerts";
 
 /** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {

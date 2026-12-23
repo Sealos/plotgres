@@ -9,6 +9,7 @@ const kinds: Record<string, string> = {
   invitation: "Invitation",
   password_reset: "Password reset by an administrator",
   password_forgotten: "Forgotten password",
+  alert: "Alert",
 };
 
 /** What a message is about. Another instance can have a newer version, with kinds that this page does not know. */

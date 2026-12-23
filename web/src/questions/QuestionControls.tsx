@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { AlertsDialog } from "../alerts/AlertsDialog";
 import type { Question } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { usePageNavigate } from "../app/late";
@@ -56,6 +57,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
+      {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
       {children}
       {changed && (saved === undefined
         ? <MenuItem onSelect={() => { discard(); onStartAgain(); }}>Start again</MenuItem>
@@ -122,6 +124,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, on
           }}
         />
       )}
+      {saved !== undefined && <AlertsDialog open={dialog === "alerts"} questionId={saved.id} onClose={close} />}
       <DeleteDialog
         kind="question"
         item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}

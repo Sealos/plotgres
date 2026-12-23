@@ -1,6 +1,7 @@
 // Drawn on a 16 px grid with a 1.5 px line, to match the weight of the text.
 const paths = {
   administration: "M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6M10 2.5v4M6 9.5v4",
+  bell: "M3 11.5c1-1 1-2.250 1-4.500a4 4 0 0 1 8 0c0 2.250 0 3.500 1 4.500zM6.500 13.750h3",
   chart: "M2.5 2v11.5H14M5 10.5l3-4 2.5 2L14 4",
   check: "m3 8.5 3.5 3.5L13 4.5",
   "chevron-down": "m4 6 4 4 4-4",
