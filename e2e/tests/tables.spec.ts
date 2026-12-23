@@ -73,7 +73,7 @@ test.describe("as an editor", () => {
     await expect(headings(page)).toHaveCount(5);
     const dashboard = await library.dashboard([{ question, width: 12 }]);
     await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(headings(page).nth(3)).toContainText("Total");
+    await expect(headings(page).nth(2)).toContainText("Total");
     await expect(headings(page)).toHaveCount(5);
   });
 
@@ -87,7 +87,7 @@ test.describe("as an editor", () => {
     await cell.click();
     await expect(page.getByRole("heading", { name: country.name })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`\\?country=${chosen}$`));
-    await expect(page.getByLabel("Country")).toHaveValue(chosen);
+    await expect(page.getByRole("textbox", { name: /^Country/ })).toHaveValue(chosen);
     await expect(page.getByRole("gridcell", { name: chosen, exact: true }).first()).toBeVisible();
     await page.goBack();
     await expect(page.getByRole("heading", { name: overview.name })).toBeVisible();
@@ -112,11 +112,11 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("gridcell").first()).toBeVisible();
     await screenshot(page, "table-phone");
     await page.goto(`/questions/${orders.id}`);
-    const columns = page.getByRole("button", { name: "Columns" });
-    if (!await columns.isVisible()) {
-      await page.getByRole("button", { name: "Result" }).click();
-    }
-    await columns.click();
+    // Nothing in the same line covers the tabs.
+    await page.getByRole("tab", { name: "Chart" }).click();
+    await page.getByRole("tab", { name: "Table" }).click();
+    await expect(page.getByRole("gridcell").first()).toBeVisible();
+    await page.getByRole("button", { name: "Columns" }).click();
     await settings(page).getByRole("button", { name: "Status", exact: true }).click();
     await expect(settings(page).getByLabel("Heading")).toHaveValue("Status");
     await screenshot(page, "table-settings-phone");
