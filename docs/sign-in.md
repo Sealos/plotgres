@@ -27,7 +27,7 @@ Nobody becomes an administrator in this way. An administrator can change the rol
 
 **Everyone else** connects their account themselves: they sign in with their password, open their account, and choose **Connect**. The same is true after someone chose **Disconnect**. For a person who has no password, or to add a second provider, an administrator opens them under **Users** and chooses **Allow connecting by email**. Then the email connects the account once more. The button is there only if a provider that they are not connected to has the domain of their email in its list.
 
-**A new password disconnects the providers** if it comes from an administrator or from a link for a forgotten one, unless whoever does it decides otherwise. Someone else can have known the old password and connected a provider of their own. A change of the password in one's own account keeps them.
+**Resetting a password disconnects the providers**, whether an administrator does it or the person with a link for a forgotten one, unless they decide otherwise. Someone else can have known the old password and connected a provider of their own. A change of the password in one's own account keeps them, and so does a link that an administrator makes for someone who has no password.
 
 **Nobody can disconnect their own last way in**, not even as an administrator. Another administrator can. Someone who has no password and is connected to a provider cannot get a link for a forgotten password either: an administrator [makes one](security.md#users-and-passwords) if they need it.
 
