@@ -95,7 +95,7 @@ test.describe("as an editor", () => {
 
     // So does the way to a question.
     await card(page, countries.name).getByRole("link", { name: countries.name }).press("Enter");
-    await expect(page).toHaveURL(/\/questions\/[^/?]+\?.*country=IT$/);
+    await expect(page).toHaveURL(/\/questions\/[^/?]+\?(.*&)?country=IT(&|$)/);
     await expect(page.getByLabel(/^Country/)).toHaveValue("IT");
     await expect(page.getByRole("gridcell", { name: "IT", exact: true })).toBeVisible();
     await expect(page.getByRole("gridcell", { name: "ES", exact: true })).toBeHidden();
