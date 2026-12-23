@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -142,6 +142,80 @@ it("Dialog asks its owner before it closes", () => {
   fireEvent(screen.getByRole("dialog", { name: "Rename" }), cancel);
   expect(cancel.defaultPrevented).toBe(true);
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+describe("a click outside a dialog", () => {
+  /** Dialogs have no size in these tests, so everything but 0, 0 is outside. */
+  const clickOutside = (dialog: HTMLElement, { from = dialog }: { from?: HTMLElement } = {}) => {
+    fireEvent.pointerDown(from, { clientX: 5, clientY: 5 });
+    fireEvent.click(dialog, { clientX: 5, clientY: 5 });
+  };
+  const show = (props: Partial<Parameters<typeof Dialog>[0]> = {}) => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} title="Rename" {...props}>
+        {props.children ?? <input aria-label="Name" />}
+      </Dialog>,
+    );
+    return { onClose, dialog: screen.getByRole("dialog", { name: "Rename" }) };
+  };
+  const enter = (name: string) => { fireEvent.input(screen.getByLabelText(name), { target: { value: "New" } }); };
+
+  it("closes it", () => {
+    const { onClose, dialog } = show();
+    clickOutside(dialog);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("asks first if something was entered", () => {
+    const { onClose, dialog } = show();
+    enter("Name");
+    clickOutside(dialog);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Close without saving?" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    clickOutside(dialog);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Close anyway" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask because of a search", () => {
+    const { onClose, dialog } = show({ children: <input type="search" aria-label="Search" /> });
+    enter("Search");
+    clickOutside(dialog);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask because of a field that is gone", () => {
+    const { onClose, dialog } = show({ children: <div><input aria-label="Name" /></div> });
+    enter("Name");
+    screen.getByLabelText("Name").remove();
+    clickOutside(dialog);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("says what is lost, or leaves the question to its owner", () => {
+    const link = show({ loses: "The link is not shown again." });
+    clickOutside(link.dialog);
+    expect(screen.getByRole("alertdialog").textContent).toContain("The link is not shown again.");
+    cleanup();
+    const asks = show({ loses: false });
+    enter("Name");
+    clickOutside(asks.dialog);
+    expect(asks.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does nothing at the end of a selection that began inside, or if only the content can close it", () => {
+    const { onClose, dialog } = show();
+    clickOutside(dialog, { from: screen.getByLabelText("Name") });
+    expect(onClose).not.toHaveBeenCalled();
+    cleanup();
+    const fixed = show({ dismissible: false });
+    clickOutside(fixed.dialog);
+    expect(fixed.onClose).not.toHaveBeenCalled();
+  });
 });
 
 /** Announcements wait until the region that holds them stays where it is. */

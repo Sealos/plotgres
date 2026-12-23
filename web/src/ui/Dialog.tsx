@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
@@ -9,14 +9,19 @@ import { addOpenDialog } from "./openDialogs";
 
 interface DialogProps {
   open: boolean;
-  /** Called on Escape and on the close button. The parent then sets `open`. */
+  /** Called on Escape, on the close button and on a click outside. The parent then sets `open`. */
   onClose: () => void;
   title: string;
   wide?: boolean;
   /** Hides the title and the close button. The title still names it for screen readers. */
   bare?: boolean;
-  /** False if only the content can close it. Then there is no close button and Escape does nothing. */
+  /** False if only the content can close it. Then there is no close button, and Escape and a click outside do nothing. */
   dismissible?: boolean;
+  /**
+   * What is lost when it closes. A click outside happens easily, so it then asks first. Without
+   * this, it asks if something was entered. False if nothing is lost, or `onClose` itself asks.
+   */
+  loses?: string | false;
   role?: "dialog" | "alertdialog";
   /** Buttons, the main one last. */
   actions?: ReactNode;
@@ -28,8 +33,13 @@ interface DialogProps {
  * The first control gets the focus, unless another has `data-autofocus`.
  * Content is unmounted while closed, so it starts fresh each time.
  */
-export function Dialog({ open, onClose, title, wide = false, bare = false, dismissible = true, role = "dialog", actions, children }: DialogProps) {
+export function Dialog({ open, onClose, title, wide = false, bare = false, dismissible = true, loses, role = "dialog", actions, children }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [asking, setAsking] = useState(false);
+  /** The fields that somebody changed. Those that are gone were given up or accepted. */
+  const changed = useRef(new Set<Element>());
+  /** Whether the press began outside. Otherwise it ends a selection of text, for example. */
+  const pressedOutside = useRef(false);
   const titleId = useId();
 
   // A layout effect, because an unmounted dialog must close before it leaves the
@@ -39,6 +49,7 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
     if (!open || element === null) {
       return;
     }
+    changed.current.clear();
     element.showModal();
     const removeOpenDialog = addOpenDialog(element);
     element.querySelector<HTMLElement>("[data-autofocus]")?.focus();
@@ -48,50 +59,88 @@ export function Dialog({ open, onClose, title, wide = false, bare = false, dismi
     };
   }, [open]);
 
+  function clickOutside() {
+    if (loses !== false && (loses !== undefined || [...changed.current].some((field) => field.isConnected))) {
+      setAsking(true);
+    } else {
+      onClose();
+    }
+  }
+
   return (
-    <dialog
-      ref={dialog}
-      role={role}
-      aria-labelledby={titleId}
-      className={cx(styles.dialog, wide && styles.wide, bare && styles.bare)}
-      onClick={(event) => {
-        // On the backdrop, and only where nothing can be lost.
-        if (bare && event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-      onCancel={(event) => {
-        // The event of a file input inside also gets here.
-        if (event.target === event.currentTarget) {
-          event.preventDefault();
-          if (dismissible) {
-            onClose();
+    <>
+      <dialog
+        ref={dialog}
+        role={role}
+        aria-labelledby={titleId}
+        className={cx(styles.dialog, wide && styles.wide, bare && styles.bare)}
+        onInput={({ target }) => {
+          // What somebody looks for is no loss.
+          if (target instanceof Element && !bare && target.getAttribute("type") !== "search") {
+            changed.current.add(target);
           }
-        }
-      }}
-      onClose={(event) => {
-        // Browsers may close it without asking when Escape is pressed twice.
-        if (open && event.target === event.currentTarget && !event.currentTarget.open) {
-          // Whoever has unsaved work may ask first, and keeps it open until there is an answer.
-          event.currentTarget.showModal();
-          if (dismissible) {
-            onClose();
+        }}
+        onPointerDown={(event) => { pressedOutside.current = isOutside(event); }}
+        onClick={(event) => {
+          if (dismissible && pressedOutside.current && isOutside(event)) {
+            clickOutside();
           }
-        }
-      }}
-    >
-      {open && (
-        <>
-          <header className={bare ? "visually-hidden" : styles.header}>
-            <h2 id={titleId}>{title}</h2>
-            {dismissible && !bare && <IconButton icon="close" label="Close" onClick={onClose} />}
-          </header>
-          <div className={styles.body}>{children}</div>
-          {actions !== undefined && <footer className={styles.actions}>{actions}</footer>}
-        </>
+          pressedOutside.current = false;
+        }}
+        onCancel={(event) => {
+          // The event of a file input inside also gets here.
+          if (event.target === event.currentTarget) {
+            event.preventDefault();
+            if (dismissible) {
+              onClose();
+            }
+          }
+        }}
+        onClose={(event) => {
+          // Browsers may close it without asking when Escape is pressed twice.
+          if (open && event.target === event.currentTarget && !event.currentTarget.open) {
+            // Whoever has unsaved work may ask first, and keeps it open until there is an answer.
+            event.currentTarget.showModal();
+            if (dismissible) {
+              onClose();
+            }
+          }
+        }}
+      >
+        {open && (
+          <>
+            <header className={bare ? "visually-hidden" : styles.header}>
+              <h2 id={titleId}>{title}</h2>
+              {dismissible && !bare && <IconButton icon="close" label="Close" onClick={onClose} />}
+            </header>
+            <div className={styles.body}>{children}</div>
+            {actions !== undefined && <footer className={styles.actions}>{actions}</footer>}
+          </>
+        )}
+      </dialog>
+      {open && asking && (
+        <ConfirmDialog
+          open
+          danger
+          title="Close without saving?"
+          confirmLabel="Close anyway"
+          onCancel={() => { setAsking(false); }}
+          onConfirm={() => {
+            setAsking(false);
+            onClose();
+          }}
+        >
+          {loses === undefined || loses === false ? "What you entered will be lost." : loses}
+        </ConfirmDialog>
       )}
-    </dialog>
+    </>
   );
+}
+
+/** Whether it is on the backdrop, which belongs to the dialog element. */
+function isOutside({ target, currentTarget, clientX: x, clientY: y }: MouseEvent<HTMLDialogElement>): boolean {
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect();
+  return target === currentTarget && (x < left || x > right || y < top || y > bottom);
 }
 
 interface ConfirmDialogProps {

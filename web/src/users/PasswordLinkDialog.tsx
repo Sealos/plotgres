@@ -16,6 +16,7 @@ export function PasswordLinkDialog({ created, onClose }: { created: NewPasswordL
     <Dialog
       open={created !== undefined}
       title={`Give ${created?.name ?? "them"} this link`}
+      loses="The link is not shown again. You can make a new one."
       onClose={onClose}
       actions={<Button onClick={onClose}>Done</Button>}
     >
