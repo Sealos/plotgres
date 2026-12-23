@@ -1,10 +1,21 @@
+/* What changes the dashboard stands above it. The end of the line of tabs has only how to finish. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+
+p + .tools {
+  padding-top: 0;
+}
+
 .help {
+  flex: 1 1 20rem;
   max-width: none;
-  margin: var(--space-2) 0;
-  padding: 0.375rem var(--space-3);
-  border-radius: var(--radius-control);
-  background: var(--color-accent-soft);
-  color: var(--color-text);
+  margin-left: var(--space-2);
+  color: var(--color-text-muted);
   font-size: var(--text-label);
 }
 
@@ -14,8 +25,8 @@
 
 /* A narrow screen shows part of the grid, because its places are those of a wide one. */
 .scroller {
-  margin-inline: calc(var(--page-x) / -2);
-  padding-bottom: 0.5rem;
+  margin: -4px;
+  padding: 4px;
   overflow-x: auto;
 }
 
@@ -25,8 +36,8 @@
 
 .grid {
   min-height: 12rem;
-  background: radial-gradient(circle, var(--color-control-border) 1px, transparent 1px) 0 0 / calc((100% + 1px) / 12) 65px;
-  background-position: 0 0;
+  background: radial-gradient(circle, var(--color-control-border) 1px, transparent 1px) 0 0 / calc((100% + 12px) / 12) 68px;
+  background-position: -6px -6px;
 }
 
 .item {

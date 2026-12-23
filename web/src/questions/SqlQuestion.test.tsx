@@ -7,6 +7,7 @@ import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, testQuestion, testSession } from "../test/api";
 import { ToastProvider } from "../ui";
 import { SqlQuestion } from "./SqlQuestion";
+import { tableVisualization } from "./visualization";
 
 type Handler = (body: unknown) => Response | Promise<Response>;
 
@@ -243,7 +244,7 @@ describe("while a question is saved", () => {
     await screen.findByText(/^1 row in/);
     press("Save");
     fireEvent.click(screen.getByRole("tab", { name: "Chart" }));
-    fireEvent.change(await screen.findByRole("combobox", { name: "Chart" }), { target: { value: "bar" } });
+    fireEvent.click(await screen.findByRole("radio", { name: "Bar chart" }));
     await arrive();
     expect(screen.getByText("Not saved")).toBeDefined();
     press("Save");
@@ -272,7 +273,7 @@ describe("while a question is saved", () => {
     fireEvent.change(screen.getByLabelText("Show it as"), { target: { value: "table" } });
     press("Save question");
     press("Cancel");
-    fireEvent.change(await screen.findByRole("combobox", { name: "Chart" }), { target: { value: "bar" } });
+    fireEvent.click(await screen.findByRole("radio", { name: "Bar chart" }));
     await arrive();
     press("Save");
     expect(sent("PUT /api/questions/q1")).toMatchObject([{ visualization: { type: "table" } }, { visualization: { type: "bar" } }]);
@@ -327,4 +328,30 @@ it("keeps what was written after a deletion was confirmed", async () => {
   });
   expect(router.state.location.pathname).toBe("/questions/x");
   expect(JSON.parse(sessionStorage.getItem(`${draftKey}q1`) ?? "null")).toMatchObject({ sql: "select 2 as n", connectionId: "c2" });
+});
+
+describe("a chart whose columns are gone", () => {
+  const chart = { ...tableVisualization, type: "line" as const, x_column: "day", series: [{ column: "n", label: "", color: null }] };
+  const answerWith = (...columns: [string, string][]) => {
+    routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(...columns), columns.map(() => "1"), lastLine]);
+  };
+  const isShown = (name: string) => screen.getByRole("tab", { name }).getAttribute("aria-selected");
+
+  it("gives way to the table, and says what is missing if it is opened", async () => {
+    answerWith(["total", "integer"]);
+    open(testQuestion({ visualization: chart }));
+    await screen.findByText(/^1 row in/);
+    expect(isShown("Table")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "Chart" }));
+    expect(await screen.findByText(/^The result has no column named "day"/)).toBeDefined();
+    // Nothing was changed by that.
+    expect(screen.queryByText("Not saved")).toBeNull();
+  });
+
+  it("stays if the result has them", async () => {
+    answerWith(["day", "date"], ["n", "integer"], ["more", "text"]);
+    open(testQuestion({ visualization: chart }));
+    await screen.findByText(/^1 row in/);
+    expect(isShown("Chart")).toBe("true");
+  });
 });

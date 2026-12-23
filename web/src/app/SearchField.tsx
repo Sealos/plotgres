@@ -13,9 +13,9 @@ export function SearchField({ label, value, onChange, autoFocus = false }: Searc
   return (
     <label className={styles.search}>
       <Icon name="search" />
-      <span className="visually-hidden">{label}</span>
       <input
         type="search"
+        aria-label={label}
         placeholder={label}
         autoComplete="off"
         spellCheck={false}

@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 
 import { Chart } from "../charts/Chart";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
@@ -7,7 +7,7 @@ import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from 
 import { canCombine, type ChartType, hasOneSeries } from "../charts/model";
 import { isNumeric, isTemporal, type ResultSet } from "../results/resultSet";
 import { visualizationIcons } from "../app/library";
-import { Checkbox, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
+import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
 import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, visualizationNames, withoutHidden } from "./visualization";
 
@@ -59,6 +59,8 @@ interface ChartPaneProps {
 /** A chart with its settings beside it. */
 export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
   const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
+  const wide = useWide();
+  const [open, setOpen] = useState(false);
   if (spec === undefined) {
     return (
       <EmptyState title="Nothing to draw">
@@ -67,7 +69,13 @@ export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
     );
   }
   return (
-    <div className={styles.pane}>
+    <div className={styles.pane} data-settings={open || undefined}>
+      {/* A phone has room for one of them. */}
+      {!wide && (
+        <Button icon={open ? "chart" : "administration"} className={styles.turn ?? ""} onClick={() => { setOpen(!open); }}>
+          {open ? "Show the chart" : "Chart settings"}
+        </Button>
+      )}
       <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
         <Data result={result} spec={spec} onChange={onChange} />
         <Details result={result} spec={spec} onChange={onChange} />

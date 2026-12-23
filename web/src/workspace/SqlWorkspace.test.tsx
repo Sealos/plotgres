@@ -257,10 +257,10 @@ describe("SqlWorkspace", () => {
     const { unmount } = await open();
     const height = () => screen.getByRole("separator", { name: "Height of the editor" });
     fireEvent.keyDown(height(), { key: "ArrowDown" });
-    expect(height().getAttribute("aria-valuenow")).toBe("47");
+    expect(height().getAttribute("aria-valuenow")).toBe("45");
     unmount();
     await open();
-    expect(height().getAttribute("aria-valuenow")).toBe("47");
+    expect(height().getAttribute("aria-valuenow")).toBe("45");
   });
 });
 

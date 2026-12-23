@@ -21,7 +21,7 @@ export function areLying(chart: Drawing, width: number, height: number): chart i
   const { limits, titles, x } = chart;
   const isPlain = limits.min === undefined && limits.max === undefined && titles.x === "" && titles.y === "";
   const isPositive = chart.series[0]?.numbers.every((number) => number === null || number >= 0) === true;
-  return isPlain && isPositive && width >= 200 && (x.length * lowest <= height || leavesOutNames(chart, width));
+  return isPlain && isPositive && width >= 150 && (x.length * lowest <= height || leavesOutNames(chart, width));
 }
 
 /** Bars of a single series, as a list: the values are exact, and everyone can read them. */

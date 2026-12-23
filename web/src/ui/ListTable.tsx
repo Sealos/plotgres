@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 
 import { cx } from "./cx";
 import styles from "./ListTable.module.css";
@@ -23,7 +23,14 @@ interface ListTableProps<Item> {
   columns: readonly ListColumn<Item>[];
   /** Goes from one side of the page to the other, right below its bar. */
   edge?: boolean;
+  /** The line that something beside the list is about, by its key. */
+  marked?: string | undefined;
+  /** Called when the pointer rests on a line, or the keyboard reaches it. */
+  onMark?: (key: string) => void;
 }
+
+/** How long a pointer stays on a line that somebody looks at, in milliseconds. */
+const rest = 120;
 
 /** The up and down arrows go from line to line. */
 function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
@@ -40,7 +47,9 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * A compact list of things to open, such as questions or connections, one line each.
  * For the rows of a query use ResultsTable.
  */
-export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = false }: ListTableProps<Item>) {
+export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = false, marked, onMark }: ListTableProps<Item>) {
+  const resting = useRef<number>(undefined);
+  useEffect(() => () => { window.clearTimeout(resting.current); }, []);
   const [first, ...others] = columns;
   return (
     <table className={cx(styles.list, edge && styles.edge)} aria-label={label} onKeyDown={moveBetweenRows}>
@@ -61,7 +70,19 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
             </tr>
           )}
           {group.items.map((item) => (
-            <tr key={keyOf(item)}>
+            <tr
+              key={keyOf(item)}
+              data-marked={marked === keyOf(item) || undefined}
+              {...(onMark === undefined ? {} : {
+                onFocus: () => { onMark(keyOf(item)); },
+                // A pointer on its way to somewhere else changes nothing.
+                onPointerMove: () => {
+                  window.clearTimeout(resting.current);
+                  resting.current = window.setTimeout(() => { onMark(keyOf(item)); }, rest);
+                },
+                onPointerLeave: () => { window.clearTimeout(resting.current); },
+              })}
+            >
               <th scope="row">{first?.cell(item)}</th>
               {others.map(({ header, cell, wideOnly }) => (
                 <td key={header} className={cx(wideOnly === true && styles.wideOnly)}>

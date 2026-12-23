@@ -1,13 +1,13 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { NavLink, useNavigate } from "react-router";
+import { NavLink, useLocation, useNavigate } from "react-router";
 
 import { setTheme, type ThemeChoice, useThemeChoice } from "../theme/theme";
 import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useWide } from "../ui";
 import styles from "./AppShell.module.css";
 import { type Frame, FrameContext, useFrame } from "./frame";
 import { Logo } from "./Logo";
-import { type NavigationItem, navigationFor, roleNames, type User } from "./navigation";
+import { type NavigationItem, letterOf, navigationFor, roleNames, type User } from "./navigation";
 import { useShortcuts } from "./shortcuts";
 
 export interface CreateAction {
@@ -50,7 +50,7 @@ function useGoing(items: readonly NavigationItem[]): boolean {
     }
     const stop = () => { setGoing(false); };
     const onKeyDown = (event: KeyboardEvent) => {
-      const item = items.find(({ letter }) => letter === event.key.toUpperCase());
+      const item = items.find((other) => letterOf(other) === event.key.toUpperCase());
       stop();
       if (item !== undefined && !event.metaKey && !event.ctrlKey) {
         // The letter means something else to the page.
@@ -92,81 +92,128 @@ export function AppShell({
     setItems(navigationFor(user.role));
   }
   const going = useGoing(items);
+  const wide = useWide();
   const [start, setStart] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const [column, setColumn] = useState<HTMLElement | null>(null);
   const [title, setTitle] = useState<string>();
   const frame = useMemo(() => ({ start, end, side: column, title, setTitle }), [start, end, column, title]);
+  const hasBar = strip !== undefined;
+  const createItems = create.map(({ label, onSelect }) => <MenuItem key={label} onSelect={onSelect}>{label}</MenuItem>);
   return (
-    <FrameContext value={strip === undefined ? undefined : frame}>
-    <div className={styles.shell} data-layout={layout}>
-      <a href="#content" className={styles.skip}>
-        Skip to content
-      </a>
-      <div className={styles.rail} data-hints-beside>
-        <header className={styles.header}>
-          <NavLink to="/" className={cx(styles.home)}>
-            <Logo />
-          </NavLink>
-        </header>
-        {onGoTo !== undefined && (
-          <div className={cx(styles.tools, styles.search)}>
-            <IconButton icon="search" label="Go to" keys="Mod+K" side="right" onClick={onGoTo} />
-          </div>
-        )}
-        {create.length > 0 && (
-          <div className={cx(styles.tools, styles.create)}>
+    <FrameContext value={hasBar ? frame : undefined}>
+      <div className={styles.shell} data-layout={layout}>
+        <a href="#content" className={styles.skip}>
+          Skip to content
+        </a>
+        {wide ? (
+          <div className={styles.rail} data-hints-beside>
+            <header className={styles.header}>
+              <NavLink to="/" className={cx(styles.home)}>
+                <Logo />
+              </NavLink>
+            </header>
+            {onGoTo !== undefined && <IconButton icon="search" label="Go to" keys="Mod+K" side="right" className={cx(styles.tool)} onClick={onGoTo} />}
+            {create.length > 0 && (
+              <Menu
+                label="Create"
+                trigger={(props) => <IconButton {...props} data-create icon="plus" label="Create" keys="C" side="right" className={cx(styles.tool)} />}
+              >
+                {createItems}
+              </Menu>
+            )}
+            <nav aria-label="Main" className={styles.navigation} data-going={going || undefined}>
+              <ul>
+                {items.map((item) => (
+                  <li key={item.path}>
+                    <Tooltip text={item.label} keys={`G ${letterOf(item)}`} side="right" repeatsLabel>
+                      {() => (
+                        <NavLink to={item.path} className={cx(styles.item)}>
+                          <Icon name={item.icon} size={18} />
+                          <span className="visually-hidden">{item.label}</span>
+                          <span data-letter={letterOf(item)} className={styles.letter} />
+                        </NavLink>
+                      )}
+                    </Tooltip>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {onShowShortcuts !== undefined && (
+              <IconButton icon="keyboard" label="Keyboard" keys="?" side="right" className={cx(styles.tool)} onClick={onShowShortcuts} />
+            )}
             <Menu
-              label="Create"
+              label="Account"
               trigger={(props) => (
-                <IconButton {...props} data-create icon="plus" label="Create" keys="C" side="right" />
+                <button {...props} type="button" className={styles.account}>
+                  <span aria-hidden="true" className={styles.initials}>{initialsOf(user.name)}</span>
+                  <span className="visually-hidden">Account: {user.name}</span>
+                </button>
               )}
             >
-              {create.map(({ label, onSelect }) => (
-                <MenuItem key={label} onSelect={onSelect}>
-                  {label}
-                </MenuItem>
-              ))}
+              <AccountItems user={user} onOpenAccount={onOpenAccount} onSignOut={onSignOut} />
             </Menu>
           </div>
+        ) : (
+          <PhoneBar items={items} onGoTo={onGoTo} create={createItems}>
+            <AccountItems user={user} onOpenAccount={onOpenAccount} onSignOut={onSignOut} />
+          </PhoneBar>
         )}
-        <nav aria-label="Main" className={styles.navigation} data-going={going || undefined}>
-          <ul>
-            {items.map(({ label, path, icon, letter }) => (
-              <li key={path}>
-                <Tooltip text={label} keys={`G ${letter}`} side="right" repeatsLabel>
-                  {() => (
-                    <NavLink to={path} className={cx(styles.item)}>
-                      <Icon name={icon} size={18} />
-                      <span className={styles.label}>{label}</span>
-                      <kbd aria-hidden="true" className={styles.letter}>{letter}</kbd>
-                    </NavLink>
-                  )}
-                </Tooltip>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        <div className={styles.tools}>
-          {onShowShortcuts !== undefined && (
-            <IconButton icon="keyboard" label="Keyboard" keys="?" side="right" className={cx(styles.wideOnly)} onClick={onShowShortcuts} />
+        {side !== undefined && <aside aria-label="List" className={styles.side}>{side}</aside>}
+        {side === undefined && layout === "workspace" && hasBar && <div ref={setColumn} className={styles.side} data-slot />}
+        {/* The line above the page is a part of it: it has its title and its buttons. */}
+        <main className={styles.main}>
+          {hasBar && (
+            <div className={styles.bar}>
+              {strip({ title, startRef: setStart })}
+              <div ref={setEnd} id="content" tabIndex={-1} className={styles.end} />
+            </div>
           )}
-          <UserMenu user={user} onOpenAccount={onOpenAccount} onSignOut={onSignOut} />
-        </div>
+          <div {...(hasBar ? {} : { id: "content", tabIndex: -1 })} className={styles.content}>
+            {children}
+          </div>
+        </main>
       </div>
-      {side !== undefined && <aside className={styles.side}>{side}</aside>}
-      {side === undefined && layout === "workspace" && strip !== undefined && <aside ref={setColumn} className={styles.side} data-slot />}
-      {strip !== undefined && (
-        <div className={styles.bar}>
-          {strip({ title, startRef: setStart })}
-          <div ref={setEnd} className={styles.end} />
-        </div>
-      )}
-      <main id="content" tabIndex={-1} className={styles.content}>
-        {children}
-      </main>
-    </div>
     </FrameContext>
+  );
+}
+
+/** What fits the bar of a phone. The other pages are behind its last button. */
+const inPhoneBar = 2;
+
+/** The navigation of phones, below the page, where a thumb reaches it. */
+function PhoneBar({ items, create, onGoTo, children }: {
+  items: readonly NavigationItem[];
+  create: readonly ReactNode[];
+  onGoTo: AppShellProps["onGoTo"];
+  /** About the account, at the end of the last menu. */
+  children: ReactNode;
+}) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [shown, others] = [items.slice(0, inPhoneBar), items.slice(inPhoneBar)];
+  const isElsewhere = !shown.some(({ path }) => pathname.startsWith(path));
+  return (
+    <nav aria-label="Main" className={styles.phone}>
+      {shown.map(({ label, path, icon }) => (
+        <NavLink key={path} to={path} className={cx(styles.place)}>
+          <Icon name={icon} size={20} />
+          {label}
+        </NavLink>
+      ))}
+      {create.length > 0 && (
+        <Menu label="Create" trigger={(props) => <button {...props} type="button" data-create className={styles.place}><Icon name="plus" size={20} />Create</button>}>
+          {create}
+        </Menu>
+      )}
+      {onGoTo !== undefined && <button type="button" className={styles.place} onClick={onGoTo}><Icon name="search" size={20} />Go to</button>}
+      <Menu label="More" trigger={(props) => <button {...props} type="button" data-current={isElsewhere || undefined} className={styles.place}><Icon name="more" size={20} />More</button>}>
+        {others.map(({ label, path, icon }) => (
+          <MenuItem key={path} icon={icon} onSelect={() => { void navigate(path); }}>{label}</MenuItem>
+        ))}
+        {children}
+      </Menu>
+    </nav>
   );
 }
 
@@ -178,20 +225,11 @@ const themes: readonly { value: ThemeChoice; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-function UserMenu({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "user" | "onOpenAccount" | "onSignOut">) {
+/** Who is signed in, and what they can change about that. */
+function AccountItems({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "user" | "onOpenAccount" | "onSignOut">) {
   const choice = useThemeChoice();
   return (
-    <Menu
-      label="Account"
-      trigger={(props) => (
-        <button {...props} type="button" className={styles.account}>
-          <span aria-hidden="true" className={styles.initials}>{initialsOf(user.name)}</span>
-          <span className="visually-hidden">
-            Account: {user.name}
-          </span>
-        </button>
-      )}
-    >
+    <>
       <div className={styles.identity}>
         <strong>{user.name}</strong>
         <span>{user.email}</span>
@@ -199,20 +237,14 @@ function UserMenu({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "user"
       </div>
       <MenuGroup label="Theme">
         {themes.map(({ value, label }) => (
-          <MenuChoice
-            key={value}
-            checked={choice === value}
-            onSelect={() => {
-              setTheme(value);
-            }}
-          >
+          <MenuChoice key={value} checked={choice === value} onSelect={() => { setTheme(value); }}>
             {label}
           </MenuChoice>
         ))}
       </MenuGroup>
       <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>
       <MenuItem onSelect={onSignOut}>Sign out</MenuItem>
-    </Menu>
+    </>
   );
 }
 

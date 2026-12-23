@@ -11,6 +11,7 @@ import { usePageTitle } from "../ui/usePageTitle";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
+import { useFittingView } from "./useFittingView";
 import { toChartSpec } from "./visualization";
 
 const parameterRefusals = new Set(["unknown_parameter", "parameter_required", "invalid_parameter_value"]);
@@ -89,6 +90,8 @@ export function QuestionView({
     }
   }, [isNewer, ran, hasOtherParameters, question.version, onNewer]);
   const { execution, outdated } = answerFor(answer, { ...source, declarations, values });
+
+  useFittingView(execution, chart, view, setView);
 
   const withValues = (send: (body: { values: Readonly<Record<string, string | null>> }) => void) => {
     const resolved = resolveParameters(declarations, values);

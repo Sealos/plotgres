@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
+import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
@@ -32,7 +33,7 @@ function Users({ ownId }: { ownId: string }) {
 
   return (
     <>
-      <PageHeader title="Users" actions={<Button icon="plus" onClick={() => { setAdding(true); }}>Add user</Button>}>
+      <PageHeader title="Users" actions={<Button icon="plus" variant="primary" onClick={() => { setAdding(true); }}>Add user</Button>}>
         {users.data !== undefined && <SearchField label="Search users" value={search} onChange={setSearch} />}
       </PageHeader>
       <ResourceView resource={users} loading="Loading the users" failed="The users could not be loaded" back={startPage}>
@@ -52,11 +53,10 @@ function Users({ ownId }: { ownId: string }) {
                     {
                       header: "Name",
                       cell: ({ id, name, email, role }) => (
-                        <>
+                        <RowName icon="user" detail={email}>
                           <Link to={`/users/${id}`}>{name}</Link>{id === ownId && " (you)"}
-                          <span className={styles.email}>{email}</span>
                           <span className={styles.phoneRole}>{roleNames[role]}</span>
-                        </>
+                        </RowName>
                       ),
                     },
                     { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },

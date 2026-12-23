@@ -3,7 +3,8 @@
   justify-items: start;
   align-content: center;
   gap: var(--space-2);
-  padding: var(--space-5);
+  /* A page has its own margins, see AppShell. */
+  padding: var(--space-5) var(--state-x, var(--space-5));
 }
 
 .state > p {
@@ -19,6 +20,7 @@
 }
 
 .error {
+  padding-inline: var(--space-4);
   border-left: 3px solid var(--color-danger);
 }
 

@@ -15,7 +15,7 @@ import { TimeAgo } from "../app/TimeAgo";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
+import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { DashboardDialog } from "./DashboardDialog";
 import { dashboardDraftName } from "./draft";
@@ -29,6 +29,7 @@ export function DashboardsPage() {
   const [params] = useSearchParams();
   const facets = readFacets(params);
   const [search, setSearch] = useState("");
+  const wide = useWide();
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<DashboardSummary>();
   const canEdit = user.role !== "viewer";
@@ -69,7 +70,7 @@ export function DashboardsPage() {
 
   return (
     <>
-      <PageHeader title="Dashboards" actions={canEdit && create("New dashboard")}>
+      <PageHeader title="Dashboards" actions={wide && canEdit && create("New dashboard")}>
         {dashboards.data !== undefined && dashboards.data.dashboards.length > 0 && (
           <SearchField label="Search dashboards" value={search} onChange={setSearch} />
         )}

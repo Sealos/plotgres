@@ -20,6 +20,7 @@ import { Button, EmptyState, MenuItem, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
+import { useFittingView } from "./useFittingView";
 import {
   type BuilderDraft,
   convertedDraftName,
@@ -148,6 +149,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     return [through(since.steps.toReversed()), through(since.steps)];
   }, [since]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
+  useFittingView(execution, shownChart, view, setView);
   const suggested = toDraft(result && suggestChart(result));
   const suggestion = suggested && isWhole(suggested) ? suggested : undefined;
 

@@ -7,14 +7,20 @@
   color-scheme: light dark;
 
   /*
-   * The frame of the shell is sunken: the list and the line of tabs. The page lies on it as
-   * a sheet, and menus and dialogs float above. They differ without lines between them.
+   * Four grounds, each lighter than the one below it, so that nothing needs a line around it:
+   * the frame with the list and the tabs, a quiet sheet with cards on it, the cards or a white
+   * sheet, and what floats above. --color-background is that of a page without the frame.
    */
-  --color-background: light-dark(#ffffff, #1e1c19);
-  --color-sunken: light-dark(#f3f2ee, #131210);
-  --color-surface: light-dark(#ffffff, #1e1c19);
-  --color-raised: light-dark(#ffffff, #2a2723);
-  --color-hover: light-dark(#eae8e2, #2c2924);
+  --color-frame: light-dark(#e9e7e0, #11100e);
+  --color-sunken: light-dark(#f4f3ee, #191815);
+  --color-surface: light-dark(#ffffff, #23211d);
+  --color-background: light-dark(#ffffff, #23211d);
+  --color-raised: light-dark(#ffffff, #2d2a25);
+  --color-hover: light-dark(#eeece6, #302d28);
+
+  /* What lies on the frame: fields, and what is pointed at */
+  --color-field: light-dark(#f8f7f4, #23211d);
+  --color-frame-hover: light-dark(#dedbd2, #262420);
 
   /* The rail is ink in both themes, so that the yellow of the mark stands out */
   --color-rail: light-dark(#211f1a, #0a0908);
@@ -23,15 +29,15 @@
   --color-on-rail: light-dark(#ffffff, #f0ede6);
 
   /* Fills of buttons that are not the main one: seen without a border around them */
-  --color-control: light-dark(#e8e6df, #322f29);
-  --color-control-hover: light-dark(#dcd9d0, #3e3a33);
+  --color-control: light-dark(#e6e3db, #38342e);
+  --color-control-hover: light-dark(#d9d5cb, #453f37);
 
   /* Hairlines separate; control borders must be visible on their own */
-  --color-border: light-dark(#e4e2dc, #38342e);
-  --color-control-border: light-dark(#8a857a, #7d786d);
+  --color-border: light-dark(#e4e2dc, #3b372f);
+  --color-control-border: light-dark(#858074, #8a8478);
 
   --color-text: light-dark(#1d1b17, #f0ede6);
-  --color-text-muted: light-dark(#66625a, #a9a59a);
+  --color-text-muted: light-dark(#625e56, #ada99e);
 
   /*
    * Pastel yellow fills what you act on and marks where you are, always with ink on
@@ -60,16 +66,16 @@
   --color-backdrop: light-dark(rgb(33 29 18 / 45%), rgb(8 7 4 / 65%));
 
   /* Chart series, see charts/colors.ts. The second one is calm, because it often fills
-     the larger part of a stack. All but green and red can be told apart with every
-     type of colour vision, and those two are never given to neighbours. */
-  --chart-1: light-dark(#3a6dd0, #5697ed);
-  --chart-2: light-dark(#509db4, #71d1c6);
-  --chart-3: light-dark(#cc813a, #f5ab57);
-  --chart-4: light-dark(#5b3495, #855ac9);
-  --chart-5: light-dark(#b04e88, #e673aa);
-  --chart-6: light-dark(#175c36, #3a7c54);
-  --chart-7: light-dark(#7a7502, #9d9655);
-  --chart-8: light-dark(#9d2403, #c3452b);
+     the larger part of a stack. The pairs that look alike with a colour vision
+     deficiency are listed there, and never given to neighbours. */
+  --chart-1: light-dark(#3671d5, #6892f1);
+  --chart-2: light-dark(#28a1b3, #6cc6db);
+  --chart-3: light-dark(#b07c0a, #c18921);
+  --chart-4: light-dark(#61389b, #7f5da9);
+  --chart-5: light-dark(#dd6889, #f697ab);
+  --chart-6: light-dark(#2e6b4d, #4c856d);
+  --chart-7: light-dark(#74913a, #92ae60);
+  --chart-8: light-dark(#a53921, #b34c35);
   /* What the longest bar would fill, behind the others. */
   --color-track: light-dark(#f0eee8, #312e29);
   --chart-other: light-dark(#827d72, #837e73);
@@ -103,6 +109,7 @@
   --rail: 3rem;
   --side: 15rem;
   --bar: 2.75rem;
+  --phone-bar: 3.5rem;
   --page-x: 1.25rem;
 
   /* Quick enough to feel like an answer. base.css shortens them for reduced motion. */

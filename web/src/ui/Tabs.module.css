@@ -47,6 +47,15 @@
   padding-top: var(--space-2);
 }
 
+/* The first name begins where the page does. */
+.bar > .tabs {
+  margin-left: calc(-1 * var(--space-3));
+}
+
+.fill > .bar > .tabs {
+  margin-left: 0;
+}
+
 .panel {
   padding-top: var(--space-4);
 }

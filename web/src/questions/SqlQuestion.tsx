@@ -17,6 +17,7 @@ import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
+import { useFittingView } from "./useFittingView";
 import { suggestChart } from "./visualization";
 
 /** The workspace of a question whose SQL this person may write. */
@@ -73,6 +74,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const { execution, outdated } = answerFor(answer, asking);
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
+  useFittingView(execution, draft.chart, view, setView);
   const result = resultOf(execution);
   const suggestion = useMemo(() => result && suggestChart(result), [result]);
 

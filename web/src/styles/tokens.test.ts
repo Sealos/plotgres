@@ -61,7 +61,7 @@ function distance(a: string, b: string, vision: [Vector, Vector, Vector]): numbe
 }
 
 describe.each<Theme>(["light", "dark"])("%s theme", (theme) => {
-  const onSurfaces = ["background", "sunken", "surface", "raised"];
+  const onSurfaces = ["background", "frame", "sunken", "surface", "raised"];
 
   it.each([
     ...["text", "text-muted", "link", "danger", "success", "warning"].flatMap((text) =>

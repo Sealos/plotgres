@@ -3,7 +3,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--color-sunken);
+  background: var(--color-frame);
 }
 
 .bar {
@@ -24,7 +24,7 @@
   height: var(--control-height);
   padding: 0 var(--space-2);
   border-radius: var(--radius-control);
-  background: var(--color-control);
+  background: var(--color-field);
   color: var(--color-text-muted);
 }
 
@@ -111,11 +111,11 @@
 }
 
 .row:hover {
-  background: var(--color-hover);
+  background: var(--color-frame-hover);
 }
 
 .row[aria-selected="true"] {
-  background: var(--color-hover);
+  background: var(--color-frame-hover);
 }
 
 .tree:focus-visible .row[aria-selected="true"] {

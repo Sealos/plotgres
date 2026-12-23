@@ -100,7 +100,7 @@ describe("filters", () => {
 });
 
 const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
-const rows = () => ndjson([sourceLine(3), columnsLine(["n", "integer"]), ["1"], lastLine]);
+const rows = () => ndjson([sourceLine(3), columnsLine(["n", "text"]), ["1"], lastLine]);
 const ordersRun = "POST /api/dashboards/d1/cards/Orders/run";
 const placesRun = "POST /api/dashboards/d1/cards/Places/run";
 

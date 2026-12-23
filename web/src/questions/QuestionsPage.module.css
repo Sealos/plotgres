@@ -1,0 +1,21 @@
+.catalog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(20rem, 34vw, 32rem);
+  margin-right: calc(-1 * var(--page-x));
+}
+
+.found {
+  min-width: 0;
+  padding-right: var(--page-x);
+}
+
+/* It stays while the list scrolls. */
+.preview {
+  position: sticky;
+  top: var(--bar);
+  align-self: start;
+  height: calc(100dvh - var(--bar));
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-sunken);
+  overflow: auto;
+}

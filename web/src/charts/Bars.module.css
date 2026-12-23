@@ -47,6 +47,7 @@
 
 @container (width < 22rem) {
   .bars {
+    grid-template-columns: fit-content(40%) minmax(1rem, 1fr) auto;
     column-gap: var(--space-2);
   }
 }

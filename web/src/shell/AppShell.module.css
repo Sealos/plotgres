@@ -1,8 +1,4 @@
 .shell {
-  display: grid;
-  grid-template:
-    "header bar tools" 3rem
-    "content content content" 1fr / auto minmax(0, 1fr) auto;
   min-height: 100dvh;
 }
 
@@ -21,135 +17,27 @@
   translate: 0 -200%;
 }
 
-.home {
-  display: block;
-  border-radius: var(--radius-control);
-  color: inherit;
-  text-decoration: none;
+/* What is inside belongs to the grid of the shell. */
+.main {
+  display: contents;
 }
 
 .content {
   grid-area: content;
   min-width: 0;
   padding: 0 var(--page-x) var(--page-x);
+  --state-x: 0;
+  background: var(--sheet, var(--color-surface));
 }
 
-.content:focus {
+.content:focus,
+.end:focus {
   outline: none;
 }
 
-.navigation ul {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.navigation li > span {
-  display: flex;
-}
-
-.item {
-  position: relative;
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-rail-text);
-  text-decoration: none;
-  transition:
-    background-color var(--quick),
-    color var(--quick);
-}
-
-.item:hover {
-  background: var(--color-rail-hover);
-  color: var(--color-on-rail);
-}
-
-.item[aria-current="page"] {
-  background: var(--color-rail-hover);
-  color: var(--color-accent);
-}
-
-.item::before {
-  position: absolute;
-  background: var(--color-accent);
-  opacity: 0;
-  transition: opacity var(--smooth);
-  content: "";
-}
-
-.item[aria-current="page"]::before {
-  opacity: 1;
-}
-
-.item:focus-visible {
-  outline-color: var(--color-accent);
-  outline-offset: -3px;
-}
-
-.letter {
-  position: absolute;
-  display: none;
-  place-items: center;
-  width: 1.125rem;
-  height: 1.125rem;
-  border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: 650 var(--text-small) / 1 var(--font-sans);
-}
-
-@media (width >= 48rem) {
-  .tools > :global(*) > button:hover {
-    background: var(--color-rail-hover);
-    color: var(--color-on-rail);
-  }
-
-  .tools button {
-    color: var(--color-rail-text);
-  }
-
-  .tools button:focus-visible {
-    outline-color: var(--color-accent);
-  }
-}
-
-.tools [role="menu"] button {
-  color: var(--color-text);
-}
-
-.tools [role="menu"] button:focus-visible {
-  outline-color: var(--color-emphasis);
-}
-
-.tools [role="menu"] button:hover {
-  background: var(--color-hover);
-}
-
-.account {
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  cursor: pointer;
-}
-
-.initials {
-  display: grid;
-  place-items: center;
-  width: 1.625rem;
-  height: 1.625rem;
-  border-radius: var(--radius-control);
-  background: var(--color-rail-hover);
-  color: var(--color-on-rail);
-  font-size: var(--text-small);
-  font-weight: 650;
+/* The page chooses its ground, and the tab above it has the same one, see Sheet. */
+.shell:has([data-sheet="quiet"]) {
+  --sheet: var(--color-sunken);
 }
 
 .identity {
@@ -160,12 +48,23 @@
   overflow-wrap: anywhere;
 }
 
+/* Below other pages, in the menu of a phone. */
+* + .identity {
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
 .identity strong {
   color: var(--color-text);
   font-size: var(--text-body);
 }
 
-/* The end of the line of tabs, which belongs to the page. */
+/* The end of the line of tabs, which belongs to the page. Its buttons lie on the frame. */
+.bar {
+  --color-control: var(--color-field);
+}
+
 .end {
   display: flex;
   flex: 0 1 auto;
@@ -195,7 +94,7 @@
 /* The first line of the sheet. */
 .intro {
   max-width: none;
-  padding: 0.875rem 0 var(--space-4);
+  padding: var(--space-3) 0;
   color: var(--color-text-muted);
 }
 
@@ -237,64 +136,37 @@
 
 /* Phones: one line with the title above, and the navigation below. */
 @media (width < 48rem) {
-  .rail {
-    display: contents;
-  }
-
-  .side,
-  .create,
-  .wideOnly {
-    display: none;
-  }
-
-  .header,
-  .bar,
-  .tools,
-  .search {
-    position: sticky;
-    z-index: 5;
-    top: 0;
-    display: flex;
-    align-items: center;
-    height: 3rem;
-    background: var(--color-sunken);
-  }
-
-  .header {
-    grid-area: header;
-    padding: 0 var(--space-3) 0 var(--page-x);
-  }
-
-  /* Only the mark fits beside the title. */
-  .home > span > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .home > span {
-    gap: 0;
+  .shell {
+    display: grid;
+    grid-template: "bar" 3rem "content" 1fr / minmax(0, 1fr);
+    padding-bottom: calc(var(--phone-bar) + env(safe-area-inset-bottom));
   }
 
   .bar {
+    position: sticky;
+    z-index: 5;
+    top: 0;
     grid-area: bar;
+    display: flex;
+    align-items: center;
     min-width: 0;
+    padding-inline: var(--space-1) var(--space-1);
+    background: var(--sheet, var(--color-surface));
   }
 
   /* What is open is in the lists. */
-  .bar > :first-child:not(.end) {
-    display: contents;
-  }
-
   .bar nav {
     display: none !important;
+  }
+
+  .bar > :first-child:not(.end) {
+    display: contents;
   }
 
   .end {
     flex: 1;
     gap: 0;
+    padding-left: calc(var(--page-x) - var(--space-1));
   }
 
   .end > .barTitle {
@@ -309,91 +181,78 @@
     white-space: nowrap;
   }
 
-  .tools {
-    grid-area: tools;
-    padding-right: var(--space-2);
+  .side {
+    display: none;
   }
 
-  .tools:last-child {
-    padding-left: 2.5rem;
-  }
-
-  .search {
-    z-index: 6;
-    padding-right: 2.75rem;
-    background: none;
-  }
-
-  .content {
-    padding-bottom: calc(3.25rem + var(--page-x) + env(safe-area-inset-bottom));
-  }
-
-  .navigation {
+  .phone {
     position: fixed;
-    z-index: 5;
+    z-index: 6;
     inset: auto 0 0;
+    display: flex;
     padding-bottom: env(safe-area-inset-bottom);
-    border-top: 1px solid var(--color-border);
-    background: var(--color-sunken);
+    background: var(--color-raised);
+    box-shadow: 0 -1px var(--color-border);
   }
 
-  .navigation li {
+  .place {
+    position: relative;
+    display: flex;
     flex: 1;
-    min-width: 0;
-  }
-
-  .item {
     flex-direction: column;
-    gap: 0.125rem;
-    height: 3.25rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1875rem;
+    min-width: 0;
+    height: var(--phone-bar);
+    padding: 0;
+    border: 0;
+    background: none;
     color: var(--color-text-muted);
     font-size: 0.6875rem;
     font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    transition: color var(--quick);
   }
 
-  .item:hover {
-    background: none;
+  .place:active,
+  .place[aria-expanded="true"] {
     color: var(--color-text);
   }
 
-  .item > svg {
-    box-sizing: content-box;
-    padding: 0.1875rem 0.875rem;
-    border-radius: var(--radius-panel);
-    transition: background-color var(--quick);
+  .place:focus-visible {
+    outline-offset: -3px;
   }
 
-  .item[aria-current="page"] {
-    background: none;
+  .place:is([aria-current="page"], [data-current]) {
     color: var(--color-text);
     font-weight: 650;
   }
 
-  .item[aria-current="page"] > svg {
-    background: var(--color-accent);
-    color: var(--color-on-accent);
+  .place::before {
+    position: absolute;
+    inset: 0 20% auto;
+    height: 3px;
+    border-radius: 0 0 2px 2px;
+    background: var(--color-accent-line);
+    opacity: 0;
+    transition: opacity var(--smooth);
+    content: "";
   }
 
-  .item::before {
-    display: none;
-  }
-
-  .item:focus-visible {
-    outline-color: var(--color-emphasis);
-  }
-
-  .initials {
-    width: 1.875rem;
-    height: 1.875rem;
+  .place:is([aria-current="page"], [data-current])::before {
+    opacity: 1;
   }
 }
 
 @media (width >= 48rem) {
   .shell {
+    display: grid;
     grid-template:
       "rail side bar" var(--bar)
       "rail side content" 1fr / var(--rail) auto minmax(0, 1fr);
-    background: var(--color-sunken);
+    background: var(--color-frame);
   }
 
   .rail {
@@ -403,7 +262,10 @@
     grid-area: rail;
     display: flex;
     flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
     height: 100dvh;
+    padding-bottom: var(--space-2);
     background: var(--color-rail);
   }
 
@@ -411,12 +273,18 @@
     display: grid;
     flex: none;
     place-items: center;
-    height: 3rem;
+    height: var(--bar);
+  }
+
+  .home {
+    display: block;
+    border-radius: var(--radius-control);
+    color: inherit;
+    text-decoration: none;
   }
 
   /* Only the mark fits. The name stays for screen readers. */
-  .home > span > span,
-  .label {
+  .home > span > span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -428,49 +296,131 @@
     gap: 0;
   }
 
+  .tool.tool {
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    color: var(--color-rail-text);
+  }
+
+  .tool.tool:is(:hover, [aria-expanded="true"]) {
+    background: var(--color-rail-hover);
+    color: var(--color-on-rail);
+  }
+
+  .home:focus-visible,
+  .tool.tool:focus-visible,
+  .account:focus-visible {
+    outline-color: var(--color-accent);
+  }
+
   .navigation {
-    flex: 1;
+    flex: 1 0 auto;
     padding-top: var(--space-2);
   }
 
   .navigation ul {
-    flex-direction: column;
+    display: grid;
     gap: 2px;
-    padding: 0 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .navigation li > span {
+    display: flex;
   }
 
   .item {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
     height: 2.25rem;
     border-radius: var(--radius-control);
+    color: var(--color-rail-text);
+    text-decoration: none;
+    transition:
+      background-color var(--quick),
+      color var(--quick);
+  }
+
+  .item:hover {
+    background: var(--color-rail-hover);
+    color: var(--color-on-rail);
+  }
+
+  .item[aria-current="page"] {
+    background: var(--color-rail-hover);
+    color: var(--color-accent);
   }
 
   /* At the edge of the window, beside the item. */
   .item::before {
+    position: absolute;
     inset: 0.375rem auto 0.375rem -0.375rem;
     width: 3px;
     border-radius: 0 2px 2px 0;
+    background: var(--color-accent);
+    opacity: 0;
+    transition: opacity var(--smooth);
+    content: "";
+  }
+
+  .item[aria-current="page"]::before {
+    opacity: 1;
+  }
+
+  .item:focus-visible {
+    outline-color: var(--color-accent);
+    outline-offset: -3px;
+  }
+
+  .letter {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: none;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: var(--radius-control);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font: 650 var(--text-small) / 1 var(--font-sans);
+  }
+
+  .letter::before {
+    content: attr(data-letter) / "";
   }
 
   .navigation[data-going] .letter {
-    top: 0;
-    right: 0;
     display: grid;
   }
 
-  .tools {
+  .account {
     display: grid;
-    gap: var(--space-1);
-    justify-items: center;
-    padding-bottom: var(--space-1);
-  }
-
-  .tools > :global(*) > button {
+    flex: none;
+    place-items: center;
     width: 2.25rem;
     height: 2.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: none;
+    cursor: pointer;
   }
 
-  .tools:last-child {
-    padding-bottom: var(--space-2);
+  .initials {
+    display: grid;
+    place-items: center;
+    width: 1.625rem;
+    height: 1.625rem;
+    border-radius: var(--radius-control);
+    background: var(--color-rail-hover);
+    color: var(--color-on-rail);
+    font-size: var(--text-small);
+    font-weight: 650;
   }
 
   .bar {
@@ -482,7 +432,7 @@
     gap: var(--space-3);
     min-width: 0;
     padding: 0 var(--space-3) 0 var(--space-1);
-    background: var(--color-sunken);
+    background: var(--color-frame);
     isolation: isolate;
   }
 
@@ -518,7 +468,6 @@
 
   .content {
     border-top-left-radius: var(--radius-panel);
-    background: var(--color-surface);
   }
 }
 
@@ -527,17 +476,15 @@
   min-height: 0;
 
   .content {
+    --state-x: var(--space-5);
+
+    min-height: 0;
     padding: 0;
     overflow: hidden;
   }
 
   @media (width < 48rem) {
     grid-template-rows: 3rem minmax(0, 1fr);
-
-    /* Not under the fixed navigation. */
-    .content {
-      margin-bottom: calc(3.25rem + env(safe-area-inset-bottom));
-    }
   }
 
   @media (width >= 48rem) {

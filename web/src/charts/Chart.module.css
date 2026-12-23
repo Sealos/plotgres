@@ -224,7 +224,7 @@
 }
 
 /* No room beside a pie: its names go below. */
-@container (width < 15rem) {
+@container (width < 14rem) {
   .chart[data-pie] {
     grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
   }
@@ -232,7 +232,7 @@
   .chart[data-pie] .legend {
     display: grid;
     grid-area: 2 / 1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
     gap: 0 var(--space-3);
     margin: 0;
   }

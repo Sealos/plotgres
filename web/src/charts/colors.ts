@@ -5,11 +5,11 @@ export const colorSlots: readonly ColorSlot[] = [1, 2, 3, 4, 5, 6, 7, 8];
 export const colorNames: Record<ColorSlot, string> = {
   1: "Blue",
   2: "Teal",
-  3: "Amber",
+  3: "Gold",
   4: "Violet",
   5: "Pink",
   6: "Green",
-  7: "Olive",
+  7: "Lime",
   8: "Red",
 };
 
@@ -17,7 +17,7 @@ export const colorNames: Record<ColorSlot, string> = {
  * Colours that look alike to people with a colour vision deficiency, in one theme at least.
  * tokens.test.ts compares this with the palette. Colours that follow each other are never here.
  */
-export const alike: readonly (readonly [ColorSlot, ColorSlot])[] = [[6, 8]];
+export const alike: readonly (readonly [ColorSlot, ColorSlot])[] = [[3, 7], [6, 8]];
 const lookAlike = (a: ColorSlot, b: ColorSlot) => alike.some(([one, other]) => (a === one && b === other) || (a === other && b === one));
 
 /** This many colours can all be told apart. With more of them, only neighbours can. */

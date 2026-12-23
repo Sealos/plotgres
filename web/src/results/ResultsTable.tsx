@@ -10,11 +10,12 @@ import {
   useState,
 } from "react";
 
+import { createFormat } from "../charts/format";
 import { Badge, Button, cx, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { displayText, groupLarge, isNumeric, isReference, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { displayText, isNumeric, isReference, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 
 const rowHeight = 28;
 const headerHeight = 30;
@@ -531,6 +532,10 @@ function describe(intent: Selection, { top, bottom, left, right }: CellRange): s
   return `Selected ${count(bottom - top + 1, "row")} by ${count(right - left + 1, "column")}`;
 }
 
+const amounts = createFormat();
+/** Groups the digits of large numbers, as charts do. Four digits are often years. What is copied has none of it. */
+const writeAmount = (text: string) => (/^-?\d{5}/.test(text) ? amounts.number(text) : text);
+
 function CellText({ value, type, isAmount }: { value: Value; type: string; isAmount: boolean }) {
   if (value === null) {
     return (
@@ -548,7 +553,7 @@ function CellText({ value, type, isAmount }: { value: Value; type: string; isAmo
       </span>
     );
   }
-  const text = isAmount ? groupLarge(value) : displayText(value, type);
+  const text = isAmount ? writeAmount(value) : displayText(value, type);
   const shown = (text.length > maxCellText ? `${text.slice(0, maxCellText)}…` : text).replace(/\r\n|\r|\n/g, "↵");
   if (text.trim() === "") {
     return (

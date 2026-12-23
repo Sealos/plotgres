@@ -37,6 +37,10 @@ export interface QuestionWorkspaceProps {
   browserFirst?: boolean;
   /** The SQL editor. Absent for people who only see the answer, and for questions that are built. */
   editor?: ReactNode;
+  /** Whether a phone, which has room for one of them, starts with the editor and not with the result. */
+  editorFirst?: boolean;
+  /** What is in the editor. A phone shows it again if it changes from elsewhere. */
+  text?: string;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
   /** Buttons for the question as a whole, after Save. */
@@ -70,8 +74,8 @@ export interface QuestionWorkspaceProps {
   idle?: ReactNode;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
-  /** Shown with an error, such as a button that leads to its place. */
-  errorAction?: ReactNode;
+  /** Shown with an error, such as a button that leads to its place. Call `reveal` before moving the focus to the editor. */
+  errorAction?: ((reveal: () => void) => ReactNode) | undefined;
 }
 
 /**
@@ -85,6 +89,8 @@ export function QuestionWorkspace({
   browserKind = "browser",
   browserFirst = false,
   editor,
+  editorFirst = false,
+  text,
   parameters,
   actions,
   tools,
@@ -118,6 +124,17 @@ export function QuestionWorkspace({
   const hasList = list !== undefined && wide;
   const showsList = hasList && (browser === undefined || side === "list");
   const browserOpen = (browser !== undefined || hasList) && (wide ? sizes[pane.open] : coversOnPhone);
+  const hasEditor = editor !== undefined;
+  const [writes, setWrites] = useState(editorFirst);
+  const [lastText, setLastText] = useState(text);
+  if (lastText !== text) {
+    setLastText(text);
+    setWrites(true);
+  }
+  // At once, because the caller may then move the focus to the editor.
+  const reveal = () => { flushSync(() => { setWrites(true); }); };
+  const showsEditor = hasEditor && (wide || writes);
+  const showsResult = !hasEditor || wide || !writes;
   const setBrowserOpen = (open: boolean) => {
     if (wide) {
       setSizes({ [pane.open]: open });
@@ -137,7 +154,7 @@ export function QuestionWorkspace({
   const running = execution.state === "running";
   const shown = (view === "plan" && plan === undefined) || (view === "sql" && sql === undefined) ? "table" : view;
   const answer = (draw: (result: ResultSet) => ReactNode, shape: "rows" | "bars" = "rows") => (
-    <Answer steady shape={shape} execution={execution} idle={idle} errorAction={errorAction} draw={draw} />
+    <Answer steady shape={shape} execution={execution} idle={idle} errorAction={errorAction?.(reveal)} draw={draw} />
   );
 
   const toggle = (browser !== undefined || hasList) && (
@@ -167,6 +184,7 @@ export function QuestionWorkspace({
       onClick={(event) => {
         if (!running) {
           setCoversOnPhone(false);
+          setWrites(false);
           onRun();
         } else if (event.detail < 2 && execution.cancelling !== true) {
           // The second press of a double click on Run is not a wish to cancel.
@@ -177,7 +195,10 @@ export function QuestionWorkspace({
       {running ? (execution.cancelling === true ? "Cancelling" : "Cancel") : runLabel}
     </Button>
   );
-  const hasEditor = editor !== undefined;
+  /** On a phone, the query and its answer take turns. */
+  const turn = hasEditor && !wide && (
+    <Button icon={writes ? "table" : "format"} onClick={() => { setWrites(!writes); }}>{writes ? "Result" : "SQL"}</Button>
+  );
   /** What is about the question as a whole. It ends the line of tabs. */
   const own = (
     <>
@@ -219,7 +240,10 @@ export function QuestionWorkspace({
             ? list
             : browser?.(() => {
               // At once, because the caller may then move the focus to the editor.
-              flushSync(() => { setCoversOnPhone(false); });
+              flushSync(() => {
+                setCoversOnPhone(false);
+                setWrites(true);
+              });
             })}
         </div>
       </div>
@@ -262,33 +286,43 @@ export function QuestionWorkspace({
       )}
       <div className={styles.panes}>
         {/* In the column of the shell, which goes from top to bottom. A phone has none. */}
-        {wide && frame !== undefined ? frame.side !== null && createPortal(<div className={styles.column}>{sidePane}</div>, frame.side) : sidePane}
+        {wide && frame !== undefined ? frame.side !== null && createPortal(sidePane && <aside aria-label="List and tools" className={styles.column}>{sidePane}</aside>, frame.side) : sidePane}
         <div className={styles.main} inert={browserOpen && !wide}>
+          {turn && (
+            <div className={styles.runBar}>
+              {run}
+              {turn}
+              {subtitle}
+            </div>
+          )}
           {editor !== undefined && (
             <>
-              <div className={styles.editor} style={{ height: `${String(sizes.editor)}%` }}>
+              {/* Not removed, so that what was undone or selected stays. */}
+              <div className={styles.editor} hidden={!showsEditor} style={wide ? { height: `${String(sizes.editor)}%` } : undefined}>
                 <div className={styles.text}>{editor}</div>
                 <div className={styles.runBar}>
-                  {run}
-                  {subtitle}
+                  {wide && run}
+                  {wide && subtitle}
                   <div className={styles.tools}>{tools}</div>
                 </div>
               </div>
-              <Splitter
-                label="Height of the editor"
-                orientation="horizontal"
-                value={sizes.editor}
-                min={15}
-                max={80}
-                step={5}
-                onChange={(height) => { setSizes({ editor: height }); }}
-                onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
-                unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
-              />
+              {wide && (
+                <Splitter
+                  label="Height of the editor"
+                  orientation="horizontal"
+                  value={sizes.editor}
+                  min={15}
+                  max={80}
+                  step={5}
+                  onChange={(height) => { setSizes({ editor: height }); }}
+                  onReset={() => { setSizes({ editor: defaultSizes.editor }); }}
+                  unitsPerPixel={(separator) => 100 / Math.max(separator.parentElement?.clientHeight ?? 0, 1)}
+                />
+              )}
             </>
           )}
           {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
-          <section aria-label="Result" className={styles.result}>
+          <section aria-label="Result" hidden={!showsResult} className={styles.result}>
             <Tabs
               fill
               label="Result"

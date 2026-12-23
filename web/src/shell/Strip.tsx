@@ -1,8 +1,8 @@
-import { type ReactNode, type Ref, useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { type Library, visualizationIcons } from "../app/library";
-import { cx, Icon, type IconName } from "../ui";
+import { cx, Icon, IconButton, type IconName, Menu, MenuGroup, MenuItem } from "../ui";
 import { isSame, type OpenTab, pathOf, tabOf, useOpenTabs } from "./openTabs";
 import { useShortcuts } from "./shortcuts";
 import styles from "./Strip.module.css";
@@ -18,6 +18,9 @@ const pages: readonly [RegExp, string, IconName][] = [
   [/^\/account/, "Your account", "user"],
 ];
 
+/** The least width of a tab, in pixels. The same as in the styles. */
+const narrowest = 112;
+
 interface StripProps {
   library: Library;
   userId: string;
@@ -32,9 +35,11 @@ interface StripProps {
 export function Strip({ library, userId, start, startRef, title }: StripProps) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { tabs, close: forget } = useOpenTabs(userId, pathname);
+  const { tabs, close: forget, keepOnly } = useOpenTabs(userId, pathname);
   const current = tabOf(pathname);
   const list = useRef<HTMLUListElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(Infinity);
   const dashboards = library.dashboards.data?.dashboards;
   const questions = library.questions.data?.questions;
 
@@ -49,7 +54,13 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
     const icon: IconName = tab.kind === "dashboards" ? "dashboards" : question === undefined ? "questions" : visualizationIcons[question.visualization_type];
     return [{ tab, icon, name: (isSame(tab, current) ? title : undefined) ?? item?.name ?? (items === undefined || title !== undefined ? "" : "Not found") }];
   });
-  const page = current === undefined ? pages.find(([pattern]) => pattern.test(pathname)) : undefined;
+  const page = current !== undefined ? undefined : pages.find(([pattern]) => pattern.test(pathname)) ?? (title === undefined ? undefined : [/./, title, "administration"] as const);
+
+  const count = shown.length + (page === undefined ? 0 : 1);
+  /** Whether some of them are out of sight. */
+  const overflows = count > 1 && width < count * narrowest;
+  /** Too narrow for more than the current one, of which only pieces would be left. */
+  const showsOne = overflows && width < 3 * narrowest;
 
   const at = shown.findIndex(({ tab }) => isSame(tab, current));
   const go = (index: number) => {
@@ -85,13 +96,16 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
     }
     const reveal = () => { element.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); };
     reveal();
-    const observer = new ResizeObserver(reveal);
+    const observer = new ResizeObserver(() => {
+      setWidth(strip.current?.clientWidth ?? Infinity);
+      reveal();
+    });
     observer.observe(element);
     return () => { observer.disconnect(); };
   }, [pathname, shown.length]);
 
   return (
-    <div className={styles.strip}>
+    <div ref={strip} className={styles.strip} data-one={showsOne || undefined}>
       <div ref={startRef} className={styles.start}>{start}</div>
       <nav aria-label="Open" style={{ display: "contents" }}>
         <ul ref={list} className={styles.tabs}>
@@ -128,6 +142,20 @@ export function Strip({ library, userId, start, startRef, title }: StripProps) {
             </li>
           )}
         </ul>
+        {overflows && (
+          <span className={styles.all}>
+            <Menu label="Open tabs" trigger={(props) => <IconButton {...props} icon="chevron-down" label="All open tabs" />}>
+              {shown.map(({ tab, icon, name }) => (
+                <MenuItem key={pathOf(tab)} icon={icon} onSelect={() => { void navigate(pathOf(tab)); }}>{name}</MenuItem>
+              ))}
+              {current !== undefined && shown.length > 1 && (
+                <MenuGroup label="This tab">
+                  <MenuItem icon="close" onSelect={() => { keepOnly(current); }}>Close the others</MenuItem>
+                </MenuGroup>
+              )}
+            </Menu>
+          </span>
+        )}
       </nav>
     </div>
   );

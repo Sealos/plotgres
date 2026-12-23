@@ -59,9 +59,9 @@ export function SideList({ kind, items, current, heading = true, action }: SideL
       )}
       <label className={styles.search}>
         <Icon name="search" size={14} />
-        <span className="visually-hidden">{words[kind].search}</span>
         <input
           type="text"
+          aria-label={words[kind].search}
           placeholder={words[kind].search}
           autoComplete="off"
           spellCheck={false}

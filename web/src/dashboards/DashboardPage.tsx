@@ -233,7 +233,7 @@ function OpenDashboard({
           {canEdit ? "Add saved questions and texts, and arrange them." : "Nobody has added anything to it yet."}
         </EmptyState>
       ) : (
-        <>
+        <div data-sheet="quiet" className={styles.sheet}>
           {fields.length > 0 && (
             <FilterBar
               filters={fields}
@@ -243,7 +243,7 @@ function OpenDashboard({
             />
           )}
           <DashboardView cards={dashboard.cards} runs={runs} />
-        </>
+        </div>
       )}
       <DeleteDialog
         kind="dashboard"

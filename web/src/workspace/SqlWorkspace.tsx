@@ -175,8 +175,15 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         onViewChange={props.onViewChange}
         plan={plan === undefined ? undefined : <PlanView plan={plan} tableRows={tableRows} />}
         errorAction={
-          failure?.position === undefined ? undefined : (
-            <Button onClick={() => { editor.current?.goToProblem(); }}>Go to the error</Button>
+          failure?.position === undefined ? undefined : (reveal) => (
+            <Button
+              onClick={() => {
+                reveal();
+                editor.current?.goToProblem();
+              }}
+            >
+              Go to the error
+            </Button>
           )
         }
         browser={(done) => (
@@ -226,6 +233,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
             {props.tools}
           </>
         }
+        editorFirst={startsWriting}
+        text={sql}
         editor={
           <SqlEditor
             ref={editorRef}

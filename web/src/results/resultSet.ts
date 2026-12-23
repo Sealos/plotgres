@@ -85,12 +85,5 @@ export function displayText(value: string, type: string): string {
   return value;
 }
 
-/** "1234567.80" as "1,234,567.80". It stays the text of PostgreSQL, so no digit is lost. */
-export const groupDigits = (text: string) =>
-  text.replace(/^(-?)(\d+)(?=\.|$)/, (_, sign: string, whole: string) => sign + whole.replace(/\B(?=(\d{3})+$)/g, ","));
-
 /** Numbers that name something, such as an order or a year, are no amounts. */
-export const isReference = (name: string) => /(^|_)(id|year|number|no|code|zip)$/i.test(name) || /[a-z]Id$/.test(name);
-
-/** Groups digits from five on, as charts do. Four digits are often years. */
-export const groupLarge = (text: string) => (/^-?\d{5}/.test(text) ? groupDigits(text) : text);
+export const isReference = (name: string) => /(^|_)(ids?|year|number|no|nr|code|zip|postcode|phone|version)$/i.test(name) || /[a-z]Id$/.test(name);

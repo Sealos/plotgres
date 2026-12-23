@@ -171,6 +171,20 @@ export function namedColumns(columns: readonly ResultColumn[]): readonly ResultC
   return columns.filter(({ name }) => name !== "" && columns.filter((other) => other.name === name).length === 1);
 }
 
+/** Whether a result has every column that a chart shows, with the types that it needs. */
+export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
+  const { type, x, group, compare, series } = spec;
+  const named = namedColumns(result.columns);
+  const has = (name: string | undefined, isRight: (type: string) => boolean = () => true) =>
+    name === undefined || named.some((column) => column.name === name && isRight(column.type));
+  return (
+    (type === "kpi" || has(x)) &&
+    (!canGroup(type) || has(group)) &&
+    (type !== "kpi" || has(compare, isNumeric)) &&
+    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, isNumeric))
+  );
+}
+
 const isIdentifier = (name: string) => /(^|_)id$/i.test(name);
 
 /**

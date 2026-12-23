@@ -11,7 +11,7 @@ import { type Handler, serve, signInRequired } from "../test/server";
 const place = { x: 0, y: 0, width: 6, height: 4 };
 const text: Card = { ...place, id: "t", kind: "text", status: "ready", title: "Note", body: "Paid orders" };
 const asking = (question: Question): Card => ({ ...place, y: 4, id: "a", kind: "question", status: "ready", title: "", question });
-const rows = (value: string, version = 3) => ndjson([sourceLine(version), columnsLine(["n", "integer"]), [value], lastLine]);
+const rows = (value: string, version = 3) => ndjson([sourceLine(version), columnsLine(["n", "text"]), [value], lastLine]);
 const missing = () => Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 });
 const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
 

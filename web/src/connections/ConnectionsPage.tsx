@@ -6,6 +6,7 @@ import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { RowName } from "../app/RowName";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem } from "../ui";
@@ -34,8 +35,11 @@ export function ConnectionsPage() {
 
   const nameColumn: ListColumn<ConnectionSummary> = {
     header: "Name",
-    cell: (connection) =>
-      canExplore(connection) ? <Link to={`/connections/${connection.id}`}>{connection.name}</Link> : connection.name,
+    cell: (connection) => (
+      <RowName icon="connections">
+        {canExplore(connection) ? <Link to={`/connections/${connection.id}`}>{connection.name}</Link> : connection.name}
+      </RowName>
+    ),
   };
   const columns: readonly ListColumn<ConnectionSummary>[] = administrator
     ? [
@@ -75,7 +79,7 @@ export function ConnectionsPage() {
     <>
       <PageHeader
         title="Connections"
-        actions={administrator && <LinkButton to="/connections/new" icon="plus">New connection</LinkButton>}
+        actions={administrator && <LinkButton to="/connections/new" variant="primary" icon="plus">New connection</LinkButton>}
       />
       <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded">
         {({ connections: items }) =>

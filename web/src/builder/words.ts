@@ -140,23 +140,26 @@ export const matchWords = (
 ) =>
   `${multiplies ? "can be several" : "at most one"} for each row of ${left_alias}, by ${(isOnLeft ? left_columns : right_columns).join(" and ")}`;
 
-/** A definition in one text, for places that do not show the builder. */
-export function describeDefinition(definition: Definition): string {
-  const { source, joins, columns, filters, row_limit } = definition;
-  const named = (all: readonly Column[]) => all.map((column) => columnName(column, definition, "other")).join(", ");
-  const lines = [`Table: ${[source, ...joins].map(({ table }) => table).join(", ")}`];
-  if (isSummary(definition)) {
-    lines.push(`Summarize: ${named(columns.filter(({ aggregate }) => aggregate !== ""))}`);
-    const groups = columns.filter(({ aggregate }) => aggregate === "");
-    if (groups.length > 0) {
-      lines.push(`For each: ${named(groups)}`);
-    }
-  } else {
-    lines.push(`Columns: ${named(columns)}`);
-  }
-  lines.push(...filters.map((filter) => `Filter: ${filterName(filter, definition, "other")}`));
-  if (row_limit > 0) {
-    lines.push(`At most ${row_limit.toLocaleString("en")} rows`);
-  }
-  return lines.join("\n");
+/** What a definition does, step by step, for places that do not show the builder. */
+export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
+  const { source, joins, columns, filters, sorts, row_limit } = definition;
+  const nameOf = (column: Column) => columnName(column, definition, "other");
+  const named = (all: readonly Column[]) => all.map(nameOf).join(", ");
+  const isSum = isSummary(definition);
+  const groups = columns.filter(({ aggregate }) => aggregate === "");
+  const sorted = sorts.flatMap(({ column, descending }) => {
+    const by = columns[column];
+    return by === undefined ? [] : [`${nameOf(by)}${descending ? ", descending" : ""}`];
+  });
+  return [
+    { step: "Table", does: [source, ...joins].map(({ table }) => table).join(", ") },
+    ...(isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
+    ...(isSum && groups.length > 0 ? [{ step: "For each", does: named(groups) }] : []),
+    ...filters.map((filter) => ({ step: "Filter", does: filterName(filter, definition, "other") })),
+    ...(sorted.length > 0 ? [{ step: "Sort", does: sorted.join("; ") }] : []),
+    ...(row_limit > 0 ? [{ step: "Limit", does: `${row_limit.toLocaleString("en")} rows` }] : []),
+  ];
 }
+
+/** A definition in one text. */
+export const describeDefinition = (definition: Definition) => stepsOf(definition).map(({ step, does }) => `${step}: ${does}`).join("\n");

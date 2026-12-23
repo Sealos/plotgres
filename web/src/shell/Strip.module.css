@@ -5,6 +5,12 @@
   min-width: 0;
 }
 
+.all {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
 .start {
   display: flex;
   flex: none;
@@ -60,13 +66,19 @@
 }
 
 .tab:not([data-current="true"]):hover::before {
-  background: var(--color-control);
+  background: var(--color-frame-hover);
+}
+
+/* The others are in the menu after it. */
+.strip[data-one] .tab:not([data-current="true"]) {
+  display: none;
 }
 
 /* It grows out of the sheet below it, whose title it is. */
 .tab[data-current="true"] {
   flex-shrink: 0;
-  background: var(--color-surface);
+  max-width: min(17rem, calc(100% - var(--space-3)));
+  background: var(--sheet, var(--color-surface));
   color: var(--color-text);
   font-size: var(--text-heading);
   font-weight: 650;
@@ -78,7 +90,7 @@
   bottom: 0;
   width: var(--radius-panel);
   height: var(--radius-panel);
-  background: var(--color-surface);
+  background: var(--sheet, var(--color-surface));
   content: "";
 }
 

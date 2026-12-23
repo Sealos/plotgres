@@ -1,11 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-const wideScreen = window.matchMedia("(width >= 48rem)");
-
-function subscribe(listener: () => void) {
-  wideScreen.addEventListener("change", listener);
-  return () => { wideScreen.removeEventListener("change", listener); };
+function watch(query: string) {
+  const media = window.matchMedia(query);
+  const subscribe = (listener: () => void) => {
+    media.addEventListener("change", listener);
+    return () => { media.removeEventListener("change", listener); };
+  };
+  return () => useSyncExternalStore(subscribe, () => media.matches);
 }
 
 /** Whether there is room for more than a phone has. The same limit as in the styles. */
-export const useWide = () => useSyncExternalStore(subscribe, () => wideScreen.matches);
+export const useWide = watch("(width >= 48rem)");
+
+/** Whether there is room for a third column, beside a list and its filters. */
+export const useVeryWide = watch("(width >= 70rem)");

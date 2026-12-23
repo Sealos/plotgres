@@ -1,0 +1,196 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { DashboardSummary, QuestionSummary } from "../api/types";
+import { routes } from "../routes";
+import { testQuestion } from "../test/api";
+
+const person = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
+const author = { id: "u1", name: "Ada" };
+const dashboard = (id: string, name: string): DashboardSummary => ({ id, name, description: "", created_by: author, updated_at: "2026-01-31T12:00:00Z", refresh_seconds: null, version: 1 });
+const question = (id: string, name: string, changes: Partial<QuestionSummary> = {}): QuestionSummary => ({
+  id, name, description: "", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql", visualization_type: "table", created_by: author, updated_at: "2026-01-31T12:00:00Z", ...changes,
+});
+const dashboards = [dashboard("d1", "Sales"), dashboard("d2", "Stock"), dashboard("d3", "Team")];
+const questions = [question("q1", "Orders"), question("q2", "Revenue", { visualization_type: "bar", description: "Without tax" }), question("q3", "Visits")];
+
+let answers: Record<string, unknown>;
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  const whole = ({ id, name, description }: DashboardSummary) => ({ id, name, description, refresh_seconds: null, filters: [], version: 1, cards: [] });
+  answers = {
+    "/api/account": person,
+    "/api/connections": { connections: [{ id: "c1", name: "Shop", access: "sql" }] },
+    "/api/dashboards": { dashboards },
+    "/api/questions": { questions },
+    ...Object.fromEntries(dashboards.map((item) => [`/api/dashboards/${item.id}`, whole(item)])),
+    "/api/questions/q1": testQuestion({ id: "q1", name: "Orders", sql: "select count(*) from orders -- all" }),
+    "/api/questions/q2": testQuestion({ id: "q2", name: "Revenue", sql: "select 2" }),
+  };
+  vi.stubGlobal("fetch", vi.fn((path: string) => Promise.resolve(
+    path in answers ? Response.json(answers[path]) : Response.json({ error: { code: "not_found", message: "Nothing here." } }, { status: 404 }),
+  )));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function open(path: string) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  const go = (to: string) => act(() => router.navigate(to));
+  return { router, go, path: () => router.state.location.pathname };
+}
+const key = (name: string, changes: object = {}) => { fireEvent.keyDown(document.body, { key: name, ...changes }); };
+const tabs = () => within(screen.getByRole("navigation", { name: "Open" })).getAllByRole("link").map(({ textContent }) => textContent);
+const title = (name: string) => screen.findByRole("heading", { level: 1, name });
+
+describe("the line of tabs", () => {
+  it("has what was opened, and closing a tab leads to the next one", async () => {
+    const { go, path } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await go("/dashboards/d3");
+    await title("Team");
+    expect(tabs()).toEqual(["Sales", "Stock", "Team"]);
+    await go("/dashboards/d2");
+    fireEvent.click(screen.getByRole("button", { name: "Close Stock" }));
+    await waitFor(() => { expect(path()).toBe("/dashboards/d3"); });
+    key("w");
+    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    key("w");
+    await waitFor(() => { expect(path()).toBe("/dashboards"); });
+    expect(tabs()).toEqual(["Dashboards"]);
+  });
+
+  it("comes back after a reload, without what this person may not see any more", async () => {
+    const { go } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    cleanup();
+    answers["/api/dashboards"] = { dashboards: dashboards.slice(1) };
+    open("/users");
+    await waitFor(() => { expect(tabs()).toEqual(["Stock", "Users"]); });
+  });
+
+  it("puts all of them into a menu when there is no room, from which the others can be closed", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(200);
+    const { go, path } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    fireEvent.click(await screen.findByRole("button", { name: "All open tabs" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sales" }));
+    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    fireEvent.click(screen.getByRole("button", { name: "All open tabs" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Close the others" }));
+    expect(tabs()).toEqual(["Sales"]);
+    expect(screen.queryByRole("button", { name: "All open tabs" })).toBeNull();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("the keyboard", () => {
+  it("goes to pages and tabs, but not while somebody types", async () => {
+    const { go, path } = open("/dashboards/d1");
+    await title("Sales");
+    await go("/dashboards/d2");
+    await title("Stock");
+    key("1");
+    await waitFor(() => { expect(path()).toBe("/dashboards/d1"); });
+    key("[");
+    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search dashboards" }), { key: "1" });
+    expect(path()).toBe("/dashboards/d2");
+    key("g");
+    key("u");
+    await waitFor(() => { expect(path()).toBe("/users"); });
+  });
+
+  it("shows what every key does", async () => {
+    open("/dashboards/d1");
+    await title("Sales");
+    key("?");
+    expect(within(await screen.findByRole("dialog", { name: "Keyboard" })).getByText("Close the tab")).toBeDefined();
+  });
+
+  it("shows the keys of all buttons while the key for commands is held", async () => {
+    open("/dashboards/d1");
+    await title("Sales");
+    vi.useFakeTimers();
+    key("Meta");
+    expect(document.documentElement.dataset.hints).toBeUndefined();
+    vi.advanceTimersByTime(500);
+    expect(document.documentElement.dataset.hints).toBe("");
+    fireEvent.keyUp(document.body, { key: "Meta" });
+    expect(document.documentElement.dataset.hints).toBeUndefined();
+    vi.useRealTimers();
+  });
+});
+
+describe("the search for everything", () => {
+  const options = () => screen.getAllByRole("option").map((option) => option.firstElementChild?.nextElementSibling?.textContent);
+
+  it("starts with what was opened last, except for what is open now", async () => {
+    const { go, path } = open("/dashboards/d3");
+    await title("Team");
+    await go("/dashboards/d2");
+    await title("Stock");
+    await go("/dashboards/d1");
+    await title("Sales");
+    key("k", { metaKey: true });
+    const field = await screen.findByRole("combobox", { name: "Go to" });
+    expect(options().slice(0, 3)).toEqual(["Stock", "Team", "Sales"]);
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => { expect(path()).toBe("/dashboards/d2"); });
+  });
+
+  it("finds dashboards, questions, pages and what can be created", async () => {
+    const { path } = open("/dashboards/d1");
+    await title("Sales");
+    key("k", { ctrlKey: true });
+    const field = await screen.findByRole("combobox", { name: "Go to" });
+    const search = (value: string) => { fireEvent.input(field, { target: { value } }); };
+    search("reven");
+    expect(options()).toEqual(["Revenue"]);
+    search("new conn");
+    expect(options()).toEqual(["New connection"]);
+    search("nothing like this");
+    expect(screen.getByText("Nothing has these words in its name.")).toBeDefined();
+    search("activity");
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => { expect(path()).toBe("/activity"); });
+  });
+});
+
+describe("the list of questions", () => {
+  it("has what was opened last at the top", async () => {
+    localStorage.setItem("plotgres.recent.u1", "questions/q3 dashboards/d1 questions/gone");
+    open("/questions");
+    const table = await screen.findByRole("table", { name: "Questions" });
+    expect(within(table).getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual(["Opened last", "Visits", "Others", "Orders", "RevenueWithout tax"]);
+  });
+
+  it("is narrowed by a kind of chart, and by a search", async () => {
+    open("/questions?type=table");
+    const table = await screen.findByRole("table", { name: "Questions" });
+    const names = () => within(table).getAllByRole("link").map(({ textContent }) => textContent);
+    expect(names()).toEqual(["Orders", "Visits"]);
+    fireEvent.input(screen.getByRole("searchbox", { name: "Search questions" }), { target: { value: "vis" } });
+    expect(names()).toEqual(["Visits"]);
+  });
+});
+
+it("has the title and the buttons of the page in its main part, where the link at the top leads", async () => {
+  open("/dashboards/d1");
+  await title("Sales");
+  const main = within(screen.getByRole("main"));
+  expect(main.getByRole("heading", { level: 1, name: "Sales" })).toBeDefined();
+  expect(main.getByRole("link", { name: "Edit" })).toBeDefined();
+  const target = document.querySelector(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href") ?? "");
+  expect(target?.contains(main.getByRole("heading", { level: 1 }))).toBe(true);
+});
