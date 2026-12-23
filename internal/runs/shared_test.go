@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -100,5 +101,35 @@ func TestDashboardsDoNotShareQueries(t *testing.T) {
 	}
 	if key("a") == key("b") || key("a") == key("") {
 		t.Error("a card would wait for the limit of another dashboard")
+	}
+}
+
+// listener does something when it hears that its query waits.
+type listener struct {
+	recorder
+	states    []state
+	onWaiting func()
+}
+
+func (l *listener) tell(now state) {
+	l.states = append(l.states, now)
+	if now == waitingForOwn {
+		l.onWaiting()
+	}
+}
+
+func TestTheLastNewsArriveWithTheEnd(t *testing.T) {
+	for range 20 { // Which of the two is seen first is random.
+		all := &flights{byKey: map[string]*flight{}}
+		f, _ := all.join(t.Context(), "key", &recorder{}, newBatches(httptest.NewRecorder()))
+		all.join(t.Context(), "key", nil, nil)
+		f.tell(waitingForOwn)
+		joined := &listener{onWaiting: func() {
+			f.tell(running)
+			f.finish()
+		}}
+		if !f.wait(t.Context(), joined) || !slices.Equal(joined.states, []state{waitingForOwn, running}) {
+			t.Fatalf("it hears %v", joined.states)
+		}
 	}
 }

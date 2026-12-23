@@ -169,17 +169,22 @@ func (f *flight) tell(now state) {
 // the client left before.
 func (f *flight) wait(ctx context.Context, out output) bool {
 	out.begin(f.id)
-	for {
+	settled := false
+	for told := state(""); ; {
 		f.flights.mu.Lock()
 		now, news := f.now, f.news
 		f.flights.mu.Unlock()
-		if now != "" {
+		if now != told {
+			told = now
 			out.tell(now)
+		}
+		if settled {
+			return true
 		}
 		select {
 		case <-news:
 		case <-f.settled:
-			return true
+			settled = true // The last news can have come at the same time.
 		case <-ctx.Done():
 			f.leave(false)
 			return false

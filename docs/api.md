@@ -178,7 +178,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 ```
 
 1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it.
-2. A line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example if the schema has to be read again.
+2. A line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
 3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
 4. An array is a row. Each value is PostgreSQL's text, or `null`.
 5. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
@@ -191,16 +191,17 @@ A query needs a place, because the queries that run at once are [limited](adr/00
 
 - With `waiting_for_own`, a limit is reached by the person's own queries alone, such as that of the dashboard. It waits up to 5 minutes, in the order of arrival.
 - With `waiting_for_others`, it waits 10 seconds.
-- After that, the error is `too_many_queries`. If the access ends while it waits, the error is `sign_in_required`, `forbidden` or `not_found`.
+- After that, the error is `too_many_queries`. If the access ends while it waits, the error is `sign_in_required`, `forbidden` or `not_found`. Once it runs, the error is `query_canceled`.
 - At most 50 requests of one person can wait in an instance. Those that wait for the same query, see below, count too. One more is refused at once, with 429 `too_many_queries`.
 - To stop waiting, close the connection, or cancel the query as below.
+- A built question may first need the schema of the database, and reading it takes a place too. Before the first line, nothing is sent meanwhile. If the schema is read again later, `state` stays `running`.
 - An export says nothing while it waits. Its errors have an HTTP status: 429, 401, 403 or 404.
 
 The header `Plotgres-Execution-Id` arrives with the first line, so a query that is slow or waits can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Everyone can cancel their own queries, and administrators those of everyone. Any other query gets 404, as if it did not run. The answer is 204. If another instance runs the query, that one stops it about a second later, unless it ends by itself before. While it waits, only its own instance knows it, and the others answer 404.
 
 If a person runs a saved question, or a card with it, while the same version of it with the same values still waits for its first row, it runs only once. This is never so for two people, two questions or two dashboards, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets. If the session of one of these requests ends, only that request ends.
 
-- Both requests get the same execution. The second one gets the same header and `state` lines, and the rows once the query has ended. Cancelling the execution is for both. Closing one connection does not stop it for the other.
+- Both requests get the same execution. The second one gets the same header and `state` lines, and the rows once the query has ended. Cancelling the execution is for both. Closing one connection does not stop it for the other. If the access of the first one ends while the other still waits, the first one gets `query_canceled` once the query has ended.
 - The rows are kept until the query ends, so a client that reads slowly does not hold up the other. If they need more than about 512 KB of memory, the second request runs the query again, by itself, and waits for a place of its own. The `execution_id` in its next lines is then another one than in the header. A client has 30 seconds to read what was kept.
 
 The first row is sent at once, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
