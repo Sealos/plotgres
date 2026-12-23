@@ -116,6 +116,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	handler = withSecurityHeaders(options.PublicOrigin, handler)
 	handler = withRecovery(options.Logger, handler)
 	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
+	handler = withErrorPages(routes, handler)
 	return withRequestID(handler), nil
 }
 

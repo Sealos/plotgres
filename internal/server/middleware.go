@@ -43,6 +43,7 @@ const (
 	clientIPKey
 	userKey
 	policyKey
+	errorPageKey
 )
 
 // RequestID identifies the request in log entries and in error answers.
@@ -208,6 +209,23 @@ func withSecurityHeaders(publicOrigin string, next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		if https {
 			h.Set("Strict-Transport-Security", strictTransportSecurity)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// withErrorPages lets WriteError answer with the page of a route, whatever refuses the
+// request. It is outside of withLogging, which needs the request that the mux gets.
+func withErrorPages(routes []Route, next http.Handler) http.Handler {
+	pages := map[string]func(*APIError, string) string{}
+	for _, route := range routes {
+		if route.ErrorPage != nil {
+			pages[route.Path] = route.ErrorPage
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if page := pages[r.URL.Path]; page != nil {
+			r = r.WithContext(context.WithValue(r.Context(), errorPageKey, page))
 		}
 		next.ServeHTTP(w, r)
 	})
