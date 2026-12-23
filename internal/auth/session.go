@@ -13,15 +13,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
 
 const (
-	// sessionLifetime ends a session however much it is used.
+	// sessionLifetime ends a session however much it is used. access.ValidSession has the
+	// other limit.
 	sessionLifetime = 30 * 24 * time.Hour
-	// sessionIdleTime ends a session that is not used.
-	sessionIdleTime = 7 * 24 * time.Hour
 	// lastSeenPrecision avoids a write for every request.
 	lastSeenPrecision = time.Minute
 
@@ -93,6 +93,27 @@ func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) 
 	return token, nil
 }
 
+// renewSession gives the session of the request a new token and a new start, and ends all
+// others of the user. It stays the same session, so what the tabs of this browser run
+// goes on. The transaction must have locked the user, see revokeSessions.
+func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err error) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	token = newToken()
+	tag, err := tx.Exec(ctx, `
+		UPDATE plotgres.sessions SET token_hash = $2, created_at = now(), last_seen_at = now(), expires_at = now() + $3::interval
+		WHERE id = $1`, user.SessionID, hashToken(token), sessionLifetime)
+	if err != nil {
+		return "", fmt.Errorf("renew session: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return "", server.ErrSignInRequired
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND id <> $2", user.ID, user.SessionID); err != nil {
+		return "", fmt.Errorf("end other sessions: %w", err)
+	}
+	return token, nil
+}
+
 // revokeSessions must run after the statement that changes the user, so that it
 // sees sessions created while that statement waited for the row.
 func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
@@ -106,38 +127,46 @@ func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
 // had not expired yet: only those end by it, the others are waiting for the cleanup.
 func deleteSessions(ctx context.Context, tx pgx.Tx, condition string, args ...any) (deleted, valid int, err error) {
 	err = tx.QueryRow(ctx, fmt.Sprintf(`
-		WITH deleted AS (DELETE FROM plotgres.sessions WHERE %s RETURNING expires_at, last_seen_at)
-		SELECT count(*), count(*) FILTER (WHERE expires_at > now() AND last_seen_at > now() - $%d::interval) FROM deleted`,
-		condition, len(args)+1), append(args, sessionIdleTime)...).Scan(&deleted, &valid)
+		WITH deleted AS (DELETE FROM plotgres.sessions s WHERE %s RETURNING %s AS valid)
+		SELECT count(*), count(*) FILTER (WHERE valid) FROM deleted`, condition, access.ValidSession), args...).Scan(&deleted, &valid)
 	if err != nil {
 		return 0, 0, fmt.Errorf("end sessions: %w", err)
 	}
 	return deleted, valid, nil
 }
 
-// sessionHash is what the request's own session is stored as.
-func (s *Service) sessionHash(r *http.Request) []byte {
-	cookie, err := r.Cookie(s.cookieName())
-	if err != nil {
-		return nil // Not on a route that needs a session.
-	}
-	return hashToken(cookie.Value)
-}
-
 // CheckOwnSession refuses a request whose session ended after it was accepted.
 // Otherwise a session that was just ended could still end others or change its
 // user. The transaction must have locked the user, as whoever ends sessions does.
 func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
-	var exists bool
-	err := tx.QueryRow(r.Context(), "SELECT EXISTS (SELECT FROM plotgres.sessions WHERE token_hash = $1 AND user_id = $2)",
-		s.sessionHash(r), server.CurrentUser(r.Context()).ID).Scan(&exists)
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	// Not by the token: it changes with the password, see renewSession.
+	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.sessions s WHERE s.id = $1 AND s.user_id = $2 AND "+access.ValidSession, user.SessionID, user.ID)
 	if err != nil {
 		return fmt.Errorf("check session: %w", err)
 	}
-	if !exists {
+	if tag.RowsAffected() == 0 {
 		return server.ErrSignInRequired
 	}
 	return nil
+}
+
+// Recheck is an access.Recheck.
+func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
+	ctx := r.Context()
+	user := server.User{SessionID: server.CurrentUser(ctx).SessionID}
+	err := tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", server.CurrentUser(ctx).ID).
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, server.ErrSignInRequired
+	}
+	if err != nil {
+		return nil, fmt.Errorf("check user: %w", err)
+	}
+	if err := s.CheckOwnSession(tx, r); err != nil {
+		return nil, err
+	}
+	return server.WithCurrentUser(ctx, user)
 }
 
 // asOneself runs a change that a user makes to their own account.
@@ -167,12 +196,11 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 		stale bool
 	)
 	err = s.db.QueryRow(ctx, `
-		SELECT u.id, u.email, u.name, u.role, s.last_seen_at < now() - $3::interval
+		SELECT u.id, u.email, u.name, u.role, s.id, s.last_seen_at < now() - $2::interval
 		FROM plotgres.sessions s
 		JOIN plotgres.users u ON u.id = s.user_id
-		WHERE s.token_hash = $1 AND s.expires_at > now() AND s.last_seen_at > now() - $2::interval AND u.active`,
-		tokenHash, sessionIdleTime, lastSeenPrecision).
-		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &stale)
+		WHERE s.token_hash = $1 AND u.active AND `+access.ValidSession, tokenHash, lastSeenPrecision).
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &user.SessionID, &stale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return server.User{}, server.ErrNotSignedIn
 	}
@@ -219,9 +247,8 @@ func (s *Service) deleteEndedSessions(ctx context.Context) (total int64, err err
 			// Skipping locked rows lets instances share the work without deadlocks.
 			tag, err := tx.Exec(ctx, `
 				DELETE FROM plotgres.sessions WHERE id IN (
-					SELECT id FROM plotgres.sessions
-					WHERE expires_at <= now() OR last_seen_at <= now() - $1::interval
-					LIMIT $2 FOR UPDATE SKIP LOCKED)`, sessionIdleTime, cleanupBatch)
+					SELECT s.id FROM plotgres.sessions s WHERE NOT `+access.ValidSession+`
+					LIMIT $1 FOR UPDATE SKIP LOCKED)`, cleanupBatch)
 			deleted = tag.RowsAffected()
 			return err
 		})
@@ -237,9 +264,13 @@ func (s *Service) deleteEndedSessions(ctx context.Context) (total int64, err err
 
 func (s *Service) deleteExpiredLinks(ctx context.Context) error {
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			DELETE FROM plotgres.password_links WHERE user_id IN (
-				SELECT user_id FROM plotgres.password_links WHERE expires_at <= now() FOR UPDATE SKIP LOCKED)`)
-		return err
+		for _, table := range []linkTable{linksFromAdministrators, linksOnRequest} {
+			_, err := tx.Exec(ctx, "DELETE FROM "+string(table)+` WHERE token_hash IN (
+				SELECT token_hash FROM `+string(table)+` WHERE expires_at <= now() FOR UPDATE SKIP LOCKED)`)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

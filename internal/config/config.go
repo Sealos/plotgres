@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"os"
@@ -52,6 +53,32 @@ type Config struct {
 	HistoryRows int
 	AuditDays   int
 	LogLevel    slog.Level
+	// SMTP is nil if Plotgres sends no email.
+	SMTP *SMTP
+}
+
+// SMTPTLS says how a connection to the SMTP server is encrypted. No mode falls back
+// to a weaker one.
+type SMTPTLS string
+
+// Modes. Both encrypted ones verify the certificate and the host.
+const (
+	SMTPStartTLS SMTPTLS = "starttls" // starts without encryption, and must switch to TLS
+	SMTPImplicit SMTPTLS = "tls"      // TLS from the first byte
+	SMTPDisable  SMTPTLS = "disable"  // plaintext, without a password
+)
+
+// SMTP is the server that takes the email, and who sends it.
+type SMTP struct {
+	Host string
+	Port uint16
+	TLS  SMTPTLS
+	// Username is empty if the server wants no authentication.
+	Username string
+	Password Secret
+	From     mail.Address
+	// AllowedDomains restrict the recipients. Empty means every domain.
+	AllowedDomains []string
 }
 
 // Load reads the configuration through getenv. The returned error lists every
@@ -59,7 +86,7 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [13]error
+		errs [14]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -74,6 +101,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.HistoryDays, errs[10] = positiveNumber(getenv, "PLOTGRES_HISTORY_DAYS", 90, maxDays)
 	cfg.HistoryRows, errs[11] = positiveNumber(getenv, "PLOTGRES_HISTORY_MAX_ROWS", 500_000, math.MaxInt32)
 	cfg.AuditDays, errs[12] = positiveNumber(getenv, "PLOTGRES_AUDIT_DAYS", 365, maxDays)
+	cfg.SMTP, errs[13] = smtp(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -290,6 +318,81 @@ func positiveNumber(getenv func(string) string, name string, fallback, most int)
 		return 0, fmt.Errorf("%s must be a whole number from 1 to %d, got %q", name, most, value)
 	}
 	return int(number), nil
+}
+
+// smtp returns nil if no server is configured.
+func smtp(getenv func(string) string) (*SMTP, error) {
+	host, port, mode := getenv("PLOTGRES_SMTP_HOST"), getenv("PLOTGRES_SMTP_PORT"), getenv("PLOTGRES_SMTP_TLS")
+	username, from, domains := getenv("PLOTGRES_SMTP_USERNAME"), getenv("PLOTGRES_SMTP_FROM"), getenv("PLOTGRES_SMTP_ALLOWED_DOMAINS")
+	passwordSource, password, passwordErr := valueOrFile(getenv, "PLOTGRES_SMTP_PASSWORD")
+	if host == "" {
+		if port+mode+username+from+domains+passwordSource != "" || passwordErr != nil {
+			return nil, errors.New("PLOTGRES_SMTP_HOST is required to send email; the other settings that start with PLOTGRES_SMTP do nothing without it")
+		}
+		return nil, nil
+	}
+
+	var errs []error
+	refuse := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	c := &SMTP{Host: host, TLS: SMTPTLS(mode), Username: username}
+	if address, err := netip.ParseAddr(host); (err != nil || address.Zone() != "") && !hostName.MatchString(strings.TrimSuffix(host, ".")) {
+		// The value is left out because it could be an address with a password.
+		refuse("PLOTGRES_SMTP_HOST must be only a host name or an address, such as smtp.example.com; the port goes into PLOTGRES_SMTP_PORT")
+	}
+	var defaultPort int
+	switch c.TLS {
+	case "", SMTPStartTLS:
+		c.TLS, defaultPort = SMTPStartTLS, 587
+	case SMTPImplicit:
+		defaultPort = 465
+	case SMTPDisable:
+		defaultPort = 25
+	default:
+		refuse("PLOTGRES_SMTP_TLS must be starttls, tls or disable, got %q", mode)
+	}
+	number, err := positiveNumber(getenv, "PLOTGRES_SMTP_PORT", max(defaultPort, 1), math.MaxUint16)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	c.Port = uint16(number) //nolint:gosec // It was checked to fit.
+
+	// A file usually ends with a line break, which is not part of the password.
+	password = strings.TrimSuffix(strings.TrimSuffix(password, "\n"), "\r")
+	switch {
+	case passwordErr != nil:
+		errs = append(errs, passwordErr)
+	case (username == "") != (password == ""):
+		refuse("PLOTGRES_SMTP_USERNAME and PLOTGRES_SMTP_PASSWORD (or its file) belong together: set both, or neither if the server needs no password")
+	case strings.ContainsFunc(username+password, unicode.IsControl):
+		refuse("PLOTGRES_SMTP_USERNAME and PLOTGRES_SMTP_PASSWORD must be one line of text")
+	case username != "" && c.TLS == SMTPDisable:
+		refuse("PLOTGRES_SMTP_TLS=disable would send the password without encryption; use starttls or tls, or remove PLOTGRES_SMTP_USERNAME and the password")
+	}
+	c.Password = NewSecret([]byte(password))
+
+	if sender, err := mail.ParseAddress(from); err != nil || strings.ContainsFunc(sender.Name+sender.Address, unicode.IsControl) {
+		refuse("PLOTGRES_SMTP_FROM must be the address that the email comes from, such as plotgres@example.com or Plotgres <plotgres@example.com>")
+	} else {
+		c.From = *sender
+	}
+	if domains != "" {
+		for item := range strings.SplitSeq(domains, ",") {
+			domain := strings.ToLower(strings.TrimSpace(item))
+			if !hostName.MatchString(domain) {
+				// An empty list is an error too, because it would allow every domain.
+				refuse("PLOTGRES_SMTP_ALLOWED_DOMAINS must be a comma-separated list of domains such as example.com, got %q", item)
+				break
+			}
+			c.AllowedDomains = append(c.AllowedDomains, domain)
+		}
+	}
+	if getenv("PLOTGRES_PUBLIC_URL") == "" {
+		refuse("PLOTGRES_SMTP_HOST also needs PLOTGRES_PUBLIC_URL, because the links in the email start with it")
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func logLevel(getenv func(string) string) (slog.Level, error) {

@@ -26,7 +26,7 @@ type Status =
 
 const isInvalid = (error: unknown) => toApiError(error).code === "invalid_password_link";
 
-/** Where a link from an administrator leads. Its token is after the #, which browsers send to nobody. */
+/** Where a link leads, from an administrator or by email. Its token is after the #, which browsers send to nobody. */
 export function ChoosePasswordPage() {
   usePageTitle("Choose a password");
   const token = useLocation().hash.slice(1);
@@ -119,7 +119,7 @@ function ChoosePassword({ token }: { token: string }) {
         <EntryLayout
           title="This link does not work"
           focusTitle
-          description="A link works once and for 24 hours, and a newer one replaces it. Check that you opened all of it, or ask an administrator for a new one."
+          description="A link works once and for 24 hours, or for one hour if you asked for it at the sign-in. A newer one from an administrator replaces it. Check that you opened all of it, or ask for a new one."
         >
           <p><LinkButton to="/">Go to the sign-in</LinkButton></p>
         </EntryLayout>

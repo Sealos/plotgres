@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,6 +96,26 @@ func (d *Dialer) resolve(ctx context.Context, host string) ([]string, error) {
 	return checked, nil
 }
 
+// Dial connects to something other than PostgreSQL under the same policy. The error is
+// an Error if it has a category.
+func (d *Dialer) Dial(ctx context.Context, host string, port uint16) (net.Conn, error) {
+	addresses, err := d.resolve(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, address := range addresses {
+		// One that does not answer must not take the time of the others.
+		attempt, cancel := context.WithTimeout(ctx, attemptTimeout)
+		var conn net.Conn
+		conn, err = d.dial(attempt, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port))))
+		cancel()
+		if err == nil {
+			return conn, nil
+		}
+	}
+	return nil, Categorize(err)
+}
+
 // Config returns the settings for pgconn. pgconn also uses them to send cancel
 // requests, which therefore follow the same policy and TLS verification.
 func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
@@ -124,6 +145,7 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	parsed.Fallbacks = nil
 	parsed.ConnectTimeout = attemptTimeout
 	parsed.MaxProtocolMessageBodyLen = maxMessageSize
+	parsed.RequireAuth = target.TLSMode.authentication()
 	parsed.KerberosSrvName = ""
 	parsed.KerberosSpn = ""
 	parsed.ValidateConnect = nil

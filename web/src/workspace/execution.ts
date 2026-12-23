@@ -14,17 +14,47 @@ export interface QueryError extends SqlProblem {
   refusal?: string;
 }
 
+/** For whose queries one waits that has no place yet: other ones of the same person, or also those of others. */
+export type Waiting = "own" | "others";
+
+export interface Running {
+  state: "running";
+  /** A time of performance.now(): when it began to run or, while it waits, to wait. */
+  startedAt: number;
+  waiting?: Waiting | undefined;
+  /** The rows that already arrived. */
+  result?: ResultSet;
+  cancelling?: boolean;
+}
+
 /** The state of the last run. Durations are in milliseconds. */
 export type Execution =
   | { state: "idle" }
-  /** `startedAt` is a time of performance.now(). The rows that already arrived can be shown. */
-  | { state: "running"; startedAt: number; result?: ResultSet; cancelling?: boolean }
+  | Running
   | { state: "succeeded"; result: ResultSet; duration: number }
   | { state: "failed"; error: QueryError; duration?: number }
   | { state: "cancelled"; duration?: number };
 
 /** The rows that there are, also while more arrive. */
 export const resultOf = (execution: Execution): ResultSet | undefined => ("result" in execution ? execution.result : undefined);
+
+/** What the server says that a query does now. The time starts again when it stops waiting. */
+export const nowWaiting = (execution: Running, waiting: Waiting | undefined): Running => ({
+  ...execution,
+  waiting,
+  startedAt: (execution.waiting === undefined) === (waiting === undefined) ? execution.startedAt : performance.now(),
+});
+
+export function runningText({ waiting }: Running): string {
+  switch (waiting) {
+    case "own":
+      return "Waiting for your other queries";
+    case "others":
+      return "Waiting for a free place";
+    case undefined:
+      return "Running the query";
+  }
+}
 
 /** "0.31 s", "12.4 s" or "2 min 5 s". */
 export function formatDuration(milliseconds: number): string {

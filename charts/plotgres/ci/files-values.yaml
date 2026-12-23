@@ -7,6 +7,13 @@ encryptionKey:
   file: /run/secrets/plotgres/key
 previousEncryptionKeys:
   file: /run/secrets/plotgres/previous
+settings:
+  publicUrl: https://plotgres.example.com
+smtp:
+  host: smtp.example.com
+  from: plotgres@example.com
+  username: plotgres
+  passwordFile: /run/secrets/plotgres/smtp
 extraVolumes:
   - name: keys
     secret: { secretName: keys }

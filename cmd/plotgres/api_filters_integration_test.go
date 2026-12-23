@@ -521,12 +521,12 @@ func TestIdenticalQueriesRunOnce(t *testing.T) {
 	fromTwin := one.start(t.Context(), "POST", "/api/questions/"+twin+"/run", body("1"))
 	otherValue := one.start(t.Context(), "POST", path, body("2"))
 	otherPerson := other.start(t.Context(), "POST", path, body("1"))
+	a.awaitActive(4)
 	// Each question has its own entry in the history.
 	if count := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions"); count != 4 {
 		t.Errorf("%d executions", count)
 	}
 	// The others go on without the one that came first.
-	a.awaitActive(4)
 	leave()
 	release()
 	for _, test := range []struct {

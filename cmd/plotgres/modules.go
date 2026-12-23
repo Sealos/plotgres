@@ -12,6 +12,8 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
@@ -35,6 +37,8 @@ type modules struct {
 	catalog        *catalog.Service
 	audit          *audit.Service
 	retention      *retention.Job
+	email          *email.Service
+	outbox         *delivery.Outbox
 	jobs           *jobs.Service
 }
 
@@ -51,21 +55,32 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		return nil, err
 	}
 	db := metadata.Pool()
-	authentication := auth.New(db, logger, cfg.PublicOrigin)
+	var (
+		sender   *email.Sender
+		channels []delivery.Channel
+	)
+	if cfg.SMTP != nil {
+		sender = email.NewSender(*cfg.SMTP, cfg.PublicOrigin)
+		channels = append(channels, sender)
+	}
+	outbox := delivery.New(db, logger, channels...)
+	authentication := auth.New(db, logger, cfg.PublicOrigin, outbox)
 	m := &modules{
 		authentication: authentication,
 		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession),
-		dashboards:     dashboards.New(db, logger),
+		dashboards:     dashboards.New(db, logger, authentication.Recheck),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
-			append(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows),
-				jobs.Retention(cfg.HistoryDays, cfg.HistoryRows))...),
+			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows),
+				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention()})...),
 		// The kinds of jobs go here. There are none yet, so it does nothing.
-		jobs: jobs.New(db, logger, authentication.CheckOwnSession),
+		jobs:   jobs.New(db, logger, authentication.CheckOwnSession),
+		email:  email.New(sender, cfg.PublicOrigin, logger),
+		outbox: outbox,
 	}
-	m.catalog = catalog.New(db, logger, m.connections, queries)
-	m.questions = questions.New(db, logger, m.catalog)
-	m.runs = runs.New(db, logger, m.connections, queries, m.questions.Compiler(), runs.ExportLimits{
+	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
+	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog)
+	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	})
 	return m, nil
@@ -73,14 +88,17 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes())
+		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.email.Routes(), m.outbox.Routes())
 }
 
-// background does the regular work of the modules until ctx ends.
-func (m *modules) background(ctx context.Context) {
+// background does the regular work of the modules until ctx ends. Queries are watched, and
+// requests for a new password worked on, until the last request has ended.
+func (m *modules) background(ctx, drained context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
-	wg.Go(func() { m.runs.Watch(ctx) })
+	wg.Go(func() { m.authentication.SendResetLinks(drained) })
+	wg.Go(func() { m.outbox.Run(ctx) })
+	wg.Go(func() { m.runs.Watch(drained) })
 	wg.Go(func() { m.retention.Run(ctx) })
 	wg.Go(func() { m.jobs.Work(ctx) })
 	wg.Wait()

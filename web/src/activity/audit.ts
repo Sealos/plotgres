@@ -24,7 +24,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_changed: () => "Changed their own password",
   password_set: (target) => `Set a password for ${target ?? ""}`,
   password_link_created: (target) => `Made a password link for ${target ?? ""}`,
-  password_reset: (target) => `Removed the password of ${target ?? ""} and made a link for a new one`,
+  password_reset: (target) => `Removed the password of ${target ?? ""}, for a new one`,
+  password_email_requested: (target) => `Asked for an email with a password link to ${target ?? ""}`,
+  password_forgotten: (target) => `Someone asked for a new password for ${target ?? ""}`,
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
@@ -56,6 +58,7 @@ const fieldNames: Record<string, string> = {
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
   expose_user_identity: "Telling the database who runs a query",
+  allow_server_programs: "Allowing a user that can control the database server",
 };
 
 const nameOfField = (field: string) => {
@@ -67,7 +70,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "owner") {
     return value; // A name, whatever it is.
   }
-  if (field === "active") {
+  if (field === "active" || field === "allow_server_programs") {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

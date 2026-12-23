@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,13 @@ import (
 const (
 	onCancel  = "a cancel request"
 	onPrepare = "the description of a prepared statement"
+)
+
+// Parts of the statements that look at the server and the role. Each is in only one.
+const (
+	versionPart = "SELECT current_setting("
+	refusalPart = "r.rolbypassrls OR"
+	warningPart = "pg_write_all_data"
 )
 
 // obeyed is sent in place of a row to end the statement as a cancel request does.
@@ -114,12 +122,12 @@ func serveHostile(conn net.Conn, answer func(string, func(...string) error) bool
 		case *pgproto3.Execute:
 			if !answer(sql, send) {
 				switch {
-				case strings.Contains(sql, "server_version_num"):
+				case strings.Contains(sql, versionPart):
 					_ = send("180000")
-				case strings.Contains(sql, "exposed"):
-					_ = send("NULL", "NULL", "NULL")
-				case strings.Contains(sql, "WITH RECURSIVE"):
-					_ = send("NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL")
+				case strings.Contains(sql, warningPart):
+					_ = send(slices.Repeat([]string{"NULL"}, len(warningCodes))...)
+				case strings.Contains(sql, refusalPart):
+					_ = send("NULL", "NULL", "NULL", "NULL")
 				case strings.Contains(sql, "format_type"):
 					_ = send("23", "integer")
 				case strings.Contains(sql, "setseed"):
@@ -160,7 +168,7 @@ func TestHostileServer(t *testing.T) {
 		}
 	}
 	// Each part of the text of a statement of Plotgres, and how many columns it has.
-	statements := map[string]int{"server_version_num": 1, "exposed": 3, "pg_write_all_data": 8, "format_type": 2, "setseed": 2, "user's own": 1}
+	statements := map[string]int{versionPart: 1, refusalPart: 4, warningPart: len(warningCodes), "format_type": 2, "setseed": 2, "user's own": 1}
 	for part, columns := range statements {
 		for name, answer := range map[string]func(func(...string) error){
 			"honest":        nil,
@@ -173,7 +181,7 @@ func TestHostileServer(t *testing.T) {
 			t.Run(part+", "+name, func(t *testing.T) {
 				var sessions atomic.Int32
 				connection := hostileServer(t, func(sql string, send func(...string) error) bool {
-					if strings.Contains(sql, "exposed") {
+					if strings.Contains(sql, refusalPart) {
 						sessions.Add(1)
 					}
 					if answer == nil || !strings.Contains(sql, part) {
@@ -225,7 +233,7 @@ func TestHostileServer(t *testing.T) {
 
 // A server that stops answering must not hold a slot forever.
 func TestSilentServer(t *testing.T) {
-	for _, part := range []string{"server_version_num", "exposed", "pg_write_all_data"} {
+	for _, part := range []string{versionPart, refusalPart, warningPart} {
 		t.Run(part, func(t *testing.T) {
 			t.Parallel()
 			connection := hostileServer(t, func(sql string, _ func(...string) error) bool {
