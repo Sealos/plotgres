@@ -140,7 +140,7 @@ function Groups({ connection, groups, members, onChanged }: {
     <div ref={region} tabIndex={-1} className={styles.access}>
       <h2>Through groups</h2>
       <p>
-        Everyone in these groups gets at least this access, beside what is above. The highest counts.{" "}
+        {groups.length === 0 ? "No group gives access to this connection." : "Everyone in these groups gets at least this access, beside what is above. The highest counts."}{" "}
         <Link to="/users/groups">All groups</Link>
       </p>
       {candidates.length > 0 && (
