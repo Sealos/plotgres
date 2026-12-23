@@ -252,6 +252,13 @@ func TestUndoingForeignDatabase(t *testing.T) {
 	}
 	s.execData("ROLLBACK")
 	s.execData("DROP VIEW mine.stock")
+	// Nor may a database that was added later keep this one from being undone.
+	s.execData("BEGIN; CREATE SERVER later FOREIGN DATA WRAPPER postgres_fdw")
+	s.execData(strings.NewReplacer("BEGIN;\n\n", "", "COMMIT;", "").Replace(scripts["undo_here"].(string)))
+	if !scan[bool](t, s.data, "SELECT EXISTS (SELECT FROM pg_extension WHERE extname = 'postgres_fdw') AND count(*) = 1 FROM pg_foreign_server") {
+		t.Error("undoing one database changed another")
+	}
+	s.execData("ROLLBACK")
 	s.execData(scripts["undo_here"].(string))
 	s.there(scripts["undo_there"].(string))
 	if got := scan[string](t, s.data, state); got != here {

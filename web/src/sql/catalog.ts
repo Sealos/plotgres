@@ -41,6 +41,8 @@ export interface CatalogTable {
   /** The planner's estimate. Absent until the table is analyzed. */
   estimated_rows?: number;
   has_children?: boolean;
+  /** The connection may read only some columns, and the others are not here. */
+  some_columns?: boolean;
   /** Where the rows of a foreign table are. The names are absent if it is no table of PostgreSQL. */
   foreign?: { server: string; schema?: string; table?: string };
   columns: readonly CatalogColumn[];

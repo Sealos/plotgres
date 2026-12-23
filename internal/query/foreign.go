@@ -55,6 +55,8 @@ func foreignFailure(err *pgconn.PgError) ForeignFailure {
 		return ""
 	}
 	switch {
+	case strings.HasPrefix(err.Code, "22"):
+		return "" // A value of the query, such as a division by zero. It says enough itself.
 	case strings.HasPrefix(err.Code, "08"), strings.HasPrefix(err.Code, "57P"):
 		return ForeignLost
 	case err.Code == queryCanceled:
@@ -147,7 +149,7 @@ var foreignTables = `, foreign_tables AS MATERIALIZED (
 				SELECT coalesce((SELECT o.option_value FROM pg_options_to_table(a.attfdwoptions) o WHERE o.option_name = 'column_name'), a.attname::text)
 				FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped)
 		) AS by_columns,
-		(place.is_ours OR names.schema = $4::text) AS by_place
+		(place.is_ours OR place.can_be_ours OR names.schema = $4::text) AS by_place
 	FROM pg_foreign_table f
 	JOIN pg_class c ON c.oid = f.ftrelid
 	JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -156,10 +158,14 @@ var foreignTables = `, foreign_tables AS MATERIALIZED (
 	CROSS JOIN LATERAL (SELECT
 		coalesce(` + TableOption("schema_name") + `, n.nspname::text) AS schema,
 		coalesce(` + TableOption("table_name") + `, c.relname::text) AS name) names
-	CROSS JOIN LATERAL (SELECT coalesce(
+	CROSS JOIN LATERAL (SELECT
 		(lower($1::text) = ANY (string_to_array(lower(` + ServerOption("host") + `), ',')) OR $1::text = ` + ServerOption("hostaddr") + `)
-		AND $2::text = ANY (string_to_array(coalesce(` + ServerOption("port") + `, '5432'), ','))
-		AND $3::text = ` + ServerOption("dbname") + `, false) AS is_ours) place
+		AND $2::text = ANY (string_to_array(coalesce(` + ServerOption("port") + `, '5432'), ',')) AS same_server,
+		` + ServerOption("dbname") + ` AS database) address
+	-- Without a database, it is the one with the name of the user there.
+	CROSS JOIN LATERAL (SELECT
+		coalesce(address.same_server AND address.database = $3::text, false) AS is_ours,
+		coalesce(address.same_server, false) AND address.database IS NULL AS can_be_ours) place
 )`
 
 // exposedForeignTables are those that show a Plotgres. One table that is recognised by its

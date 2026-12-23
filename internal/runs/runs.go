@@ -764,8 +764,9 @@ func explainForeign(user server.User, j job, sql *query.SQLError) *failure {
 		return f
 	}
 	f.Message += " An administrator can check it on the page of the connection."
-	switch sql.Foreign { //nolint:exhaustive // The texts of the others name a server or a user.
-	case query.ForeignChanged, query.ForeignForbidden, query.ForeignTimedOut, query.ForeignFailed:
+	switch sql.SQLState {
+	// A table, a column or a privilege. Other texts can name a server or a user.
+	case "42P01", "42703", "42501":
 		if j.showSQL {
 			f.Detail = sql.Message
 		}

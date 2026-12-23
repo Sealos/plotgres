@@ -288,7 +288,12 @@ func failedJob(f *failure, err error) error {
 		return err // Only the log says more.
 	}
 	foreign, isForeign := strings.CutPrefix(f.Code, foreignCode)
-	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState) || isForeign && query.ForeignFailure(foreign).IsPassing(),
+	passing := isPassing(f.status, f.Code, f.SQLState)
+	if failure := query.ForeignFailure(foreign); isForeign {
+		// Such as a lock there. The code of a wrong password is that of any lost connection.
+		passing = failure.IsPassing() || failure == query.ForeignFailed && isPassing(f.status, "sql_error", f.SQLState)
+	}
+	return &results.RunError{Message: message, Passing: passing,
 		Database: isForeign || f.Code == "sql_error" || f.Code == "query_timed_out" || isUnreachable(f.Code)}
 }
 

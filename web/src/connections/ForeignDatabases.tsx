@@ -19,6 +19,7 @@ import {
   type ForeignServer,
   type ForeignSetup,
   parseTables,
+  partlyHidden,
   proposedNames,
   tablesToAdd,
 } from "./foreign";
@@ -122,6 +123,7 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const schema = useSchema(other?.id);
   const available = schema.catalog === undefined ? [] : tablesToAdd(schema.catalog);
+  const hidden = schema.catalog === undefined ? [] : partlyHidden(schema.catalog);
   const [errors, setErrors] = useState<FormErrors>();
   const [pending, setPending] = useState(false);
   const [written, setWritten] = useState<{ server: string; scripts: ForeignScripts }>();
@@ -223,7 +225,15 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
           ) : schema.catalog === undefined ? (
             schema.error === undefined ? <LoadingState>Reading the tables of the other database</LoadingState> : <p role="alert" className={styles.failed}>{schema.error}</p>
           ) : (
-            <TableChoice name="tables" schemas={available} chosen={chosen} onChange={(next) => { setChosen(next); forget(); }} />
+            <>
+              <TableChoice name="tables" schemas={available} chosen={chosen} onChange={(next) => { setChosen(next); forget(); }} />
+              {hidden.length > 0 && (
+                <p className={styles.place}>
+                  {`Not offered, because ${other.name} may read only some of their columns and the SQL would show all: ${hidden.slice(0, 10).join(", ")}${hidden.length > 10 ? ` and ${String(hidden.length - 10)} more` : ""}. Add a view with the columns that everybody may see instead.`}
+                </p>
+              )}
+              {schema.catalog.truncated === true && <p className={styles.place}>The schema of the other database is too large to show all of it, so some tables are missing here.</p>}
+            </>
           )}
           <TextField {...plain} name="localSchema" label="New schema for them here" defaultValue={names.local_schema} />
           <details className={styles.more}>

@@ -26,7 +26,7 @@ These facts were tried out with PostgreSQL 14 and 18 in both directions, and for
 
 **One user mapping for the role of the connection.** Never `PUBLIC`, and no `USAGE` on the server. The administrator has a mapping only during the import, in the same transaction.
 
-**Tables are named one by one** if they come from a connection. "All tables of the schema" would add some that this connection cannot see. For a server that is typed in, a schema can be given as a whole.
+**Tables are named one by one** if they come from a connection. "All tables of the schema" would add some that this connection cannot see. For the same reason, a table with columns that this connection may not read is not offered. For a server that is typed in, a schema can be given as a whole.
 
 **Names that could deceive are refused**: control characters, line breaks and characters that change the direction of text. The names come from another database, and a line break could end a comment in the script.
 

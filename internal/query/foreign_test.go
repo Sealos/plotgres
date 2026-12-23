@@ -26,8 +26,8 @@ func TestForeignFailure(t *testing.T) {
 		ForeignChanged:    {remote("42703"), remote("42P01"), remote("3F000"), {Code: "22P02", File: "numutils.c", Where: `column "n" of foreign table "t"`}},
 		ForeignForbidden:  {remote("42501")},
 		ForeignTimedOut:   {remote("57014")},
-		ForeignFailed:     {remote("22012"), remote("25006")},
-		"":                {{Code: "42703", File: "parse_relation.c", Routine: "errorMissingColumn"}, {Code: "57014", File: "postgres.c", Routine: "ProcessInterrupts"}, {}},
+		ForeignFailed:     {remote("55P03"), remote("25006")},
+		"":                {{Code: "42703", File: "parse_relation.c", Routine: "errorMissingColumn"}, {Code: "57014", File: "postgres.c", Routine: "ProcessInterrupts"}, remote("22012"), {}},
 	} {
 		for _, err := range errors {
 			if got := foreignFailure(err); got != want {

@@ -33,6 +33,7 @@
 //	        "server": "warehouse", "schema": "public", "table": "stock"
 //	      },
 //	      "has_children": true,               optional: see Table
+//	      "some_columns": true,               optional: see Table
 //	      "primary_key": ["id"],              optional
 //	      "unique": [["code", "region"]],     optional; nulls can repeat
 //	      "foreign_keys": [{                  optional
@@ -137,12 +138,15 @@ type Schema struct {
 // HasChildren means that other tables inherit from this one. Selecting from it also
 // returns their rows, for which its keys do not hold: a value of the primary key can
 // appear more than once, and a join along a foreign key to it can multiply rows.
+//
+// SomeColumns means that the role may not read the table as a whole, so Columns can miss some.
 type Table struct {
 	Name          string         `json:"name"`
 	Kind          Kind           `json:"kind"`
 	Comment       string         `json:"comment,omitempty"`
 	EstimatedRows *int64         `json:"estimated_rows,omitempty"`
 	HasChildren   bool           `json:"has_children,omitempty"`
+	SomeColumns   bool           `json:"some_columns,omitempty"`
 	Foreign       *ForeignSource `json:"foreign,omitempty"`
 	Columns       []Column       `json:"columns"`
 	PrimaryKey    []string       `json:"primary_key,omitempty"`

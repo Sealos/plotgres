@@ -32,6 +32,7 @@ func TestForeignTablesOfMetadata(t *testing.T) {
 		"own schema by address": {"hostaddr '192.0.2.1', host 'meta.example.com', port '5432', dbname 'plotgres'", "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'My bi')", false, true, false},
 		"other port":            {same + ", port '5433'", "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'public')", false, false, false},
 		"same database":         {same, "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'public')", false, false, true},
+		"no database":           {"host 'meta.example.com'", "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'public')", false, false, true},
 		"same schema elsewhere": {elsewhere, "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'My bi', table_name 'users')", false, false, true},
 		"columns":               {elsewhere, "CREATE FOREIGN TABLE t (id uuid, password_ciphertext bytea) SERVER s OPTIONS (schema_name 'bi', table_name 'connections')", false, true, false},
 		"renamed columns": {elsewhere, `CREATE FOREIGN TABLE t (a text OPTIONS (column_name 'password_hash'), b bool OPTIONS (column_name 'connect_by_email'))

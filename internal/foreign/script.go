@@ -325,7 +325,17 @@ END
 	if h.hasExtension {
 		b.WriteString("-- The extension was there already. If nothing else needs it:\n-- DROP EXTENSION postgres_fdw;\n")
 	} else {
-		b.WriteString("DROP EXTENSION postgres_fdw;\n")
+		// Another database can have been added since this was written.
+		b.WriteString(`DO ` + undoTag + `
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw
+        WHERE w.fdwname = 'postgres_fdw'
+    ) THEN
+        DROP EXTENSION postgres_fdw;
+    END IF;
+END
+` + undoTag + ";\n")
 	}
 	b.WriteString("\nCOMMIT;\n")
 	return b.String()

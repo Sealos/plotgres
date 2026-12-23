@@ -8,7 +8,7 @@ test.use({ role: "administrator" });
 
 test("one question combines two databases", async ({ page, library }) => {
   const id = randomUUID().slice(0, 8);
-  const [here, there, role] = [`crm_${id}`, `support_${id}`, `plotgres_from_crm_${id}`];
+  const [here, there, role] = [`crm_${id}`, `support_${id}`, `plotgres_crm_${id}_support_${id}`];
   await using server = await connect(metadata.login);
   await server.client.query(`CREATE DATABASE ${here}`);
   await server.client.query(`CREATE DATABASE ${there}`);
@@ -31,7 +31,7 @@ test("one question combines two databases", async ({ page, library }) => {
     await page.getByRole("tab", { name: "Other databases" }).click();
     await expect(page.getByRole("heading", { name: "What this means for access" })).toBeVisible();
     await expect(page.getByText("None yet.")).toBeVisible();
-    await page.getByLabel("Other database").selectOption({ label: other.name });
+    await page.getByLabel("Other database", { exact: true }).selectOption({ label: other.name });
     await expect(page.getByLabel("Host")).toHaveValue(sample.host);
     await page.getByLabel("tickets").check();
     await page.getByLabel("New schema for them here").fill("support");
@@ -55,6 +55,12 @@ test("one question combines two databases", async ({ page, library }) => {
     await expect(page.getByText("It works.")).toBeVisible();
     await expect(page.getByText("One row was read from 1 table.")).toBeVisible();
     await screenshot(page, "combine-databases-check");
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByText("It works.")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await screenshot(page, "combine-databases-phone");
+    await page.setViewportSize(size ?? { width: 1280, height: 720 });
 
     await page.getByRole("link", { name: "See the tables" }).click();
     await page.getByRole("treeitem", { name: "support", exact: true }).click();
@@ -67,14 +73,14 @@ test("one question combines two databases", async ({ page, library }) => {
     await page.goto(`/questions/build?connection=${connection.id}`);
     await page.getByRole("combobox", { name: "Search tables" }).fill("customers");
     await page.getByRole("option", { name: /^customers/ }).click();
-    await expect(page.getByText("3 rows")).toBeVisible();
+    await expect(page.getByText(/^3 rows in/)).toBeVisible();
     await page.getByRole("button", { name: "Add a table" }).click();
     await expect(page.getByText("Could belong together")).toBeVisible();
     await screenshot(page, "combine-databases-suggestion");
     await page.getByRole("option", { name: /Check that they mean the same/ }).click();
     await expect(page.getByLabel("Where customers")).toHaveValue("id");
     await expect(page.getByLabel("is the same as tickets")).toHaveValue("customer_id");
-    await expect(page.getByText("4 rows")).toBeVisible();
+    await expect(page.getByText(/^4 rows in/)).toBeVisible();
     await expect(page.getByRole("gridcell", { name: "Late parcel" })).toBeVisible();
     await screenshot(page, "combine-databases-question");
 

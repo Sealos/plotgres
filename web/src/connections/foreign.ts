@@ -48,10 +48,14 @@ export interface ForeignReport {
   findings: readonly ForeignFinding[];
 }
 
+/** Those of which a connection may read only some columns. The SQL grants whole tables, so it would show the others. */
+export const partlyHidden = ({ schemas }: Catalog): readonly string[] =>
+  schemas.flatMap(({ name, tables }) => tables.filter((table) => table.some_columns === true).map((table) => `${name}.${table.name}`));
+
 /** The tables of a connection that another database can show. */
 export function tablesToAdd({ schemas }: Catalog): readonly ForeignSchema[] {
   return schemas
-    .map(({ name, tables }) => ({ name, tables: tables.filter(({ kind }) => kind !== "foreign_table").map((table) => table.name) }))
+    .map(({ name, tables }) => ({ name, tables: tables.filter(({ kind, some_columns: isPartly }) => kind !== "foreign_table" && isPartly !== true).map((table) => table.name) }))
     .filter(({ tables }) => tables.length > 0);
 }
 
@@ -96,6 +100,7 @@ export function simpleName(text: string, fallback: string): string {
 
 /** What to propose for another database. `name` is that of its connection, if it has one. */
 export function proposedNames(connection: ConnectionDetails, name: string) {
+  // Users belong to the whole server, so the name says which two databases it is for.
   const local = simpleName(name, "other");
-  return { local_schema: local, server: `${local}_server`, remote_role: `plotgres_from_${simpleName(connection.database, "other")}` };
+  return { local_schema: local, server: `${local}_server`, remote_role: `plotgres_${simpleName(connection.database, "here").slice(0, 24)}_${local.slice(0, 24)}` };
 }

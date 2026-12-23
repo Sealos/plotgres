@@ -23,7 +23,7 @@ function open() {
   const server = serve({
     "GET /api/connections/shop/foreign-servers": () => Response.json({ available: true, servers: [{ name: "archive", host: "old.example.com", port: "5432", database: "old", tables: 3, readable_tables: 2 }] }),
     "GET /api/connections/stock/schema": () => Response.json({ loaded_at: "", schemas: [
-      { name: "public", tables: [table("items"), table("places"), table("elsewhere", "foreign_table")] }, { name: "old", tables: [table("items")] },
+      { name: "public", tables: [table("items"), table("places"), table("elsewhere", "foreign_table"), { ...table("employees"), some_columns: true }] }, { name: "old", tables: [table("items")] },
     ] }),
     "POST /api/connections/shop/foreign-servers/sql": () => Response.json(scripts),
     "POST /api/connections/shop/foreign-servers/check": () => Response.json({ works: false, findings: [
@@ -63,6 +63,9 @@ it("writes the SQL for tables of another connection, without its user", async ()
 
   const old = await screen.findByRole("group", { name: "old" });
   expect(screen.queryByLabelText("elsewhere")).toBeNull();
+  // Its hidden columns would become visible.
+  expect(screen.queryByLabelText("employees")).toBeNull();
+  expect(screen.getByText(/^Not offered.*public\.employees/)).toBeDefined();
   fireEvent.click(within(old).getByLabelText("All in old (1)"));
   fireEvent.click(screen.getByLabelText("places"));
   press("Write the SQL");
@@ -70,7 +73,7 @@ it("writes the SQL for tables of another connection, without its user", async ()
   expect(screen.getByText("Mind this.")).toBeDefined();
   expect(sent(sql)).toEqual([{
     host: "stock.example.com", port: 6000, database: "stock_data", tls_mode: "disable", certificate_file: "",
-    remote_role: "plotgres_from_shop_data", server: "grosse_lager_server", local_schema: "grosse_lager",
+    remote_role: "plotgres_shop_data_grosse_lager", server: "grosse_lager_server", local_schema: "grosse_lager",
     schemas: [{ name: "public", tables: ["places"] }, { name: "old", tables: ["items"] }],
   }]);
 

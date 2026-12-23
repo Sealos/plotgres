@@ -145,7 +145,7 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 
 Reading can take a while, here and for the routes of the builder below. If the access of the user ends meanwhile, it stops within about a second, and the answer is 401, 403 or 404.
 
-A foreign table has `foreign`, with the `server` and the `schema` and `table` there. Administrators also get `foreign_servers`, with the `host`, `port` and `database` of each.
+A table has `some_columns` if the role may not read all of it. A foreign table has `foreign`, with the `server` and the `schema` and `table` there. Administrators also get `foreign_servers`, with the `host`, `port` and `database` of each.
 
 ## Other databases
 

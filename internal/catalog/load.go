@@ -69,6 +69,7 @@ SELECT n.nspname::text, coalesce(left(nd.description, 1000), ''),
 		WHEN r.relkind IN ('r', 'm', 'f') AND r.reltuples >= 0 THEN r.reltuples::bigint
 		WHEN r.relkind = 'p' THEN partitioned.estimate::bigint
 	END,
+	coalesce(NOT r.every_column, false),
 	columns.*
 FROM pg_namespace n
 LEFT JOIN pg_description nd ON nd.objoid = n.oid
@@ -294,11 +295,11 @@ func (l *loader) relations(ctx context.Context) error {
 		names, types, collations, comments         []string
 		typeOIDs                                   []uint32
 		notNull, nondeterministic                  []bool
-		hasChildren                                bool
+		hasChildren, someColumns                   bool
 	)
 	limit := l.limit / 4 * 3
 	err := readCatalog(ctx, l.conn, relationsSQL, []any{
-		&schema, &schemaComment, &oid, &name, &kind, &comment, &hasChildren, &estimate,
+		&schema, &schemaComment, &oid, &name, &kind, &comment, &hasChildren, &estimate, &someColumns,
 		&positions, &names, &types, &typeOIDs, &notNull, &collations, &nondeterministic, &comments,
 	}, func() error {
 		if l.catalog.Truncated {
@@ -350,7 +351,7 @@ func (l *loader) relations(ctx context.Context) error {
 		l.locations[oid] = location{len(*schemas) - 1, len(current.Tables)}
 		current.Tables = append(current.Tables, Table{
 			Name: name, Kind: kinds[kind], Comment: comment, EstimatedRows: estimate, Columns: columns,
-			HasChildren: hasChildren,
+			HasChildren: hasChildren, SomeColumns: someColumns,
 		})
 		return nil
 	})
