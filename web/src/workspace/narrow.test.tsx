@@ -103,7 +103,18 @@ it("shows the result or the chart when its key is pressed", async () => {
   expect(result()).not.toBeNull();
 });
 
-it("shows the answer of a question that is built when it is run from its panel", async () => {
+it("shows the SQL of a question that is built each time it is asked for", async () => {
+  const definition = { source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ aggregate: "count" as const }] };
+  show(<BuilderQuestion connections={connections} question={testQuestion({ kind: "builder", definition })} onCreated={vi.fn()} />);
+  for (let times = 0; times < 2; times++) {
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show the SQL", hidden: true }));
+    expect(screen.getByRole("tab", { name: "SQL", selected: true })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+  }
+});
+
+it("uncovers the answer of a question that is built with the keys that run it", async () => {
   show(<BuilderQuestion connections={connections} onCreated={vi.fn()} />);
   expect(await screen.findByRole("button", { name: "Answer" })).toBeDefined();
   fireEvent.keyDown(screen.getByRole("button", { name: "Answer" }), { key: "Enter", ctrlKey: true });

@@ -25,8 +25,8 @@ const cellsOf = (name: string, values: string[]) => {
 
 it("writes every number of a column with the marks of the language, and copies the text of PostgreSQL", () => {
   const tiny = `0.${"0".repeat(21)}5`;
-  const { texts, copied } = cellsOf("total", ["1.234", "12345.5", "-0.50", "1994", "NaN", tiny, "12345.0000000000000000000001"]);
-  expect(texts).toEqual(["1,234", "12.345,5", "-0,50", "1994", "NaN", tiny.replace(".", ","), "12.345,0000000000000000000001"]);
+  const { texts, copied } = cellsOf("total", ["1.234", "12345.5", "-0.50", "1994", "NaN", tiny, "12345.0000000000000000000001", "3.2e-25", "1e+20"]);
+  expect(texts).toEqual(["1,234", "12.345,5", "-0,50", "1994", "NaN", tiny.replace(".", ","), "12.345,0000000000000000000001", "3,2e-25", "1e+20"]);
   expect(copied).toContain("12345.5");
   expect(copied).not.toContain(",");
 });

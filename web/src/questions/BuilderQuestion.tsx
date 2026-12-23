@@ -63,6 +63,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   const [openPart, setOpenPart] = useState<string>();
   const [view, setView] = useState<ResultView>(draft.showAs);
+  const [calls, setCalls] = useState(0);
   const { answer, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
   const schema = useSchema(connection?.id);
@@ -277,6 +278,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         onSave={save}
         saving={saving}
         view={view}
+        calls={calls}
         onViewChange={setView}
         keepsChart={(rows) => shownChart === undefined || hasColumnsOf(rows, shownChart)}
         chart={(rows) => (
@@ -322,7 +324,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         changed={editing.changed}
         actions={
           <QuestionMenu editing={editing} onStartAgain={forget}>
-            {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); }}>Show the SQL</MenuItem>}
+            {definition !== undefined && <MenuItem onSelect={() => { setView("sql"); setCalls(calls + 1); }}>Show the SQL</MenuItem>}
             <MenuItem onSelect={() => { setDialog("history"); }}>Recent queries</MenuItem>
           </QuestionMenu>
         }

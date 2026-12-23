@@ -14,6 +14,12 @@ export function numberWriter(column: string, inTable: boolean): (text: string) =
   if (isReference(column)) {
     return (text) => (/^\d+$/.test(text) ? text : references.number(text));
   }
-  const format = inTable ? amountsInColumns : amounts;
-  return (text) => format.number(text);
+  if (!inTable) {
+    return (text) => amounts.number(text);
+  }
+  return (text) => {
+    // A cell has no room for all the zeros of 3.2e-25, and without its end it would look like zero.
+    const [, digits = text, exponent = ""] = /^(.+)(e[+-]?\d+)$/i.exec(text) ?? [];
+    return amountsInColumns.number(digits) + exponent;
+  };
 }

@@ -77,6 +77,8 @@ export interface QuestionWorkspaceProps {
   /** Shown before the first run. */
   idle?: ReactNode;
   view: ResultView;
+  /** How often a menu asked for a view by its name. Each time, a phone uncovers it. */
+  calls?: number;
   onViewChange: (view: ResultView) => void;
   /** Shown with an error, such as a button that leads to its place. Call `reveal` before moving the focus to the editor. */
   errorAction?: ((reveal: () => void) => ReactNode) | undefined;
@@ -115,6 +117,7 @@ export function QuestionWorkspace({
   sql,
   idle,
   view,
+  calls = 0,
   onViewChange,
   errorAction,
 }: QuestionWorkspaceProps) {
@@ -144,14 +147,10 @@ export function QuestionWorkspace({
       setWrites(true);
     }
   }
-  // Asked for by name, from a menu that a phone also has while something covers them.
-  const [lastView, setLastView] = useState(view);
-  if (lastView !== view) {
-    setLastView(view);
-    if (view === "plan" || view === "sql") {
-      setCoversOnPhone(false);
-      setWrites(false);
-    }
+  const [lastCalls, setLastCalls] = useState(calls);
+  if (lastCalls !== calls) {
+    setLastCalls(calls);
+    setCoversOnPhone(false);
   }
   // Whatever asked: Run, Explain, or a key in the editor or in the field of a parameter.
   const running = execution.state === "running";
