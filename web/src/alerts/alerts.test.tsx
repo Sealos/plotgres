@@ -12,7 +12,7 @@ import { describeFinding, describeMessages, pauseOptions } from "./words";
 
 const ada = { id: "u1", name: "Ada", active: true };
 const alert: Alert = {
-  id: "a1", name: "Stock is low", question: { id: "q1", name: "Stock" }, owner: ada,
+  id: "a1", name: "Stock is low", question: { id: "q1", name: "Stock" }, owner: ada, titles: {}, oldest_by: null,
   condition: { kind: "below", column: "pieces", lower: "20" }, schedule: { frequency: "interval", interval_minutes: 60 },
   repeat: { kind: "after_pause", pause_minutes: 1440 }, include: { question: true, condition: false, value: false },
   destinations: [{ channel: "email", recipient: "bo@example.com" }, { channel: "slack", recipient: "#gone" }],
@@ -47,7 +47,7 @@ describe("the form of an alert", () => {
     let alerts: Alert[] = [];
     const server = open("/questions/q1", {
       "GET /api/questions/q1/alerts": () => Response.json({ ...settings, alerts }),
-      "POST /api/questions/q1/alerts/test": () => Response.json({ state: "triggered", value: "12", problem: null, columns: ["pieces", "shelf"] }),
+      "POST /api/questions/q1/alerts/test": () => Response.json({ state: "triggered", value: "12", problem: null, fields: [{ name: "pieces", type: "integer" }, { name: "shelf", type: "bigint" }, { name: "note", type: "text" }], oldest_by: null }),
       "POST /api/questions/q1/alerts": () => {
         alerts = [alert];
         return Response.json(alert, { status: 201 });
@@ -60,18 +60,19 @@ describe("the form of an alert", () => {
     expect(dialog.getByText(/Recipients may have no access to Plotgres/)).toBeDefined();
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Try it" }).disabled).toBe(true);
 
-    // The columns of the answer are offered, and another one can be typed.
-    const offered = () => [...screen.getByLabelText<HTMLInputElement>("Column").list?.options ?? []].map(({ value }) => value);
+    // The columns of the answer are offered. The only one with numbers is chosen.
+    const offered = () => [...screen.getByLabelText<HTMLSelectElement>("Column").options].map(({ value }) => value);
     expect(offered()).toEqual(["pieces"]);
+    expect(screen.getByLabelText<HTMLSelectElement>("Column").value).toBe("pieces");
+    expect(screen.getByLabelText<HTMLSelectElement>("Row").value).toBe("");
     fill("Name", "Stock is low");
     fill("Tell people when", "below");
-    fill("Column", "pieces");
     fill("Lower limit", "1,5");
     press("Save alert");
     expect(await dialog.findByText("Enter a number, for example 1000 or 0.5.")).toBeDefined();
     fill("Lower limit", "20");
     press("Try it");
-    expect(await dialog.findByText("The condition is met now. pieces: 12.")).toBeDefined();
+    expect(await dialog.findByText("The condition is met now. pieces: 12 in the first row.")).toBeDefined();
     expect(offered()).toEqual(["pieces", "shelf"]);
     fill("Lower limit", "20.5"); // The answer was about another one.
     expect(dialog.queryByText(/The condition is met now/)).toBeNull();
@@ -86,6 +87,46 @@ describe("the form of an alert", () => {
       repeat: { kind: "once" }, include: { question: false, condition: true, value: false },
       destinations: [{ channel: "email", recipient: "bo@example.com" }, { channel: "email", recipient: "cy@example.com" }, { channel: "slack", recipient: "#sales" }],
     }]);
+  });
+
+  const monthly = [{ name: "ordered_at_month", type: "timestamp with time zone", title: "Month of ordered at", period: "month" }, { name: "count", type: "bigint", title: "Number of rows" }];
+  const months = () => ndjson([sourceLine(3), { columns: monthly }, ["2025-01-01 00:00:00+00", "851"], ["2026-12-01 00:00:00+00", "593"], lastLine]);
+
+  it("reads the latest row of a time series, unless somebody chooses the first", async () => {
+    let finding = { state: "triggered", value: "593", date: "Dec 2026", problem: null, fields: monthly, oldest_by: null as string | null };
+    const server = open("/questions/q1", {
+      "GET /api/questions/q1/alerts": () => Response.json(settings),
+      "POST /api/questions/q1/run": months,
+      "POST /api/questions/q1/alerts/test": () => Response.json(finding),
+      "POST /api/questions/q1/alerts": () => Response.json(alert, { status: 201 }),
+    }, "viewer");
+    await screen.findByRole("grid");
+    press("Alerts");
+    fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
+    await screen.findByLabelText("Name");
+    const labels = (field: string) => [...screen.getByLabelText<HTMLSelectElement>(field).options].map(({ label }) => label);
+    expect(labels("Column")).toEqual(["Number of rows"]);
+    expect(labels("Row")).toEqual(["The latest by Month of ordered at", "The first row"]);
+    expect(screen.getByLabelText<HTMLSelectElement>("Row").value).toBe("ordered_at_month");
+    fill("Name", "Few orders");
+    fill("Tell people when", "below");
+    expect(screen.getByText(/The latest period is usually not over yet/)).toBeDefined();
+    fill("Lower limit", "700");
+    press("Try it");
+    expect(await screen.findByText("The condition is met now. Number of rows: 593 on Dec 2026.")).toBeDefined();
+    const latest = { kind: "below", column: "count", latest_by: "ordered_at_month", lower: "700" };
+    expect(server.sent("POST /api/questions/q1/alerts/test")).toEqual([{ condition: latest }]);
+
+    // The first row is the oldest one, and one click leads back.
+    fill("Row", "");
+    finding = { ...finding, state: "normal", value: "851", date: "Jan 2025", oldest_by: "ordered_at_month" };
+    press("Try it");
+    expect(await screen.findByText("The condition is not met now. Number of rows: 851 on Jan 2025, the first row.")).toBeDefined();
+    expect(screen.getByText("The first row is the oldest one by Month of ordered at.")).toBeDefined();
+    press("Use the latest row");
+    expect(screen.queryByText(/The first row is the oldest one/)).toBeNull();
+    press("Save alert");
+    await waitFor(() => { expect(server.sent("POST /api/questions/q1/alerts")).toEqual([expect.objectContaining({ condition: latest })]); });
   });
 
   it("says that it uses the saved question while there are unsaved changes", async () => {
@@ -232,6 +273,33 @@ describe("the list of alerts", () => {
     expect(await actions()).toContain("Start again");
     press("Keep the owner from starting it", "menuitem");
     await waitFor(() => { expect(server.sent("POST /api/schedules/a1/pause")).toHaveLength(1); });
+  });
+
+  it("says that an alert reads the oldest row, and lets its owner change that at once", async () => {
+    const condition = { kind: "below" as const, column: "count", lower: "700" };
+    let current: Alert = { ...alert, condition, titles: { count: "Number of rows", ordered_at_month: "Month of ordered at" }, oldest_by: "ordered_at_month",
+      last_check: { id: "k1", checked_at: "2026-01-31T09:00:00Z", state: "normal", value: "851", date: "Jan 2025", problem: null, notified: false, dropped: 0 } };
+    const server = open("/alerts", {
+      "GET /api/alerts": () => Response.json({ alerts: [current] }),
+      "PUT /api/alerts/a1": (body) => {
+        current = { ...current, ...(body as object), oldest_by: null, last_check: null };
+        return Response.json(current);
+      },
+    });
+    expect((await row()).textContent).toContain("Number of rows is below 700");
+    expect((await row()).textContent).toContain("The first row was the oldest one by Month of ordered at.");
+    expect((await row()).textContent).toContain("Number of rows: 851 on Jan 2025, the first row");
+    press("Check the latest row");
+    await waitFor(async () => { expect((await row()).textContent).toContain("in the latest row by Month of ordered at"); });
+    expect(screen.queryByText(/The first row was the oldest one/)).toBeNull();
+    const { name, schedule, repeat, include, destinations } = alert;
+    expect(server.sent("PUT /api/alerts/a1")).toEqual([{ name, condition: { ...condition, latest_by: "ordered_at_month" }, schedule, repeat, include, destinations }]);
+
+    // Only the owner changes what is sent.
+    cleanup();
+    open("/alerts", { "GET /api/alerts/all": () => Response.json({ alerts: [{ ...current, oldest_by: "ordered_at_month", condition }] }) }, "administrator", "u2");
+    expect((await row()).textContent).toContain("The first row was the oldest one");
+    expect(screen.queryByRole("button", { name: "Check the latest row" })).toBeNull();
   });
 
   it("says that messages were left out", async () => {

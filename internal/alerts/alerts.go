@@ -116,7 +116,7 @@ func QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
 
 func forgetValues(ctx context.Context, tx pgx.Tx, which, id string) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE plotgres.alert_checks k SET value = NULL
+		UPDATE plotgres.alert_checks k SET value = NULL, row_date = NULL
 		FROM plotgres.alerts a
 		JOIN plotgres.questions q ON q.id = a.question_id
 		JOIN plotgres.connections present ON present.id = q.connection_id, plotgres.connections read
@@ -159,6 +159,19 @@ func (s *Service) sealValue(checkID, value string) []byte {
 func (s *Service) openValue(checkID string, sealed []byte) string {
 	value, _ := s.keys.Open(purpose(checkID), sealed)
 	return string(value)
+}
+
+// sealDate and openDate do the same for the date of the row.
+func (s *Service) sealDate(checkID, date string) []byte {
+	if date == "" {
+		return nil
+	}
+	return s.keys.Seal(purpose(checkID)+" date", []byte(date))
+}
+
+func (s *Service) openDate(checkID string, sealed []byte) string {
+	date, _ := s.keys.Open(purpose(checkID)+" date", sealed)
+	return string(date)
 }
 
 func purpose(checkID string) string { return "alert check " + checkID }

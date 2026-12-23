@@ -32,6 +32,9 @@ type ndjson struct {
 type columnBody struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
+	// Title is what people read in place of the name, and Period what its dates were cut to.
+	Title  string `json:"title,omitempty"`
+	Period string `json:"period,omitempty"`
 }
 
 // begin sends the status before the outcome is known, so that the client and every proxy see
@@ -76,8 +79,8 @@ func (o *ndjson) tell(now state) {
 func (o *ndjson) Columns(ctx context.Context, columns []query.Column) error {
 	o.batches.watch(ctx)
 	described := make([]columnBody, len(columns))
-	for i, column := range columns {
-		described[i] = columnBody{column.Name, column.Type}
+	for i, column := range o.job.titled(columns) {
+		described[i] = columnBody{column.Name, column.Type, column.Title, column.Period}
 	}
 	return o.line(struct {
 		ExecutionID string       `json:"execution_id,omitempty"`

@@ -190,20 +190,33 @@ An alert runs a question at certain times, and tells people when its answer need
 
 | Condition | It is met when |
 |---|---|
-| A number is above, below or outside of a range | the value of a column **in the first row** is. A value that equals the limit is still normal |
+| A number is above, below or outside of a range | the value of a column is, in [the row that you choose](#the-row-that-counts). A value that equals the limit is still normal |
 | The question returns rows | there is at least one, for example of a question for orders that failed |
 | The question returns no rows | there is none, for example of a question for the backups of today |
 | The question fails | PostgreSQL returns an error for the query, the query takes longer than the connection allows, or the database cannot be reached |
 
-**Try it** runs the question now and shows what the alert would find. Nothing is sent. The names of the columns of the last result are offered, and you can also type one.
+**Try it** runs the question now and shows what the alert would find. It also says which row it read: `593 on Dec 2026`. Nothing is sent. The columns of the last result are offered.
+
+### The row that counts
+
+If the result has a column of dates or times, a new alert reads the row with the **latest** one, wherever it is in the result. You can choose the column, or the **first row** in the order of the question.
+
+- Rows whose date is `NULL` or infinite do not count.
+- If several rows have the latest date, their numbers must be the same. Otherwise the check has no answer: nobody knows which one you mean. Let the question return one row for each date, or filter it.
+- If the result has more rows than the connection allows, the latest one can be missing. The check then has an answer only if the rows came with the newest first.
+- The latest month or day is usually not over yet. An alert on a number **below** a limit would then be met at the beginning of each month. Filter the present month out in the question if you do not want that.
+
+Alerts from before this choice, up to version 0.2.0, go on reading the first row. If that was the oldest one at the last check, the list and the form say so, and **Check the latest row** changes it.
+
+### What else to know
 
 - **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails and the alert looks for something else. It also happens if the query did not run because of Plotgres, for example because of its limits, a parameter without a default, or a question [without SQL](#questions-without-sql) whose columns are gone. That is not "the question fails". Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
 - **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack) that an administrator allows. Without recipients, the alert only shows its state in the list.
 - **If a message cannot be sent**, the recipient is told again at a later check that still needs attention, at most once a day.
 - **At most 200 messages a day** come from all alerts of a person together. Those above that are not sent. The alert and its history say so, and the recipients are told once there is room.
-- **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value are in it only if you choose them.
+- **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value with the date of its row are in it only if you choose them.
 - **Mute** stops the messages until a time, and the checks go on. If the condition is still met afterwards, recipients are told then. **Pause** stops the checks too.
-- **The history** shows each check, its value, and whether the messages were sent. If somebody cancels the query of a check, it says nothing: nobody is told, and the state stays.
+- **The history** shows each check, its value with the date of the row, and whether the messages were sent. If somebody cancels the query of a check, it says nothing: nobody is told, and the state stays.
 - **Only the default values of the parameters are used**, as for [schedules](#schedules).
 - **It runs with your access**, as it is at that time. If you lose it, the checks fail and nothing is sent any more. If you are deactivated, the alert stands still until an administrator gives it to someone else.
 - A new condition begins anew: what was found before does not count.

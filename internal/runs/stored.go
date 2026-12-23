@@ -145,7 +145,14 @@ func (o recording) Row(ctx context.Context, values [][]byte) error {
 }
 
 // forJob is the output of a job, which gets its outcome from execute.
-type forJob struct{ query.Consumer }
+type forJob struct {
+	query.Consumer
+	job job
+}
+
+func (o forJob) Columns(ctx context.Context, columns []query.Column) error {
+	return o.Consumer.Columns(ctx, o.job.titled(columns))
+}
 
 func (forJob) begin(string)                {}
 func (forJob) tell(state)                  {}
@@ -233,7 +240,7 @@ func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, value
 	defer s.history.watchReader(access.UseBy(user, j.need()), end)()
 
 	// Without a key, so that no person waits for it.
-	f, _ := s.flights.join(watched, "", forJob{consumer}, &batches{})
+	f, _ := s.flights.join(watched, "", forJob{consumer, j}, &batches{})
 	defer context.AfterFunc(watched, func() { f.leave(true) })()
 	s.execute(f, user, j, connection)
 	switch {

@@ -4,6 +4,7 @@ import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import type { SlackChannels } from "../recipients/recipients";
+import type { ResultColumn } from "../results/resultSet";
 import { Dialog, LoadingState } from "../ui";
 import { AlertForm } from "./AlertForm";
 import { AlertList, NewAlert } from "./AlertList";
@@ -16,8 +17,8 @@ interface AlertsDialogProps {
   questionId: string;
   /** Opens the form of this alert, and closes with it. Without one, the dialog lists those of the question. */
   alert?: Alert | undefined;
-  /** The names of the columns of the last result, to choose from. */
-  columns?: readonly string[];
+  /** Those of the last result, to choose from. */
+  columns?: readonly ResultColumn[];
   /** Whether the page has changes of the question that are not saved. */
   isQuestionChanged?: boolean;
   onClose: () => void;

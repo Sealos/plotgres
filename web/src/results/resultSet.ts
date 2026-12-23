@@ -5,7 +5,16 @@ export interface ResultColumn {
   name: string;
   /** As PostgreSQL names it: "bigint", "timestamp with time zone", "text[]". */
   type: string;
+  /** What people read in place of the name. Only the builder gives one. */
+  title?: string;
+  /** What the builder cut its dates to. */
+  period?: Period;
 }
+
+export type Period = "hour" | "day" | "week" | "month" | "quarter" | "year";
+
+/** The heading of a column. The name stays what files, charts and alerts use. */
+export const headingOf = ({ name, title }: Pick<ResultColumn, "name" | "title">) => title ?? name;
 
 /** An immutable view of a result, however it is stored. */
 export interface ResultSet {

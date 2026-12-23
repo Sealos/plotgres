@@ -5,15 +5,28 @@ import { describeError, toFormErrors } from "../api/failures";
 import { useLatest } from "../app/late";
 import { RecipientFields } from "../recipients/RecipientFields";
 import { type SlackChannels, useRecipients } from "../recipients/recipients";
+import { isNumeric, isReference, isTemporal, type ResultColumn } from "../results/resultSet";
 import styles from "../schedules/owned.module.css";
 import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
 import { useSession } from "../session/session";
 import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, Select, TextField, useToast } from "../ui";
 import type { Alert, AlertInput, Condition, ConditionKind, Finding, QuestionAlerts, Repetition } from "./types";
-import { comparesNumber, conditionNames, describeFinding, pauseOptions, repeatNames } from "./words";
+import { comparesNumber, conditionNames, describeFinding, pauseOptions, repeatNames, type Titles } from "./words";
 
 const optionsOf = (names: Record<string, string>) => Object.entries(names).map(([value, label]) => ({ value, label }));
+/** A value of the field for the row. No column has an empty name. */
+const firstRow = "";
+/** Names that two columns have cannot be chosen. */
+const chosenBy = (isRight: (type: string) => boolean) => (fields: readonly ResultColumn[]) =>
+  fields.filter(({ name, type }) => name !== "" && isRight(type) && fields.filter((other) => other.name === name).length === 1);
+const numbersIn = chosenBy(isNumeric);
+const datesIn = chosenBy(isTemporal);
+/** The number that is meant if there is only one, besides those that name something. */
+function onlyNumber(fields: readonly ResultColumn[]): string {
+  const amounts = numbersIn(fields).filter(({ name }) => !isReference(name));
+  return amounts.length === 1 ? (amounts[0]?.name ?? "") : "";
+}
 const decimal = /^-?\d+(\.\d+)?$/;
 
 interface AlertFormProps {
@@ -22,8 +35,8 @@ interface AlertFormProps {
   alert: Alert | undefined;
   settings: QuestionAlerts;
   slack: SlackChannels;
-  /** The names of the columns of the last result, if there is one. */
-  columns: readonly string[];
+  /** Those of the last result, if there is one. */
+  columns: readonly ResultColumn[];
   /** Whether the page has changes of the question that are not saved. */
   isQuestionChanged: boolean;
   /** Called with whether something was entered that is not saved. */
@@ -39,7 +52,13 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
   const requests = useLatest();
   const [name, setName] = useState(alert?.name ?? "");
   const [kind, setKind] = useState<ConditionKind>(alert?.condition.kind ?? "above");
-  const [column, setColumn] = useState(alert?.condition.column ?? "");
+  /** Those of the last try, or of the result on the page. */
+  const [fields, setFields] = useState(columns);
+  const [column, setColumn] = useState(alert?.condition.column ?? onlyNumber(columns));
+  /** Until somebody chooses, a new alert reads the latest row if there is one. */
+  const [row, setRow] = useState<string | undefined>(alert === undefined || alert.condition.column === undefined ? undefined : (alert.condition.latest_by ?? firstRow));
+  const latestBy = row ?? datesIn(fields)[0]?.name ?? firstRow;
+  const [oldestBy, setOldestBy] = useState(alert?.oldest_by ?? null);
   const [lower, setLower] = useState(alert?.condition.lower ?? "");
   const [upper, setUpper] = useState(alert?.condition.upper ?? "");
   const [repeat, setRepeat] = useState<Repetition["kind"]>(alert?.repeat.kind ?? "once");
@@ -49,10 +68,8 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
   const timing = useTiming(alert?.schedule ?? null, "hourly");
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
-  /** Those of the last try. */
-  const [found, setFound] = useState<readonly string[]>([]);
 
-  const entered = JSON.stringify([name, kind, column, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
+  const entered = JSON.stringify([name, kind, column, row, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
   const [initial] = useState(entered);
   const changed = entered !== initial;
   useEffect(() => {
@@ -60,23 +77,24 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
     return () => { onChanged(false); };
   }, [changed, onChanged]);
 
+  const titles: Titles = { ...alert?.titles, ...Object.fromEntries(fields.flatMap(({ name: field, title }) => (title === undefined ? [] : [[field, title]]))) };
   const hasLower = kind === "below" || kind === "outside";
   const hasUpper = kind === "above" || kind === "outside";
   const condition: Condition = {
     kind,
-    ...(comparesNumber(kind) ? { column } : {}),
+    ...(comparesNumber(kind) ? { column, ...(latestBy === firstRow ? {} : { latest_by: latestBy }) } : {}),
     ...(hasLower ? { lower: lower.trim() } : {}),
     ...(hasUpper ? { upper: upper.trim() } : {}),
   };
   const conditionProblems = (): Record<string, string> => {
     const enter = "Enter a number, for example 1000 or 0.5.";
     return {
-      ...(comparesNumber(kind) && column === "" ? { column: "Enter the name of a column of the result." } : {}),
+      ...(comparesNumber(kind) && column === "" ? { column: "Choose a column of the result." } : {}),
       ...(hasLower && !decimal.test(lower.trim()) ? { lower: enter } : {}),
       ...(hasUpper && !decimal.test(upper.trim()) ? { upper: enter } : {}),
     };
   };
-  const refusals = { ...timingRefusals, invalid_name: "name", invalid_column: "column", invalid_bound: hasUpper ? "upper" : "lower", ...recipients.refusals };
+  const refusals = { ...timingRefusals, invalid_name: "name", invalid_column: "column", invalid_latest_by: "row", invalid_bound: hasUpper ? "upper" : "lower", ...recipients.refusals };
 
   async function save() {
     const signal = requests.begin();
@@ -126,14 +144,23 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
           onChange={(event) => { setKind(event.target.value as ConditionKind); }}
           {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. For any other reason, the check has no answer." } : {})} />
         {comparesNumber(kind) && (
-          <TextField name="column" label="Column" value={column} onChange={(event) => { setColumn(event.target.value); }}
-            suggestions={[...new Set(found.length > 0 ? found : columns)]}
-            hint="As it is written above the result. Its value in the first row is compared. If that is no number, the alert says so." />
+          <ComparedNumber questionId={questionId} fields={fields} titles={titles} column={column} onColumn={setColumn} latestBy={latestBy} onLatestBy={setRow}
+            oldestBy={oldestBy} mayGrow={hasLower}
+            onFields={(next) => {
+              setFields(next);
+              if (column === "") {
+                setColumn(onlyNumber(next));
+              }
+            }} />
         )}
         {hasLower && <TextField name="lower" label="Lower limit" inputMode="decimal" value={lower} onChange={(event) => { setLower(event.target.value); }} />}
         {hasUpper && <TextField name="upper" label="Upper limit" inputMode="decimal" value={upper} onChange={(event) => { setUpper(event.target.value); }} />}
         {/* Another condition starts without the answer of this one. */}
-        <TryCondition key={JSON.stringify(condition)} questionId={questionId} condition={condition} isWhole={Object.keys(conditionProblems()).length === 0} onColumns={setFound} />
+        <TryCondition key={JSON.stringify(condition)} questionId={questionId} condition={condition} titles={titles} isWhole={Object.keys(conditionProblems()).length === 0}
+          onFound={({ fields: next, oldest_by: oldest }) => {
+            setFields(next.length > 0 ? next : fields);
+            setOldestBy(oldest);
+          }} />
         <TimingFields timing={timing} label="Check it" />
       </FormFields>
       <TimingWords timing={timing} />
@@ -167,12 +194,78 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
   );
 }
 
+interface ComparedNumberProps {
+  questionId: string;
+  fields: readonly ResultColumn[];
+  titles: Titles;
+  column: string;
+  onColumn: (name: string) => void;
+  latestBy: string;
+  onLatestBy: (name: string) => void;
+  oldestBy: string | null;
+  /** Whether a number that is not whole yet can meet the condition. */
+  mayGrow: boolean;
+  onFields: (fields: readonly ResultColumn[]) => void;
+}
+
+/** Which number is compared: its column and its row. */
+function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy, onLatestBy, oldestBy, mayGrow, onFields }: ComparedNumberProps) {
+  const { api } = useSession();
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState("");
+  const title = (name: string) => titles[name] ?? name;
+  // What the result lost stays visible, so that it can be replaced.
+  const having = (name: string, all: readonly ResultColumn[]) => {
+    const names = all.map(({ name: each }) => each);
+    return [...(name === "" || names.includes(name) ? [] : [name]), ...names];
+  };
+  const dates = datesIn(fields);
+  const hasPeriod = dates.some(({ name, period }) => name === latestBy && period !== undefined);
+
+  async function read() {
+    setPending(true);
+    setProblem("");
+    try {
+      onFields((await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition: { kind: "rows" } } })).fields);
+    } catch (error) {
+      setProblem(`The columns could not be read. ${describeError(error)}`);
+    }
+    setPending(false);
+  }
+
+  return (
+    <>
+      <Select name="column" label="Column" value={column} onChange={(event) => { onColumn(event.target.value); }}
+        options={[...(column === "" ? [{ value: "", label: "Choose a column" }] : []), ...having(column, numbersIn(fields)).map((name) => ({ value: name, label: title(name) }))]}
+        {...(fields.length > 0 && numbersIn(fields).length === 0 ? { hint: "The result has no column with numbers. Convert one in the query, for example with ::numeric." } : {})} />
+      {fields.length === 0 && (
+        <div className={styles.try}>
+          <Button pending={pending} onClick={() => { void read(); }}>Read the columns</Button>
+          <span role="status">{problem === "" ? "Runs the question once, to offer its columns." : problem}</span>
+        </div>
+      )}
+      <Select name="row" label="Row" value={latestBy} onChange={(event) => { onLatestBy(event.target.value); }}
+        options={[...having(latestBy, dates).map((name) => ({ value: name, label: `The latest by ${title(name)}` })), { value: firstRow, label: "The first row" }]}
+        hint={latestBy === firstRow
+          ? "In the order of the question."
+          : `Rows without a date do not count. If several rows have the latest one with different numbers, or rows are missing because the result is too long, the check has no answer.${hasPeriod && mayGrow ? " The latest period is usually not over yet, so its number can still grow." : ""}`} />
+      {latestBy === firstRow && oldestBy !== null && (
+        <div className={styles.try}>
+          <span className={styles.warning} role="status">{`The first row is the oldest one by ${title(oldestBy)}.`}</span>
+          <Button onClick={() => { onLatestBy(oldestBy); }}>Use the latest row</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Runs the question once and says what the alert would find. */
-function TryCondition({ questionId, condition, isWhole, onColumns }: {
+function TryCondition({ questionId, condition, titles, isWhole, onFound }: {
   questionId: string;
   condition: Condition;
+  titles: Titles;
   isWhole: boolean;
-  onColumns: (names: readonly string[]) => void;
+  onFound: (finding: Finding) => void;
 }) {
   const { api } = useSession();
   const tries = useLatest();
@@ -185,8 +278,8 @@ function TryCondition({ questionId, condition, isWhole, onColumns }: {
     setAnswer("");
     try {
       const finding = await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition }, signal });
-      setAnswer(describeFinding(condition, finding));
-      onColumns(finding.columns);
+      setAnswer(describeFinding(condition, finding, titles));
+      onFound(finding);
     } catch (error) {
       if (isAborted(error, signal)) {
         return;
@@ -199,7 +292,7 @@ function TryCondition({ questionId, condition, isWhole, onColumns }: {
   return (
     <div className={styles.try}>
       <Button pending={pending} disabled={!isWhole} onClick={() => { void run(); }}>Try it</Button>
-      <span role="status">{answer}</span>
+      <span role="status">{answer === "" && !isWhole ? "Choose a column and enter the limits first." : answer}</span>
     </div>
   );
 }

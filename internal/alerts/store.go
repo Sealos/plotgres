@@ -10,6 +10,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/recipients"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -47,15 +48,27 @@ type alert struct {
 	// whether nothing that comes from it may be stored.
 	identity, forbidden bool
 	condition           Condition
-	conditionSince      time.Time
-	repeat              repetition
-	include             inclusion
-	state               *State // nil before the first check
-	stateSince          *time.Time
-	mutedUntil          *time.Time // nil also if it is over
-	schedule            jobs.Schedule
-	destinations        []destination
-	known               map[destination]knowledge // as it is stored, see correct
+	// titles are what people read in place of the names of columns, where these differ.
+	titles map[string]string
+	// oldestBy is a column by which the first row was the oldest at the last check, see finding.
+	oldestBy       string
+	conditionSince time.Time
+	repeat         repetition
+	include        inclusion
+	state          *State // nil before the first check
+	stateSince     *time.Time
+	mutedUntil     *time.Time // nil also if it is over
+	schedule       jobs.Schedule
+	destinations   []destination
+	known          map[destination]knowledge // as it is stored, see correct
+}
+
+// titleOf is how people read the name of a column of the question.
+func (a *alert) titleOf(column string) string {
+	if title := a.titles[column]; title != "" {
+		return title
+	}
+	return column
 }
 
 func (a *alert) telling(d destination) telling {
@@ -96,7 +109,7 @@ func find(ctx context.Context, db access.DB, id string) (*alert, error) {
 func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*alert, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT a.schedule_id::text, a.name, q.id::text, q.name, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, q.archived_at IS NOT NULL, c.id::text, c.name, c.expose_user_identity, c.forbid_stored_results,
-			a.condition, coalesce(a.column_name, ''), a.lower_bound::text, a.upper_bound::text, a.condition_since,
+			a.condition, coalesce(a.column_name, ''), coalesce(a.latest_by, ''), coalesce(a.oldest_by, ''), a.lower_bound::text, a.upper_bound::text, a.condition_since,
 			a.repeat, coalesce(a.pause_minutes, 0), a.include_question, a.include_condition, a.include_value,
 			a.state, a.state_since, CASE WHEN a.muted_until > now() THEN a.muted_until END, s.frequency
 		FROM plotgres.alerts a
@@ -108,7 +121,7 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*alert, error) {
 		a := &alert{destinations: []destination{}, known: map[destination]knowledge{}}
 		err := row.Scan(&a.id, &a.name, &a.questionID, &a.questionName, &a.questionFolder, &a.questionOwner, &a.archived, &a.connectionID, &a.connectionName, &a.identity, &a.forbidden,
-			&a.condition.Kind, &a.condition.Column, &a.condition.Lower, &a.condition.Upper, &a.conditionSince,
+			&a.condition.Kind, &a.condition.Column, &a.condition.LatestBy, &a.oldestBy, &a.condition.Lower, &a.condition.Upper, &a.conditionSince,
 			&a.repeat.Kind, &a.repeat.PauseMinutes, &a.include.Question, &a.include.Condition, &a.include.Value,
 			&a.state, &a.stateSince, &a.mutedUntil, &a.schedule.Frequency)
 		return a, err
@@ -116,9 +129,21 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 	if err != nil {
 		return nil, fmt.Errorf("find alerts: %w", err)
 	}
-	byID, ids := make(map[string]*alert, len(found)), make([]string, len(found))
+	byID, ids, questionIDs := make(map[string]*alert, len(found)), make([]string, len(found)), make([]string, len(found))
 	for i, a := range found {
-		byID[a.id], ids[i] = a, a.id
+		byID[a.id], ids[i], questionIDs[i] = a, a.id, a.questionID
+	}
+	headings, err := questions.Headings(ctx, db, questionIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range found {
+		a.titles = map[string]string{}
+		for _, h := range headings[a.questionID] {
+			if h.Title != "" {
+				a.titles[h.Name] = h.Title
+			}
+		}
 	}
 	var (
 		id      string
@@ -150,13 +175,14 @@ func write(ctx context.Context, tx pgx.Tx, id, questionID string, in *input) err
 	}
 	batch := &pgx.Batch{}
 	batch.Queue(`
-		INSERT INTO plotgres.alerts AS a (schedule_id, question_id, name, condition, column_name, lower_bound, upper_bound, repeat, pause_minutes,
+		INSERT INTO plotgres.alerts AS a (schedule_id, question_id, name, condition, column_name, latest_by, lower_bound, upper_bound, repeat, pause_minutes,
 			include_question, include_condition, include_value)
-		VALUES ($1, $2, $3, $4, nullif($5, ''), $6::text::numeric, $7::text::numeric, $8, $9, $10, $11, $12)
-		ON CONFLICT (schedule_id) DO UPDATE SET name = excluded.name, condition = excluded.condition, column_name = excluded.column_name,
+		VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $7::text::numeric, $8::text::numeric, $9, $10, $11, $12, $13)
+		ON CONFLICT (schedule_id) DO UPDATE SET name = excluded.name, condition = excluded.condition, column_name = excluded.column_name, latest_by = excluded.latest_by,
+			oldest_by = CASE WHEN excluded.latest_by IS NULL THEN a.oldest_by END,
 			lower_bound = excluded.lower_bound, upper_bound = excluded.upper_bound, repeat = excluded.repeat, pause_minutes = excluded.pause_minutes,
 			include_question = excluded.include_question, include_condition = excluded.include_condition, include_value = excluded.include_value`,
-		id, questionID, in.Name, c.Kind, c.Column, c.Lower, c.Upper, in.Repeat.Kind, pause, i.Question, i.Condition, i.Value)
+		id, questionID, in.Name, c.Kind, c.Column, c.LatestBy, c.Lower, c.Upper, in.Repeat.Kind, pause, i.Question, i.Condition, i.Value)
 	channels, names := make([]string, len(in.Destinations)), make([]string, len(in.Destinations))
 	for i, d := range in.Destinations {
 		channels[i], names[i] = d.Channel, d.Recipient
@@ -179,7 +205,7 @@ func write(ctx context.Context, tx pgx.Tx, id, questionID string, in *input) err
 // transaction, which can have waited for a check to end.
 func restart(ctx context.Context, tx pgx.Tx, id string) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE plotgres.alerts SET condition_since = clock_timestamp(), state = NULL, state_since = NULL WHERE schedule_id = $1`, id)
+		UPDATE plotgres.alerts SET condition_since = clock_timestamp(), state = NULL, state_since = NULL, oldest_by = NULL WHERE schedule_id = $1`, id)
 	if err == nil {
 		_, err = tx.Exec(ctx, "UPDATE plotgres.alert_destinations SET told_state = NULL, told_for = NULL WHERE alert_id = $1", id)
 	}
@@ -194,5 +220,5 @@ func (c *Condition) same(other *Condition) bool {
 	equal := func(a, b *string) bool {
 		return a == nil && b == nil || a != nil && b != nil && number(*a).Cmp(number(*b)) == 0
 	}
-	return c.Kind == other.Kind && c.Column == other.Column && equal(c.Lower, other.Lower) && equal(c.Upper, other.Upper)
+	return c.Kind == other.Kind && c.Column == other.Column && c.LatestBy == other.LatestBy && equal(c.Lower, other.Lower) && equal(c.Upper, other.Upper)
 }

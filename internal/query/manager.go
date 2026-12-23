@@ -125,6 +125,18 @@ type Column struct {
 	Name    string // not necessarily unique
 	TypeOID uint32
 	Type    string // as PostgreSQL writes it, for example "timestamp with time zone"
+
+	// Title and Period are for people. This package leaves them empty, and only built questions
+	// have them. See builder.Heading.
+	Title, Period string
+}
+
+// Heading is what people read above the column.
+func (c Column) Heading() string {
+	if c.Title != "" {
+		return c.Title
+	}
+	return c.Name
 }
 
 // Consumer receives a result while it arrives. An error from either method ends

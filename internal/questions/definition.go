@@ -82,6 +82,32 @@ func readDefinition(ctx context.Context, db access.DB, id string) (*builder.Defi
 	return d, nil
 }
 
+// Headings returns those of the columns of built questions. Others have none.
+func Headings(ctx context.Context, db access.DB, ids []string) (map[string][]builder.Heading, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT question_id::text, coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(time_bucket, ''),
+			coalesce(aggregate, ''), coalesce(window_function, ''), coalesce(label, '')
+		FROM plotgres.builder_columns WHERE question_id = ANY ($1::uuid[]) ORDER BY question_id, position`, ids)
+	columns := map[string][]builder.Column{}
+	_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+		var (
+			id string
+			c  builder.Column
+		)
+		err := row.Scan(&id, &c.Alias, &c.Column, &c.JSONPath, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label)
+		columns[id] = append(columns[id], c)
+		return struct{}{}, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find the headings of questions: %w", err)
+	}
+	headings := make(map[string][]builder.Heading, len(columns))
+	for id, all := range columns {
+		headings[id] = builder.Headings(builder.Definition{Columns: all})
+	}
+	return headings, nil
+}
+
 // queueRemoval removes the definition of a question, if it has one. The filters refer to
 // the parameters, so it comes before them.
 func queueRemoval(batch *pgx.Batch, id string) {

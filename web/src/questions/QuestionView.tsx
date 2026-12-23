@@ -156,7 +156,7 @@ export function QuestionView({
           </>
         }
       />
-      <AlertsDialog open={alerting} questionId={id} columns={resultOf(execution)?.columns.map(({ name }) => name) ?? []} onClose={() => { setAlerting(false); alerts.reload(); }} />
+      <AlertsDialog open={alerting} questionId={id} columns={resultOf(execution)?.columns ?? []} onClose={() => { setAlerting(false); alerts.reload(); }} />
     </>
   );
 }

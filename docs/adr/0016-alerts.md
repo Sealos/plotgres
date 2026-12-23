@@ -18,7 +18,9 @@ People want to be told when a number is too high, when a list of problems is not
 
 **Conditions**
 
-- A number in a chosen column of the first row is above, below or outside of what was entered. The question returns rows, returns none, or fails.
+- A number in a chosen column is above, below or outside of what was entered. The question returns rows, returns none, or fails.
+- The number is that of one row. If a column of dates is chosen, it is the row with the latest one, by the moment and not by the text. That is the default where the result has such a column, because questions usually have the oldest first, and an alert on the oldest month would never fire. Without such a column it is the first row, as for every alert before this choice existed. Those are not changed: the app only says so if the first row was the oldest.
+- Where the latest row is not clear, the check has no answer: several rows with the latest date and different numbers, no row with a date, or a result that was cut and did not come with the newest first. `NULL` and infinite dates do not count.
 - Numbers are compared as exact decimals, as PostgreSQL wrote them. So `9007199254740993` is more than `9007199254740992`, and a `double precision` that shows 0.1 is not more than 0.1. A value that equals the limit is normal. Infinity is above and below everything else.
 - **Whatever cannot be compared is a failed check, never a normal one:** `NULL`, `NaN`, no row, no such column, two columns with the name, and every type that is not a number, also a text such as `12`. The check says which of these it was.
 

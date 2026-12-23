@@ -153,7 +153,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
           open={dialog === "alerts"}
           questionId={saved.id}
           // Those of unsaved work may not exist in what the alert asks.
-          columns={editing.changed ? [] : result?.columns.map(({ name }) => name) ?? []}
+          columns={editing.changed ? [] : result?.columns ?? []}
           isQuestionChanged={editing.changed}
           onClose={() => { close(); editing.reloadAlerts(); }}
         />

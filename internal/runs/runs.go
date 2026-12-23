@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -110,6 +111,8 @@ type job struct {
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
 	visitor bool
+	// headings are those of a built question.
+	headings []builder.Heading
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
 	// source is what a stored result of this job would be about. It is nil if none is stored,
@@ -210,9 +213,25 @@ func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared 
 	if err != nil {
 		return err
 	}
+	j.headings = builder.Headings(d)
 	j.sql, j.statements = built.SQL, []parameters.Statement{built.Statement}
 	j.rebuild = func(ctx context.Context) (questions.Built, error) { return build(ctx, true) }
 	return nil
+}
+
+// titled adds the headings of a built question to the columns of its result. The names are
+// unique there.
+func (j job) titled(columns []query.Column) []query.Column {
+	if len(j.headings) == 0 {
+		return columns
+	}
+	columns = slices.Clone(columns)
+	for i := range columns {
+		if at := slices.IndexFunc(j.headings, func(h builder.Heading) bool { return h.Name == columns[i].Name }); at >= 0 {
+			columns[i].Title, columns[i].Period = j.headings[at].Title, string(j.headings[at].Period)
+		}
+	}
+	return columns
 }
 
 // apiError explains the problems of a definition as far as the user may know them.

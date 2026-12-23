@@ -78,6 +78,11 @@ type body struct {
 	Repeat       repetition       `json:"repeat"`
 	Include      inclusion        `json:"include"`
 	Destinations []destination    `json:"destinations"`
+	// Titles are what people read in place of the names of columns that are here, if they differ.
+	Titles map[string]string `json:"titles"`
+	// OldestBy is a column by which the first row was the oldest at the last check, or nil. Then
+	// the latest one by it is probably meant.
+	OldestBy *string `json:"oldest_by"`
 	// State is nil before the first check of this condition.
 	State      *State      `json:"state"`
 	StateSince *time.Time  `json:"state_since"`
@@ -94,6 +99,8 @@ type checkBody struct {
 	State     State     `json:"state"`
 	// Value is nil if there is none, or the user may not see it any more.
 	Value *string `json:"value"`
+	// Date is the one of the row with the value, for people. It is nil if the row has none.
+	Date *string `json:"date"`
 	// Problem is why there is no answer, or why the question failed.
 	Problem  *string `json:"problem"`
 	Notified bool    `json:"notified"`
@@ -116,7 +123,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 		return nil, err
 	}
 	rows, _ := db.Query(ctx, `
-		SELECT a.id, k.id::text, k.checked_at, k.state, k.value, k.problem, k.notified, k.dropped, k.connection_id::text, c.forbid_stored_results
+		SELECT a.id, k.id::text, k.checked_at, k.state, k.value, k.row_date, k.problem, k.notified, k.dropped, k.connection_id::text, c.forbid_stored_results
 		FROM (SELECT schedule_id::text AS id, condition_since FROM plotgres.alerts WHERE schedule_id = ANY ($1::uuid[])) a, LATERAL (
 			SELECT * FROM plotgres.alert_checks k WHERE k.alert_id = a.id::uuid AND k.checked_at >= a.condition_since ORDER BY checked_at DESC, id DESC LIMIT 1) k
 		JOIN plotgres.connections c ON c.id = k.connection_id`, ids)
@@ -124,6 +131,7 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 		id     string
 		last   checkBody
 		sealed []byte
+		date   []byte
 		from   origin
 		checks = map[string]checkBody{}
 	)
@@ -131,10 +139,10 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 	for _, a := range alerts {
 		byID[a.id] = a
 	}
-	_, err = pgx.ForEachRow(rows, []any{&id, &last.ID, &last.CheckedAt, &last.State, &sealed, &last.Problem, &last.Notified, &last.Dropped, &from.connectionID, &from.forbidden}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&id, &last.ID, &last.CheckedAt, &last.State, &sealed, &date, &last.Problem, &last.Notified, &last.Dropped, &from.connectionID, &from.forbidden}, func() error {
 		check := last
 		if byID[id].showsValue(server.CurrentUser(ctx), levels, from) {
-			check.Value = s.shown(check.ID, sealed)
+			check.Value, check.Date = s.shown(check.ID, sealed), textOrNil(s.openDate(check.ID, date))
 		}
 		checks[id] = check
 		return nil
@@ -149,7 +157,12 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 			continue // Deleted since.
 		}
 		b := body{ID: a.id, Name: a.name, Owner: state.Owner, Condition: a.condition, Schedule: state.Schedule, Repeat: a.repeat, Include: a.include,
-			Destinations: a.destinations, State: a.state, StateSince: a.stateSince, MutedUntil: a.mutedUntil, Paused: state.Paused, NextRunAt: state.NextRunAt}
+			Destinations: a.destinations, Titles: map[string]string{}, OldestBy: textOrNil(a.oldestBy), State: a.state, StateSince: a.stateSince, MutedUntil: a.mutedUntil, Paused: state.Paused, NextRunAt: state.NextRunAt}
+		for _, name := range []string{a.condition.Column, a.condition.LatestBy, a.oldestBy} {
+			if title := a.titles[name]; title != "" {
+				b.Titles[name] = title
+			}
+		}
 		if a.showsQuestion(server.CurrentUser(ctx), levels) {
 			b.Question = &questions.Named{ID: a.questionID, Name: a.questionName}
 		}
@@ -163,10 +176,14 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 
 // shown returns nil if there is no value.
 func (s *Service) shown(checkID string, sealed []byte) *string {
-	if value := s.openValue(checkID, sealed); value != "" {
-		return &value
+	return textOrNil(s.openValue(checkID, sealed))
+}
+
+func textOrNil(text string) *string {
+	if text == "" {
+		return nil
 	}
-	return nil
+	return &text
 }
 
 type listBody struct {
@@ -614,9 +631,22 @@ func (s *Service) resume(r *http.Request) (any, error) {
 type tryBody struct {
 	State   State   `json:"state"`
 	Value   *string `json:"value"`
+	Date    *string `json:"date"`
 	Problem *string `json:"problem"`
-	// Columns are the names of those that the result has, if there was one.
+	// Columns are the names of those that the result has, if there was one, and Fields the same
+	// columns with their types.
 	Columns []string `json:"columns"`
+	Fields  []field  `json:"fields"`
+	// OldestBy is that of an alert.
+	OldestBy *string `json:"oldest_by"`
+}
+
+type field struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Title string `json:"title,omitempty"`
+	// Period is what its dates were cut to.
+	Period string `json:"period,omitempty"`
 }
 
 // try runs the question as the user and compares the result with a condition. It neither
@@ -628,7 +658,7 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	seen := &observation{column: in.Condition.Column}
+	seen := observe(&in.Condition)
 	found, err := func() (finding, error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
@@ -671,12 +701,10 @@ func (s *Service) try(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	b := tryBody{State: found.state, Columns: append([]string{}, seen.names...)}
-	if found.value != "" {
-		b.Value = &found.value
-	}
-	if found.problem != "" {
-		b.Problem = &found.problem
+	b := tryBody{State: found.state, Value: textOrNil(found.value), Date: textOrNil(found.date), Problem: textOrNil(found.problem),
+		Columns: []string{}, Fields: []field{}, OldestBy: textOrNil(found.oldestBy)}
+	for _, column := range seen.columns {
+		b.Columns, b.Fields = append(b.Columns, column.Name), append(b.Fields, field{column.Name, column.Type, column.Title, column.Period})
 	}
 	server.WriteJSON(w, http.StatusOK, b)
 }
@@ -720,14 +748,14 @@ func (s *Service) listChecks(r *http.Request) (any, error) {
 			return err
 		}
 		rows, _ := tx.Query(ctx, `
-			SELECT k.id::text, k.checked_at, k.state, k.value, k.problem, k.notified, k.dropped, c.id::text, c.forbid_stored_results
+			SELECT k.id::text, k.checked_at, k.state, k.value, k.row_date, k.problem, k.notified, k.dropped, c.id::text, c.forbid_stored_results
 			FROM plotgres.alert_checks k JOIN plotgres.connections c ON c.id = k.connection_id
 			WHERE k.alert_id = $1 AND `+condition+` ORDER BY k.checked_at DESC, k.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
 		answer.Checks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*historyBody, error) {
-			b, sealed, from := &historyBody{Messages: []recipients.Message{}}, []byte(nil), origin{}
-			err := row.Scan(&b.ID, &b.CheckedAt, &b.State, &sealed, &b.Problem, &b.Notified, &b.Dropped, &from.connectionID, &from.forbidden)
+			b, sealed, date, from := &historyBody{Messages: []recipients.Message{}}, []byte(nil), []byte(nil), origin{}
+			err := row.Scan(&b.ID, &b.CheckedAt, &b.State, &sealed, &date, &b.Problem, &b.Notified, &b.Dropped, &from.connectionID, &from.forbidden)
 			if a.showsValue(server.CurrentUser(ctx), levels, from) {
-				b.Value = s.shown(b.ID, sealed)
+				b.Value, b.Date = s.shown(b.ID, sealed), textOrNil(s.openDate(b.ID, date))
 			}
 			return b, err
 		})

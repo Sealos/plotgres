@@ -191,7 +191,29 @@ func TestColumnNames(t *testing.T) {
 	for _, test := range cases {
 		query := mustCompile(t, shop(), Definition{Source: orders, Joins: []Join{withCustomer}, Columns: test.Columns})
 		equal(t, test.Name, query.Columns, test.Names)
+		var names []string
+		for _, heading := range Headings(Definition{Columns: test.Columns}) {
+			names = append(names, heading.Name)
+		}
+		equal(t, test.Name+", as headings", names, test.Names)
 	}
+}
+
+func TestHeadings(t *testing.T) {
+	t.Parallel()
+	total, placed := field("orders", "total"), field("orders", "ordered_at")
+	want := []Heading{
+		{"ordered_at_month", "Month of ordered at", Month}, {"Day", "", Day}, {"count", "Number of rows", ""}, {"sum_total", "Sum of total", ""},
+		{"sum_total_2", "Sum of total (2)", ""}, {"average_total", "Average of total", ""}, {"id", "", ""}, {"count_running_total", "Number of rows, running total", ""},
+		{"sum_unit_price", "Sum of raw › unit price", ""},
+	}
+	price := field("orders", "raw", "unit_price")
+	price.JSONType = JSONNumber
+	equal(t, "headings", Headings(Definition{Columns: []Column{
+		{Field: placed, TimeBucket: Month}, {Field: placed, TimeBucket: Day, Label: "Day"}, {Aggregate: Count}, {Field: total, Aggregate: Sum},
+		{Field: field("customers", "total"), Aggregate: Sum}, {Field: total, Aggregate: Average}, {Field: field("orders", "id")},
+		{Aggregate: Count, WindowFunction: RunningTotal}, {Field: price, Aggregate: Sum},
+	}}), want)
 }
 
 func TestSmallSQL(t *testing.T) {

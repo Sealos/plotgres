@@ -54,7 +54,7 @@ func (s *Service) RunForVisitor(w http.ResponseWriter, r *http.Request, visit Vi
 	}
 	b := newBatches(w)
 	defer b.end()
-	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b}, visualization: j.visualization.Drawn()}
+	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b, job: job{headings: j.headings}}, visualization: j.visualization.Drawn()}
 	if !s.storedForVisitor(w, r, j, out) {
 		s.run(w, r, j, b, out)
 	}
