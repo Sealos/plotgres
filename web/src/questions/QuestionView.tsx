@@ -96,6 +96,8 @@ export function QuestionView({
     }
   }, [isNewer, ran, hasOtherParameters, question.version, onNewer]);
   const { execution, outdated } = answerFor(answer, { ...source, declarations, values });
+  /** Of the rows on the screen, unless other values were entered since. */
+  const stored = outdated === undefined ? answer.stored : undefined;
 
   useFittingView(execution, chart, view, setView);
 
@@ -113,7 +115,7 @@ export function QuestionView({
       title={question.name}
       subtitle={question.connection.name}
       execution={execution}
-      stored={outdated === undefined ? answer.stored : undefined}
+      stored={stored}
       outdated={outdated}
       onRun={run}
       onCancel={cancel}
@@ -124,13 +126,13 @@ export function QuestionView({
         <Button
           variant="quiet"
           pending={exporting}
-          onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, answer.stored)); }); }}
+          onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, stored)); }); }}
         >
           Export as CSV
         </Button>
       }
       runLabel={scheduled ? "Run now" : "Run"}
-      notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={outdated === undefined ? answer.stored : undefined} /> : undefined}
+      notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={stored} /> : undefined}
       parameters={
         <>
           {notice}

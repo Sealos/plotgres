@@ -43,6 +43,9 @@
 }
 
 .detail {
+  /* Above the link of the whole line, so that an error can be copied. */
+  position: relative;
+  z-index: 1;
   display: block;
   color: var(--color-text-muted);
   font-weight: 400;

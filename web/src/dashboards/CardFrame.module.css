@@ -50,10 +50,10 @@
   white-space: nowrap;
 }
 
-/* How old a stored result is. The description gives way to it. */
+/* How old a stored result is. The title and the description give way to it. */
 .age {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
+  max-width: 75%;
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-label);
@@ -62,13 +62,13 @@
 }
 
 /* A few letters of it say nothing: then it goes to a second line, which is not shown. */
-.header:not(:has(button)) {
+.header:not(:has(button, .age)) {
   flex-wrap: wrap;
   height: 2.25rem;
   overflow: hidden;
 }
 
-.header:not(:has(button)) p {
+.header:not(:has(button, .age)) p {
   flex-basis: 5rem;
 }
 
@@ -79,9 +79,9 @@
   margin-block: calc((1.25rem - var(--control-height)) / 2);
 }
 
-/* Nor do a few letters beside buttons. */
+/* Nor do a few letters beside buttons or the age. */
 @container (width < 24rem) {
-  .header:has(button) p {
+  .header:has(button, .age) p {
     visibility: hidden;
   }
 }
