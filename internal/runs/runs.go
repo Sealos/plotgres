@@ -302,20 +302,32 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	return j, err == nil, err
 }
 
+// state is what a client is told while there are no rows.
+type state string
+
+const (
+	waitingForOwn    state = "waiting_for_own" // for other queries of the same person
+	waitingForOthers state = "waiting_for_others"
+	running          state = "running"
+)
+
 // output delivers one result.
 type output interface {
 	query.Consumer
-	// begin is called once the execution has an identifier.
+	// begin is called before the first tell. It is called again if the request gets another
+	// execution.
 	begin(executionID string)
-	// end is called exactly once, after everything else. failed is nil if the
-	// execution succeeded.
+	// tell says what the execution is doing.
+	tell(now state)
+	// end is called exactly once, after everything else. It can be the only call. failed is
+	// nil if the execution succeeded.
 	end(summary query.Summary, failed *failure)
 }
 
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
-	s.run(w, r, j, b, &ndjson{w: w, batches: b, job: j})
+	s.run(w, r, j, b, &ndjson{w: w, r: r, batches: b, job: j})
 }
 
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
@@ -347,11 +359,21 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	defer end(nil)
 	r = r.WithContext(ctx)
 	defer s.history.watchReader(access.Use{SessionID: user.SessionID, ConnectionID: j.connectionID, Needed: j.needed()}, end)()
+	refuse := func(id string, err error) { out.end(query.Summary{}, s.explain(r, j, parameters.Statement{}, id, err)) }
 
-	f, first := s.flights.join(ctx, flightKey(query.UserPrincipal(user.ID), user.Email, connection, j), out, b)
+	principal := query.UserPrincipal(user.ID)
+	f, first := s.flights.join(ctx, flightKey(principal, user.Email, connection, j), out, b)
 	if !first {
 		s.logger.LogAttrs(ctx, slog.LevelDebug, "waiting for the same query", append(server.RequestAttrs(ctx), slog.String("connection_id", j.connectionID))...)
-		if f.wait(ctx) && f.tooLarge {
+		leave, err := s.queries.Join(principal)
+		if err != nil {
+			f.leave(false)
+			refuse(f.id, err)
+			return
+		}
+		settled := f.wait(ctx, out)
+		leave()
+		if settled && f.tooLarge {
 			f, first = s.flights.join(ctx, "", out, b)
 		}
 	}
@@ -359,20 +381,11 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		defer context.AfterFunc(ctx, func() { f.leave(true) })()
 		s.execute(f, user, j, connection)
 	}
-	begun := first && f.id != ""
-	if asked.Context().Err() == nil && ctx.Err() != nil && !begun {
-		server.WriteFailure(w, asked, s.logger, s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed()))
+	if ctx.Err() != nil && (!first || !f.placed) {
+		if asked.Context().Err() == nil { // The access ended, and the client is still there.
+			refuse(f.id, s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed()))
+		}
 		return
-	}
-	if ctx.Err() != nil && !first {
-		return // The client has left.
-	}
-	if f.refused != nil {
-		server.WriteFailure(w, r, s.logger, f.refused)
-		return
-	}
-	if !begun {
-		out.begin(f.id)
 	}
 	summary, err := f.summary, f.err
 	if ctx.Err() != nil && f.keeping {
@@ -404,7 +417,7 @@ func (s *Service) recheckError(asked, r *http.Request, j job, err error) (*http.
 // execute runs a job once for everyone who waits for f.
 func (s *Service) execute(f *flight, user server.User, j job, connection query.Connection) {
 	defer f.finish()
-	id := newID()
+	id := f.id
 	// Unless they are replaced below, these are what a panic leaves behind.
 	result := outcome{status: statusCanceled}
 	f.err = query.ErrCanceled
@@ -412,7 +425,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 
 	ctx, execution, err := s.queries.Begin(f.ctx, id, query.UserPrincipal(user.ID))
 	if err != nil {
-		f.refused = failureOf(err)
+		f.err = err
 		return
 	}
 	defer execution.Close()
@@ -421,15 +434,24 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 
 	// The history has only what got a place, so that running means running.
 	record := func() error {
-		if f.id != "" {
-			return nil // It has begun, and this is another attempt.
+		if !f.placed {
+			if err := s.history.start(ctx, id, user, j); err != nil {
+				return err
+			}
+			f.placed = true
 		}
-		if err := s.history.start(ctx, id, user, j); err != nil {
+		return nil
+	}
+	admitted := func() error {
+		if err := record(); err != nil {
 			return err
 		}
-		f.id = id
-		f.out.begin(id)
+		f.tell(running)
 		return nil
+	}
+	rebuild := func() (questions.Built, error) {
+		execution.Leave() // Reading the schema needs a place too.
+		return j.rebuild(ctx)
 	}
 	request := query.Request{
 		Connection: connection,
@@ -437,12 +459,19 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		// The email, because it is what policies and tables in a company's own
 		// database can know.
 		UserIdentity: user.Email,
-		Admitted:     record,
+		Waiting: func(own bool) {
+			if own {
+				f.tell(waitingForOwn)
+			} else {
+				f.tell(waitingForOthers)
+			}
+		},
+		Admitted: admitted,
 	}
 	statement, summary, err := tryStatements(ctx, execution, request, j.statements, f)
 	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
-		if next, buildErr := j.rebuild(ctx); buildErr != nil {
+		if next, buildErr := rebuild(); buildErr != nil {
 			err = buildErr
 			if ctx.Err() == nil && !questions.IsPassing(buildErr) {
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
@@ -456,7 +485,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	} else if j.rebuild != nil && isFailedCast(err) && s.compiler.MayRebuild(j.connectionID, failedCast) {
 		// Usually only the value is wrong, and not the schema. So this happens once for all
 		// questions of the connection, and the error stays if it does not help.
-		next, buildErr := j.rebuild(ctx)
+		next, buildErr := rebuild()
 		helped := buildErr == nil && next.SQL != j.sql
 		// If some rows were delivered, only the next run can use the new schema.
 		if helped && summary.Rows == 0 {
@@ -471,32 +500,18 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		err = nil // End says how it was cancelled.
 	}
 	err = execution.End(ctx, err)
-	if f.id == "" && ctx.Err() == nil && !errors.As(err, new(*query.BusyError)) && !errors.As(err, new(*server.APIError)) {
+	if !f.placed && ctx.Err() == nil && !errors.As(err, new(*query.BusyError)) && !errors.As(err, new(*server.APIError)) {
 		// It was refused without waiting, such as COPY, which people look for in the history.
 		if startErr := record(); startErr != nil {
 			err = startErr
 		}
 	}
-	if f.id == "" {
-		f.refused = failureOf(err)
-		return
-	}
 	f.ended()
 	result = outcomeOf(summary, err)
-	// Recorded first, so that whoever sees the end also finds it in the history.
+	// Recorded first, so that whoever sees the end also finds it in the history. It does
+	// nothing for what never had a place.
 	s.history.finish(id, result)
 	f.statement, f.summary, f.err = statement, summary, err
-}
-
-// failureOf is the answer if a query never had a place.
-func failureOf(err error) error {
-	if known := connections.Failure(err); known != nil {
-		return known
-	}
-	if errors.Is(err, query.ErrCanceled) {
-		return server.Invalid("query_canceled", "The query was cancelled.")
-	}
-	return err
 }
 
 // tryStatements runs the first statement that PostgreSQL accepts, and returns it

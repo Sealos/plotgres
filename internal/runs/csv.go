@@ -27,6 +27,9 @@ type csv struct {
 
 func (o *csv) begin(executionID string) { o.w.Header().Set(executionHeader, executionID) }
 
+// tell does nothing: a file has no place for it, so a proxy has to be patient.
+func (o *csv) tell(state) {}
+
 func (o *csv) Columns(ctx context.Context, columns []query.Column) error {
 	o.batches.watch(ctx)
 	h := o.w.Header()

@@ -105,8 +105,9 @@ function OpenDashboard({
 }) {
   const { user } = useSession();
   const navigate = usePageNavigate();
-  const { runs, start, stop, running, finishedAt } = useCardRuns();
+  const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
+  const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
@@ -194,7 +195,19 @@ function OpenDashboard({
             <span className={styles.updated}>
               {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
             </span>
-            <Button icon="refresh" pending={refreshing} onClick={resource.reload}>Refresh</Button>
+            {running && (
+              <Button
+                icon="stop"
+                onClick={() => {
+                  cancel();
+                  refresh.current?.focus(); // This button goes away.
+                }}
+              >
+                Cancel
+              </Button>
+            )}
+            {/* Also while cards run or wait: they start again then. */}
+            <Button ref={refresh} icon="refresh" pending={resource.loading} onClick={resource.reload}>Refresh</Button>
             {canEdit && (
               <>
                 <LinkButton to={`${path}/edit${search}`}>Edit</LinkButton>

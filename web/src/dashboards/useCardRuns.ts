@@ -2,15 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
 import { useSession } from "../session/session";
-import type { Execution } from "../workspace/execution";
+import { type Execution, nowWaiting, type Waiting } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
 import { type Outcome, type RunRequest, run } from "../runs/run";
 
 /**
- * One person can run three queries at once on a connection with the usual five places.
- * Where there are fewer, the server lets the others wait for them.
+ * How many cards run at once on one connection. One person can run three queries there if it
+ * has the usual five places. Where there are fewer, the server lets the others wait for them.
  */
 export const parallelCards = 3;
+
+/** On all connections together. Browsers open six to a server without HTTP/2, and one stays free for the rest of the page. */
+export const parallelInAll = 5;
 
 export interface CardJob extends RunRequest {
   /** Identifies the card. */
@@ -22,6 +25,8 @@ export interface CardJob extends RunRequest {
   /** Of the dashboard whose card it is. */
   version?: number;
 }
+
+type StartedJob = CardJob & { controller: AbortController };
 
 /** The last answer, which stays while the card is refreshed. */
 export interface CardRun {
@@ -54,13 +59,36 @@ export const newestQuestion = (question: Question, run: CardRun | undefined): Qu
 export const runFor = (run: CardRun | undefined, question: Question): CardRun | undefined =>
   run !== undefined && outdatedBy(run.about, { connectionId: question.connection.id, query: question.version }) !== undefined ? undefined : run;
 
+/**
+ * Takes the job that is next out of the queue. The connection with the fewest running goes
+ * first, so that the cards of one that is slow do not hold up all others.
+ */
+export function takeNext<Job extends CardJob>(queue: Job[], active: ReadonlySet<Job>): Job | undefined {
+  if (active.size >= parallelInAll) {
+    return undefined;
+  }
+  const running = new Map<string, number>();
+  for (const { question } of active) {
+    running.set(question.connection.id, (running.get(question.connection.id) ?? 0) + 1);
+  }
+  let best = -1;
+  let fewest = parallelCards;
+  for (const [index, { question }] of queue.entries()) {
+    const count = running.get(question.connection.id) ?? 0;
+    if (count < fewest) {
+      [best, fewest] = [index, count];
+    }
+  }
+  return best < 0 ? undefined : queue.splice(best, 1)[0];
+}
+
 /** Runs the queries of cards, a few at a time. One that fails does not stop the others. */
 export function useCardRuns() {
   const { api } = useSession();
   const [runs, setRuns] = useState<ReadonlyMap<string, CardRun>>(new Map());
   /** When the last answer arrived. */
   const [finishedAt, setFinishedAt] = useState<number>();
-  const work = useRef({ queue: [] as (CardJob & { controller: AbortController })[], active: 0 });
+  const work = useRef({ queue: [] as StartedJob[], active: new Set<StartedJob>() });
   const latest = useRef(new Map<string, AbortController>());
 
   useEffect(() => {
@@ -76,10 +104,14 @@ export function useCardRuns() {
   }, []);
 
   /** Runs a card. The rows count only together with the question that they answer. */
-  const runCard = useCallback(async ({ question, path, body, values }: CardJob, signal: AbortSignal): Promise<Omit<CardRun, "refreshing">> => {
+  const runCard = useCallback(async (
+    { question, path, body, values }: CardJob,
+    signal: AbortSignal,
+    onState: (waiting: Waiting | undefined) => void,
+  ): Promise<Omit<CardRun, "refreshing">> => {
     const asked = askedBy(question, values);
     let about = asked;
-    const execution = await run(api, { path, body }, signal, { onSource: (source) => { about = ranFrom(asked, source); } });
+    const execution = await run(api, { path, body }, signal, { onSource: (source) => { about = ranFrom(asked, source); }, onState });
     if (about.query === asked.query || signal.aborted) {
       return { execution, about, question };
     }
@@ -94,7 +126,7 @@ export function useCardRuns() {
 
   const start = useCallback(
     (jobs: readonly CardJob[]) => {
-      const { queue } = work.current;
+      const { queue, active } = work.current;
       const keys = new Set(jobs.map(({ key }) => key));
       for (let index = queue.length - 1; index >= 0; index--) {
         if (keys.has(queue[index]?.key ?? "")) {
@@ -107,25 +139,28 @@ export function useCardRuns() {
         latest.current.set(job.key, controller);
         queue.push({ ...job, controller });
       }
-      const startedAt = performance.now();
-      setRuns((before) => {
-        const next = new Map(before);
-        for (const { key, question, values } of jobs) {
-          const last = before.get(key) ?? { execution: { state: "running", startedAt }, about: askedBy(question, values), question };
-          next.set(key, { ...last, refreshing: true, outdated: !sameValues(last.about.values, values) });
-        }
-        return next;
-      });
-
       const runNext = () => {
-        const job = work.current.active < parallelCards ? queue.shift() : undefined;
+        const job = takeNext(queue, active);
         if (job === undefined) {
           return;
         }
-        work.current.active++;
-        void runCard(job, job.controller.signal).then((answer) => {
-          work.current.active--;
-          if (latest.current.get(job.key) === job.controller) {
+        active.add(job);
+        const isLatest = () => latest.current.get(job.key) === job.controller;
+        const onState = (waiting: Waiting | undefined) => {
+          if (!isLatest()) {
+            return;
+          }
+          setRuns((before) => {
+            const last = before.get(job.key);
+            // The last answer of a card stays while it is refreshed.
+            return last?.execution.state === "running" && last.execution.waiting !== waiting
+              ? new Map(before).set(job.key, { ...last, execution: nowWaiting(last.execution, waiting) })
+              : before;
+          });
+        };
+        void runCard(job, job.controller.signal, onState).then((answer) => {
+          active.delete(job);
+          if (isLatest()) {
             setRuns((before) => new Map(before).set(job.key, { ...answer, refreshing: false, version: job.version }));
             setFinishedAt(Date.now());
           }
@@ -134,6 +169,26 @@ export function useCardRuns() {
         runNext();
       };
       runNext();
+
+      const startedAt = performance.now();
+      const queued = new Set(queue.map(({ key }) => key));
+      setRuns((before) => {
+        const next = new Map(before);
+        for (const { key, question, values } of jobs) {
+          const known = before.get(key);
+          // The card does not show an answer to an earlier version, so there is none to keep.
+          const last = runFor(known, newestQuestion(question, known));
+          const hasAnswer = last?.execution.state === "succeeded" || last?.execution.state === "failed";
+          next.set(key, hasAnswer ? { ...last, refreshing: true, outdated: !sameValues(last.about.values, values) } : {
+            // One that is still in the queue here waits like one that the server lets wait.
+            execution: { state: "running", startedAt, waiting: queued.has(key) ? "own" : undefined },
+            about: askedBy(question, values),
+            question,
+            refreshing: true,
+          });
+        }
+        return next;
+      });
     },
     [runCard],
   );
@@ -151,5 +206,19 @@ export function useCardRuns() {
     setRuns((before) => ([...before.keys()].some(isGone) ? new Map([...before].filter(([key]) => !isGone(key))) : before));
   }, []);
 
-  return { runs, start, stop, finishedAt, running: [...runs.values()].some(({ refreshing }) => refreshing) };
+  /** Ends all runs. Cards that had an answer keep it. */
+  const cancel = useCallback(() => {
+    work.current.queue.length = 0;
+    for (const controller of latest.current.values()) {
+      controller.abort();
+    }
+    latest.current.clear();
+    setRuns((before) => new Map([...before].map(([key, run]) => [key, {
+      ...run,
+      refreshing: false,
+      execution: run.execution.state === "running" ? { state: "cancelled" } : run.execution,
+    }])));
+  }, []);
+
+  return { runs, start, stop, cancel, finishedAt, running: [...runs.values()].some(({ refreshing }) => refreshing) };
 }

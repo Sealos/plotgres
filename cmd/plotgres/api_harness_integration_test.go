@@ -340,6 +340,7 @@ type result struct {
 	source  object // of a saved question
 	columns []object
 	rows    [][]*string
+	states  []string // each once, in their order
 	last    object
 }
 
@@ -375,16 +376,21 @@ func parse(t *testing.T, body string) (r result) {
 			ID      string   `json:"execution_id"`
 			Columns []object `json:"columns"`
 			Version int      `json:"question_version"`
+			State   string   `json:"state"`
 		}
 		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
 			t.Fatalf("%q: %v", lines.Text(), err)
 		}
 		if line.Version != 0 {
-			if r.source != nil || r.columns != nil {
+			if r.source != nil || r.columns != nil || r.states != nil {
 				t.Fatalf("not the first line: %q", lines.Text())
 			}
 			if err := json.Unmarshal(lines.Bytes(), &r.source); err != nil {
 				t.Fatal(err)
+			}
+		} else if line.State != "" {
+			if len(r.states) == 0 || r.states[len(r.states)-1] != line.State {
+				r.states = append(r.states, line.State)
 			}
 		} else if line.Columns != nil {
 			r.id, r.columns = line.ID, line.Columns
