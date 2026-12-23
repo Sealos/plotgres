@@ -54,6 +54,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `PUT /api/reports/{id}`, `POST /api/reports/{id}/pause`, `.../resume` | the owner | |
 | `GET /api/reports/all` | administrator | |
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
+| `POST /api/dashboards/{id}/copy` | editor | cards without `view` are left out |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/folders` | any | |
@@ -68,8 +69,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/library/private` | administrator | |
 | `POST /api/tags/rename` | administrator | |
 | `GET` and `POST /api/dashboards/{id}/share-links` | editor | `view` for each card that a new link would show |
-| `DELETE /api/share-links/{id}` | who made it, or an administrator | |
-| `GET /api/share-links/{id}/tables` | the editor who made it, or an administrator, while they may see the dashboard | |
+| `DELETE /api/share-links/{id}` | who made it, an editor who owns the dashboard, or an administrator | |
+| `GET /api/share-links/{id}/tables` | the editor who made it or owns the dashboard, or an administrator, while they may see the dashboard | |
 | `GET /api/dashboards/{id}/public-tables` | editor | cards without `view` are left out |
 | `GET /api/connections/{id}/public-tables` | editor | `explore` |
 | `GET /api/share-links`, `GET` and `PUT /api/sharing` | administrator | |
@@ -205,7 +206,19 @@ The `visualization` of a question names columns of its result. Whether the resul
 
 `cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. Its kind and its question cannot change, so `question_id` is refused. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.
 
+The `format` of a text is `markdown`, for the [part of it](daily-use.md#texts-on-a-dashboard) that Plotgres knows, or `plain`. A new text is `markdown` if it is left out.
+
 The `status` of a card is `ready`, `no_access`, `question_archived` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
+
+### Tabs
+
+`tabs` has the tabs in their order, each with an `id` and a `name`. It is empty if all cards are on one page. The answer has the `tab_id` of each card, and the cards of one tab after those of the tab before.
+
+To save a dashboard, send all `tabs`. One without an `id`, or whose `id` is gone, is new. Those that are left out of the list are removed. If `tabs` is absent, they stay as they are. A card says its `tab` with the name that it has in the same request. An existing card that leaves it out stays where it is. A new one, and one whose tab is removed, goes to the first tab. A name that is there twice, or a card on a tab that is not there, is 422 `invalid_tab`.
+
+### Copies
+
+`POST /api/dashboards/{id}/copy` takes a `name`, a `folder_id`, which can be `personal`, and `with_questions`. It answers with 201, the `id` and the `name` of the copy, and with what is not in it: `cards_left_out`, `lists_left_out`, which are lists of values whose source the user may not use, and `questions_shared`, which are questions that the user may not copy. It is 409 `private_question` if a private question would be on a dashboard that somebody else can see. [ADR 37](adr/0037-richer-dashboards.md) has the rules.
 
 ### Filters
 
@@ -265,7 +278,7 @@ Some filters act on cards that a person cannot see:
 - `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. With `"show_lists": true`, visitors get the [lists](#lists-of-values) of the filters. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 409 `private_dashboard` if the dashboard is in a personal folder, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it. It is 422 `too_many_links` if the dashboard has 50 that did not end. The message says if other people made them.
 - `GET /api/connections/{id}/public-tables` says which tables public links use, also those that show questions of another connection to the same database. `places` are the questions on dashboards with links that did not end: `dashboard` and `question`, or null if the user may not see it, the number of `links`, `paused`, which is whether nobody can open them now, and `doubt`, which is why the question can read more tables than those that name it: `function`, `statistics`, `failed`, `unavailable`, `too_many`, `parts` or `stored`, or empty. A place can also be the list of a filter. Then `list` has the name of the `filter`, or null, and `from`, which is `column` or `question`. `tables` have a `schema`, a `name` and the indexes of their `places`. If a place that is not paused has a doubt, any other table can be public too. `functions` are the names behind the doubt, for users with `sql`. [ADR 28](adr/0028-public-tables.md) has the reasons.
 - `GET /api/dashboards/{id}/public-tables` says the same about a link that the user would make, and `GET /api/share-links/{id}/tables` about one that is there. Each of the `connections` has `tables`, `cards` with the indexes of their `tables` and the `doubt`, and `lists` with the same, the name of the `filter` and the `cards` on which it acts. For a link that would be made, they are what it shows with `show_lists`. A table has no `name` if the user may not know it: it needs `explore`, and `sql` for one that the schema does not list.
-- `GET` of the same address as for a new link answers with `enabled`, `embed_origins`, `public`, which is whether some link works, `private`, which is whether there cannot be one, and `links`: those of the user, or all for an administrator. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
+- `GET` of the same address as for a new link answers with `enabled`, `embed_origins`, `public`, which is whether some link works, `private`, which is whether there cannot be one, and `links`: those that the user can withdraw, which are their own, and all of them for an administrator and for an editor who owns the dashboard. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
 - `works` of a link is false if it is too old, if its maker may not share any more, or while its dashboard is not shown to anybody through it: `stopped` is then `private` or `archive`, and otherwise null.
 
 The routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.

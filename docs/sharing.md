@@ -30,8 +30,9 @@ Editors and administrators can make one, if they have access to every card that 
 - **A private dashboard has no public link.** If the dashboard is moved to a personal folder or to the archive, its links stop at once, and work again when it is shared or restored. A question in the archive disappears from it without a word.
 - **Lists of filters** are not shown unless you turn on **Visitors may see the lists of the filters**. A list shows all of its values, also those that no card shows. Without it, visitors type a value.
 - Cards of some connections are always left out: those that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), and those that an administrator set to **Never show it in public links**.
-- To withdraw a link, press **Withdraw** beside it. It stops within a second, and what runs for a visitor ends. What is on a screen already stays there until the page loads something again. You see the links that you made. Administrators see all of them in the settings.
+- To withdraw a link, press **Withdraw** beside it. It stops within a second, and what runs for a visitor ends. What is on a screen already stays there until the page loads something again. You see the links that you made and, if you own the dashboard, also those of others. Administrators see all of them in the settings.
 - You can preset filters. Add them after the link, as in `https://plotgres.example.com/shared#<link>?country=Italy`. This is not a protection: everybody can remove them.
+- **Tabs** that show nothing to visitors are left out. To begin with another tab than the first, open the link, choose the tab, and copy the address. A link to one card has no tabs, and goes on working when the card moves to another one.
 
 Many people can look at the same time, so their queries have [small limits](#limits). If a card is slow, give its question a [schedule](daily-use.md#schedules). Then visitors see the stored result at once, and your database does nothing.
 

@@ -41,7 +41,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | 1 to 9, [ and ] | Go to an open tab, the one before or the next one |
 | W | Close the tab |
 | B | Show or hide the list or the schema at the side |
-| R and E | Refresh or edit the dashboard |
+| R, E and F | Refresh or edit the dashboard, or show it in full screen |
 | T and V | Show the result of a question as a table or as a chart |
 
 | In the SQL editor | |
@@ -185,6 +185,56 @@ How they work:
 - **Somebody without access to where a list comes from** does not get its values. They can type one. With **Only values of this list**, they have only the default, so choose a question that everybody can open who needs the filter.
 - **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note. A question then does not run, and is not exported, until you ask again.
 - **A public link** shows lists only if you allow it when you make the link, because a list shows all of its values.
+
+## Texts on a dashboard
+
+**Add text**, while you edit a dashboard, makes a card with a text. You see below the field what it will look like.
+
+| Write | To get |
+|---|---|
+| `# Sales`, `## Sales`, `### Sales` | Headings, the largest first |
+| `- one` or `* one`, each in its own line | A list |
+| `1. one`, each in its own line | A list with numbers |
+| `**bold**`, `*italic*` | **bold**, *italic* |
+| `` `orders.total` `` | Code, in which nothing else has a meaning |
+| `[our handbook](https://example.com)` | A link. It can begin with `https://`, `http://` or `mailto:` |
+| `[costs](/dashboards/…)` | A link to a page of Plotgres: its address without the part before the first slash |
+| `\*` | The sign itself |
+
+- An empty line begins a new paragraph. Other line breaks stay as you made them. A line below an item belongs to it if it begins with two spaces.
+- Everything else stays as you typed it, also HTML. A link that could do something else than open a page is not a link.
+- Without **Format it**, every sign means only itself. That is how texts are that were written before there was any formatting.
+- The text looks the same through a public link, inside of another site and in a report by email.
+
+## Tabs of a dashboard
+
+Edit a dashboard and choose **Add tab**. The cards that are there go onto the first tab, and you name both. **More for the tab**, beside the names, renames, orders and removes a tab. To move a card, choose the tab in the menu of the card.
+
+- **Only the tab that you look at asks the database.** Another one runs when you open it.
+- **Filters are for all tabs.**
+- The address of the page has the tab, so you can send it to a colleague. The arrow keys go from tab to tab.
+- If you remove a tab, you decide whether its cards go with it. If you remove the last one, its cards stay, on one page.
+- Everybody who may open the dashboard sees the names of its tabs, also if they have no access to the cards there.
+- A report has all tabs, one after the other. A public link has those that show something, and one to a single card has none.
+
+## Copy a dashboard
+
+**Make a copy**, in the menu of a dashboard, saves it once more. The copy belongs to you, and goes into your personal folder unless you choose another one.
+
+- It has the texts, the tabs, the filters and the cards that you can see. A card without access is missing in the copy, and a message says how many are.
+- **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one.
+- A private question cannot be on a copy that others see. Copy the questions too, or share it first.
+- Public links, reports, schedules and alerts stay with the original.
+
+## Show a dashboard on a screen on the wall
+
+Choose **Full screen** in the menu of a dashboard, or press F. It has no menus. Escape ends it.
+
+- It refreshes itself as often as **Name and refresh** says, while you edit the dashboard. If that is never, it stays as it is.
+- At the top is from when the numbers are. **If the connection is lost, a refresh fails or the numbers are old, it says so**, and they stay.
+- The filters keep the values that you chose before, and are written there.
+- The screen stays awake if the browser can do that and Plotgres is opened with HTTPS. Otherwise change the settings of the computer.
+- To open it by itself when a computer starts, use its address, `/dashboards/…/screen`, and the full screen or kiosk mode of the browser. Someone has to be signed in, and has to sign in again after 30 days. Where nobody can, use a [public link](sharing.md), which refreshes at most once a minute.
 
 ## Filters of a dashboard
 

@@ -94,7 +94,7 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **Every editor can then make data public** that they have access to. To keep a connection out of it, turn on **Never show it in public links** in that connection.
 - **You see which tables that concerns.** The dialog lists them before a link is made, and later [a globe marks them](sharing.md#see-which-tables-are-public) in the list of tables.
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
-- **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
+- **Everything on the dashboard counts**: the texts, the titles, the names of the tabs that show something, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
 - **Of a table, all columns can be read.** Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
 - Filters are not a protection. A visitor can enter any value.
 
@@ -380,7 +380,7 @@ The rows that arrived before stay with the person. While Plotgres cannot reach i
 
 ## What everyone who signs in can see
 
-- The names, descriptions and authors of **all dashboards**, and the texts and titles that were written on them, except for those in [personal folders](daily-use.md#the-library). The names of all folders of the team too. Do not write anything secret there.
+- The names, descriptions and authors of **all dashboards**, and their tabs and the texts that were written on them, except for those in [personal folders](daily-use.md#the-library). The names of all folders of the team too. Do not write anything secret there.
 - For a card whose data they may not see, only that it exists. It shows "No access", without its title.
 - The filters of a dashboard with their labels and defaults, if they act on at least one card that the person may see. Do not make a secret the default of a filter. An editor can also find out that a filter which they cannot see has a certain name, because they get an error when they use the same one.
 
