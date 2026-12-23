@@ -209,12 +209,22 @@ func TestRemovingAGroupWakesNoToken(t *testing.T) {
 	connection := a.connection()
 	member, group := a.member(connection)
 	token := member.issue("Program", "library:read")
+	settings := func(days int, hours any) {
+		a.admin.send("PUT", "/api/api-settings", object{"sign_in_days": days}).want(http.StatusOK)
+		a.admin.send("PUT", "/api/group-settings", object{"session_hours": hours}).want(http.StatusNoContent)
+	}
 	name := scan[string](t, a.metadata, "SELECT group_name FROM plotgres.group_mappings WHERE '/api/groups/' || id = $1", group)
 	member.comesBack(auth.Groups{Names: []string{name}})
 	a.exec(pauseWithGroups, member.id)
 	token.send("GET", "/api/v1/connections", nil).wantError(http.StatusUnauthorized, "token_paused")
 	a.admin.send("DELETE", group, nil).want(http.StatusNoContent)
 	token.send("GET", "/api/v1/connections", nil).wantError(http.StatusUnauthorized, "token_paused")
+	// The same with the time for groups, also if tokens do not pause otherwise.
+	settings(0, 4)
+	token.send("GET", "/api/v1/connections", nil).want(http.StatusOK)
+	a.exec("UPDATE plotgres.users SET groups_confirmed_at = now() - interval '4 hours' WHERE id = $1", member.id)
+	token.send("GET", "/api/v1/connections", nil).wantError(http.StatusUnauthorized, "token_paused")
+	settings(30, 4)
 	// No group is left at all, and the sign-in still ends the pause for good.
 	member.signsInWithPassword()
 	a.exec(pauseWithGroups, member.id)

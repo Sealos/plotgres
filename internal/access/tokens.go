@@ -31,8 +31,8 @@ const (
 // not last longer than in a session either, see GroupsUntil.
 func TokenPausesAt(terms TokenTerms) string {
 	days := "coalesce(" + terms.SignInDays + ", i.api_token_sign_in_days)"
-	return "least(CASE WHEN " + days + " > 0 AND (" + terms.OnlyProviders + " OR u.password_hash IS NULL OR u.signed_in_with_groups OR " + HasGroups + ")" +
-		" THEN coalesce(u.last_sign_in_at, u.created_at) + make_interval(days => " + days + ") END, " + GroupsUntil + ")"
+	return "least(CASE WHEN " + days + " > 0 AND (" + terms.OnlyProviders + " OR u.password_hash IS NULL OR u.groups_confirmed_at IS NOT NULL OR " + HasGroups + ")" +
+		" THEN coalesce(u.last_sign_in_at, u.created_at) + make_interval(days => " + days + ") END, " + GroupsUntil + ", u.groups_confirmed_at + " + groupTime + ")"
 }
 
 // TokenState is an expression for the state of a row t of plotgres.api_tokens. This is the only place that decides

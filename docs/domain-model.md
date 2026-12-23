@@ -83,7 +83,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 
 | Table | Main columns |
 |---|---|
-| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at |
+| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at, groups_confirmed_at |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at |
 | `password_links` | user_id (one link each), token_hash, expires_at |
 | `password_reset_links` | the same, for links that someone asked for at the sign-in. A user can have several |
@@ -233,7 +233,7 @@ Further rules:
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
-- The token of a person who has no password, cannot use it, or had something from a group after the last sign-in (`users.signed_in_with_groups`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after `user_identities.groups_read_at`. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
+- The token of a person who has no password, cannot use it, or had something from a group after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
 - The default level of a connection and groups do not apply to service tokens.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
 - Cards on a connection that exposes the user's identity are never shown through a public link, because there is no user whose rows they could show. Neither are those of a connection that forbids it.

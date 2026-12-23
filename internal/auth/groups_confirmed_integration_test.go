@@ -113,7 +113,7 @@ func TestUnknownGroupsStayUntilAnotherSignIn(t *testing.T) {
 func TestANewPasswordDoesNotMakeAccessFromGroupsLonger(t *testing.T) {
 	t.Parallel()
 	a, admin := groupApp(t)
-	admin.mapGroup("oidc", "writers", "editor", nil)
+	group := admin.mapGroup("oidc", "writers", "editor", nil)
 	id := admin.create("ada@example.com", server.RoleViewer)
 	days := func() (days int) {
 		t.Helper()
@@ -145,6 +145,14 @@ func TestANewPasswordDoesNotMakeAccessFromGroupsLonger(t *testing.T) {
 	}
 	if got := days(); got != 10 || !ada.works() {
 		t.Errorf("the session lasts %d days", got)
+	}
+	// Also if an administrator removed the group since.
+	ada = a.signsIn(in("ada@example.com", "writers"))
+	admin.send("DELETE", group, nil).want(http.StatusNoContent)
+	a.exec("UPDATE plotgres.users SET last_sign_in_at = now() - interval '20 days' WHERE id = $1", id)
+	change(ada, "another password")
+	if got := signIn(); got != 20 {
+		t.Errorf("without the group, the last sign-in was %d days ago", got)
 	}
 	ada = a.signedIn("ada@example.com", password)
 	a.exec(older, id)
@@ -526,6 +534,8 @@ func TestChoosingARoleWhereGroupsAreNotRead(t *testing.T) {
 	}
 	a.wantRole("not read here", id, "viewer, held by oidc")
 	forGood(true)
+	a.methods.Providers[0].Groups = source
+	forGood(false) // On the other instance.
 	a.methods.Providers[0].Groups, a.methods.Providers[0].Issuers[0].URL = source, "https://new.test"
 	a.start()
 	a.wantRole("another issuer", id, "viewer, held by oidc")

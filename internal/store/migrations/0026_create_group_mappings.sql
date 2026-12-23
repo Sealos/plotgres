@@ -64,9 +64,9 @@ ALTER TABLE plotgres.users
     -- Set for someone who has an account only because of a group: active, or ended when they are
     -- in none any more. An administrator never decided about them.
     ADD COLUMN group_account text CHECK (group_account IN ('active', 'ended')),
-    -- Whether they had something from groups after their last sign-in. That was then through a provider, also if
-    -- an administrator removed the groups since. The tokens of these people pause.
-    ADD COLUMN signed_in_with_groups boolean NOT NULL DEFAULT false,
+    -- When the provider confirmed what they had from groups after their last sign-in, or null if that was nothing.
+    -- It stays if an administrator removes the groups. The tokens of these people pause.
+    ADD COLUMN groups_confirmed_at timestamptz,
     ADD CHECK (role_held IS NULL OR role_by_hand IS NOT NULL);
 
 -- How long access from groups lasts without a new sign-in. Null is as long as any session.

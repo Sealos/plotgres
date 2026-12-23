@@ -82,7 +82,7 @@ func (s *Service) groupsMatter(ctx context.Context, tx pgx.Tx) (used bool, err e
 	if s.methods.readGroups() {
 		return true, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.group_mappings) OR EXISTS (SELECT FROM plotgres.users WHERE role_held IS NOT NULL OR signed_in_with_groups)
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.group_mappings) OR EXISTS (SELECT FROM plotgres.users WHERE role_held IS NOT NULL OR groups_confirmed_at IS NOT NULL)
 		OR EXISTS (SELECT FROM plotgres.user_identities WHERE groups_problem IS NOT NULL)`).Scan(&used)
 	if err != nil {
 		return false, fmt.Errorf("find out whether groups are used: %w", err)
@@ -175,7 +175,7 @@ func (s *Service) applyGroups(ctx context.Context, tx pgx.Tx, user *accountBody,
 		return false, err
 	}
 	// Only a sign-in takes the mark away, see access.TokenPausesAt.
-	_, err = tx.Exec(ctx, "UPDATE plotgres.users u SET signed_in_with_groups = "+access.HasGroups+" OR u.signed_in_with_groups AND NOT $2 WHERE u.id = $1", user.ID, bool(when))
+	_, err = tx.Exec(ctx, "UPDATE plotgres.users u SET groups_confirmed_at = coalesce("+access.GroupsConfirmedAt+", CASE WHEN NOT $2 THEN u.groups_confirmed_at END) WHERE u.id = $1", user.ID, bool(when))
 	if err != nil {
 		return false, fmt.Errorf("note whether something comes from groups: %w", err)
 	}
@@ -400,7 +400,7 @@ func (s *Service) prepareGroups(ctx context.Context, tx pgx.Tx, userID string) (
 	if _, err := lockAdministrators(ctx, tx); err != nil {
 		return false, err
 	}
-	err = tx.QueryRow(ctx, "SELECT "+access.HasGroups+` OR u.signed_in_with_groups OR coalesce(u.role_held = '`+heldAsLast+`', false)
+	err = tx.QueryRow(ctx, "SELECT "+access.HasGroups+` OR u.groups_confirmed_at IS NOT NULL OR coalesce(u.role_held = '`+heldAsLast+`', false)
 		OR EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = u.id AND i.groups_problem IS NOT NULL) FROM plotgres.users u WHERE u.id = $1`, userID).Scan(&ends)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

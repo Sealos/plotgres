@@ -34,7 +34,9 @@ const (
 		"ARRAY (SELECT issuer FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id), " +
 		"ARRAY (SELECT coalesce(domain, '') FROM plotgres.user_identities i WHERE i.user_id = users.id ORDER BY i.id), " +
 		"role_by_hand, role_held, group_account, " +
-		"ARRAY (SELECT h.issuer FROM plotgres.role_holds h JOIN plotgres.group_mappings m ON m.id = h.mapping_id WHERE h.user_id = users.id AND m.provider = users.role_held)"
+		"ARRAY (SELECT h.issuer FROM plotgres.role_holds h JOIN plotgres.group_mappings m ON m.id = h.mapping_id WHERE h.user_id = users.id AND m.provider = users.role_held " +
+		"UNION SELECT i.issuer FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id JOIN plotgres.group_mappings m ON m.id = g.mapping_id " +
+		"WHERE i.user_id = users.id AND m.role IS NOT NULL AND m.provider = users.role_held)"
 )
 
 type userBody struct {

@@ -307,10 +307,10 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		err = s.asOneself(r, func(tx pgx.Tx) error {
-			// For someone with something from groups it is no sign-in, because it does not confirm those. Otherwise the
+			// For someone who signed in with something from groups it is no sign-in, because it does not confirm those. Otherwise the
 			// tokens that they make next would last longer.
 			tag, err := tx.Exec(ctx, `
-				UPDATE plotgres.users u SET password_hash = $3, last_sign_in_at = CASE WHEN `+access.HasGroups+` THEN last_sign_in_at ELSE now() END
+				UPDATE plotgres.users u SET password_hash = $3, last_sign_in_at = CASE WHEN u.groups_confirmed_at IS NOT NULL OR `+access.HasGroups+` THEN last_sign_in_at ELSE now() END
 				WHERE id = $1 AND password_hash = $2`, user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)
