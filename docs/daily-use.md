@@ -259,7 +259,7 @@ SELECT name, kind, revenue, place FROM stores
 
 PostGIS converts every place to longitude and latitude, whichever reference system it has. If a place has none, only you can know where it is, so it is not drawn. Say it in the query, for example `ST_SetSRID(place, 28992)`.
 
-In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
+In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. The files that a report attaches have GeoJSON, with large shapes simplified. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
 
 Below the places are coastlines and borders, which show a country but no city. An administrator can add [a map with streets](configuration.md#maps).
 

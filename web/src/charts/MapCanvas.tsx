@@ -266,7 +266,13 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     done();
   }, [chart, visible, isSized, selected, theme]);
 
-  useEffect(() => { fit(); }, [fit]);
+  // New data leaves the map where a person moved it, unless nothing of it would be seen.
+  useEffect(() => {
+    const element = map.current;
+    if (!moved.current || element?.getBounds().intersects(boundsOf(chart.places)) !== true) {
+      fit();
+    }
+  }, [fit, chart]);
 
   const show = (at: number, places: readonly MapPlace[]) => {
     const place = places[at];

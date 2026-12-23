@@ -130,7 +130,8 @@ export function decodePolyline(text: string, decimals = 5): Position[] | undefin
 
 /** Reads GeoJSON, or an encoded polyline. */
 export function readPlace(value: string): ReadPlace {
-  if (value.trimStart().startsWith("{")) {
+  // A polyline can begin with a brace too, but has no quotes.
+  if (/^\s*\{\s*["}]/.test(value)) {
     return collect((collector) => { collector.add(JSON.parse(value)); }, value.startsWith('{"points":'));
   }
   const line = value === "" ? undefined : decodePolyline(value);

@@ -149,7 +149,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
                   return;
                 }
                 // A card has no axis, so what comes after it needs one.
-                const x = next !== "kpi" && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
+                const x = next !== "kpi" && spec.x === "" ? (suggestSeries(result)?.x ?? "") : spec.x;
                 change({ type: next, x, stacked: spec.stacked === true && canStack(next) });
               }}
             />

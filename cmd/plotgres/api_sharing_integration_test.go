@@ -969,7 +969,7 @@ func chartOf(kind, x string, series ...string) object {
 // read the rest.
 func TestVisitorsGetOnlyWhatTheChartDraws(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, publicLinksOn)
+	a := newAPI(t, publicLinksOn, func(c *config.Config) { c.SchedulesPerUser = 10 })
 	connection := a.connection()
 	const sql = "SELECT 'hidden note' AS zebra_note, 'Jan' AS month, 'Italy' AS country, 5 AS total, 777001 AS zebra_cost"
 	columns := func(body string) string {

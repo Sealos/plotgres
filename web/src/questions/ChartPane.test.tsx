@@ -132,3 +132,10 @@ it("asks for the places of a map if no column obviously has them", () => {
   expect(optionsOf("Latitude")).toEqual(["Choose a column", "orders", "costs"]);
   expect(screen.getByText(/^Choose the column with the places/)).toBeDefined();
 });
+
+it("takes no place for the axis after a card", () => {
+  const saved = show(result({ name: "text", place: "geometry", sales: "integer" }, ["Shop", null, "5"]));
+  choose("KPI card");
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "name" });
+});

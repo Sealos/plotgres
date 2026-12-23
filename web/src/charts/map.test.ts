@@ -51,6 +51,7 @@ describe("reading places", () => {
     expect(decodePolyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")).toEqual([[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
     expect(readPlace("_p~iF~ps|U_ulLnnqC_mqNvxq`@")).toMatchObject({ state: "place", shapes: { lines: [{ length: 3 }] } });
     expect(decodePolyline("_p~iF~ps|U_")).toBeUndefined();
+    expect(readPlace("{os~H_`|\\SS")).toMatchObject({ state: "place", shapes: { lines: [[[52.37006, 4.9], [52.37016, 4.9001]]] } });
   });
 });
 
