@@ -1,6 +1,8 @@
 /* One PostgreSQL server: PGlite in a thread of its own, which it blocks while it works. */
 import { IdbFs, PGlite } from "@electric-sql/pglite";
+import { file_fdw } from "@electric-sql/pglite/contrib/file_fdw";
 
+import { mount } from "./bridge";
 import { type DatabaseSetup, type FromDatabase, type PostgresFiles, reasonOf, type ToDatabase, type WorkerScope } from "./messages";
 
 const scope = self as unknown as WorkerScope<ToDatabase, FromDatabase>;
@@ -12,6 +14,7 @@ const leavesStatement = 100;
 const storeAfter = 300;
 
 let database: PGlite;
+let secondDatabase: PGlite | undefined;
 /**
  * Nothing is stored before somebody asks for it the first time, when the example is
  * complete. Otherwise leaving during the first start would leave half of it.
@@ -59,16 +62,29 @@ function noticeCrashes({ Module: engine }: PGlite) {
   };
 }
 
-async function open(files: PostgresFiles, { empty, store: name, sql }: DatabaseSetup): Promise<string> {
+async function open(files: PostgresFiles, { empty, store: name, sql, second }: DatabaseSetup): Promise<string> {
   kept = name === undefined ? undefined : new PatientFiles(name);
   database = await PGlite.create({
     ...engine(files),
     ...(kept === undefined ? {} : { fs: kept }),
     ...(empty === undefined ? {} : { loadDataDir: empty }),
+    ...(second === undefined ? {} : { extensions: { file_fdw } }),
   });
   noticeCrashes(database);
   if (sql !== undefined) {
     await database.exec(sql);
+  }
+  if (second !== undefined) {
+    secondDatabase = await PGlite.create({ ...engine(files), ...(empty === undefined ? {} : { loadDataDir: empty }) });
+    noticeCrashes(secondDatabase);
+    for (const [path, query] of Object.entries(second.filesThere)) {
+      mount(secondDatabase, path, database, query);
+    }
+    await secondDatabase.exec(second.sql);
+    for (const [path, query] of Object.entries(second.filesHere)) {
+      mount(database, path, secondDatabase, query);
+    }
+    await database.exec(second.combine);
   }
   const { rows } = await database.query<{ server_version: string }>("SHOW server_version");
   return rows[0]?.server_version ?? "";
@@ -128,7 +144,7 @@ scope.onmessage = ({ data }) => {
       return;
     }
     await storing;
-    await database.execProtocolRawStream(data.message, {
+    await (data.second ? secondDatabase ?? database : database).execProtocolRawStream(data.message, {
       syncToFs: false,
       onRawData: (view) => {
         if (crash !== undefined) {

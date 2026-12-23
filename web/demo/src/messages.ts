@@ -41,6 +41,17 @@ export interface DatabaseSetup {
   store?: string | undefined;
   /** Runs once, when it is new. */
   sql?: string;
+  /** Another server in the same thread, which the first can ask while it works. */
+  second?: SecondDatabase;
+}
+
+export interface SecondDatabase {
+  sql: string;
+  /** Runs in the first one, when both are there. */
+  combine: string;
+  /** Files whose content is the answer of the other database to a query. */
+  filesHere: Record<string, string>;
+  filesThere: Record<string, string>;
 }
 
 /** From the server to a database. */
@@ -49,7 +60,7 @@ export type ToDatabase =
   /** Answered with `created`. */
   | { type: "create"; files: PostgresFiles }
   /** Messages of the PostgreSQL protocol. */
-  | { type: "execute"; message: Uint8Array<ArrayBuffer> }
+  | { type: "execute"; message: Uint8Array<ArrayBuffer>; second: boolean }
   /** Answered with `stored`, once every change so far is in IndexedDB. */
   | { type: "store" };
 

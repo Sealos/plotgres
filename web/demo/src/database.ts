@@ -48,13 +48,13 @@ export class Database {
   }
 
   /** Sends messages of the PostgreSQL protocol, and gives the answer to onData while it arrives. */
-  async execute(message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void): Promise<void> {
+  async execute(message: Uint8Array<ArrayBuffer>, onData: (bytes: Uint8Array<ArrayBuffer>) => void, second = false): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       this.#stopWaiting = () => { reject(new Error(stopped)); };
       this.ready.then(() => { resolve(); }, reject);
     });
     this.#onData = onData;
-    await this.#send({ type: "execute", message }, [message.buffer]);
+    await this.#send({ type: "execute", message, second }, [message.buffer]);
   }
 
   /** Resolves once every change so far survives the end of the page. */

@@ -48,7 +48,7 @@ function storeMark(): string {
     throw new Error("The version of PostgreSQL is not in PGlite where it was. Adapt demo/vite.config.ts.");
   }
   const hash = createHash("sha256");
-  for (const file of ["shop.sql", "example.ts"]) {
+  for (const file of ["shop.sql", "support.sql", "combine.sql", "example.ts"]) {
     hash.update(readFileSync(`${root}/src/${file}`));
   }
   return `${major}-${hash.digest("hex").slice(0, 12)}`;

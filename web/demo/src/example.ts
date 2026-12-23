@@ -180,6 +180,41 @@ LIMIT 200`,
   },
 ];
 
+const tickets = { alias: "tickets", schema: "support", table: "tickets" };
+
+/** With tables of both databases. */
+const combined: readonly Question[] = [
+  {
+    name: "Tickets by country",
+    description: "The tickets are in the database Support, and the countries in the shop",
+    definition: {
+      source: tickets,
+      joins: [{ ...joinCustomers, left_alias: "tickets" }],
+      columns: [
+        { alias: "customers", column: "country", label: "Country" },
+        { alias: "tickets", column: "topic", label: "Topic" },
+        { aggregate: "count", label: "Tickets" },
+      ],
+      filters: [],
+      sorts: [{ column: 2, descending: true }],
+    },
+    visualization: chart("bar", "Country", { Tickets: "" }, { group_column: "Topic", stacked: true }),
+  },
+  {
+    name: "Tickets per 100 orders",
+    description: "The tickets are in the database Support, and the orders in the shop",
+    sql: `SELECT category, count(DISTINCT orders.id) AS orders, count(DISTINCT tickets.id) AS tickets,
+  round(100.0 * count(DISTINCT tickets.id) / count(DISTINCT orders.id), 1) AS per_100_orders
+FROM orders
+JOIN order_lines ON order_lines.order_id = orders.id
+JOIN products ON products.id = product_id
+LEFT JOIN support.tickets ON tickets.order_id = orders.id
+GROUP BY category
+ORDER BY per_100_orders DESC`,
+    visualization: table,
+  },
+];
+
 const welcome = "An invented shop, with orders until today. Try Italy as the country, or press Edit.";
 
 const dashboardName = "Coffee and tea";
@@ -195,19 +230,22 @@ const strict = (call: Call) => async (method: string, path: string, body?: objec
 
 async function fill(call: Call, timeZone: string) {
   const request = strict(call);
-  const connection = (zone: string) => ({
-    name: "Shop", host: "127.0.0.1", port: 5433, database: "shop", username: "plotgres_reader", password: "",
+  const connection = (zone: string, second = false) => ({
+    name: second ? "Support" : "Shop", host: "127.0.0.1", port: second ? 5434 : 5433,
+    database: second ? "support" : "shop", username: second ? "support_reader" : "plotgres_reader", password: "",
     tls_mode: "disable", ca_certificate: "", default_access: "sql", max_connections: 1, statement_timeout_seconds: 20,
     row_limit: 10_000, byte_limit_megabytes: 20, time_zone: zone, expose_user_identity: false,
   });
   // PostgreSQL may not know the name that the browser has for the time zone.
   const known = await call("POST", "/api/connections/test", connection(timeZone));
-  const { id: connectionId } = await request("POST", "/api/connections", connection(known.status === 200 ? timeZone : "UTC"));
+  const zone = known.status === 200 ? timeZone : "UTC";
+  const { id: connectionId } = await request("POST", "/api/connections", connection(zone));
+  await request("POST", "/api/connections", connection(zone, true));
   await request("POST", "/api/users", { ...visitor, name: "Visitor", role: "editor" });
 
   await request("POST", "/api/session", visitor);
   const cards: object[] = [{ kind: "text", title: "", body: welcome, x: 0, y: 0, width: 12, height: 1 }];
-  for (const { name, description = "", visualization, place, ...question } of questions) {
+  for (const { name, description = "", visualization, place, ...question } of [...questions, ...combined]) {
     const { id } = await request("POST", "/api/questions", {
       connection_id: connectionId, name, description, visualization, parameters: [],
       kind: "sql" in question ? "sql" : "builder", ...question,
