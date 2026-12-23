@@ -18,7 +18,7 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/signin"
-	"github.com/Sealos/plotgres/internal/testdb"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 )
 
 const (
@@ -668,7 +668,7 @@ func TestAnEndedSessionAddsNoProvider(t *testing.T) {
 func TestPasswordsOff(t *testing.T) {
 	t.Parallel()
 	i := newIssuerServer(t)
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	methods := with(openID(i.url))
 	methods.PasswordsOff = true
 	a := openApp(t, databaseURL, methods, "", "", pgdial.NewDialer(nil, nil))
@@ -770,7 +770,7 @@ func TestAPasswordResetDisconnects(t *testing.T) {
 func TestAdministratorsOfOtherDomainsCannotSignIn(t *testing.T) {
 	t.Parallel()
 	i := newIssuerServer(t)
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	microsoft := config.OpenIDProvider{ID: config.Microsoft, Tenants: []string{tenant}, AllowedDomains: []string{"example.org", "example.net"}}
 	oidc := openID(i.url)
 	oidc.AllowedDomains = []string{"example.org", "example.net"}
@@ -820,7 +820,7 @@ func TestAdministratorsOfOtherDomainsCannotSignIn(t *testing.T) {
 func TestHowTheClientProvesItself(t *testing.T) {
 	t.Parallel()
 	i := newIssuerServer(t)
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	for name, test := range map[string]struct {
 		advertised []string
 		post       bool
@@ -875,7 +875,7 @@ func TestRequestsToTheProvider(t *testing.T) {
 
 	// The list of allowed hosts does not have to name the provider.
 	i.set(func() { i.broken = false })
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	a = openApp(t, databaseURL, with(openID(i.url)), "", "", pgdial.NewDialer([]string{"db.example.com"}, []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}))
 	a.browser().begin("oidc")
 

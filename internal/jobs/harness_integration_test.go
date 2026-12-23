@@ -20,8 +20,11 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/store/schema"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
+
+func TestMain(m *testing.M) { storetest.Main(m) }
 
 // chore is a kind of job as a feature would write it. It has a table for what its
 // schedules are about, and does what a test says.
@@ -70,7 +73,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, url: testdb.New(t)}
+	w := &world{t: t, url: storetest.New(t)}
 	metadata, err := store.Open(t.Context(), w.url, testdb.Schema())
 	if err != nil {
 		t.Fatal(err)

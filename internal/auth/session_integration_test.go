@@ -16,6 +16,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
 
@@ -72,7 +73,7 @@ func TestCookieAttributes(t *testing.T) {
 	} {
 		t.Run(publicOrigin, func(t *testing.T) {
 			t.Parallel()
-			a := openApp(t, testdb.New(t), publicOrigin)
+			a := openApp(t, storetest.New(t), publicOrigin)
 			c := a.administrator()
 			w := c.signIn(adminEmail, adminPassword).want(http.StatusOK)
 			if got := strings.Replace(w.Header().Get("Set-Cookie"), c.cookie.Value, "TOKEN", 1); got != want {
@@ -190,7 +191,7 @@ func TestInvalidCookies(t *testing.T) {
 
 func TestCleanupDeletesOnlyEndedSessions(t *testing.T) {
 	t.Parallel()
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	a, b := openApp(t, databaseURL, ""), openApp(t, databaseURL, "")
 	c := a.administrator()
 	const ended = 2*cleanupBatch + 10

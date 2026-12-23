@@ -27,8 +27,11 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
+
+func TestMain(m *testing.M) { storetest.Main(m) }
 
 const readerPassword = "hunter2"
 
@@ -55,7 +58,7 @@ type api struct {
 
 func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	t.Helper()
-	metadataURL, dataURL := testdb.New(t), testdb.New(t)
+	metadataURL, dataURL := storetest.New(t), testdb.New(t)
 	a := &api{t: t, logs: &lockedBuffer{}, data: connect(t, dataURL)}
 
 	cfg := config.Config{EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10, HistoryDays: 90, HistoryRows: 1000, AuditDays: 365,

@@ -550,11 +550,23 @@ func TestExecutionsOfACrashedInstanceEnd(t *testing.T) {
 	a.admin.send("POST", "/api/connections/"+id+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusServiceUnavailable, "shutting_down")
 }
 
+// heapAbove returns the size of the heap. If it is above the limit, garbage does not
+// count: on a busy machine, more of it arrives before it is collected.
+func heapAbove(limit uint64, stats *runtime.MemStats) uint64 {
+	runtime.ReadMemStats(stats)
+	if stats.HeapAlloc > limit {
+		runtime.GC()
+		runtime.ReadMemStats(stats)
+	}
+	return stats.HeapAlloc
+}
+
 // It does not run in parallel, because it measures the memory of the process.
 func TestLargeResultsDoNotGrowMemory(t *testing.T) {
 	a := newAPI(t, func(c *config.Config) { c.ExportRows, c.ExportMegabytes = 500_000, 1000 })
 	id := a.connection("row_limit", 500_000, "byte_limit_megabytes", 1000)
 	const sql = "SELECT i, repeat('x', 400), now() FROM generate_series(1, 500000) i"
+	const limit = 32 << 20
 	a.admin.value(id, "SELECT 1")
 	for _, path := range []string{"run", "export"} {
 		runtime.GC()
@@ -569,8 +581,7 @@ func TestLargeResultsDoNotGrowMemory(t *testing.T) {
 			received += int64(n)
 			lines += int64(strings.Count(string(buffer[:n]), "\n"))
 			if reads%200 == 0 {
-				runtime.ReadMemStats(&stats)
-				peak = max(peak, stats.HeapAlloc)
+				peak = max(peak, heapAbove(before.HeapAlloc+limit, &stats))
 			}
 			if err == io.EOF {
 				break
@@ -584,7 +595,7 @@ func TestLargeResultsDoNotGrowMemory(t *testing.T) {
 		if lines < 500_000 || received < 200<<20 {
 			t.Errorf("%s: %d lines and %d bytes", path, lines, received)
 		}
-		if grown > 32 {
+		if grown > limit>>20 {
 			t.Errorf("%s: the heap grew by %d MB", path, grown)
 		}
 	}

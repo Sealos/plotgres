@@ -16,8 +16,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
+
+func TestMain(m *testing.M) { storetest.Main(m) }
 
 const recipient = "bo@example.com"
 
@@ -60,7 +63,7 @@ type box struct {
 
 func newBox(t *testing.T) *box {
 	t.Helper()
-	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, testdb.New(t), url.Values{"connect_timeout": {"60"}}), testdb.Schema())
+	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, storetest.New(t), url.Values{"connect_timeout": {"60"}}), testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}

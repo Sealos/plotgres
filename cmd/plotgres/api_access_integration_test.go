@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/http"
 	"strings"
@@ -45,6 +46,12 @@ func at(path string, body any) func(*api, scene) request {
 	}
 }
 
+// signInAsAnyone names another account each time. Attempts on the same one have to wait
+// longer and longer.
+func signInAsAnyone(*api, scene) request {
+	return request{"/api/session", object{"email": strings.ToLower(rand.Text()) + "@example.com"}}
+}
+
 // withQuestion is a request about several items, here the question.
 func withQuestion(path string, body object) func(*api, scene) request {
 	return func(_ *api, s scene) request {
@@ -64,7 +71,7 @@ var policies = map[string]policy{
 	"POST /api/public/cards/{key}/run": {server.PublicLink, "", 404, at("/api/public/cards/{card}/run", object{})},
 	"GET /api/setup":                   {server.Public, "", 200, at("/api/setup", nil)},
 	"POST /api/setup":                  {server.Public, "", 409, at("/api/setup", object{})},
-	"POST /api/session":                {server.Public, "", 401, at("/api/session", object{})},
+	"POST /api/session":                {server.Public, "", 401, signInAsAnyone},
 	"DELETE /api/session":              {server.Public, "", 204, at("/api/session", nil)},
 	"GET /api/sign-in":                 {server.Public, "", 200, at("/api/sign-in", nil)},
 	"GET /api/sign-in/settings":        {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},

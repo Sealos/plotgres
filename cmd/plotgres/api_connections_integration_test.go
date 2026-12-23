@@ -202,10 +202,12 @@ func TestChangedConnectionClosesItsPool(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	id := a.connection()
-	before := a.admin.value(id, "SELECT pg_backend_pid()")
-	if again := a.admin.value(id, "SELECT pg_backend_pid()"); again != before {
-		t.Skipf("the session was not reused: %s and %s", before, again)
-	}
+	// A query that comes before the last one gave its session back gets another one.
+	var before string
+	a.await("a session that is used again", func() bool {
+		before = a.admin.value(id, "SELECT pg_backend_pid()")
+		return a.admin.value(id, "SELECT pg_backend_pid()") == before
+	})
 	a.admin.send("PUT", "/api/connections/"+id, with(a.settings, "time_zone", "Asia/Tokyo")).want(http.StatusOK)
 	a.await("the end of the old session", func() bool {
 		return scan[int](t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE pid = $1::text::integer", before) == 0

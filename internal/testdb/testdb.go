@@ -6,6 +6,8 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
+	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"os"
@@ -23,6 +25,30 @@ import (
 // allowed to create databases.
 func New(t *testing.T) string {
 	t.Helper()
+	return dropped(t, Create(t))
+}
+
+// Copy is like New, but the database begins as a copy of another one, to which
+// nobody may be connected.
+func Copy(t *testing.T, databaseURL string) string {
+	t.Helper()
+	return dropped(t, create(t, " TEMPLATE "+name(t, databaseURL)))
+}
+
+func dropped(t *testing.T, databaseURL string) string {
+	t.Helper()
+	t.Cleanup(func() { Drop(t, databaseURL) })
+	return databaseURL
+}
+
+// Create is like New, but the database stays until Remove.
+func Create(t *testing.T) string {
+	t.Helper()
+	return create(t, "")
+}
+
+func create(t *testing.T, options string) string {
+	t.Helper()
 	databaseURL := serverURL(t)
 	// These parameters would take precedence over the path.
 	query := databaseURL.Query()
@@ -30,9 +56,19 @@ func New(t *testing.T) string {
 	query.Del("database")
 	databaseURL.RawQuery = encode(query)
 	databaseURL.Path = "/plotgres_test_" + strings.ToLower(rand.Text())
-	execOnServer(t, "CREATE DATABASE "+databaseURL.Path[1:])
-	t.Cleanup(func() { Drop(t, databaseURL.String()) })
+	if err := execOnServer("CREATE DATABASE " + databaseURL.Path[1:] + options); err != nil {
+		t.Fatal(err)
+	}
 	return databaseURL.String()
+}
+
+func name(t *testing.T, databaseURL string) string {
+	t.Helper()
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed.Path[1:]
 }
 
 // Schema is the name of the metadata schema in tests that work with any. It comes from
@@ -82,37 +118,56 @@ func encode(query url.Values) string { return strings.ReplaceAll(query.Encode(),
 // again does nothing.
 func Drop(t *testing.T, databaseURL string) {
 	t.Helper()
-	parsed, err := url.Parse(databaseURL)
-	if err != nil {
+	if err := Remove(databaseURL); err != nil {
 		t.Fatal(err)
 	}
-	execOnServer(t, "DROP DATABASE IF EXISTS "+parsed.Path[1:]+" WITH (FORCE)")
+}
+
+// Remove is Drop for where there is no test.
+func Remove(databaseURL string) error {
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		return err
+	}
+	return execOnServer("DROP DATABASE IF EXISTS " + parsed.Path[1:] + " WITH (FORCE)")
 }
 
 func serverURL(t *testing.T) *url.URL {
 	t.Helper()
-	value := os.Getenv("PLOTGRES_TEST_DATABASE_URL")
-	if value == "" {
-		t.Fatal("PLOTGRES_TEST_DATABASE_URL is not set; run the tests with: make test-integration")
-	}
-	parsed, err := url.Parse(value)
+	parsed, err := parseServerURL()
 	if err != nil {
-		t.Fatal("PLOTGRES_TEST_DATABASE_URL is not a valid URL")
+		t.Fatal(err)
 	}
 	return parsed
 }
 
-func execOnServer(t *testing.T, sql string) {
-	t.Helper()
-	// t.Context is already cancelled during cleanup.
+func parseServerURL() (*url.URL, error) {
+	value := os.Getenv("PLOTGRES_TEST_DATABASE_URL")
+	if value == "" {
+		return nil, errors.New("PLOTGRES_TEST_DATABASE_URL is not set; run the tests with: make test-integration")
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return nil, errors.New("PLOTGRES_TEST_DATABASE_URL is not a valid URL")
+	}
+	return parsed, nil
+}
+
+func execOnServer(sql string) error {
+	server, err := parseServerURL()
+	if err != nil {
+		return err
+	}
+	// The context of a test is already cancelled during its cleanup.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	conn, err := pgx.Connect(ctx, serverURL(t).String())
+	conn, err := pgx.Connect(ctx, server.String())
 	if err != nil {
-		t.Fatalf("connect to the test server: %v", err)
+		return fmt.Errorf("connect to the test server: %w", err)
 	}
 	defer func() { _ = conn.Close(ctx) }()
 	if _, err := conn.Exec(ctx, sql); err != nil {
-		t.Fatalf("%s: %v", sql, err)
+		return fmt.Errorf("%s: %w", sql, err)
 	}
+	return nil
 }

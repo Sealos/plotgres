@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/testdb"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 )
 
 func TestSetup(t *testing.T) {
@@ -67,7 +67,7 @@ func TestNoLogLevelHidesTheSetupToken(t *testing.T) {
 
 func TestRacedSetupCreatesOneAdministrator(t *testing.T) {
 	t.Parallel()
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	apps := []*app{openApp(t, databaseURL, ""), openApp(t, databaseURL, "")}
 	token := apps[0].setupToken()
 
@@ -296,7 +296,7 @@ func TestAdministratorsChangeTheirOwnPasswordAsEveryoneElse(t *testing.T) {
 // Instances that start together must not log a replaced token last.
 func TestNewestLoggedSetupTokenIsValid(t *testing.T) {
 	t.Parallel()
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	first, second := openApp(t, databaseURL, ""), openApp(t, databaseURL, "")
 	logs := &safeBuffer{}
 	second.logger = slog.New(slog.NewJSONHandler(logs, nil))

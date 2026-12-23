@@ -51,7 +51,7 @@ type Recorder struct {
 	compressed bytes.Buffer
 	position   uint32
 	stored     int64
-	started    bool // there is a row of plotgres.question_results
+	started    bool // there can be a row of plotgres.question_results
 	rows       int64
 	err        error
 }
@@ -126,6 +126,9 @@ func (r *Recorder) store(ctx context.Context, db executor, content []byte, last 
 		return errTooLarge
 	}
 	if !r.started {
+		// Before the statement: if the query is cancelled now, PostgreSQL can have added the
+		// row although this returns an error, and Discard has to delete it.
+		r.started = true
 		_, err := db.Exec(ctx, `
 			INSERT INTO plotgres.question_results (id, question_id, query_version, connection_id, source_version, key_id, started_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -133,7 +136,6 @@ func (r *Recorder) store(ctx context.Context, db executor, content []byte, last 
 		if err != nil {
 			return storeError(err)
 		}
-		r.started = true
 	}
 	if _, err := db.Exec(ctx, "INSERT INTO plotgres.question_result_chunks (result_id, position, data) VALUES ($1, $2, $3)", r.id, r.position, sealed); err != nil {
 		return storeError(err)

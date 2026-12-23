@@ -28,8 +28,11 @@ import (
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
+
+func TestMain(m *testing.M) { storetest.Main(m) }
 
 type object = map[string]any
 
@@ -54,7 +57,7 @@ func (i *idp) configured() *config.SAMLProvider {
 
 func newApp(t *testing.T, configured *config.SAMLProvider, passwordsOff bool) *app {
 	t.Helper()
-	return openApp(t, testdb.New(t), configured, passwordsOff, pgdial.NewDialer(nil, nil))
+	return openApp(t, storetest.New(t), configured, passwordsOff, pgdial.NewDialer(nil, nil))
 }
 
 func openApp(t *testing.T, databaseURL string, configured *config.SAMLProvider, passwordsOff bool, dialer *pgdial.Dialer) *app {

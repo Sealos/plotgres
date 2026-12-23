@@ -17,7 +17,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
-	"github.com/Sealos/plotgres/internal/testdb"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 )
 
 // atProvider signs someone in at the real provider, as a browser would.
@@ -455,7 +455,7 @@ func TestMetadataFromAnAddress(t *testing.T) {
 	}
 	configured := i.configured()
 	configured.MetadataFile, configured.MetadataURL = "", strings.Replace(web.URL, "127.0.0.1", "localhost", 1)+"/metadata"
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	a := openApp(t, databaseURL, configured, false, pgdial.NewDialer(nil, nil))
 	source := a.saml.provider.source
 	later := func(age time.Duration) { // Time goes by.
@@ -571,7 +571,7 @@ func TestTheProviderIsDownAtTheStart(t *testing.T) {
 	t.Cleanup(web.Close)
 	configured := i.configured()
 	configured.MetadataFile, configured.MetadataURL = "", strings.Replace(web.URL, "127.0.0.1", "localhost", 1)+"/metadata"
-	databaseURL := testdb.New(t)
+	databaseURL := storetest.New(t)
 	open := func() *app { return openApp(t, databaseURL, configured, true, pgdial.NewDialer(nil, nil)) }
 	warned := func(a *app) bool {
 		a.auth.WarnIfLockedOut(t.Context())
