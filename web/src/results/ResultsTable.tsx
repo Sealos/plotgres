@@ -14,7 +14,7 @@ import { Badge, Button, cx, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { displayText, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { displayText, gapsText, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 import { numberWriter } from "./writeNumber";
 
 const rowHeight = 28;
@@ -495,6 +495,7 @@ function Grid({ result, label, bare = false }: ResultsTableProps) {
           {count(rowCount, "row")}, {count(columns.length, "column")}
         </span>
         {result.truncated && <Badge tone="warning">Cut at the limit, more rows exist</Badge>}
+        {result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}
         <span role="status" className={styles.notice}>
           {notice !== "" ? notice : intent !== undefined && selection !== undefined && describe(intent, selection)}
         </span>

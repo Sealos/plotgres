@@ -190,8 +190,8 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName)
+			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11)`,
+			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs)
 		if err != nil || !j.export {
 			return err
 		}
@@ -434,12 +434,6 @@ type entry struct {
 	Public bool `json:"public"`
 }
 
-// listOwn leaves out what schedules and visitors ran: people look for what they wrote. What their
-// tokens ran is there, because they should notice it.
-func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
-	s.list(w, r, newestFirst, "e.user_id = $1 AND NOT e.scheduled AND e.share_link_id IS NULL", server.CurrentUser(r.Context()).ID)
-}
-
 // listAll can be filtered by user_id, connection_id and status, and sorted by
 // duration with order=slowest. With status=running, order=oldest answers with all of them.
 //
@@ -492,7 +486,7 @@ func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 		fail(server.Invalid("invalid_order", "The order must be newest, slowest or oldest."))
 		return
 	}
-	s.list(w, r, order, condition, args...)
+	s.list(w, r, order, nil, condition, args...)
 }
 
 // ordering is what a list is sorted by, descending. The identifier makes it exact.
@@ -518,8 +512,8 @@ var (
 )
 
 // list answers with one page. The parameter before is the next_before of the previous
-// page. A page has fewer entries if their SQL is long.
-func (s *Service) list(w http.ResponseWriter, r *http.Request, order ordering, condition string, args ...any) {
+// page. A page has fewer entries if their SQL is long, or if a search looked at searchDepth of them.
+func (s *Service) list(w http.ResponseWriter, r *http.Request, order ordering, search search, condition string, args ...any) {
 	var next *string // nil on the last page
 	entries, err := func() ([]entry, error) {
 		ctx, user := r.Context(), server.CurrentUser(r.Context())
@@ -531,6 +525,21 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, order ordering, c
 			}
 			args = append(args, at, id)
 			condition += fmt.Sprintf(" AND (%s, e.id) < ($%d, $%d)", order.column, len(args)-1, len(args))
+		}
+		if search != nil {
+			last, err := s.lastOfSearch(ctx, condition, args)
+			if err != nil {
+				return nil, err
+			}
+			if last != nil {
+				cursor := server.Cursor(newestFirst.format(*last), last.ID)
+				next = &cursor
+				args = append(args, last.StartedAt, last.ID)
+				condition += fmt.Sprintf(" AND (e.started_at, e.id) >= ($%d, $%d)", len(args)-1, len(args))
+			}
+			found := ""
+			found, args = search(args)
+			condition += " AND " + found
 		}
 		entries, size := []entry{}, 0
 		err := s.each(ctx, user, "e.sql", condition, order.column+" DESC, e.id DESC LIMIT "+fmt.Sprint(pageSize+1), args, func(e entry) bool {
@@ -604,11 +613,11 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version, e.token_id::text, e.token_name
+			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version, e.private_to::text, e.token_id::text, e.token_name
 		FROM plotgres.executions e
 		LEFT JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
-		LEFT JOIN plotgres.questions q ON q.id = e.question_id AND q.archived_at IS NULL
+		LEFT JOIN plotgres.questions q ON q.id = e.question_id
 		WHERE `+condition+`
 		ORDER BY `+order, args...)
 	if err != nil {
@@ -639,11 +648,12 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		rowCount                                                           *int64
 		connectionID, connectionName, questionID, questionName, questionOn *string
 		questionFolder                                                     string
-		questionOwner                                                      *string
+		questionOwner, privateTo                                           *string
+		questionArchived                                                   bool
 		userID, userName, tokenID, tokenName                               *string
 	)
 	err := row.Scan(&e.ID, &userID, &userName, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version, &tokenID, &tokenName)
+		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version, &privateTo, &tokenID, &tokenName)
 	if err != nil {
 		return entry{}, err
 	}
@@ -661,11 +671,16 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 			e.Connection = &questions.Named{ID: *connectionID, Name: *connectionName}
 		}
 	}
-	// The question can have moved to another connection since, or to a personal folder.
-	if questionID != nil && level.Allows(access.View) && levels.Of(*questionOn).Allows(access.View) && library.MaySee(user, questionFolder, *questionOwner) {
+	// The question can have moved to another connection since, or to a personal folder. If it is private to
+	// someone else now, so is what it asks. mayFind has the same rules for the search.
+	maySeeQuestion := questionID == nil || library.MaySee(user, questionFolder, *questionOwner)
+	if privateTo != nil { // It was private when it was deleted.
+		maySeeQuestion = library.MaySee(user, library.Personal, *privateTo)
+	}
+	if questionID != nil && maySeeQuestion && !questionArchived && level.Allows(access.View) && levels.Of(*questionOn).Allows(access.View) {
 		e.Question, e.QuestionVersion = &questions.Named{ID: *questionID, Name: *questionName}, version
 	}
-	if level.Allows(kind.Editing()) {
+	if level.Allows(kind.Editing()) && maySeeQuestion {
 		e.SQL = sql
 	}
 	return e, nil

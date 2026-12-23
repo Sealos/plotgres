@@ -48,6 +48,7 @@ func both(path string, body object) []naming {
 const (
 	oneself        = "It is about the account of whoever asks, and names no question or dashboard."
 	onlyConnection = "It is about a connection and what its database has. Whoever has the access to it sees the same, whatever is saved."
+	onlyRecorded   = onlyConnection + " That a question_id of something hidden changes nothing is in TestRunsDoNotTellOfHiddenQuestions."
 	onlyFolders    = "Everybody sees all folders of the team. What is private is in none of them."
 )
 
@@ -64,14 +65,16 @@ var quietRoutes = map[string]quiet{
 	"POST /api/account/identities/{provider}": {not: oneself},
 	"POST /api/account/identities/saml":       {not: oneself},
 
-	"POST /api/connections/{id}/run":               {not: onlyConnection},
-	"POST /api/connections/{id}/export":            {not: onlyConnection},
+	"POST /api/connections/{id}/run":               {not: onlyRecorded},
+	"POST /api/connections/{id}/export":            {not: onlyRecorded},
+	"POST /api/connections/{id}/preview":           {not: onlyConnection},
 	"GET /api/connections/{id}/schema":             {not: onlyConnection},
+	"GET /api/connections/{id}/materialized-view":  {not: onlyConnection},
 	"POST /api/connections/{id}/schema/refresh":    {not: onlyConnection},
 	"POST /api/connections/{id}/builder/compile":   {not: onlyConnection},
 	"POST /api/connections/{id}/builder/choices":   {not: onlyConnection},
-	"POST /api/connections/{id}/builder/run":       {not: onlyConnection},
-	"POST /api/connections/{id}/builder/export":    {not: onlyConnection},
+	"POST /api/connections/{id}/builder/run":       {not: onlyRecorded},
+	"POST /api/connections/{id}/builder/export":    {not: onlyRecorded},
 	"POST /api/connections/{id}/builder/json-keys": {not: onlyConnection},
 	"GET /api/connections":                         {lists: []string{"/api/connections"}},
 	"GET /api/connections/{id}":                    {lists: []string{"/api/connections/{connection}"}},
@@ -184,7 +187,7 @@ var quietRoutes = map[string]quiet{
 		own:   []string{`get_dashboard {"id":"{dashboard}"}`},
 	},
 
-	"GET /api/executions":              {lists: []string{"/api/executions"}},
+	"GET /api/executions":              {lists: []string{"/api/executions", "/api/executions?q=zebra", "/api/executions?q=stripes", "/api/executions?connection_id={connection}"}},
 	"POST /api/executions/{id}/cancel": {hidden: one("execution", "/api/executions/ID/cancel", nil)},
 }
 

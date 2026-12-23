@@ -512,7 +512,7 @@ func TestStrangeNames(t *testing.T) {
 			t.Errorf("keys of %q: %v", name, err)
 			continue
 		}
-		equal(t, "keys", keys.Keys, []JSONKey{{"key", []string{"number"}}})
+		equal(t, "keys", keys.Keys, []JSONKey{{"key", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}}})
 	}
 }
 
@@ -583,7 +583,7 @@ func TestHostileSearchPath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}}})
+			equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}}})
 
 			var after string
 			if err := conn.QueryRow(t.Context(), "SHOW search_path").Scan(&after); err != nil {
@@ -713,18 +713,30 @@ func TestMaterializedView(t *testing.T) {
 		CREATE TABLE plain (id integer);
 		CREATE VIEW a_view AS SELECT id FROM plain;
 		CREATE MATERIALIZED VIEW filled AS SELECT n AS id FROM generate_series(1, 1000) n;
-		CREATE MATERIALIZED VIEW empty AS SELECT id FROM plain WITH NO DATA;`)
+		CREATE MATERIALIZED VIEW empty AS SELECT id FROM plain WITH NO DATA;
+		CREATE SCHEMA "My ""views"""; CREATE MATERIALIZED VIEW "My ""views"""."Größe; --" AS SELECT 1;`)
 	before, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "filled")
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(t, conn, "CREATE INDEX ON filled (id)")
+	if before.AnalyzedAt != nil {
+		t.Errorf("analyzed at %v", before.AnalyzedAt)
+	}
+	exec(t, conn, "CREATE INDEX ON filled (id); ANALYZE filled")
+	// Before PostgreSQL 15, statistics reach other statements after a moment.
+	exec(t, conn, "DO $$ BEGIN FOR i IN 1..100 LOOP EXIT WHEN pg_stat_get_last_analyze_time('filled'::regclass) IS NOT NULL; PERFORM pg_sleep(0.1), pg_stat_clear_snapshot(); END LOOP; END $$")
 	after, err := LoadMaterializedView(t.Context(), conn.PgConn(), "public", "filled")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !before.Populated || before.SizeBytes < 1000*28 || after.SizeBytes <= before.SizeBytes {
 		t.Errorf("before the index %+v, after it %+v", before, after)
+	}
+	if after.AnalyzedAt == nil || time.Since(*after.AnalyzedAt).Abs() > time.Hour {
+		t.Errorf("analyzed at %v", after.AnalyzedAt)
+	}
+	if quoted, err := LoadMaterializedView(t.Context(), conn.PgConn(), `My "views"`, "Größe; --"); err != nil || !quoted.Populated {
+		t.Errorf("quoted names: %+v, %v", quoted, err)
 	}
 	if !strings.Contains(before.Definition, "generate_series(1, 1000)") {
 		t.Errorf("definition = %q", before.Definition)
@@ -760,7 +772,8 @@ func TestJSONKeys(t *testing.T) {
 		return LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", table, column, path)
 	}
 	top := []JSONKey{
-		{"often", []string{"null", "number", "string"}}, {"a", []string{"array", "object"}}, {"b", []string{"number"}},
+		{"often", []string{"null", "number", "string"}, 3, "text", 2, JSONUnfit{1, 2, 2, 2}}, {"a", []string{"array", "object"}, 2, "text", 2, JSONUnfit{2, 2, 2, 2}},
+		{"b", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}},
 	}
 	tests := []struct {
 		table string
@@ -769,8 +782,8 @@ func TestJSONKeys(t *testing.T) {
 	}{
 		{"t", nil, top},
 		{"a_view", nil, top},
-		{"t", []string{"a", "x"}, []JSONKey{{"deep", []string{"boolean"}}}},
-		{"t", []string{"0"}, []JSONKey{{"in_array", []string{"number"}}}},
+		{"t", []string{"a", "x"}, []JSONKey{{"deep", []string{"boolean"}, 1, "boolean", 1, JSONUnfit{1, 0, 1, 1}}}},
+		{"t", []string{"0"}, []JSONKey{{"in_array", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}}}},
 		{"t", []string{`quo"te, '`}, []JSONKey{}},
 	}
 	for _, test := range tests {
@@ -778,7 +791,7 @@ func TestJSONKeys(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		equal(t, fmt.Sprintf("keys of %s at %q", test.table, test.path), got, &JSONKeys{Keys: test.want})
+		equal(t, fmt.Sprintf("keys of %s at %q", test.table, test.path), got, &JSONKeys{Rows: 1000, Keys: test.want})
 	}
 
 	wide, err := keys("wide", "body")
@@ -789,7 +802,59 @@ func TestJSONKeys(t *testing.T) {
 		t.Errorf("%d keys, truncated = %v", len(wide.Keys), wide.Truncated)
 	}
 
-	for column, want := range map[string]error{"plain": ErrNotJSONB, "id": ErrNotJSONB, "missing": ErrNotFound, "ctid": ErrNotFound} {
+	// The values of many keys are compared with the types in time, and a type is suggested from some of them.
+	exec(t, conn, `CREATE TABLE measured AS SELECT (SELECT jsonb_object_agg('k' || k, CASE k % 4
+			WHEN 0 THEN to_jsonb(k * n + 1000) WHEN 1 THEN to_jsonb('2026-01-02T10:11:12.123456+01:00'::text)
+			WHEN 2 THEN to_jsonb(repeat('lorem ipsum ', 80)) ELSE to_jsonb(k = n) END) FROM generate_series(1, 200) k)
+		|| CASE WHEN n = 1 THEN '{"zip": 5}' ELSE '{"zip": "00123"}' END::jsonb || CASE WHEN n > 900 THEN '{"late": 1}' ELSE '{"late": null}' END::jsonb AS body
+		FROM generate_series(1, 1000) n`)
+	start := time.Now()
+	measured, err := keys("measured", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d keys after %v", len(measured.Keys), time.Since(start))
+	suggested := map[string]string{}
+	for _, key := range measured.Keys {
+		suggested[key.Key] = fmt.Sprint(key.ReadAs, " ", key.Rows, " ", key.Values)
+	}
+	for key, want := range map[string]string{"k4": "number 1000 100", "k1": "timestamp 1000 100", "k2": "text 1000 100", "k3": "boolean 1000 100", "zip": "text 1000 100", "late": "number 1000 100"} {
+		equal(t, key, suggested[key], want)
+	}
+
+	// A json column keeps a key that is there twice, and texts that jsonb would refuse.
+	exec(t, conn, `CREATE DOMAIN old AS json; CREATE TABLE plain (body old); INSERT INTO plain VALUES
+		('{"twice": 1, "twice": "x", "day": "2026-01-31", "at": "2026-01-31T08:30:00Z", "mixed": "2026-01-31", "no": 1}'),
+		('{"day": "2026-02-01", "at": "2026-01-31 08:30", "mixed": "soon", "bad": "\\u0000"}'), ('{"day": null}'), (NULL)`)
+	plain, err := keys("plain", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "keys of json", plain, &JSONKeys{Rows: 4, Keys: []JSONKey{
+		{"day", []string{"null", "string"}, 3, "date", 2, JSONUnfit{2, 2, 0, 0}}, {"at", []string{"string"}, 2, "timestamp", 2, JSONUnfit{2, 2, 0, 0}},
+		{"mixed", []string{"string"}, 2, "text", 2, JSONUnfit{2, 2, 1, 1}},
+		{"bad", []string{"string"}, 1, "text", 1, JSONUnfit{1, 1, 1, 1}}, {"no", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}},
+		{"twice", []string{"number", "string"}, 1, "text", 2, JSONUnfit{1, 1, 2, 2}},
+	}})
+
+	// A type is suggested if 95 of 100 values fit it, and what they look like at their start is not
+	// enough. A text of digits stays a text.
+	exec(t, conn, `CREATE TABLE guesses AS SELECT jsonb_build_object(
+		'19 of 20', CASE WHEN n = 1 THEN '"n/a"' ELSE '1.5' END::jsonb, '18 of 20', CASE WHEN n < 3 THEN '"n/a"' ELSE '1.5' END::jsonb,
+		'days', '2026-01-' || lpad(n::text, 2, '0'), 'with a zone', '2026-01-31 10:00 Europe/Rome', 'no such day', '2026-02-3' || n % 10,
+		'slash after', '2026-01-31/2026-02-28', 'one time', CASE WHEN n = 1 THEN '2026-01-31T10:00' ELSE '2026-01-31' END, 'postcode', '01234') AS body FROM generate_series(1, 20) n`)
+	guesses, err := keys("guesses", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, key := range guesses.Keys {
+		got[key.Key] = key.ReadAs
+	}
+	equal(t, "suggestions", got, map[string]string{"19 of 20": "number", "18 of 20": "text", "days": "date", "with a zone": "text", "no such day": "text",
+		"slash after": "text", "one time": "timestamp", "postcode": "text"})
+
+	for column, want := range map[string]error{"id": ErrNotJSON, "missing": ErrNotFound, "ctid": ErrNotFound} {
 		if _, err := keys("t", column); !errors.Is(err, want) {
 			t.Errorf("%s: error = %v, want %v", column, err, want)
 		}

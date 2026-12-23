@@ -29,6 +29,8 @@ func CheckText(field, value string, least, most int) error {
 	switch n := utf8.RuneCountInString(value); {
 	case n < least || n > most:
 		return Invalid(code, fmt.Sprintf("The %s must have %d to %d characters.", words(field), least, most))
+	case !utf8.ValidString(value): // Only from an address, because decoding JSON replaces what is wrong.
+		return Invalid(code, fmt.Sprintf("The %s is not valid UTF-8.", words(field)))
 	case strings.ContainsRune(value, 0): // PostgreSQL cannot store it.
 		return Invalid(code, fmt.Sprintf("The %s contains a null character.", words(field)))
 	}

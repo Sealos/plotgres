@@ -144,7 +144,7 @@ func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 	if questions != 3*5*3*2 || dashboards != questions {
 		t.Errorf("%d questions and %d dashboards", questions, dashboards)
 	}
-	if len(c.asked) < 43+2*13 {
+	if len(c.asked) < 44+2*13 {
 		t.Errorf("only %d parts were asked", len(c.asked))
 	}
 	for part, n := range c.asked {
@@ -317,6 +317,7 @@ func (c *comparison) askLists() {
 			c.say("the list of what is scheduled about a "+o.kind, o, scheduled[o.kind][o.id], o.seen())
 			if o.kind == "question" {
 				c.say("the history", o, history[o.id], o.seen())
+				c.say("the search in the history", o, len(p.history("/api/executions?q="+o.name)) > 0, o.seen())
 			}
 			if archive != nil {
 				c.say("the archive", o, archive[o.id], o.archived && o.mayKnow() && o.reaches(access.SQL))

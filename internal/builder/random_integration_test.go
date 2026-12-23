@@ -206,11 +206,14 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 			if f.JSONType == JSONNumber && r.IntN(2) == 0 {
 				f.JSONPath = []string{"in", "0", "number"}
 			}
+			if f.JSONLenient = r.IntN(2) == 0; f.JSONLenient && r.IntN(2) == 0 {
+				f.JSONPath = []string{pick(r, []string{"number", "text", "boolean", "date", "timestamp", "in"})}
+			}
 			return f, jsonTypes[f.JSONType], OptionsForJSON(f.JSONType)
 		}
 		return f, columnType(c, column), options
 	}
-	aggregated, bucketed := r.IntN(2) == 0, false
+	aggregated, bucketed, elements := r.IntN(2) == 0, false, false
 	if aggregated && r.IntN(2) == 0 {
 		for !bucketed {
 			f, _, options := randomField()
@@ -226,6 +229,8 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 		column := Column{Field: f}
 		canSort := options.Sortable
 		switch {
+		case aggregated && !elements && options.EachElement && r.IntN(2) == 0:
+			column.EachElement, elements = true, true
 		case aggregated && (r.IntN(2) == 0 || !options.Sortable):
 			aggregates := options.Aggregates
 			if r.IntN(4) == 0 {
@@ -234,7 +239,7 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 			aggregate := pick(r, aggregates)
 			column.Aggregate, canSort = aggregate.Aggregate, true
 			if len(aggregate.WindowFunctions) > 0 && r.IntN(2) == 0 {
-				if window := pick(r, aggregate.WindowFunctions); bucketed || window == PercentOfTotal {
+				if window := pick(r, aggregate.WindowFunctions); bucketed && window != PercentOfPeriod || window == PercentOfTotal || window == Rank {
 					column.WindowFunction = window
 				}
 			}
@@ -246,6 +251,10 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 		}
 		d.Columns = append(d.Columns, column)
 	}
+	if elements && !slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" }) {
+		d.Columns = append(d.Columns, Column{Aggregate: Count})
+	}
+	d.FillPeriods = bucketed && r.IntN(4) == 0 && slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
 	labels := r.Perm(len(hostile))
 	for i := range d.Columns {
 		if r.IntN(2) == 0 {

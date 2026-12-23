@@ -219,9 +219,19 @@ func isNumeric(name string) bool {
 
 func isTemporal(name string) bool { return name == "date" || strings.HasPrefix(name, "timestamp") }
 
-// section shows the result as figures if that is possible, and as a table otherwise.
+// section shows the result, and says if periods without rows are missing in it.
 func (t *table) section(title string, summary query.Summary) delivery.Section {
-	s := delivery.Section{Title: title}
+	s := t.content(summary)
+	s.Title = title
+	if summary.HasGaps {
+		s.Note = strings.TrimSpace(s.Note + " Some periods without rows are missing.") // As in the web app.
+	}
+	return s
+}
+
+// content shows the result as figures if that is possible, and as a table otherwise.
+func (t *table) content(summary query.Summary) delivery.Section {
+	var s delivery.Section
 	if s.Figures = t.figures(); len(s.Figures) > 0 {
 		if summary.Truncation != query.Complete {
 			s.Note = "From the first of more than " + rowsInWords(t.count) + "."

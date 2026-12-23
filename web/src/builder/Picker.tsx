@@ -12,6 +12,8 @@ export interface PickerOption {
   /** On a line of its own. */
   description?: string | undefined;
   icon?: IconName;
+  /** It opens something else, so the list closes also where several can be chosen. */
+  leadsOn?: boolean;
 }
 
 export interface PickerGroup {
@@ -219,7 +221,8 @@ export function Picker({ trigger, onChoose, ...props }: PickerProps) {
             {...props}
             autoFocus
             onChoose={(key) => {
-              if (props.selected === undefined) {
+              const chosen = props.groups.flatMap(({ options }) => options).find((option) => option.key === key);
+              if (props.selected === undefined || chosen?.leadsOn === true) {
                 document.getElementById(id)?.togglePopover(false);
               }
               onChoose(key);

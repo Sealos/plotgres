@@ -151,6 +151,7 @@ func (s *Service) refuse(w http.ResponseWriter, r *http.Request, j job, err erro
 
 var (
 	errCardFailed = server.Invalid("card_failed", "This card cannot be shown now.")
+	errCardEmpty  = server.Invalid("card_empty", "There is no data yet.")
 	errCardSlow   = server.Invalid("card_slow", "This card took too long.")
 	errChanged    = &server.APIError{Status: http.StatusConflict, Code: "dashboard_changed", Message: "This was changed just now. Load it again."}
 	// ErrBusy asks a visitor to come again.
@@ -169,6 +170,8 @@ func toVisitor(code string) *server.APIError {
 		return ErrBusy
 	case "query_timed_out":
 		return errCardSlow
+	case notFilled:
+		return errCardEmpty
 	}
 	return errCardFailed
 }
@@ -302,8 +305,9 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 	last := struct {
 		RowCount  int64    `json:"row_count"`
 		Truncated bool     `json:"truncated"`
+		HasGaps   bool     `json:"has_gaps,omitempty"`
 		Error     *problem `json:"error,omitempty"`
-	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), nil}
+	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), summary.HasGaps, nil}
 	if failed != nil {
 		known := toVisitor(failed.Code)
 		if !o.begun {

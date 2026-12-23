@@ -308,6 +308,8 @@ With this setting, policies for row-level security can read the email of the per
 
 **It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read.
 
+**Materialized views have no policies.** They contain the rows that their owner could see when they were filled. Do not let the role read one that has rows of several people.
+
 Plotgres refuses every role that row-level security does not apply to: superusers and roles with `BYPASSRLS` or `REPLICATION`, on any server.
 
 #### Hosts
