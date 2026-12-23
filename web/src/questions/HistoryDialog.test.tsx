@@ -36,12 +36,14 @@ const type = (text: string) => { fireEvent.change(screen.getByRole("searchbox", 
 
 async function open(items = connections) {
   const resource = { data: { connections: items }, error: undefined, loading: false, reload: vi.fn(), replace: vi.fn(), fail: vi.fn() };
+  const onClose = vi.fn();
   render(
     <ToastProvider>
-      <SessionContext value={testSession()}><ConnectionsContext value={resource}><HistoryDialog open onClose={vi.fn()} onChoose={vi.fn()} /></ConnectionsContext></SessionContext>
+      <SessionContext value={testSession()}><ConnectionsContext value={resource}><HistoryDialog open onClose={onClose} onChoose={vi.fn()} /></ConnectionsContext></SessionContext>
     </ToastProvider>,
   );
   await settle();
+  return { onClose };
 }
 
 it("asks the server once somebody stopped typing, and goes on in older queries", async () => {
@@ -78,4 +80,16 @@ it("shows what ran on one connection, and says if there is nothing", async () =>
 it("offers no choice of a connection if there is only one", async () => {
   await open(connections.slice(0, 1));
   expect(screen.queryByLabelText("Connection")).toBeNull();
+});
+
+it("closes with a click outside after somebody chose a connection, because nothing is lost", async () => {
+  const { onClose } = await open();
+  fireEvent.input(screen.getByLabelText("Connection"), { target: { value: "c2" } });
+  await settle();
+  const dialog = screen.getByRole("dialog", { name: "Your recent queries" });
+  // Dialogs have no size in these tests, so this is outside.
+  fireEvent.pointerDown(dialog, { clientX: 5, clientY: 5 });
+  fireEvent.click(dialog, { clientX: 5, clientY: 5 });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(onClose).toHaveBeenCalledOnce();
 });

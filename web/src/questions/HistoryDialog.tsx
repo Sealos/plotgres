@@ -30,7 +30,7 @@ interface HistoryDialogProps {
 /** The queries that this person ran, newest first, to continue with one of them. */
 export function HistoryDialog({ open, onClose, ...props }: HistoryDialogProps) {
   return (
-    <Dialog open={open} wide title="Your recent queries" onClose={onClose}>
+    <Dialog open={open} wide loses={false} title="Your recent queries" onClose={onClose}>
       <History {...props} />
     </Dialog>
   );
