@@ -62,7 +62,7 @@ jobs:
       matrix:
         # The oldest supported version and the one used in development.
         postgres: [14, 18]
-        # The program as a whole has as many tests as all the packages together.
+        # The tests of the program as a whole take about as long as all others.
         part: [program, packages]
     services:
       postgres:
@@ -72,7 +72,8 @@ jobs:
         ports: ["127.0.0.1:54329:5432"]
         # The tests make and drop hundreds of databases. Without these, most of their
         # time is waiting for the disk, for data that nobody needs after a crash. The
-        # packages run at the same time and share the connections.
+        # packages run at the same time and share the connections. Compiling queries
+        # (jit) takes longer than it saves with so little data.
         command: >-
           -c fsync=off
           -c synchronous_commit=off
@@ -108,10 +109,11 @@ jobs:
         # Most tests wait, for PostgreSQL or for a time limit, so more of them than there
         # are processors run at once in each package.
         run: |
-          part=./cmd/plotgres
-          if [[ $PART == packages ]]; then
-            part=$(go list -tags integration ./... | grep --invert-match '/cmd/plotgres$')
-          fi
+          case $PART in
+            program) part=./cmd/plotgres ;;
+            packages) part=$(go list -tags integration ./... | grep --invert-match '/cmd/plotgres$') ;;
+            *) echo "::error::Nothing says what $PART is."; exit 1 ;;
+          esac
           # shellcheck disable=SC2086 # One argument for each package.
           go test -race -count=1 -parallel 8 -tags integration $part
         env:
