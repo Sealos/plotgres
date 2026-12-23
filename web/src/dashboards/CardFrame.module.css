@@ -99,6 +99,8 @@
   }
 }
 
+/* Other buttons keep their places, or that one would come between them and the pointer. */
+.card:has(.chart) .header:has(button),
 .card:is(:hover, :focus-within):has(.chart) .header {
   padding-right: calc(var(--card-x) + var(--control-height));
 }
