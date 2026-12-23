@@ -235,6 +235,14 @@ describe("the keyboard", () => {
     expect(document.documentElement.dataset.hints).toBe("");
     fireEvent.keyUp(document.body, { key: "Control" });
     expect(document.documentElement.dataset.hints).toBeUndefined();
+
+    // The system can keep the release of the key to itself.
+    key("Control");
+    vi.advanceTimersByTime(500);
+    fireEvent.pointerMove(document.body, { ctrlKey: true });
+    expect(document.documentElement.dataset.hints).toBe("");
+    fireEvent.pointerMove(document.body);
+    expect(document.documentElement.dataset.hints).toBeUndefined();
     vi.useRealTimers();
   });
 });
