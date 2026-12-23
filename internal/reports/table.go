@@ -35,10 +35,16 @@ const (
 type table struct {
 	question *questions.Question
 	most     int // rows
-	columns  []query.Column
-	rows     [][]*string // the first columns only
-	count    int
-	points   []point
+	// origin is that of Plotgres, for links in cells.
+	origin  string
+	columns []query.Column
+	// shown are the columns of the table that are not hidden, and needed those whose values are kept for it: the
+	// first ones, and those that their links name.
+	shown  []questions.Shown
+	needed []bool
+	rows   [][]*string // the first columns only
+	count  int
+	points []point
 	// timeline is the column of a time series, or -1, and dates follow it, or are nil. As long as its rows
 	// come with the oldest first, last has the latest ones up to now, and next the first ones after now.
 	timeline   int
@@ -60,7 +66,9 @@ type point struct {
 	order, value float64
 }
 
-func newTable(q *questions.Question, most int) *table { return &table{question: q, most: most} }
+func newTable(q *questions.Question, most int, origin string) *table {
+	return &table{question: q, most: most, origin: origin}
+}
 
 // About implements timeline.Aware.
 func (t *table) About(run timeline.Run) { t.run = run }
@@ -68,10 +76,30 @@ func (t *table) About(run timeline.Run) { t.run = run }
 // Columns implements query.Consumer. It can be called again as long as there was no row.
 func (t *table) Columns(_ context.Context, columns []query.Column) error {
 	t.columns = slices.Clone(columns)
+	t.shown = t.question.Visualization.Arrange(namesOf(columns))
+	t.needed = make([]bool, len(columns))
+	for _, s := range t.shown[:min(len(t.shown), maxColumns)] {
+		t.needed[s.Position] = true
+		if s.Settings != nil {
+			for _, name := range s.Settings.Link.Columns() {
+				if at := t.indexOf(&name); at >= 0 {
+					t.needed[at] = true
+				}
+			}
+		}
+	}
 	if t.timeline = timeline.Column(t.question.Visualization, columns); t.timeline >= 0 {
 		t.dates = timeline.Follow(t.run.Now, columns[t.timeline])
 	}
 	return nil
+}
+
+func namesOf(columns []query.Column) []string {
+	names := make([]string, len(columns))
+	for i, column := range columns {
+		names[i] = column.Name
+	}
+	return names
 }
 
 // Row implements query.Consumer.
@@ -142,9 +170,14 @@ func (t *table) textsOf(values [][]byte) []*string {
 	row := make([]*string, len(values))
 	for i, value := range values {
 		// A figure or a bar can be of a column that the table does not show.
-		if value != nil && (i < maxColumns || t.isDrawn(i)) {
-			text := string(value) // A number that is cut would be another one.
-			if !timeline.IsNumeric(t.columns[i].Type) || len(value) > maxDigits {
+		if value != nil && (t.needed[i] || t.isDrawn(i) || i == t.timeline) {
+			var text string
+			switch isNumber := timeline.IsNumeric(t.columns[i].Type); {
+			case isNumber && len(value) <= maxDigits:
+				text = string(value) // A number that is cut would be another one.
+			case !isNumber && t.hasLooks():
+				text = strings.ToValidUTF8(string(value[:min(len(value), maxKept)]), "�")
+			default:
 				text = oneLine(value)
 			}
 			row[i] = &text
@@ -301,12 +334,13 @@ func (t *table) content(summary query.Summary) delivery.Section {
 			t.rows = append(t.last, t.next...)
 		}
 	}
-	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.columns)-maxColumns), LatestLast: latestLast, Later: int64(later)}
-	shown := t.columns[:min(len(t.columns), maxColumns)]
+	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.shown)-maxColumns), LatestLast: latestLast, Later: int64(later)}
+	shown := t.shown[:min(len(t.shown), maxColumns)]
 	write := make([]func(string) string, len(shown))
-	for i, column := range shown {
-		s.Table.Columns = append(s.Table.Columns, delivery.Column{Name: oneLine([]byte(column.Heading())), Right: timeline.IsNumeric(column.Type) || column.Type == "money"})
-		write[i] = t.writer(i)
+	for i, c := range shown {
+		column := t.columns[c.Position]
+		s.Table.Columns = append(s.Table.Columns, delivery.Column{Name: t.headingOf(c), Right: timeline.IsNumeric(column.Type) || column.Type == "money"})
+		write[i] = t.writer(c)
 	}
 	isGoingOn := func(string) bool { return false }
 	if t.dates != nil {
@@ -314,18 +348,66 @@ func (t *table) content(summary query.Summary) delivery.Section {
 	}
 	for _, row := range t.rows {
 		cells := make([]string, len(shown))
-		for i := range cells {
-			if cells[i] = nullText; row[i] != nil {
-				cells[i] = delivery.Shorten(write[i](*row[i]), maxCell)
-				if i == t.timeline && isGoingOn(*row[i]) {
+		for i, c := range shown {
+			if cells[i] = nullText; row[c.Position] != nil {
+				text := *row[c.Position]
+				cells[i] = write[i](text)
+				if t.hasLooks() {
+					cells[i] = oneLine([]byte(cells[i]))
+				}
+				cells[i] = delivery.Shorten(cells[i], maxCell)
+				if c.Position == t.timeline && isGoingOn(text) {
 					cells[i] += ", not over yet" // As in the trend.
 				}
 			}
 		}
 		s.Table.Rows = append(s.Table.Rows, cells)
+		if t.hasLooks() {
+			s.Table.Looks = append(s.Table.Looks, t.looksOf(row, shown))
+		}
 	}
 	s.Table.Bars = t.bars()
 	return s
+}
+
+// maxKept is how much of a text is kept for links and colours. No link has so much of one, so none is made of a text
+// that was cut.
+const maxKept = 2100
+
+// hasLooks reports whether a cell can have a link or a colour.
+func (t *table) hasLooks() bool {
+	return slices.ContainsFunc(t.question.Visualization.Columns, func(c questions.Column) bool { return c.Link != nil || len(c.Colors) > 0 })
+}
+
+func (t *table) looksOf(row []*string, shown []questions.Shown) []delivery.Look {
+	cellAt := func(position int) questions.Cell {
+		return questions.Cell{Text: row[position], Type: t.columns[position].Type}
+	}
+	looks := make([]delivery.Look, len(shown))
+	for i, c := range shown {
+		if c.Settings == nil {
+			continue
+		}
+		looks[i].Color = c.Settings.ColorOf(cellAt(c.Position))
+		looks[i].Address = c.Settings.Link.Address(cellAt(c.Position), func(name string) questions.Cell {
+			if at := t.indexOf(&name); at >= 0 {
+				return cellAt(at)
+			}
+			return questions.Cell{}
+		})
+		if strings.HasPrefix(looks[i].Address, "/") {
+			looks[i].Address = t.origin + looks[i].Address
+		}
+	}
+	return looks
+}
+
+// headingOf is what people read above a column.
+func (t *table) headingOf(c questions.Shown) string {
+	if c.Settings != nil && c.Settings.Label != "" {
+		return c.Settings.Label
+	}
+	return oneLine([]byte(t.columns[c.Position].Heading()))
 }
 
 func rowsInWords(count int) string {
@@ -338,9 +420,15 @@ func rowsInWords(count int) string {
 var midnight = readable.Midnight
 
 // writer returns how the values of a column are written for people.
-func (t *table) writer(column int) func(string) string {
+func (t *table) writer(shown questions.Shown) func(string) string {
+	column := shown.Position
 	c := t.columns[column]
+	own := shown.Settings
 	switch {
+	case own != nil && timeline.IsNumeric(c.Type) && own.HasNumberFormat():
+		return styleOfSettings(own).write
+	case own != nil && timeline.IsTemporal(c.Type) && own.DateStyle != "auto":
+		return func(text string) string { return readable.Styled(text, own.DateStyle) }
 	case timeline.IsNumeric(c.Type) && t.isSeries(column):
 		return styleOf(t.question.Visualization).write // As beside the bars, and in the trend.
 	case timeline.IsNumeric(c.Type) && column != t.indexOf(t.question.Visualization.XColumn): // Those are names.
@@ -385,13 +473,17 @@ func (t *table) figures() []delivery.Figure {
 		}
 		return []delivery.Figure{f}
 	}
-	if v.Type != questions.Table || t.count != 1 || len(t.columns) > maxFigures || slices.ContainsFunc(t.columns, func(c query.Column) bool { return !timeline.IsNumeric(c.Type) }) {
+	if v.Type != questions.Table || t.count != 1 || len(t.shown) > maxFigures || slices.ContainsFunc(t.shown, func(c questions.Shown) bool { return !timeline.IsNumeric(t.columns[c.Position].Type) }) {
 		return nil
 	}
-	figures := make([]delivery.Figure, len(t.columns))
-	for i, column := range t.columns {
-		if figures[i] = (delivery.Figure{Name: oneLine([]byte(column.Heading())), Value: nullText}); first[i] != nil {
-			figures[i].Value = delivery.Shorten(styleOfColumn(column.Name, false).write(*first[i]), maxCell)
+	figures := make([]delivery.Figure, len(t.shown))
+	for i, c := range t.shown {
+		style := styleOfColumn(t.columns[c.Position].Name, false)
+		if c.Settings != nil && c.Settings.HasNumberFormat() {
+			style = styleOfSettings(c.Settings)
+		}
+		if figures[i] = (delivery.Figure{Name: t.headingOf(c), Value: nullText}); first[c.Position] != nil {
+			figures[i].Value = delivery.Shorten(style.write(*first[c.Position]), maxCell)
 		}
 	}
 	return figures

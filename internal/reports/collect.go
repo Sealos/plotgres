@@ -451,7 +451,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 	if c.r.Context().Err() != nil {
 		return c.late(card)
 	}
-	table := newTable(card.Question, c.rows)
+	table := newTable(card.Question, c.rows, c.publicOrigin)
 	var file *runs.File
 	if c.what.files {
 		file = runs.NewFile(min(maxFile, maxFiles-c.files))
@@ -573,6 +573,11 @@ func sizeOf(section delivery.Section) int {
 				size += len(cell)
 			}
 		}
+		for _, row := range section.Table.Looks {
+			for _, look := range row {
+				size += len(look.Address)
+			}
+		}
 	}
 	return size
 }
@@ -606,7 +611,8 @@ func (c *collection) valuesFor(card dashboards.ShownCard) dashboards.FilterValue
 	return values
 }
 
-// both gives a result to a table and to a file, which can be nil.
+// both gives a result to a table and to a file, which can be nil. The file has the columns that the table does not
+// hide, because it can go to people who cannot open the question.
 type both struct {
 	table *table
 	file  *runs.File
@@ -616,15 +622,24 @@ type both struct {
 func (b both) About(run timeline.Run) { b.table.About(run) }
 
 func (b both) Columns(ctx context.Context, columns []query.Column) error {
-	if b.file != nil {
-		_ = b.file.Columns(ctx, columns) // It never fails, as below.
+	if err := b.table.Columns(ctx, columns); err != nil || b.file == nil {
+		return err
 	}
-	return b.table.Columns(ctx, columns)
+	return b.file.Columns(ctx, pick(b.table.shown, columns))
 }
 
 func (b both) Row(ctx context.Context, values [][]byte) error {
 	if b.file != nil {
-		_ = b.file.Row(ctx, values)
+		_ = b.file.Row(ctx, pick(b.table.shown, values)) // It never fails.
 	}
 	return b.table.Row(ctx, values)
+}
+
+// pick returns what is at the places of these columns.
+func pick[T any](shown []questions.Shown, all []T) []T {
+	picked := make([]T, len(shown))
+	for i, c := range shown {
+		picked[i] = all[c.Position]
+	}
+	return picked
 }

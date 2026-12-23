@@ -16,7 +16,7 @@ import (
 
 func tableOf(t *testing.T, v questions.Visualization, columns []query.Column, rows ...[]*string) *table {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3)
+	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestWhatIsATimeSeries(t *testing.T) {
 		"a pie, with the largest first": {drawn(questions.Pie, "due", "amount"), []query.Column{due, amount}, false},
 	} {
 		if err := (func() error {
-			table := newTable(&questions.Question{Visualization: test.v}, 2)
+			table := newTable(&questions.Question{Visualization: test.v}, 2, "")
 			if err := table.Columns(t.Context(), test.columns); err != nil {
 				return err
 			}
@@ -314,7 +314,7 @@ var now = timeline.At(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 
 func sectionNow(t *testing.T, v questions.Visualization, summary query.Summary, columns []query.Column, rows ...[2]string) delivery.Section {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3)
+	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
 	table.About(timeline.Run{Now: now, Visualization: v})
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)
