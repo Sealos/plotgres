@@ -381,7 +381,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		defer context.AfterFunc(ctx, func() { f.leave(true) })()
 		s.execute(f, user, j, connection)
 	}
-	if ctx.Err() != nil && !(first && f.placed) {
+	if ctx.Err() != nil && (!first || !f.placed) {
 		if asked.Context().Err() == nil { // The access ended, and the client is still there.
 			refuse(f.id, s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed()))
 		}
