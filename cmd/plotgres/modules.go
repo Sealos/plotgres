@@ -178,7 +178,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored}, calendars)
-	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, runs.ExportLimits{
+	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)

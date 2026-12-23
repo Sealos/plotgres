@@ -2,68 +2,101 @@ import { useState } from "react";
 
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
-import { useResource } from "../api/useResource";
+import type { Resource } from "../api/useResource";
 import { type Doubt, explainDoubt } from "../schema/publicTables";
 import { Button, Icon } from "../ui";
 import styles from "./sharing.module.css";
+
+interface Reads {
+  /** Indexes of the tables of the connection. */
+  tables: readonly number[];
+  doubt: Doubt;
+  functions?: readonly string[];
+}
 
 /** The tables of one connection that a public link reads. */
 interface ShownConnection {
   connection: Named;
   /** Without a name for someone who may not know it. */
   tables: readonly { schema?: string; name?: string }[];
-  /** `tables` are indexes of those above. */
-  cards: readonly { id: string; tables: readonly number[]; doubt: Doubt; functions?: readonly string[] }[];
+  cards: readonly (Reads & { id: string })[];
+  /** Those of the filters, with the cards on which a filter acts. */
+  lists?: readonly (Reads & { filter: string; cards: readonly string[] })[];
+}
+
+export interface ShownTablesAnswer {
+  connections: readonly ShownConnection[];
 }
 
 interface ShownTablesProps {
-  /** What the server answers with ShownConnection for. */
-  path: string;
+  resource: Resource<ShownTablesAnswer>;
   /** Only this card counts, if there is one. */
   card?: string | undefined;
+  /** Whether visitors see the lists of the filters. */
+  withLists: boolean;
   cardName: (id: string) => string | undefined;
   /** The sentence above the tables. */
   children: string;
 }
 
+/** What one connection contributes, with the names of what reads its tables. */
+interface Part {
+  connection: Named;
+  names: readonly string[];
+  /** How many have no name for this person. */
+  hidden: number;
+  doubts: readonly string[];
+}
+
+function toPart({ connection, tables, cards, lists = [] }: ShownConnection, { card, withLists, cardName }: Pick<ShownTablesProps, "card" | "withLists" | "cardName">): Part | undefined {
+  const reading = [
+    ...cards.filter(({ id }) => card === undefined || id === card).map((each) => ({ ...each, title: cardName(each.id) ?? "one card" })),
+    ...lists.filter((list) => withLists && (card === undefined || list.cards.includes(card))).map((each) => ({ ...each, title: `the list of the filter “${each.filter}”` })),
+  ];
+  if (reading.length === 0) {
+    return undefined;
+  }
+  const used = [...new Set(reading.flatMap((each) => each.tables))].flatMap((index) => tables[index] ?? []);
+  const names = used.flatMap(({ schema, name }) => (name === undefined ? [] : [schema === undefined || schema === "public" ? name : `${schema}.${name}`])).sort((a, b) => a.localeCompare(b));
+  return {
+    connection,
+    names,
+    hidden: used.length - names.length,
+    doubts: reading.filter(({ doubt }) => doubt !== "").map(({ title, doubt, functions }) => `There can be more: ${title} ${explainDoubt(doubt, functions)}.`),
+  };
+}
+
+const countTables = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "table" : "tables"}`;
+
 /** Which tables a public link reads, for each connection, and whether that is all. */
-export function ShownTables({ path, card, cardName, children }: ShownTablesProps) {
-  const { data, error, reload } = useResource<{ connections: readonly ShownConnection[] }>(path);
-  if (error !== undefined) {
-    return (
-      <div role="status" className={styles.tables}>
-        <p>{`Plotgres does not know now which tables that are. ${describeError(error)}`}</p>
-        <div><Button onClick={reload}>Try again</Button></div>
-      </div>
-    );
-  }
-  if (data === undefined) {
-    return <p role="status" className={styles.muted}>Looking for the tables that it uses</p>;
-  }
-  const shown = data.connections
-    .map((each) => ({ ...each, cards: each.cards.filter(({ id }) => card === undefined || id === card) }))
-    .filter(({ cards }) => cards.length > 0);
-  if (shown.length === 0) {
-    return <p className={styles.muted}>It shows nothing of a table now.</p>;
-  }
+export function ShownTables({ resource: { data, error, reload }, children, ...props }: ShownTablesProps) {
+  const parts = (data?.connections ?? []).flatMap((each) => toPart(each, props) ?? []);
+  const isKnown = data !== undefined && error === undefined;
+  const count = parts.reduce((sum, { names, hidden }) => sum + names.length + hidden, 0);
+  const isDoubtful = parts.some(({ doubts }) => doubts.length > 0);
   return (
     <div className={styles.tables}>
-      <p>{children}</p>
-      <ul aria-label="Tables by connection">
-        {shown.map((each) => <Connection key={each.connection.id} {...each} cardName={cardName} />)}
-      </ul>
+      {/* It stays in the page, so that screen readers hear each change. */}
+      <p role="status">
+        {error !== undefined ? `Plotgres does not know now which tables that are. ${describeError(error)}`
+          : data === undefined ? "Looking for the tables that it uses"
+            : parts.length === 0 ? "It shows nothing of a table now."
+              : <>{children}<span className="visually-hidden">{` ${countTables(count)}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
+      </p>
+      {error !== undefined && <div><Button onClick={reload}>Try again</Button></div>}
+      {isKnown && parts.length > 0 && (
+        <ul aria-label="Tables by connection">
+          {parts.map((part) => <Connection key={part.connection.id} {...part} />)}
+        </ul>
+      )}
     </div>
   );
 }
 
 const mostShown = 30;
 
-function Connection({ connection, tables, cards, cardName }: ShownConnection & { cardName: (id: string) => string | undefined }) {
+function Connection({ connection, names, hidden, doubts }: Part) {
   const [isWhole, setIsWhole] = useState(false);
-  const used = [...new Set(cards.flatMap((card) => card.tables))].flatMap((index) => tables[index] ?? []);
-  const names = used.flatMap(({ schema, name }) => (name === undefined ? [] : [schema === undefined || schema === "public" ? name : `${schema}.${name}`])).sort((a, b) => a.localeCompare(b));
-  const hidden = used.length - names.length;
-  const doubtful = cards.filter(({ doubt }) => doubt !== "");
   return (
     <li>
       <strong>{connection.name}</strong>
@@ -74,13 +107,13 @@ function Connection({ connection, tables, cards, cardName }: ShownConnection & {
       )}
       {names.length > mostShown && !isWhole && <Button variant="quiet" onClick={() => { setIsWhole(true); }}>{`Show all ${names.length.toLocaleString("en")}`}</Button>}
       {hidden > 0 && (
-        <p>{`${names.length > 0 ? "And " : ""}${hidden.toLocaleString("en")} ${hidden === 1 ? "table" : "tables"} whose ${hidden === 1 ? "name" : "names"} your access does not let you see.`}</p>
+        <p>{`${names.length > 0 ? "And " : ""}${countTables(hidden)} whose ${hidden === 1 ? "name" : "names"} your access does not let you see.`}</p>
       )}
-      {used.length === 0 && doubtful.length === 0 && <p>No tables.</p>}
-      {doubtful.map(({ id, doubt, functions }) => (
-        <p key={id} className={styles.doubt}>
+      {names.length + hidden === 0 && doubts.length === 0 && <p>No tables.</p>}
+      {doubts.map((doubt) => (
+        <p key={doubt} className={styles.doubt}>
           <Icon name="warning" size={14} />
-          <span>{`There can be more: ${cardName(id) ?? "one card"} ${explainDoubt(doubt, functions)}.`}</span>
+          <span>{doubt}</span>
         </p>
       ))}
     </li>

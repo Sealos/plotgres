@@ -7,10 +7,13 @@ import { explainDoubt, type PublicPlace, type PublicTables } from "./publicTable
 
 const mostShown = 5;
 
-function PlaceName({ dashboard, question }: PublicPlace) {
+function PlaceName({ dashboard, question, list }: PublicPlace) {
+  const source = question !== null && <Link to={`/questions/${question.id}`}>{question.name}</Link>;
+  const listName = list !== undefined && `the list of ${list.filter === null ? "a filter" : `the filter “${list.filter}”`}`;
   return (
     <>
-      {question === null ? "A question" : <Link to={`/questions/${question.id}`}>{question.name}</Link>}
+      {listName === false ? (source === false ? "A question" : source)
+        : source === false ? listName.replace("the", "The") : <>{source}, for {listName}</>}
       {" on "}
       {dashboard === null ? "a dashboard that you cannot see" : <Link to={`/dashboards/${dashboard.id}`}>{dashboard.name}</Link>}
     </>
@@ -82,10 +85,11 @@ export function PublicDetails({ tables, schema, name }: { tables: PublicTables; 
     <>
       {working.length > 0 && (
         <div className={styles.details}>
-          <p><strong>Used by a public link.</strong> People without an account see what these questions show, not all of its columns and rows.</p>
+          <p><strong>Used by a public link.</strong> People without an account see what these questions{working.some(({ list }) => list !== undefined) && " and lists"} show, not all of its columns and rows.</p>
           <Places label="Public links that use this table" places={working}>{countLinks}</Places>
         </div>
       )}
+      {status === "unknown" && <p>Plotgres is looking whether a public link uses it.</p>}
       {status === "maybe" && (
         <div className={styles.details}>
           <p><strong>May be used by a public link.</strong>{tables.state === "known" ? " Plotgres cannot tell what these questions read:" : " Plotgres does not know it now."}</p>

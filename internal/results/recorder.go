@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/store"
@@ -54,6 +57,9 @@ type Recorder struct {
 	started    bool // there can be a row of plotgres.question_results
 	rows       int64
 	err        error
+
+	tables map[uint32]catalog.KeptRelation // what the query reads
+	doubt  catalog.Doubt
 }
 
 // Record starts to store a result for a source.
@@ -64,6 +70,20 @@ func (s *Service) Record(ctx context.Context, source Source) (*Recorder, error) 
 	}
 	r.pieces = s.keys.NewPieces(source.purpose(r.id))
 	return r, nil
+}
+
+// Reads adds the tables that the query reads. It is called before and after the query, because the database can change
+// while it runs.
+func (r *Recorder) Reads(reads catalog.Reads) {
+	if r.tables == nil {
+		r.tables = map[uint32]catalog.KeptRelation{}
+	}
+	for _, table := range reads.Direct() {
+		r.tables[table.OID] = table
+	}
+	if r.doubt == catalog.NoDoubt {
+		r.doubt = reads.Doubt
+	}
 }
 
 // Columns can be called again as long as there was no row, when another form of the
@@ -202,7 +222,32 @@ func (r *Recorder) Complete(ctx context.Context, tx pgx.Tx, summary query.Summar
 	if err != nil {
 		return storeError(err)
 	}
+	if err := r.storeTables(ctx, tx); err != nil {
+		return err
+	}
 	return r.service.makeRoom(ctx, tx)
+}
+
+// storeTables leaves the doubt null if nobody looked for the tables.
+func (r *Recorder) storeTables(ctx context.Context, tx pgx.Tx) error {
+	if r.tables == nil {
+		return nil
+	}
+	var (
+		oids           []uint32
+		schemas, names []string
+	)
+	for _, oid := range slices.Sorted(maps.Keys(r.tables)) {
+		oids, schemas, names = append(oids, oid), append(schemas, r.tables[oid].Schema), append(names, r.tables[oid].Name)
+	}
+	_, err := tx.Exec(ctx, `
+		WITH known AS (UPDATE plotgres.question_results SET tables_doubt = $2 WHERE id = $1)
+		INSERT INTO plotgres.question_result_tables (result_id, relation_id, schema_name, table_name) SELECT $1, * FROM unnest($3::oid[], $4::text[], $5::text[])`,
+		r.id, string(r.doubt), oids, schemas, names)
+	if err != nil {
+		return fmt.Errorf("store the tables of a result: %w", err)
+	}
+	return nil
 }
 
 // makeRoom deletes the oldest results until the rest is within the limit.

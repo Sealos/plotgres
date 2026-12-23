@@ -2,12 +2,13 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { describeError } from "../api/failures";
+import { useResource } from "../api/useResource";
 import { exactTime } from "../app/time";
 import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Badge, Button, ConfirmDialog, type ListColumn, ListTable, useToast } from "../ui";
 import styles from "./sharing.module.css";
-import { ShownTables } from "./ShownTables";
+import { ShownTables, type ShownTablesAnswer } from "./ShownTables";
 import { type ShareLink, linksPath, linkTablesPath } from "./types";
 
 interface LinkTableProps {
@@ -63,11 +64,12 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
 /** The databases are asked only for a link that somebody opens. */
 function LinkTables({ link, works }: { link: ShareLink; works: boolean }) {
   const [open, setOpen] = useState(false);
+  const tables = useResource<ShownTablesAnswer>(open ? linkTablesPath(link.id) : undefined);
   return (
     <details className={styles.disclosure} onToggle={(event) => { setOpen(event.currentTarget.open); }}>
       <summary>Tables<span className="visually-hidden"> that the link to {link.dashboard.name} uses</span></summary>
       {open && (
-        <ShownTables path={linkTablesPath(link.id)} cardName={() => undefined}>
+        <ShownTables resource={tables} withLists cardName={() => undefined}>
           {works ? "It uses these tables. People see of them what its cards show:" : "It would use these tables if it worked:"}
         </ShownTables>
       )}

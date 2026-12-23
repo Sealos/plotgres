@@ -156,14 +156,14 @@
   align-self: stretch;
   justify-content: center;
   width: 1.625rem;
+  margin-left: auto;
   margin-right: calc(-1 * var(--space-2));
   cursor: pointer;
 }
 
-.row > .insert:first-of-type,
-.name + .insert,
-.name + span + .insert {
-  margin-left: auto;
+/* That is at the end already. */
+.note ~ .insert {
+  margin-left: 0;
 }
 
 .row:hover .insert {

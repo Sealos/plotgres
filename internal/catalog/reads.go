@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/Sealos/plotgres/internal/parameters"
 )
 
 // Relation is a table, a view or a foreign table that a query reads.
@@ -21,6 +24,27 @@ type Relation struct {
 	// Unlisted means that the catalog does not have it, because the role of the connection may not read it itself. It
 	// reads it through a view, for example.
 	Unlisted bool `json:"-"`
+	// Whole means that its partitions are read too, which are not among the relations, because they can be many. See
+	// Table.PartOf. Chunked is the same for the chunks of TimescaleDB, and is there together with Whole.
+	Whole, Chunked bool `json:"-"`
+
+	// oid names it also after somebody renamed it.
+	oid uint32
+	// isDirect is whether the query reads it. The others are above or below such a table.
+	isDirect bool
+}
+
+// Query is what LoadReads looks at.
+type Query struct {
+	Ways parameters.Ways
+	// Kept are the relations of a stored result. People see its rows, although the query may read others now.
+	Kept []KeptRelation
+}
+
+// KeptRelation is a relation as it was once.
+type KeptRelation struct {
+	OID          uint32
+	Schema, Name string
 }
 
 // Doubt is why nobody can say that a query reads nothing else than what was found.
@@ -39,6 +63,10 @@ const (
 	DoubtUnavailable Doubt = "unavailable"
 	// DoubtTooMany means that there are more than maxRelations.
 	DoubtTooMany Doubt = "too_many"
+	// DoubtParts means that some optional parts of its SQL could not be looked at.
+	DoubtParts Doubt = "parts"
+	// DoubtStored means that it is not known what a stored result has rows of.
+	DoubtStored Doubt = "stored"
 )
 
 // Reads is what a query reads. It is shared between callers, so it must not be changed.
@@ -77,114 +105,21 @@ var readingFunctions = []string{
 	"st_estimatedextent", "st_estimated_extent", "_postgis_stats",
 }
 
-// opaque is whether the code of a function p can read tables that nobody sees from outside. A function in C that says
-// that it is immutable does not: only an administrator of the server can create one.
-const opaque = `(p.proname = ANY ($4::text[]) OR p.oid >= 16384
-	AND NOT (p.prokind = 'f' AND p.provolatile = 'i' AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'c'))
-	AND NOT (p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('c', 'internal', 'sql')) AND EXISTS (
-		SELECT FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
-		WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
-			AND d.refclassid = 'pg_extension'::regclass AND e.extname = ANY ($3::text[]))))`
-
-// readsSQL describes the query $1 that was parsed right before in this transaction. $2 are the schemas in which its
-// names were looked for.
-//
-// PostgreSQL locks each relation that a query names, until the end of the transaction, and also those behind its views.
-// So the locks are the answer of its own parser: joins that the planner would remove are there, and no privilege is
-// needed. What a materialized view was made of is not locked, and comes from its dependencies.
-//
-// A continuous aggregate of TimescaleDB is a view on a table that TimescaleDB fills, and only a view that it keeps beside
-// that, with the same number, names the tables that it was made of.
-//
-// The rows of a table are also those of the tables above it that it is a part of, or inherits from, and those of the tables below. The partitions
-// of a table that the role can read are left out, as in Load.
-const readsSQL = `
-WITH RECURSIVE behind(oid) AS (
-	SELECT l.relation FROM pg_locks l
-	WHERE l.locktype = 'relation' AND l.pid = pg_backend_pid()
-		AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-	UNION
-	SELECT next.oid
-	FROM behind CROSS JOIN LATERAL (
-		SELECT d.refobjid
-		FROM pg_rewrite r JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid AND d.refclassid = 'pg_class'::regclass
-		WHERE r.ev_class = behind.oid AND r.ev_type = '1'
-		UNION ALL
-		SELECT source.oid
-		FROM pg_class kept JOIN pg_namespace n ON n.oid = kept.relnamespace AND n.nspname = '_timescaledb_internal'
-		JOIN pg_class source ON source.relnamespace = n.oid AND source.relname = replace(kept.relname, '_materialized_hypertable_', '_direct_view_')
-		WHERE kept.oid = behind.oid AND kept.relname ~ '^_materialized_hypertable_[0-9]+$'
-	) next(oid)
-), below(oid) AS (
-	SELECT oid FROM behind
-	UNION
-	SELECT i.inhrelid
-	FROM below
-	JOIN pg_class c ON c.oid = below.oid
-	JOIN pg_namespace n ON n.oid = c.relnamespace AND NOT (c.relkind = 'p' AND ` + usableSchemas + ` AND ` + readableRelations + `)
-	JOIN pg_inherits i ON i.inhparent = below.oid
-), family(oid) AS (
-	SELECT oid FROM below
-	UNION
-	SELECT i.inhparent FROM family JOIN pg_inherits i ON i.inhrelid = family.oid
-), telling AS (
-	SELECT c.oid FROM pg_class c WHERE c.relnamespace = 'pg_catalog'::regnamespace
-		AND c.relname IN ('pg_statistic', 'pg_stats', 'pg_statistic_ext_data', 'pg_stats_ext', 'pg_stats_ext_exprs', 'pg_largeobject')
-), rules AS (
-	SELECT 'pg_rewrite'::regclass AS class, r.oid, r.ev_action::text AS action FROM behind JOIN pg_rewrite r ON r.ev_class = behind.oid AND r.ev_type = '1'
-	WHERE behind.oid >= 16384
-	UNION ALL
-	-- Policies decide which rows are seen. A view reads with the rights of its owner, to whom others can apply.
-	SELECT 'pg_policy'::regclass, p.oid, concat(p.polqual, p.polwithcheck) FROM behind JOIN pg_class c ON c.oid = behind.oid AND c.relrowsecurity
-	JOIN pg_policy p ON p.polrelid = c.oid
-	WHERE row_security_active(c.oid) OR EXISTS (SELECT FROM behind b JOIN pg_class v ON v.oid = b.oid WHERE v.relkind IN ('v', 'm') AND v.oid >= 16384)
-)
-SELECT 'relation' AS what, n.nspname::text AS schema, c.relname::text AS name, c.relkind::text AS kind, coalesce(` + usableSchemas + ` AND ` + readableRelations + `, false) AS flag
-FROM family JOIN pg_class c ON c.oid = family.oid JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
-	AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
-UNION ALL
-SELECT 'missing', '', '', '', false FROM behind WHERE NOT EXISTS (SELECT FROM pg_class c WHERE c.oid = behind.oid)
-UNION ALL
-SELECT 'statistics', '', '', '', false FROM behind
-WHERE behind.oid IN (SELECT oid FROM telling) OR behind.oid IN (SELECT c.oid FROM pg_class c WHERE c.relkind = 't')
-UNION ALL
-SELECT 'statistics', '', '', '', false FROM rules WHERE EXISTS (SELECT FROM telling WHERE strpos(rules.action, ':relid ' || telling.oid || ' ') > 0)
-UNION ALL
-SELECT 'called', '', p.proname::text, '', false FROM pg_proc p
-WHERE ` + opaque + ` AND (
-	p.oid IN (SELECT d.refobjid FROM rules JOIN pg_depend d ON d.classid = rules.class AND d.objid = rules.oid AND d.refclassid = 'pg_proc'::regclass)
-	OR p.oid IN (SELECT o.oprcode FROM rules JOIN pg_depend d ON d.classid = rules.class AND d.objid = rules.oid AND d.refclassid = 'pg_operator'::regclass
-		JOIN pg_operator o ON o.oid = d.refobjid)
-	OR p.oid < 16384 AND EXISTS (SELECT FROM rules WHERE strpos(rules.action, ':funcid ' || p.oid || ' ') > 0))
-UNION ALL
--- Calls in the query itself are found by their names, because PostgreSQL does not tell them. Namesakes count too.
-SELECT 'named', '', p.proname::text, '', p.pronargs > 0 AND p.proargtypes[0] IN (SELECT t.oid FROM pg_type t WHERE t.typtype IN ('c', 'p'))
-FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE ` + opaque + ` AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype)
-	AND strpos(lower($1), lower(replace(p.proname, '"', '""'))) > 0
-	AND (n.nspname::text = ANY ($2::text[]) OR strpos(lower($1), lower(replace(n.nspname, '"', '""'))) > 0)
-UNION ALL
--- Words such as LIKE and BETWEEN are operators too.
-SELECT 'called', '', p.proname::text, '', false FROM pg_operator o JOIN pg_proc p ON p.oid = o.oprcode
-WHERE ` + opaque + ` AND (strpos($1, o.oprname) > 0 OR o.oprname IN ('=', '<>', '<', '<=', '>', '>=', '~~', '!~~', '~~*', '!~~*'))
-UNION ALL
--- A cast can happen without a word in the query.
-SELECT 'called', '', p.proname::text, '', false FROM pg_cast c JOIN pg_proc p ON p.oid = c.castfunc WHERE ` + opaque
-
-// LoadReads tells what each query reads, in the same order. A query is a list of ways to write it, of which the first
-// that PostgreSQL accepts counts, as when it runs. Parameters are $1, $2 and so on.
+// LoadReads tells what each query reads, in the same order: everything that any of its ways does. Parameters are $1, $2
+// and so on.
 //
 // Queries are SQL that people wrote, so PostgreSQL only parses them: nothing of them is planned or runs, and no foreign
-// server is asked. Only constants are read, such as '{1}'::positive[]. If their type is made of a domain, its check runs, which can be a
-// function of the customer. It does so each time that the question runs too, and also in a transaction that only reads. The connection must not be inside a transaction. After the time
-// until, what is left is unavailable, and so is all that follows an error.
-func LoadReads(ctx context.Context, conn *pgconn.PgConn, queries [][]string, until time.Time) ([]Reads, error) {
+// server is asked. Only constants are read, such as '{1}'::positive[]. If their type is made of a domain, its check runs,
+// which can be a function of the customer. It does so each time that the question runs too, and also in a transaction
+// that only reads. The connection must not be inside a transaction. After the time until, what is left is unavailable,
+// and so is all that follows an error.
+func LoadReads(ctx context.Context, conn *pgconn.PgConn, queries []Query, until time.Time) ([]Reads, error) {
 	found := make([]Reads, len(queries))
 	for i := range found {
 		found[i].Doubt = DoubtUnavailable
 	}
-	begin := fmt.Sprintf("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY; SET LOCAL lock_timeout = %d", readsLock.Milliseconds())
+	// To compile the queries about the catalogs takes longer than to run them.
+	begin := fmt.Sprintf("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY; SET LOCAL jit = off; SET LOCAL lock_timeout = %d", readsLock.Milliseconds())
 	if err := conn.Exec(ctx, begin).Close(); err != nil {
 		return found, fmt.Errorf("begin to look for tables: %w", err)
 	}
@@ -202,33 +137,197 @@ func LoadReads(ctx context.Context, conn *pgconn.PgConn, queries [][]string, unt
 	if err := readCatalog(ctx, conn, "SELECT pg_catalog.current_schemas(true)::pg_catalog.text[]", []any{&path}, func() error { return nil }); err != nil {
 		return found, fmt.Errorf("find the search path: %w", err)
 	}
-	for i, ways := range queries {
+	unwritten, err := findUnwritten(ctx, conn)
+	if err != nil {
+		return found, fmt.Errorf("find functions that every query can call: %w", err)
+	}
+	for i, q := range queries {
 		if time.Now().After(until) {
 			break
 		}
-		for _, sql := range ways {
-			reads, err := loadReads(ctx, conn, sql, path)
-			if err != nil {
-				if conn.IsClosed() || ctx.Err() != nil {
-					return found, fmt.Errorf("look for tables: %w", err)
-				}
-				if err := conn.Exec(ctx, "ROLLBACK TO SAVEPOINT plotgres_reads").Close(); err != nil {
-					return found, fmt.Errorf("look for the next tables: %w", err)
-				}
-			}
-			reads.asked = true
-			found[i] = reads
-			if err == nil {
-				break
-			}
+		l := look{conn: conn, path: path, until: until.Add(readsTime), parts: map[int]bool{}, at: map[uint32]int{}}
+		if len(unwritten) > 0 {
+			l.add(Reads{Doubt: DoubtFunction, Functions: unwritten})
 		}
+		if err := l.query(ctx, q); err != nil {
+			return found, fmt.Errorf("look for tables: %w", err)
+		}
+		found[i] = l.found
+		found[i].asked = true
 	}
 	return found, nil
 }
 
+// findUnwritten leaves the search path of the session as it was, because the queries need it.
+func findUnwritten(ctx context.Context, conn *pgconn.PgConn) (functions []string, err error) {
+	if err := conn.Exec(ctx, "SAVEPOINT plotgres_reads; "+catalogSettings).Close(); err != nil {
+		return nil, fmt.Errorf("begin: %w", err)
+	}
+	var function string
+	err = readCatalog(ctx, conn, unwrittenSQL, []any{&function}, func() error {
+		functions = append(functions, function)
+		return nil
+	}, "-", "-", trustedExtensions, readingFunctions)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.Exec(ctx, "ROLLBACK TO SAVEPOINT plotgres_reads; RELEASE SAVEPOINT plotgres_reads").Close(); err != nil {
+		return nil, fmt.Errorf("end: %w", err)
+	}
+	return functions, nil
+}
+
+// look collects what one query reads.
+type look struct {
+	conn *pgconn.PgConn
+	path []string
+	// until ends a query with very many ways.
+	until time.Time
+
+	found Reads
+	at    map[uint32]int // in found.Relations
+	// parts are the optional parts of the ways that PostgreSQL accepted.
+	parts      map[int]bool
+	isAccepted bool
+	// isStopped is whether the database does not answer now.
+	isStopped bool
+}
+
+// query returns an error only if nothing more can be asked.
+func (l *look) query(ctx context.Context, q Query) error {
+	if l.found.Relations == nil {
+		l.found.Relations = []Relation{}
+	}
+	if err := l.ways(ctx, q.Ways.All); err != nil {
+		return err
+	}
+	switch {
+	case l.isStopped:
+	case !l.isAccepted:
+		l.doubt(DoubtFailed)
+	case q.Ways.Incomplete || len(l.parts) < q.Ways.Parts:
+		// PostgreSQL refuses a part each time, for example because its table is missing now.
+		l.doubt(DoubtParts)
+	}
+	if len(q.Kept) > 0 && !l.isStopped {
+		isAccepted, err := l.try(ctx, "SELECT 1", q.Kept)
+		if err != nil {
+			return err
+		}
+		if !isAccepted {
+			l.doubt(DoubtUnavailable)
+		}
+	}
+	slices.SortFunc(l.found.Relations, func(a, b Relation) int {
+		return strings.Compare(a.Schema+"\x00"+a.Name, b.Schema+"\x00"+b.Name)
+	})
+	slices.Sort(l.found.Functions)
+	return nil
+}
+
+func (l *look) ways(ctx context.Context, ways []parameters.Way) error {
+	for _, w := range ways {
+		isAccepted := false
+		for _, sql := range w.SQL {
+			var err error
+			if isAccepted, err = l.try(ctx, sql, nil); err != nil {
+				return err
+			}
+			if isAccepted || l.isStopped {
+				break
+			}
+		}
+		switch {
+		case l.isStopped:
+			return nil
+		case isAccepted:
+			l.isAccepted = true
+			for _, part := range w.Parts {
+				l.parts[part] = true
+			}
+		default:
+			if err := l.ways(ctx, w.Otherwise); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// try adds what one statement reads, and reports whether PostgreSQL accepted it.
+func (l *look) try(ctx context.Context, sql string, kept []KeptRelation) (isAccepted bool, err error) {
+	if time.Now().After(l.until) {
+		l.stop()
+		return false, nil
+	}
+	reads, err := loadReads(ctx, l.conn, sql, l.path, kept)
+	if err == nil {
+		l.add(reads)
+		return true, nil
+	}
+	if l.conn.IsClosed() || ctx.Err() != nil {
+		return false, err
+	}
+	if err := l.conn.Exec(ctx, "ROLLBACK TO SAVEPOINT plotgres_reads; RELEASE SAVEPOINT plotgres_reads").Close(); err != nil {
+		return false, fmt.Errorf("go on after a query that was refused: %w", err)
+	}
+	if reads.Doubt == DoubtUnavailable {
+		l.stop()
+	}
+	return false, nil
+}
+
+func (l *look) stop() {
+	l.isStopped = true
+	l.doubt(DoubtUnavailable)
+}
+
+// doubt keeps the first one.
+func (l *look) doubt(why Doubt) {
+	if l.found.Doubt == NoDoubt {
+		l.found.Doubt = why
+	}
+}
+
+func (l *look) add(reads Reads) {
+	l.doubt(reads.Doubt)
+	for _, name := range reads.Functions {
+		if !slices.Contains(l.found.Functions, name) {
+			l.found.Functions = append(l.found.Functions, name)
+		}
+	}
+	for _, relation := range reads.Relations {
+		if at, known := l.at[relation.oid]; known {
+			same := &l.found.Relations[at]
+			same.isDirect, same.Whole, same.Chunked = same.isDirect || relation.isDirect, same.Whole || relation.Whole, same.Chunked || relation.Chunked
+			continue
+		}
+		if len(l.found.Relations) == maxRelations {
+			l.doubt(DoubtTooMany)
+			return
+		}
+		l.at[relation.oid] = len(l.found.Relations)
+		l.found.Relations = append(l.found.Relations, relation)
+	}
+}
+
+// Direct returns the relations that the query reads itself, to keep them with its result.
+func (r Reads) Direct() (direct []KeptRelation) {
+	for _, relation := range r.Relations {
+		if relation.isDirect {
+			direct = append(direct, KeptRelation{relation.oid, relation.Schema, relation.Name})
+		}
+	}
+	return direct
+}
+
 // loadReads takes one round trip. After an error, the caller goes back to the savepoint.
-func loadReads(ctx context.Context, conn *pgconn.PgConn, sql string, path []string) (Reads, error) {
-	arguments, err := textArguments(sql, path, trustedExtensions, readingFunctions)
+func loadReads(ctx context.Context, conn *pgconn.PgConn, sql string, path []string, kept []KeptRelation) (Reads, error) {
+	oids, schemas, names := make([]uint32, len(kept)), make([]string, len(kept)), make([]string, len(kept))
+	for i, k := range kept {
+		oids[i], schemas[i], names[i] = k.OID, k.Schema, k.Name
+	}
+	arguments, err := encodeArguments(sql, path, trustedExtensions, readingFunctions, oids, schemas, names)
 	if err != nil {
 		return Reads{Doubt: DoubtFailed}, err
 	}
@@ -238,6 +337,7 @@ func loadReads(ctx context.Context, conn *pgconn.PgConn, sql string, path []stri
 	pipeline.SendQueryParams(catalogSettings, nil, nil, nil, nil)
 	pipeline.SendQueryParams(readsSQL, arguments, nil, nil, nil)
 	pipeline.SendQueryParams("ROLLBACK TO SAVEPOINT plotgres_reads", nil, nil, nil, nil)
+	pipeline.SendQueryParams("RELEASE SAVEPOINT plotgres_reads", nil, nil, nil, nil) // Otherwise the next one is inside of it.
 	err = pipeline.Sync()
 	var rows [][]string
 	for err == nil {
@@ -286,11 +386,16 @@ func doubtAfter(err error) Doubt {
 
 const lockNotAvailable = "55P03"
 
-func textArguments(sql string, lists ...[]string) ([][]byte, error) {
+// encodeArguments takes lists of texts and of OIDs.
+func encodeArguments(sql string, lists ...any) ([][]byte, error) {
 	types := pgtype.NewMap()
 	arguments := [][]byte{[]byte(sql)}
 	for _, list := range lists {
-		encoded, err := types.Encode(pgtype.TextArrayOID, pgtype.TextFormatCode, list, nil)
+		oid := uint32(pgtype.TextArrayOID)
+		if _, isOIDs := list.([]uint32); isOIDs {
+			oid = pgtype.OIDArrayOID
+		}
+		encoded, err := types.Encode(oid, pgtype.TextFormatCode, list, nil)
 		if err != nil {
 			return nil, fmt.Errorf("encode names: %w", err)
 		}
@@ -315,19 +420,24 @@ func describe(sql string, rows [][]string) Reads {
 			doubt(DoubtTooMany)
 			break
 		}
-		if len(row) != 5 {
+		if len(row) != 8 {
 			doubt(DoubtFailed) // The server is not trusted.
 			break
 		}
 		switch what, name, flag := row[0], row[2], row[4] == "t"; what {
 		case "relation":
-			reads.Relations = append(reads.Relations, Relation{Schema: row[1], Name: name, Kind: kinds[row[3]], Unlisted: !flag})
+			oid, err := strconv.ParseUint(row[5], 10, 32)
+			if err != nil {
+				doubt(DoubtFailed)
+			}
+			reads.Relations = append(reads.Relations, Relation{Schema: row[1], Name: name, Kind: kinds[row[3]], Unlisted: !flag,
+				Whole: row[7] != "", Chunked: row[7] == "chunks", oid: uint32(oid), isDirect: row[6] == "t"})
 		case "missing": // It was dropped since.
 			doubt(DoubtFailed)
 		case "statistics":
 			doubt(DoubtStatistics)
-		case "called", "named":
-			if what == "named" && !mayCall(sql, name, flag) {
+		case "called", "named", "checked":
+			if what == "named" && !mayCall(sql, name, row[3]) || what == "checked" && flag && !makesRows(sql, row[1]) {
 				continue
 			}
 			doubt(DoubtFunction)
@@ -336,10 +446,6 @@ func describe(sql string, rows [][]string) Reads {
 			}
 		}
 	}
-	slices.SortFunc(reads.Relations, func(a, b Relation) int {
-		return strings.Compare(a.Schema+"\x00"+a.Name, b.Schema+"\x00"+b.Name)
-	})
-	slices.Sort(reads.Functions)
 	return reads
 }
 
@@ -349,20 +455,40 @@ var escapedName = regexp.MustCompile(`(?i)\bu&"`)
 // longName is the length in bytes from which a name can be the rest of a longer one. The last character can have four.
 const longName = 60
 
+// before and after are what can stand beside a name.
+const before, after = `(?is)(?:^|[^\w$])`, `(?:[^\w$]|$)`
+
+// ofValue matches what can be the start of a function that is written like a field of a value: ('a'::text).peek,
+// tags[1].peek or $1.peek. There can be comments and other fields in between, so it looks only for the start.
+var ofValue = regexp.MustCompile(`(?:[)\]]|\$[0-9]+)[\s\v]*(?:\.|/\*|--)`)
+
 // mayCall reports whether a query can call a function with this name. It looks at all of the text, also at strings and
-// comments, because to be wrong about where one ends would hide a call. With takesRow the function can also be written like a
-// column of a table: orders.total.
-func mayCall(sql, name string, takesRow bool) bool {
+// comments, because to be wrong about where one ends would hide a call.
+//
+// PostgreSQL also takes a function with one argument that is written like a column. kind says of what: "row" is a table,
+// as in orders.total, and "value" anything in parentheses.
+func mayCall(sql, name, kind string) bool {
 	if len(name) >= longName {
 		return true // PostgreSQL cuts longer names to this one, so the query can go on after it.
 	}
-	const before, after = `(?is)(?:^|[^\w$])`, `(?:[^\w$]|$)`
 	pattern := before + regexp.QuoteMeta(strings.ReplaceAll(name, `"`, `""`))
-	if takesRow {
+	if kind == "row" || kind == "value" && ofValue.MatchString(sql) {
 		pattern += after
 	} else {
 		pattern += `"?[\s\v]*(?:\(|/\*|--)` // Between the name and the parenthesis there can be a comment.
 	}
 	expression, err := regexp.Compile(pattern)
+	return err != nil || expression.MatchString(sql)
+}
+
+// makingRows matches what can make rows of a table from something else.
+var makingRows = regexp.MustCompile(`(?i)::|cast|json|xml|record|#=`)
+
+// makesRows reports whether a query can make a row of the type that a table has, and does not only read the table.
+func makesRows(sql, table string) bool {
+	if makingRows.MatchString(sql) {
+		return true
+	}
+	expression, err := regexp.Compile(before + regexp.QuoteMeta(strings.ReplaceAll(table, `"`, `""`)) + `"?[\s\v]*(?:'|/\*|--|\$|e'|u&)`)
 	return err != nil || expression.MatchString(sql)
 }

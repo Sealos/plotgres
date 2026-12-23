@@ -1,20 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import { toFormErrors } from "../api/failures";
 import type { Dashboard } from "../api/types";
-import type { Resource } from "../api/useResource";
+import { type Resource, useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { nameOf } from "../dashboards/CardFrame";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
-import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
+import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
 import { Audience } from "./Audience";
 import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
 import { LinkTable } from "./LinkTable";
 import styles from "./sharing.module.css";
-import { ShownTables } from "./ShownTables";
+import { ShownTables, type ShownTablesAnswer } from "./ShownTables";
 import { type CreatedLink, dashboardLinksPath, type DashboardSharing, dashboardTablesPath } from "./types";
 
 interface ShareDialogProps {
@@ -130,11 +130,33 @@ const ends = [
   { value: "", label: "Never" },
 ];
 
+/** How long a link waits for the names of its tables. A database can need longer, or not answer at all. */
+const longestWait = 5000;
+
+/** The tables of a link that somebody could make, and whether to wait for them. */
+function useTablesToShow(dashboardId: string) {
+  const tables = useResource<ShownTablesAnswer>(dashboardTablesPath(dashboardId));
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    if (tables.loading) {
+      const timer = setTimeout(() => { setIsLate(true); }, longestWait);
+      return () => { clearTimeout(timer); };
+    }
+    return undefined;
+  }, [tables.loading]);
+  const isKnown = tables.data !== undefined && tables.error === undefined;
+  return { tables, isKnown, isWaiting: tables.loading && !isKnown && !isLate };
+}
+
 function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (created: CreatedLink) => void }) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   const [chosen, setChosen] = useState("");
+  const [showsLists, setShowsLists] = useState(false);
+  const { tables, isKnown, isWaiting } = useTablesToShow(dashboard.id);
+  /** What was entered, while it is asked whether to go on without knowing the tables. */
+  const [asked, setAsked] = useState<FormData>();
   const cards = dashboard.cards.filter(({ kind, status }) => kind === "question" && status === "ready");
 
   async function create(values: FormData) {
@@ -152,7 +174,17 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
   }
 
   return (
-    <Form pending={pending} errors={errors} onSubmit={(values) => { void create(values); }}>
+    <Form
+      pending={pending || isWaiting}
+      errors={errors}
+      onSubmit={(values) => {
+        if (isKnown) {
+          void create(values);
+        } else {
+          setAsked(values);
+        }
+      }}
+    >
       <p>
         Everybody who has the link sees the texts and the data of these cards, also what changes later. They need no account, and can
         change the filters. The link runs with your access and stops when you lose it, and while the dashboard is private or in the archive.
@@ -169,22 +201,39 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
         {dashboard.filters.some(({ choices }) => choices !== undefined) && (
           <Checkbox
             name="showLists"
+            checked={showsLists}
+            onChange={({ target }) => { setShowsLists(target.checked); }}
             label="Visitors may see the lists of the filters"
             hint="A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value."
           />
         )}
       </FormFields>
       <ShownTables
-        path={dashboardTablesPath(dashboard.id)}
+        resource={tables}
+        withLists={showsLists}
         card={chosen === "" ? undefined : chosen}
         cardName={(id) => {
           const card = cards.find((other) => other.id === id);
           return card && nameOf(card);
         }}
       >
-        The link uses these tables. People see of them what the cards show:
+        {`The link uses these tables. People see of them what the cards${showsLists ? " and the lists" : ""} show:`}
       </ShownTables>
-      <div><Button type="submit" variant="primary" icon="link" pending={pending}>Make public link</Button></div>
+      <div><Button type="submit" variant="primary" icon="link" pending={pending || isWaiting}>Make public link</Button></div>
+      <ConfirmDialog
+        open={asked !== undefined && !isKnown}
+        title="Make the link without knowing its tables?"
+        confirmLabel="Make it anyway"
+        onCancel={() => { setAsked(undefined); }}
+        onConfirm={() => {
+          setAsked(undefined);
+          if (asked !== undefined) {
+            void create(asked);
+          }
+        }}
+      >
+        Plotgres could not find out which tables people without an account will see something of. You can also wait, or try again.
+      </ConfirmDialog>
     </Form>
   );
 }

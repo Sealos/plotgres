@@ -152,7 +152,13 @@ type Table struct {
 	PrimaryKey    []string       `json:"primary_key,omitempty"`
 	Unique        [][]string     `json:"unique,omitempty"`
 	ForeignKeys   []ForeignKey   `json:"foreign_keys,omitempty"`
+
+	// PartOf are the tables above it, whose rows include its own. The role cannot read them if it is a partition.
+	PartOf []TableName `json:"-"`
 }
+
+// TableName names a table with its schema.
+type TableName struct{ Schema, Name string }
 
 // Column is a readable column. TypeOID is its key in Catalog.Types.
 //

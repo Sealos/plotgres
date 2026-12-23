@@ -4,7 +4,7 @@ import { type PublicStatus, statusWords } from "./publicTables";
 
 /** Beside the name of a table. `text` replaces the words, for something that has tables. */
 export function PublicMark({ status, text }: { status: PublicStatus; text?: string | undefined }) {
-  if (status === "no") {
+  if (status === "no" || status === "unknown") {
     return null;
   }
   const words = text ?? statusWords[status];

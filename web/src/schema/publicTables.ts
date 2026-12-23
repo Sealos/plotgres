@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { onChange } from "../api/changes";
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
 import { useRepeat } from "../dashboards/useRepeat";
 
 /** Why Plotgres cannot tell all tables that a question reads. Empty if it can. */
-export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many";
+export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many" | "parts" | "stored";
 
-/** A question on a dashboard with public links. The names are null for someone who may not see them. */
+/** A question on a dashboard with public links, or the list of one of its filters. The names are null for someone who may not see them. */
 export interface PublicPlace {
   dashboard: Named | null;
+  /** Of a list, the question that gives it. */
   question: Named | null;
+  list?: { filter: string | null; from: "column" | "question" };
   links: number;
   /** Nobody can open these links now, and that can change without a new one. */
   paused: boolean;
@@ -25,12 +28,12 @@ export interface PublicTablesAnswer {
   places: readonly PublicPlace[];
 }
 
-/** What is known about one table. "maybe" means that some question can read it without a trace. */
-export type PublicStatus = "yes" | "maybe" | "no";
+/** What is known about one table. "maybe" means that some question can read it without a trace, and "unknown" that the answer is on its way. */
+export type PublicStatus = "yes" | "maybe" | "unknown" | "no";
 
 /** Which tables of a connection public links read. */
 export interface PublicTables {
-  /** While it is not "known", no table may look as if it were private. */
+  /** While it is not "known", nothing says that a table is private. */
   state: "loading" | "failed" | "known";
   /** Why it failed. */
   error?: string | undefined;
@@ -57,7 +60,12 @@ export function toPublicTables(answer: PublicTablesAnswer | undefined, error: st
     state,
     error,
     retry,
-    statusOf: (schema, name) => (placesOf(schema, name).some(({ paused }) => !paused) ? "yes" : state !== "known" || doubtful.length > 0 ? "maybe" : "no"),
+    statusOf: (schema, name) => {
+      if (placesOf(schema, name).some(({ paused }) => !paused)) {
+        return "yes";
+      }
+      return state === "failed" || doubtful.length > 0 ? "maybe" : state === "loading" ? "unknown" : "no";
+    },
     placesOf,
     doubtful,
   };
@@ -68,7 +76,12 @@ const outdatedAfter = 10_000;
 /** A page that stays in front asks this often, as the server asks the database. */
 const repeatedAfter = 300;
 
-/** Asks which tables are public, and again when the schema was read anew, when somebody comes back to the page, and every few minutes. */
+/** What can make a table public, or end that. */
+const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|connections|schedules|users)(?:\/|$)/;
+/** What only reads, although it is no GET. */
+const reading = /\/(?:run|export|choices|preview|json-keys|refresh|test|check|sql|cancel)$/;
+
+/** Asks which tables are public, and again when something was saved here, when the schema was read anew, when somebody comes back to the page, and every few minutes. */
 export function usePublicTables(connectionId: string | undefined, loadedAt: string | undefined): PublicTables {
   const isReady = connectionId !== undefined && loadedAt !== undefined;
   const { data, error, loading, reload } = useResource<PublicTablesAnswer>(isReady ? `/api/connections/${connectionId}/public-tables` : undefined);
@@ -80,6 +93,11 @@ export function usePublicTables(connectionId: string | undefined, loadedAt: stri
   }, [data, reload]);
   const latest = useRef(askAnew);
   useEffect(() => { latest.current = askAnew; }, [askAnew]);
+  useEffect(() => (isReady ? onChange((path) => {
+    if (changing.test(path) && !reading.test(path)) {
+      latest.current();
+    }
+  }) : undefined), [isReady]);
   useRepeat({ seconds: isReady ? repeatedAfter : null, busy: loading, refresh: reload });
   const asked = useRef({ connectionId, loadedAt, at: 0 });
   useEffect(() => {
@@ -130,10 +148,14 @@ export function explainDoubt(doubt: Doubt, functions: readonly string[] = []): s
       return "could not be looked at, because the database did not answer";
     case "too_many":
       return "reads more tables than can be listed";
+    case "parts":
+      return "has optional parts in its SQL that Plotgres could not look at";
+    case "stored":
+      return "shows a stored result, and Plotgres does not know all tables of that until the next run";
   }
 }
 
-export const statusWords: Record<Exclude<PublicStatus, "no">, string> = {
+export const statusWords: Record<"yes" | "maybe", string> = {
   yes: "used by a public link",
   maybe: "may be used by a public link",
 };

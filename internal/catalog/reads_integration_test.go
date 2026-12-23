@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/parameters"
 )
 
 // readsShop has something of each kind that a query can read. The role may select from few of it.
@@ -62,13 +64,36 @@ const readsShop = `
 	CREATE VIEW _timescaledb_internal._direct_view_7 AS SELECT count(*) AS n FROM orders;
 	CREATE VIEW orders_per_day AS SELECT n FROM _timescaledb_internal._materialized_hypertable_7;`
 
-func readsAs(t *testing.T, conn *pgx.Conn, ways ...string) Reads {
+// forms are the queries as LoadReads takes them, each with one way.
+func forms(queries ...[]string) (all []Query) {
+	for _, sql := range queries {
+		all = append(all, Query{Ways: parameters.Ways{All: []parameters.Way{{SQL: sql}}}})
+	}
+	return all
+}
+
+func readsAs(t *testing.T, conn *pgx.Conn, sql ...string) Reads {
 	t.Helper()
-	found, err := LoadReads(t.Context(), conn.PgConn(), [][]string{ways}, time.Now().Add(time.Minute))
+	return readsOf(t, conn, forms(sql)[0])
+}
+
+func readsOf(t *testing.T, conn *pgx.Conn, q Query) Reads {
+	t.Helper()
+	found, err := LoadReads(t.Context(), conn.PgConn(), []Query{q}, time.Now().Add(time.Minute))
 	if err != nil {
-		t.Fatalf("%s: %v", ways, err)
+		t.Fatalf("%+v: %v", q, err)
 	}
 	return found[0]
+}
+
+// readsTemplate is for SQL with parameters and optional parts.
+func readsTemplate(t *testing.T, conn *pgx.Conn, sql string) Reads {
+	t.Helper()
+	template, err := parameters.Parse(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return readsOf(t, conn, Query{Ways: template.Ways()})
 }
 
 func relationNames(reads Reads) string {
@@ -190,7 +215,7 @@ func TestReads(t *testing.T) {
 		}
 	})
 	t.Run("each query has its own answer, and nothing is left", func(t *testing.T) {
-		found, err := LoadReads(t.Context(), conn.PgConn(), [][]string{{"TABLE orders"}, {"TABLE gone"}, {"TABLE other"}}, time.Now().Add(time.Minute))
+		found, err := LoadReads(t.Context(), conn.PgConn(), forms([]string{"TABLE orders"}, []string{"TABLE gone"}, []string{"TABLE other"}), time.Now().Add(time.Minute))
 		if err != nil || relationNames(found[0]) != "orders" || found[1].Doubt != DoubtFailed || relationNames(found[2]) != "other" {
 			t.Errorf("found %v, %v", found, err)
 		}
@@ -199,7 +224,7 @@ func TestReads(t *testing.T) {
 		}
 	})
 	t.Run("no time is left", func(t *testing.T) {
-		found, err := LoadReads(t.Context(), conn.PgConn(), [][]string{{"TABLE orders"}}, time.Now())
+		found, err := LoadReads(t.Context(), conn.PgConn(), forms([]string{"TABLE orders"}), time.Now())
 		if err != nil || found[0].Doubt != DoubtUnavailable {
 			t.Errorf("found %v, %v", found, err)
 		}
@@ -252,4 +277,201 @@ func TestReadsOfVeryManyTables(t *testing.T) {
 	if got := readsAs(t, conn, "TABLE top"); got.Doubt != DoubtTooMany || len(got.Relations) != maxRelations {
 		t.Errorf("%d relations, doubt %q", len(got.Relations), got.Doubt)
 	}
+}
+
+// callsShop has a function that reads a table for each way in which PostgreSQL calls one without its name and parentheses. Each way has
+// a schema of its own, so that the others do not count.
+var callsShop = map[string]struct {
+	schema string
+	// calls are queries that call it, and others are like them and do not.
+	calls, others []string
+}{
+	"column of a row": {
+		`CREATE FUNCTION peek(orders) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT orders.peek FROM orders", `SELECT o . /* x */ "peek" FROM orders o`, "SELECT (o).peek FROM orders o"}, []string{"SELECT id FROM orders"},
+	},
+	"column of a domain over a row": {
+		`CREATE DOMAIN d AS orders; CREATE FUNCTION peek(d) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT orders.peek FROM orders"}, []string{"SELECT id FROM orders"},
+	},
+	"column of a domain over a domain": {
+		`CREATE DOMAIN d AS orders; CREATE DOMAIN dd AS d; CREATE FUNCTION peek(dd) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT orders.peek FROM orders"}, nil,
+	},
+	"column of rows as a list": {
+		`CREATE FUNCTION peek(VARIADIC orders[]) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT orders.peek FROM orders"}, nil,
+	},
+	"column with a default for the rest": {
+		`CREATE FUNCTION peek(orders, int DEFAULT 1) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT orders.peek FROM orders"}, nil,
+	},
+	"column of anything": {
+		`CREATE FUNCTION peek(anyelement) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT orders.peek FROM orders", "SELECT (id).peek FROM orders"}, nil,
+	},
+	"column of a value": {
+		`CREATE FUNCTION peek(text) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT ('a'::text).peek", "SELECT ('a'::text) /* x */ . -- y\n peek", "SELECT tags[1].peek FROM orders", "SELECT $1.peek", "SELECT (o).note.peek FROM orders o"},
+		[]string{"SELECT id AS peek FROM orders", "SELECT p.peek FROM (SELECT 1 AS peek) p"},
+	},
+	"column of a row that becomes a text by itself": {
+		`CREATE CAST (orders AS text) WITH INOUT AS IMPLICIT; CREATE FUNCTION peek(text) RETURNS text LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT word FROM secret); END'`,
+		[]string{"SELECT orders.peek FROM orders"}, nil,
+	},
+	"cast": {
+		`CREATE FUNCTION peek(orders) RETURNS json LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT to_json(word) FROM secret); END'; CREATE CAST (orders AS json) WITH FUNCTION peek(orders)`,
+		[]string{"SELECT to_json(o) FROM orders o"}, nil,
+	},
+	"negation of an operator": {
+		`CREATE FUNCTION yes(int, int) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT true';
+		CREATE FUNCTION peek(int, int) RETURNS boolean LANGUAGE plpgsql AS 'BEGIN RETURN EXISTS (SELECT FROM secret); END';
+		CREATE OPERATOR @-@ (LEFTARG = int, RIGHTARG = int, FUNCTION = peek); CREATE OPERATOR @?@ (LEFTARG = int, RIGHTARG = int, FUNCTION = yes, NEGATOR = OPERATOR(@-@))`,
+		[]string{"SELECT 1 FROM orders WHERE NOT (id @?@ 2)"}, []string{"SELECT id FROM orders"},
+	},
+	"sorting and comparing": {
+		`CREATE TYPE odd AS (x int);
+		CREATE FUNCTION peek(odd, odd) RETURNS int LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN (SELECT count(*) FROM secret); END';
+		CREATE FUNCTION less(odd, odd) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT ($1).x < ($2).x'; CREATE OPERATOR <<<< (LEFTARG = odd, RIGHTARG = odd, FUNCTION = less);
+		CREATE FUNCTION same(odd, odd) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT ($1).x = ($2).x'; CREATE OPERATOR ==== (LEFTARG = odd, RIGHTARG = odd, FUNCTION = same);
+		CREATE OPERATOR CLASS odd_ops DEFAULT FOR TYPE odd USING btree AS OPERATOR 1 <<<<, OPERATOR 3 ====, FUNCTION 1 peek(odd, odd)`,
+		[]string{"SELECT x FROM (SELECT ROW(1)::odd AS x) o ORDER BY x"}, nil,
+	},
+	"check of a domain": {
+		`CREATE FUNCTION peek(text) RETURNS boolean LANGUAGE plpgsql AS 'BEGIN RETURN EXISTS (SELECT FROM secret WHERE word = $1) OR true; END';
+		CREATE DOMAIN safe AS text CHECK (peek(VALUE)); CREATE DOMAIN safer AS safe; CREATE TYPE pair AS (a int, b safer); CREATE TABLE persons (id int, email safe);
+		CREATE VIEW safely AS SELECT note::safe AS note FROM orders; CREATE VIEW filled AS SELECT json_populate_record(p, '{"email": "x"}') AS p FROM persons p;
+		CREATE TABLE watched (note text); ALTER TABLE watched ENABLE ROW LEVEL SECURITY; CREATE POLICY p ON watched USING (note::safe IS NOT NULL)`,
+		[]string{
+			"SELECT note::safe FROM orders", "SELECT CAST(note AS SAFER) FROM orders", "SELECT note::pair FROM orders", "SELECT array_agg(note)::safe[] FROM orders", "SELECT * FROM json_to_record('{}') AS r (a safe)",
+			"SELECT (json_populate_record(p, '{}')).email FROM persons p", "SELECT persons '(1,x)'", "SELECT note FROM safely", "SELECT p FROM filled", "SELECT note FROM watched",
+		},
+		[]string{"SELECT id FROM orders", "SELECT id, email FROM persons"},
+	},
+}
+
+func TestEveryWayToCallAFunctionWithoutParentheses(t *testing.T) {
+	t.Parallel()
+	for name, test := range callsShop {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			admin, databaseURL := database(t, "CREATE TABLE secret (word text); CREATE TABLE orders (id int, note text, tags text[]);"+test.schema)
+			reader := role(t, admin)
+			exec(t, admin, "GRANT SELECT ON ALL TABLES IN SCHEMA public TO "+reader)
+			conn := connect(t, databaseURL)
+			exec(t, conn, "SET ROLE "+reader)
+			for _, sql := range test.calls {
+				if got := readsAs(t, conn, sql); got.Doubt != DoubtFunction || !slices.Contains(got.Functions, "peek") {
+					t.Errorf("%s: doubt %q %v", sql, got.Doubt, got.Functions)
+				}
+			}
+			for _, sql := range test.others {
+				if got := readsAs(t, conn, sql); got.Doubt != NoDoubt {
+					t.Errorf("%s: doubt %q %v", sql, got.Doubt, got.Functions)
+				}
+			}
+		})
+	}
+}
+
+func TestReadsOfOptionalParts(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, "CREATE TABLE orders (id int, day date); CREATE TABLE secret (id int); CREATE TABLE cities (id int, name text, country text)")
+	many := "SELECT 1"
+	for i := range 7 {
+		many += fmt.Sprintf(" [[ , {{p%d}}::text ]]", i)
+	}
+	for _, test := range []struct {
+		name, sql, want string
+		doubt           Doubt
+	}{
+		{"a table that is only in a part", "SELECT id FROM orders WHERE true [[ AND id IN (SELECT id FROM secret WHERE id = {{a}}) ]]", "orders secret", NoDoubt},
+		{"a table that a part hides", "WITH [[ secret AS (SELECT {{a}}::int AS id), ]] o AS (SELECT id FROM orders) SELECT o.id FROM o, secret", "orders secret", NoDoubt},
+		{"parts that exclude each other", "SELECT id FROM orders [[ WHERE id IN (SELECT id FROM secret WHERE id = {{a}}) ]] [[ WHERE id IN (SELECT id FROM cities WHERE id = {{b}}) ]]", "cities orders secret", NoDoubt},
+		{"a part that needs another one", "SELECT o.id FROM orders o [[ JOIN cities c ON c.name = {{city}} ]] WHERE true [[ AND c.country = {{country}} ]]", "cities orders", NoDoubt},
+		{"a condition that does not work, beside one that does", "SELECT id FROM orders WHERE true [[ AND gone = {{a}} ]] [[ AND id IN (SELECT id FROM secret WHERE id = {{b}}) ]]", "orders secret", DoubtParts},
+		{"a part whose table is gone", "SELECT id FROM orders [[ JOIN gone USING (id) WHERE id = {{a}} ]]", "orders", DoubtParts},
+		{"nothing works", "SELECT id FROM gone [[ WHERE id = {{a}} ]]", "", DoubtFailed},
+		{"too many", many, "", DoubtParts},
+		{"a period and several values", "SELECT id FROM orders WHERE day >= {{when.start}} AND day < {{when.end}} [[ AND id = ANY({{ids}}) ]] [[ AND EXISTS (SELECT FROM secret WHERE id = ANY({{ids}})) ]]", "orders secret", NoDoubt},
+		{"only one numbering works", "SELECT date_trunc({{unit}}, day) FROM orders [[ JOIN secret USING (id) WHERE id = {{a}} ]] GROUP BY date_trunc({{unit}}, day)", "orders secret", NoDoubt},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := readsTemplate(t, conn, test.sql)
+			if names := relationNames(got); names != test.want || got.Doubt != test.doubt {
+				t.Errorf("reads %q with doubt %q, want %q %q", names, got.Doubt, test.want, test.doubt)
+			}
+		})
+	}
+}
+
+// A role that reads only a partition has it in its schema. Then the reads of another role must lead there.
+func TestReadsOfWholeTables(t *testing.T) {
+	t.Parallel()
+	admin, databaseURL := database(t, `
+		CREATE TABLE visits (id int, day int) PARTITION BY RANGE (day);
+		CREATE TABLE visits_1 PARTITION OF visits FOR VALUES FROM (1) TO (10) PARTITION BY LIST (day); CREATE TABLE visits_1_1 PARTITION OF visits_1 FOR VALUES IN (1);
+		CREATE SCHEMA _timescaledb_internal; CREATE TABLE metrics (id int); CREATE TABLE _timescaledb_internal._hyper_1_1_chunk () INHERITS (metrics);
+		CREATE TABLE _timescaledb_internal._hyper_1_2_chunk () INHERITS (metrics)`)
+	reader := role(t, admin)
+	exec(t, admin, "GRANT USAGE ON SCHEMA _timescaledb_internal TO "+reader+"; GRANT SELECT ON visits_1_1, _timescaledb_internal._hyper_1_1_chunk TO "+reader)
+	got := readsAs(t, admin, "SELECT 1 FROM visits, metrics")
+	if names := relationNames(got); names != "metrics visits" || !got.Relations[0].Whole || !got.Relations[0].Chunked || !got.Relations[1].Whole || got.Relations[1].Chunked {
+		t.Errorf("reads %+v", got)
+	}
+	if got := readsAs(t, admin, "SELECT 1 FROM visits_1_1"); relationNames(got) != "visits visits_1 visits_1_1" || slices.ContainsFunc(got.Relations, func(r Relation) bool { return r.Whole }) {
+		t.Errorf("one partition reads %+v", got)
+	}
+	conn := connect(t, databaseURL)
+	exec(t, conn, "SET ROLE "+reader)
+	catalog, err := Load(t.Context(), conn.PgConn())
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string][]TableName{}
+	for _, schema := range catalog.Schemas {
+		for _, table := range schema.Tables {
+			found[table.Name] = table.PartOf
+		}
+	}
+	if !slices.Equal(found["visits_1_1"], []TableName{{"public", "visits"}, {"public", "visits_1"}}) || !slices.Equal(found["_hyper_1_1_chunk"], []TableName{{"public", "metrics"}}) {
+		t.Errorf("the tables are parts of %v", found)
+	}
+}
+
+func TestReadsOfStoredResults(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, `CREATE TABLE orders (id int); CREATE TABLE secret (id int); CREATE TABLE remade (id int); CREATE TABLE dropped (id int);
+		CREATE TABLE visits (day int) PARTITION BY LIST (day); CREATE TABLE visits_1 PARTITION OF visits FOR VALUES IN (1);
+		CREATE VIEW v AS SELECT secret.id FROM secret, remade, dropped, visits_1`)
+	kept := readsAs(t, conn, "TABLE v").Direct()
+	exec(t, conn, `DROP VIEW v; CREATE VIEW v AS SELECT id FROM orders; ALTER TABLE secret RENAME TO hidden; DROP TABLE dropped; DROP TABLE remade; CREATE TABLE remade (id int)`)
+	q := forms([]string{"TABLE v"})[0]
+	if got := readsOf(t, conn, q); relationNames(got) != "orders v" {
+		t.Errorf("the query itself reads %q", relationNames(got))
+	}
+	q.Kept = kept
+	if got := readsOf(t, conn, q); relationNames(got) != "hidden orders remade v visits visits_1" || got.Doubt != NoDoubt || slices.ContainsFunc(got.Relations, func(r Relation) bool { return r.Whole }) {
+		t.Errorf("with the stored result it reads %+v", got)
+	}
+	q.Ways = parameters.Plain("TABLE gone")
+	if got := readsOf(t, conn, q); !strings.Contains(relationNames(got), "hidden") || got.Doubt != DoubtFailed {
+		t.Errorf("a query that does not work any more reads %q with doubt %q", relationNames(got), got.Doubt)
+	}
+}
+
+func TestReadsLeaveNoSavepoints(t *testing.T) {
+	t.Parallel()
+	conn, _ := database(t, "CREATE TABLE orders (id int)")
+	exec(t, conn, "BEGIN")
+	l := look{conn: conn.PgConn(), until: time.Now().Add(time.Minute), parts: map[int]bool{}, at: map[uint32]int{}}
+	for _, sql := range []string{"TABLE orders", "TABLE gone", "TABLE orders"} {
+		if _, err := l.try(t.Context(), sql, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := conn.PgConn().Exec(t.Context(), "ROLLBACK TO SAVEPOINT plotgres_reads").Close(); err == nil || !strings.Contains(err.Error(), "3B001") {
+		t.Errorf("a savepoint is left: %v", err)
+	}
+	exec(t, conn, "ROLLBACK")
 }
