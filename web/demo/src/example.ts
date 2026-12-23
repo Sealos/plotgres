@@ -161,7 +161,7 @@ LIMIT 200`,
   },
 ];
 
-const welcome = "An invented shop, with orders until today. Open a card to see how it was asked, or press Edit to change this dashboard.";
+const welcome = "An invented shop, with orders until today. Press Edit to change this dashboard.";
 
 const dashboardName = "Coffee and tea";
 
