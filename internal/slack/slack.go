@@ -163,7 +163,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	s.log(r, slog.LevelInfo, "Slack connected", slog.String("method", string(settings.Method)))
+	s.log(r, slog.LevelInfo, "Slack settings saved", slog.String("method", string(settings.Method)))
 	s.write(w, &settings)
 }
 

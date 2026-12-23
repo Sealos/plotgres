@@ -136,7 +136,7 @@ function Messages() {
                   icon="mail"
                   detail={
                     <>
-                      To <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {describeRecipient(delivery)}
+                      {delivery.channel === "slack" ? "For" : "To"} <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {describeRecipient(delivery)}
                       {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
                     </>
                   }

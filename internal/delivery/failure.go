@@ -22,6 +22,14 @@ func (o *Outbox) hold(ctx context.Context, channel string, wait time.Duration) e
 		ON CONFLICT (channel) DO UPDATE SET until = greatest(p.until, excluded.until)`, channel, wait)
 }
 
+// EndPause lets messages go again, because the channel is another one now or not there any more.
+func EndPause(ctx context.Context, tx pgx.Tx, channel string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.delivery_pauses WHERE channel = $1", channel); err != nil {
+		return fmt.Errorf("end the pause of a channel: %w", err)
+	}
+	return nil
+}
+
 // finish records a failed attempt with sql, which returns the new status. $1 and $2 are the
 // message and the attempt. If there is no other attempt, its owner learns of it.
 func (o *Outbox) finish(ctx context.Context, d claimed, sql string, args ...any) error {
