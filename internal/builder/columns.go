@@ -10,44 +10,90 @@ import (
 	"github.com/Sealos/plotgres/internal/catalog"
 )
 
-// columns writes the select list, and fills the names of the result's columns. The
-// groups are the positions of the columns without an aggregate, which is shorter than
-// repeating them and cannot be mistaken for a column of a table.
-func (b *compiler) columns(query *Query) (selected, groups []string, nullable []bool) {
+// selection is what the columns of a definition are in SQL.
+type selection struct {
+	selected []string
+	// groups are the positions of the columns without an aggregate, which is shorter than
+	// repeating them and cannot be mistaken for a column of a table.
+	groups   []string
+	nullable []bool
+	fill     filling
+}
+
+// columns writes the select list, and fills the names of the result's columns.
+func (b *compiler) columns(query *Query) selection {
 	columns := b.definition.Columns
 	if len(columns) == 0 {
 		b.fail("columns", "must have at least one column")
 	}
 	if len(columns) == 0 || b.tooMany("columns", len(columns), maxColumns) {
-		return nil, nil, nil
+		return selection{}
 	}
-	aggregated := slices.ContainsFunc(columns, func(c Column) bool { return c.Aggregate != "" })
+	aggregated := b.isAggregated()
 	expressions := make([]expression, len(columns))
 	for i, c := range columns {
 		expressions[i] = b.column(fmt.Sprintf("columns[%d]", i), c, aggregated)
 	}
-	b.windows(expressions)
+	b.checkElements(aggregated)
 	query.Columns = b.names(expressions)
+	var list selection
+	isFilling := b.isFilling()
+	if isFilling && len(b.errors) == 0 {
+		// The window functions come after the periods were added, and use the names.
+		list.fill = b.filling(expressions, query.Columns)
+	}
+	b.windows(expressions)
 	if len(b.errors) > 0 {
-		return nil, nil, nil
+		return selection{}
 	}
 	for i, e := range expressions {
-		sql := e.sql
-		if !isPlain(columns[i]) || query.Columns[i] != columns[i].Column {
-			sql += " AS " + quoteIdentifier(query.Columns[i])
+		if isFilling {
+			list.fill.outer = append(list.fill.outer, named(e.sql, query.Columns[i], e.sql == quoteIdentifier(query.Columns[i])))
+			list.nullable = append(list.nullable, e.nullable)
+			continue
 		}
-		selected = append(selected, sql)
-		nullable = append(nullable, e.nullable)
-		if aggregated && columns[i].Aggregate == "" {
-			groups = append(groups, strconv.Itoa(i+1))
+		list.selected = append(list.selected, named(e.sql, query.Columns[i], isPlain(columns[i]) && query.Columns[i] == columns[i].Column))
+		list.nullable = append(list.nullable, e.nullable)
+	}
+	if isFilling {
+		list.selected = list.fill.inner
+	}
+	for i, c := range columns {
+		if aggregated && c.Aggregate == "" {
+			list.groups = append(list.groups, strconv.Itoa(i+1))
 		}
 	}
-	return selected, groups, nullable
+	return list
+}
+
+func named(sql, name string, hasName bool) string {
+	if hasName {
+		return sql
+	}
+	return sql + " AS " + quoteIdentifier(name)
+}
+
+// checkElements refuses arrays beside each other: PostgreSQL would pair their elements.
+func (b *compiler) checkElements(aggregated bool) {
+	found := false
+	for i, c := range b.definition.Columns {
+		if !c.EachElement {
+			continue
+		}
+		part := fmt.Sprintf("columns[%d].each_element", i)
+		switch {
+		case found:
+			b.fail(part, "can be used for only one column")
+		case !aggregated:
+			b.fail(part, "needs a calculation, because it forms groups")
+		}
+		found = true
+	}
 }
 
 // isPlain says that PostgreSQL names the column of the result like that of the table.
 func isPlain(c Column) bool {
-	return c.TimeBucket == "" && c.Aggregate == "" && len(c.JSONPath) == 0
+	return c.TimeBucket == "" && c.Aggregate == "" && len(c.JSONPath) == 0 && !c.EachElement
 }
 
 func (b *compiler) column(part string, c Column, aggregated bool) expression {
@@ -58,13 +104,17 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 		b.fail(part+".time_bucket", "cannot be combined with an aggregate")
 		return expression{}
 	}
-	if c.Alias == "" && c.Column == "" && len(c.JSONPath) == 0 && c.JSONType == "" {
+	if c.EachElement && (c.TimeBucket != "" || c.Aggregate != "") {
+		b.fail(part+".each_element", "cannot be combined with a time period or a calculation")
+		return expression{}
+	}
+	if c.Alias == "" && c.Column == "" && len(c.JSONPath) == 0 && c.JSONType == "" && !c.JSONLenient && !c.EachElement {
 		if c.Aggregate != Count {
 			b.fail(part+".column", "is required, except to count rows")
 			return expression{}
 		}
 		b.checkWindow(part, c, OptionsForRows())
-		return expression{sql: "count(*)", name: "count"}
+		return expression{sql: "count(*)", name: windowName("count", c)}
 	}
 	e, ok := b.field(part, c.Field)
 	if !ok {
@@ -83,6 +133,13 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 			sql = fmt.Sprintf("date_trunc('%s', %s::timestamp)::date", c.TimeBucket, e.sql)
 		}
 		return expression{sql: sql, name: e.name + "_" + string(c.TimeBucket), t: e.t, nullable: e.nullable}
+	case c.EachElement:
+		if !e.t.options().EachElement {
+			b.fail(part+".each_element", "needs a list whose values have an order")
+			return expression{}
+		}
+		e.sql, e.nullable = "unnest("+e.sql+")", true
+		return e
 	case c.Aggregate == "":
 		if aggregated && !e.t.groupable() {
 			b.fail(part+".column", "cannot form groups, because its type has no order")
@@ -113,10 +170,17 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 	}
 	return expression{
 		sql:      sql,
-		name:     string(c.Aggregate) + "_" + e.name,
+		name:     windowName(string(c.Aggregate)+"_"+e.name, c),
 		t:        e.t,
 		nullable: e.nullable && c.Aggregate != Count && c.Aggregate != CountDistinct,
 	}
+}
+
+func windowName(name string, c Column) string {
+	if c.WindowFunction == "" {
+		return name
+	}
+	return name + "_" + string(c.WindowFunction)
 }
 
 func (b *compiler) checkWindow(part string, c Column, options []AggregateOption) bool {
@@ -132,55 +196,114 @@ func (b *compiler) checkWindow(part string, c Column, options []AggregateOption)
 	return true
 }
 
-// windows wraps aggregates in their window functions.
-func (b *compiler) windows(expressions []expression) {
-	var buckets []expression
-	var others []string
+// groupsOf separates the columns that form groups into time buckets and others.
+func (b *compiler) groupsOf() (buckets, others []int) {
 	for i, c := range b.definition.Columns {
 		if c.TimeBucket != "" {
-			buckets = append(buckets, expressions[i])
+			buckets = append(buckets, i)
 		} else if c.Aggregate == "" {
-			others = append(others, expressions[i].sql)
+			others = append(others, i)
 		}
+	}
+	return buckets, others
+}
+
+const needsOneBucket = "needs exactly one date that forms groups, such as by month"
+
+// windows wraps aggregates in their window functions.
+func (b *compiler) windows(expressions []expression) {
+	bucketsAt, othersAt := b.groupsOf()
+	var others []string
+	for _, i := range othersAt {
+		others = append(others, expressions[i].sql)
+	}
+	var bucket expression
+	if len(bucketsAt) == 1 {
+		bucket = expressions[bucketsAt[0]]
 	}
 	for i, c := range b.definition.Columns {
 		e := &expressions[i]
 		if c.WindowFunction == "" || c.Aggregate == "" || e.sql == "" {
 			continue
 		}
-		e.name += "_" + string(c.WindowFunction)
-		if c.WindowFunction == PercentOfTotal {
-			total := fmt.Sprintf("NULLIF(sum(%s) OVER (), 0)", e.sql)
-			if c.Aggregate == Sum && e.t.isFloat() {
-				e.sql = e.sql + " / " + total + " * 100" // A hundred times the sum may not fit.
-			} else {
-				e.sql = "100.0 * " + e.sql + " / " + total // The division rounds, so it comes last.
+		part := fmt.Sprintf("columns[%d].window_function", i)
+		hasBucket := len(bucketsAt) == 1
+		switch c.WindowFunction {
+		case PercentOfTotal:
+			e.percentOf("", c.Aggregate)
+			continue
+		case PercentOfPeriod:
+			if !hasBucket {
+				b.fail(part, needsOneBucket)
+				continue
 			}
-			e.nullable = true
+			if len(others) == 0 {
+				b.fail(part, "needs another group besides the date, because each period would be 100 percent. Add a group, or choose another comparison")
+				continue
+			}
+			e.percentOf("PARTITION BY "+bucket.sql, c.Aggregate)
+			continue
+		case Rank:
+			over := "ORDER BY " + e.sql + " DESC"
+			if hasBucket && len(others) > 0 {
+				over = "PARTITION BY " + bucket.sql + " " + over
+			}
+			rank := fmt.Sprintf("rank() OVER (%s)", over)
+			if e.nullable {
+				rank = fmt.Sprintf("CASE WHEN %s IS NOT NULL THEN rank() OVER (%s NULLS LAST) END", e.sql, over)
+			}
+			e.sql = rank
+			continue
+		case RunningTotal, Change, ChangePercent:
+		}
+		if !hasBucket {
+			b.fail(part, needsOneBucket)
 			continue
 		}
-		if len(buckets) != 1 {
-			b.fail(fmt.Sprintf("columns[%d].window_function", i), "needs exactly one date that forms groups, such as by month")
-			continue
-		}
-		over := "ORDER BY " + buckets[0].sql
+		over := "ORDER BY " + bucket.sql
 		if len(others) > 0 {
 			over = "PARTITION BY " + strings.Join(others, ", ") + " " + over
 		}
 		if c.WindowFunction == RunningTotal {
 			e.sql = fmt.Sprintf("sum(%s) OVER (%s)", e.sql, over)
-		} else {
-			current := e.sql
-			if integerBits[e.t.name] != 0 && (c.Aggregate == Minimum || c.Aggregate == Maximum) {
-				current += "::numeric" // The difference may not fit the type of the column.
-			}
-			e.sql = fmt.Sprintf("%s - lag(%s) OVER (%s)", current, e.sql, over)
-			if buckets[0].nullable { // The last period does not come before the rows without a time.
-				e.sql = fmt.Sprintf("CASE WHEN %s IS NOT NULL THEN %s END", buckets[0].sql, e.sql)
-			}
-			e.nullable = true
+			continue
 		}
+		current, before := e.sql, fmt.Sprintf("lag(%s) OVER (%s)", e.sql, over)
+		isWide := integerBits[e.t.name] != 0 && (c.Aggregate == Minimum || c.Aggregate == Maximum)
+		if isWide {
+			current += "::numeric" // The difference may not fit the type of the column.
+		}
+		e.sql = current + " - " + before
+		if c.WindowFunction == ChangePercent {
+			if isWide { // The smallest integer has no absolute value.
+				before += "::numeric"
+			}
+			size := "NULLIF(abs(" + before + "), 0)"
+			if e.t.isFloat() && c.Aggregate != Count && c.Aggregate != CountDistinct {
+				e.sql = "(" + e.sql + ") / " + size + " * 100" // As for a percent of the total.
+			} else {
+				e.sql = "100.0 * (" + e.sql + ") / " + size
+			}
+		}
+		// The row before is not always the period before: one can be missing between them.
+		isNext := fmt.Sprintf("%s = %s", stepsOf(b.definition.Columns[bucketsAt[0]].TimeBucket, bucket.t).after(fmt.Sprintf("lag(%s) OVER (%s)", bucket.sql, over)), bucket.sql)
+		if bucket.nullable { // Not after the last one either: the latest time of PostgreSQL has none.
+			isNext = bucket.sql + " IS NOT NULL AND " + isNext
+		}
+		e.sql = fmt.Sprintf("CASE WHEN %s THEN %s END", isNext, e.sql)
+		e.nullable = true
 	}
+}
+
+// percentOf divides a sum or a count by that of all rows in the partition.
+func (e *expression) percentOf(partition string, aggregate Aggregate) {
+	total := fmt.Sprintf("NULLIF(sum(%s) OVER (%s), 0)", e.sql, partition)
+	if aggregate == Sum && e.t.isFloat() {
+		e.sql = e.sql + " / " + total + " * 100" // A hundred times the sum may not fit.
+	} else {
+		e.sql = "100.0 * " + e.sql + " / " + total // The division rounds, so it comes last.
+	}
+	e.nullable = true
 }
 
 // names returns the labels, and makes a unique name where there is none.

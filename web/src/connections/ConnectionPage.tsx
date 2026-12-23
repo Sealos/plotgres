@@ -6,6 +6,7 @@ import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { SchemaBrowser } from "../schema/SchemaBrowser";
+import { useTablePreview } from "../schema/TablePreview";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { EmptyState, Tabs } from "../ui";
@@ -98,5 +99,11 @@ function Connection({ connection, section }: { connection: ConnectionSummary; se
 
 function Schema({ connectionId }: { connectionId: string }) {
   const schema = useSchema(connectionId);
-  return <div className={styles.schema}><SchemaBrowser {...schema} /></div>;
+  const { preview, onPreview } = useTablePreview(connectionId);
+  return (
+    <>
+      <div className={styles.schema}><SchemaBrowser {...schema} onPreview={onPreview} /></div>
+      {preview}
+    </>
+  );
 }

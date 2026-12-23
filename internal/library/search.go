@@ -1,7 +1,9 @@
 package library
 
 import (
+	"context"
 	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +15,9 @@ import (
 const (
 	maxSearch = 200 // characters
 	maxFound  = 1000
+
+	// Everything is for who goes on with all that Find finds.
+	Everything = math.MaxInt32
 )
 
 // plain is SQL that makes words of a text: punctuation becomes a space, as in the columns search and sql_search.
@@ -28,14 +33,14 @@ func vector(text string) string {
 var asked = `to_tsquery('simple', (
 	SELECT string_agg('''' || word || ''':*', ' & ') FROM regexp_split_to_table(` + plain("$1::text") + `, '\s+') word WHERE word <> ''))`
 
-// find answers with what has all words of the parameter q: in its name, its description, its tags, the names of its
-// author, its owner and its connection, and in its SQL for those who may see that. The best comes first.
+// Find returns what has all words of a text: in its name, its description, its tags, the names of its
+// author, its owner and its connection, and in its SQL for those who may see that. The best comes first, and at most
+// this many.
 //
 // It reads everything that the user may see. No index could combine these texts, and with 10,000 questions it takes
 // about 150 ms, because the words of the items are stored.
-func (s *Service) find(w http.ResponseWriter, r *http.Request) {
-	ctx, user, text := r.Context(), server.CurrentUser(r.Context()), r.URL.Query().Get("q")
-	found := []reference{}
+func (s *Service) Find(ctx context.Context, user server.User, text string, most int) ([]Reference, error) {
+	found := []Reference{}
 	err := server.CheckText("search", text, 0, maxSearch)
 	var levels access.Levels
 	if err == nil {
@@ -63,15 +68,23 @@ func (s *Service) find(w http.ResponseWriter, r *http.Request) {
 				JOIN people o ON o.id = `+OwnerOf("d")+`
 				WHERE `+Listed("d", "$2")+`)
 			SELECT kind, id::text FROM texts, asked WHERE words @@ query
-			ORDER BY ts_rank(words, query) DESC, id LIMIT `+fmt.Sprint(maxFound),
+			ORDER BY ts_rank(words, query) DESC, id LIMIT `+fmt.Sprint(most),
 			text, user.ID, levels.Allowing(access.View), levels.Allowing(access.SQL))
-		found, err = pgx.CollectRows(rows, pgx.RowToStructByPos[reference])
+		found, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Reference])
 	}
 	if err != nil {
-		s.fail(w, r, fmt.Errorf("search the library: %w", err))
+		return nil, fmt.Errorf("search the library: %w", err)
+	}
+	return found, nil
+}
+
+func (s *Service) find(w http.ResponseWriter, r *http.Request) {
+	found, err := s.Find(r.Context(), server.CurrentUser(r.Context()), r.URL.Query().Get("q"), maxFound)
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
-		Items []reference `json:"items"`
+		Items []Reference `json:"items"`
 	}{found})
 }

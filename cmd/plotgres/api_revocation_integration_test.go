@@ -263,7 +263,11 @@ func (p *person) sendLate(method, path string, body any, change func()) answer {
 	}
 	r.ContentLength = int64(len(encoded))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+	if p.token != "" {
+		r.Header.Set("Authorization", "Bearer "+p.token)
+	} else {
+		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+	}
 	r.Header.Set("Expect", "100-continue")
 	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}}
 	response, err := client.Do(r)
@@ -297,6 +301,7 @@ func TestReadingForTheBuilderEndsWithTheAccess(t *testing.T) {
 		"run":     {"POST", "/builder/run", object{"definition": countItems}, true},
 		"schema":  {"GET", "/schema", nil, true},
 		"refresh": {"POST", "/schema/refresh", object{}, true},
+		"view":    {"GET", "/materialized-view?schema=public&name=stock", nil, true},
 	} {
 		for how, end := range map[string]struct {
 			sql    string
@@ -312,7 +317,7 @@ func TestReadingForTheBuilderEndsWithTheAccess(t *testing.T) {
 				t.Fatal(err)
 			}
 			if request.locks {
-				if _, err := tx.Exec(t.Context(), "LOCK TABLE pg_catalog.pg_description IN ACCESS EXCLUSIVE MODE"); err != nil {
+				if _, err := tx.Exec(t.Context(), "REFRESH MATERIALIZED VIEW stock; LOCK TABLE pg_catalog.pg_description IN ACCESS EXCLUSIVE MODE"); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -53,6 +53,10 @@ type SQLError struct {
 	// can then have its address and the user there, which only administrators may know.
 	Foreign ForeignFailure
 
+	// NotFilled is true if the statement reads a materialized view that was never
+	// refreshed. The SQLSTATE of that has other meanings too.
+	NotFilled bool
+
 	timedOut bool
 }
 
@@ -105,7 +109,10 @@ func shorten(text string) string {
 	return text[:end] + "…" // A copy, so the whole text can be freed.
 }
 
-const queryCanceled = "57014"
+const (
+	queryCanceled          = "57014"
+	notInPrerequisiteState = "55000"
+)
 
 // classify turns any failure of an execution into one of the errors above or a
 // *pgdial.Error. ctx is the context of the execution.
@@ -124,6 +131,8 @@ func classify(ctx context.Context, err error) error {
 			Hint:     shorten(server.Hint),
 			Position: int(server.Position),
 			Foreign:  foreignFailure(server),
+			// The name of the function in PostgreSQL, because the message is translated.
+			NotFilled: server.Code == notInPrerequisiteState && server.Routine == "ExecOpenScanRelation",
 		}
 	}
 	if ctx.Err() != nil {

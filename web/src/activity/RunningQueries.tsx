@@ -11,7 +11,7 @@ import type { HistoryPage } from "../runs/history";
 import { useSession } from "../session/session";
 import { Button, EmptyState, useToast } from "../ui";
 import styles from "./activity.module.css";
-import { QueryTable } from "./QueryTable";
+import { QueryTable, whoRan } from "./QueryTable";
 
 const refreshSeconds = 5;
 
@@ -26,7 +26,8 @@ export function RunningQueries() {
   const region = useRef<HTMLDivElement>(null);
   useAutoRefresh({ seconds: refreshSeconds, busy: loading, refresh: reload });
 
-  const cancel = async ({ id, user }: HistoryEntry) => {
+  const cancel = async (entry: HistoryEntry) => {
+    const { id } = entry;
     const moveFocus = holdFocus();
     const ended = (message: string) => {
       setCancelled((ids) => new Set(ids).add(id));
@@ -36,11 +37,11 @@ export function RunningQueries() {
     setAsked((ids) => new Set(ids).add(id));
     try {
       await api.request(`/api/executions/${id}/cancel`, { method: "POST" });
-      ended(`The query of ${user.name} is being cancelled.`);
+      ended(`The query of ${whoRan(entry)} is being cancelled.`);
     } catch (error) {
       const failure = toApiError(error);
       if (failure.status === 404) {
-        ended(`The query of ${user.name} had already ended.`);
+        ended(`The query of ${whoRan(entry)} had already ended.`);
       } else {
         toast("error", `The query was not cancelled. ${describeError(error)}`);
         if (failure.status === 403) {
@@ -69,7 +70,7 @@ export function RunningQueries() {
                 cell: (entry) => cancelled.has(entry.id) ? "Cancelling" : (
                   <Button
                     icon="stop"
-                    aria-label={`Cancel the query of ${entry.user.name}`}
+                    aria-label={`Cancel the query of ${whoRan(entry)}`}
                     pending={asked.has(entry.id)}
                     onClick={() => { void cancel(entry); }}
                   >

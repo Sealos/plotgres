@@ -105,6 +105,11 @@ func (c *Compiler) Compile(r *http.Request, connectionID string, d builder.Defin
 
 func (c *Compiler) compile(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter, renew bool) (*builder.Query, error) {
 	d.Parameters = builderParameters(declared)
+	return c.with(r, connectionID, renew, func(known *catalog.Catalog) (*builder.Query, error) { return builder.Compile(known, d) })
+}
+
+// with makes a query from what the role of the connection can read.
+func (c *Compiler) with(r *http.Request, connectionID string, renew bool, build func(*catalog.Catalog) (*builder.Query, error)) (*builder.Query, error) {
 	load := c.catalogs.Load
 	if renew {
 		load = c.catalogs.Renew
@@ -116,11 +121,11 @@ func (c *Compiler) compile(r *http.Request, connectionID string, d builder.Defin
 		}
 		return nil, err
 	}
-	query, err := builder.Compile(known, d)
+	query, err := build(known)
 	var problems builder.Errors
 	if errors.As(err, &problems) && problems.Missing() && !renew && time.Since(known.LoadedAt) > renewAfter && c.MayRebuild(connectionID, "") {
 		// It may have been created since.
-		return c.compile(r, connectionID, d, declared, true)
+		return c.with(r, connectionID, true, build)
 	}
 	if problems != nil {
 		return nil, Problems{problems}
@@ -150,11 +155,25 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	if err != nil {
 		return Built{}, err
 	}
-	built := Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: statement.SQL}}
+	built := Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: statement.SQL, TellsGaps: statement.TellsGaps}}
 	for _, value := range statement.Values {
 		built.Statement.Values = append(built.Statement.Values, &value)
 	}
 	return built, nil
+}
+
+// previewRows is how many rows of a table somebody sees without a question.
+const previewRows = 100
+
+// Preview is Build for the first rows of a table.
+func (c *Compiler) Preview(r *http.Request, connectionID, schema, table string, renew bool) (Built, error) {
+	query, err := c.with(r, connectionID, renew, func(known *catalog.Catalog) (*builder.Query, error) {
+		return builder.Preview(known, schema, table, previewRows)
+	})
+	if err != nil {
+		return Built{}, err
+	}
+	return Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: query.SQL()}}, nil
 }
 
 func bind(query *builder.Query, given map[string]string) (builder.Statement, error) {

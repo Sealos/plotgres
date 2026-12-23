@@ -40,6 +40,7 @@ var subjects = map[string]string{
 	"operands":        "The filter",
 	"parameter":       "The parameter",
 	"row_limit":       "The number of rows",
+	"each_element":    "Each value of a list",
 }
 
 // elements are the same for one entry of a list.

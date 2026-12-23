@@ -81,6 +81,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		TrustedProxies: cfg.TrustedProxies,
 		PublicOrigin:   cfg.PublicOrigin,
 		Authenticate:   app.authentication.Authenticate,
+		EnterToken:     app.tokens.Enter,
 		Ready:          metadata.Ping,
 		Started:        started.Load,
 		WebApp:         web.Files(),
@@ -104,6 +105,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		}
 		app.samlProvider.Load(ctx)
 		app.authentication.WarnIfLockedOut(ctx)
+		app.tokens.WarnIfUnwatched(ctx)
 		started.Store(true)
 		return nil
 	}, app.background, app.close)

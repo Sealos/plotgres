@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 
 import { isAborted } from "../api/errors";
 import { useSession } from "../session/session";
-import { Button, IconButton, Select } from "../ui";
+import { Button, Checkbox, IconButton, Select } from "../ui";
 import { useBuilding } from "./context";
 import type { Field, JsonType } from "./definition";
 import styles from "./JsonPath.module.css";
@@ -12,6 +12,13 @@ import { keyName } from "./words";
 interface Key {
   key: string;
   types: readonly string[];
+  /** How many of the rows that were looked at have it. */
+  rows?: number;
+  /** The type that (nearly) all of its values can be read as. */
+  read_as?: JsonType;
+  /** How many of the values are not null, and how many of them would be empty as each type. */
+  values?: number;
+  unfit?: Readonly<Record<Exclude<JsonType, "text">, number>>;
 }
 
 const typeNames: Record<JsonType, string> = {
@@ -22,10 +29,27 @@ const typeNames: Record<JsonType, string> = {
   timestamp: "Date and time",
 };
 
-/** The type that fits what was seen. A date in JSON is a text, so only a person knows. */
-function guessType({ types }: Pick<Key, "types">): JsonType {
-  const seen = types.filter((type) => type !== "null");
-  return seen.length === 1 && (seen[0] === "number" || seen[0] === "boolean") ? seen[0] : "text";
+/** What a value that does not fit is not. */
+const fittingNames: Record<Exclude<JsonType, "text">, string> = { number: "a number", boolean: "true or false", date: "a date", timestamp: "a time" };
+
+/** How it is read when it is chosen. Nobody knows about a name that was typed. */
+const typeOf = (key: Key | undefined): JsonType => key?.read_as ?? "text";
+
+const unfitOf = (key: Key | undefined, type: JsonType | "") => (type === "" || type === "text" ? 0 : (key?.unfit?.[type] ?? 0));
+
+/** How it will be read, and in how many of the rows it is. */
+function detailOf(key: Key, rows: number | undefined): string {
+  const type = typeOf(key);
+  const unfit = unfitOf(key, type);
+  const what = [
+    type === "text" && isObject(key) ? "has values inside" : type === "text" && isList(key) ? "list, read as text" : typeNames[type].toLowerCase(),
+    ...(unfit > 0 ? [`${unfit.toLocaleString("en")} of ${(key.values ?? 0).toLocaleString("en")} do not fit`] : []),
+  ].join(", ");
+  if (key.rows === undefined || rows === undefined || rows === 0) {
+    return what;
+  }
+  const share = Math.round((key.rows / rows) * 100);
+  return `${what}, in ${share === 0 ? "under 1" : String(share === 100 && key.rows < rows ? 99 : share)} %`;
 }
 
 const isNull = ({ types }: Pick<Key, "types">) => types.every((type) => type === "null");
@@ -33,28 +57,28 @@ const isObject = ({ types }: Pick<Key, "types">) => types.includes("object");
 const isList = ({ types }: Pick<Key, "types">) => types.includes("array");
 
 /** Chooses a value inside a JSON column, key by key, from what some of the rows have. */
-export function JsonPath({ field, onChange }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type">) => void }) {
+export function JsonPath({ field, onChange }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type" | "json_lenient">) => void }) {
   const { api } = useSession();
   const { connectionId, definition } = useBuilding();
   const id = useId();
   const [typed, setTyped] = useState("");
   /** The last key, if it was chosen here and some rows have it. Otherwise only the person knows what is inside. */
   const [last, setLast] = useState<Key>();
-  const [found, setFound] = useState<{ about: string; keys: readonly Key[] }>();
-  const { json_path: path, json_type: type } = field;
+  const [found, setFound] = useState<{ about: string; keys: readonly Key[]; rows?: number | undefined }>();
+  const { json_path: path, json_type: type, json_lenient: isLenient } = field;
   const use = [definition.source, ...definition.joins].find(({ alias }) => alias === field.alias);
   const about = JSON.stringify({ schema: use?.schema, table: use?.table, column: field.column, path });
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    api.request<{ keys: readonly Key[] }>(`/api/connections/${connectionId}/builder/json-keys`, {
+    api.request<{ keys: readonly Key[]; rows?: number }>(`/api/connections/${connectionId}/builder/json-keys`, {
       method: "POST",
       body: JSON.parse(about) as unknown,
       signal,
     }).then(
-      ({ keys }) => {
+      ({ keys, rows }) => {
         if (!signal.aborted) {
-          setFound({ about, keys });
+          setFound({ about, keys, rows });
         }
       },
       (error: unknown) => {
@@ -69,10 +93,14 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
   const isKnown = found?.about === about;
   const keys = isKnown ? found.keys : [];
 
+  /** One value that does not fit should not stop everything, unless somebody wants that. */
+  const readAs = (json_path: readonly string[], json_type: JsonType | "") => {
+    onChange({ json_path, json_type, json_lenient: json_type !== "" && json_type !== "text" });
+  };
   const add = (key: string) => {
     const seen = keys.find((known) => known.key === key);
     setLast(seen);
-    onChange({ json_path: [...path, key], json_type: guessType(seen ?? { types: [] }) });
+    readAs([...path, key], typeOf(seen));
     setTyped("");
   };
   const addTyped = () => {
@@ -80,6 +108,8 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
       add(typed);
     }
   };
+
+  const unfit = unfitOf(last, type);
 
   // Only some rows were looked at, so there can be keys that are not known. Nothing is inside of a number or a text.
   const canGoOn = keys.length > 0 || last === undefined || isNull(last) || isObject(last) || isList(last);
@@ -96,7 +126,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
             onClick={() => {
               const shorter = path.slice(0, -1);
               setLast(undefined);
-              onChange({ json_path: shorter, json_type: shorter.length === 0 ? "" : "text" });
+              readAs(shorter, shorter.length === 0 ? "" : "text");
             }}
           />
         </p>
@@ -106,7 +136,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           label="Search the values inside"
           groups={[{
             label: path.length === 0 ? field.column : keyName(path.at(-1) ?? ""),
-            options: keys.map((key) => ({ key: key.key, label: keyName(key.key), detail: isObject(key) ? "has values inside" : key.types.join(", ") })),
+            options: keys.map((key) => ({ key: key.key, label: keyName(key.key), detail: detailOf(key, found?.rows) })),
           }]}
           empty=""
           onChoose={add}
@@ -141,8 +171,23 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           label="Read it as"
           value={type}
           options={Object.entries(typeNames).map(([value, label]) => ({ value, label }))}
-          onChange={(event) => { onChange({ json_path: path, json_type: event.target.value as JsonType }); }}
+          onChange={(event) => { readAs(path, event.target.value as JsonType); }}
         />
+      )}
+      {type !== "" && type !== "text" && (
+        <Checkbox
+          name="json-lenient"
+          label={`Leave a value empty if it is not ${fittingNames[type]}`}
+          hint={[
+            ...(unfit > 0 ? [`${unfit.toLocaleString("en")} of ${(last?.values ?? 0).toLocaleString("en")} values that were looked at ${unfit === 1 ? "is" : "are"} not.`] : []),
+            ...(isLenient ? [] : ["Such a value now stops the query with an error."]),
+          ].join(" ") || undefined}
+          checked={isLenient}
+          onChange={(event) => { onChange({ json_path: path, json_type: type, json_lenient: event.target.checked }); }}
+        />
+      )}
+      {keys.length > 0 && path.length === 0 && found?.rows !== undefined && (
+        <p className={styles.sample}>{`Found in ${found.rows.toLocaleString("en")} rows. Others can have more.`}</p>
       )}
     </div>
   );

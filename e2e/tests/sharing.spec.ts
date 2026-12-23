@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import type { Browser, Page } from "@playwright/test";
 
+import { expectAccessible } from "../accessibility.ts";
 import { accounts, url } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 import { chart, type Library, unique } from "../library.ts";
@@ -116,6 +117,7 @@ test.describe("as an editor", () => {
     await expect(visitor.getByRole("navigation")).toHaveCount(0);
     await expect(visitor.getByRole("link")).toHaveCount(0);
     await screenshot(visitor, "shared");
+    await expectAccessible(visitor, async () => { await expect(card(visitor, "Revenue by month").getByRole("img")).toBeVisible(); });
     // The token is in no address that a server or a proxy writes down, and the app stays away.
     const requests = await Promise.all(sent);
     expect(requests.length).toBeGreaterThan(5);

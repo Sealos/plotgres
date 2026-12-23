@@ -1,4 +1,5 @@
 import type { Catalog } from "../sql/catalog";
+import { MaterializedViewWarning } from "../schema/MaterializedView";
 import { Button, Checkbox, Icon, IconButton, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type JoinSuggestion, noticesAt } from "./choices";
@@ -22,7 +23,7 @@ const suggestionKey = (index: number) => `suggestion ${String(index)}`;
 
 /** The table that is asked, and those that belong to it. */
 export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
-  const { definition, onChange, tables, joinSuggestions: suggestions, problems, multiplyingJoins, setOpen } = useBuilding();
+  const { connectionId, isAnswered, definition, onChange, tables, joinSuggestions: suggestions, problems, multiplyingJoins, setOpen } = useBuilding();
   const { source, joins } = definition;
   const isOnLeft = ({ join, foreign_key: name }: JoinSuggestion) =>
     tables.table(join.left_alias)?.foreign_keys?.some((key) => key.name === name && String(key.columns) === String(join.left_columns)) === true;
@@ -97,6 +98,9 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
               trigger={(props) => <Button {...props} variant="quiet">Change<span className="visually-hidden"> the table</span></Button>}
             />
           </div>
+          {!isAnswered && [source, ...joins].map(({ alias, schema, table }) => tables.table(alias)?.kind === "materialized_view" && (
+            <MaterializedViewWarning key={`${alias} ${catalog?.loaded_at ?? ""}`} connectionId={connectionId} schema={schema} name={table} />
+          ))}
           {wrong.map(({ message }) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
         </li>
         {joins.map((join, index) => (

@@ -272,6 +272,14 @@ func (b *compiler) warnings() []Warning {
 		if start == "" {
 			start = b.definition.Source.Alias // Counting rows means those of the source.
 		}
+		if at := slices.IndexFunc(b.definition.Columns, func(c Column) bool { return c.EachElement }); at >= 0 &&
+			(c.WindowFunction == PercentOfTotal || c.WindowFunction == PercentOfPeriod) {
+			warnings = append(warnings, Warning{
+				Part: fmt.Sprintf("columns[%d]", i),
+				Message: fmt.Sprintf("A row with several values in %s counts for each of them, also in the total that this is a percentage of.",
+					b.definition.Columns[at].Column),
+			})
+		}
 		if other := b.multipliedBy(start, ""); other != "" {
 			warnings = append(warnings, Warning{
 				Part: fmt.Sprintf("columns[%d]", i),

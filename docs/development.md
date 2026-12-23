@@ -24,6 +24,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
 | `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
@@ -75,6 +76,9 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/alerts` | Alerts on the results of questions: conditions, checks and their messages |
 | `internal/reports` | Scheduled reports of dashboards: what they have, and their messages |
 | `internal/recipients` | To whom alerts and reports go |
+| `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
+| `internal/publicapi` | The versioned API for programs, and its OpenAPI description |
+| `internal/mcp` | The MCP server, and its tools |
 | `internal/sharing` | Public links: the settings, the links, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
@@ -103,6 +107,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/library` | The page with all folders, and the dialogs for moving and deleting |
 | `web/src/sharing` | The dialog to share a dashboard, and the list of public links |
+| `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
@@ -139,6 +144,7 @@ server.Route{
 ```
 
 - `Access` is required: `Public`, `SignedIn`, `Editor`, `Administrator`, or `PublicLink` for visitors, where nobody looks at the session. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
+- With `Scopes`, a route is for [access tokens](#the-public-api) and nothing else. Without, it knows no tokens.
 - A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
@@ -203,6 +209,21 @@ server.Route{
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.
 - If a dashboard, a card or a connection gets a new rule for who may see it, visitors have to follow it. `api_sharing_integration_test.go` has a test for each way in which a link ends.
 - What `web/src/shared` imports gets into the page for visitors. The build fails if that is the router, the session, the shell or the editor.
+
+## The public API
+
+[ADR 23](adr/0023-public-api.md) has the reasons.
+
+- **`internal/publicapi` is a promise.** Add addresses and fields, but never remove or rename one. To add an address, add it to `endpoints` and to the table in `cmd/plotgres/api_tokens_integration_test.go`, and write the description again with `go test ./internal/publicapi -update`.
+- A request with a token has a `server.User` with `Token` in the place of a session. `internal/access` knows what that means. If you check access in the usual ways, it holds for tokens too.
+- With a service token, `User.ID` is that of the token, and is in no table of users. Use `User.PersonID()` for a column that refers to a person: it is nil then. `audit.CurrentUser` does so too.
+- No token has the role of an administrator, so a check for that role always refuses them.
+- What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
+- `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
+- With `InspectsToken`, a route has limits of its own, so that it also answers a token that is at those for its other requests.
+- A tool of the MCP server needs a scope and the sentence `asData` in its description. It must not change anything. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
+- The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
+- `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.
 
 ## Users and sessions
 
@@ -336,6 +357,7 @@ test.describe("as a viewer", () => {
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
 - `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
 - `mailTo` in `mail.ts` waits for an email and returns it. Everything that Plotgres sends goes to [Mailpit](https://mailpit.axllent.org), a real SMTP server that asks for TLS and a password. Only `example.com` may get email.
+- `expectAccessible(page, ready)` in `accessibility.ts` looks at a screen with [axe](https://github.com/dequelabs/axe-core), on a desktop and on a phone, in light and dark. `tests/accessibility.spec.ts` does it for the main screens: add new ones there. Repair what it finds. If something has to stay, exclude it by its rule and its place, with the reason beside it. Where axe cannot decide whether the contrast is enough, the output of the test names the place, and the test does not fail: look at it yourself. A program finds only a part of the problems, so also try a new screen with the keyboard.
 - After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
 
 ### Sample database
@@ -385,6 +407,16 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.
 - pnpm refuses package versions younger than three days.
 - `packageManager` in each `package.json` has the hash of pnpm, which Corepack checks when it builds the image. Dependabot does not update pnpm: run `corepack use pnpm@<version>` in `web`, `website` and `e2e`.
+
+## The guides on a clean machine
+
+`make quick-start` does what [installation](installation.md) and [getting started](getting-started.md) say, on machines on which nothing was installed before. Each is a container with a Docker of its own, so it needs a Docker that allows `--privileged`, and downloads the images each time. It takes about five minutes.
+
+- Every command comes from the documents. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
+- It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, and once with a database that Plotgres shares on PostgreSQL 14. Each time it makes a backup, restores it, updates and removes everything.
+- What people do in the browser is done with the API. The server that is there already has no certificate of a public authority, so that part uses a private network and `sslmode=disable`, as the document allows.
+- A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
+- `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
 
 ## Known vulnerabilities
 

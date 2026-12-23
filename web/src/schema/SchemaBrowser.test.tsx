@@ -69,6 +69,19 @@ describe("SchemaBrowser", () => {
     expect(names()).not.toContain("Order Date");
   });
 
+  it("offers the rows of a table, and only of a table", () => {
+    const onPreview = vi.fn();
+    open({ onPreview });
+    press("ArrowDown", "ArrowUp");
+    expect(active()?.textContent).toContain("public");
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+    press("o");
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(onPreview).toHaveBeenCalledWith("public", expect.objectContaining({ name: "orders" }));
+    press("ArrowRight", "ArrowRight");
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+  });
+
   it("inserts names with their schema where it is needed", () => {
     const { onInsert } = open();
     fireEvent.click(screen.getByRole("treeitem", { name: /Stock/ }));

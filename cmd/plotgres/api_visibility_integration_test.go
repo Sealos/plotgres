@@ -87,6 +87,16 @@ func (o observed) listed() bool { return o.seen() && o.place != ofOthers }
 // sent is whether it may go to other people because of the observer. It is the same as for lists.
 func (o observed) sent() bool { return o.listed() }
 
+// forToken is what a personal token of the observer sees. It is what they would have in a list: nobody administers
+// with a token.
+func (o observed) forToken() bool { return o.listed() }
+
+// forService is what a service token with the role and the grant of the observer sees. The default of the
+// connection is not for it. A dashboard needs no access here either.
+func (o observed) forService() bool {
+	return !o.archived && o.place == inTeam && (o.kind == "dashboard" || o.of.grant != "" && o.of.grant != access.None)
+}
+
 func (o observed) public() bool {
 	return !o.archived && o.place == inTeam && o.of.role != server.RoleViewer && o.reaches(access.View)
 }
@@ -113,12 +123,13 @@ func (c *comparison) say(part string, o observed, got, want bool) {
 // agree, for everyone and everything.
 func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 	t.Parallel()
-	c := &comparison{asked: map[string]int{}, api: newAPI(t, withMail((&testsmtp.Server{}).Start(t)), publicLinksOn, func(c *config.Config) { c.HistoryRows = 10_000 })}
+	c := &comparison{asked: map[string]int{}, api: newAPI(t, withMail((&testsmtp.Server{}).Start(t)), publicLinksOn, tokensOn, func(c *config.Config) { c.HistoryRows = 10_000 })}
 	c.build()
 	c.askOpen()
 	c.askLists()
 	c.askGo()
 	c.askVisitors()
+	c.askTokens()
 	c.askTags()
 	c.askJobs()
 
@@ -133,7 +144,7 @@ func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 	if questions != 3*5*3*2 || dashboards != questions {
 		t.Errorf("%d questions and %d dashboards", questions, dashboards)
 	}
-	if len(c.asked) < 43 {
+	if len(c.asked) < 44+2*13 {
 		t.Errorf("only %d parts were asked", len(c.asked))
 	}
 	for part, n := range c.asked {
@@ -306,6 +317,7 @@ func (c *comparison) askLists() {
 			c.say("the list of what is scheduled about a "+o.kind, o, scheduled[o.kind][o.id], o.seen())
 			if o.kind == "question" {
 				c.say("the history", o, history[o.id], o.seen())
+				c.say("the search in the history", o, len(p.history("/api/executions?q="+o.name)) > 0, o.seen())
 			}
 			if archive != nil {
 				c.say("the archive", o, archive[o.id], o.archived && o.mayKnow() && o.reaches(access.SQL))
@@ -433,6 +445,73 @@ func (c *comparison) askVisitors() {
 			usage := o.of.send("GET", "/api/dashboards/"+o.id+"/usage", nil).want(http.StatusOK).decode()
 			c.say("the number of public links", o, usage["public_links"] == 1.0, o.public())
 		}
+	}
+}
+
+// askTokens asks everything that accepts a token, with one of each observer and with one of nobody that has the
+// same role and grant.
+func (c *comparison) askTokens() {
+	c.t.Helper()
+	for _, p := range c.people {
+		for _, kind := range []string{"question", "dashboard"} { // Each token has a limit for its requests.
+			c.askToken("a personal token", p, kind, p.issue("Program", "library:read"), server.User{ID: p.id, Role: p.role}, observed.forToken)
+			if p.role == server.RoleAdministrator {
+				continue // There is no such service token.
+			}
+			grants := []string{}
+			if p.grant != "" && p.grant != access.None {
+				grants = []string{c.connection, string(access.View)}
+				if p.role == server.RoleEditor {
+					grants[1] = string(p.grant)
+				}
+			}
+			token := c.service("Service", string(p.role), []string{"library:read"}, grants...)
+			c.askToken("a service token", p, kind, token, server.User{ID: token.id, Role: p.role}, observed.forService)
+		}
+	}
+}
+
+func (c *comparison) askToken(who string, p *observer, kind string, token *person, user server.User, sees func(observed) bool) {
+	c.t.Helper()
+	listed := map[any]bool{}
+	for path := "/api/v1/" + kind + "s?limit=200"; path != ""; {
+		page := token.send("GET", path, nil).want(http.StatusOK).decode()
+		for _, item := range page[kind+"s"].([]any) {
+			listed[item.(object)["id"]] = true
+		}
+		path = ""
+		if next, more := page["next_after"].(string); more {
+			path = "/api/v1/" + kind + "s?limit=200&after=" + next
+		}
+	}
+	user.Token = &server.Token{ID: token.id, Service: who == "a service token", AlwaysOn: true}
+	uses, things := map[string]access.Use{}, map[string]observed{}
+	for _, o := range c.things {
+		if o.of != p || o.kind != kind {
+			continue
+		}
+		path := "/api/v1/" + kind + "s/" + o.id
+		c.say("the list of "+kind+"s for "+who, o, listed[o.id], sees(o))
+		c.say("GET a "+kind+" with "+who, o, c.found(o, token.send("GET", path, nil)), sees(o))
+		c.say("the tool to read a "+kind+" with "+who, o, !token.tool("get_"+kind, object{"id": o.id}).failed, sees(o))
+		c.say("the search for a "+kind+" with "+who, o, strings.Contains(token.send("GET", "/api/v1/"+kind+"s?q="+o.name, nil).want(http.StatusOK).body, o.id), sees(o))
+		c.say("the tool to search with "+who, o, strings.Contains(token.tool("search", object{"query": o.name}).text, o.id), sees(o))
+		if kind == "dashboard" {
+			continue
+		}
+		uses[o.id], things[o.id] = access.UseBy(user, access.Need{ConnectionID: c.connection, Level: access.View, QuestionID: o.id}), o
+		c.say("running a question with "+who, o, c.found(o, token.send("POST", path+"/run", object{})), sees(o))
+		card := token.send("GET", "/api/v1/dashboards/"+o.frame, nil).want(http.StatusOK).decode()["cards"].([]any)[0].(object)
+		c.say("a card for "+who, o, card["question"] != nil, sees(o))
+		run := token.send("POST", "/api/v1/dashboards/"+o.frame+"/cards/"+card["id"].(string)+"/run", object{})
+		c.say("running a card with "+who, o, c.found(o, run), sees(o))
+	}
+	ended, err := access.Ended(c.t.Context(), c.pool, uses)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for key, o := range things {
+		c.say("access.Ended for "+who, o, !slices.Contains(ended, key), sees(o))
 	}
 }
 
