@@ -24,6 +24,7 @@ import (
 	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
 )
 
@@ -42,6 +43,7 @@ type modules struct {
 	retention      *retention.Job
 	results        *results.Service
 	email          *email.Service
+	slack          *slack.Service
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
 }
@@ -61,10 +63,9 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	db := metadata.Pool()
 	providers := openid.Providers(cfg.SignIn.Providers)
-	var (
-		sender   *email.Sender
-		channels []delivery.Channel
-	)
+	var sender *email.Sender
+	workspace := slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
+	channels := []delivery.Channel{workspace}
 	if cfg.SMTP != nil {
 		sender = email.NewSender(*cfg.SMTP, cfg.PublicOrigin)
 		channels = append(channels, sender)
@@ -73,6 +74,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	authentication := auth.New(db, logger, cfg.PublicOrigin, outbox, auth.Methods{
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: providers.Methods(cfg.PublicOrigin),
 	})
+	workspace.UseRecheck(authentication.Recheck)
 	stored := results.New(db, logger, authentication.Recheck, keys, results.Limits{
 		Bytes: int64(cfg.ResultMegabytes) * bytesPerMegabyte, TotalBytes: int64(cfg.ResultTotalMegabytes) * bytesPerMegabyte,
 		Schedules: cfg.SchedulesPerUser,
@@ -88,6 +90,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays),
 				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention()})...),
 		email:  email.New(sender, cfg.PublicOrigin, logger),
+		slack:  workspace,
 		outbox: outbox,
 	}
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
@@ -102,7 +105,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.connections.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.email.Routes(), m.outbox.Routes())
+		m.catalog.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes())
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

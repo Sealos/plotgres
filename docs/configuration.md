@@ -35,6 +35,12 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_SMTP_PASSWORD_FILE` | none | Path of a file that contains the password. Set this or the variable above, not both |
 | `PLOTGRES_SMTP_FROM` | required with a host | Address that the email comes from, for example `Plotgres <plotgres@example.com>` |
 | `PLOTGRES_SMTP_ALLOWED_DOMAINS` | every domain | Comma-separated domains that email may go to, for example `example.com, example.org`. Subdomains have to be listed too |
+| `PLOTGRES_SLACK_WEBHOOK_URL` | none | Address of an incoming webhook of [Slack](#slack), for one channel |
+| `PLOTGRES_SLACK_WEBHOOK_URL_FILE` | none | Path of a file that contains the address. Set this or the variable above, not both |
+| `PLOTGRES_SLACK_BOT_TOKEN` | none | Bot token of a Slack app, for several channels. Set this or a webhook, not both |
+| `PLOTGRES_SLACK_BOT_TOKEN_FILE` | none | Path of a file that contains the token. Set this or the variable above, not both |
+| `PLOTGRES_SLACK_DEFAULT_CHANNEL` | required with a token | Channel that is suggested: a name such as `#alerts`, or an ID such as `C0123456789` |
+| `PLOTGRES_SLACK_CHANNELS` | only the default one | Comma-separated names or IDs of other channels that may be used |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ### Sign-in providers
@@ -154,12 +160,12 @@ The key protects the passwords of the databases that you connect. [Security](sec
 
 ## The public address
 
-Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in three cases:
+Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is optional. You need it in these cases:
 
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
 - **People sign in through a [provider](sign-in.md)**, which sends them back to this address.
-- **Plotgres sends email.** The links in it start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
+- **Plotgres sends email or messages to Slack.** The links in them start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
 
 **With an `https://` address**, Plotgres sends the header `Strict-Transport-Security`. Browsers that opened it once then use only HTTPS for this host name for one year, on every port. Do not run something else with plain HTTP under the same name. Other names, also below this one, are not affected.
 
@@ -167,7 +173,7 @@ The address must not have a path. Plotgres cannot run below a path such as `http
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, and not about [Slack](#slack), whose two hosts are fixed.
 
 Two kinds of addresses are special:
 
@@ -198,6 +204,37 @@ Then open **Settings** in Plotgres and send yourself a test. If it fails, the pa
 - **Limits.** Each instance sends at most one message a second. A person gets at most 3 links for a forgotten password in an hour, however often someone asks. All of them work. Messages that did not arrive do not count, but after 10 attempts in an hour, asking again changes nothing until the hour is over. One address can ask 10 times, then it has to wait between requests.
 
 Set `PLOTGRES_SMTP_ALLOWED_DOMAINS` if only addresses of your organization should get email. For everyone else, administrators can still hand over a link.
+
+## Slack
+
+Plotgres can send messages to channels of a Slack workspace. For now, that is only a test message: [alerts](roadmap.md) will use it. There are two ways, and you need one:
+
+| | Incoming webhook | Bot token |
+|---|---|---|
+| Channels | One, chosen in Slack | A default one, and others that you list |
+| In the app at [api.slack.com/apps](https://api.slack.com/apps) | **Incoming Webhooks**, then **Add New Webhook** | **OAuth & Permissions**, scope `chat:write`, then install it. The token starts with `xoxb-` |
+| Before the first message | Nothing | Invite the app to each channel, or add the scope `chat:write.public` for public ones |
+
+Set it up with environment variables, together with the [public address](#the-public-address):
+
+```yaml
+      PLOTGRES_PUBLIC_URL: "https://plotgres.example.com"
+      PLOTGRES_SLACK_BOT_TOKEN: ${PLOTGRES_SLACK_BOT_TOKEN:?}
+      PLOTGRES_SLACK_DEFAULT_CHANNEL: "#alerts"
+      PLOTGRES_SLACK_CHANNELS: "#sales, C0123456789"
+```
+
+Or leave them out, and let an administrator connect Slack under **Settings**. The token or the address of the webhook is then stored in the database of Plotgres, encrypted with [the encryption key](security.md#the-encryption-key). The public address is needed there too. The environment variables win: while they are set, the page shows them without the secret, and nothing can be changed there.
+
+Then send a test under **Settings**. If it fails, the page says what Slack answered.
+
+- **Private channels** need their ID, which is at the end of the details of the channel in Slack, and the app has to be in them. A name works for public channels.
+- **Token rotation** must be off in the Slack app. Plotgres cannot renew tokens that expire, which start with `xoxe`.
+- **Only the listed channels** get messages. A message that waits is not sent if its channel is removed from the list.
+- **Values from your databases stay text.** They cannot mention people or channels, and cannot become links.
+- **Requests go only to `slack.com` and `hooks.slack.com`**, at port 443. `PLOTGRES_ALLOWED_HOSTS` does not need to list them. A proxy for outgoing requests is not supported, and neither is GovSlack.
+- **When Slack asks for a pause**, all messages to Slack wait exactly that long. After other errors that can pass, they are tried again as [email](#email) is. If the token was revoked, or the channel was archived or removed, there is no other attempt. **Settings** lists the message with the reason, and its owner gets an email if email is set up, at most once a day for each channel.
+- **A message can arrive twice**, if Slack took it but its answer got lost.
 
 ## Trusted proxies
 

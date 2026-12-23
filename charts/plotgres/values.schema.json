@@ -534,6 +534,46 @@
         }
       }
     },
+    "slack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "webhookUrl": {
+          "type": "string",
+          "description": "PLOTGRES_SLACK_WEBHOOK_URL. Checked by the templates, because an error of the schema would print the value."
+        },
+        "webhookUrlSecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "webhookUrlFile": {
+          "type": "string",
+          "description": "PLOTGRES_SLACK_WEBHOOK_URL_FILE. Checked by the templates, because an error of the schema would print the value."
+        },
+        "botToken": {
+          "type": "string",
+          "description": "PLOTGRES_SLACK_BOT_TOKEN. Checked by the templates, because an error of the schema would print the value."
+        },
+        "botTokenSecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "botTokenFile": {
+          "type": "string",
+          "description": "PLOTGRES_SLACK_BOT_TOKEN_FILE. Checked by the templates, because an error of the schema would print the value."
+        },
+        "defaultChannel": {
+          "type": "string",
+          "description": "PLOTGRES_SLACK_DEFAULT_CHANNEL"
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^,\\s]+$"
+          },
+          "description": "PLOTGRES_SLACK_CHANNELS"
+        }
+      }
+    },
     "extraEnv": {
       "type": "array",
       "items": {
