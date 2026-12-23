@@ -135,7 +135,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show them in a frame, or `[none]` |
 | `settings.apiTokens` | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens for [the API](public-api.md), `false` forbids them |
 | `settings.apiTokenMaxDays` | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest |
-| `settings.apiTokenSignInDays` | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | After how many days without a sign-in the tokens of people without a password pause. 0 is never |
+| `settings.apiTokenSignInDays` | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | After how many days without a sign-in the tokens of people without a password, or with something from a group, pause. 0 is never |
 | `settings.mcp` | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows the [MCP server](public-api.md#the-mcp-server), `false` forbids it |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |

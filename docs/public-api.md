@@ -27,21 +27,26 @@ Open **your account**, then **Access tokens**, and press **New token**. Choose w
 - **A token can never do more than you can at that moment.** If you lose access to a connection, so does the token. A viewer can only choose the first line.
 - **It does not work for** signing in, your account, users, other tokens, settings, the settings of connections and public links. The token of an administrator can use every connection, but does not open what is private to others.
 - It ends when it expires, when you or an administrator revoke it, when your password changes or is reset, and when you are deactivated. What it runs at that moment stops within about a second.
-- If you have no password in Plotgres, it also [pauses](#when-people-leave) when you have not signed in for a while.
+- If you have no password in Plotgres, or something from a [group](sign-in.md#groups), it also [pauses](#when-people-leave) when you have not signed in for a while.
 - If your token got into the wrong hands, revoke it in your account. The history says what was run with it.
 
 ### When people leave
 
 **Deactivate everyone who leaves in Plotgres**, under **Users**. That ends their sessions and their tokens at once.
 
-Somebody who signs in only through a provider, such as your company's, cannot sign in any more once they are removed there. But Plotgres does not hear of it, so a token of theirs would go on. For that reason, the tokens of people without a password in Plotgres **pause 30 days after their last sign-in**:
+Somebody who signs in only through a provider, such as your company's, cannot sign in any more once they are removed there. But Plotgres does not hear of it, so a token of theirs would go on. For that reason, the tokens of people without a password in Plotgres, and of people who have a role or access from [a group](sign-in.md#groups), **pause 30 days after their last sign-in**:
 
 - What a token runs at that moment stops, and every request gets the status 401 with the code `token_paused`.
 - They work again as soon as the person signs in to Plotgres. Nothing has to be made again. The account of the person says when their tokens pause, and an administrator sees it in the list of all tokens.
 - If nobody can sign in with a password on your server, this is so for everyone.
 - An administrator can choose another number of days. A session lasts up to 30 days, so with fewer days a token can pause while its person still uses Plotgres in the browser. Signing out and in again helps. **0 turns it off. Then the token of somebody who was removed only at the provider goes on until it expires.**
 
-**It does not help for people with a password.** They can sign in without the provider, so nothing tells Plotgres that they left. Deactivate them.
+**For people with something from a group**, two more things count, also if they have a password:
+
+- If there is [a shorter time for groups](sign-in.md#when-changes-apply), their tokens pause when that is over, also if you turned the pause off with 0.
+- They have to sign in through the provider. A sign-in with their password makes the tokens work too, but ends what the groups gave.
+
+**It does not help for other people with a password.** They can sign in without the provider, so nothing tells Plotgres that they left. Deactivate them.
 
 A program that has to run without a person, such as one every night, needs a service token. It never pauses.
 
@@ -52,7 +57,7 @@ Two things go on when a person leaves, so look at them too:
 
 ### Service tokens
 
-A service token does not depend on a person who can leave. An administrator makes one in the settings, under **API and MCP server**, also with their password. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection does not count for it.
+A service token does not depend on a person who can leave. An administrator makes one in the settings, under **API and MCP server**, also with their password. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection and groups do not count for it.
 
 Like everybody, it sees the names and texts of the shared dashboards, and of their questions only those on connections that it may use. It sees nothing that is private to a person, and cannot create questions, because a question needs an owner. On connections that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), it runs nothing, and cannot change the SQL of a question. It can still find questions there, and change their names.
 

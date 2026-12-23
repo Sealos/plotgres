@@ -130,7 +130,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           required
           defaultValue={String(settings.sign_in_days)}
           disabled={isPauseFixed}
-          hint={isPauseFixed ? byServer("PLOTGRES_API_TOKEN_SIGN_IN_DAYS") : "For people who sign in only through a provider, because Plotgres does not hear when they leave. Signing in makes their tokens work again. 0 turns it off."}
+          hint={isPauseFixed ? byServer("PLOTGRES_API_TOKEN_SIGN_IN_DAYS") : "For people without a password, and those with something from a group, because Plotgres does not hear when they leave. A shorter time under Groups counts too. Signing in makes their tokens work again. 0 turns it off."}
         />
         {settings.sign_in_days === 0 && (
           <p>

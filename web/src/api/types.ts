@@ -37,6 +37,8 @@ export interface UserAccount extends Account {
   role_by_hand?: Role | null;
   /** Why the role stays although no group gives it any more: `last_administrator`, or the provider that has to confirm it. */
   role_held?: string | null;
+  /** Whether that is a provider whose groups are not read any more, so that no sign-in there ends it. */
+  role_held_for_good?: boolean;
   /** Set if they have an account only because of a group: active, or ended when they left the last one. */
   group_account?: "active" | "ended" | null;
 }
@@ -81,6 +83,8 @@ export interface Identity {
   group_count?: number | null;
   /** Why they could not be read at the last sign-in. */
   groups_problem?: string | null;
+  /** Whether a sign-in with a password ended what the groups gave, and signing in here can bring it back. */
+  groups_ended_by_password?: boolean;
 }
 
 export interface OwnSignIn extends SignInMethods {

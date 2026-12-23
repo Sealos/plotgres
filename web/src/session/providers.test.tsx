@@ -178,6 +178,14 @@ it("offers nothing that is connected already", async () => {
   expect(screen.queryByRole("button", { name: "Connect Google" })).toBeNull();
 });
 
+it("says why the access from groups ended, and what to do", async () => {
+  open("/account", own(true, [{ ...identity, groups_ended_by_password: true }, { ...identity, id: "i2", provider: "Okta" }]));
+  const reason = await screen.findByText(/^What your groups at Google gave you has ended,/);
+  expect(reason.parentElement?.textContent).toBe(
+    "What your groups at Google gave you has ended, because you signed in with your password: sign out, and sign in through Google to get it back.",
+  );
+});
+
 const cy = {
   id: "u2", name: "Cy", email: "cy@example.com", role: "editor", active: true, has_password: false, last_sign_in_at: null,
   has_identity: false, connected_providers: ["https://old.example"], connect_by_email: false, can_allow_email: true,

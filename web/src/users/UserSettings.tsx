@@ -133,13 +133,15 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
 }
 
 /** Why the role is another one than was given by hand. */
-function WhyRole({ user: { role_by_hand: byHand, role_held: held, role_groups: groups = [] }, providerName }: { user: UserAccount; providerName: (id: string) => string }) {
+function WhyRole({ user: { role_by_hand: byHand, role_held: held, role_held_for_good: forGood, role_groups: groups = [] }, providerName }: { user: UserAccount; providerName: (id: string) => string }) {
   const before = byHand ? ` The role by hand is ${roleNames[byHand]}.` : "";
   if (held === "last_administrator") {
     return `No group makes them administrator any more. The role stays, because nobody else can sign in as one, and ends when they sign in after someone else can.${before}`;
   }
   if (held) {
-    return `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you choose one, so that nobody gets a higher role by signing in another way.${before}`;
+    return forGood
+      ? `A group at ${providerName(held)} gave this role, and Plotgres does not read the groups there any more. No sign-in ends it. It stays until you give them another role, or remove the group in the settings.${before}`
+      : `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you give them another role, so that nobody gets a higher role by signing in another way.${before}`;
   }
   return `It comes from the group ${groups.map((group) => describeGroup(group, providerName)).join(", ")}, so it cannot be changed here. It lasts until they sign in without the group, or in another way, such as with a password.${before}`;
 }

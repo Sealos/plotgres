@@ -154,7 +154,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			if ends {
-				active, err := s.applyGroups(ctx, tx, &user, Person{}, signsIn)
+				active, err := s.endWithPassword(ctx, tx, &user)
 				if err != nil {
 					return err
 				}
@@ -307,7 +307,11 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		err = s.asOneself(r, func(tx pgx.Tx) error {
-			tag, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $3, last_sign_in_at = now() WHERE id = $1 AND password_hash = $2", user.ID, oldHash, newHash)
+			// For someone with something from groups it is no sign-in, because it does not confirm those. Otherwise the
+			// tokens that they make next would last longer.
+			tag, err := tx.Exec(ctx, `
+				UPDATE plotgres.users u SET password_hash = $3, last_sign_in_at = CASE WHEN `+access.HasGroups+` THEN last_sign_in_at ELSE now() END
+				WHERE id = $1 AND password_hash = $2`, user.ID, oldHash, newHash)
 			if err != nil {
 				return fmt.Errorf("change password: %w", err)
 			}

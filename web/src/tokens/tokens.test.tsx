@@ -9,7 +9,7 @@ import { type ApiSettings, endsWithin, type OwnTokens, type Token } from "./type
 
 const token: Token = {
   id: "t1", name: "Nightly export", scopes: ["library:read"], user: { id: "u1", name: "Ada" }, role: null, grants: [], created_by: { id: "u1", name: "Ada" },
-  created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false, pauses_at: null, paused: false,
+  created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false, pauses_at: null, paused: false, has_groups: false,
 };
 const service: Token = { ...token, id: "t2", name: "Warehouse", user: null, role: "editor", grants: [{ connection: { id: "c1", name: "Shop" }, access: "view" }] };
 const own: OwnTokens = { enabled: true, mcp: true, max_days: 90, needs_password: true, tokens: [] };
@@ -150,6 +150,12 @@ it("says when the tokens of someone without a password pause, and what makes the
   expect(screen.queryByText("Paused")).toBeNull();
 });
 
+it("says how someone with a group makes their tokens work again", async () => {
+  const pauses_at = "2026-02-15T12:00:00Z";
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json({ ...own, needs_password: true, tokens: [{ ...token, pauses_at, has_groups: true }] }) });
+  expect(await screen.findByText(/^Your tokens pause on .* Do it through your provider: a password ends what your groups give you/)).toBeDefined();
+});
+
 it("says that tokens are paused", async () => {
   const paused = { ...token, pauses_at: "2026-02-15T12:00:00Z", paused: true };
   open("/account", "editor", { "GET /api/account/tokens": () => Response.json({ ...own, needs_password: false, tokens: [paused] }) });
@@ -160,10 +166,11 @@ it("says that tokens are paused", async () => {
 it("shows an administrator whose tokens pause", async () => {
   open("/settings", "administrator", {
     "GET /api/api-settings": () => Response.json({ ...settings, enabled: true }),
-    "GET /api/tokens": () => Response.json({ tokens: [{ ...token, pauses_at: "2026-02-15T12:00:00Z", paused: true }, service], next_before: null }),
+    "GET /api/tokens": () => Response.json({ tokens: [{ ...token, pauses_at: "2026-02-15T12:00:00Z", paused: true }, { ...token, id: "other", pauses_at: "2026-02-15T12:00:00Z", has_groups: true }, service], next_before: null }),
   });
   expect(await screen.findByText(/^Paused since .*, until Ada signs in again$/)).toBeDefined();
-  expect(screen.getAllByText(/signs in again/)).toHaveLength(1);
+  expect(screen.getByText(/^Pauses .*, until Ada signs in again through their provider$/)).toBeDefined();
+  expect(screen.getAllByText(/signs in again/)).toHaveLength(2);
 });
 
 it("offers no end later than what is allowed", () => {

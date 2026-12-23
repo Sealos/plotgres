@@ -122,7 +122,7 @@ it("keeps the access to a connection that is newer than the list", async () => {
   await waitFor(() => { expect(server.sent("PUT /api/groups/g1")).toEqual([{ role: "editor", access: [{ connection_id: "c1", access: "sql" }, { connection_id: "c9", access: "view" }] }]); });
 });
 
-it.each([[null, /what they had stays, without a time limit/], [8, /what they had stays, until the time below is over/]])("says how long unknown groups stay with a time of %s", async (hours, text) => {
+it.each([[null, /what they had stays, without a time limit/], [8, /what they had stays until the time below is over\. Only their alerts, reports and public links go on after it\./]])("says how long unknown groups stay with a time of %s", async (hours, text) => {
   open({ session_hours: hours, unread: [{ id: "2", name: "Bo" }] });
   expect((await screen.findByText(/could not be read at the last sign-in/)).textContent).toMatch(text);
 });

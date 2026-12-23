@@ -45,6 +45,12 @@ it.each([
   expect(screen.getByLabelText<HTMLSelectElement>("Role").disabled).toBe(false);
 });
 
+it("says that no sign-in ends a role whose groups are not read any more", async () => {
+  open("/users/2", { role_groups: [], role_held: "oidc", role_held_for_good: true });
+  expect(await screen.findByText(/No sign-in ends it\. It stays until you give them another role, or remove the group in the settings\./)).toBeDefined();
+  expect(screen.queryByText(/until they sign in there again/)).toBeNull();
+});
+
 it("tells apart who left the last group and who was deactivated", async () => {
   open("/users/2", { active: false, group_account: "ended", role_by_hand: null, role_groups: [] }, { groups_problem: "not_answered" });
   expect(await screen.findByText("In no group")).toBeDefined();

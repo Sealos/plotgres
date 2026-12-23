@@ -131,7 +131,18 @@ func TestANewPasswordDoesNotMakeAccessFromGroupsLonger(t *testing.T) {
 	const older = "UPDATE plotgres.sessions SET created_at = created_at - interval '20 days', expires_at = expires_at - interval '20 days' WHERE user_id = $1"
 	ada := a.signsIn(in("ada@example.com", "writers"))
 	a.exec(older, id)
+	a.exec("UPDATE plotgres.users SET last_sign_in_at = now() - interval '20 days' WHERE id = $1", id)
+	signIn := func() (days int) {
+		t.Helper()
+		if err := a.db.QueryRow(t.Context(), "SELECT round(extract(epoch FROM now() - last_sign_in_at) / 86400)::int FROM plotgres.users WHERE id = $1", id).Scan(&days); err != nil {
+			t.Fatal(err)
+		}
+		return days
+	}
 	change(ada, "the second password")
+	if got := signIn(); got != 20 { // Otherwise the tokens that they make next would last longer.
+		t.Errorf("the last sign-in was %d days ago", got)
+	}
 	if got := days(); got != 10 || !ada.works() {
 		t.Errorf("the session lasts %d days", got)
 	}
@@ -411,4 +422,108 @@ func TestAKeptRoleEndsWithoutAnyGroups(t *testing.T) {
 		end(a)
 		a.wantRole(how, id, "viewer")
 	}
+}
+
+// Someone who has less after a sign-in with a password sees why in their account, until they use the provider again.
+func TestTheAccountSaysWhatAPasswordEnded(t *testing.T) {
+	t.Parallel()
+	const email = "ada@example.com"
+	a, admin := groupApp(t)
+	shop := a.connection("Shop", access.None)
+	admin.mapGroup("oidc", "writers", "editor", nil)
+	admin.mapGroup("oidc", "sellers", nil, grants{shop: access.View})
+	admin.mapGroup("oidc", "readers", "viewer", nil)
+	id := admin.create(email, server.RoleViewer)
+	says := func(when string, want bool) {
+		t.Helper()
+		body := a.signedIn(email, passwordOf(email)).send("GET", "/api/account/identities", nil).want(http.StatusOK).decode()
+		if got := body["identities"].([]any)[0].(object)["groups_ended_by_password"]; got != want {
+			t.Errorf("%s: %v, want %v", when, got, want)
+		}
+	}
+	a.signsIn(in(email))
+	says("nothing from a group", false)
+	a.signsIn(in(email, "writers"))
+	says("a role", true)
+	says("another sign-in with the password", true)
+	a.signsIn(in(email))
+	says("the provider says that they left", false)
+	a.signsIn(in(email, "sellers"))
+	says("access", true)
+	a.signsIn(unknown(in(email)))
+	says("the provider did not name the groups", false)
+	admin.send("PATCH", "/api/users/"+id, object{"role": "editor"}).want(http.StatusOK)
+	a.signsIn(in(email, "readers"))
+	says("a lower role, which stays", false)
+	a.signsIn(in(email, "sellers"))
+	says("access again", true)
+	before := a.methods.Providers
+	a.methods.Providers = providers()
+	says("groups are not read any more", false)
+	a.methods.Providers = before
+	says("they are read again", true)
+}
+
+// Whoever is only kept as the last administrator loses nothing when the groups from before change.
+func TestAKeptAdministratorCanChangeGroups(t *testing.T) {
+	t.Parallel()
+	const email = "ada@example.com"
+	a, admin := groupApp(t)
+	bosses := admin.mapGroup("oidc", "bosses", "administrator", nil)
+	writers := admin.mapGroup("oidc", "writers", "editor", nil)
+	readers := admin.mapGroup("oidc", "readers", "viewer", nil)
+	id := admin.create(email, server.RoleViewer)
+	ada := a.signsIn(in(email, "bosses", "writers", "readers"))
+	a.exec("UPDATE plotgres.users SET active = false WHERE email = $1", adminEmail)
+	ada.send("DELETE", bosses, nil).wantError(http.StatusConflict, "last_administrator") // This would take it.
+
+	ada = a.signedIn(email, passwordOf(email))
+	const kept = "administrator, held by last_administrator"
+	a.wantRole("after a password", id, kept)
+	ada.send("PUT", writers, mappingBody("viewer", nil)).want(http.StatusOK)
+	ada.send("DELETE", readers, nil).want(http.StatusNoContent)
+	a.wantRole("other groups changed", id, kept)
+	ada.send("DELETE", a.identity(id, issuer), nil).want(http.StatusNoContent)
+	a.wantRole("the provider is disconnected", id, kept)
+	a.signedIn(email, passwordOf(email)).send("DELETE", bosses, nil).want(http.StatusNoContent)
+	a.wantRole("the group is gone", id, kept)
+}
+
+// An administrator chooses a role also where the groups that hold another one are not read.
+func TestChoosingARoleWhereGroupsAreNotRead(t *testing.T) {
+	t.Parallel()
+	const email = "ada@example.com"
+	a, admin := groupApp(t)
+	admin.mapGroup("oidc", "readers", "viewer", nil)
+	id := admin.create(email, server.RoleEditor)
+	forGood := func(want bool) {
+		t.Helper()
+		if got := admin.userBody(id)["role_held_for_good"]; got != want {
+			t.Errorf("role_held_for_good = %v, want %v", got, want)
+		}
+	}
+	a.signsIn(in(email, "readers"))
+	a.signedIn(email, passwordOf(email))
+	a.wantRole("after a password", id, "viewer, held by oidc")
+	forGood(false)
+	a.signsIn(in(email, "readers"))
+
+	// Another instance stored the group. This one holds the role at the next occasion.
+	source := a.methods.Providers[0].Groups
+	a.methods.Providers[0].Groups = config.Groups{}
+	if err := store.InTx(t.Context(), a.db, func(tx pgx.Tx) error {
+		return a.settleRoles(t.Context(), tx, []string{id}, false, recordByNobody(t.Context(), tx))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.wantRole("not read here", id, "viewer, held by oidc")
+	forGood(true)
+	// The first one ends the hold. Also the role that they have already can be chosen.
+	for _, role := range []string{"editor", "editor", "viewer", "administrator"} {
+		admin.send("PATCH", "/api/users/"+id, object{"role": role}).want(http.StatusOK)
+		a.wantRole("chosen", id, role)
+	}
+	a.methods.Providers[0].Groups = source
+	a.signsIn(in(email, "readers"))
+	a.wantRole("the group is confirmed again", id, "viewer")
 }

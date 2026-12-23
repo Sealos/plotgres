@@ -122,11 +122,11 @@ What Plotgres does:
 
 - A token never does more than its person may at that moment, and less if it has fewer scopes. It cannot sign in, change accounts, users, tokens, settings and connections, or make public links. The token of an administrator does not administer anything.
 - It stops within a second, also what it runs, when it is revoked or expires, when its person is deactivated or loses the access, and when an administrator turns tokens off. All tokens of a person end when their password changes or is reset, because someone else could have made one. **Ending the sessions of a person does not end their tokens**: revoke those too if someone else used the account.
-- **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net. It does not exist for people with a password.
+- **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres, or with something from [a group](#groups-at-a-sign-in-provider), [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net, except for the time that you chose for groups. It does not exist for other people with a password.
 - It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
 - Making one needs the password. People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
 - Pages of other sites cannot use the API, also not with a token.
-- Service tokens are no users. They have only the access that you name.
+- Service tokens are no users. They have only the access that you name, and nothing from groups.
 - The history has every query with the name of the token. The audit log has every token that was made or revoked, with what it could do, and the token of everything that was done with one.
 
 ### AI applications
@@ -343,7 +343,7 @@ If you let [groups at a provider](sign-in.md#groups) decide about roles and acce
 - The groups are read only from what the provider signed or answered about this person. If they cannot be read, the person keeps what they had, and administrators see it. By default there is no limit for that, however often they sign in there. [Choose a shorter time](sign-in.md#when-changes-apply) to set one.
 - Nobody gets a higher role because a group was not confirmed. A lower role from a group stays until the provider confirms the same account again, or an administrator chooses a role.
 - Plotgres stores only which of the groups in your list a person is in, and how many groups the provider named. The names of others are not stored and not logged.
-- The last administrator who can sign in keeps the role, whatever the groups say.
+- The last administrator who can sign in keeps the role, whatever the groups say. Another one counts also if they have it only from a group and left since, so [keep one by hand](sign-in.md#administrators-from-groups).
 
 ### Links by email
 

@@ -49,7 +49,10 @@ ALTER TABLE plotgres.user_identities
     ADD COLUMN groups_read_at timestamptz,
     ADD COLUMN group_count    integer CHECK (group_count >= 0),
     -- Why the groups could not be read at the last sign-in, or null.
-    ADD COLUMN groups_problem text    CHECK (groups_problem ~ '^[a-z]+(_[a-z]+)*$');
+    ADD COLUMN groups_problem text    CHECK (groups_problem ~ '^[a-z]+(_[a-z]+)*$'),
+    -- Whether what the groups gave ended by a sign-in with a password, and the person did not sign in
+    -- with this identity again.
+    ADD COLUMN groups_ended_by_password boolean NOT NULL DEFAULT false;
 
 ALTER TABLE plotgres.users
     -- The role that an administrator gave, while users.role is another one's decision: that of a

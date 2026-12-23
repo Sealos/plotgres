@@ -438,6 +438,7 @@ var losesToken = []loss{
 	{name: "revoked", sql: "DELETE FROM plotgres.api_tokens WHERE user_id = $1", statuses: []int{http.StatusUnauthorized}},
 	{name: "expired", sql: "UPDATE plotgres.api_tokens SET created_at = now() - interval '2 days', expires_at = now() WHERE user_id = $1", statuses: []int{http.StatusUnauthorized}},
 	{name: "paused", sql: pause, statuses: []int{http.StatusUnauthorized}},
+	{name: "paused with a group", sql: pauseWithGroups, statuses: []int{http.StatusUnauthorized}, throughGroup: true},
 }
 
 // policyOf also says whether the route is for tokens.

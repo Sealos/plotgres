@@ -118,7 +118,7 @@ func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err er
 	token = newToken()
 	tag, err := tx.Exec(ctx, `
 		UPDATE plotgres.sessions s SET token_hash = $2, created_at = now(), last_seen_at = now(),
-			expires_at = CASE WHEN (SELECT `+hasGroups+` FROM plotgres.users u WHERE u.id = s.user_id) THEN s.expires_at ELSE now() + $3::interval END
+			expires_at = CASE WHEN (SELECT `+access.HasGroups+` FROM plotgres.users u WHERE u.id = s.user_id) THEN s.expires_at ELSE now() + $3::interval END
 		WHERE s.id = $1`, user.SessionID, hashToken(token), sessionLifetime)
 	if err != nil {
 		return "", fmt.Errorf("renew session: %w", err)

@@ -29,6 +29,7 @@ export function AccountPage() {
     <>
       <PageHeader title="Your account" description={`${user.email}, ${roleNames[user.role].toLowerCase()}`} />
       <div>
+        <GroupsEnded identities={signIn.data?.identities ?? []} />
         <PageSection title="Name" description="Others see it on what you make.">
           <NameForm />
         </PageSection>
@@ -42,6 +43,16 @@ export function AccountPage() {
         <Sessions sessions={sessions} />
       </div>
     </>
+  );
+}
+
+/** Why someone has less than before: their last sign-in was with a password. */
+function GroupsEnded({ identities }: { identities: readonly Identity[] }) {
+  const names = identities.filter((identity) => identity.groups_ended_by_password).map((identity) => identityName(identity, identities)).join(" or ");
+  return names !== "" && (
+    <p>
+      <strong>What your groups at {names} gave you has ended,</strong> because you signed in with your password: sign out, and sign in through {names} to get it back.
+    </p>
   );
 }
 

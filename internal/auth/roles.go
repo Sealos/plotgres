@@ -157,12 +157,6 @@ func first(groups []roleGroup) *roleGroup {
 // it. Of several identities, the lowest one does: the role was never confirmed for all of them, and
 // must not get higher by that.
 func (s *Service) roleHolds(ctx context.Context, db rowsQuerier, users []string) (map[string]*roleGroup, error) {
-	read := []string{}
-	for _, p := range s.methods.Providers {
-		if p.Groups.Source != "" {
-			read = append(read, p.ID)
-		}
-	}
 	rows, _ := db.Query(ctx, `
 		SELECT held.user_id::text, held.issuer, held.subject, m.provider, m.group_name, m.role
 		FROM (
@@ -170,7 +164,7 @@ func (s *Service) roleHolds(ctx context.Context, db rowsQuerier, users []string)
 			UNION ALL SELECT i.user_id, i.issuer, i.subject, g.mapping_id, true FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id) held
 		JOIN plotgres.group_mappings m ON m.id = held.mapping_id
 		WHERE m.role IS NOT NULL AND ($1::uuid[] IS NULL OR held.user_id = ANY ($1)) AND (NOT held.unread OR m.provider <> ALL ($2::text[]))
-		ORDER BY m.provider, m.group_name, held.issuer, held.subject`, users, read)
+		ORDER BY m.provider, m.group_name, held.issuer, held.subject`, users, s.methods.providersWithGroups())
 	type identity struct{ user, issuer, subject string }
 	var (
 		of    identity
@@ -213,7 +207,8 @@ func (s *Service) settleRole(ctx context.Context, tx pgx.Tx, before, after stand
 			return err
 		}
 		if !slices.ContainsFunc(able, func(id string) bool { return id != before.ID }) {
-			if refuse {
+			// Whoever is kept already loses nothing by this change, so there is nothing to refuse.
+			if refuse && (before.Held == nil || *before.Held != heldAsLast) {
 				return errLastAdministrator
 			}
 			byHand, reason := before.Role, heldAsLast

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
@@ -62,8 +63,17 @@ func (m Methods) withGroups(providerID string) *Provider {
 	return nil
 }
 
-func (m Methods) readGroups() bool {
-	return slices.ContainsFunc(m.Providers, func(p Provider) bool { return p.Groups.Source != "" })
+func (m Methods) readGroups() bool { return len(m.providersWithGroups()) > 0 }
+
+// providersWithGroups returns the identifiers of the providers whose groups are read.
+func (m Methods) providersWithGroups() []string {
+	ids := []string{}
+	for _, p := range m.Providers {
+		if p.Groups.Source != "" {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
 }
 
 // groupsMatter reports whether anyone can have something from groups, or something that is left of
@@ -173,6 +183,36 @@ func (s *Service) applyGroups(ctx context.Context, tx pgx.Tx, user *accountBody,
 	return active, nil
 }
 
+// endWithPassword is applyGroups for a sign-in with a password, which confirms no group. It notes for
+// which identities the person lost something by it, so that their account can say why.
+func (s *Service) endWithPassword(ctx context.Context, tx pgx.Tx, user *accountBody) (active bool, err error) {
+	rows, _ := tx.Query(ctx, `
+		SELECT i.id::text, u.role, EXISTS (SELECT FROM plotgres.identity_groups g JOIN plotgres.group_mapping_access a ON a.mapping_id = g.mapping_id WHERE g.identity_id = i.id)
+		FROM plotgres.user_identities i JOIN plotgres.users u ON u.id = i.user_id
+		WHERE u.id = $1 AND EXISTS (SELECT FROM plotgres.identity_groups g WHERE g.identity_id = i.id)`, user.ID)
+	ending, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct {
+		ID          string
+		Role        server.Role
+		GivesAccess bool
+	}])
+	if err != nil {
+		return false, fmt.Errorf("find what a password ends: %w", err)
+	}
+	if active, err = s.applyGroups(ctx, tx, user, Person{}, signsIn); err != nil {
+		return false, err
+	}
+	var lost []string
+	for _, identity := range ending {
+		if identity.GivesAccess || rank(user.Role) < rank(identity.Role) {
+			lost = append(lost, identity.ID)
+		}
+	}
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_ended_by_password = true WHERE id = ANY ($1)", lost); err != nil {
+		return false, fmt.Errorf("note what a password ended: %w", err)
+	}
+	return active, nil
+}
+
 // readGroupsOf stores in which mapped groups a person is. If they are not known, it notes why.
 func (s *Service) readGroupsOf(ctx context.Context, tx pgx.Tx, user *accountBody, person Person, record recorder) error {
 	groups := person.Groups
@@ -238,7 +278,7 @@ func (s *Service) readGroupsOf(ctx context.Context, tx pgx.Tx, user *accountBody
 		all := len(groups.Names)
 		count = &all
 	}
-	_, err = tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_read_at = $2, group_count = $3, groups_problem = NULL WHERE id = $1", identity, at, count)
+	_, err = tx.Exec(ctx, "UPDATE plotgres.user_identities SET groups_read_at = $2, group_count = $3, groups_problem = NULL, groups_ended_by_password = false WHERE id = $1", identity, at, count)
 	if err != nil {
 		return fmt.Errorf("note when the groups were read: %w", err)
 	}
@@ -324,18 +364,10 @@ func (s *Service) endOldGroups(ctx context.Context, tx pgx.Tx, id, name string, 
 	return nil
 }
 
-// hasGroups is whether the user u has something from groups.
-const hasGroups = `EXISTS (SELECT FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id WHERE i.user_id = u.id)`
-
-// groupsUntil is when the groups of the user u have to be confirmed again. It is null if they have
-// nothing from groups, or if there is no limit.
-const groupsUntil = `(SELECT min(i.groups_read_at) + make_interval(hours => (SELECT group_session_hours FROM plotgres.instance_settings))
-	FROM plotgres.user_identities i WHERE i.user_id = u.id AND EXISTS (SELECT FROM plotgres.identity_groups g WHERE g.identity_id = i.id))`
-
 // limitSessions makes the sessions of one user, or of all if it is nil, end when their groups have
 // to be confirmed again. It never makes one longer.
 func limitSessions(ctx context.Context, tx pgx.Tx, userID *string) error {
-	const limits = "WITH limits AS (SELECT u.id, " + groupsUntil + " AS until FROM plotgres.users u WHERE $1::uuid IS NULL OR u.id = $1) "
+	const limits = "WITH limits AS (SELECT u.id, " + access.GroupsUntil + " AS until FROM plotgres.users u WHERE $1::uuid IS NULL OR u.id = $1) "
 	if _, err := tx.Exec(ctx, limits+"DELETE FROM plotgres.sessions s USING limits l WHERE s.user_id = l.id AND l.until <= greatest(now(), s.created_at)", userID); err != nil {
 		return fmt.Errorf("end sessions whose groups are too old: %w", err)
 	}
@@ -356,7 +388,7 @@ func (s *Service) prepareGroups(ctx context.Context, tx pgx.Tx, userID string) (
 	if _, err := lockAdministrators(ctx, tx); err != nil {
 		return false, err
 	}
-	err = tx.QueryRow(ctx, "SELECT "+hasGroups+` OR coalesce(u.role_held = '`+heldAsLast+`', false)
+	err = tx.QueryRow(ctx, "SELECT "+access.HasGroups+` OR coalesce(u.role_held = '`+heldAsLast+`', false)
 		OR EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = u.id AND i.groups_problem IS NOT NULL) FROM plotgres.users u WHERE u.id = $1`, userID).Scan(&ends)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

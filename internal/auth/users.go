@@ -63,6 +63,8 @@ type userBody struct {
 	RoleByHand   *server.Role `json:"role_by_hand"`
 	RoleHeld     *string      `json:"role_held"`
 	GroupAccount *string      `json:"group_account"`
+	// RoleHeldForGood is whether RoleHeld is a provider whose groups are not read any more, so that no sign-in ends it.
+	RoleHeldForGood bool `json:"role_held_for_good" db:"-"`
 	// RoleGroups are the groups that give Role. Only the answers about users have it.
 	RoleGroups []roleGroup `json:"role_groups" db:"-"`
 }
@@ -74,6 +76,7 @@ func (s *Service) scanUser(row pgx.CollectableRow) (userBody, error) {
 		user.HasIdentity = user.HasIdentity || s.methods.opens(issuer, user.Domains[i])
 		user.ConnectedProviders = append(user.ConnectedProviders, s.methods.label(issuer))
 	}
+	user.RoleHeldForGood = user.RoleHeld != nil && *user.RoleHeld != heldAsLast && s.methods.withGroups(*user.RoleHeld) == nil
 	user.CanAllowEmail = user.Active && !user.ConnectByEmail && len(s.methods.connecting(user.Email, user.Issuers)) > 0
 	return user, err
 }
@@ -508,6 +511,13 @@ func (s *Service) decideByHand(ctx context.Context, tx pgx.Tx, before userBody, 
 				return err
 			}
 			if err := chooseByHand(ctx, tx, before.ID); err != nil {
+				return err
+			}
+			// Another instance can have stored groups that this one does not read. They hold a role too, see roleHolds.
+			err := s.endGroups(ctx, tx, before.ID, before.Name, recordBy(ctx, tx),
+				"g.identity_id IN (SELECT i.id FROM plotgres.user_identities i WHERE i.user_id = $1) AND m.role IS NOT NULL AND m.provider <> ALL ($2::text[])",
+				before.ID, s.methods.providersWithGroups())
+			if err != nil {
 				return err
 			}
 		}

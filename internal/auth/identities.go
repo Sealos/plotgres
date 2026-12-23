@@ -313,7 +313,7 @@ func findIdentity(ctx context.Context, tx pgx.Tx, person Person) (user accountBo
 	if !active && (!byGroups || person.Groups == nil) {
 		return user, errDeactivated
 	}
-	tag, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET last_used_at = now(), domain = nullif($4, '') WHERE issuer = $1 AND subject = $2 AND user_id = $3",
+	tag, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET last_used_at = now(), domain = nullif($4, ''), groups_ended_by_password = false WHERE issuer = $1 AND subject = $2 AND user_id = $3",
 		person.Issuer, person.Subject, userID, person.Domain)
 	if err != nil {
 		return user, fmt.Errorf("use identity: %w", err)
@@ -519,17 +519,25 @@ type identityBody struct {
 	GroupsReadAt  *time.Time `json:"groups_read_at"`
 	GroupCount    *int       `json:"group_count"`
 	GroupsProblem *string    `json:"groups_problem"`
+	// GroupsEnded is whether a sign-in with a password ended what the groups gave, and one through this
+	// provider can bring it back.
+	GroupsEnded bool `json:"groups_ended_by_password"`
 }
 
 func (s *Service) identitiesOf(ctx context.Context, userID string) ([]identityBody, error) {
 	rows, _ := s.db.Query(ctx, `
-		SELECT id, NULL::text, issuer, created_at, last_used_at, groups_read_at, group_count, groups_problem FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id`, userID)
+		SELECT id, NULL::text, issuer, created_at, last_used_at, groups_read_at, group_count, groups_problem, groups_ended_by_password
+		FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id`, userID)
 	identities, err := pgx.CollectRows(rows, pgx.RowToStructByPos[identityBody])
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)
 	}
 	for i := range identities {
-		identities[i].Provider = s.methods.nameOf(identities[i].Issuer)
+		provider, _ := s.methods.find(identities[i].Issuer)
+		if provider != nil {
+			identities[i].Provider = &provider.Name
+		}
+		identities[i].GroupsEnded = identities[i].GroupsEnded && provider != nil && provider.Groups.Source != ""
 	}
 	return identities, nil
 }

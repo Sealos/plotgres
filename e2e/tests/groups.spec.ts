@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, screenshot, test } from "../fixtures.ts";
+import { expect, screenshot, signIn, test } from "../fixtures.ts";
 import { elsewhere } from "../people.ts";
 
 // Greta is in the groups "Data Team" and "Everyone" at the provider, see openid/dex.yaml. The
@@ -105,6 +105,35 @@ test.describe("as an administrator", () => {
     await signInWithSAML(person.page, "gustav");
     expect(await connectionsOf(person.page)).toContainEqual(expect.objectContaining({ id: connection.id, access: "view" }));
     await forget(page, "gustav");
+  });
+
+  test("the account says what a sign-in with a password ended", async ({ page, library, browser }) => {
+    const connection = await library.connection({ default_access: "none" });
+    const password = "made-up password";
+    await using person = await elsewhere(browser);
+    await signInWithSAML(person.page, "gesa");
+    const { id, email } = (await (await person.page.request.get("/api/account")).json()) as { id: string; email: string };
+    expect((await page.request.put(`/api/users/${id}/password`, { data: { password } })).status()).toBe(204);
+    await forget(page, "gesa");
+    await addGroup(page, "Example SAML", "gesa", "None: only access to connections", connection, "View");
+    await person.page.context().clearCookies();
+    await signInWithSAML(person.page, "gesa");
+    expect(await connectionsOf(person.page)).toContainEqual(expect.objectContaining({ id: connection.id, access: "view" }));
+
+    await person.page.context().clearCookies();
+    await signIn(person.page.request, { email, password });
+    expect(await connectionsOf(person.page)).not.toContainEqual(expect.objectContaining({ id: connection.id }));
+    await person.page.goto("/account");
+    const reason = person.page.getByText("What your groups at Example SAML gave you has ended,");
+    await expect(reason).toBeVisible();
+    await screenshot(person.page, "groups-account-ended");
+
+    await person.page.context().clearCookies();
+    await signInWithSAML(person.page, "gesa");
+    await person.page.goto("/account");
+    await expect(person.page.getByRole("table", { name: "Connected accounts" })).toBeVisible();
+    await expect(reason).toBeHidden();
+    await forget(page, "gesa");
   });
 });
 
