@@ -30,6 +30,7 @@ const (
 	Date      Type = "date"
 	Timestamp Type = "timestamp"
 	UUID      Type = "uuid"
+	// There is also Period, which has two values in SQL.
 )
 
 // Parameter is the declaration of a placeholder.
@@ -38,13 +39,29 @@ type Parameter struct {
 	Label        string  `json:"label"`
 	Type         Type    `json:"type"`
 	DefaultValue *string `json:"default_value"`
+	// Multiple is whether it can have several values. SQL gets them as one array.
+	Multiple bool `json:"multiple,omitempty"`
+	// DefaultValues are those of a parameter that is Multiple, in the place of DefaultValue.
+	DefaultValues []string `json:"default_values,omitempty"`
 	// Required parameters cannot be NULL.
 	Required bool `json:"required"`
+	// Choices are what people can choose from, or nil.
+	Choices *Choices `json:"choices,omitempty"`
 }
 
-// Values are what a person entered by name, in PostgreSQL's text format. nil is
-// NULL. A parameter that is absent has its default.
-type Values map[string]*string
+// Default is what the parameter has if nothing was entered.
+func (p Parameter) Default() Value {
+	switch {
+	case p.Multiple && len(p.DefaultValues) > 0:
+		return p.DefaultValues
+	case !p.Multiple && p.DefaultValue != nil:
+		return Value{*p.DefaultValue}
+	}
+	return nil
+}
+
+// Values are what a person entered by name. A parameter that is absent has its default.
+type Values map[string]Value
 
 var (
 	validName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -74,6 +91,9 @@ func (t Type) valid(value string) bool {
 		var id pgtype.UUID
 		// Scan does not look at the separators.
 		return id.Scan(value) == nil && strings.EqualFold(id.String(), value)
+	case Period:
+		_, ok := readPeriod(value)
+		return ok
 	}
 	return false
 }
@@ -86,6 +106,7 @@ func validDate(value string) bool {
 var expected = map[Type]string{
 	Integer: "a whole number", Number: "a number", Boolean: "true or false", Date: "a date such as 2026-01-31",
 	Timestamp: "a date and time such as 2026-01-31 09:30", UUID: "a UUID",
+	Period: "a period such as last-7-days or 2026-01-01..2026-01-31",
 }
 
 // ValidName reports whether a parameter can have this name.
@@ -95,9 +116,35 @@ func ValidName(name string) bool { return len(name) <= maxNameLength && validNam
 func (t Type) Valid() bool { return t == Text || expected[t] != "" }
 
 // CheckValue reports what is wrong with a value of this parameter.
-func (p Parameter) CheckValue(value string) error { return p.checkValue(value) }
+func (p Parameter) CheckValue(value Value) error {
+	switch {
+	case len(value) > 1 && !p.Multiple:
+		return server.Invalid("invalid_parameter_value", fmt.Sprintf("%s has only one value.", p.Name))
+	case len(value) > maxValues:
+		return server.Invalid("invalid_parameter_value", fmt.Sprintf("%s can have at most %d values at once.", p.Name, maxValues))
+	}
+	for _, text := range value {
+		if err := p.checkText(text); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-func (p Parameter) checkValue(value string) error {
+// CheckKind reports what is wrong with the type, and with how many values there can be.
+func (p Parameter) CheckKind() error {
+	switch {
+	case !p.Type.Valid():
+		return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s has an unknown type.", p.Name))
+	case p.Multiple && (p.Type == Period || p.Type == Boolean):
+		return server.Invalid("invalid_parameters", fmt.Sprintf("%s cannot have several values, because of its type.", p.Name))
+	case p.Multiple && p.DefaultValue != nil, !p.Multiple && len(p.DefaultValues) > 0:
+		return server.Invalid("invalid_parameters", fmt.Sprintf("The default of %s is in default_values if it can have several values, and otherwise in default_value.", p.Name))
+	}
+	return nil
+}
+
+func (p Parameter) checkText(value string) error {
 	if err := server.CheckText("parameter_value", value, 0, maxValueLength); err != nil {
 		return err
 	}
@@ -113,37 +160,52 @@ func (t Template) Check(declared []Parameter) error {
 	if len(declared) > maxCount {
 		return server.Invalid("invalid_parameters", fmt.Sprintf("There can be at most %d parameters.", maxCount))
 	}
-	names, defaults, defaultBytes := map[string]bool{}, Values{}, 0
+	types, multiple, defaults, defaultBytes := map[string]Type{}, map[string]bool{}, Values{}, 0
 	for _, p := range declared {
 		switch {
 		case !ValidName(p.Name):
 			return server.Invalid("invalid_parameters", "The name of a parameter must have at most 63 letters, digits and underscores, and not start with a digit.")
-		case names[p.Name]:
+		case types[p.Name] != "":
 			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s is declared twice.", p.Name))
-		case !p.Type.Valid():
-			return server.Invalid("invalid_parameters", fmt.Sprintf("The parameter %s has an unknown type.", p.Name))
 		}
-		names[p.Name] = true
+		if err := p.CheckKind(); err != nil {
+			return err
+		}
+		types[p.Name], multiple[p.Name] = p.Type, p.Multiple
 		if err := server.CheckLine("parameter_label", p.Label, 0, 200); err != nil {
 			return err
 		}
-		if p.DefaultValue != nil {
-			if err := p.checkValue(*p.DefaultValue); err != nil {
-				return err
-			}
-			defaults[p.Name] = p.DefaultValue
-			defaultBytes += len(*p.DefaultValue)
+		value := p.Default()
+		if err := p.CheckValue(value); err != nil {
+			return err
 		}
+		defaults[p.Name] = value
+		defaultBytes += value.Bytes()
+	}
+	if err := CheckChoices(declared); err != nil {
+		return err
 	}
 	for _, name := range t.Names {
-		if !names[name] {
+		if types[name] == "" {
 			return server.Invalid("undeclared_parameter", fmt.Sprintf("The SQL uses {{%s}}, which is not declared as a parameter.", name))
+		}
+	}
+	for _, p := range t.places {
+		switch isPeriod := types[p.name] == Period; {
+		case isPeriod && p.side == "":
+			return server.Invalid("invalid_parameters", fmt.Sprintf("%[1]s is a period, which has two sides. Write column >= {{%[1]s.start}} AND column < {{%[1]s.end}}.", p.name))
+		case !isPeriod && p.side != "":
+			return server.Invalid("invalid_parameters", fmt.Sprintf("The SQL uses {{%s}}, but %s is no period. Change its type, or write {{%[2]s}}.", p.key(), p.name))
+		case multiple[p.name]:
+			if err := t.checkMultiple(p); err != nil {
+				return err
+			}
 		}
 	}
 	if defaultBytes > maxDefaultBytes {
 		return server.Invalid("invalid_parameters", fmt.Sprintf("The default values of all parameters can have at most %d bytes together.", maxDefaultBytes))
 	}
-	return t.checkSize(defaults)
+	return t.checkSize(bind(declared, defaults, Calendar{}))
 }
 
 // Used returns the declarations of the parameters that the SQL uses, see Check.
@@ -158,26 +220,30 @@ func (t Template) Used(declared []Parameter) []Parameter {
 }
 
 // Bind returns the statements to try, in this order. The template must have been
-// checked with the same declarations.
+// checked with the same declarations. An optional part is there only if each of its
+// parameters has a value.
 //
 // In the first one, each place has its own number, because PostgreSQL infers one
 // type for each number, and the places can need different ones. If a name appears
 // more than once, there is a second one that gives it the same number everywhere.
 // Only then can PostgreSQL tell that two expressions are equal, as it must in
 // SELECT date_trunc({{unit}}, day) ... GROUP BY date_trunc({{unit}}, day).
-func (t Template) Bind(declared []Parameter, values Values) ([]Statement, error) {
+//
+// The calendar decides what periods mean. It can be empty if there are none, see HasPeriods.
+func (t Template) Bind(declared []Parameter, values Values, calendar Calendar) ([]Statement, error) {
 	resolved, err := Resolve(declared, values)
 	if err != nil {
 		return nil, err
 	}
-	if err := t.checkSize(resolved); err != nil {
+	texts := bind(declared, resolved, calendar)
+	if err := t.checkSize(texts); err != nil {
 		return nil, err
 	}
-	statements := []Statement{t.statement(resolved, false)}
-	if len(t.places) > len(t.Names) {
-		statements = append(statements, t.statement(resolved, true))
+	separate, shared := t.statement(texts, false), t.statement(texts, true)
+	if len(separate.Values) == len(shared.Values) {
+		return []Statement{separate}, nil
 	}
-	return statements, nil
+	return []Statement{separate, shared}, nil
 }
 
 // Resolve validates the values and adds the defaults. The result has every declared
@@ -187,17 +253,18 @@ func Resolve(declared []Parameter, values Values) (Values, error) {
 	for _, p := range declared {
 		value, given := values[p.Name]
 		if !given {
-			value = p.DefaultValue
+			value = p.Default()
 		}
-		switch {
-		case value != nil:
-			if err := p.checkValue(*value); err != nil {
-				return nil, err
-			}
-		case p.Required:
+		if len(value) == 0 {
+			value = nil // An empty list is no value.
+		}
+		if err := p.CheckValue(value); err != nil {
+			return nil, err
+		}
+		if value == nil && p.Required {
 			return nil, server.Invalid("parameter_required", fmt.Sprintf("Enter a value for %s.", p.Name))
 		}
-		resolved[p.Name] = value
+		resolved[p.Name] = value.unique()
 	}
 	for name := range values {
 		if _, known := resolved[name]; !known {

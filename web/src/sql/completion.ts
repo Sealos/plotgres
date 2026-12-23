@@ -1,6 +1,6 @@
 import { type Catalog, type CatalogIndex, estimate, indexCatalog, kindNames, type Link, type Relation } from "./catalog";
 import { canHaveCommonValues, commonValues, fixedValues, type KnownValues, type ValuePlace, valuePlace } from "./columnValues";
-import { usesIn } from "./parameters";
+import { optionalPartsIn, usesIn } from "./parameters";
 import { needsSchema, quoteAlways, quoteName } from "./quoting";
 import { clauseOf, expectsTable, isJoinCondition, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
 import { nameOf, type Token, tokenize } from "./tokens";
@@ -71,11 +71,11 @@ export function suggest(
       return undefined;
     }
   }
-  const braces = /\{\{[ \t]*(\w*)$/.exec(sql.slice(Math.max(0, at - 80), at));
+  const braces = /\{\{[ \t]*([\w.]*)$/.exec(sql.slice(Math.max(0, at - 80), at));
   if (braces !== null) {
     // Not the one at the cursor, whose name is not complete yet.
     const used = usesIn(all).filter(({ from, to }) => at <= from || at >= to);
-    const names = new Set([...parameters, ...used.map(({ name }) => name)]);
+    const names = new Set([...parameters, ...used.map(({ name, side }) => (side === undefined ? name : `${name}.${side}`))]);
     return parameterSuggestions(sql, at, (braces[1] ?? "").length, [...names]);
   }
   if (last !== undefined && last.to >= at && last.kind.endsWith("parameter")) {
@@ -223,7 +223,7 @@ function typedNameEnd(sql: string, tokens: readonly Token[], typed: Token, at: n
 
 function parameterSuggestions(sql: string, at: number, typed: number, parameters: readonly string[]): Suggestions | undefined {
   // The rest of the name and the braces that are already there.
-  const rest = /^\w*(?:[ \t]*\}\}?)?/.exec(sql.slice(at))?.[0] ?? "";
+  const rest = /^[\w.]*(?:[ \t]*\}\}?)?/.exec(sql.slice(at))?.[0] ?? "";
   return parameters.length === 0
     ? undefined
     : {
@@ -237,7 +237,9 @@ function statementAround(tokens: readonly Token[], at: number): readonly Token[]
   const isEnd = ({ text }: Token) => text === ";";
   const start = tokens.findLastIndex((token) => isEnd(token) && token.to <= at) + 1;
   const end = tokens.findIndex((token, index) => index >= start && isEnd(token));
-  return tokens.slice(start, end < 0 ? undefined : end).filter(({ kind }) => kind !== "comment");
+  // What is in an optional part is SQL like the rest.
+  const { brackets } = optionalPartsIn(tokens);
+  return tokens.slice(start, end < 0 ? undefined : end).filter((token) => token.kind !== "comment" && !brackets.has(token));
 }
 
 /** The names before the cursor that end with a dot, such as "schema.table.". */

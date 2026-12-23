@@ -1,4 +1,4 @@
-import type { AccessLevel, ConnectionDetails, ConnectionInput, TlsMode } from "../api/types";
+import type { AccessLevel, ConnectionDetails, ConnectionInput, FirstWeekday, TlsMode } from "../api/types";
 
 export interface ConnectionValues {
   name: string;
@@ -16,6 +16,7 @@ export interface ConnectionValues {
   rowLimit: number;
   byteLimitMegabytes: number;
   timeZone: string;
+  firstWeekday: FirstWeekday;
   exposeUserIdentity: boolean;
   forbidStoredResults: boolean;
   forbidPublicLinks: boolean;
@@ -99,6 +100,7 @@ export const newConnection: ConnectionValues = {
   rowLimit: 10_000,
   byteLimitMegabytes: 50,
   timeZone: "UTC",
+  firstWeekday: "monday",
   exposeUserIdentity: false,
   forbidStoredResults: false,
   forbidPublicLinks: false,
@@ -126,6 +128,7 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     expose_user_identity: values.exposeUserIdentity,
     // Left out if they stay, because older servers refuse what they do not know.
     ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
+    ...(values.firstWeekday === before.firstWeekday ? {} : { first_weekday: values.firstWeekday }),
     ...(values.forbidPublicLinks === before.forbidPublicLinks ? {} : { forbid_public_links: values.forbidPublicLinks }),
     ...(values.forbidValueSuggestions === before.forbidValueSuggestions ? {} : { forbid_value_suggestions: values.forbidValueSuggestions }),
     ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
@@ -148,6 +151,7 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     rowLimit: connection.row_limit,
     byteLimitMegabytes: connection.byte_limit_megabytes,
     timeZone: connection.time_zone,
+    firstWeekday: connection.first_weekday ?? "monday",
     exposeUserIdentity: connection.expose_user_identity,
     forbidStoredResults: connection.forbid_stored_results ?? false,
     forbidPublicLinks: connection.forbid_public_links ?? false,
@@ -171,4 +175,5 @@ export const connectionErrorFields: Readonly<Record<string, string>> = {
   invalid_row_limit: "rowLimit",
   invalid_byte_limit_megabytes: "byteLimitMegabytes",
   invalid_time_zone: "timeZone",
+  invalid_first_weekday: "firstWeekday",
 };

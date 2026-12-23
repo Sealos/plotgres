@@ -94,14 +94,15 @@ var quietRoutes = map[string]quiet{
 		{"question", "/api/questions/ID/run", object{}},
 		{"question", "/api/questions/ID/run", object{"stored": true}},
 	}},
-	"POST /api/questions/{id}/export":      {hidden: one("question", "/api/questions/ID/export", object{})},
-	"GET /api/questions/{id}/schedule":     {hidden: one("question", "/api/questions/ID/schedule", nil)},
-	"PUT /api/questions/{id}/schedule":     {hidden: one("question", "/api/questions/ID/schedule", daily)},
-	"DELETE /api/questions/{id}/schedule":  {hidden: one("question", "/api/questions/ID/schedule", nil)},
-	"GET /api/questions/{id}/usage":        {hidden: one("question", "/api/questions/ID/usage", nil), own: []string{"/api/questions/{shared}/usage"}},
-	"GET /api/questions/{id}/alerts":       {hidden: one("question", "/api/questions/ID/alerts", nil)},
-	"POST /api/questions/{id}/alerts":      {hidden: one("question", "/api/questions/ID/alerts", returnsRows)},
-	"POST /api/questions/{id}/alerts/test": {hidden: one("question", "/api/questions/ID/alerts/test", object{"condition": object{"kind": "rows"}})},
+	"POST /api/questions/{id}/export":                    {hidden: one("question", "/api/questions/ID/export", object{})},
+	"GET /api/questions/{id}/schedule":                   {hidden: one("question", "/api/questions/ID/schedule", nil)},
+	"PUT /api/questions/{id}/schedule":                   {hidden: one("question", "/api/questions/ID/schedule", daily)},
+	"DELETE /api/questions/{id}/schedule":                {hidden: one("question", "/api/questions/ID/schedule", nil)},
+	"GET /api/questions/{id}/usage":                      {hidden: one("question", "/api/questions/ID/usage", nil), own: []string{"/api/questions/{shared}/usage"}},
+	"GET /api/questions/{id}/alerts":                     {hidden: one("question", "/api/questions/ID/alerts", nil)},
+	"POST /api/questions/{id}/alerts":                    {hidden: one("question", "/api/questions/ID/alerts", returnsRows)},
+	"POST /api/questions/{id}/alerts/test":               {hidden: one("question", "/api/questions/ID/alerts/test", object{"condition": object{"kind": "rows"}})},
+	"POST /api/questions/{id}/parameters/{name}/choices": {hidden: one("question", "/api/questions/ID/parameters/city/choices", object{})},
 
 	"GET /api/dashboards":         {lists: []string{"/api/dashboards"}},
 	"POST /api/dashboards":        {hidden: one("question", "/api/dashboards", object{"name": "New", "cards": []object{cardFor("ID")}})},
@@ -112,6 +113,11 @@ var quietRoutes = map[string]quiet{
 		{"dashboard", "/api/dashboards/ID/cards/{card}/run", object{}},
 		{"card", "/api/dashboards/{dashboard}/cards/ID/run", object{}},
 	}},
+	"POST /api/dashboards/{id}/filters/{filter_id}/choices": {hidden: []naming{
+		{"dashboard", "/api/dashboards/ID/filters/{filter}/choices", object{}},
+		{"filter", "/api/dashboards/{dashboard}/filters/ID/choices", object{}},
+	}},
+	"POST /api/choices":                         {not: "A question that gives a list looks the same whether it is hidden or missing: see TestListsAreChecked."},
 	"GET /api/dashboards/{id}/usage":            {hidden: one("dashboard", "/api/dashboards/ID/usage", nil), own: []string{"/api/dashboards/{dashboard}/usage"}},
 	"GET /api/dashboards/{id}/audience":         {hidden: one("dashboard", "/api/dashboards/ID/audience", nil), own: []string{"/api/dashboards/{dashboard}/audience"}},
 	"GET /api/dashboards/{id}/share-links":      {hidden: one("dashboard", "/api/dashboards/ID/share-links", nil), own: []string{"/api/dashboards/{dashboard}/share-links"}},
@@ -203,17 +209,20 @@ type secrets map[string][]string
 func (p *person) makeSecrets(connection string) secrets {
 	p.a.t.Helper()
 	made := secrets{}
+	list := object{"from": "values", "values": []object{{"value": "zebra"}}}
 	for _, archived := range []bool{false, true} {
-		question := p.send("POST", "/api/questions", questionOn(connection, "SELECT 1 AS stripes", "name", "Zebra question", "description", "About a zebra",
-			"tags", []string{"savanna"}, "folder_id", library.Personal)).want(http.StatusCreated).id()
+		question := p.send("POST", "/api/questions", questionOn(connection, "SELECT 1 AS stripes [[ WHERE {{city}} <> '' ]]", "name", "Zebra question", "description", "About a zebra",
+			"tags", []string{"savanna"}, "folder_id", library.Personal, "parameters", []object{parameter("city", "text", "choices", list)})).want(http.StatusCreated).id()
 		dashboard := p.send("POST", "/api/dashboards", object{"name": "Zebra board", "description": "Zebra", "tags": []string{"savanna"}, "folder_id": library.Top}).want(http.StatusCreated).id()
 		// Only a shared dashboard can have a link.
 		_, link := p.share(dashboard, object{})
 		p.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", dashboard))).want(http.StatusNoContent)
-		saved := p.send("PUT", "/api/dashboards/"+dashboard, object{"name": "Zebra board", "version": 1, "cards": []object{cardFor(question)}}).want(http.StatusOK).decode()
+		saved := p.send("PUT", "/api/dashboards/"+dashboard, object{"name": "Zebra board", "version": 1,
+			"cards": []object{with(cardFor(question), "mappings", feeds("city", "city"))}, "filters": []object{with(filter("city", "text"), "choices", list)}}).want(http.StatusOK).decode()
 		p.schedule(question, daily)
 		p.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK)
 		for kind, id := range map[string]string{"question": question, "dashboard": dashboard, "link": link, "card": cardsOf(saved)[0]["id"].(string),
+			"filter": filtersOf(saved)[0]["id"].(string),
 			"alert":  p.alert(question, with(returnsRows, "name", "Zebra alert", "destinations", to("owner@example.com"))),
 			"report": p.report(dashboard, weekly("name", "Zebra report", "destinations", to("owner@example.com"))),
 			"execution": scan[string](p.a.t, p.a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, status)
@@ -337,7 +346,7 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 			for of, who := range senders(name) {
 				for i, id := range private[r.kind] {
 					send := func(id string) string {
-						fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id, "{dashboard}", private["dashboard"][i], "{card}", private["card"][i], "ID", id)
+						fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id, "{dashboard}", private["dashboard"][i], "{card}", private["card"][i], "{filter}", private["filter"][i], "ID", id)
 						got := who.send(method, fill.Replace(r.path), json.RawMessage(fill.Replace(string(encoded))))
 						if zebra.MatchString(got.body) {
 							t.Errorf("%s names what is private: %s", name, got.body)

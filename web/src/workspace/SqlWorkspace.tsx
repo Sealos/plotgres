@@ -1,6 +1,8 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
+import { type Settling, useSettling } from "../editor/settling";
+import { SettlingContext } from "../editor/settlingContext";
 import { type LoadValues, SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
@@ -8,14 +10,15 @@ import type { Outdated } from "../runs/answer";
 import type { StoredInfo } from "../runs/run";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
 import { indexCatalog } from "../sql/catalog";
+import type { LoadList } from "../sql/choices";
 import {
   declarationsFor,
   findParameters,
-  malformedParameterMessage,
   type ParameterDeclaration,
   type ParameterInput,
   resolveParameters,
 } from "../sql/parameters";
+import type { SentValue } from "../sql/several";
 import { charactersBefore } from "../sql/tokens";
 import { Button, Dialog, Menu, MenuItem, useToast } from "../ui";
 import type { Execution } from "./execution";
@@ -25,7 +28,7 @@ import styles from "./SqlWorkspace.module.css";
 /** A run whose parameters are complete and valid. */
 export interface SqlRequest extends SqlRun {
   /** By name, for the parameters in this SQL. The text of the value, or null. */
-  values: Readonly<Record<string, string | null>>;
+  values: Readonly<Record<string, SentValue>>;
 }
 
 export interface SqlWorkspaceProps {
@@ -45,7 +48,13 @@ export interface SqlWorkspaceProps {
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;
   values: ParameterInput;
   onValuesChange: (values: ParameterInput) => void;
+  /** Asks for the lists of the parameters that have one. */
+  loadList?: LoadList;
+  /** The settings of the list of a parameter. The parameters are those in use. */
+  list?: (parameter: ParameterDeclaration, all: readonly ParameterDeclaration[], onChange: (changed: ParameterDeclaration) => void) => ReactNode;
 
+  /** Of the page, if it does more with the values than this. */
+  settling?: Settling;
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   /** See QuestionWorkspace. */
@@ -108,7 +117,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
 
   const parameters = useMemo(() => declarationsFor(sql, declarations), [sql, declarations]);
   // The editor adds those in the text, except the one that is being written.
-  const names = useMemo(() => declarations.map(({ name }) => name), [declarations]);
+  const names = useMemo(() => declarations.flatMap(({ name, type }) => (type === "period" ? [`${name}.start`, `${name}.end`] : [name])), [declarations]);
   const tableRows = useMemo(() => {
     const index = schema.catalog && indexCatalog(schema.catalog);
     return (inSchema: string, table: string) => index?.schemas.get(inSchema)?.get(table)?.table.estimated_rows;
@@ -130,8 +139,10 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   }
   const clearMalformed = () => { setMarked((current) => (current?.malformed === true ? undefined : current)); };
 
-  /** Calls `send` if the parameters allow it, otherwise shows what is wrong. */
-  function check(run: SqlRun, send: (request: SqlRequest) => void) {
+  const own = useSettling();
+  const settling = props.settling ?? own;
+  /** Calls `send` if the parameters allow it, otherwise shows what is wrong. `counted` has the values that count, if there are parameters. */
+  function check(run: SqlRun, counted: ParameterInput | undefined, send: (request: SqlRequest) => void) {
     if (execution.state === "running" || run.sql.trim() === "") {
       return;
     }
@@ -139,7 +150,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     if (mistake !== undefined) {
       setMarked({
         error: {
-          message: malformedParameterMessage(mistake),
+          message: mistake.message,
           position: charactersBefore(run.sql, mistake.from) + 1,
           ...run,
         },
@@ -148,7 +159,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
       return;
     }
     clearMalformed();
-    const resolved = resolveParameters(declarationsFor(run.sql, declarations), values);
+    const resolved = resolveParameters(declarationsFor(run.sql, declarations), counted ?? values);
     if (resolved.ok) {
       setSent(run);
       setProblems(undefined);
@@ -159,15 +170,25 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     }
   }
 
-  const run = (what: SqlRun) => { check(what, props.onRun); };
+  const declare = (changed: ParameterDeclaration) => {
+    setProblems(undefined);
+    onDeclarationsChange([...declarations.filter(({ name }) => name !== changed.name), changed]);
+  };
+  // What is typed first becomes a value, and changes the page.
+  const latest = useRef({ check, props });
+  useLayoutEffect(() => { latest.current = { check, props }; });
+  const run = (what: SqlRun) => {
+    settling.settle("run", (counted) => { latest.current.check(what, counted, latest.current.props.onRun); });
+  };
   const runCurrent = () => { run(editor.current?.current() ?? { sql, from: 0 }); };
   const explain = (analyze: boolean) => {
-    check(editor.current?.current() ?? { sql, from: 0 }, (request) => props.onExplain?.(request, analyze));
+    const what = editor.current?.current() ?? { sql, from: 0 };
+    settling.settle("plan", (counted) => { latest.current.check(what, counted, (request) => latest.current.props.onExplain?.(request, analyze)); });
   };
   const reportFormat = (message: string) => { toast("error", message); };
 
   return (
-    <>
+    <SettlingContext value={settling.context}>
       <QuestionWorkspace
         title={props.title}
         subtitle={props.subtitle}
@@ -284,6 +305,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
               parameters={parameters}
               values={values}
               problems={problems}
+              loadList={props.loadList}
               onChange={(next) => {
                 setProblems(undefined);
                 onValuesChange(next);
@@ -303,12 +325,10 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
       >
         <ParameterPanel
           parameters={parameters}
-          onChange={(changed) => {
-            setProblems(undefined);
-            onDeclarationsChange([...declarations.filter(({ name }) => name !== changed.name), changed]);
-          }}
+          list={(parameter) => props.list?.(parameter, parameters, declare)}
+          onChange={declare}
         />
       </Dialog>
-    </>
+    </SettlingContext>
   );
 }

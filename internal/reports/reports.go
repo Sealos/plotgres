@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/calendar"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/retention"
@@ -28,6 +29,8 @@ type Service struct {
 	keys    *secret.Keyring
 	outbox  *delivery.Outbox
 	runner  *runs.Service
+	// calendars say which days the words of periods mean.
+	calendars *calendar.Source
 	// publicOrigin is where people open Plotgres. It is not empty if messages can be sent.
 	publicOrigin string
 	// perUser is how many reports one person can have.
@@ -41,9 +44,9 @@ type Service struct {
 }
 
 // New returns a Service. It writes the messages with reports of the outbox.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, outbox *delivery.Outbox, runner *runs.Service,
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, outbox *delivery.Outbox, runner *runs.Service, calendars *calendar.Source,
 	publicOrigin string, perUser int) *Service {
-	s := &Service{db: db, logger: logger, recheck: recheck, keys: keys, outbox: outbox, runner: runner, publicOrigin: publicOrigin, perUser: perUser,
+	s := &Service{db: db, logger: logger, recheck: recheck, keys: keys, outbox: outbox, runner: runner, calendars: calendars, publicOrigin: publicOrigin, perUser: perUser,
 		places: make(chan struct{}, maxPreviews), waiting: map[string]bool{}}
 	outbox.Compose(delivery.Report, s.compose)
 	outbox.WhenFinished(delivery.Report, forgetSent)

@@ -63,6 +63,7 @@ describe("connection form", () => {
     rowLimit: 10_000,
     byteLimitMegabytes: 50,
     timeZone: "UTC",
+    firstWeekday: "monday",
     exposeUserIdentity: false,
     forbidStoredResults: false,
     forbidPublicLinks: false,
@@ -208,6 +209,11 @@ describe("connection form", () => {
   it.each([["allowServerPrograms", "allow_server_programs"], ["forbidStoredResults", "forbid_stored_results"], ["forbidPublicLinks", "forbid_public_links"], ["forbidValueSuggestions", "forbid_value_suggestions"]] as const)("sends %s only if it changes", (name, field) => {
     const sent = (now: boolean, before: boolean) => toConnectionInput({ ...stored, [name]: now }, { ...stored, [name]: before })[field];
     expect([sent(true, true), sent(false, false), sent(true, false), sent(false, true)]).toEqual([undefined, undefined, true, false]);
+  });
+
+  it("sends the first day of the week only if it changes", () => {
+    expect(toConnectionInput(stored, stored).first_weekday).toBeUndefined();
+    expect(toConnectionInput({ ...stored, firstWeekday: "sunday" }, stored).first_weekday).toBe("sunday");
   });
 
   it("shows a warning that only a newer server knows", () => {

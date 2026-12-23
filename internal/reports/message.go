@@ -20,8 +20,8 @@ const maxLink = 1500
 func link(dashboardID string, filters []chosen) string {
 	path, values := "/dashboards/"+dashboardID, url.Values{}
 	for _, f := range filters {
-		if f.given != "" {
-			values.Set(f.Name, f.given)
+		for _, value := range f.given {
+			values.Add(f.Name, value)
 		}
 	}
 	if query := values.Encode(); query != "" && len(query) <= maxLink {

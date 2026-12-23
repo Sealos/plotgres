@@ -1,6 +1,7 @@
 package parameters
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -19,12 +20,21 @@ func TestSharedCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if other, err := os.ReadFile("../../web/src/sql/parameter-cases.json"); err != nil || !bytes.Equal(content, other) {
+		t.Errorf("the web app has other cases: %v", err)
+	}
 	var file struct {
 		Cases []struct {
 			Name, SQL  string
 			Bound      *string
 			Parameters []string
-			Malformed  []int
+			Optional   [][2]int
+			Without    []struct {
+				Names      []string
+				Bound      string
+				Parameters []string
+			}
+			Malformed []int
 		}
 	}
 	if err := json.Unmarshal(content, &file); err != nil {
@@ -38,8 +48,8 @@ func TestSharedCases(t *testing.T) {
 			template := Template{sql: test.SQL}
 			offsets, _ := template.read()
 			var malformed []int
-			for _, at := range offsets {
-				malformed = append(malformed, utf8.RuneCountInString(test.SQL[:at]))
+			for _, found := range offsets {
+				malformed = append(malformed, utf8.RuneCountInString(test.SQL[:found.at]))
 			}
 			if !slices.Equal(malformed, test.Malformed) {
 				t.Errorf("malformed = %v, want %v", malformed, test.Malformed)
@@ -50,11 +60,34 @@ func TestSharedCases(t *testing.T) {
 			if test.Bound == nil {
 				return
 			}
-			if got := template.statement(nil, true); got.SQL != *test.Bound || !slices.Equal(got.names, test.Parameters) {
+			var parts [][2]int
+			for _, part := range template.parts {
+				parts = append(parts, [2]int{utf8.RuneCountInString(test.SQL[:part.start]), utf8.RuneCountInString(test.SQL[:part.end])})
+			}
+			if !slices.Equal(parts, test.Optional) {
+				t.Errorf("optional = %v, want %v", parts, test.Optional)
+			}
+			if got := template.statement(given(template), true); got.SQL != *test.Bound || !slices.Equal(got.names, test.Parameters) {
 				t.Errorf("bound = %q %q, want %q %q", got.SQL, got.names, *test.Bound, test.Parameters)
+			}
+			for _, without := range test.Without {
+				if got := template.statement(given(template, without.Names...), true); got.SQL != without.Bound || !slices.Equal(got.names, without.Parameters) {
+					t.Errorf("without %q: %q %q, want %q %q", without.Names, got.SQL, got.names, without.Bound, without.Parameters)
+				}
 			}
 		})
 	}
+}
+
+// given has a value for every parameter of a template, except for these.
+func given(template Template, except ...string) bound {
+	values := bound{}
+	for _, place := range template.places {
+		if !slices.Contains(except, place.name) {
+			values[place.name], values[place.key()] = text("x"), text("x")
+		}
+	}
+	return values
 }
 
 func code(err error) string {
@@ -67,7 +100,7 @@ func code(err error) string {
 func TestParseRejects(t *testing.T) {
 	for sql, line := range map[string]string{
 		"SELECT $1": "line 1", "SELECT 1,\n{{}}": "line 2", "{{1a}}": "line 1", "{{a b}}": "line 1", "{{a}": "line 1",
-		"\n\n{{é}}": "line 3", "{{" + strings.Repeat("a", 64) + "}}": "line 1",
+		"\n\n{{é}}": "line 3", "a\n[[ b ]]": "line 2", "\n[[ {{a}}\n": "line 2", "[[ {{a}}\n[[ {{b}} ]] ]]": "line 2", "{{" + strings.Repeat("a", 64) + "}}": "line 1",
 	} {
 		if _, err := Parse(sql); code(err) != "invalid_placeholder" || !strings.Contains(err.Error(), line) {
 			t.Errorf("Parse(%q): %v, want an error on %s", sql, err, line)
@@ -122,6 +155,32 @@ func TestPosition(t *testing.T) {
 	}
 }
 
+func TestPositionWithOptionalParts(t *testing.T) {
+	sql := "é [[ x {{a}} é ]] y [[ , {{ b }} 😀 , b[1]]] z\n[[ {{a}} ]] {{c}} end"
+	template, err := Parse(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	characters := []rune(sql)
+	for _, without := range [][]string{nil, {"a"}, {"b"}, {"a", "b"}, {"c"}} {
+		for _, shared := range []bool{false, true} {
+			statement := template.statement(given(template, without...), shared)
+			for _, part := range []string{"x", "é", "y", "😀", "b[1]", "z", "end"} {
+				at := strings.LastIndex(statement.SQL, part)
+				if at < 0 {
+					continue // In a part that is left out.
+				}
+				if got := statement.Position(1 + utf8.RuneCountInString(statement.SQL[:at])); !strings.HasPrefix(string(characters[got-1:]), part) {
+					t.Errorf("without %q, the position of %q leads to %q", without, part, string(characters[got-1:]))
+				}
+			}
+			if got := statement.Position(utf8.RuneCountInString(statement.SQL) + 1); got != len(characters)+1 {
+				t.Errorf("without %q, the end = %d, want %d", without, got, len(characters)+1)
+			}
+		}
+	}
+}
+
 func text(s string) *string { return &s }
 
 func TestTypes(t *testing.T) {
@@ -136,16 +195,17 @@ func TestTypes(t *testing.T) {
 			[]string{"", "2026-01-31", "2026-02-30 10:00", "2026-01-31 24:00", "2026-01-31 10:60", "now", "2026-01-31 10:00 CET"},
 		},
 		UUID:    {[]string{"2f6b1c1e-0d43-4a4e-9c43-3b5f7f0f7a11"}, []string{"", "2f6b1c1e", "zf6b1c1e-0d43-4a4e-9c43-3b5f7f0f7a11", "2f6b1c1e_0d43_4a4e_9c43_3b5f7f0f7a11"}},
+		Period:  {[]string{"today", "last-7-days", "2026-01-01..", "..2026-02-28"}, []string{"", "2026-01-01", "last week", "..", "2026-02-02..2026-02-01"}},
 		"other": {nil, []string{"", "a"}},
 	}
 	for kind, test := range tests {
 		for _, value := range test.valid {
-			if err := (Parameter{Name: "p", Type: kind}).checkValue(value); err != nil {
+			if err := (Parameter{Name: "p", Type: kind}).CheckValue(One(value)); err != nil {
 				t.Errorf("%s %q: %v", kind, value, err)
 			}
 		}
 		for _, value := range test.invalid {
-			if err := (Parameter{Name: "p", Type: kind}).checkValue(value); code(err) != "invalid_parameter_value" {
+			if err := (Parameter{Name: "p", Type: kind}).CheckValue(One(value)); code(err) != "invalid_parameter_value" {
 				t.Errorf("%s %q: %v, want an error", kind, value, err)
 			}
 		}
@@ -165,15 +225,20 @@ func TestCheckRejects(t *testing.T) {
 		declared []Parameter
 		want     string
 	}{
-		"undeclared":    {nil, "undeclared_parameter"},
-		"other case":    {[]Parameter{{Name: "A", Type: Text}}, "undeclared_parameter"},
-		"twice":         {[]Parameter{a, a}, "invalid_parameters"},
-		"bad name":      {[]Parameter{a, {Name: "a-b", Type: Text}}, "invalid_parameters"},
-		"no type":       {[]Parameter{{Name: "a"}}, "invalid_parameters"},
-		"bad label":     {[]Parameter{{Name: "a", Type: Text, Label: "x\ny"}}, "invalid_parameter_label"},
-		"bad default":   {[]Parameter{{Name: "a", Type: Integer, DefaultValue: text("x")}}, "invalid_parameter_value"},
-		"far too many":  {make([]Parameter, maxCount+1), "invalid_parameters"},
-		"null in label": {[]Parameter{{Name: "a", Type: Text, Label: "\x00"}}, "invalid_parameter_label"},
+		"undeclared":      {nil, "undeclared_parameter"},
+		"other case":      {[]Parameter{{Name: "A", Type: Text}}, "undeclared_parameter"},
+		"twice":           {[]Parameter{a, a}, "invalid_parameters"},
+		"bad name":        {[]Parameter{a, {Name: "a-b", Type: Text}}, "invalid_parameters"},
+		"no type":         {[]Parameter{{Name: "a"}}, "invalid_parameters"},
+		"bad label":       {[]Parameter{{Name: "a", Type: Text, Label: "x\ny"}}, "invalid_parameter_label"},
+		"bad default":     {[]Parameter{{Name: "a", Type: Integer, DefaultValue: text("x")}}, "invalid_parameter_value"},
+		"far too many":    {make([]Parameter, maxCount+1), "invalid_parameters"},
+		"null in label":   {[]Parameter{{Name: "a", Type: Text, Label: "\x00"}}, "invalid_parameter_label"},
+		"several periods": {[]Parameter{{Name: "a", Type: Period, Multiple: true}}, "invalid_parameters"},
+		"two of one":      {[]Parameter{{Name: "a", Type: Text, DefaultValues: []string{"x"}}}, "invalid_parameters"},
+		"one of several":  {[]Parameter{{Name: "a", Type: Text, Multiple: true, DefaultValue: text("x")}}, "invalid_parameters"},
+		"bad in a list":   {[]Parameter{{Name: "a", Type: Integer, Multiple: true, DefaultValues: []string{"1", "x"}}}, "invalid_parameter_value"},
+		"whole period":    {[]Parameter{{Name: "a", Type: Period}}, "invalid_parameters"},
 	} {
 		if err := template.Check(test.declared); code(err) != test.want {
 			t.Errorf("%s: %v, want %s", name, err, test.want)
@@ -191,7 +256,7 @@ func TestBind(t *testing.T) {
 		{Name: "b", Type: Text, Required: true},
 		{Name: "c", Type: Text},
 	}
-	got, err := template.Bind(declared, Values{"b": text("")})
+	got, err := template.Bind(declared, Values{"b": One("")}, Calendar{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +269,21 @@ func TestBind(t *testing.T) {
 	if shared := got[1].Values; len(shared) != 3 || *shared[0] != "" || *shared[1] != "1" || shared[2] != nil {
 		t.Errorf("shared values = %v", shared)
 	}
-	if got, err := template.Bind(declared, Values{"a": nil, "b": text("x")}); err != nil || got[0].Values[1] != nil {
+	// What is left out takes its values with it, and an empty text is a value.
+	optional, err := Parse("{{b}} [[ {{c}} {{b}} ]]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := optional.Bind(declared, Values{"b": One("x")}, Calendar{}); err != nil || len(got) != 1 || got[0].SQL != "$1  " || len(got[0].Values) != 1 {
+		t.Errorf("without a value: %v, %v", got, err)
+	}
+	if got, err := optional.Bind(declared, Values{"b": One("x"), "c": One("")}, Calendar{}); err != nil || len(got) != 2 || got[0].SQL != "$1    $2 $3   " {
+		t.Errorf("with an empty text: %v, %v", got, err)
+	}
+	if _, err := optional.Bind(declared, Values{}, Calendar{}); code(err) != "parameter_required" {
+		t.Errorf("without a required value: %v", err)
+	}
+	if got, err := template.Bind(declared, Values{"a": nil, "b": One("x")}, Calendar{}); err != nil || got[0].Values[1] != nil {
 		t.Errorf("NULL instead of the default: %v, %v", got, err)
 	}
 	for name, test := range map[string]struct {
@@ -213,10 +292,10 @@ func TestBind(t *testing.T) {
 	}{
 		"missing":  {Values{}, "parameter_required"},
 		"required": {Values{"b": nil}, "parameter_required"},
-		"unknown":  {Values{"b": text("x"), "d": nil}, "unknown_parameter"},
-		"invalid":  {Values{"b": text("x"), "a": text("1; DROP")}, "invalid_parameter_value"},
+		"unknown":  {Values{"b": One("x"), "d": nil}, "unknown_parameter"},
+		"invalid":  {Values{"b": One("x"), "a": One("1; DROP")}, "invalid_parameter_value"},
 	} {
-		if _, err := template.Bind(declared, test.values); code(err) != test.want {
+		if _, err := template.Bind(declared, test.values, Calendar{}); code(err) != test.want {
 			t.Errorf("%s: %v, want %s", name, err, test.want)
 		}
 	}
@@ -250,11 +329,11 @@ func TestSizeIsLimited(t *testing.T) {
 	}
 	fits, tooLong := strings.Repeat("x", maxBoundBytes/maxPlaces), strings.Repeat("x", maxBoundBytes/maxPlaces+1)
 	declared := []Parameter{{Name: "a", Type: Text}}
-	if _, err := template.Bind(declared, Values{"a": &fits}); err != nil {
+	if _, err := template.Bind(declared, Values{"a": One(fits)}, Calendar{}); err != nil {
 		t.Errorf("the largest value: %v", err)
 	}
 	used := allocated(func() {
-		if _, err := template.Bind(declared, Values{"a": &tooLong}); code(err) != "parameter_values_too_large" || !strings.Contains(err.Error(), "1000000 bytes") {
+		if _, err := template.Bind(declared, Values{"a": One(tooLong)}, Calendar{}); code(err) != "parameter_values_too_large" || !strings.Contains(err.Error(), "1000000 bytes") {
 			t.Errorf("too large a value: %v", err)
 		}
 	})

@@ -1,20 +1,24 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
 import { useColumnValues } from "../connections/useColumnValues";
 import { useSchema } from "../connections/useSchema";
+import { takesTyped, useSettling } from "../editor/settling";
+import { ListSettings } from "../lists/ListSettings";
+import { listsOfDraft } from "../lists/load";
 import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { useTablePreview } from "../schema/TablePreview";
+import { useSession } from "../session/session";
 import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
 import { Button, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
-import { declarationsForPast, emptyDraft, toParameters, toSqlDraft } from "./draft";
+import { declarationsForPast, emptyDraft, toParameters, toSqlDraft, withoutLists } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { MissingValues } from "../editor/MissingValues";
@@ -26,6 +30,7 @@ import { hasColumnsOf, suggestChart } from "./visualization";
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion(props: QuestionEditorProps) {
   const { question } = props;
+  const { api } = useSession();
   const toast = useToast();
   const editing = useQuestionDraft(props, emptyDraft, toSqlDraft);
   const { saved, draft, change, changeConnection, changed, connection, connections, title, onConnection, dialog, setDialog, saving } = editing;
@@ -42,7 +47,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const requestFor = (action: "run" | "export", { sql, values }: SqlRequest, sent = sql): RunRequest => ({
     path: `/api/connections/${draft.connectionId}/${action}`,
     // The server decides whether this still is that question, for the history.
-    body: { sql: sent, parameters: toParameters(sql, draft.declarations), values, ...(saved === undefined ? {} : { question_id: saved.id }) },
+    body: { sql: sent, parameters: withoutLists(toParameters(sql, draft.declarations)), values, ...(saved === undefined ? {} : { question_id: saved.id }) },
   });
 
   // A saved question shows its answer at once. Unsaved SQL waits for its author.
@@ -63,7 +68,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       return { request: { ...savedRun(answering, values, { stored: true }), questionVersion: answering.version }, about };
     }
     return {
-      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: toParameters(sql, declarations), values, question_id: answering.id } },
+      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: withoutLists(toParameters(sql, declarations)), values, question_id: answering.id } },
       about,
     };
   }, [answering]);
@@ -104,14 +109,20 @@ export function SqlQuestion(props: QuestionEditorProps) {
     setAnswering(newest);
   }
 
-  const runWhole = (action: (request: SqlRequest) => void) => {
-    const resolved = resolveParameters(declarationsFor(draft.sql, draft.declarations), values);
-    if (resolved.ok) {
-      action({ sql: draft.sql, from: 0, values: resolved.values });
-    } else {
-      toast("error", "Some parameters need a value first.");
-    }
+  const settling = useSettling();
+  const exportRows = (counted: ParameterInput | undefined) => {
+    onConnection(() => {
+      const resolved = resolveParameters(declarationsFor(draft.sql, draft.declarations), counted ?? values);
+      if (resolved.ok) {
+        void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, resolved.values, stored) : requestFor("export", { sql: draft.sql, from: 0, values: resolved.values }));
+      } else {
+        toast("error", "Some parameters need a value first.");
+      }
+    });
   };
+  // What is typed first becomes a value, and changes the page.
+  const latest = useRef({ exportRows, save: editing.save });
+  useLayoutEffect(() => { latest.current = { exportRows, save: editing.save }; });
 
   return (
     <>
@@ -130,6 +141,15 @@ export function SqlQuestion(props: QuestionEditorProps) {
         onDeclarationsChange={(declarations) => { change({ declarations }); }}
         values={values}
         onValuesChange={setValues}
+        loadList={listsOfDraft(api, draft.connectionId, toParameters(draft.sql, draft.declarations))}
+        list={(parameter, all, onChange) => (
+          <ListSettings
+            parameter={parameter}
+            others={all.filter(({ name }) => name !== parameter.name)}
+            connectionId={draft.connectionId}
+            onChange={(choices) => { onChange({ ...parameter, choices }); }}
+          />
+        )}
         execution={execution}
         stored={stored}
         outdated={outdated}
@@ -157,7 +177,8 @@ export function SqlQuestion(props: QuestionEditorProps) {
         )}
         runLabel={saved?.scheduled === true && !changed ? "Run now" : "Run"}
         onCancel={cancel}
-        onSave={editing.save}
+        onSave={() => { settling.settle("save", () => { latest.current.save(); }); }}
+        settling={settling}
         saving={saving}
         onExplain={(request, analyze) => {
           onConnection(() => {
@@ -194,9 +215,10 @@ export function SqlQuestion(props: QuestionEditorProps) {
         tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
         resultActions={
           <Button
+            {...takesTyped}
             variant="quiet"
             pending={exporting}
-            onClick={() => { onConnection(() => { runWhole((request) => { void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, request.values, stored) : requestFor("export", request)); }); }); }}
+            onClick={() => { settling.settle("export", (counted) => { latest.current.exportRows(counted); }); }}
           >
             Export as CSV
           </Button>

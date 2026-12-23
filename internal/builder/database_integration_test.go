@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/catalog"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
 
@@ -83,7 +84,14 @@ func question(t *testing.T, sql string, values map[string]string) (string, []str
 			end++
 		case strings.HasPrefix(sql[i:], "{{"):
 			end = i + strings.Index(sql[i:], "}}") + 2
-			value, ok := values[sql[i+2:end-2]]
+			name, side, _ := strings.Cut(sql[i+2:end-2], ".")
+			value, ok := values[name]
+			if side != "" {
+				bounds, _ := parameters.PeriodBounds(value, parameters.Calendar{})
+				if value = bounds.Start; side == "end" {
+					value = bounds.End
+				}
+			}
 			if !ok {
 				t.Fatalf("no value for %s", sql[i:end])
 			}

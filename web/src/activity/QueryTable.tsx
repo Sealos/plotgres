@@ -62,7 +62,7 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
   );
 }
 
-function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, for_list: isForList }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
   const query = sql === null ? undefined : withoutExplain(sql);
   return (
     <>
@@ -72,6 +72,7 @@ function QueryCell({ entry: { sql, user, token, connection, question, started_at
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
       {isPublic === true && <Badge>Public link</Badge>}
+      {isForList === true && <Badge>List of values</Badge>}
       {token != null && <Badge>Token {token.name}</Badge>}
       {question !== null && <span className={styles.detail}>{question.name}</span>}
       <span className={styles.phoneFacts}>
@@ -101,6 +102,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
         {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>
       {sql === null ? <p>{entry.public === true ? ofVisitor(entry) : hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL">{withoutExplain(sql).sql}</pre>}
+      {entry.for_list === true && <p>It read the values of a list from which people choose. They do not find it among their own queries.</p>}
       {sql_cut && <p>This is only the beginning of the SQL.</p>}
     </>
   );

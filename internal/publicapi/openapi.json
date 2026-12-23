@@ -108,9 +108,16 @@
         "properties": {
           "filters": {
             "additionalProperties": {
-              "type": "string"
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "string",
+                "array",
+                "null"
+              ]
             },
-            "description": "Values of filters by name, as text. One that is absent has its default.",
+            "description": "Values of filters by name, as text. One that is absent, null or empty has its default. One with multiple can have a list of texts.",
             "type": "object"
           },
           "stored": {
@@ -372,12 +379,27 @@
               "null"
             ]
           },
+          "default_values": {
+            "description": "The default if there can be several values, in the place of default_value.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "label": {
             "type": "string"
+          },
+          "multiple": {
+            "description": "Whether it can have several values at once, as a list of texts. The SQL then says = ANY({{name}}).",
+            "type": "boolean"
           },
           "name": {
             "description": "What the filters of a run call it.",
             "type": "string"
+          },
+          "only_listed": {
+            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing.",
+            "type": "boolean"
           },
           "type": {
             "enum": [
@@ -387,7 +409,8 @@
               "boolean",
               "date",
               "timestamp",
-              "uuid"
+              "uuid",
+              "period"
             ],
             "type": "string"
           }
@@ -479,17 +502,33 @@
               "null"
             ]
           },
+          "default_values": {
+            "description": "The default if there can be several values, in the place of default_value.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "label": {
             "type": "string"
+          },
+          "multiple": {
+            "description": "Whether it can have several values at once, as a list of texts. The SQL then says = ANY({{name}}).",
+            "type": "boolean"
           },
           "name": {
             "description": "What {{name}} in the SQL and the values of a run call it.",
             "type": "string"
           },
+          "only_listed": {
+            "description": "Whether it takes only the values of its list. Any other one is refused with value_not_listed. Lists are made in the app, so what is sent here changes nothing.",
+            "type": "boolean"
+          },
           "required": {
             "type": "boolean"
           },
           "type": {
+            "description": "A period has the two places {{name.start}} and {{name.end}} in the SQL. Its value is a word such as last-7-days, or days such as 2026-01-01..2026-01-31.",
             "enum": [
               "text",
               "integer",
@@ -497,7 +536,8 @@
               "boolean",
               "date",
               "timestamp",
-              "uuid"
+              "uuid",
+              "period"
             ],
             "type": "string"
           }
@@ -508,6 +548,23 @@
           "name",
           "required",
           "type"
+        ],
+        "type": "object"
+      },
+      "period": {
+        "properties": {
+          "end": {
+            "description": "The day after the last one, or infinity.",
+            "type": "string"
+          },
+          "start": {
+            "description": "The first day, or -infinity.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "end",
+          "start"
         ],
         "type": "object"
       },
@@ -584,7 +641,7 @@
             "type": "string"
           },
           "parameters": {
-            "description": "All of them. Needs the scope sql:run too.",
+            "description": "All of them. One that keeps its name keeps its list of values, which only the app can change. Needs the scope sql:run too.",
             "items": {
               "$ref": "#/components/schemas/parameter"
             },
@@ -684,12 +741,16 @@
           },
           "values": {
             "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
               "type": [
                 "string",
+                "array",
                 "null"
               ]
             },
-            "description": "Values of parameters by name, as text. One that is absent has its default, and null is NULL.",
+            "description": "Values of parameters by name, as text. One that is absent has its default, and null is NULL. One with multiple can have a list of texts.",
             "type": "object"
           }
         },
@@ -734,6 +795,13 @@
               "string",
               "null"
             ]
+          },
+          "periods": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/period"
+            },
+            "description": "The days that the periods among the values mean, by the name of the parameter. It is left out if there are none.",
+            "type": "object"
           },
           "question_version": {
             "description": "The version of the question that ran. Null for SQL that is not saved.",
@@ -858,12 +926,16 @@
           },
           "values": {
             "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
               "type": [
                 "string",
+                "array",
                 "null"
               ]
             },
-            "description": "Values of parameters by name, as text. One that is absent has its default, and null is NULL.",
+            "description": "Values of parameters by name, as text. One that is absent has its default, and null is NULL. One with multiple can have a list of texts.",
             "type": "object"
           }
         },

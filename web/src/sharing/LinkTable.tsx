@@ -38,7 +38,7 @@ export function LinkTable({ links, cardName, isWhole = false, enabled, onRevoked
           {" "}
           {link.stopped !== null ? <Badge tone="warning">Stopped</Badge> : !link.works ? <Badge tone="warning">Does not work</Badge> : !enabled && <Badge>Turned off</Badge>}
           <span className={styles.detail}>
-            {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.
+            {isWhole && `${nameOf(link)}. `}By {link.created_by.name}, <TimeAgo time={link.created_at} />. {describeEnd(link)}.{link.show_lists === true && " With the lists of the filters."}
           </span>
           {link.stopped !== null && <span className={styles.detail}>{whyStopped[link.stopped]}</span>}
         </>

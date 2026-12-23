@@ -98,13 +98,13 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
 | `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
-| `question_parameters` | question_id, position, name, label, type, default_value, required |
+| `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
 | `builder_sources` | question_id, alias, schema_name, table_name, row_limit, fill_periods |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
@@ -116,9 +116,12 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `visualization_series` | question_id, position, column_name, label, color |
 | `dashboards` | folder_id, owner_id, updated_by, archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
-| `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
+| `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
-| `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
+| `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
+| `choice_values` | list_id, position, value, label |
+| `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
+| `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links |
 | `api_tokens` | token_hash, user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
 | `api_token_scopes` | token_id, scope |
@@ -127,13 +130,13 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
-| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps |
+| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps, asked_on |
 | `question_result_chunks` | result_id, position, data |
 | `alerts` | schedule_id, question_id, name, condition, column_name, latest_by, oldest_by, first_row_meant, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
 | `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value and row_date (encrypted), problem, notified, dropped |
 | `reports` | schedule_id, dashboard_id, name, include_files |
-| `report_filters` | report_id, filter_id (not a foreign key), value |
+| `report_filters` | report_id, filter_id, position (not a foreign key), value |
 | `report_destinations` | report_id, position, channel, recipient |
 | `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, missed, parts, files, dropped |
 | `report_omissions` | run_id, card_id, reason |

@@ -14,7 +14,7 @@ import {
   TextField,
   textOf,
 } from "../ui";
-import type { AccessLevel, TlsMode } from "../api/types";
+import type { AccessLevel, FirstWeekday, TlsMode } from "../api/types";
 import {
   type ConnectionTest,
   type ConnectionValues,
@@ -88,6 +88,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     rowLimit: number("rowLimit"),
     byteLimitMegabytes: number("byteLimitMegabytes"),
     timeZone: text("timeZone"),
+    firstWeekday: text("firstWeekday") as FirstWeekday,
     exposeUserIdentity: values.has("exposeUserIdentity"),
     forbidStoredResults: values.has("forbidStoredResults"),
     forbidPublicLinks: values.has("forbidPublicLinks"),
@@ -302,7 +303,14 @@ export function ConnectionForm({
               autoComplete="off"
               spellCheck={false}
               defaultValue={initial.timeZone}
-              hint="Used to show times and to group them by day."
+              hint="Used to show times, to group them by day, and for periods such as “today”."
+            />
+            <Select
+              name="firstWeekday"
+              label="First day of the week"
+              defaultValue={initial.firstWeekday}
+              options={[{ value: "monday", label: "Monday" }, { value: "sunday", label: "Sunday" }, { value: "saturday", label: "Saturday" }]}
+              hint="For periods such as “this week”."
             />
           </Section>
         </FormFields>

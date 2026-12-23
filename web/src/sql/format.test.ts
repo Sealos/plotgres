@@ -27,6 +27,7 @@ describe("formatSql", () => {
     "select a->'b'->>'c', d #>> '{e,f}', g @> '[1]', h ? 'i', j ?| array['k'] from t",
     "select {{a}}::int, {{ b }} between {{c}} and {{a}}",
     "select a::int from t where a=-1 or b*-1>=+2",
+    "select 1 from t where true [[ and a = {{a}} ]] [[and b[1] = any({{b}}) -- why\n]] order by array[[1,{{a}}]] [[, {{a}}]]",
     "select a[1:2], b || c, d !~* 'e', 1.5e-3 from t",
     "with x as materialized (select 1) select count(*) filter (where a) over (partition by b) from x",
   ])("changes only space in %j", async (sql) => {
@@ -42,6 +43,14 @@ describe("formatSql", () => {
 
   it.each(["select (1", "select 'abc", "select * from t where )", "select {{a.b}}"])("refuses %j with a reason", async (sql) => {
     expect(await formatSql(sql)).toMatchObject({ ok: false, message: expect.stringContaining("Not formatted") as string });
+  });
+
+  it("lays out what is in an optional part like the rest", async () => {
+    expect(await format("select id from orders where paid [[ and total>{{minimum}} ]] order by id")).toMatch(/^select\n {2}id\nfrom\n {2}orders\nwhere\n {2}paid\s+\[\[\s+and total > \{\{minimum\}\}\s+\]\]\s+order by\n {2}id$/);
+  });
+
+  it("does not take a comment for an optional part", async () => {
+    expect(await formatSql("select 1 /*[[*/ [[ , {{a}} ]]")).toMatchObject({ ok: false });
   });
 
   it("keeps strings that continue on the next line apart", async () => {
@@ -64,6 +73,8 @@ describe("formatSql", () => {
       if (result.ok) {
         const names = (text: string) => findParameters(text).uses.map(({ name }) => name);
         expect(names(result.sql)).toEqual(names(sql));
+        const parts = (text: string) => findParameters(text).parts.map((part) => part.names);
+        expect(parts(result.sql)).toEqual(parts(sql));
       }
     }
   });

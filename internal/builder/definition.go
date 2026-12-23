@@ -211,18 +211,20 @@ const (
 	Greater        Operator = "greater"
 	GreaterOrEqual Operator = "greater_or_equal"
 	Between        Operator = "between"
-	Contains       Operator = "contains"
-	NotContains    Operator = "not_contains"
-	StartsWith     Operator = "starts_with"
-	EndsWith       Operator = "ends_with"
-	Includes       Operator = "includes"
-	NotIncludes    Operator = "not_includes"
-	IsEmpty        Operator = "is_empty"
-	IsNotEmpty     Operator = "is_not_empty"
+	// InPeriod takes one period, such as last-7-days, as package parameters describes them.
+	InPeriod    Operator = "in_period"
+	Contains    Operator = "contains"
+	NotContains Operator = "not_contains"
+	StartsWith  Operator = "starts_with"
+	EndsWith    Operator = "ends_with"
+	Includes    Operator = "includes"
+	NotIncludes Operator = "not_includes"
+	IsEmpty     Operator = "is_empty"
+	IsNotEmpty  Operator = "is_not_empty"
 )
 
 // Filter keeps the rows that match. An operator that takes one operand can take it
-// from a parameter instead. IsEmpty means that there is no value, and does not match
+// from a parameter instead, and In and NotIn from one with several values. IsEmpty means that there is no value, and does not match
 // an empty text.
 //
 // Operands are written the same for every server: true and false, 12.5, 2026-01-31,
@@ -232,7 +234,19 @@ type Filter struct {
 	Operator  Operator `json:"operator"`
 	Operands  []string `json:"operands,omitempty"`
 	Parameter string   `json:"parameter,omitempty"`
+	// Match is only for lists of values, which this server makes itself. A definition from outside cannot have it.
+	Match Match `json:"-"`
 }
+
+// Match is another way to compare, which takes every text for a column of every type.
+type Match string
+
+const (
+	// MatchText is for In and Contains. They compare the text that PostgreSQL returns for a value.
+	MatchText Match = "text"
+	// MatchLoosely is for In. A text that the type can hold is compared as Equals does, and any other one as a text.
+	MatchLoosely Match = "loosely"
+)
 
 // Sort orders the result by one of its columns. Column is an index of
 // Definition.Columns.
@@ -251,10 +265,13 @@ const (
 	ParameterBoolean   ParameterType = "boolean"
 	ParameterDate      ParameterType = "date"
 	ParameterTimestamp ParameterType = "timestamp"
+	ParameterPeriod    ParameterType = "period"
 )
 
 // Parameter is what the builder needs to know of a parameter of the question.
 type Parameter struct {
 	Name string        `json:"name"`
 	Type ParameterType `json:"type"`
+	// Multiple is whether it can have several values, for In and NotIn.
+	Multiple bool `json:"multiple,omitempty"`
 }

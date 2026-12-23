@@ -1,5 +1,6 @@
 /* The words of the builder, for people who do not write SQL. */
 import type { TypeCategory } from "../sql/catalog";
+import { describePeriod } from "../sql/periods";
 import {
   type Aggregate,
   type Column,
@@ -26,6 +27,7 @@ const operatorNames: Record<Operator, string> = {
   greater: "is more than",
   greater_or_equal: "is at least",
   between: "is between",
+  in_period: "is within",
   contains: "contains",
   not_contains: "does not contain",
   starts_with: "starts with",
@@ -162,6 +164,10 @@ export function filterValue({ operator, operands, parameter }: Filter, labelOf: 
   }
   if (operator === "between") {
     return operands.map((value) => (value === "" ? "…" : value.replace("T", " "))).join(" and ") || "…";
+  }
+  if (operator === "in_period" && operands[0] !== undefined) {
+    const words = describePeriod(operands[0]);
+    return words.charAt(0).toLowerCase() + words.slice(1);
   }
   const shown = operands.slice(0, 4).map((value) => value.replace(/^(\d{4}-\d\d-\d\d)T/, "$1 "));
   return operands.length === 0 ? "…" : shown.join(", ") + (operands.length > shown.length ? ` and ${String(operands.length - shown.length)} more` : "");

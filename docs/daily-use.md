@@ -91,13 +91,15 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
 - **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
-- **Filter** keeps the rows that fit. Without a value it is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
+- **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
 - **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
 - **A list** in **For each**, such as tags, makes a group for each of its values. An order with three tags is in three groups, so the groups together can be more than the total.
 - **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. The list says how it will read each one, and how many of the values that it saw do not fit. A value that is something else is left empty, unless you want an error.
-- **Ask for this value each time**, in a filter, makes a field of it. If the field is empty and has no default, the filter is left out.
+- **Ask for this value each time**, in a filter, makes a field of it. With **is any of** and **is none of**, the field takes [several values](#several-values), and with **is within** a period. It can have a [list to choose from](#lists-to-choose-from). If the field is empty and has no default, the filter is left out.
+
+**Run**, **Export as CSV** and **Save** first take over what you are typing, also in an open list, and wait until lists that [follow another value](#lists-to-choose-from) were checked.
 
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
@@ -113,15 +115,76 @@ In SQL, write `{{name}}` where a value goes, without quotes. A field for it appe
 
 - **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
-- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If nothing is found for this reason, a note above the result says so. If empty should mean "everything", say so:
-
-  ```sql
-  SELECT * FROM orders WHERE {{country}}::text IS NULL OR country = {{country}}
-  ```
-
+- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If nothing is found for this reason, a note above the result says so. If empty should mean "everything", make the condition an [optional part](#optional-parts).
 - **If PostgreSQL cannot determine the type** of a parameter, write it behind the parameter, as in `{{country}}::text` or `{{limit}}::int`.
 - **Required** means that the query does not run without a value.
 - **On a dashboard**, a parameter has its default, unless a [filter](#filters-of-a-dashboard) gives it a value.
+
+### Optional parts
+
+What is between `[[` and `]]` is left out while a parameter in it has no value:
+
+```sql
+SELECT * FROM orders
+WHERE paid
+  [[ AND country = {{country}} ]]
+  [[ AND total BETWEEN {{lowest}} AND {{highest}} ]]
+```
+
+- **Each part has at least one parameter.** With several, it is there only if all of them have a value.
+- **The rest must be valid SQL without it.** So start with a condition that is always there. If there is none, write `WHERE true`.
+- **A part cannot be inside of another one.**
+- **Arrays mean what they always do.** `ARRAY[[1, 2], [3, 4]]` and `a[b[1]]` are no optional parts, and neither is what is in quotes or in a comment.
+
+### Periods
+
+A period is one parameter that gives two days, such as "last 7 days". Use both sides:
+
+```sql
+SELECT * FROM orders WHERE ordered_at >= {{period.start}} AND ordered_at < {{period.end}}
+```
+
+This is right for a date, for a time and for a time with a time zone. `{{period.end}}` is the day **after** the last one, so write `<` and not `<=`.
+
+The field offers today, yesterday, this and last week, month, quarter and year, any number of the last days, weeks, months, quarters or years, and from one day to another. A side can stay open.
+
+- **"Last 7 days" are the 7 days before today.** With "Include today", they are 7 days of which today is the last. The same holds for weeks and months.
+- **The word counts, not the date.** It is stored, and it is in the address. Which days it means is decided each time the question runs. A report on Monday with "last week" has the week that just ended.
+- **Days begin at midnight in the time zone of the connection.** An administrator chooses it there, together with the first day of the week.
+- **An open side** is `-infinity` or `infinity` in PostgreSQL. That is fine in a comparison, but not in `generate_series`.
+
+### Several values
+
+Tick **Several values** where you set the type of a parameter. SQL then gets one list, so write `ANY`:
+
+```sql
+SELECT * FROM orders WHERE country = ANY({{countries}})
+```
+
+- **All others** are `country <> ALL({{countries}})`.
+- `IN ({{countries}})` does not work, because the list is one value. Plotgres says so.
+- **Without a value**, the list is `NULL`, as for every parameter. Use an [optional part](#optional-parts) if that should mean "all".
+- A list has at most 1,000 values. Texts, numbers, dates, times and UUIDs can have several.
+- `{{countries}} = other_list` is refused, because it compares the whole list, and that is rarely meant. If it is, write the type: `{{countries}}::text[]`. Next to `ARRAY[…]` or a value with a type such as `::text[]`, it is accepted as it is.
+- The values count together, once you close the list. You can paste them, one on each line.
+
+### Lists to choose from
+
+Under **Choose from**, where you set the type of a parameter, people get a list in place of an empty field:
+
+- **A list written here:** one value on each line. To show something else than the value, write `IT = Italy`.
+- **The values of a column:** the different values that it has now. Another column can have what people read, for example the name for an ID.
+- **The result of a question:** its first column has the values and the second one what people read. You can also name the columns, as they are called in the SQL or as the table shows them.
+
+How they work:
+
+- **People see only what they may see.** A list from a question is there only for people who can open that question, and a list from a column needs access to its connection. This is checked each time. Only someone who may explore a connection can offer its columns.
+- **A list is kept for two minutes** for the person who opened it. **Load again** reads it at once.
+- **Long lists are searched by typing.** 100 values are shown at a time. What is exactly what you typed comes first. If names are shown in place of the values, Enter takes a name that is exactly this or begins with it. A column is searched completely. A search in the result of a question ends after 5,000 values. With **Only values of this list**, a whole value is found behind them too. Without it, type the whole value and use it: its name appears then.
+- **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports, in public links and for [programs](public-api.md). The default always works. If a list is longer than its connection allows, or takes too long, a value that was not found is accepted, and a note says that it could not be checked.
+- **Somebody without access to where a list comes from** does not get its values. They can type one. With **Only values of this list**, they have only the default, so choose a question that everybody can open who needs the filter.
+- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note. A question then does not run, and is not exported, until you ask again.
+- **A public link** shows lists only if you allow it when you make the link, because a list shows all of its values.
 
 ## Filters of a dashboard
 
@@ -130,8 +193,12 @@ A filter is a field above the cards. Its value goes to parameters of the questio
 An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parameters that have no filter yet. Choose which ones get the value.
 
 - **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
+- **What you choose counts at once.** What you type counts when you press Enter or leave the field. If a card of the dashboard took more than 5 seconds, there is a button **Apply**, so that you can change several filters first. A [public link](sharing.md) always has it.
 - **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
+- **A filter with several values** fits only parameters that can have several. The address has them one after the other: `?country=IT&country=DE`.
 - **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
+
+A filter has its own list to choose from. If you make it from a parameter that has one, it starts with that list.
 
 The values are in the address of the page, for example `?since=2026-01-01&country=Italy`. They stay after a reload, and the Back button returns to the values before. Copy the address to send someone the dashboard as you see it.
 
@@ -202,6 +269,7 @@ Open a saved question that you may edit, and choose **Schedule** in its menu: ev
 
 - **Above the result** you see from when it is, such as "From 07:00 today", and when the question runs next. **Run now** gets a new result, for everyone. On a dashboard, each card with a schedule has a button for that, and says when its result is from. **Live** means that the card just ran.
 - **Old** means that there should be a newer result by now. The last run failed or is late, and the earlier result stays. You see the reason if you own the schedule or may edit the question. A run that fails because of the query is tried again at the next regular time.
+- **A period such as "last 7 days"** means other days tomorrow. Then the stored result is not shown any more: the question runs for the first person who opens it, and that answer is the stored one for everybody else. For a heavy question, choose a time soon after midnight.
 - **Only the default values of the parameters are used.** With other values, also from a [filter of a dashboard](#filters-of-a-dashboard), the question runs as always.
 - **It runs with your access**, as it is at that time. If you lose the access to the connection, it fails. If you are deactivated, it stands still until an administrator gives the schedule to someone else. Whoever saves the schedule becomes its owner.
 - **If you change the SQL, a default or the connection**, the stored result is deleted. A new name or chart keeps it.
@@ -330,7 +398,7 @@ The plan is a table. Each step stands above the steps whose rows it uses. **Own 
 
 ## Your recent queries
 
-**Recent queries** lists what you ran, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
+**Recent queries** lists what you ran, without the queries behind lists of values, newest first, with the result and the time of each query. Choose one to put its SQL back into the editor. It replaces what is there. From a question that is built, it opens as a new one.
 
 - **Search** finds queries by words in their SQL, and by the name of the saved question that ran. All words have to be there, in any order. You can also see only the queries of one connection.
 - You see only your own queries. Those whose SQL you may not see any more are neither in the list nor found: you lost the access to the connection, or the question became private to someone else.

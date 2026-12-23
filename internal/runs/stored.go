@@ -32,9 +32,7 @@ func areDefaults(declared []parameters.Parameter, values parameters.Values) bool
 		return false
 	}
 	given, err := parameters.Resolve(declared, values)
-	return err == nil && maps.EqualFunc(defaults, given, func(a, b *string) bool {
-		return a == b || a != nil && b != nil && *a == *b
-	})
+	return err == nil && maps.EqualFunc(defaults, given, func(a, b parameters.Value) bool { return slices.Equal(a, b) && (a == nil) == (b == nil) })
 }
 
 // storedBody tells the client that a result was stored, and from when it is.
@@ -176,7 +174,7 @@ func AsOwner(ctx context.Context, owner server.User) *http.Request {
 // wholeQuestion finds a question for its default values.
 func wholeQuestion(id string) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (parameters.Values, error) { return nil, nil }, nil
+		return id, func([]parameters.Parameter) (given, error) { return given{}, nil }, nil
 	}
 }
 
@@ -194,10 +192,7 @@ type Card struct {
 // dashboards.ErrVersionConflict.
 func (s *Service) RunCard(r *http.Request, card Card, scheduled bool, begin func(connectionID string) (query.Consumer, error)) (query.Summary, error) {
 	summary, err := s.runWhole(r, func(tx pgx.Tx) (string, valuesFor, error) {
-		found, err := dashboards.CardToRun(r.Context(), tx, server.CurrentUser(r.Context()), card.DashboardID, card.ID, &card.Version)
-		return found.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
-			return found.Values(card.Filters, declared)
-		}, err
+		return s.cardToRun(r, tx, card, &card.Version)
 	}, scheduled, func(j job) (query.Consumer, error) { return begin(j.connectionID) })
 	if errors.Is(err, dashboards.ErrVersionConflict) {
 		return summary, err
@@ -216,8 +211,7 @@ func (s *Service) RunForPerson(r *http.Request, questionID string, to query.Cons
 // query itself are those of failedJob.
 func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, valuesFor, error), scheduled bool,
 	begin func(job) (query.Consumer, error)) (query.Summary, error) {
-	ctx := asked.Context()
-	j, _, err := s.saved(asked, find)
+	j, _, err := s.saved(asked, find, true)
 	if err != nil {
 		return query.Summary{}, err
 	}
@@ -227,9 +221,18 @@ func (s *Service) runWhole(asked *http.Request, find func(pgx.Tx) (string, value
 		return query.Summary{}, err
 	}
 	j.source = nil // What is stored of the result is up to begin.
+	return s.runJob(asked, j, consumer)
+}
+
+// runJob runs a job for whoever sent the request, until its last row.
+func (s *Service) runJob(asked *http.Request, j job, consumer query.Consumer) (query.Summary, error) {
+	ctx := asked.Context()
 	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
 		return query.Summary{}, err
+	}
+	if j.visitor {
+		limitForVisitor(&connection)
 	}
 	r, _, err := s.recheck.Now(asked, s.db, j.need())
 	if err != nil {
@@ -304,7 +307,7 @@ func failedJob(f *failure, err error) error {
 		// Such as a lock there. The code of a wrong password is that of any lost connection.
 		passing = failure.IsPassing() || failure == query.ForeignFailed && isPassing(f.status, "sql_error", f.SQLState)
 	}
-	return &results.RunError{Message: message, Passing: passing,
+	return &results.RunError{Message: message, Passing: passing, TimedOut: f.Code == "query_timed_out",
 		Database: isForeign || f.Code == "sql_error" || f.Code == notFilled || f.Code == "query_timed_out" || isUnreachable(f.Code)}
 }
 

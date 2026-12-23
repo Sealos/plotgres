@@ -52,7 +52,33 @@ it("keeps the filters in the part of the address that nobody gets", async () => 
   await waitFor(() => { expect(sent(run)).toHaveLength(2); });
   expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }, { version: 4, filters: { city: "Rome & more" } }]);
   expect(window.location.search).toBe("");
-  expect(readAddress(window.location.hash)).toEqual({ token: "the-token", values: { city: "Rome & more" } });
+  expect(readAddress(window.location.hash)).toEqual({ token: "the-token", values: { city: ["Rome & more"] } });
+});
+
+it("keeps one text that looks like a list as it is", async () => {
+  const { sent } = open({}, { hash: `#the-token?city=${encodeURIComponent('["a","b"]')}` });
+  expect((await screen.findByLabelText<HTMLInputElement>(/^City/)).value).toBe('["a","b"]');
+  fireEvent.change(screen.getByLabelText(/^City/), { target: { value: '["c","d"]' } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => { expect(sent(run)).toHaveLength(2); });
+  expect(sent(run)[1]).toEqual({ version: 4, filters: { city: '["c","d"]' } });
+});
+
+it("searches the lists of the filters with its token, and sends several values", async () => {
+  const search = "POST /api/public/filters/city/choices";
+  const filters = [{ name: "city", label: "City", type: "text" as const, default_value: null, multiple: true, required: false, choices: { from: "" as const, hidden: true } }];
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, filters }),
+    [search]: () => Response.json({ choices: [{ value: "Oslo", label: "Oslo" }, { value: "Rome", label: "Rome" }], selected: [], more: false }),
+  }, { hash: "#the-token?city=Oslo" });
+  fireEvent.click(await screen.findByRole("button", { name: "City: Oslo" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Rome" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => { expect(sent(run)).toHaveLength(2); });
+  expect(sent(run)[1]).toEqual({ version: 4, filters: { city: ["Oslo", "Rome"] } });
+  expect(sent(search)[0]).toEqual({ search: "", selected: [], refresh: false, filters: {} });
+  expect(readAddress(window.location.hash).values).toEqual({ city: ["Oslo", "Rome"] });
 });
 
 it("says the same for every link that does not work, and shows nothing of it any more", async () => {
@@ -121,7 +147,7 @@ it("tells its height only to sites that are listed", () => {
 });
 
 it("writes and reads addresses", () => {
-  for (const address of [{ token: "t", values: {} }, { token: "t", values: { a: "1", b: "x?y#z&=%" } }]) {
+  for (const address of [{ token: "t", values: {} }, { token: "t", values: { a: ["1"], b: ["x?y#z&=%"], c: ['["a","b"]'], d: ["a", "b"] } }]) {
     expect(readAddress(writeAddress(address))).toEqual(address);
   }
   expect(readAddress("")).toEqual({ token: "", values: {} });

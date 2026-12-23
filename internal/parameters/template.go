@@ -30,17 +30,51 @@ type Template struct {
 
 	sql    string
 	places []place
+	parts  []optionalPart
 }
 
 // place is a placeholder in the SQL, in bytes.
 type place struct {
 	start, end int
 	name       string
+	// side is start or end for a bound of a period, or empty for a whole value.
+	side string
+	// isListed is whether it is one of the values in the parentheses of IN.
+	isListed bool
 }
+
+// key names what comes there. A period has two of them.
+func (p place) key() string {
+	if p.side == "" {
+		return p.name
+	}
+	return p.name + "." + p.side
+}
+
+// optionalPart is [[ … ]] in the SQL, in bytes and with the brackets. It is left out while one
+// of its parameters has no value.
+type optionalPart struct {
+	start, end int
+	names      []string
+}
+
+// mistake is something that the grammar refuses.
+type mistake struct {
+	at      int
+	message string
+}
+
+const (
+	malformedPlaceholder = "a parameter is written {{name}}, or {{name.start}} and {{name.end}} for a period, with a name of at most 63 letters, digits and underscores, and stands apart from words and numbers"
+	nestedPart           = "an optional part [[ … ]] cannot be inside of another one"
+	partInBrackets       = "an optional part [[ … ]] cannot be inside of other brackets, such as those of an array"
+	unclosedPart         = "this optional part is not closed, it is written [[ … ]]"
+	partWithoutParameter = "an optional part [[ … ]] needs a parameter that decides whether it is there"
+)
 
 // The grammar is described in web/src/sql/parameterGrammar.ts. The web app and
 // this package are tested with the same cases.
-var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ \t]*\}\}`)
+var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})(?:\.(start|end))?[ \t]*\}\}`)
 
 // Parse finds the placeholders outside of strings, quoted identifiers, dollar
 // quoting and comments, where PostgreSQL could not replace a parameter either.
@@ -50,14 +84,14 @@ var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ 
 // cause an error, because the values are bound in any case.
 func Parse(sql string) (Template, error) {
 	t := Template{sql: sql}
-	malformed, numbered := t.read()
+	mistakes, numbered := t.read()
 	line := func(at int) int { return 1 + strings.Count(sql[:at], "\n") }
 	invalid := func(at int, message string) (Template, error) {
 		return Template{}, server.Invalid("invalid_placeholder", fmt.Sprintf("On line %d: %s.", line(at), message))
 	}
 	switch {
-	case len(malformed) > 0:
-		return invalid(malformed[0], "a parameter is written {{name}}, with a name of at most 63 letters, digits and underscores, and stands apart from words and numbers")
+	case len(mistakes) > 0:
+		return invalid(mistakes[0].at, mistakes[0].message)
 	case numbered >= 0:
 		// It would take the value of another parameter.
 		return invalid(numbered, "parameters are written {{name}}, not $1")
@@ -69,53 +103,116 @@ func Parse(sql string) (Template, error) {
 	return t, nil
 }
 
-// read collects the placeholders, until there are too many. It returns where the malformed ones start, and
-// where the first $1 is that the user wrote, or -1.
-func (t *Template) read() (malformed []int, numbered int) {
+// read collects the placeholders and the optional parts, until there are too many. It returns the
+// mistakes in their order, and where the first $1 is that the user wrote, or -1.
+func (t *Template) read() (mistakes []mistake, numbered int) {
 	numbered = -1
 	sql := t.sql
+	var (
+		brackets   int           // that are open, not counting those of an optional part
+		afterArray bool          // whether ARRAY comes right before
+		part       *optionalPart // the one that is open
+		used       bool          // whether it has a placeholder, also a malformed one
+		before     string        // what comes right before: a word in lower case, or one sign
+		inList     []bool        // for each open parenthesis, whether it has the values of IN
+	)
 	for at := 0; at < len(sql); {
 		if end := skipQuoted(sql, at); end > at {
+			if !isComment(sql[at:]) {
+				word := strings.ToLower(sql[at:min(end, at+maxNameLength)])
+				if before == "(" && slices.Contains([]string{"select", "with", "values", "table"}, word) {
+					inList[len(inList)-1] = false // It has a query.
+				}
+				afterArray, before = word == "array", word
+			}
 			at = end
 			continue
 		}
 		rest := sql[at:]
+		if strings.IndexByte(" \t\n\r\f\v", rest[0]) >= 0 {
+			at++
+			continue
+		}
+		followsArray, follows := afterArray, before
+		afterArray, before = false, rest[:1]
 		if numbered < 0 && len(rest) > 1 && rest[0] == '$' && isDigit(rest[1]) {
 			numbered = at
+		}
+		switch {
+		case strings.HasPrefix(rest, "[[") && brackets == 0 && !followsArray:
+			if part != nil {
+				mistakes = append(mistakes, mistake{at, nestedPart})
+			} else {
+				part, used = &optionalPart{start: at}, false
+			}
+			at += len("[[")
+			continue
+		case rest[0] == '[':
+			if strings.HasPrefix(rest, "[[") && !followsArray && follows != "[" && follows != "," {
+				mistakes = append(mistakes, mistake{at, partInBrackets})
+			}
+			brackets++
+		case rest[0] == '(':
+			inList = append(inList, follows == "in")
+		case rest[0] == ')' && len(inList) > 0:
+			inList = inList[:len(inList)-1]
+		case rest[0] == ']' && brackets > 0:
+			brackets--
+		case part != nil && strings.HasPrefix(rest, "]]"):
+			at += len("]]")
+			if part.end = at; used {
+				t.parts = append(t.parts, *part)
+			} else {
+				mistakes = append(mistakes, mistake{part.start, partWithoutParameter})
+			}
+			part = nil
+			continue
 		}
 		if !strings.HasPrefix(rest, "{{") {
 			at++
 			continue
 		}
+		used = true
 		match := placeholder.FindStringSubmatch(rest)
 		if match == nil {
-			malformed = append(malformed, at)
+			mistakes = append(mistakes, mistake{at, malformedPlaceholder})
 			at += len("{{")
 			continue
 		}
 		end := at + len(match[0])
 		if at > 0 && isWord(sql[at-1]) || end < len(sql) && isWord(sql[end]) {
 			// $1 would become part of the word.
-			malformed = append(malformed, at)
+			mistakes = append(mistakes, mistake{at, malformedPlaceholder})
 		} else {
-			t.places = append(t.places, place{at, end, match[1]})
+			t.places = append(t.places, place{at, end, match[1], match[2], len(inList) > 0 && inList[len(inList)-1]})
 			if !slices.Contains(t.Names, match[1]) {
 				t.Names = append(t.Names, match[1])
 			}
+			if part != nil && !slices.Contains(part.names, match[1]) {
+				part.names = append(part.names, match[1])
+			}
 			if len(t.places) > maxPlaces {
-				return malformed, numbered
+				return mistakes, numbered
 			}
 		}
 		at = end
 	}
-	return malformed, numbered
+	if part != nil {
+		mistakes = append(mistakes, mistake{part.start, unclosedPart})
+	}
+	slices.SortStableFunc(mistakes, func(a, b mistake) int { return a.at - b.at })
+	return mistakes, numbered
+}
+
+func isComment(text string) bool {
+	return strings.HasPrefix(text, "--") || strings.HasPrefix(text, "/*")
 }
 
 // checkSize limits the bytes that PostgreSQL gets for all places together.
-func (t Template) checkSize(values Values) error {
+func (t Template) checkSize(values bound) error {
 	size := 0
 	for _, p := range t.places {
-		if value := values[p.name]; value != nil {
+		if value := values[p.key()]; value != nil {
 			size += len(*value)
 		}
 	}
@@ -141,16 +238,51 @@ type Statement struct {
 	replaced []replacement
 }
 
-// replacement says where a placeholder was. All numbers count characters from 0.
+// replacement says where a placeholder or an optional part was. All numbers count characters from 0.
 type replacement struct {
 	written    int // where it starts in the text of the user
 	start, end int // in Statement.SQL
 	shift      int // what to subtract from positions after it
 }
 
-// statement replaces the placeholders. With shared, all places with the same name
-// have the same number.
-func (t Template) statement(values Values, shared bool) Statement {
+// edit is a piece of the template that the statement has in another form.
+type edit struct {
+	start, end int
+	// key is that of the place whose number comes there. Without one, it is text.
+	key, text string
+}
+
+// edits returns the changes that make a statement, in their order. The brackets of an optional
+// part become spaces, so that what is around them stays apart. One that is left out becomes a space.
+func (t Template) edits(values bound) []edit {
+	edits, places := make([]edit, 0, len(t.places)+2*len(t.parts)), t.places
+	until := func(end int) {
+		for len(places) > 0 && places[0].start < end {
+			edits = append(edits, edit{start: places[0].start, end: places[0].end, key: places[0].key()})
+			places = places[1:]
+		}
+	}
+	for _, part := range t.parts {
+		until(part.start)
+		if slices.ContainsFunc(part.names, func(name string) bool { return values[name] == nil }) {
+			for len(places) > 0 && places[0].start < part.end {
+				places = places[1:]
+			}
+			edits = append(edits, edit{start: part.start, end: part.end, text: " "})
+			continue
+		}
+		edits = append(edits, edit{start: part.start, end: part.start + 2, text: "  "})
+		until(part.end)
+		edits = append(edits, edit{start: part.end - 2, end: part.end, text: "  "})
+	}
+	until(len(t.sql))
+	return edits
+}
+
+// statement replaces the placeholders and the optional parts. values also has the bounds of the
+// periods, see bind. With shared, all places with the
+// same name have the same number.
+func (t Template) statement(values bound, shared bool) Statement {
 	var (
 		s       Statement
 		out     strings.Builder
@@ -162,25 +294,29 @@ func (t Template) statement(values Values, shared bool) Statement {
 		out.WriteString(text)
 		length += utf8.RuneCountInString(text)
 	}
-	for _, p := range t.places {
-		before := t.sql[copied:p.start]
+	for _, e := range t.edits(values) {
+		before := t.sql[copied:e.start]
 		emit(before)
 		written += utf8.RuneCountInString(before)
-		number := -1
-		if shared {
-			number = slices.Index(s.names, p.name)
-		}
-		if number < 0 {
-			number = len(s.names)
-			s.names = append(s.names, p.name)
-			s.Values = append(s.Values, values[p.name])
-		}
 		r := replacement{written: written, start: length}
-		emit("$" + strconv.Itoa(number+1))
-		written += p.end - p.start // It has only ASCII characters.
+		if e.key == "" {
+			emit(e.text)
+		} else {
+			number := -1
+			if shared {
+				number = slices.Index(s.names, e.key)
+			}
+			if number < 0 {
+				number = len(s.names)
+				s.names = append(s.names, e.key)
+				s.Values = append(s.Values, values[e.key])
+			}
+			emit("$" + strconv.Itoa(number+1))
+		}
+		written += utf8.RuneCountInString(t.sql[e.start:e.end])
 		r.end, r.shift = length, length-written
 		s.replaced = append(s.replaced, r)
-		copied = p.end
+		copied = e.end
 	}
 	emit(t.sql[copied:])
 	s.SQL = out.String()

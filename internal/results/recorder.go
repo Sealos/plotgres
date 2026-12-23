@@ -130,9 +130,9 @@ func (r *Recorder) store(ctx context.Context, db executor, content []byte, last 
 		// row although this returns an error, and Discard has to delete it.
 		r.started = true
 		_, err := db.Exec(ctx, `
-			INSERT INTO plotgres.question_results (id, question_id, query_version, connection_id, source_version, key_id, started_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			r.id, r.source.QuestionID, r.source.queryVersion, r.source.connectionID, r.source.sourceVersion, r.pieces.KeyID, r.source.at)
+			INSERT INTO plotgres.question_results (id, question_id, query_version, connection_id, source_version, key_id, started_at, asked_on)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			r.id, r.source.QuestionID, r.source.queryVersion, r.source.connectionID, r.source.sourceVersion, r.pieces.KeyID, r.source.at, r.source.askedOn())
 		if err != nil {
 			return storeError(err)
 		}

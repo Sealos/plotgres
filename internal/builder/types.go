@@ -116,7 +116,7 @@ func (t valueType) groupable() bool {
 // OperandCount says how many operands an operator takes.
 type OperandCount string
 
-// The numbers of operands. Only an operator with one can use a parameter.
+// The numbers of operands. An operator with one can use a parameter, and one with many a parameter with several values.
 const (
 	NoOperand   OperandCount = "none"
 	OneOperand  OperandCount = "one"
@@ -130,6 +130,8 @@ type OperatorOption struct {
 	Operator       Operator        `json:"operator"`
 	Operands       OperandCount    `json:"operands"`
 	ParameterTypes []ParameterType `json:"parameter_types,omitempty"`
+	// Several means that such a parameter needs to have several values.
+	Several bool `json:"several,omitempty"`
 	// KeepsEmpty means that rows without a value match.
 	KeepsEmpty bool `json:"keeps_empty,omitempty"`
 }
@@ -215,10 +217,12 @@ func (t valueType) operators() []OperatorOption {
 	comparisons := []Operator{Less, LessOrEqual, Greater, GreaterOrEqual, Between}
 	operandType := t
 	switch t.category {
-	case catalog.CategoryNumber, catalog.CategoryDate, catalog.CategoryTime, catalog.CategoryInterval:
+	case catalog.CategoryNumber, catalog.CategoryTime, catalog.CategoryInterval:
 		operators = append([]Operator{Equals, NotEquals, In, NotIn}, comparisons...)
+	case catalog.CategoryDate:
+		operators = append([]Operator{InPeriod, Equals, NotEquals, In, NotIn}, comparisons...)
 	case catalog.CategoryTimestamp:
-		operators = append([]Operator{Equals, NotEquals}, comparisons...)
+		operators = append([]Operator{InPeriod, Equals, NotEquals}, comparisons...)
 	case catalog.CategoryText:
 		operators = []Operator{Equals, NotEquals, In, NotIn, Contains, NotContains, StartsWith, EndsWith}
 	case catalog.CategoryUUID, catalog.CategoryEnum, catalog.CategoryNetwork:
@@ -237,7 +241,10 @@ func (t valueType) operators() []OperatorOption {
 		option := OperatorOption{Operator: operator, Operands: OneOperand}
 		switch operator { //nolint:exhaustive // The default covers the others.
 		case In, NotIn:
-			option.Operands = AnyOperands
+			option.Operands, option.Several = AnyOperands, true
+			option.ParameterTypes = operandType.parameterTypes(false)
+		case InPeriod:
+			option.ParameterTypes = []ParameterType{ParameterPeriod}
 		case Between:
 			option.Operands = TwoOperands
 		case IsEmpty, IsNotEmpty:

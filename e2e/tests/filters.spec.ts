@@ -122,6 +122,209 @@ test.describe("as an editor", () => {
   });
 });
 
+test.describe("with periods and lists", () => {
+  test.use({ role: "editor" });
+
+  /** Orders by country and status, with six filters. */
+  async function board(library: Library) {
+    const connection = await library.connection({ default_access: "explore" });
+    const names = await library.question(connection, "select distinct country, 'Land ' || country as name from customers order by 1", { name: unique("Countries") });
+    const where = `true [[ and o.ordered_at >= {{period.start}} and o.ordered_at < {{period.end}} ]] [[ and c.country = any({{country}}) ]]
+      [[ and c.name = {{person}} ]] [[ and o.status::text = any({{status}}) ]] [[ and o.id >= {{first}} ]] [[ and c.email ilike '%' || {{email}} || '%' ]]`;
+    const declared = [
+      parameter("period", "period"), parameter("country", "text", { multiple: true }), parameter("person", "text"), parameter("status", "text", { multiple: true }),
+      parameter("first", "integer"), parameter("email", "text"),
+    ];
+    const orders = await library.question(connection, `select c.country, count(*) as orders from orders o join customers c on c.id = o.customer_id where ${where} group by 1 order by 1`, {
+      name: unique("Orders per country"), parameters: declared,
+    });
+    const filter = (name: string, label: string, changes: object = {}) => ({ name, label, type: "text", default_value: null, ...changes });
+    const dashboard = await library.dashboard([{ question: orders, width: 12, mappings: declared.map(({ name }) => ({ parameter: name, filter: name })) }], { filters: [
+      filter("period", "Period", { type: "period", default_value: "last-2-years-including-current" }),
+      filter("country", "Country", { multiple: true, choices: { from: "question", question_id: names.id } }),
+      filter("person", "Customer", { choices: { from: "column", connection_id: connection.id, schema: "public", table: "customers", value_column: "name", depends_on: [{ on: "country", target: "country" }] } }),
+      filter("status", "Status", { multiple: true, choices: { from: "values", only: true, values: [{ value: "paid", label: "Paid" }, { value: "shipped", label: "On its way" }] } }),
+      filter("first", "First order", { type: "integer" }),
+      filter("email", "Email"),
+    ] });
+    return { dashboard, orders, connection };
+  }
+
+  test("a period, several countries and their customers are chosen with the keyboard", async ({ page, library }) => {
+    const { dashboard, orders } = await board(library);
+    const cell = (name: string) => card(page, orders.name).getByRole("gridcell", { name, exact: true });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(cell("ES")).toBeVisible();
+    await expect(filters(page).getByRole("button", { name: "Period: Last 2 years, including this year" })).toBeVisible();
+    // The days that the server used.
+    await expect(filters(page)).toContainText(/1 Jan \d{4} to 31 Dec \d{4}/);
+    await screenshot(page, "filters-six");
+    await expect(filters(page).getByRole("button", { name: "Apply" })).toBeHidden();
+
+    await filters(page).getByRole("button", { name: "Country: No value" }).focus();
+    await page.keyboard.press("Enter");
+    const list = page.getByRole("dialog", { name: "Country" });
+    await expect(list.getByRole("combobox")).toBeFocused();
+    await expect(list.getByRole("option", { name: /^Land IT/ })).toBeVisible();
+    await page.keyboard.type("land it");
+    await expect(list.getByRole("option", { name: /^Land / })).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("land es");
+    await expect(list.getByRole("option", { name: /^Land ES/ })).toBeVisible();
+    await expect(list.getByRole("option", { name: /^Land / })).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(list.getByRole("option", { selected: true })).toHaveCount(2);
+    await screenshot(page, "filters-list", { fullPage: false });
+    await page.keyboard.press("Escape");
+    await expect(filters(page).getByRole("button", { name: "Country: Land IT, Land ES" })).toBeFocused();
+    await expect(page).toHaveURL(/country=IT&country=ES/);
+    await expect(cell("IT")).toBeVisible();
+    await expect(cell("DE")).toBeHidden();
+
+    // The customers are those of the chosen countries, and one of another country goes away.
+    await filters(page).getByRole("button", { name: "Customer: No value" }).click();
+    const person = await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().textContent() ?? "";
+    await page.keyboard.press("Enter");
+    await expect(filters(page).getByRole("button", { name: `Customer: ${person}` })).toBeVisible();
+    await filters(page).getByRole("button", { name: /^Country: / }).click();
+    await list.getByRole("option", { name: /^Land IT/ }).click();
+    await list.getByRole("option", { name: /^Land ES/ }).click();
+    await page.keyboard.type("land de");
+    await expect(list.getByRole("option", { name: /^Land / })).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await list.getByRole("button", { name: "Done" }).click();
+    await expect(filters(page)).toContainText(`Taken away, because the list does not have it any more: ${person}. It has no value now.`);
+    await expect(filters(page).getByRole("button", { name: "Customer: No value" })).toBeVisible();
+    await expect(cell("DE")).toBeVisible();
+    await expect(cell("IT")).toBeHidden();
+
+    await filters(page).getByRole("button", { name: /^Period: / }).click();
+    await expect(page.getByRole("button", { name: "Today", exact: true })).toBeFocused();
+    await screenshot(page, "filters-period", { fullPage: false });
+    await page.getByRole("button", { name: "This year", exact: true }).click();
+    await expect(page).toHaveURL(/period=this-year/);
+    await page.reload();
+    await expect(filters(page).getByRole("button", { name: "Period: This year" })).toBeVisible();
+    await filters(page).getByRole("button", { name: "Reset" }).click();
+    await expect(cell("ES")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}$`));
+  });
+
+  test("a typed value and what it takes away are one step back", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const customers = await library.question(connection, "select country, name from customers where true [[ and country = {{country}} ]] [[ and name = {{person}} ]] order by 1, 2", {
+      name: unique("Customers"), parameters: [parameter("country", "text"), parameter("person", "text")],
+    });
+    const filter = (name: string, label: string, changes: object = {}) => ({ name, label, type: "text", default_value: null, ...changes });
+    const dashboard = await library.dashboard([{ question: customers, width: 12, mappings: ["country", "person"].map((name) => ({ parameter: name, filter: name })) }], { filters: [
+      filter("country", "Country"),
+      filter("person", "Customer", { choices: { from: "column", only: true, connection_id: connection.id, schema: "public", table: "customers", value_column: "name", depends_on: [{ on: "country", target: "country" }] } }),
+    ] });
+    const cells = (name: string) => card(page, customers.name).getByRole("gridcell", { name, exact: true });
+    await page.goto(`/dashboards/${dashboard.id}?country=IT`);
+    await filters(page).getByRole("button", { name: "Customer: No value" }).click();
+    const person = await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().textContent() ?? "";
+    await page.keyboard.press("Enter");
+    await expect(cells("IT")).toHaveCount(1);
+    const before = page.url();
+    expect(before).toContain("person=");
+
+    const country = filters(page).getByLabel(/^Country/);
+    await country.fill("");
+    await country.pressSequentially("DE");
+    // Half a word is no value, so nothing happened yet.
+    await expect(filters(page).getByRole("button", { name: `Customer: ${person}` })).toBeVisible();
+    expect(page.url()).toBe(before);
+    await page.keyboard.press("Tab");
+    await expect(filters(page)).toContainText(`Taken away, because the list does not have it any more: ${person}. It has no value now.`);
+    await expect(cells("DE").first()).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}\\?country=DE$`));
+    await screenshot(page, "filters-taken-away");
+    await page.goBack();
+    await expect(page).toHaveURL(before);
+    await expect(filters(page).getByRole("button", { name: `Customer: ${person}` })).toBeVisible();
+    await expect(country).toHaveValue("IT");
+    await expect(cells("IT")).toHaveCount(1);
+    await expect(filters(page)).not.toContainText("Taken away");
+  });
+
+  test("a question runs with what is typed, and not with a value of the choice before", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const list = { from: "column", schema: "public", table: "customers", value_column: "id", label_column: "email", depends_on: [{ on: "country", target: "country" }] };
+    const question = await library.question(connection, "select id, email, country from customers where true [[ and country = {{country}} ]] [[ and id = {{customer}} ]] order by id", {
+      name: unique("Customers"), parameters: [parameter("country", "text", { label: "Country" }), parameter("customer", "integer", { label: "Customer", choices: list })],
+    });
+    await page.goto(`/questions/${question.id}`);
+    const inputs = page.getByRole("form", { name: "Parameters" });
+    const table = page.getByRole("region", { name: "Result" });
+    const run = page.getByRole("button", { name: /^Run/ });
+    await expect(page.getByText(/^[\d,]+ rows in/)).toBeVisible();
+    await inputs.getByLabel(/^Country/).fill("IT");
+    await inputs.getByRole("button", { name: "Customer: No value" }).click();
+    const panel = page.getByRole("dialog", { name: "Customer" });
+    // The address is followed by the number, which is the value.
+    const name = ((await panel.getByRole("option").first().textContent()) ?? "").replace(/\d+$/, "");
+    // The press on Run closes the list, and what is typed in it counts all the same.
+    await panel.getByRole("combobox").fill(name.slice(0, -1));
+    await run.click();
+    await expect(inputs.getByRole("button", { name: `Customer: ${name}` })).toBeVisible();
+    await expect(page.getByText(/^1 row in/)).toBeVisible();
+    await expect(table.getByRole("gridcell", { name, exact: true })).toBeVisible();
+
+    // The customer is not of that country, so nothing would be found.
+    await inputs.getByLabel(/^Country/).fill("DE");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(inputs).toContainText("Taken away, because the list does not have it any more");
+    await expect(table.getByRole("gridcell", { name: "DE", exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Rows of earlier values")).toBeHidden();
+    await screenshot(page, "filters-question-taken-away");
+  });
+
+  test("six filters take one line on a phone", async ({ page, library }) => {
+    const { dashboard, orders } = await board(library);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/dashboards/${dashboard.id}?country=IT`);
+    await expect(card(page, orders.name).getByRole("gridcell", { name: "IT", exact: true })).toBeVisible();
+    await expect(filters(page)).toBeHidden();
+    await screenshot(page, "filters-phone");
+    await page.getByRole("button", { name: /^Filters / }).click();
+    await expect(filters(page).getByRole("button", { name: "Country: Land IT" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await screenshot(page, "filters-phone-open");
+    await filters(page).getByRole("button", { name: /^Status: / }).click();
+    await page.getByRole("option", { name: /^On its way/ }).click();
+    await screenshot(page, "filters-phone-list");
+    await page.getByRole("dialog", { name: "Status" }).getByRole("button", { name: "Done" }).click();
+    await expect(page).toHaveURL(/status=shipped/);
+  });
+
+  test("an editor gives a filter a list from a column", async ({ page, library }) => {
+    const { connection } = await board(library);
+    const question = await library.question(connection, "select count(*) as customers from customers where true [[ and country = {{country}} ]]", {
+      name: unique("Customers"), parameters: [parameter("country", "text", { label: "Country" })],
+    });
+    const dashboard = await library.dashboard([{ question }]);
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await page.getByRole("button", { name: "Filters" }).click();
+    const dialog = page.getByRole("dialog", { name: "Filters" });
+    await dialog.getByRole("button", { name: "Add filter" }).click();
+    await dialog.getByLabel("Choose from").selectOption("The values of a column");
+    await dialog.getByLabel("Connection").selectOption(connection.id);
+    await dialog.getByRole("button", { name: "Choose a table" }).click();
+    await page.getByRole("combobox", { name: "Search tables" }).fill("customers");
+    await page.keyboard.press("Enter");
+    await dialog.getByLabel("Column with the value").selectOption("country");
+    await expect(dialog.getByRole("checkbox", { name: "Only values of this list" })).toHaveAccessibleDescription(/people without access to that connection have only the default/);
+    await screenshot(page, "filters-list-settings");
+    await dialog.getByRole("button", { name: "Add filter" }).click();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await filters(page).getByRole("button", { name: "Country: No value" }).click();
+    await page.getByRole("option", { name: "IT", exact: true }).click();
+    await expect(page).toHaveURL(/country=IT/);
+  });
+});
+
 test.describe("as a viewer", () => {
   test.use({ role: "viewer" });
 
@@ -139,7 +342,8 @@ test.describe("as a viewer", () => {
     await expect(cell("IT")).toBeVisible();
     await expect(filters(page).getByLabel(/^From/)).toHaveValue("2026-03-01");
     await filters(page).getByLabel(/^Country/).fill("ES");
-    await filters(page).getByRole("button", { name: "Apply" }).click();
+    // Leaving the field is enough.
+    await filters(page).getByLabel(/^From/).focus();
     await expect(cell("ES")).toBeVisible();
     await page.reload();
     await expect(cell("ES")).toBeVisible();

@@ -12,22 +12,24 @@ import { Decoration, type DecorationSet, EditorView, type KeyBinding, WidgetType
 
 import type { Catalog } from "../sql/catalog";
 import { endOfStringAt, suggest, suggestCommon, type Suggestion, type Suggestions } from "../sql/completion";
-import { findParameters, malformedParameterMessage } from "../sql/parameters";
+import { findParameters } from "../sql/parameters";
 import type { LoadValues, SqlProblem } from "./SqlEditor";
 
 const parameterMark = Decoration.mark({ class: "cm-parameter" });
+const optionalMark = Decoration.mark({ class: "cm-optional", attributes: { title: "Left out while a parameter in it has no value" } });
 
 function markParameters(state: EditorState): DecorationSet {
   const sql = state.doc.toString();
-  const { uses, malformed } = findParameters(sql);
+  const { uses, parts, malformed } = findParameters(sql);
   return Decoration.set(
     [
       ...uses.map(({ from, to }) => parameterMark.range(from, to)),
-      ...malformed.map((token) =>
-        Decoration.mark({ class: "cm-malformed", attributes: { title: malformedParameterMessage(token) } }).range(
-          token.from,
+      ...parts.map(({ from, to }) => optionalMark.range(from, to)),
+      ...malformed.map(({ from, to, message }) =>
+        Decoration.mark({ class: "cm-malformed", attributes: { title: message } }).range(
+          from,
           // All that was meant to be the parameter, not only its braces.
-          token.from + (/^\{\{[^{}\n]*\}\}/.exec(sql.slice(token.from))?.[0] ?? token.text).length,
+          Math.max(to, from + (/^\{\{[^{}\n]*\}\}/.exec(sql.slice(from))?.[0].length ?? 0)),
         ),
       ),
     ],
@@ -35,7 +37,7 @@ function markParameters(state: EditorState): DecorationSet {
   );
 }
 
-/** Marks {{name}} where it is a parameter, and other uses of {{ as mistakes. */
+/** Marks parameters, optional parts and the mistakes in both. */
 export const parameterMarks = StateField.define<DecorationSet>({
   create: markParameters,
   update: (marks, transaction) => (transaction.docChanged ? markParameters(transaction.state) : marks),

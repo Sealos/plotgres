@@ -136,7 +136,7 @@ func (c *Compiler) with(r *http.Request, connectionID string, renew bool, build 
 // Build compiles a definition and binds the values. With renew it first reads the schema
 // again, after PostgreSQL refused what an older one allowed.
 func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definition, declared []parameters.Parameter,
-	values parameters.Values, renew bool) (Built, error) {
+	values parameters.Values, calendar parameters.Calendar, renew bool) (Built, error) {
 	resolved, err := parameters.Resolve(declared, values)
 	if err != nil {
 		return Built{}, err
@@ -145,13 +145,14 @@ func (c *Compiler) Build(r *http.Request, connectionID string, d builder.Definit
 	if err != nil {
 		return Built{}, err
 	}
-	given := map[string]string{}
+	given := map[string][]string{}
 	for name, value := range resolved {
 		if value != nil { // Without a value, the filter is skipped.
-			given[name] = *value
+			given[name] = value
 		}
 	}
-	statement, err := bind(query, given)
+	query.FirstWeekday = calendar.FirstWeekday
+	statement, err := bind(query, given, calendar)
 	if err != nil {
 		return Built{}, err
 	}
@@ -176,8 +177,8 @@ func (c *Compiler) Preview(r *http.Request, connectionID, schema, table string, 
 	return Built{SQL: query.SQL(), Statement: parameters.Statement{SQL: query.SQL()}}, nil
 }
 
-func bind(query *builder.Query, given map[string]string) (builder.Statement, error) {
-	statement, err := query.Bind(given)
+func bind(query *builder.Query, given map[string][]string, calendar parameters.Calendar) (builder.Statement, error) {
+	statement, err := query.BindAll(given, calendar)
 	if problems := (builder.Errors)(nil); errors.As(err, &problems) {
 		name := strings.TrimPrefix(problems[0].Part, "parameters.")
 		return statement, server.Invalid("invalid_parameter_value", fmt.Sprintf("The value of %s %s.", name, problems[0].Message))
@@ -190,7 +191,7 @@ func bind(query *builder.Query, given map[string]string) (builder.Statement, err
 func builderParameters(declared []parameters.Parameter) []builder.Parameter {
 	types := map[parameters.Type]builder.ParameterType{
 		parameters.Integer: builder.ParameterNumber, parameters.Number: builder.ParameterNumber, parameters.Boolean: builder.ParameterBoolean,
-		parameters.Date: builder.ParameterDate, parameters.Timestamp: builder.ParameterTimestamp,
+		parameters.Date: builder.ParameterDate, parameters.Timestamp: builder.ParameterTimestamp, parameters.Period: builder.ParameterPeriod,
 	}
 	converted := make([]builder.Parameter, len(declared))
 	for i, p := range declared {
@@ -198,7 +199,7 @@ func builderParameters(declared []parameters.Parameter) []builder.Parameter {
 		if !ok {
 			t = builder.ParameterText // Also a UUID.
 		}
-		converted[i] = builder.Parameter{Name: p.Name, Type: t}
+		converted[i] = builder.Parameter{Name: p.Name, Type: t, Multiple: p.Multiple}
 	}
 	return converted
 }
@@ -286,13 +287,20 @@ func (s *Service) compile(r *http.Request, connectionID string, in builderInput)
 	for _, warning := range query.Warnings {
 		answer.Warnings = append(answer.Warnings, notice(warning))
 	}
+	if len(in.Definition.UsesPeriods()) > 0 {
+		now, err := s.calendars.Of(r.Context(), s.db, connectionID)
+		if err != nil {
+			return nil, err
+		}
+		query.FirstWeekday = now.FirstWeekday
+	}
 	sql := query.SQL()
 	answer.Columns, answer.SQL = query.Columns, &sql
 	return answer, nil
 }
 
-// choices are what can be added to a definition.
-type choices struct {
+// builderChoices are what can be added to a definition.
+type builderChoices struct {
 	Joins []builder.JoinSuggestion `json:"joins"`
 	// MultiplyingJoins are the indexes of the joins it has that can repeat rows.
 	MultiplyingJoins []int `json:"multiplying_joins"`
@@ -309,7 +317,7 @@ func (s *Service) choices(r *http.Request, connectionID string, in builderInput)
 	if err != nil {
 		return nil, err
 	}
-	answer := choices{
+	answer := builderChoices{
 		Joins: builder.SuggestJoins(known, *in.Definition), Types: builder.OptionsForTables(known, *in.Definition),
 		MultiplyingJoins: builder.MultiplyingJoins(known, *in.Definition),
 		JSONTypes:        map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),

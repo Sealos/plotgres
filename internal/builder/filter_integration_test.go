@@ -79,7 +79,7 @@ func TestTextFilters(t *testing.T) {
 					check(nil)
 					if operator != In && operator != NotIn {
 						d.Filters[0].Operands, d.Filters[0].Parameter = nil, "p"
-						d.Parameters = []Parameter{{"p", ParameterText}}
+						d.Parameters = []Parameter{{Name: "p", Type: ParameterText}}
 						check(map[string]string{"p": text})
 					}
 				}
@@ -112,7 +112,7 @@ func TestTextFiltersWithCollations(t *testing.T) {
 				}
 				fixed := flat(answer(t, conn, c, d, nil))
 				d.Filters[0].Operands, d.Filters[0].Parameter = nil, "p"
-				d.Parameters = []Parameter{{"p", ParameterText}}
+				d.Parameters = []Parameter{{Name: "p", Type: ParameterText}}
 				equal(t, column+" "+string(operator)+" "+word, flat(answer(t, conn, c, d, map[string]string{"p": word})), fixed)
 				if column == "tr" && operator == Contains && word == "I" {
 					equal(t, "Turkish I", fixed, "0, 1, 4, 5")
@@ -198,7 +198,7 @@ func TestTypedFilters(t *testing.T) {
 		}
 		value := f.Operands[0]
 		d.Filters[0].Operands, d.Filters[0].Parameter = nil, "p"
-		d.Parameters = []Parameter{{"p", parameter}}
+		d.Parameters = []Parameter{{Name: "p", Type: parameter}}
 		if got := strings.ReplaceAll(flat(answer(t, conn, c, d, map[string]string{"p": value})), ", ", ""); got != want {
 			t.Errorf("%s %v %s parameter %q: got %q, want %q", f.Column, f.JSONPath, f.Operator, value, got, want)
 		}
@@ -360,7 +360,7 @@ func TestNestedDomains(t *testing.T) {
 		d := Definition{Source: source, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}}, Filters: []Filter{fixed}}
 		bound := d
 		bound.Filters = []Filter{{Field: fixed.Field, Operator: test.operator, Parameter: "p"}}
-		bound.Parameters = []Parameter{{"p", cmp.Or(test.parameter, ParameterNumber)}}
+		bound.Parameters = []Parameter{{Name: "p", Type: cmp.Or(test.parameter, ParameterNumber)}}
 		values := map[string]string{"p": test.operand}
 		if test.want == "" {
 			if _, err := Compile(c, d); err == nil {
@@ -503,7 +503,7 @@ func TestDateThatBecameATimestamp(t *testing.T) {
 		if q.parameter != "" {
 			values = map[string]string{"p": q.filter.Operands[0]}
 			d.Filters[0].Operands, d.Filters[0].Parameter = nil, "p"
-			d.Parameters = []Parameter{{"p", q.parameter}}
+			d.Parameters = []Parameter{{Name: "p", Type: q.parameter}}
 		}
 		return strings.ReplaceAll(flat(answer(t, conn, c, d, values)), ", ", "")
 	}
@@ -516,10 +516,13 @@ func TestDateThatBecameATimestamp(t *testing.T) {
 			}
 			for _, option := range OptionsForColumn(c, column).Operators {
 				operands := map[OperandCount][]string{OneOperand: {"2026-03-08"}, TwoOperands: {"2026-03-08", "2026-03-09"}, AnyOperands: {"2026-03-08", "2026-03-10"}}[option.Operands]
+				if option.Operator == InPeriod {
+					operands = []string{"2026-03-08..2026-03-09"}
+				}
 				q := asked{filter: Filter{Field: field("facts", name), Operator: option.Operator, Operands: operands}}
 				check(name+" "+string(option.Operator), q)
 				if option.Operands == OneOperand {
-					q.parameter = ParameterDate
+					q.parameter = option.ParameterTypes[0]
 					check(name+" "+string(option.Operator)+" parameter", q)
 				}
 			}
