@@ -31,6 +31,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/{id}/preview` | editor | `explore` |
 | `GET /api/connections/{id}/schema`, `POST /api/connections/{id}/schema/refresh` | editor | `explore` |
 | `GET /api/connections/{id}/materialized-view` | editor | `explore`, and `sql` for the definition |
+| `POST /api/connections/{id}/column-values` | editor | `sql` |
 | `GET /api/connections/{id}/foreign-servers`, `POST .../sql`, `POST .../check` | administrator | |
 | `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
@@ -157,6 +158,7 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 - `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
 - `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
 - `forbid_public_links` keeps its cards out of every [public link](#public-links), at once. It can be left out too.
+- `forbid_value_suggestions` keeps `column-values` [below](#schema) from answering with any value, at once. It can be left out too.
 
 ## Schema
 
@@ -167,6 +169,10 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 Reading can take a while, here and for the routes of the builder below. If the access of the user ends meanwhile, it stops within about a second, and the answer is 401, 403 or 404.
 
 `POST /api/connections/{id}/preview` takes `{"schema", "table"}` and answers with a [result stream](#result-stream) of the first 100 rows of a table or a view, in no particular order. It has the columns that the role can read. The query has the limits of the connection, and is in the history as a built one. If the role cannot read such a table, the answer is 422 `invalid_definition`. A materialized view that was never filled fails with the code `view_not_filled`.
+
+`allowed`, of a column or of a type, lists every value that a `CHECK` of the table or of the domain accepts. It is absent if there is none, or if the list is not certain. Like the labels of an enum, it belongs to the schema and not to the data.
+
+`POST /api/connections/{id}/column-values` takes `{"schema", "table", "column"}` and answers with the `values` of a text or a number that has at most 50 different ones, the most frequent first. `source` is `statistics` if PostgreSQL knew them already, and `rows` if they were read. It reads a table only without usable statistics, for at most about a second, and only if the planner expects at most 100,000 rows. `values` is empty if there are too many or if one has more than 60 characters, if reading takes too long, or if the role cannot read the column. With row-level security, everybody gets the values of their own rows. An answer is kept in memory for five minutes, for the person who asked.
 
 A table has `some_columns` if the role may not read all of it. A foreign table has `foreign`, with the `server` and the `schema` and `table` there. Administrators also get `foreign_servers`, with the `host`, `port` and `database` of each.
 

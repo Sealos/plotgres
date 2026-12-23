@@ -51,7 +51,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | Ctrl+. | Cancel the query |
 | Ctrl+S | Save the question |
 | Shift+Alt+F | Format the SQL |
-| Ctrl+Space | Suggest tables, columns, functions and parameters. This is Ctrl on a Mac too |
+| Ctrl+Space | Suggest tables, columns, [values](#values-while-you-write), functions and parameters. This is Ctrl on a Mac too |
 | Ctrl+F | Search in the SQL |
 | Ctrl+/ | Turn lines into comments and back |
 | Escape, then Tab | Leave the editor. Tab alone indents the line |
@@ -69,6 +69,15 @@ Tables group the digits of numbers with five or more digits before the point, su
 A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
 Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
+
+### Values while you write
+
+After `status = '` or in `status IN ('`, the editor suggests the values that the column can have. Enter or Tab writes the value with its closing quote. Before the quote, press Ctrl+Space. The line beside the list says where the values come from:
+
+- **Allowed by the type** or **by a check of the table**: the schema fixes them. These are enums, true and false, and columns or domains with a `CHECK` such as `status IN ('new', 'paid')`. All of them are there, in the order of the enum or of the check. A check counts only if PostgreSQL has made sure that every row follows it, so not with `NOT VALID`.
+- **One of the most common values**: the column has at most 50 different ones, all of them short, such as countries. They come from the statistics of PostgreSQL. Without statistics, for example for a view, Plotgres reads the column once if that takes less than a second. The list can miss values that are new or rare. Plotgres keeps it for five minutes, only for you.
+
+There are no suggestions for names, emails and other columns with many different values. The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
 
 ## Look at a table
 
