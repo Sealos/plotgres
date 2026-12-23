@@ -174,7 +174,7 @@ test.describe("with periods and lists", () => {
     await expect(list.getByRole("option", { name: /^Land / })).toHaveCount(1);
     await page.keyboard.press("Enter");
     await expect(list.getByRole("option", { selected: true })).toHaveCount(2);
-    await screenshot(page, "filters-list");
+    await screenshot(page, "filters-list", { fullPage: false });
     await page.keyboard.press("Escape");
     await expect(filters(page).getByRole("button", { name: "Country: Land IT, Land ES" })).toBeFocused();
     await expect(page).toHaveURL(/country=IT&country=ES/);
@@ -200,7 +200,7 @@ test.describe("with periods and lists", () => {
 
     await filters(page).getByRole("button", { name: /^Period: / }).click();
     await expect(page.getByRole("button", { name: "Today", exact: true })).toBeFocused();
-    await screenshot(page, "filters-period");
+    await screenshot(page, "filters-period", { fullPage: false });
     await page.getByRole("button", { name: "This year", exact: true }).click();
     await expect(page).toHaveURL(/period=this-year/);
     await page.reload();
@@ -258,7 +258,7 @@ test.describe("with periods and lists", () => {
     const inputs = page.getByRole("form", { name: "Parameters" });
     const table = page.getByRole("region", { name: "Result" });
     const run = page.getByRole("button", { name: /^Run/ });
-    await expect(page.getByText(/^\d+ rows in/)).toBeVisible();
+    await expect(page.getByText(/^[\d,]+ rows in/)).toBeVisible();
     await inputs.getByLabel(/^Country/).fill("IT");
     await inputs.getByRole("button", { name: "Customer: No value" }).click();
     const panel = page.getByRole("dialog", { name: "Customer" });

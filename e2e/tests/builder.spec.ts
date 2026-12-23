@@ -310,7 +310,7 @@ test.describe("someone who may write SQL", () => {
     await add(page, "Choose columns", "A value inside attributes");
     await page.getByRole("button", { name: "Choose a value inside" }).click();
     await expect(page.getByRole("option", { name: /^size/ })).toContainText("has values inside, in 100 %");
-    await screenshot(page, "builder-json-keys");
+    await screenshot(page, "builder-json-keys", { fullPage: false }); // See combine-databases.spec.ts: the list stays open.
     await page.getByRole("option", { name: /^size/ }).click();
     await page.getByRole("button", { name: "Choose a value further inside" }).click();
     await page.getByRole("option", { name: /^width/ }).click();
