@@ -119,6 +119,11 @@
   opacity: 0.4;
 }
 
+/* Rows for other values of the filters, until the new ones are there. */
+.content[data-outdated] {
+  opacity: 0.4;
+}
+
 .note,
 .text {
   padding: 0.25rem var(--card-x) var(--space-3);
