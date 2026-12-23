@@ -107,11 +107,19 @@ export function useHints() {
     document.addEventListener("keyup", hide, { capture: true });
     // Its release would go to the other window.
     window.addEventListener("blur", hide);
+    // Nor does the page hear of it after a shortcut of the system, such as that for a screenshot.
+    const onPointerMove = (event: PointerEvent) => {
+      if (root.dataset.hints !== undefined && !(isMac ? event.metaKey : event.ctrlKey)) {
+        hide();
+      }
+    };
+    document.addEventListener("pointermove", onPointerMove, { passive: true });
     return () => {
       hide();
       document.removeEventListener("keydown", onKeyDown, { capture: true });
       document.removeEventListener("keyup", hide, { capture: true });
       window.removeEventListener("blur", hide);
+      document.removeEventListener("pointermove", onPointerMove);
     };
   }, []);
 }

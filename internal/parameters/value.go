@@ -3,6 +3,7 @@ package parameters
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -148,7 +149,8 @@ func (t Template) checkMultiple(p place) error {
 		// Operators such as => and <@ are others.
 		rest, isBefore := strings.CutSuffix(before, sign)
 		next, isAfter := strings.CutPrefix(after, sign)
-		return isBefore && !endsWithSign(rest) || isAfter && (next == "" || !strings.ContainsRune(operatorSigns, rune(next[0])))
+		return isBefore && !endsWithSign(rest) && !endsWithArray(strings.TrimRight(rest, space)) ||
+			isAfter && (next == "" || !strings.ContainsRune(operatorSigns, rune(next[0]))) && !startsWithArray(strings.TrimLeft(next, space))
 	})
 	if !p.isListed && !compared {
 		return nil
@@ -159,6 +161,50 @@ func (t Template) checkMultiple(p place) error {
 
 // operatorSigns are those of which PostgreSQL makes operators.
 const operatorSigns = "+-*/<>=~!@#%^&|`?"
+
+var (
+	// arrayCast is what makes an array of a value. The types with several words are named, so that the brackets are
+	// not those of something further on.
+	arrayCast      = `\s*::\s*(?i:double\s+precision|(?:character|bit)\s+varying|time(?:stamp)?\s*(?:\(\d\))?\s*with(?:out)?\s+time\s+zone|(?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)\s*(?:\([\d, ]*\))?\s*(?:\[\d*\]\s*)+`
+	arrayAtStart   = regexp.MustCompile(`^(?i:array\s*[\[(]|('([^']|'')*'|[\w".]+)` + arrayCast + `)`)
+	arrayCastAtEnd = regexp.MustCompile(arrayCast + `$`)
+	arrayWordAtEnd = regexp.MustCompile(`(?i)(^|[^\w".])array\s*$`)
+)
+
+// longestArrayCast is in bytes. To find something at the end, a pattern reads everything before it.
+const longestArrayCast = 200
+
+// startsWithArray and endsWithArray report whether an operand next to a comparison is written as an array, so that several
+// values can be compared with it as a whole.
+func startsWithArray(sql string) bool { return arrayAtStart.MatchString(sql) }
+
+func endsWithArray(sql string) bool {
+	if !strings.HasSuffix(sql, "]") {
+		return false
+	}
+	if arrayCastAtEnd.MatchString(sql[max(0, len(sql)-longestArrayCast):]) {
+		return true
+	}
+	// Otherwise the brackets are those of ARRAY[…], or of an element of a column.
+	depth, quote := 0, byte(0)
+	for at := len(sql) - 1; at >= 0; at-- {
+		switch c := sql[at]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == ']':
+			depth++
+		case c == '[':
+			if depth--; depth == 0 {
+				return arrayWordAtEnd.MatchString(sql[max(0, at-longestArrayCast):at])
+			}
+		}
+	}
+	return false
+}
 
 func endsWithSign(sql string) bool {
 	return sql != "" && strings.ContainsRune(operatorSigns, rune(sql[len(sql)-1]))

@@ -49,10 +49,12 @@ function readColors(parent: HTMLElement): ChartColors {
 interface ChartCanvasProps {
   chart: Drawing;
   hidden: ReadonlySet<string>;
+  /** The lines that show averages, see averagedSeries. */
+  averaged: ReadonlySet<string>;
 }
 
 /** The part of a chart that needs ECharts. Only Chart.tsx imports it, lazily. */
-export default function ChartCanvas({ chart, hidden }: ChartCanvasProps) {
+export default function ChartCanvas({ chart, hidden, averaged }: ChartCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType>(undefined);
   const drawn = useRef<Drawing>(undefined);
@@ -88,10 +90,10 @@ export default function ChartCanvas({ chart, hidden }: ChartCanvasProps) {
     const option =
       chart.type === "pie"
         ? pieOption(chart, hidden, colors, animate)
-        : seriesOption(chart, hidden, colors, width, animate, height);
+        : seriesOption(chart, hidden, colors, width, animate, height, averaged);
     instance.current?.setOption(option, { notMerge: true });
     drawn.current = chart;
-  }, [chart, hidden, theme, width, height]);
+  }, [chart, hidden, averaged, theme, width, height]);
 
   return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
 }

@@ -98,7 +98,8 @@ test.describe("as an editor", () => {
     await page.goto(`/dashboards/${dashboard.id}/edit`);
     await page.getByRole("button", { name: "Add question" }).first().click();
     await dialog.getByRole("searchbox").fill(name);
-    await dialog.getByRole("button", { name }).click();
+    await dialog.getByRole("checkbox", { name }).check();
+    await dialog.getByRole("button", { name: "Add 1 question" }).click();
     await expect(dialog.getByText("is in your personal folder")).toBeVisible();
     await screenshot(page, "library-share-question");
     await dialog.getByRole("button", { name: "Share and add it" }).click();

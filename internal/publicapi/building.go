@@ -582,10 +582,11 @@ func (s *Service) ScheduleQuestion(r *http.Request, id string, in Schedule) (sch
 }
 
 type alertCondition struct {
-	Kind   alerts.ConditionKind `json:"kind" enum:"above,below,outside,rows,no_rows,failure" doc:"above, below and outside compare a number in the first row. rows and no_rows look at whether there are any, and failure at whether the question fails."`
-	Column string               `json:"column,omitempty" doc:"The column with the number, for the first three kinds."`
-	Lower  *string              `json:"lower,omitempty" doc:"A number as a text, for below and outside."`
-	Upper  *string              `json:"upper,omitempty" doc:"A number as a text, for above and outside."`
+	Kind     alerts.ConditionKind `json:"kind" enum:"above,below,outside,rows,no_rows,failure" doc:"above, below and outside compare a number in the first row, or in the latest one with latest_by. rows and no_rows look at whether there are any, and failure at whether the question fails."`
+	Column   string               `json:"column,omitempty" doc:"The column with the number, for the first three kinds."`
+	LatestBy string               `json:"latest_by,omitempty" doc:"A column of dates or times. The row with the latest one up to now is compared, in place of the first row. Use it for values over time, because their first row is often the oldest."`
+	Lower    *string              `json:"lower,omitempty" doc:"A number as a text, for below and outside."`
+	Upper    *string              `json:"upper,omitempty" doc:"A number as a text, for above and outside."`
 }
 
 type repetition struct {

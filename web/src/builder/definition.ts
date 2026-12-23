@@ -150,6 +150,54 @@ export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">):
 export const parametersOf = ({ filters }: Pick<Definition, "filters">): ReadonlySet<string> =>
   new Set(filters.map(({ parameter }) => parameter).filter((name) => name !== ""));
 
+/**
+ * Whether a filter still waits for a value. Only the person who builds the question has such
+ * ones: they are left out of what is asked.
+ */
+export const isUnfinished = ({ operator, operands, parameter }: Filter) =>
+  operator !== "is_empty" && operator !== "is_not_empty" && parameter === "" &&
+  (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes(""))));
+
+/** What an unfinished filter needs. */
+export const missingIn = ({ operator }: Pick<Filter, "operator">) => (operator === "between" ? "both values" : operator === "in_period" ? "a period" : "a value");
+
+const isSameField = (a: Filter, b: Filter) => a.alias === b.alias && a.column === b.column && JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
+
+/**
+ * Whether a filter waits for a value now that the shown rows were filtered by. Then they stay until it has one:
+ * whoever clears a value to type another one must not get the rows of everything meanwhile. `before` is the last
+ * definition to which the rows belonged, with the filters that waited then: those have nothing to do with it.
+ */
+export function waitsAgain({ filters }: Pick<Definition, "filters">, before: Pick<Definition, "filters">): boolean {
+  const split = (all: readonly Filter[]) => ({ waiting: all.filter(isUnfinished), applied: all.filter((filter) => !isUnfinished(filter)) });
+  const without = (all: readonly Filter[], known: readonly Filter[]) => {
+    const texts = new Set(known.map((filter) => JSON.stringify(filter)));
+    return all.filter((filter) => !texts.has(JSON.stringify(filter)));
+  };
+  const [now, then] = [split(filters), split(before.filters)];
+  const lost = without(then.applied, now.applied);
+  return (now.waiting.length > then.waiting.length && now.applied.length < then.applied.length) ||
+    without(now.waiting, then.waiting).some((filter) => lost.some((other) => isSameField(filter, other)));
+}
+
+/** Whether two definitions ask with the same filters. */
+export const filtersAlike = (a: Definition, b: Definition) => JSON.stringify(asAsked(a).filters) === JSON.stringify(asAsked(b).filters);
+
+/** The question without the filters that wait for a value. It is the same one if there are none. */
+export function asAsked(definition: Definition): Definition {
+  const filters = definition.filters.filter((filter) => !isUnfinished(filter));
+  return filters.length === definition.filters.length ? definition : { ...definition, filters };
+}
+
+/** What the server says about asAsked, at the places of the definition itself. */
+export function placedIn<T extends { part: string }>(notices: readonly T[], { filters }: Pick<Definition, "filters">): readonly T[] {
+  const places = [...filters.keys()].filter((index) => !isUnfinished(filters[index] ?? emptyFilter));
+  return notices.map((notice) => ({
+    ...notice,
+    part: notice.part.replace(/^filters\[(\d+)\]/, (_, index: string) => `filters[${String(places[Number(index)] ?? index)}]`),
+  }));
+}
+
 /** What the schema says about the tables of a definition. */
 export interface Tables {
   /** Undefined if the database does not have it, or the connection cannot read it. */
@@ -235,6 +283,15 @@ export function changeColumn(definition: Definition, at: number, changes: Partia
   return { ...definition, columns: definition.columns.map((column, index) => (index === at ? { ...column, ...changes } : column)) };
 }
 
+/**
+ * Shows a number in another way. The first change also shows the periods without rows, see withPeriods. Later ones do
+ * not: somebody can have turned that off since.
+ */
+export function withWindow(definition: Definition, at: number, chosen: Column["window_function"]): Definition {
+  const next = changeColumn(definition, at, { window_function: chosen });
+  return definition.columns.some(isChange) ? next : withPeriods(next);
+}
+
 /** Adds a column to a list of rows. */
 export const addColumn = (definition: Definition, column: Column) => insertColumn(definition, definition.columns.length, column);
 
@@ -268,6 +325,10 @@ export function moveColumn(definition: Definition, at: number, step: -1 | 1): De
   const swap = <T>(items: readonly T[], a: T, b: T) => items.with(at, b).with(to, a);
   return withColumns(definition, swap(definition.columns, moved, other), swap(positions(definition.columns.length), at, to));
 }
+
+/** Sorts by a column first, and then by the others as before. */
+export const sortFirst = (definition: Definition, column: number, descending: boolean): Definition =>
+  ({ ...definition, sorts: [{ column, descending }, ...definition.sorts.filter((sort) => sort.column !== column)] });
 
 /** Adds a calculation. The first one replaces the rows. */
 export function addSummary(definition: Definition, column: Column): Definition {

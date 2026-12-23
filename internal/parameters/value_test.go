@@ -83,6 +83,11 @@ func TestSeveralValuesAreNotComparedAsOne(t *testing.T) {
 	for sql, valid := range map[string]bool{
 		"x = ANY({{a}})": true, "x <> ALL ( {{a}} )": true, "unnest({{a}}::text[])": true, "x = {{a}}::text[]": true, "within({{a}})": true, "x && {{a}}": true,
 		"f(b => {{a}})": true, `"countThem"({{a}}) > 0`: true, "f /* c */ ({{a}}) = 1": true, "x = ({{a}})::text[]": true, "x IN (SELECT id FROM t WHERE y && {{a}})": true, "x IN (cardinality({{a}}))": true, "'x = (' || cardinality({{a}})": true,
+		"{{a}} = '{}'::text[]": true, "{{a}} <> ARRAY['a']": true, "{{a}} = array(SELECT 1)": true, "({{a}}) = '{\"it''s\"}' :: character varying(3)[]": true, "{{a}} = other::int[]": true,
+		"'{}'::text[] = {{a}}": true, "ARRAY['a]', 'b'] <> {{a}}": true, "x AND ARRAY [[1], [2]] = ({{a}})": true, "'{}'::timestamp with time zone[] = {{a}}": true,
+		"{{a}} = '{}'": false, "{{a}} = '{}'::text": false, "{{a}} = array_length(x, 1)": false, "{{a}} = x[1]": false, "x[1] = {{a}}": false, "x['array[1]'] = {{a}}": false, "my_array[1] = {{a}}": false,
+		"{{a}} = y::int AND tags[1] = 'x'": false, "x::int IS NOT NULL AND tags[1] = {{a}}": false, "{{a}} = '{}'::pg_catalog.\"text\"[]": true, "'{}'::double precision[] = {{a}}": true,
+		"{{a}} = x AND y::text[] = '{}'": false, "x::text[] IS NULL AND y = {{a}}": false, "x IN (ARRAY['a'], {{a}})": false,
 		"{{a}} = x": false, "({{a}}) <> x": false, "{{a}} != x": false, "x = ({{a}})": false, "x = ( ({{a}} ) )": false, "x IN ('(', {{a}}, 'b')": false, "x IN /* some */ (lower('b'), {{a}})": false,
 		"x <= {{a}}": false, "x > {{a}}": false, "x <@ {{a}}": true, "x = {{a}}": false, "x IN ({{a}})": false, "x not in (\n{{a}} )": false, "x <> {{a}}": false, "x != {{a}}": false,
 	} {

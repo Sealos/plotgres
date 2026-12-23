@@ -35,7 +35,7 @@ export function AlertsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter(({ name, question, owner, condition }) => matches(search, name, question?.name ?? "", owner.name, describeCondition(condition)));
+          const found = items.filter(({ name, question, owner, condition, titles }) => matches(search, name, question?.name ?? "", owner.name, describeCondition(condition, titles)));
           return found.length === 0
             ? <EmptyState title="Nothing found">No alert has these words in its name, its question or its condition.</EmptyState>
             : <AlertList isWhole alerts={found} onEdit={setEditing} onChanged={alerts.reload} />;

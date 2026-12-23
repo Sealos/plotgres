@@ -4,7 +4,7 @@ What helps when you work with Plotgres every day. [Getting started](getting-star
 
 ## Finding your way
 
-The rail at the left leads to dashboards, questions and the other pages. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
+The rail at the left leads to dashboards, questions and the other pages. In a window of at least 1440 pixels it has words beside its icons. **Hide the words** below them makes room, for you in this browser. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
 
 - **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
 - **Go to**, with Ctrl+K, finds dashboards, questions, folders, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
@@ -82,13 +82,15 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
 - **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
-- **Filter** keeps the rows that fit. Without a value it does nothing yet. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen.
+- **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
 - **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
 - **A list** in **For each**, such as tags, makes a group for each of its values. An order with three tags is in three groups, so the groups together can be more than the total.
 - **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. The list says how it will read each one, and how many of the values that it saw do not fit. A value that is something else is left empty, unless you want an error.
 - **Ask for this value each time**, in a filter, makes a field of it. With **is any of** and **is none of**, the field takes [several values](#several-values), and with **is within** a period. It can have a [list to choose from](#lists-to-choose-from). If the field is empty and has no default, the filter is left out.
+
+**Run**, **Export as CSV** and **Save** first take over what you are typing, also in an open list, and wait until lists that [follow another value](#lists-to-choose-from) were checked.
 
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
@@ -104,8 +106,7 @@ In SQL, write `{{name}}` where a value goes, without quotes. A field for it appe
 
 - **A parameter is a value.** It cannot be a table, a column or a part of a name. `orders_{{year}}` does not work.
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
-- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If empty should mean "everything", make the condition an [optional part](#optional-parts).
-
+- **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If nothing is found for this reason, a note above the result says so. If empty should mean "everything", make the condition an [optional part](#optional-parts).
 - **If PostgreSQL cannot determine the type** of a parameter, write it behind the parameter, as in `{{country}}::text` or `{{limit}}::int`.
 - **Required** means that the query does not run without a value.
 - **On a dashboard**, a parameter has its default, unless a [filter](#filters-of-a-dashboard) gives it a value.
@@ -155,6 +156,7 @@ SELECT * FROM orders WHERE country = ANY({{countries}})
 - `IN ({{countries}})` does not work, because the list is one value. Plotgres says so.
 - **Without a value**, the list is `NULL`, as for every parameter. Use an [optional part](#optional-parts) if that should mean "all".
 - A list has at most 1,000 values. Texts, numbers, dates, times and UUIDs can have several.
+- `{{countries}} = other_list` is refused, because it compares the whole list, and that is rarely meant. If it is, write the type: `{{countries}}::text[]`. Next to `ARRAY[…]` or a value with a type such as `::text[]`, it is accepted as it is.
 - The values count together, once you close the list. You can paste them, one on each line.
 
 ### Lists to choose from
@@ -163,16 +165,16 @@ Under **Choose from**, where you set the type of a parameter, people get a list 
 
 - **A list written here:** one value on each line. To show something else than the value, write `IT = Italy`.
 - **The values of a column:** the different values that it has now. Another column can have what people read, for example the name for an ID.
-- **The result of a question:** its first column has the values and the second one what people read. You can also name the columns.
+- **The result of a question:** its first column has the values and the second one what people read. You can also name the columns, as they are called in the SQL or as the table shows them.
 
 How they work:
 
 - **People see only what they may see.** A list from a question is there only for people who can open that question, and a list from a column needs access to its connection. This is checked each time. Only someone who may explore a connection can offer its columns.
 - **A list is kept for two minutes** for the person who opened it. **Load again** reads it at once.
-- **Long lists are searched by typing.** 100 values are shown at a time. What is exactly what you typed comes first. A column is searched completely. A search in the result of a question ends after 5,000 values, but a whole value is found behind them too.
+- **Long lists are searched by typing.** 100 values are shown at a time. What is exactly what you typed comes first. If names are shown in place of the values, Enter takes a name that is exactly this or begins with it. A column is searched completely. A search in the result of a question ends after 5,000 values. With **Only values of this list**, a whole value is found behind them too. Without it, type the whole value and use it: its name appears then.
 - **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports, in public links and for [programs](public-api.md). The default always works. If a list is longer than its connection allows, or takes too long, a value that was not found is accepted, and a note says that it could not be checked.
 - **Somebody without access to where a list comes from** does not get its values. They can type one. With **Only values of this list**, they have only the default, so choose a question that everybody can open who needs the filter.
-- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note.
+- **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note. A question then does not run, and is not exported, until you ask again.
 - **A public link** shows lists only if you allow it when you make the link, because a list shows all of its values.
 
 ## Filters of a dashboard
@@ -197,6 +199,8 @@ The values are in the address of the page, for example `?since=2026-01-01&countr
 
 A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.
 
+**Press the heading of a column** to sort the rows by it, once more for the other direction, and a third time for the order of the query. Numbers, dates and durations are sorted by their value and not as text, and `NULL` comes last. This is only on your screen: nothing is saved, and files keep the order of the query. If the result ended at a limit, also at one of the question itself, only its rows are sorted, and the table says so. A question [without SQL](#questions-without-sql) can then sort all rows in the database, or keep the order. With a limit, other rows can come then, so it asks first. In SQL, write `ORDER BY`. Shift and a press select the column, to copy it.
+
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 
 ## Charts
@@ -214,7 +218,11 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 The table button above a chart shows the rows behind it.
 
 - **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes.
-- **A single line over time** has its latest value above it. Pointing at a line or at bars over time also shows the change since the point before.
+- **A period that is not over yet** has a dashed line or a pale bar, and is named: “593 so far in Dec 2026, which is not over yet. Nov 2026: 812”. It begins and ends in the time zone of the connection. Plotgres knows the periods of the builder. In SQL it takes dates for periods if all are the start of a month, for example, and follow each other.
+- **Several rows for one point** make a line run up and down between them. The chart then says so, and offers to group by the column that tells them apart.
+- **More than 2,000 points** can be a solid block. If there are also more than fit on the screen, the line shows averages of neighbours, and a note says so and suggests to summarize them, for example for each week. Other lines in the same chart keep their peaks.
+- **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
+- **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
 - **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing.
 
 ### Group by a column
@@ -240,7 +248,7 @@ If the result ended at a limit, a badge says so. Values that were combined can t
 
 ### Settings
 
-What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. In a table of results the numbers follow the language too, and everything else is the text of PostgreSQL.
+What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. In a table of results the numbers follow the language too, and everything else is the text of PostgreSQL, except for what the builder made: `ordered_at_month` has the heading “Month of ordered at”, and a month is “Jan 2025”. Charts, alerts and reports say the same. What is copied, exported and used in the conditions of alerts keeps the real name and the whole date. Point at a heading, or open a cell, to see them.
 
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
 - **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.
@@ -269,20 +277,47 @@ An alert runs a question at certain times, and tells people when its answer need
 
 | Condition | It is met when |
 |---|---|
-| A number is above, below or outside of a range | the value of a column **in the first row** is. A value that equals the limit is still normal |
+| A number is above, below or outside of a range | the value of a column is, in [the row that you choose](#the-row-that-counts). A value that equals the limit is still normal |
 | The question returns rows | there is at least one, for example of a question for orders that failed |
 | The question returns no rows | there is none, for example of a question for the backups of today |
 | The question fails | PostgreSQL returns an error for the query, the query takes longer than the connection allows, or the database cannot be reached |
 
-**Try it** runs the question now and shows what the alert would find. Nothing is sent. The names of the columns of the last result are offered, and you can also type one.
+**Try it** runs the question now and shows what the alert would find. It also says which row it read: `593 on Dec 2026`. Nothing is sent. The columns of the last result are offered.
+
+### The row that counts
+
+If the result is a time series, a new alert reads the row with the **latest** date, wherever it is in the result. For anything else, such as a list of servers with the time when each was last seen, it reads the **first row** in the order of the question. You can always choose the other one, or another column of dates.
+
+A time series is the same as [in a report](#reports): periods of the builder, a chart over dates, or dates in order with nothing but numbers, money and durations beside them. A text or a boolean beside the dates can also belong to a list, so a new alert then reads the first row. If that is the oldest one by a column of dates and a later one is there, the form says so, and **Try it** shows its date. That is a hint to choose the latest row, or to sort the question. For a list, **Keep the first row** ends it.
+
+**The latest is the latest date up to now.** Later dates, such as those of a forecast or of a calendar that goes on to the end of the month, do not count. A period that has begun counts, also while it is not over. Charts and reports use the same rule.
+
+**Now** is what the clock of the data server shows when the query begins, for alerts and reports. Programs that write rows can have a clock that is a little ahead, so a time that is less than a minute later still counts, unless it is a whole minute, as the beginning of the next hour or day is. Two things to know:
+
+- A column of the type `timestamp without time zone` does not say where its times are. Plotgres takes them for times in the time zone of the connection. If they are in UTC and the connection is west of it, the newest hours count as later, and the alert reads an older row. Set the time zone of the connection to UTC, or convert the column, as in `at AT TIME ZONE 'UTC'`.
+- Charts use the clock of the browser. If that is wrong, a chart can show another latest value than an alert.
+
+- An alert on a number **below** a limit can so be met at the beginning of each month, when little has happened yet. Filter the present month out in the question if you do not want that. The value then says “not over yet”, also for periods of SQL, which Plotgres knows as [charts](#charts) do.
+- Rows whose date is `NULL` do not count. If the result has only one row and that has no date, it is read all the same, as for a count that found nothing.
+- In some cases nobody can say which row is the latest. Then the check has no answer, and says why:
+  - Several rows have the latest date, with different numbers. Let the question return one row for each date, or filter it.
+  - A date is `infinity`, which often means “still valid”.
+  - Every date is after now.
+  - Rows are missing, because the result reached the limit of the connection or of the question. It has an answer if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`, without its table: Plotgres does not recognize `ORDER BY o.day DESC`.
+
+Plotgres sees a limit only at the end of the SQL. One inside, as in `FROM (SELECT … ORDER BY day LIMIT 100)`, is a part of what you ask.
+
+Alerts from before this choice, up to version 0.2.0, go on reading the first row. If that was the oldest one at the last check, the list and the form say so, and **Check the latest row** changes it. If you do mean the first row, **Keep the first row** ends the notice for this alert.
+
+### What else to know
 
 - **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails and the alert looks for something else. It also happens if the query did not run because of Plotgres, for example because of its limits, a parameter without a default, or a question [without SQL](#questions-without-sql) whose columns are gone. That is not "the question fails". Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
 - **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack) that an administrator allows. Without recipients, the alert only shows its state in the list.
 - **If a message cannot be sent**, the recipient is told again at a later check that still needs attention, at most once a day.
 - **At most 200 messages a day** come from all alerts of a person together. Those above that are not sent. The alert and its history say so, and the recipients are told once there is room.
-- **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value are in it only if you choose them.
+- **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value with the date of its row are in it only if you choose them.
 - **Mute** stops the messages until a time, and the checks go on. If the condition is still met afterwards, recipients are told then. **Pause** stops the checks too.
-- **The history** shows each check, its value, and whether the messages were sent. If somebody cancels the query of a check, it says nothing: nobody is told, and the state stays.
+- **The history** shows each check, its value with the date of the row, and whether the messages were sent. If somebody cancels the query of a check, it says nothing: nobody is told, and the state stays.
 - **Only the default values of the parameters are used**, as for [schedules](#schedules).
 - **It runs with your access**, as it is at that time. If you lose it, the checks fail and nothing is sent any more. If you are deactivated, the alert stands still until an administrator gives it to someone else.
 - A new condition begins anew: what was found before does not count.
@@ -309,9 +344,9 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 | Everything else | A table |
 | A text | The text |
 
-- A table has the first 20 rows and 8 columns, and says how many more there are. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
-- Slack gets the numbers, the first 10 rows and 5 columns of tables, and a link, but no files.
+- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
 - A report runs at most 30 questions, for 5 minutes together.
 - Each instance of Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, or you change its schedule before, the history has it as **Missed**, with the reason.

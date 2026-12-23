@@ -474,6 +474,8 @@ export interface Card extends Place {
 export interface Dashboard extends DashboardSummary {
   filters: readonly DashboardFilter[];
   cards: readonly Card[];
+  /** The names of administrators, for a person who has no access to a card. */
+  ask?: readonly string[];
 }
 
 export type CardInput = Place &
@@ -526,6 +528,8 @@ export interface HistoryEntry {
   scheduled?: boolean;
   /** Whether a visitor ran it through a public link of the person. */
   public?: boolean;
+  /** Whether it read the values of a list to choose from. */
+  for_list?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */

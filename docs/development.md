@@ -25,6 +25,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
+| `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
 | `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
@@ -66,6 +67,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
 | `internal/connections` | Stored connections, their tests and grants |
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
+| `internal/readable` | Dates of periods in words, for messages |
+| `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
 | `internal/runs` | Running queries over HTTP, CSV export and the history |
@@ -395,6 +398,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Every kind of question is saved, restored and deleted by `useQuestionDraft` and `QuestionControls`. `SqlQuestion` and `BuilderQuestion` add only how it is asked.
 - The server knows what a definition of the builder can have: `builder/choices.ts` has its answer. Do not repeat these rules in the web app. Changes to a definition are functions in `builder/definition.ts`. They keep the sorts at their columns.
 - An answer of the builder follows each change, unless the last one was slow or was cancelled. Then it waits for Run. So does unsaved work that was made on another connection than the one that was chosen now: `isMoved` in its draft says so. A query that is already slow is not replaced by a change.
+- What runs, exports or saves with the values of fields goes through `useSettling` in `editor/settling.ts`, and its button has `takesTyped`. It takes over what is typed, and waits for lists that depend on it. The action gets the values that count, and must use what the page has then and not what it had when the button was pressed.
 - Hide what the role or the access level does not allow, but only as a courtesy: the server decides.
 - Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result, also the lines that say what a query waits for. A dashboard runs at most 3 cards at once on each connection and 5 in all, see `dashboards/useCardRuns.ts`. The others wait in the browser.
 - Show a long list with `PagedView`, which loads more on request. On the server, `server.Cursor` marks where a page ended.
@@ -411,6 +415,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Keys that act on the page are declared with `useShortcuts`, listed in `shell/shortcuts.ts`, and shown on their button with `keys`. They do nothing while somebody types or a dialog is open.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.
+- The server gives the columns of a built question a `title` and a `period` for people, see `internal/builder/headings.go`. Show `headingOf(column)`, and send, save and copy the `name`. `results/readable.ts` and `internal/readable` write the dates of a period, and `results/readableCases.json` has cases for both.
 - Names decide the colours of groups and slices, see `charts/colors.ts`. Columns have those of the palette in their order. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series. Names that a filter leaves keep theirs all the same.
 - Bars that compare one number of things with names are a list of HTML, `charts/Bars.tsx`. They need no ECharts, and everyone can read them. The names of slices are a list too.
 - `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.
@@ -425,9 +430,10 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 `make quick-start` does what [installation](installation.md) and [getting started](getting-started.md) say, on machines on which nothing was installed before. Each is a container with a Docker of its own, so it needs a Docker that allows `--privileged`, and downloads the images each time. It takes about five minutes.
 
 - Every command comes from the documents. `e2e/quick-start/run.ts` only says in which order, and what to replace where the text asks for it. If the text to replace is gone, or if an example is new and nothing follows it, the run fails.
-- It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, and once with a database that Plotgres shares on PostgreSQL 14. Each time it makes a backup, restores it, updates and removes everything.
+- It uses the image `latest`, as readers do: once with Compose, once with a PostgreSQL 18 that is there already, once with a database that Plotgres shares on PostgreSQL 14, and once without Docker, as a service of systemd on Debian. Each time it makes a backup, restores it, updates and removes everything.
 - What people do in the browser is done with the API. The server that is there already has no certificate of a public authority, so that part uses a private network and `sslmode=disable`, as the document allows.
 - A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
+- `make quick-start PARTS=without-docker PROGRAMS=bin/programs` follows only one part, with programs that you built. Without `PROGRAMS` it takes those of the newest release. Nobody follows the part about macOS, which needs a Mac.
 - `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
 
 ## Known vulnerabilities
@@ -487,7 +493,7 @@ The first command builds the demo and the website around it. The second tests it
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
 - What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If `shop.sql`, `example.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
-- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
+- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.
 
 The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:
 
@@ -529,7 +535,17 @@ CI publishes images for amd64 and arm64 to `ghcr.io/sealos/plotgres`, after ever
 | `edge` | The newest commit on `master`. It may be broken or change its database schema in ways that need a fresh database. |
 | `sha-<commit>` | One commit on `master`. Commits that follow each other quickly may be skipped. |
 
-Each image comes with a list of its contents and a record of how it was built. Images and charts are also signed by the workflow that built them. See [how to check them](security.md#check-what-you-install).
+Each image comes with a list of its contents and a record of how it was built. Images, charts and [programs](#programs-without-docker) are also signed by the workflow that built them. See [how to check them](security.md#check-what-you-install).
+
+## Programs without Docker
+
+`scripts/build-programs.sh` builds an archive for Linux on amd64 and arm64 and for macOS on arm64, with the program, the licences and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. `push-image` compares them. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
+
+`plotgres version` prints the version. It comes from the build argument `VERSION`, the tag. Everything that is not a release says `development`.
+
+The image and the archives have `THIRD-PARTY-LICENSES.txt`, because whoever passes on a copy of other software has to pass on its licence. `scripts/go-licences.sh` writes the part of Go and of the modules that are in the program for that platform, and `web/licences.ts` that of the packages in the files of the web app. The demo uses both too. The build fails if something has no licence, or one that is not on the short list in these two files. They allow licences that ask only for their text and the file `NOTICE`, which is included. Before you add another, read what it asks for: MPL-2.0 also wants a way to the source.
+
+The job `programs` builds the archives for every pull request, and `try-program` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. `try-program-on-mac` does it for macOS, but only in pull requests, and nothing waits for it: GitHub can take very long to find such a machine. These have no Docker, so there the program only prints its version and says which setting is missing. `scripts/test-program.sh` does the whole on your own Mac. **Do this before a release if the job did not run**: nothing else tries the programs for macOS. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
 
 ## Releases
 
@@ -542,14 +558,57 @@ Pull requests are squashed, and their title becomes the commit on `master`. It s
 | `feat!: require PostgreSQL 15` | Major, or minor before version 1.0. Explain what to do in the pull request. |
 | `docs:`, `refactor:`, `test:`, `build:`, `ci:`, `chore:`, `perf:` | `perf` is a patch, the others have none |
 
-Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres. Merging that pull request creates the git tag and the GitHub release, and CI publishes the images and then the chart, to `oci://ghcr.io/sealos/charts/plotgres`. The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
+Write titles for the people who read the changelog. After each merge, release-please updates a pull request that contains the next version and its changelog. It also sets the version of the Helm chart and of the Terraform module, which is always that of Plotgres. Merging that pull request [releases the version](#what-happens-when-a-version-is-released). The checks of the release pull request wait until a maintainer approves them on GitHub, because a workflow created it.
 
-CI also writes the sizes of the images into the notes of the release. `scripts/publish-image-sizes.sh v1.2.3` does the same by hand.
+### What happens when a version is released
+
+GitHub locks the files of a release when it is published, and [recommends](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) to create a draft, attach all files, and then publish it. So the release is a draft until everything else is there. Only people who may write to the repository see a draft.
+
+| | Step | If it fails |
+|---|---|---|
+| 1 | `release.yml`: release-please creates the tag and the draft with the changelog, and starts CI for the tag | If the step of release-please failed, run the job again. Do not leave it, or the next push to `master` does the same. If two drafts are there afterwards, delete one. If only the start of CI failed, running it again does nothing, so start CI: `gh workflow run ci.yml --ref v1.2.3` |
+| 2 | `ci.yml`: all checks, as for `master`. `programs` builds the archives, and `try-program` starts them | Nothing is public. Run the failed jobs again |
+| 3 | `push-image` uploads the images without a version, and refuses a tag that is not on `master` | The same |
+| 4 | `find-draft` has looked for the draft, right at the start. `attest-programs` signs the archives, and checks the signatures with the command of the installation | The same |
+| 5 | `attach-programs` uploads the archives to the draft, downloads them again and compares them | The same. It replaces what is there |
+| 6 | `publish` signs the images and gives them their versions, also `latest`. **From here on, the version is public as an image** | Run the failed jobs again. The version of an image is set last, so one that has it is complete and stays |
+| 7 | `publish-chart` signs and publishes the chart to `oci://ghcr.io/sealos/charts/plotgres`. `publish-image-sizes` writes the sizes of the images into the draft | Run the failed jobs again |
+| 8 | `publish-release` checks the tag and the files again, and publishes the draft | Run the failed job again. The release is still a draft, and complete |
+
+"Run the failed jobs again" is **Re-run failed jobs** on the page of the run. It works for 30 days, and as long as the archives of the run are kept. After that, or if in doubt, `gh workflow run ci.yml --ref v1.2.3` starts from step 2. What is already published stays as it is.
+
+What makes this safe:
+
+- **A draft has no tag, but release-please needs one.** Its [documentation](https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md) says about `draft`: "By default, GitHub does not create a Git tag for draft releases until they are published." Without the tag, it would put every change since the beginning into the next changelog. CI also runs for the tag. So `release-please-config.json` has `force-tag-creation` next to `draft`: the tag is created first, then the draft. If the tag is already there, a second attempt goes on with the draft.
+- **A tag that a workflow creates starts no CI.** [GitHub](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) makes an exception for `workflow_dispatch`, which `release.yml` uses.
+- **GitHub accepts several drafts for one tag.** This can happen if release-please fails between the draft and the label of its pull request. The next run then makes another draft, also one for a push to `master`. `scripts/release.sh` then stops and shows their addresses. Delete all but one, not the tag, and run the failed jobs again.
+- **The address of a release answers only when it is published.** The [REST API](https://docs.github.com/en/rest/releases/releases) shows drafts only in the list, and only to a token that may write. So the jobs that need the draft have `contents: write`, and those that sign do not.
+- **Until it is published, the tag is not locked.** So the last step compares it with the commit that was built.
+
+`node scripts/test-release.mjs` tests `scripts/release.sh` with an imitation of GitHub. CI runs it for every pull request, because the script itself runs only for releases.
+
+### When you release
+
+1. Look at the last run of CI for `master`: it must be green. It has built and started the same programs, so what is new at the release is only the signature, the draft and the publication.
+2. Approve the checks of the release pull request, read its changelog and merge it.
+3. In **Actions**, the run **Release** must be green after a minute, and a run of **CI** for the tag must have started. On the page of the releases there is one draft, which only maintainers see.
+4. CI takes about 20 minutes. If a job fails, read its error, and see the table above.
+5. When it is green, look at the release: it says **Immutable** and **Latest**, and has five files and the sizes of the images. Try one: `gh release download v1.2.3 --pattern 'plotgres_linux_amd64.tar.gz'` and the [command for the signature](security.md#check-what-you-install).
+
+If a job fails because of a mistake in the repository, running it again does not help: CI for a tag uses the files of the tag.
+
+- **Before step 6**, give up this version: delete the draft, keep the tag, correct the mistake on `master` and release the next version. Never move the tag.
+- **If `publish` or `publish-chart` cannot succeed**, give it up in the same way. Images that already have the number stay, and nothing announces them. `latest` can point to them until the next version is out, so do not wait with it.
+- **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version. On your computer, at the newest `master`, `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3 <commit>` publishes the release. The commit is the one that CI built: `gh run list --repo Sealos/plotgres --workflow ci.yml --branch v1.2.3 --json headSha,conclusion,url`. Compare it with the merge of the release pull request on `master`. You can also write the sizes later, because GitHub does not lock the notes.
+
+A tag that somebody pushes by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If it is on `master`, its images are uploaded without a version, as for every commit. Versions come only from the release pull request.
+
+The comment of release-please in its pull request links to the draft. That link stops working when the release is published.
+
+### What never changes
 
 Published versions never change. GitHub locks the tag and the files of a release, though not its notes, and CI refuses to replace an image or chart that has a version number. To correct a release, publish the next one. Only `latest`, `edge` and tags such as `1.2` move, always forward. To pin an image for good, use its digest.
 
 CI publishes a version only if its tag points to a commit on `master`.
-
-If a version has no images or no chart, start CI for its tag: `gh workflow run ci.yml --ref v1.2.3`.
 
 The repository needs these settings: releases are immutable, GitHub Actions may create pull requests, and squash commits take the title of the pull request. Without the second there is no release pull request; without the third, a pull request with a single commit takes the title of that commit and can be missing from the changelog. After the first release, make the package `charts/plotgres` public in its settings on GitHub: new packages are private, and nobody else could install the chart.

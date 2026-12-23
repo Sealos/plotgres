@@ -146,7 +146,7 @@ func (c *listCache) lead(key string, mine *listRead, read func() (*loadedList, e
 }
 
 func (c *listCache) keep(key string, l *loadedList) {
-	l.seen, l.fits = nil, nil
+	l.seen, l.missing, l.fits = nil, nil, nil
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for other, known := range c.byKey {

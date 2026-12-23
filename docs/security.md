@@ -1,6 +1,6 @@
 # Security
 
-This page is for people who run Plotgres. It says what you have to do yourself, and what Plotgres does. The project reviewed its own code for security before version 0.2.0 and fixed what it found, but nobody outside has audited it. [Issue #22](https://github.com/Sealos/plotgres/issues/22) has what is still open.
+This page is for people who run Plotgres. It says what you have to do yourself, and what Plotgres does.
 
 ## What Plotgres protects, and what it does not
 
@@ -391,7 +391,7 @@ Every editor can change and delete every dashboard that is not private. With the
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run. A badge there marks the queries that read a [list of values](daily-use.md#lists-to-choose-from) for a filter or a parameter. People do not find those among their own.
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
@@ -457,6 +457,13 @@ This covers both architectures. The command fails if the image was not signed. F
 ```sh
 helm pull oci://ghcr.io/sealos/charts/plotgres --version 1.2.3
 gh attestation verify plotgres-1.2.3.tgz --repo Sealos/plotgres \
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
+```
+
+For [the program without Docker](installation.md#without-docker), from version 0.3.0 on:
+
+```sh
+gh attestation verify plotgres_linux_amd64.tar.gz --repo Sealos/plotgres \
   --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v1.2.3
 ```
 

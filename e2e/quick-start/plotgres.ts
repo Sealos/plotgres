@@ -16,6 +16,10 @@ export class Plotgres {
     return this.machine.run("~", `curl --silent --max-time 10 --output /dev/null --write-out '%{http_code}' http://localhost:8080${path}`);
   }
 
+  stopped(): boolean {
+    return this.machine.run("~", "curl --silent --max-time 10 --output /dev/null http://localhost:8080/healthz || echo stopped").trim() === "stopped";
+  }
+
   send(method: string, path: string, body?: object): string {
     const [head = "", ...rest] = this.machine.run("~", `curl --silent --show-error --max-time 60 --include --request ${method} --header 'Content-Type: application/json' \\
       --header 'Cookie: ${this.cookie}' ${body === undefined ? "" : "--data @-"} http://localhost:8080${path} <<'__BODY__'\n${JSON.stringify(body ?? {})}\n__BODY__`).split("\r\n\r\n");

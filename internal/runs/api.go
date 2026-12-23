@@ -133,7 +133,7 @@ func (o *document) start(columns []query.Column) error {
 		head.StoredAt = &o.job.stored.At
 	}
 	for i, column := range columns {
-		head.Columns[i] = columnBody{column.Name, column.Type}
+		head.Columns[i] = columnBody{Name: column.Name, Type: column.Type}
 	}
 	encoded, err := json.Marshal(head)
 	if err != nil {

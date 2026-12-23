@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { dependentsInOrder, type LoadList, sourceFor, stillOffered } from "../sql/choices";
-import { isChosen, type ParameterDeclaration, type ParameterInput, problemWith } from "../sql/parameters";
+import { isChosen, labelOf, type ParameterDeclaration, type ParameterInput, problemWith } from "../sql/parameters";
 import { readList, writeList } from "../sql/several";
+import { type Settled, SettlingContext } from "./settlingContext";
 
 interface Dependents {
   parameters: readonly ParameterDeclaration[];
@@ -45,11 +46,22 @@ export function useDependents(props: Dependents) {
   useLayoutEffect(() => { latest.current = { ...props, typing }; });
   const check = useRef<{ controller: AbortController; changed: readonly string[]; chosen: ParameterInput; submits: boolean }>(undefined);
 
+  /** Those who wait for the check, to run with what is left. */
+  const waiting = useRef<((settled: Settled) => void)[]>([]);
+  /** The values that belong to an earlier choice as far as anybody knows, by name. Nothing runs with them unasked. */
+  const doubts = useRef<Notes>({});
+
   const stop = useCallback(() => {
     check.current?.controller.abort();
     check.current = undefined;
   }, []);
-  useEffect(() => stop, [stop]);
+  /** Ends the check for good, and does not start another one. */
+  const drop = useCallback(() => {
+    stop();
+    doubts.current = {};
+    waiting.current.splice(0).forEach((tell) => { tell({ isDropped: true }); });
+  }, [stop]);
+  useEffect(() => drop, [drop]);
 
   // Values that this did not set come from outside, such as from the Back button. They stay as they are.
   const own = useRef(values);
@@ -60,11 +72,11 @@ export function useDependents(props: Dependents) {
     }
     own.current = values;
     knownRound.current = round;
-    stop();
+    drop();
     latest.current.typing = {};
     setTyping({});
     setNotes({});
-  }, [values, round, stop]);
+  }, [values, round, drop]);
 
   const tell = (next: ParameterInput) => {
     own.current = next;
@@ -76,9 +88,16 @@ export function useDependents(props: Dependents) {
     setTyping(next);
   };
   const counted = (): ParameterInput => ({ ...latest.current.values, ...latest.current.typing });
+  const settled = (): Settled => {
+    const [problem] = Object.values(doubts.current);
+    return { values: counted(), ...(problem === undefined ? {} : { problem, accept: () => { doubts.current = {}; } }) };
+  };
   const finish = (submits: boolean) => {
     check.current = undefined;
+    // Before the submit, which can accept a doubt for itself. Nobody has accepted it for the others.
+    const now = settled();
     (submits ? latest.current.onSubmit : latest.current.onCount)?.(counted());
+    waiting.current.splice(0).forEach((tell) => { tell(now); });
   };
 
   /** `chosen` has the value that one had before somebody chose another one. */
@@ -112,6 +131,10 @@ export function useDependents(props: Dependents) {
       let next = counted();
       const gone: Record<string, string> = {};
       const said: Record<string, string> = {};
+      const doubtful: Record<string, string> = {};
+      const doubt = (parameter: ParameterDeclaration, of: readonly string[]) => {
+        doubtful[parameter.name] = `it could not be checked whether ${labelOf(parameter)} still has ${listed(of)}.`;
+      };
       const moved = new Set(changed);
       for (const dependent of dependents) {
         const { name, multiple = false, defaultValue } = dependent;
@@ -144,6 +167,9 @@ export function useDependents(props: Dependents) {
             lost.length === 0 ? "" : `The list does not have the default for this choice: ${listed(lost)}.`,
             unknown.length === 0 ? "" : `The list is too long to check whether it still has ${listed(unknown)}.`,
           ].filter((part) => part !== "");
+          if (unknown.length > 0) {
+            doubt(dependent, unknown);
+          }
           if (parts.length > 0) {
             said[name] = parts.join(" ");
           }
@@ -157,6 +183,7 @@ export function useDependents(props: Dependents) {
             return;
           }
           if (old.length > 0) {
+            doubt(dependent, old);
             said[name] = `It could not be checked whether the list still has ${listed(old)}.`;
           }
         } finally {
@@ -164,6 +191,7 @@ export function useDependents(props: Dependents) {
           clearTimeout(limit);
         }
       }
+      doubts.current = { ...without(doubts.current, dependents.map(({ name }) => name)), ...doubtful };
       // Now, so that whoever runs with these values has them.
       flushSync(() => {
         setNotes((all) => ({ ...without(all, dependents.map(({ name }) => name)), ...said }));
@@ -184,6 +212,18 @@ export function useDependents(props: Dependents) {
     return names;
   };
 
+  const settling = use(SettlingContext);
+  const settle = (takes: boolean): Settled | Promise<Settled> => {
+    const names = takes ? typed() : [];
+    if (names.length > 0) {
+      count(names, false);
+    }
+    return check.current === undefined ? settled() : new Promise((resolve) => { waiting.current.push(resolve); });
+  };
+  const latestSettle = useRef(settle);
+  useLayoutEffect(() => { latestSettle.current = settle; });
+  useEffect(() => settling?.addParameters((takes) => latestSettle.current(takes)), [settling]);
+
   return {
     notes,
     /** The values that count, for the lists that depend on them. */
@@ -192,6 +232,7 @@ export function useDependents(props: Dependents) {
       const { name } = parameter;
       const before = latest.current.values[name] ?? "";
       setNotes((all) => without(all, [name]));
+      doubts.current = without(doubts.current, [name]);
       tell({ ...latest.current.values, [name]: value });
       if (isChosen(parameter)) {
         count([name], false, { [name]: before });

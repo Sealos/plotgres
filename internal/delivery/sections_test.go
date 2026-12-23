@@ -12,6 +12,17 @@ func TestTableAsText(t *testing.T) {
 	if got := table.Text(2, 3, 6); got != want {
 		t.Errorf("text = \n%s\nwant\n%s", got, want)
 	}
+	latest := table
+	latest.LatestLast = true
+	if got := latest.Text(2, 1, 6); got != "name\n----\nB\nC" {
+		t.Errorf("the last rows:\n%s", got)
+	}
+	// Of those that are after now, the end is not the latest.
+	calendar := *table
+	calendar.LatestLast, calendar.Later = true, 1
+	if got := calendar.Text(1, 1, 6); got != "name\n----\nB" {
+		t.Errorf("the last row up to now:\n%s", got)
+	}
 	if got := table.Text(9, 1, 6); got != "name\n----\nZoë\nB\nC" {
 		t.Errorf("one column = \n%s", got)
 	}
@@ -27,6 +38,9 @@ func TestTableAsText(t *testing.T) {
 		{Table{Rows: table.Rows, Columns: table.Columns, Total: 3}, 2, 2, "The first 2 of 3 rows. 1 more column is not shown."},
 		{Table{Rows: table.Rows, Columns: table.Columns, Total: 1000, AtLeast: true, HiddenColumns: 2}, 20, 3, "The first 3 of more than 1000 rows. 2 more columns are not shown."},
 		{Table{Columns: table.Columns}, 20, 3, "There are no rows."},
+		{Table{Rows: table.Rows, Columns: table.Columns, Total: 9, LatestLast: true}, 2, 3, "The last 2 of 9 rows."},
+		{Table{Rows: table.Rows, Columns: table.Columns, Total: 9, LatestLast: true, Later: 4}, 2, 3, "The last 2 of 5 rows up to now. 4 rows after these are not shown."},
+		{Table{Rows: table.Rows, Columns: table.Columns, Total: 3, LatestLast: true, Later: 1}, 3, 3, ""},
 		{Table{Columns: table.Columns, AtLeast: true}, 20, 3, "The first row is too large to be shown."},
 	} {
 		if got := test.table.Rest(test.rows, test.columns); got != test.want {

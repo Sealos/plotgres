@@ -97,7 +97,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "above, below and outside compare a number in the first row. rows and no_rows look at whether there are any, and failure at whether the question fails.",
+            "description": "above, below and outside compare a number in the first row, or in the latest one with latest_by. rows and no_rows look at whether there are any, and failure at whether the question fails.",
             "enum": [
               "above",
               "below",
@@ -106,6 +106,10 @@
               "no_rows",
               "failure"
             ],
+            "type": "string"
+          },
+          "latest_by": {
+            "description": "A column of dates or times. The row with the latest one up to now is compared, in place of the first row. Use it for values over time, because their first row is often the oldest.",
             "type": "string"
           },
           "lower": {

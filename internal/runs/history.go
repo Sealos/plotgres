@@ -440,6 +440,8 @@ type entry struct {
 	Scheduled bool `json:"scheduled"`
 	// Public is whether a visitor ran it through a public link of the user.
 	Public bool `json:"public"`
+	// ForList is whether it read the values that people can choose from, for the list of a parameter or a filter.
+	ForList bool `json:"for_list"`
 }
 
 // listAll can be filtered by user_id, connection_id and status, and sorted by
@@ -621,7 +623,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.question_version, e.private_to::text, e.token_id::text, e.token_name
+			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.for_list, e.question_version, e.private_to::text, e.token_id::text, e.token_name
 		FROM plotgres.executions e
 		LEFT JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
@@ -661,7 +663,7 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		userID, userName, tokenID, tokenName                               *string
 	)
 	err := row.Scan(&e.ID, &userID, &userName, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &version, &privateTo, &tokenID, &tokenName)
+		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &e.ForList, &version, &privateTo, &tokenID, &tokenName)
 	if err != nil {
 		return entry{}, err
 	}

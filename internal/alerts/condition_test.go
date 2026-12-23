@@ -18,13 +18,15 @@ const (
 	words   = 25
 )
 
+func asItIs(name string) string { return name }
+
 // look runs rows of one column through a condition.
 func look(t *testing.T, c Condition, oid uint32, rows ...*string) finding {
 	t.Helper()
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	o := &observation{column: c.Column}
+	o := observe(&c)
 	if err := o.Columns(t.Context(), []query.Column{{Name: "other", TypeOID: words}, {Name: "n", TypeOID: oid}}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +83,7 @@ func TestNumbersAreComparedExactly(t *testing.T) {
 	} {
 		got := look(t, test.c, test.oid, &test.value)
 		if got.state != test.want || (got.problem != "") != (test.want == Failed) || (got.value != "") != (test.want != Failed) || len(got.value) > 110 {
-			t.Errorf("%s with %.50s: %+v, want %s", test.c.words(), test.value, got, test.want)
+			t.Errorf("%s with %.50s: %+v, want %s", test.c.words(asItIs), test.value, got, test.want)
 		}
 	}
 }
@@ -98,7 +100,7 @@ func TestWhatCannotBeComparedIsAFailedCheck(t *testing.T) {
 		"no row":            look(t, c, bigint),
 		"no column":         look(t, missing, bigint, text("0")),
 		"has 2 columns":     c.judge(twice, query.Summary{Rows: 1}),
-		"larger than this":  c.judge(&observation{column: "n", matches: 1, numeric: true}, query.Summary{Truncation: query.TruncatedLargeRow}),
+		"larger than this":  c.judge(&observation{column: "n", number: place{matches: 1}, isNumeric: true}, query.Summary{Truncation: query.TruncatedLargeRow}),
 		"larger than that ": (&Condition{Kind: NoRows}).judge(&observation{}, query.Summary{Truncation: query.TruncatedLargeRow}),
 	} {
 		if want == "larger than that " {
@@ -116,18 +118,18 @@ func TestRowsAndFailures(t *testing.T) {
 		summary query.Summary
 		want    finding
 	}{
-		{HasRows, query.Summary{}, finding{Normal, "0", ""}},
-		{HasRows, query.Summary{Rows: 3}, finding{Triggered, "3", ""}},
-		{HasRows, query.Summary{Rows: 10, Truncation: query.TruncatedRows}, finding{Triggered, "at least 10", ""}},
-		{NoRows, query.Summary{}, finding{Triggered, "0", ""}},
-		{NoRows, query.Summary{Rows: 3}, finding{Normal, "3", ""}},
-		{Failure, query.Summary{}, finding{Normal, "", ""}},
+		{HasRows, query.Summary{}, finding{state: Normal, value: "0"}},
+		{HasRows, query.Summary{Rows: 3}, finding{state: Triggered, value: "3"}},
+		{HasRows, query.Summary{Rows: 10, Truncation: query.TruncatedRows}, finding{state: Triggered, value: "at least 10"}},
+		{NoRows, query.Summary{}, finding{state: Triggered, value: "0"}},
+		{NoRows, query.Summary{Rows: 3}, finding{state: Normal, value: "3"}},
+		{Failure, query.Summary{}, finding{state: Normal}},
 	} {
 		c := Condition{Kind: test.kind}
 		if got := c.judge(&observation{}, test.summary); got != test.want {
 			t.Errorf("%s, %+v: %+v", test.kind, test.summary, got)
 		}
-		want := finding{Failed, "", "Why"}
+		want := finding{state: Failed, problem: "Why"}
 		if got := c.judgeFailure(&results.RunError{Message: "Why"}); got != want {
 			t.Errorf("%s fails because of Plotgres: %+v", test.kind, got)
 		}
@@ -283,7 +285,7 @@ func TestMessagesHaveOnlyWhatWasChosen(t *testing.T) {
 		t.Errorf("after failures: %s", got)
 	}
 	a.include = inclusion{Question: true, Condition: true, Value: true}
-	for _, want := range []string{"\nQuestion: Zebra stock\n", "\nCondition: pieces is below 12.5\n", "\npieces: 7\n"} {
+	for _, want := range []string{"\nQuestion: Zebra stock\n", "\nCondition: pieces is below 12.5\n", "\npieces: 7 in the first row\n"} {
 		if got := everything(Triggered); !strings.Contains(got, want) {
 			t.Errorf("no %q in %s", want, got)
 		}

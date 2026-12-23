@@ -504,3 +504,61 @@
     grid-template-rows: var(--bar) minmax(0, 1fr);
   }
 }
+
+/* With words beside the icons, for whoever does not know these yet. */
+@media (width >= 90rem) {
+  .shell[data-words] {
+    --rail: 10rem;
+
+    .rail {
+      align-items: stretch;
+      padding-inline: 0.375rem;
+    }
+
+    .header {
+      place-items: center start;
+      padding-left: 0.25rem;
+    }
+
+    .tool.tool,
+    .item,
+    .account {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: var(--space-2);
+      width: 100%;
+      padding-inline: 0.5625rem;
+      font-size: var(--text-label);
+      font-weight: 500;
+      text-align: left;
+    }
+
+    /* The name of the button, which only screen readers had. */
+    .tool.tool::after {
+      content: attr(aria-label);
+    }
+
+    .account {
+      padding-inline: 0.3125rem;
+      color: var(--color-rail-text);
+    }
+
+    .rail > span,
+    .navigation li > span {
+      display: flex;
+      width: 100%;
+    }
+
+    .letter {
+      top: 0.5625rem;
+      right: 0.375rem;
+    }
+  }
+
+  .word {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

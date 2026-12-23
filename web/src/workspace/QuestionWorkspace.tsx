@@ -1,10 +1,11 @@
 import { lazy, type ReactNode, Suspense, use, useEffect, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 
-import type { ResultSet } from "../results/resultSet";
+import type { ResultColumn, ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
 import type { StoredInfo } from "../runs/run";
 import { StoredAge } from "../schedules/ScheduleStrip";
+import { takesTyped } from "../editor/settling";
 import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
@@ -35,6 +36,8 @@ export interface QuestionWorkspaceProps {
   browser?: (done: () => void) => ReactNode;
   /** What that pane is, which has its own size. */
   browserKind?: keyof typeof sidePanes;
+  /** Each new object opens that pane. */
+  browserWanted?: object | undefined;
   /** Whether a phone shows that pane first, because there is no answer without it. */
   browserFirst?: boolean;
   /** The SQL editor. Absent for people who only see the answer, and for questions that are built. */
@@ -47,6 +50,8 @@ export interface QuestionWorkspaceProps {
   mistake?: object | undefined;
   /** Above the parameters, about the question as a whole. */
   notice?: ReactNode;
+  /** Directly above the result, about what it does not say itself. */
+  explanation?: ReactNode;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
   /** Buttons for the question as a whole, after Save. */
@@ -70,6 +75,9 @@ export interface QuestionWorkspaceProps {
   onSave?: (() => void) | undefined;
   saving?: boolean;
 
+  /** Sorts the question by a column of its result, see ResultsTable. */
+  onSort?: ((column: ResultColumn, descending: boolean) => void) | undefined;
+  canSort?: ((column: ResultColumn) => boolean) | undefined;
   /** Whether the chart fits the rows of an earlier run, to keep it until new ones arrive. */
   keepsChart?: (earlier: ResultSet) => boolean;
   /** Draws the result, and can hold the settings of the chart. */
@@ -86,8 +94,6 @@ export interface QuestionWorkspaceProps {
   /** How often a menu asked for a view by its name. Each time, a phone uncovers it. */
   calls?: number;
   onViewChange: (view: ResultView) => void;
-  /** Why there may be no rows, if there are none. */
-  emptyNote?: string | undefined;
   /** Shown with an error, such as a button that leads to its place. Call `reveal` before moving the focus to the editor. */
   errorAction?: ((reveal: () => void) => ReactNode) | undefined;
 }
@@ -102,11 +108,13 @@ export function QuestionWorkspace({
   browser,
   browserKind = "browser",
   browserFirst = false,
+  browserWanted,
   editor,
   editorFirst = false,
   text,
   mistake,
   notice,
+  explanation,
   parameters,
   actions,
   tools,
@@ -120,6 +128,8 @@ export function QuestionWorkspace({
   onCancel,
   onSave,
   saving = false,
+  onSort,
+  canSort,
   keepsChart = () => true,
   chart,
   plan,
@@ -129,7 +139,6 @@ export function QuestionWorkspace({
   view,
   calls = 0,
   onViewChange,
-  emptyNote,
   errorAction,
 }: QuestionWorkspaceProps) {
   const [sizes, setSizes] = usePaneSizes();
@@ -163,6 +172,19 @@ export function QuestionWorkspace({
     setLastCalls(calls);
     setCoversOnPhone(false);
   }
+  const [lastWanted, setLastWanted] = useState(browserWanted);
+  if (lastWanted !== browserWanted) {
+    setLastWanted(browserWanted);
+    if (browserWanted !== undefined) {
+      setSide("own");
+      setCoversOnPhone(true);
+    }
+  }
+  useEffect(() => {
+    if (browserWanted !== undefined && !sizes[pane.open]) {
+      setSizes({ [pane.open]: true });
+    }
+  });
   // Whatever asked: Run, Explain, or a key in the editor or in the field of a parameter.
   const running = execution.state === "running";
   const [wasRunning, setWasRunning] = useState(running);
@@ -233,6 +255,7 @@ export function QuestionWorkspace({
   // One button, so that the focus stays while it changes.
   const run = (
     <Button
+      {...(running ? {} : takesTyped)}
       variant={running ? "secondary" : "primary"}
       keys={running ? undefined : "Mod+Enter"}
       icon={running ? "stop" : "play"}
@@ -263,7 +286,7 @@ export function QuestionWorkspace({
       {!hasEditor && wide && subtitle !== undefined && <span className={styles.subtitle}>{subtitle}</span>}
       {changed && <Badge tone="accent">Not saved</Badge>}
       {!hasEditor && wide && tools}
-      {onSave !== undefined && <Button keys="Mod+S" pending={saving} onClick={onSave}>Save</Button>}
+      {onSave !== undefined && <Button {...takesTyped} keys="Mod+S" pending={saving} onClick={onSave}>Save</Button>}
       {actions}
       {!hasEditor && wide && run}
     </>
@@ -377,6 +400,7 @@ export function QuestionWorkspace({
           )}
           {notice !== undefined && <div className={styles.notice}>{notice}</div>}
           {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
+          {showsResult && Boolean(explanation) && <div className={styles.explanation}>{explanation}</div>}
           <section aria-label="Result" hidden={!showsResult} className={styles.result}>
             <Tabs
               fill
@@ -396,7 +420,7 @@ export function QuestionWorkspace({
                   content: answer((result) => (
                     <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
                       <div className={styles.table}>
-                        <ResultsTable result={result} label={`Result of ${title}`} emptyNote={emptyNote} />
+                        <ResultsTable result={result} label={`Result of ${title}`} onSort={onSort} canSort={canSort} />
                       </div>
                     </Suspense>
                   )),

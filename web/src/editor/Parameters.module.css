@@ -80,3 +80,29 @@
     margin-top: 1.25rem;
   }
 }
+
+.missing {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.missing > svg {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--color-warning);
+}
+
+.missing > div {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.missing p {
+  max-width: none;
+}
+
+.missing code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}

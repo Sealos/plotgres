@@ -1,8 +1,8 @@
 # Installation
 
-Plotgres is one container. It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions, dashboards and the results of scheduled questions. Nothing else has to be installed.
+Plotgres is one container, or [one program without Docker](#without-docker). It needs one PostgreSQL database, version 14 or later, where it keeps its own data: users, connections, questions, dashboards and the results of scheduled questions. Nothing else has to be installed.
 
-> **Plotgres is young.** The project reviewed its own code for security before version 0.2.0 and fixed what it found, but nobody outside has audited it. [Make backups](#back-up). The [roadmap](roadmap.md#what-is-missing) says what is missing.
+> **Plotgres is young.** [Make backups](#back-up). The [roadmap](roadmap.md#what-is-missing) says what is missing.
 
 The image `latest` is the newest [release](https://github.com/Sealos/plotgres/releases). It does not change on your machine until you [update](#update). To stay on one version, write its number instead, for example `0.1.0`.
 
@@ -119,7 +119,7 @@ While there is no user, each start writes a one-time token to the log. It stops 
 docker compose logs plotgres | grep setup_token | tail -n 1
 ```
 
-If you used `docker run`, the command is `docker logs plotgres 2>&1 | grep setup_token | tail -n 1`. If nothing appears, there is already a user.
+If you used `docker run`, the command is `docker logs plotgres 2>&1 | grep setup_token | tail -n 1`. [Without Docker](#install-the-service), the log is in the journal. If nothing appears, there is already a user.
 
 The token is the text after `"setup_token":`, without the quotes. Each start makes a new one, so use the newest.
 
@@ -196,7 +196,7 @@ This must print that line and the name of the file, which is in `plotgres-backup
 
 ## Update
 
-Plotgres updates its tables when it starts. The only way back to an older version is to restore a backup, so do this in order.
+Plotgres updates its tables when it starts. The only way back to an older version is to restore a backup, so do this in order. For the program without Docker, see [below](#update-the-program).
 
 **1. Note the version that runs now.** With Compose:
 
@@ -340,6 +340,219 @@ DROP ROLE plotgres;
 If PostgreSQL then says that other objects depend on the role, look at them before you delete anything.
 
 Keep the encryption key for as long as you keep a backup.
+
+## Without Docker
+
+From version 0.3.0 on, each [release](https://github.com/Sealos/plotgres/releases) also has Plotgres as a single program, for Linux on amd64 and arm64, and for Macs with Apple silicon. It is the same program as in the image, with the web app inside. It needs [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), so first create the role and the database as described there.
+
+This part is for a Linux with systemd, such as Debian, Ubuntu or Fedora, and asks for `curl`, `openssl` and `sudo`. For a Mac, see [macOS](#macos).
+
+### Download
+
+Use an empty folder. This gets the archive for your machine and the list of checksums, and compares them:
+
+```sh
+name=plotgres_linux_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+from=https://github.com/Sealos/plotgres/releases/latest/download
+curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS" &&
+  sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Go on only if it says `OK`. For a certain version, write `releases/download/v0.3.0` instead of `releases/latest/download`.
+
+The checksums show that nothing was damaged on the way. They come from the same place as the archive, so they do not show who made it. The signature does. To check it, you need the [GitHub CLI](https://cli.github.com), signed in with any account. Replace `0.3.0` with the version that you want, for example the newest on the [page of the releases](https://github.com/Sealos/plotgres/releases):
+
+```sh
+gh attestation verify "$name.tar.gz" --repo Sealos/plotgres \
+  --signer-workflow Sealos/plotgres/.github/workflows/ci.yml --source-ref refs/tags/v0.3.0
+```
+
+This fails if the file was not built by the workflow of this repository, from the code of this version.
+
+The archive has the program, a short text and two files with licences: `LICENSE` is that of Plotgres, and `THIRD-PARTY-LICENSES.txt` has those of the software inside it. In the image, both are at `/`.
+
+### Install the service
+
+Put the program where only an administrator can change it, and look at its version:
+
+```sh
+tar -xzf "$name.tar.gz" &&
+  sudo install -m 755 "$name/plotgres" /usr/local/bin/plotgres &&
+  /usr/local/bin/plotgres version
+```
+
+Create a user for it, which owns nothing and cannot sign in:
+
+```sh
+sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin plotgres
+```
+
+Create a file for the settings that only `root` can read. systemd reads it and hands the values to Plotgres. Run this command as it is. It does nothing if the file already exists, because a new key would make stored passwords unreadable:
+
+```sh
+sudo sh -c 'mkdir -p /etc/plotgres && { test -e /etc/plotgres/plotgres.env ||
+  (umask 077 && key=$(openssl rand -base64 32) &&
+    { echo "PLOTGRES_ENCRYPTION_KEY=$key"; cat; } > /etc/plotgres/plotgres.env); }' <<'END'
+DATABASE_URL=postgres://plotgres:change-me@db.example.com:5432/plotgres?sslmode=verify-full
+PLOTGRES_PUBLIC_URL=http://localhost:8080
+PLOTGRES_LISTEN_ADDRESS=127.0.0.1:8080
+END
+```
+
+Now open it with `sudoedit /etc/plotgres/plotgres.env`. In the line `DATABASE_URL`, replace the user, the password, the host and the database. If the password has anything other than letters and digits, [encode it first](configuration.md#the-database-address). Do not put quotes around the values. If PostgreSQL runs on this machine, the host is `localhost`, and `sslmode=disable` is fine.
+
+`PLOTGRES_LISTEN_ADDRESS` lets only this machine open Plotgres. To let other people use it, leave it as it is, and put a [reverse proxy](reverse-proxy.md) with HTTPS on the same machine. Then `PLOTGRES_PUBLIC_URL` must be the `https://` address, and `PLOTGRES_TRUSTED_PROXIES=127.0.0.1` the proxy. Every other [setting](configuration.md#all-settings) goes into this file too.
+
+Save this as `/etc/systemd/system/plotgres.service`:
+
+```ini
+[Unit]
+Description=Plotgres
+Documentation=https://sealos.github.io/plotgres/
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+ExecStart=/usr/local/bin/plotgres
+EnvironmentFile=/etc/plotgres/plotgres.env
+User=plotgres
+Group=plotgres
+Restart=on-failure
+RestartSec=5
+
+# Plotgres only talks to the network. It writes no files and needs no rights.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Start it, now and whenever the machine starts:
+
+```sh
+sudo systemctl daemon-reload && sudo systemctl enable --now plotgres
+```
+
+This prints the token with which you [create the administrator](#create-the-administrator). If it prints nothing at first, wait a few seconds:
+
+```sh
+sudo journalctl --unit plotgres --output cat | grep setup_token | tail -n 1
+```
+
+- `curl http://localhost:8080/readyz` succeeds when Plotgres is ready. If it is not, `sudo journalctl --unit plotgres` says why.
+- After you change a setting, run `sudo systemctl restart plotgres`.
+- With `ProtectHome=yes`, Plotgres cannot see files in home folders. Put a file that a setting names, such as one that ends in `_FILE`, into `/etc/plotgres`. The user `plotgres` must be able to read it.
+
+The other documents have commands that start with `docker compose exec plotgres /plotgres`. Here, write this instead, for example to get [a link for an administrator](sign-in.md#if-no-administrator-can-sign-in) who cannot sign in:
+
+```sh
+sudo systemd-run --quiet --pipe --wait --uid plotgres --property EnvironmentFile=/etc/plotgres/plotgres.env \
+  /usr/local/bin/plotgres password-link ada@example.com
+```
+
+### Update the program
+
+Plotgres updates its tables when it starts, and then the older version refuses to start. The only way back is to restore a backup.
+
+1. Read the [release notes](https://github.com/Sealos/plotgres/releases).
+2. [Make a backup](#with-your-own-postgresql), and check that it is complete. That part uses a container to get `pg_dump` and `psql`. If this machine has them in the version that it asks for, run [these lines](#backups-without-the-container) in place of `docker run`.
+3. [Download](#download) the new version into another empty folder, and check it.
+4. In that folder, unpack it. Then stop the old version **before** the new one starts, keep the old program, and start the new one:
+
+```sh
+tar -xzf "$name.tar.gz" &&
+  sudo systemctl stop plotgres &&
+  sudo cp --preserve /usr/local/bin/plotgres "/usr/local/bin/plotgres-$(/usr/local/bin/plotgres version)" &&
+  sudo install -m 755 "$name/plotgres" /usr/local/bin/plotgres &&
+  sudo systemctl start plotgres
+```
+
+The old program stays beside the new one, with its version in the name, such as `/usr/local/bin/plotgres-0.3.0`. Keep it until you are sure that you do not want to go back.
+
+If several machines use the same database, stop Plotgres on all of them first.
+
+### Backups without the container
+
+These lines go to the folder for backups, where new files are only for you, and take the kind of encryption from your settings. They are in place of `docker run` in [the part about backups](#with-your-own-postgresql). What follows there stays the same, in the same terminal:
+
+```sh
+umask 077 && mkdir -p ~/plotgres-backups && chmod 700 ~/plotgres-backups && cd ~/plotgres-backups
+export PGSSLMODE=$(sudo sed -n 's/^DATABASE_URL=.*[?&]sslmode=\([a-z-]*\).*/\1/p' /etc/plotgres/plotgres.env)
+if [ "$PGSSLMODE" = verify-full ]; then export PGSSLROOTCERT=system; fi
+```
+
+If your `DATABASE_URL` has `sslrootcert`, also run `export PGSSLROOTCERT=` with the same path. If it has no `sslmode`, run `unset PGSSLMODE`.
+
+### Go back to the version before
+
+This also brings back the data from before the update. What people did since then is lost. Stop Plotgres:
+
+```sh
+sudo systemctl stop plotgres
+```
+
+Now [restore the backup](#restore-a-backup) that you made before the update, with your own PostgreSQL. Where it speaks of the container, do nothing. Without the container, first run [these lines](#backups-without-the-container) again if the terminal is a new one. If there was no error, put the old program back and start it. Replace `0.3.0` with its version:
+
+```sh
+sudo install -m 755 /usr/local/bin/plotgres-0.3.0 /usr/local/bin/plotgres &&
+  sudo systemctl start plotgres
+```
+
+### Remove the program
+
+```sh
+sudo systemctl disable --now plotgres
+sudo rm -f /etc/systemd/system/plotgres.service /usr/local/bin/plotgres
+sudo find /usr/local/bin -name 'plotgres-[0-9]*' -delete
+sudo systemctl daemon-reload && sudo userdel plotgres
+```
+
+This keeps the data in your PostgreSQL, which you can [delete as well](#remove), and the settings in `/etc/plotgres`. The encryption key is there: keep it for as long as you keep a backup.
+
+### macOS
+
+This is for trying Plotgres on a Mac, in a terminal. It needs a Mac with Apple silicon. For one with Intel, use [Docker](#with-a-new-postgresql). Use an empty folder:
+
+```sh
+name=plotgres_darwin_arm64
+from=https://github.com/Sealos/plotgres/releases/latest/download
+curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS" &&
+  shasum -a 256 --check --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz"
+```
+
+[Check the signature](#download) too. Then create `plotgres.env` as for [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), and start Plotgres. It runs until you press Ctrl-C, and shows the token for the administrator:
+
+```sh
+(
+  while IFS= read -r line; do
+    case $line in [A-Z]*=*) export "$line" ;; esac
+  done < plotgres.env
+  PLOTGRES_LISTEN_ADDRESS=127.0.0.1:8080 "$name/plotgres"
+)
+```
+
+**Gatekeeper.** The program is not signed with a certificate of Apple and not notarised, so Apple has not looked at it. macOS checks this for files that a browser or another app marked as downloaded, and refuses to open them: it says that it cannot check the program for malicious software. `curl` sets no such mark, so the commands above work without a question. If you downloaded the archive with a browser and macOS refuses the program, check the checksum and the signature, and download it with `curl` or allow only this program, under **System Settings > Privacy & Security > Open Anyway**. Do not turn Gatekeeper off: it protects you from other programs. A Mac that an organization manages can forbid programs like this one. Use Docker there.
 
 ## Kubernetes
 

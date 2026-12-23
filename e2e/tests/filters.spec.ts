@@ -174,7 +174,7 @@ test.describe("with periods and lists", () => {
     await expect(list.getByRole("option", { name: /^Land / })).toHaveCount(1);
     await page.keyboard.press("Enter");
     await expect(list.getByRole("option", { selected: true })).toHaveCount(2);
-    await screenshot(page, "filters-list");
+    await screenshot(page, "filters-list", { fullPage: false });
     await page.keyboard.press("Escape");
     await expect(filters(page).getByRole("button", { name: "Country: Land IT, Land ES" })).toBeFocused();
     await expect(page).toHaveURL(/country=IT&country=ES/);
@@ -200,7 +200,7 @@ test.describe("with periods and lists", () => {
 
     await filters(page).getByRole("button", { name: /^Period: / }).click();
     await expect(page.getByRole("button", { name: "Today", exact: true })).toBeFocused();
-    await screenshot(page, "filters-period");
+    await screenshot(page, "filters-period", { fullPage: false });
     await page.getByRole("button", { name: "This year", exact: true }).click();
     await expect(page).toHaveURL(/period=this-year/);
     await page.reload();
@@ -246,6 +246,38 @@ test.describe("with periods and lists", () => {
     await expect(country).toHaveValue("IT");
     await expect(cells("IT")).toHaveCount(1);
     await expect(filters(page)).not.toContainText("Taken away");
+  });
+
+  test("a question runs with what is typed, and not with a value of the choice before", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const list = { from: "column", schema: "public", table: "customers", value_column: "id", label_column: "email", depends_on: [{ on: "country", target: "country" }] };
+    const question = await library.question(connection, "select id, email, country from customers where true [[ and country = {{country}} ]] [[ and id = {{customer}} ]] order by id", {
+      name: unique("Customers"), parameters: [parameter("country", "text", { label: "Country" }), parameter("customer", "integer", { label: "Customer", choices: list })],
+    });
+    await page.goto(`/questions/${question.id}`);
+    const inputs = page.getByRole("form", { name: "Parameters" });
+    const table = page.getByRole("region", { name: "Result" });
+    const run = page.getByRole("button", { name: /^Run/ });
+    await expect(page.getByText(/^[\d,]+ rows in/)).toBeVisible();
+    await inputs.getByLabel(/^Country/).fill("IT");
+    await inputs.getByRole("button", { name: "Customer: No value" }).click();
+    const panel = page.getByRole("dialog", { name: "Customer" });
+    // The address is followed by the number, which is the value.
+    const name = ((await panel.getByRole("option").first().textContent()) ?? "").replace(/\d+$/, "");
+    // The press on Run closes the list, and what is typed in it counts all the same.
+    await panel.getByRole("combobox").fill(name.slice(0, -1));
+    await run.click();
+    await expect(inputs.getByRole("button", { name: `Customer: ${name}` })).toBeVisible();
+    await expect(page.getByText(/^1 row in/)).toBeVisible();
+    await expect(table.getByRole("gridcell", { name, exact: true })).toBeVisible();
+
+    // The customer is not of that country, so nothing would be found.
+    await inputs.getByLabel(/^Country/).fill("DE");
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await expect(inputs).toContainText("Taken away, because the list does not have it any more");
+    await expect(table.getByRole("gridcell", { name: "DE", exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Rows of earlier values")).toBeHidden();
+    await screenshot(page, "filters-question-taken-away");
   });
 
   test("six filters take one line on a phone", async ({ page, library }) => {

@@ -7,6 +7,8 @@ import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
+import { licences } from "./licences";
+
 const compressible = /\.(html|js|css|svg)$/;
 
 // The server sends these copies as they are, so it never compresses at run time.
@@ -39,7 +41,7 @@ function precompress(): Plugin {
 }
 
 /** What a visitor with a public link has no use for. Loading it would slow down other people's sites. */
-const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents)|schedules\/words|sql\/|theme|ui|styles)/;
+const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents|settlingContext)|schedules\/words|sql\/|theme|ui|styles)/;
 
 /** Builds shared.html as a small app of its own, and fails if a part of the signed-in app gets into it. */
 function sharedPage(): Plugin {
@@ -81,7 +83,7 @@ function sharedPage(): Plugin {
 const backend = `http://127.0.0.1:${process.env.PLOTGRES_DEV_PORT ?? "8080"}`;
 
 export default defineConfig({
-  plugins: [react(), sharedPage(), precompress()],
+  plugins: [react(), sharedPage(), precompress(), licences(`${import.meta.dirname}/../bin/web-licences.txt`)],
   build: {
     // Data URLs for fonts or scripts would violate the content security policy.
     assetsInlineLimit: 0,

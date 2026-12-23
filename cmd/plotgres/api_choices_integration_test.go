@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
@@ -690,8 +691,15 @@ func TestCardsShareTheListOfAFilter(t *testing.T) {
 			t.Errorf("the history of the person has the list: %v", e)
 		}
 	}
-	if all := fmt.Sprint(a.admin.history("/api/executions/all")); !strings.Contains(all, "places") {
-		t.Error("administrators do not see the query of the list")
+	kinds := map[any]int{}
+	for _, e := range a.admin.history("/api/executions/all") {
+		if strings.Contains(e["sql"].(string), "places") != e["for_list"].(bool) {
+			t.Errorf("administrators see %v", e)
+		}
+		kinds[e["for_list"]]++
+	}
+	if kinds[true] != 1 || kinds[false] == 0 {
+		t.Errorf("administrators see %v", kinds)
 	}
 
 	slow := board(fromColumn("city", "only", true, "connection_id", impatient, "table", "slow", "label_column", "slept"))
@@ -706,5 +714,70 @@ func TestCardsShareTheListOfAFilter(t *testing.T) {
 	a.admin.send("POST", "/api/dashboards/"+slow["id"].(string)+"/filters/"+filtersOf(slow)[0]["id"].(string)+"/choices", object{"refresh": true}).wantError(http.StatusUnprocessableEntity, "choices_failed")
 	if got := reads(); got != 2 {
 		t.Errorf("the slow list was tried %d times", got-1)
+	}
+}
+
+// The columns of a built question have a heading for people, who write that one into the settings of a list.
+func TestAListKnowsTheHeadingsOfItsQuestion(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection()
+	source := a.admin.send("POST", "/api/questions", builtOn(id, object{"source": object{"alias": "places", "schema": "public", "table": "places"},
+		"columns": []object{column("places", "country"), column("places", "name", "aggregate", "minimum")}, "sorts": []object{{"column": 0}}})).want(http.StatusCreated).id()
+	question := a.question(id, "SELECT {{by_heading}}::text, {{by_name}}::text", "parameters", []object{
+		parameter("by_heading", "text", "choices", object{"from": "question", "question_id": source, "value_column": "country", "label_column": "Minimum of name"}),
+		parameter("by_name", "text", "choices", object{"from": "question", "question_id": source, "value_column": "country", "label_column": "minimum_name"})})
+	read := func(p *person) {
+		t.Helper()
+		for _, name := range []string{"by_heading", "by_name"} {
+			if got := p.send("POST", listPath(question, name), object{}).listed("choices"); got != "DE=Germany FR=France IT=Italy" {
+				t.Errorf("%s: %q", name, got)
+			}
+		}
+	}
+	read(a.admin)
+	a.admin.schedule(source, daily) // Then the list comes from the stored result.
+	a.admin.send("POST", "/api/questions/"+source+"/run", object{}).want(http.StatusOK)
+	other := a.person("Other", server.RoleViewer) // Nothing is kept for them.
+	a.grant(id, other, access.View)
+	reads := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE for_list")
+	read(other)
+	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE for_list"); got != reads {
+		t.Errorf("the stored result was not used: %d queries", got-reads)
+	}
+}
+
+// What is exactly what somebody typed comes first in a long list. That is worth little time, and none for a text that the
+// column cannot have.
+func TestExactValuesDoNotHoldUpASearch(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	// Only the queries that look for an exact value have format in them.
+	a.execData(`CREATE FUNCTION slowly(n int) RETURNS int STABLE COST 100000 LANGUAGE plpgsql AS $$ BEGIN
+			IF position('format(' in current_query()) > 0 THEN PERFORM pg_sleep(30); END IF; RETURN n; END $$;
+		CREATE VIEW places AS SELECT slowly(n) AS code, 'Place ' || n AS name FROM generate_series(1, 6000) n; GRANT SELECT ON places TO ` + a.reader)
+	question := a.question(a.connection("row_limit", 10_000), "SELECT {{code}}::int, {{text}}::text", "parameters", []object{
+		parameter("code", "integer", "choices", fromColumn("code", "label_column", "name")), parameter("text", "text", "choices", fromColumn("code", "label_column", "name"))})
+	reads := func() int {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE for_list")
+	}
+	// One query reads the beginning of the list, and one searches.
+	for i, name := range []string{"code", "text"} {
+		search := fmt.Sprintf("place 599%d", i)
+		before := reads()
+		if got := a.admin.send("POST", listPath(question, name), object{"search": search}).listed("choices"); got != fmt.Sprintf("599%d=Place 599%d", i, i) {
+			t.Errorf("%s: %q", name, got)
+		}
+		if got := reads() - before; got != 2 {
+			t.Errorf("%s: %d queries for a text in a column of numbers", name, got)
+		}
+	}
+	began := time.Now()
+	if got := a.admin.send("POST", listPath(question, "code"), object{"search": "5998"}).listed("choices"); got != "5998=Place 5998" {
+		t.Errorf("a number: %q", got)
+	}
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("the search waited %s", took)
 	}
 }

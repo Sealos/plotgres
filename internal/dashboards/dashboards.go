@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfQuestion)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfDashboard)},
+		{Method: http.MethodGet, Path: "/api/dashboards/{id}/audience", Access: server.Editor, Handler: http.HandlerFunc(s.listBlind)},
 	}
 }
 
@@ -71,6 +73,8 @@ type body struct {
 	Summary
 	Filters []filterBody `json:"filters"`
 	Cards   []cardBody   `json:"cards"`
+	// Ask has the names of administrators if the person has no access to a card.
+	Ask []string `json:"ask,omitempty"`
 }
 
 // selectSummaries returns the dashboards for which a condition is true, whose alias is d. $1 is the user
@@ -130,7 +134,11 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 		return body{}, err
 	}
 	filters, err := showFilters(ctx, tx, user, id, shown)
-	return body{found[0], filters, shown}, err
+	b := body{Summary: found[0], Filters: filters, Cards: shown}
+	if err == nil && slices.ContainsFunc(shown, func(c cardBody) bool { return c.Status == statusNoAccess }) {
+		b.Ask, err = whomToAsk(ctx, tx)
+	}
+	return b, err
 }
 
 func (s *Service) get(w http.ResponseWriter, r *http.Request) {

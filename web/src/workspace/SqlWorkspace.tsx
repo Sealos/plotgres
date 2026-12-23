@@ -1,6 +1,8 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
+import { type Settling, useSettling } from "../editor/settling";
+import { SettlingContext } from "../editor/settlingContext";
 import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
@@ -12,7 +14,6 @@ import type { LoadList } from "../sql/choices";
 import {
   declarationsFor,
   findParameters,
-  nullsIn,
   type ParameterDeclaration,
   type ParameterInput,
   resolveParameters,
@@ -50,6 +51,8 @@ export interface SqlWorkspaceProps {
   /** The settings of the list of a parameter. The parameters are those in use. */
   list?: (parameter: ParameterDeclaration, all: readonly ParameterDeclaration[], onChange: (changed: ParameterDeclaration) => void) => ReactNode;
 
+  /** Of the page, if it does more with the values than this. */
+  settling?: Settling;
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   /** See QuestionWorkspace. */
@@ -67,6 +70,7 @@ export interface SqlWorkspaceProps {
   /** See QuestionWorkspace. */
   runLabel?: string;
   notice?: ReactNode;
+  explanation?: ReactNode;
   /** Buttons for the question as a whole, after Save. */
   actions?: ReactNode;
   /** More buttons beside those of the editor. */
@@ -83,11 +87,6 @@ export interface SqlWorkspaceProps {
   view: ResultView;
   onViewChange: (view: ResultView) => void;
 }
-
-/** Most people expect that a condition without a value does not count. */
-const emptyNote = (nulls: readonly string[]) =>
-  `${nulls.join(" and ")} ${nulls.length === 1 ? "has" : "have"} no value, and a comparison with nothing finds no rows. ` +
-  `Enter one, or write the condition as [[ AND … {{${nulls[0] ?? ""}}} ]]: it is then left out.`;
 
 /** The workspace of a question that is written in SQL. */
 export function SqlWorkspace(props: SqlWorkspaceProps) {
@@ -109,8 +108,6 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   const [declaring, setDeclaring] = useState(false);
   /** The SQL of the last attempt, which its error is about. */
   const [sent, setSent] = useState<SqlRun>();
-  /** The parameters that were NULL then. */
-  const [nulls, setNulls] = useState<readonly string[]>([]);
   /** The error to mark. The same object is marked only once, so that it cannot return to corrected SQL. */
   const [marked, setMarked] = useState<{ error: SqlProblem; malformed: boolean }>();
   const [lastFailure, setLastFailure] = useState<SqlProblem>();
@@ -140,8 +137,10 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   }
   const clearMalformed = () => { setMarked((current) => (current?.malformed === true ? undefined : current)); };
 
-  /** Calls `send` if the parameters allow it, otherwise shows what is wrong. */
-  function check(run: SqlRun, send: (request: SqlRequest) => void) {
+  const own = useSettling();
+  const settling = props.settling ?? own;
+  /** Calls `send` if the parameters allow it, otherwise shows what is wrong. `counted` has the values that count, if there are parameters. */
+  function check(run: SqlRun, counted: ParameterInput | undefined, send: (request: SqlRequest) => void) {
     if (execution.state === "running" || run.sql.trim() === "") {
       return;
     }
@@ -158,10 +157,9 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
       return;
     }
     clearMalformed();
-    const resolved = resolveParameters(declarationsFor(run.sql, declarations), values);
+    const resolved = resolveParameters(declarationsFor(run.sql, declarations), counted ?? values);
     if (resolved.ok) {
       setSent(run);
-      setNulls(nullsIn(run.sql, resolved.values));
       setProblems(undefined);
       send({ ...run, values: resolved.values });
     } else {
@@ -174,15 +172,21 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     setProblems(undefined);
     onDeclarationsChange([...declarations.filter(({ name }) => name !== changed.name), changed]);
   };
-  const run = (what: SqlRun) => { check(what, props.onRun); };
+  // What is typed first becomes a value, and changes the page.
+  const latest = useRef({ check, props });
+  useLayoutEffect(() => { latest.current = { check, props }; });
+  const run = (what: SqlRun) => {
+    settling.settle("run", (counted) => { latest.current.check(what, counted, latest.current.props.onRun); });
+  };
   const runCurrent = () => { run(editor.current?.current() ?? { sql, from: 0 }); };
   const explain = (analyze: boolean) => {
-    check(editor.current?.current() ?? { sql, from: 0 }, (request) => props.onExplain?.(request, analyze));
+    const what = editor.current?.current() ?? { sql, from: 0 };
+    settling.settle("plan", (counted) => { latest.current.check(what, counted, (request) => latest.current.props.onExplain?.(request, analyze)); });
   };
   const reportFormat = (message: string) => { toast("error", message); };
 
   return (
-    <>
+    <SettlingContext value={settling.context}>
       <QuestionWorkspace
         title={props.title}
         subtitle={props.subtitle}
@@ -199,7 +203,6 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         chart={props.chart}
         view={props.view}
         onViewChange={props.onViewChange}
-        emptyNote={nulls.length === 0 ? undefined : emptyNote(nulls)}
         plan={plan === undefined ? undefined : <PlanView plan={plan} tableRows={tableRows} />}
         errorAction={
           failure?.position === undefined ? undefined : (reveal) => (
@@ -292,6 +295,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
           />
         }
         notice={props.notice}
+        explanation={props.explanation}
         parameters={
           parameters.length === 0 ? undefined : (
             <ParameterInputs
@@ -322,6 +326,6 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
           onChange={declare}
         />
       </Dialog>
-    </>
+    </SettlingContext>
   );
 }

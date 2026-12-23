@@ -4,6 +4,7 @@ import { Button, Dialog, ErrorBoundary } from "../ui";
 import styles from "./CellDetail.module.css";
 import { copyText } from "./clipboard";
 import { formatJson } from "./formatJson";
+import { dateWriter } from "./readable";
 import { displayText, type ResultSet, type Value } from "./resultSet";
 
 interface CellDetailProps {
@@ -16,7 +17,8 @@ interface CellDetailProps {
 /** Shows one value in full. JSON is indented; the copy is the original. */
 export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
   const [copied, setCopied] = useState<"copied" | "failed">();
-  const { name, type } = result.columns[column] ?? { name: "", type: "" };
+  const { name, type, title, period } = result.columns[column] ?? { name: "", type: "" };
+  const heading = (title ?? name);
   const value = result.value(row, column);
   const text = value === null ? "" : displayText(value, type);
   return (
@@ -24,7 +26,7 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
       open
       wide
       onClose={onClose}
-      title={name === "" ? `Column ${String(column + 1)}` : name}
+      title={heading === "" ? `Column ${String(column + 1)}` : heading}
       actions={
         value === null ? undefined : (
           <>
@@ -52,13 +54,23 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
       }
     >
       <ErrorBoundary title="This value cannot be shown">
-        <CellValue row={row} value={value} type={type} />
+        <CellValue row={row} value={value} type={type} name={title === undefined ? undefined : name} written={value === null ? undefined : dateWriter(period)?.(value)} />
       </ErrorBoundary>
     </Dialog>
   );
 }
 
-function CellValue({ row, value, type }: { row: number; value: Value; type: string }) {
+interface CellValueProps {
+  row: number;
+  value: Value;
+  type: string;
+  /** What SQL and files call the column, if its heading is another one. */
+  name: string | undefined;
+  /** How the table writes it, if that is not the value itself. */
+  written: string | undefined;
+}
+
+function CellValue({ row, value, type, name, written }: CellValueProps) {
   const isJson = type === "json" || type === "jsonb";
   const text = value === null ? "" : displayText(value, type);
   // Values can have megabytes, and this renders again while rows arrive.
@@ -69,9 +81,10 @@ function CellValue({ row, value, type }: { row: number; value: Value; type: stri
   return (
     <>
       <p className={styles.facts}>
-        Row {(row + 1).toLocaleString("en")}, <code>{type}</code>
+        Row {(row + 1).toLocaleString("en")}, {name !== undefined && <><code>{name}</code>, </>}<code>{type}</code>
         {value !== null && `, ${length.toLocaleString("en")} characters`}
       </p>
+      {written !== undefined && <p>{written} begins with this moment, which is what is copied and exported:</p>}
       {value === null ? (
         <p>
           This value is NULL: the database has no value here. That is different from an empty text.

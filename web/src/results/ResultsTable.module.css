@@ -70,6 +70,7 @@
 }
 
 .heading {
+  cursor: pointer;
   display: grid;
   align-content: center;
   line-height: 1.35;

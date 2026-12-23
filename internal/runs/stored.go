@@ -22,6 +22,7 @@ import (
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/timeline"
 )
 
 // areDefaults reports whether these values are the ones that a schedule uses.
@@ -81,7 +82,7 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 	})
 	switch {
 	case out != nil:
-		out.end(j.stored.Summary, s.explainStored(asked, err))
+		out.end(j.order.Complete(j.stored.Summary), s.explainStored(asked, err))
 	case err != nil:
 		s.refuse(w, asked, *j, err)
 	default:
@@ -143,7 +144,14 @@ func (o recording) Row(ctx context.Context, values [][]byte) error {
 }
 
 // forJob is the output of a job, which gets its outcome from execute.
-type forJob struct{ query.Consumer }
+type forJob struct {
+	query.Consumer
+	job job
+}
+
+func (o forJob) Columns(ctx context.Context, columns []query.Column) error {
+	return o.Consumer.Columns(ctx, o.job.titled(columns))
+}
 
 func (forJob) begin(string)                {}
 func (forJob) tell(state)                  {}
@@ -230,13 +238,16 @@ func (s *Service) runJob(asked *http.Request, j job, consumer query.Consumer) (q
 	if err != nil {
 		return query.Summary{}, err
 	}
+	if aware, ok := consumer.(timeline.Aware); ok {
+		j.began = func(now time.Time) { aware.About(timeline.Run{Now: timeline.At(now), Visualization: j.visualization}) }
+	}
 	user := server.CurrentUser(r.Context())
 	watched, end := context.WithCancelCause(r.Context())
 	defer end(nil)
 	defer s.history.watchReader(access.UseBy(user, j.need()), end)()
 
 	// Without a key, so that no person waits for it.
-	f, _ := s.flights.join(watched, "", forJob{consumer}, &batches{})
+	f, _ := s.flights.join(watched, "", forJob{consumer, j}, &batches{})
 	defer context.AfterFunc(watched, func() { f.leave(true) })()
 	s.execute(f, user, j, connection)
 	switch {

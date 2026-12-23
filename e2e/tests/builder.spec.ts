@@ -69,7 +69,7 @@ test.describe("someone who may explore but not write SQL", () => {
     await test.step("filter", async () => {
       await add(page, "Add a filter", "status");
       await expect(page.getByRole("checkbox", { name: "pending" })).toBeFocused();
-      await expect(panel(page).getByText("Enter a value to apply this filter.")).toBeVisible();
+      await expect(panel(page).getByText("Not applied: enter a value.")).toBeVisible();
       await page.getByRole("checkbox", { name: "delivered" }).check();
       await page.getByRole("checkbox", { name: "shipped" }).check();
       await screenshot(page, "builder-filter");
@@ -94,7 +94,7 @@ test.describe("someone who may explore but not write SQL", () => {
 
     await test.step("draw and save it", async () => {
       await page.getByRole("tab", { name: "Chart" }).click();
-      await expect(page.getByRole("img", { name: /^Line chart of sum_quantity by ordered_at_quarter, with 8 points/ })).toBeVisible();
+      await expect(page.getByRole("img", { name: /^Line chart of Sum of quantity by Quarter of ordered at, with 8 points/ })).toBeVisible();
       await screenshot(page, "builder-chart");
       await save(page, name);
       await expect(page).toHaveTitle(`${name} - Plotgres`);
@@ -108,7 +108,8 @@ test.describe("someone who may explore but not write SQL", () => {
       await page.getByRole("button", { name: "Create dashboard" }).click();
       await page.getByRole("button", { name: "Add question" }).click();
       await page.getByLabel("Search questions").fill(name);
-      await page.getByRole("dialog").getByRole("button", { name }).click();
+      await page.getByRole("dialog").getByRole("checkbox", { name }).check();
+      await page.getByRole("button", { name: "Add 1 question" }).click();
       await expect(page.getByRole("region", { name }).getByRole("img", { name: /with 8 points/ })).toBeVisible();
       await page.getByRole("button", { name: "Save" }).click();
       await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
@@ -164,7 +165,7 @@ test.describe("someone who may write SQL", () => {
     const connection = await library.connection({ time_zone: "Europe/Rome" });
     await startWith(page, connection, "orders");
     await add(page, "Add a filter", "ordered_at");
-    await expect(panel(page).getByText("Enter a value to apply this filter.")).toBeVisible();
+    await expect(panel(page).getByText("Not applied: enter a period.")).toBeVisible();
     await page.getByRole("button", { name: "Period: No value" }).click();
     await page.getByRole("button", { name: "This year", exact: true }).click();
     await add(page, "Add a filter", "customer_id");
@@ -255,7 +256,7 @@ test.describe("someone who may write SQL", () => {
     await page.getByRole("button", { name: "Number of rows" }).first().click();
     await page.getByLabel("Show it as").selectOption("Running total");
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: /count_running_total/ })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: /Number of rows, running total/ })).toBeVisible();
     const expected = await written(library, connection, `
       select date_trunc('year', created_at), sum(count(*)) over (order by date_trunc('year', created_at))
       from customers where preferences ->> 'language' = 'de' group by 1 order by 1`);
@@ -309,7 +310,7 @@ test.describe("someone who may write SQL", () => {
     await add(page, "Choose columns", "A value inside attributes");
     await page.getByRole("button", { name: "Choose a value inside" }).click();
     await expect(page.getByRole("option", { name: /^size/ })).toContainText("has values inside, in 100 %");
-    await screenshot(page, "builder-json-keys");
+    await screenshot(page, "builder-json-keys", { fullPage: false }); // See combine-databases.spec.ts: the list stays open.
     await page.getByRole("option", { name: /^size/ }).click();
     await page.getByRole("button", { name: "Choose a value further inside" }).click();
     await page.getByRole("option", { name: /^width/ }).click();
@@ -430,6 +431,6 @@ test.describe("on a phone", () => {
     await page.getByLabel("Show it as").selectOption("Rank, from the largest");
     await expect(page.getByText("1 is the largest. Equal values share a rank.")).toBeVisible();
     await page.getByRole("button", { name: "Answer" }).click();
-    await expect(page.getByRole("columnheader", { name: /^count_rank/ })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: /^Number of rows, rank/ })).toBeVisible();
   });
 });

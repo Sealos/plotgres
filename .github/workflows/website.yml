@@ -26,6 +26,7 @@ on:
       - go.sum
       - internal/**
       - scripts/build-demo-server.sh
+      - scripts/go-licences.sh
       - web/**
       - website/**
 
@@ -55,7 +56,7 @@ jobs:
         with:
           path: web/demo/dist
           # The website is part of it, because the tests come from there to the demo.
-          key: demo-${{ hashFiles('.github/workflows/website.yml', 'LICENSE', 'Makefile', 'cmd/**', 'e2e/demo/**', 'e2e/package.json', 'e2e/pnpm-*.yaml', 'go.mod', 'go.sum', 'internal/**', 'scripts/build-demo-server.sh', 'web/**', 'website/**') }}
+          key: demo-${{ hashFiles('.github/workflows/website.yml', 'LICENSE', 'Makefile', 'cmd/**', 'e2e/demo/**', 'e2e/package.json', 'e2e/pnpm-*.yaml', 'go.mod', 'go.sum', 'internal/**', 'scripts/build-demo-server.sh', 'scripts/go-licences.sh', 'web/**', 'website/**') }}
       - id: demo
         env:
           NEEDED: ${{ steps.changes.outputs.demo == 'true' && steps.tested.outputs.cache-hit != 'true' }}

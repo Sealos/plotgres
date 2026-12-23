@@ -54,6 +54,30 @@ it("adds a user and shows the link once, with the token where no server sees it"
   expect(screen.queryByLabelText("Link")).toBeNull();
 });
 
+it("says which data a new user will not see, and gives them access at once", async () => {
+  const answers: Record<string, unknown> = {
+    "GET /api/connections": { connections: [{ id: "c1", name: "Shop", default_access: "none" }, { id: "c2", name: "Open", default_access: "view" }, { id: "c3", name: "Costs", default_access: "none" }] },
+    "POST /api/users": { ...bo, id: "3", name: "Cy" },
+    "PUT /api/connections/c1/grants/3": null,
+  };
+  const changes = openAt("/users", answers);
+  await screen.findByRole("table", { name: "Users" });
+  press("Add user");
+  const dialog = within(screen.getByRole("dialog", { name: "Add a user" }));
+  type("Name", "Cy");
+  type("Email", "cy@example.com");
+  expect(await dialog.findByText(/^They will not see the data of Shop, Costs\./)).toBeDefined();
+  fireEvent.change(dialog.getByLabelText("Shop"), { target: { value: "view" } });
+  expect(dialog.getByText(/^They will not see the data of Costs\./)).toBeDefined();
+  fireEvent.change(dialog.getByLabelText("Role"), { target: { value: "administrator" } });
+  expect(dialog.queryByLabelText("Shop")).toBeNull();
+  fireEvent.change(dialog.getByLabelText("Role"), { target: { value: "viewer" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+  await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Add a user" })).toBeNull(); });
+  // Only what is another one than the default.
+  expect(changes).toEqual([["POST /api/users", { name: "Cy", email: "cy@example.com", role: "viewer" }], ["PUT /api/connections/c1/grants/3", { access: "view" }]]);
+});
+
 it("finds users by name, email and role", async () => {
   openAt("/users");
   await screen.findByRole("table", { name: "Users" });
