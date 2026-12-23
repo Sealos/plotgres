@@ -1167,7 +1167,11 @@ func TestVisitorsAreNobody(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, r)
-			if w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
+			want := http.StatusForbidden
+			if strings.HasSuffix(path, "/account") {
+				want = http.StatusUnauthorized // It needs a session, and no role.
+			}
+			if w.Code != want {
 				t.Errorf("%s as a visitor: %d %s", request, w.Code, w.Body)
 			}
 			delete(routes, request)
