@@ -336,11 +336,9 @@ jobs:
           path: ${{ runner.temp }}/programs
           compression-level: 0 # They are compressed.
           if-no-files-found: error
-          # As long as GitHub can run the failed jobs of a release again.
-          retention-days: ${{ github.ref_type == 'tag' && 30 || 1 }}
+          # GitHub can run failed jobs again for 30 days, also those of a release.
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
 
-  # The machines with macOS have no Docker for a PostgreSQL, so there the program only
-  # says its version and what it needs.
   try-program:
     name: try program (${{ matrix.platform }})
     if: needs.programs.outputs.built == 'true'
@@ -351,11 +349,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux_amd64, runner: ubuntu-24.04, postgres: 14 18 }
-          - { platform: linux_arm64, runner: ubuntu-24.04-arm, postgres: 14 18 }
-          - { platform: darwin_amd64, runner: macos-15-intel, postgres: '' }
-          - { platform: darwin_arm64, runner: macos-15, postgres: '' }
-    steps:
+          - { platform: linux_amd64, runner: ubuntu-24.04 }
+          - { platform: linux_arm64, runner: ubuntu-24.04-arm }
+    steps: &try-program
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -366,10 +362,28 @@ jobs:
       - env:
           VERSION: *version
           PLATFORM: ${{ matrix.platform }}
-          POSTGRES: ${{ matrix.postgres }}
         run: |
-          # shellcheck disable=SC2086 # One argument for each version.
-          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$PLATFORM.tar.gz" "$VERSION" $POSTGRES
+          # The machines with macOS have no Docker for a PostgreSQL. There the program only
+          # says its version and what it needs.
+          case $PLATFORM in linux_*) set -- 14 18 ;; esac
+          scripts/test-program.sh "$RUNNER_TEMP/programs/plotgres_$PLATFORM.tar.gz" "$VERSION" "$@"
+
+  # Only for pull requests, and nothing waits for it, because GitHub can take very long to
+  # find a machine with macOS. A run that waits holds up the next one for master, and its
+  # failed jobs cannot run again before it ends.
+  try-program-on-mac:
+    name: try program (${{ matrix.platform }})
+    if: github.event_name == 'pull_request' && needs.programs.outputs.built == 'true'
+    needs: programs
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin_amd64, runner: macos-15-intel }
+          - { platform: darwin_arm64, runner: macos-15 }
+    steps: *try-program
 
   # Publishes only what passed every check. The images have no tag until both
   # architectures are there, so nobody gets half a version.
@@ -434,21 +448,37 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: echo "${{ matrix.arch }}=$DIGEST" >>"$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/programs
+      - name: Compare the program with the one in the archive
+        env:
+          IMAGE: ghcr.io/sealos/plotgres@${{ steps.build.outputs.digest }}
+          NAME: plotgres_linux_${{ matrix.arch }}
+        run: |
+          cd "$RUNNER_TEMP"
+          tar -xzf "programs/$NAME.tar.gz"
+          container=$(docker create "$IMAGE")
+          for file in plotgres THIRD-PARTY-LICENSES.txt; do
+            docker cp "$container:/$file" "from-image-$file"
+            cmp "from-image-$file" "$NAME/$file"
+          done
+          docker rm "$container"
 
   # From here to "publish-release", the order matters. The release is a draft that only
   # maintainers see. It gets its files first, then the images and the chart get their
   # versions, and when all of that is there, the release becomes public. See "Releases"
   # in docs/development.md.
-  attest-programs:
-    name: attest programs
+  find-draft:
+    name: find draft
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: push-image # It refuses a version that is not on master.
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
-      contents: read
-      id-token: write # To sign the attestation as this workflow.
-      attestations: write
+      contents: write # To see a draft. It changes nothing.
+    outputs:
+      published: ${{ steps.release.outputs.published }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -456,19 +486,32 @@ jobs:
       - id: release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release.sh published "$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
-      - if: steps.release.outputs.published != 'true'
+        run: scripts/release.sh find "$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
+
+  attest-programs:
+    name: attest programs
+    if: startsWith(github.ref, 'refs/tags/v')
+    # The first refuses a version that is not on master, the second one without a draft.
+    needs: [push-image, find-draft]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # To sign the attestation as this workflow.
+      attestations: write
+    steps:
+      - if: needs.find-draft.outputs.published != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: programs
           path: ${{ runner.temp }}/programs
-      - if: steps.release.outputs.published != 'true'
+      - if: needs.find-draft.outputs.published != 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: ${{ runner.temp }}/programs/SHA256SUMS
       # With the command of docs/installation.md. GitHub can need a moment.
       - name: Check the attestation as people do
-        if: steps.release.outputs.published != 'true'
+        if: needs.find-draft.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

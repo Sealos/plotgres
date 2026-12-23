@@ -133,15 +133,17 @@ try {
   build("first");
   add({ tag_name: "v1.2.2", draft: false, immutable: true });
 
+  await expect("without a draft, nothing is found", ["find", tag], 1, "has no release");
   await expect("without a draft, nothing is attached", attach, 1, "has no release");
   await expect("without a draft, nothing is published", publish, 1, "has no release");
   const twin = add();
   const draft = add();
+  await expect("with two drafts, none is found", ["find", tag], 1, "has 2 drafts");
   await expect("with two drafts, nothing is attached", attach, 1, "has 2 drafts");
   await expect("with two drafts, nothing is published", publish, 1, "has 2 drafts");
   releases.splice(releases.indexOf(twin), 1);
 
-  await expect("a draft is not published", ["published", tag], 0, "published=false");
+  await expect("a draft is not published", ["find", tag], 0, "published=false");
   await expect("a draft without files stays a draft", publish, 1, "::error::");
   whileUploading = (content, name) => name.includes("linux_arm64") ? content.subarray(1) : content;
   await expect("a damaged upload is noticed", attach, 1, "is damaged");
@@ -155,11 +157,13 @@ try {
   await expect("a draft with another file stays a draft", publish, 1, "other files than expected");
   draft.files.delete("notes.txt");
   await expect("a tag that moved is not published", publish, 1, "were built from", "b".repeat(40));
+  await expect("by hand, the commit is needed", publish, 1, "Say from which commit", "");
+  await expect("by hand, the wrong commit is refused", [...publish, "b".repeat(40)], 1, "were built from", "");
   check("it is still a draft", draft.draft);
 
-  await expect("a complete draft is published", publish, 0, "is published");
+  await expect("a complete draft is published, by hand", [...publish, commit], 0, "is published", "");
   check("it is public, has its tag and is not latest by force", !draft.draft && draft.tag_name === tag && draft.make_latest === "legacy");
-  await expect("it says so", ["published", tag], 0, "published=true");
+  await expect("it says so", ["find", tag], 0, "published=true");
   await expect("publishing again changes nothing", publish, 0, "stays as it is");
   build("third");
   add();

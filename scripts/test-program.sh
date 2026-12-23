@@ -50,7 +50,8 @@ done
 chmod 755 "$work" "$work/$name"
 
 if [[ $platform == darwin/* ]]; then
-	run() { "$work/$name/plotgres" "$@"; }
+	# Without the settings that this terminal may have.
+	run() { env -i "$work/$name/plotgres" "$@"; }
 else
 	run() { docker run --rm --platform "$platform" --user 65534 --volume "$work/$name:/program:ro" debian:13-slim /program/plotgres "$@"; }
 fi
@@ -99,7 +100,7 @@ for postgres; do
 		listen=127.0.0.1:${PROGRAM_PORT:-8099}
 		url=http://$listen
 		settings+=(DATABASE_URL="postgres://postgres:made-up@$host:$port/postgres?sslmode=disable" PLOTGRES_LISTEN_ADDRESS="$listen")
-		env "${settings[@]}" "$work/$name/plotgres" 2>"$work/log" &
+		env -i "${settings[@]}" "$work/$name/plotgres" 2>"$work/log" &
 		process=$!
 	else
 		host=$prefix-postgres

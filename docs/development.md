@@ -523,13 +523,13 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 ## Programs without Docker
 
-`scripts/build-programs.sh` builds an archive for each of Linux and macOS, on amd64 and arm64, with the program, the licences and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
+`scripts/build-programs.sh` builds an archive for each of Linux and macOS, on amd64 and arm64, with the program, the licences and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. `push-image` compares them. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
 
 `plotgres version` prints the version. It comes from the build argument `VERSION`, the tag. Everything that is not a release says `development`.
 
 The image and the archives have `THIRD-PARTY-LICENSES.txt`, because whoever passes on a copy of other software has to pass on its licence. `scripts/go-licences.sh` writes the part of Go and of the modules that are in the program for that platform, and `web/licences.ts` that of the packages in the files of the web app. The demo uses both too. The build fails if something has no licence, or one that is not on the short list in these two files. They allow licences that ask only for their text and the file `NOTICE`, which is included. Before you add another, read what it asks for: MPL-2.0 also wants a way to the source.
 
-The job `programs` builds the archives for every pull request, and `try-program` starts each on its own kind of machine. On Linux it runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. The machines of GitHub with macOS have no Docker, so there it only prints its version and says which setting is missing. `scripts/test-program.sh` does the whole on your own Mac. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
+The job `programs` builds the archives for every pull request, and `try-program` starts those for Linux, each on its own kind of machine. It runs in a container without anything else, with PostgreSQL 14 and 18: setup, sign-in and one question. `try-program-on-mac` does it for macOS, but only in pull requests, and nothing waits for it: GitHub can take very long to find such a machine. These have no Docker, so there the program only prints its version and says which setting is missing. `scripts/test-program.sh` does the whole on your own Mac. **Do this before a release if the job did not run**: nothing else tries the programs for macOS. The programs for macOS have no certificate of Apple and are not notarised, which costs an account at Apple. [Installation](installation.md#macos) says what that means.
 
 ## Releases
 
@@ -553,7 +553,7 @@ GitHub locks the files of a release when it is published, and [recommends](https
 | 1 | `release.yml`: release-please creates the tag and the draft with the changelog, and starts CI for the tag | If the step of release-please failed, run the job again. Do not leave it, or the next push to `master` does the same. If two drafts are there afterwards, delete one. If only the start of CI failed, running it again does nothing, so start CI: `gh workflow run ci.yml --ref v1.2.3` |
 | 2 | `ci.yml`: all checks, as for `master`. `programs` builds the archives, and `try-program` starts them | Nothing is public. Run the failed jobs again |
 | 3 | `push-image` uploads the images without a version, and refuses a tag that is not on `master` | The same |
-| 4 | `attest-programs` signs the archives, and checks the signatures with the command of the installation | The same |
+| 4 | `find-draft` has looked for the draft, right at the start. `attest-programs` signs the archives, and checks the signatures with the command of the installation | The same |
 | 5 | `attach-programs` uploads the archives to the draft, downloads them again and compares them | The same. It replaces what is there |
 | 6 | `publish` signs the images and gives them their versions, also `latest`. **From here on, the version is public as an image** | Run the failed jobs again. The version of an image is set last, so one that has it is complete and stays |
 | 7 | `publish-chart` signs and publishes the chart to `oci://ghcr.io/sealos/charts/plotgres`. `publish-image-sizes` writes the sizes of the images into the draft | Run the failed jobs again |
@@ -583,9 +583,9 @@ If a job fails because of a mistake in the repository, running it again does not
 
 - **Before step 6**, give up this version: delete the draft, keep the tag, correct the mistake on `master` and release the next version. Never move the tag.
 - **If `publish` or `publish-chart` cannot succeed**, give it up in the same way. Images that already have the number stay, and nothing announces them. `latest` can point to them until the next version is out, so do not wait with it.
-- **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version. On your computer, at the newest `master`, `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3` publishes the release. You can also write the sizes later, because GitHub does not lock the notes.
+- **If only the sizes or `publish-release` cannot succeed**, everything is there, so finish the version. On your computer, at the newest `master`, `scripts/publish-image-sizes.sh v1.2.3` writes the sizes, and `scripts/release.sh publish v1.2.3 <commit>` publishes the release. The commit is the one that CI built: `gh run list --repo Sealos/plotgres --workflow ci.yml --branch v1.2.3 --json headSha,conclusion,url`. Compare it with the merge of the release pull request on `master`. You can also write the sizes later, because GitHub does not lock the notes.
 
-A tag that somebody pushes by hand has no draft, so CI stops at step 5 and publishes nothing. Versions come only from the release pull request.
+A tag that somebody pushes by hand has no draft, so `find-draft` fails, and CI signs and publishes nothing. If it is on `master`, its images are uploaded without a version, as for every commit. Versions come only from the release pull request.
 
 The comment of release-please in its pull request links to the draft. That link stops working when the release is published.
 

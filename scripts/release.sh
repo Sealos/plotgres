@@ -3,15 +3,17 @@
 # GitHub locks the files of a published release, so nothing here changes one that is
 # published. Each command can run again after it failed.
 #
-# usage: scripts/release.sh published TAG | attach TAG FOLDER | publish TAG
+# usage: scripts/release.sh find TAG | attach TAG FOLDER | publish TAG [COMMIT]
 #
-# "published" prints published=true or published=false. "attach" uploads the files of
+# "find" prints published=true or published=false, and fails without a release or a
+# draft. "attach" uploads the files of
 # scripts/build-programs.sh and checks what arrived. "publish" checks the files again
-# and makes the release public. Only somebody who may write to the repository sees a
+# and makes the release public, if the tag is still at the commit that CI built. CI knows
+# it from GITHUB_SHA. Only somebody who may write to the repository sees a
 # draft. Needs the GitHub CLI and jq.
 set -euo pipefail
 
-if [[ "${1:-} $#" != "published 2" && "${1:-} $#" != "attach 3" && "${1:-} $#" != "publish 2" ]]; then
+if [[ "${1:-} $#" != "find 2" && "${1:-} $#" != "attach 3" && "${1:-} $#" != "publish 2" && "${1:-} $#" != "publish 3" ]]; then
 	sed -n '6s/^# //p' "$0" >&2
 	exit 2
 fi
@@ -58,16 +60,9 @@ check_files() {
 }
 
 case $1 in
-	published)
-		# Anybody may ask this, and nobody finds a draft in this way.
-		if gh api "repos/$GH_REPO/releases/tags/$tag" --silent 2>"$work/error"; then
-			echo "::notice::$tag is already published and stays as it is." >&2
-			echo "published=true"
-		elif grep --quiet 'HTTP 404' "$work/error"; then
-			echo "published=false"
-		else
-			fail "GitHub does not say whether $tag is published: $(cat "$work/error")"
-		fi
+	find)
+		find_release
+		if [[ $state == published ]]; then echo "published=true"; else echo "published=false"; fi
 		;;
 	attach)
 		find_release
@@ -81,6 +76,8 @@ case $1 in
 		echo "The draft of $tag has all files."
 		;;
 	publish)
+		built=${3:-${GITHUB_SHA:-}}
+		[[ $built =~ ^[0-9a-f]{40}$ ]] || fail "Say from which commit CI built $tag. See Releases in docs/development.md."
 		find_release
 		if [[ $state == published ]]; then
 			echo "::notice::$tag is already published and stays as it is."
@@ -88,8 +85,8 @@ case $1 in
 		fi
 		# Until the release is published, somebody could have moved the tag.
 		commit=$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha) || fail "The tag $tag does not exist."
-		if [[ $commit != "${GITHUB_SHA:-$commit}" ]]; then
-			fail "$tag is now $commit, but the files were built from $GITHUB_SHA."
+		if [[ $commit != "$built" ]]; then
+			fail "$tag is now $commit, but the files were built from $built."
 		fi
 		check_files
 		# GitHub drops the tag of a draft if a change does not name it. With "legacy", a
