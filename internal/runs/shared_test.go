@@ -17,6 +17,7 @@ type recorder struct {
 }
 
 func (*recorder) begin(string)                {}
+func (*recorder) tell(state)                  {}
 func (*recorder) end(query.Summary, *failure) {}
 
 func (o *recorder) Columns(context.Context, []query.Column) error { o.columns++; return nil }
@@ -56,7 +57,7 @@ func TestSharedResults(t *testing.T) {
 		}
 		f.ended()
 		f.finish()
-		if !f.wait(t.Context()) || f.tooLarge != test.tooLarge {
+		if !f.wait(t.Context(), other) || f.tooLarge != test.tooLarge {
 			t.Fatalf("%s: too large is %t", name, f.tooLarge)
 		}
 		f.deliver(httptest.NewRequest("POST", "/", nil), direct)

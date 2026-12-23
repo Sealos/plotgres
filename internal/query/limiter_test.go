@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -21,20 +22,20 @@ func on(principal, connection string, most int, background bool) claim {
 	if background {
 		demands = append(demands, demand{limitKey{LimitBackground, connection}, max(1, most/2)})
 	}
-	return claim{principal, demands, background}
+	return claim{principal: principal, demands: demands, background: background}
 }
 
 type attempt struct {
-	release func()
-	err     error
-	took    time.Duration
+	*place
+	err  error
+	took time.Duration
 }
 
 func try(ctx context.Context, l *limiter, c claim) <-chan attempt {
 	done, started := make(chan attempt, 1), time.Now()
 	go func() {
-		release, err := l.acquire(ctx, testPatience, c)
-		done <- attempt{release, err, time.Since(started)}
+		p, err := l.acquire(ctx, testPatience, c, nil)
+		done <- attempt{p, err, time.Since(started)}
 	}()
 	synctest.Wait()
 	return done
@@ -175,5 +176,115 @@ func TestBorrowingWaitsForOwnQueries(t *testing.T) {
 		if got := <-try(t.Context(), l, borrow); got.err == nil || got.took != 10*time.Second {
 			t.Errorf("behind someone else: %v after %s", got.err, got.took)
 		}
+	})
+}
+
+// onDashboard is what a card asks for. The connection has room.
+func onDashboard(principal, dashboard string) claim {
+	c := on(principal, "large", 100, false)
+	c.demands = append(c.demands, demand{limitKey{LimitDashboard, dashboard}, 2})
+	return c
+}
+
+// Whose queries are in the way decides, whatever the limit is.
+func TestWaitingForADashboard(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		first := taken(t, l, onDashboard("a", "d"))
+		second := taken(t, l, onDashboard("a", "d"))
+		var told []bool
+		done := make(chan attempt, 1)
+		started := time.Now()
+		go func() {
+			p, err := l.acquire(t.Context(), testPatience, onDashboard("a", "d"), func(own bool) { told = append(told, own) })
+			done <- attempt{p, err, time.Since(started)}
+		}()
+		time.Sleep(time.Minute)
+		if len(done) > 0 {
+			t.Fatal("it did not wait for the person's own cards")
+		}
+		// Someone else was there before and gets the place, so from then on others are in the way.
+		other := onDashboard("b", "d")
+		other.turn = 1
+		before := try(t.Context(), l, other)
+		first()
+		theirs := <-before
+		if theirs.err != nil {
+			t.Fatal(theirs.err)
+		}
+		synctest.Wait()
+		theirs.release()
+		if got := <-done; got.err != nil {
+			t.Fatal(got.err)
+		} else {
+			got.release()
+		}
+		if !slices.Equal(told, []bool{true, false}) {
+			t.Errorf("it was told %v", told)
+		}
+		second()
+	})
+}
+
+// Whoever had a place comes back before those who came later, however many wait.
+func TestAnotherAttemptKeepsItsTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		p, err := l.acquire(t.Context(), testPatience, on("a", "c", 1, false), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var later []<-chan attempt
+		for range testPatience.most {
+			later = append(later, try(t.Context(), l, on("a", "c", 1, false)))
+		}
+		p.release()
+		again := try(t.Context(), l, p.claim)
+		running := <-later[0]
+		if running.err != nil || len(again) > 0 {
+			t.Fatal("the place went to nobody")
+		}
+		running.release()
+		synctest.Wait()
+		if len(again) != 1 || len(later[1]) != 0 {
+			t.Fatal("the second attempt went to the back")
+		}
+		(<-again).release()
+		for _, done := range later[1:] {
+			(<-done).release()
+		}
+		if len(l.used)+len(l.own)+len(l.waiting) != 0 {
+			t.Errorf("%v and %v are left, and %d wait", l.used, l.own, len(l.waiting))
+		}
+	})
+}
+
+// Those who wait for the query of another request count like those who wait for a place.
+func TestJoinedRequestsCount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		release := taken(t, l, on("a", "c", 1, false))
+		leave, ok := l.join("a", testPatience.most)
+		_, second := l.join("a", testPatience.most)
+		if !ok || !second {
+			t.Fatal("it did not count from zero")
+		}
+		waiting := try(t.Context(), l, on("a", "c", 1, false))
+		if _, ok := l.join("a", testPatience.most); ok {
+			t.Error("one more could join")
+		}
+		busy := new(BusyError)
+		if got := <-try(t.Context(), l, on("a", "c", 1, false)); !errors.As(got.err, &busy) || busy.Limit != LimitWaiting {
+			t.Errorf("one more could wait: %v", got.err)
+		}
+		if _, ok := l.join("b", testPatience.most); !ok {
+			t.Error("somebody else cannot join")
+		}
+		leave()
+		if _, ok := l.join("a", testPatience.most); !ok {
+			t.Error("the place of one that left is lost")
+		}
+		release()
+		(<-waiting).release()
 	})
 }

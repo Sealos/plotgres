@@ -75,8 +75,12 @@ type Request struct {
 	// caller must keep the two kinds apart, for example with a prefix.
 	Principal string
 	Dashboard string // empty if the query does not belong to one
+	// Waiting is called when the execution has to wait for a slot, and again whenever it
+	// changes whether only the principal's own queries have the slots. It can be nil.
+	Waiting func(own bool)
 	// Admitted is called when the execution has its slot, before anything is sent to the
-	// data server. An error ends it. It can be nil.
+	// data server. An error ends it. It can be nil. See Execution.Leave for when it is
+	// called again.
 	Admitted func() error
 	// Background is for work that nobody waits for. It gets a slot only after
 	// everyone else who waits, and at most half of those of the connection.
@@ -338,11 +342,11 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	if c.ID != "" {
 		demands = append(demands, demand{limitKey{LimitConnection, c.ID}, most})
 	}
-	release, err := m.limits.acquire(ctx, m.patience(), claim{demands: demands})
+	place, err := m.limits.acquire(ctx, m.patience(), claim{demands: demands}, nil)
 	if err != nil {
 		return Report{}, waitError(ctx, err)
 	}
-	defer release()
+	defer place.release()
 	leave, err := m.pools.reserve(c.ID, most)
 	if err != nil {
 		return Report{}, err
@@ -372,6 +376,17 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 
 func (m *Manager) patience() patience {
 	return patience{m.options.Wait, m.options.OwnWait, m.options.MaxWaiting}
+}
+
+// Join counts a request that waits for an execution of the same principal, as one of those
+// that can wait. leave must be called when it does not wait any more. The error is a
+// *BusyError.
+func (m *Manager) Join(principal string) (leave func(), err error) {
+	leave, ok := m.limits.join(principal, m.options.MaxWaiting)
+	if !ok {
+		return nil, &BusyError{Limit: LimitWaiting}
+	}
+	return leave, nil
 }
 
 // UserPrincipal is the principal of a user.
@@ -411,13 +426,20 @@ func (m *Manager) Execute(ctx context.Context, r Request, consumer Consumer) (Su
 
 // Execution can be cancelled from Begin until End, also while nothing runs. It is
 // for a caller that tells others the identifier first, or that runs more than one
-// form of a statement.
+// form of a statement, which then all have the same slot. One goroutine at a time can use it.
 type Execution struct {
 	manager    *Manager
 	id         string
 	registered *execution
 	close      func()
+
+	place *place // the last one, whose turn stays
+	holds bool   // whether it is not given back yet
+	// clean is closed when the session of the last Run was reset.
+	clean chan struct{}
 }
+
+type executionKey struct{}
 
 // Begin registers an execution. Its other methods need the context that this
 // returns. It must be closed. The error can be ErrClosed.
@@ -429,10 +451,30 @@ func (m *Manager) Begin(ctx context.Context, id, principal string) (context.Cont
 		cancel(nil)
 		return nil, nil, err
 	}
-	return ctx, &Execution{m, id, registered, sync.OnceFunc(func() {
+	e := &Execution{manager: m, id: id, registered: registered}
+	e.close = sync.OnceFunc(func() {
+		e.Leave()
 		end()
 		cancel(nil)
-	})}, nil
+	})
+	return context.WithValue(ctx, executionKey{}, e), e, nil
+}
+
+// Leave gives the slot back, once the session is reset. The next Run asks for one again,
+// and so does Borrow with the context of Begin. Both go before everyone who came later than
+// this execution. Without Leave, it would wait for itself in Borrow.
+func (e *Execution) Leave() {
+	if !e.holds {
+		return
+	}
+	e.holds = false
+	place, clean := e.place, e.clean
+	e.manager.background.Go(func() {
+		if clean != nil {
+			<-clean
+		}
+		place.release()
+	})
 }
 
 // End makes the execution impossible to cancel and returns how it ended, given
@@ -440,6 +482,7 @@ func (m *Manager) Begin(ctx context.Context, id, principal string) (context.Cont
 // Whoever sent it was told that it worked, so it counts all the same.
 func (e *Execution) End(ctx context.Context, err error) error {
 	e.manager.forget(e.id, e.registered)
+	e.Leave()
 	if err == nil && ctx.Err() != nil {
 		return classify(ctx, ctx.Err())
 	}
@@ -462,12 +505,46 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	if ctx.Err() != nil {
 		return Summary{}, classify(ctx, ctx.Err())
 	}
+	if err := e.enter(ctx, r); err != nil {
+		return Summary{}, err
+	}
 	m := e.manager
 	ctx, cancel := context.WithCancelCause(ctx)
+	clean := make(chan struct{})
+	e.clean = clean
+	run := &run{manager: m, request: r, consumer: consumer, cancel: cancel}
+	// Resetting the session can take a while and nobody has to wait for it. The
+	// slot stays taken until then, so there are never more sessions than slots.
+	// It is deferred because a consumer can panic, as net/http makes handlers do.
+	defer m.background.Go(func() {
+		defer close(clean)
+		defer cancel(nil)
+		if run.conn != nil {
+			run.finish()
+		}
+	})
+	started := time.Now()
+	err := run.execute(ctx)
+	run.summary.Duration = time.Since(started)
+	return run.summary, err
+}
 
+// enter waits for a slot, or for the session of the last Run if there is one already.
+func (e *Execution) enter(ctx context.Context, r Request) error {
+	if e.holds {
+		if e.clean != nil {
+			select {
+			case <-e.clean:
+			case <-ctx.Done():
+				return classify(ctx, ctx.Err())
+			}
+		}
+		return nil
+	}
+	m := e.manager
 	demands := []demand{
-		// About half, so that nobody can keep all others out. The two limits of the principal
-		// come first: whoever has reached one only waits for their own queries, see isOwn.
+		// About half, so that nobody can keep all others out. An error names the first limit
+		// that is reached, so what the principal can change comes first.
 		{principalConnection(r.Principal, r.Connection), (r.Connection.MaxConnections + 1) / 2},
 		{limitKey{LimitPrincipal, r.Principal}, m.options.MaxPerPrincipal},
 		{limitKey{LimitConnection, r.Connection.ID}, r.Connection.MaxConnections},
@@ -481,36 +558,23 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 			demand{limitKey{LimitBackground, r.Connection.ID}, max(1, r.Connection.MaxConnections/2)},
 			demand{limitKey{LimitBackground, ""}, max(1, m.options.MaxTotal/2)})
 	}
-	release, err := m.limits.acquire(ctx, m.patience(), claim{r.Principal, demands, r.Background})
+	place, err := m.limits.acquire(ctx, m.patience(), claim{r.Principal, demands, r.Background, e.turn()}, r.Waiting)
 	if err != nil {
-		err = waitError(ctx, err)
-		cancel(nil)
-		return Summary{}, err
+		return waitError(ctx, err)
 	}
-
+	e.place, e.holds = place, true
 	if r.Admitted != nil {
-		if err := r.Admitted(); err != nil {
-			release()
-			cancel(nil)
-			return Summary{}, err
-		}
+		return r.Admitted()
 	}
+	return nil
+}
 
-	run := &run{manager: m, request: r, consumer: consumer, cancel: cancel}
-	// Resetting the session can take a while and nobody has to wait for it. The
-	// slot stays taken until then, so there are never more sessions than slots.
-	// It is deferred because a consumer can panic, as net/http makes handlers do.
-	defer m.background.Go(func() {
-		defer release()
-		defer cancel(nil)
-		if run.conn != nil {
-			run.finish()
-		}
-	})
-	started := time.Now()
-	err = run.execute(ctx)
-	run.summary.Duration = time.Since(started)
-	return run.summary, err
+// turn is zero until it had a slot. It can be called without an execution.
+func (e *Execution) turn() uint64 {
+	if e == nil || e.place == nil {
+		return 0
+	}
+	return e.place.turn
 }
 
 // run is the state of an execution that has a slot.

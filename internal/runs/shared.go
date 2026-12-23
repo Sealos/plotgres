@@ -41,6 +41,7 @@ type flights struct {
 // to the first client, as it does if nobody else waits. It is a query.Consumer.
 type flight struct {
 	flights *flights
+	id      string // of the execution
 	key     string // empty if nobody can join, or not any more
 	// ctx ends when nobody waits any more.
 	ctx    context.Context
@@ -50,19 +51,20 @@ type flight struct {
 	batches *batches
 
 	// Guarded by flights.mu.
-	first  bool // whether the first request still waits
-	others int  // how many others do
+	first  bool          // whether the first request still waits
+	others int           // how many others do
+	now    state         // empty until it is known
+	news   chan struct{} // closed when now changes
 
 	// Only for the goroutine that runs the query, until settled is closed.
 	keeping bool
 	kept    result
+	placed  bool // whether it had a place, and so is in the history
 
 	// settled is closed once the others can go on. The rest is how it ended, which they
 	// can read then.
 	settled   chan struct{}
 	tooLarge  bool // they must run alone, and nothing else here is for them
-	id        string
-	refused   error // why it never began
 	statement parameters.Statement
 	summary   query.Summary
 	err       error
@@ -110,7 +112,7 @@ func (all *flights) join(ctx context.Context, key string, out output, b *batches
 		f.others++
 		return f, false
 	}
-	f = &flight{flights: all, key: key, out: out, batches: b, first: true, settled: make(chan struct{})}
+	f = &flight{flights: all, id: newID(), key: key, out: out, batches: b, first: true, news: make(chan struct{}), settled: make(chan struct{})}
 	f.ctx, f.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	if key != "" {
 		all.byKey[key] = f
@@ -151,14 +153,37 @@ func (f *flight) stopIfAloneLocked() {
 	}
 }
 
-// wait returns once the flight is settled, or false if the client left before.
-func (f *flight) wait(ctx context.Context) bool {
-	select {
-	case <-f.settled:
-		return true
-	case <-ctx.Done():
-		f.leave(false)
-		return false
+// tell says to every client what the execution is doing. Each of the others does the
+// writing by itself, in wait.
+func (f *flight) tell(now state) {
+	f.flights.mu.Lock()
+	f.now = now
+	close(f.news)
+	f.news = make(chan struct{})
+	f.flights.mu.Unlock()
+	f.out.begin(f.id)
+	f.out.tell(now)
+}
+
+// wait tells one of the others what happens until the flight is settled. It returns false if
+// the client left before.
+func (f *flight) wait(ctx context.Context, out output) bool {
+	out.begin(f.id)
+	for {
+		f.flights.mu.Lock()
+		now, news := f.now, f.news
+		f.flights.mu.Unlock()
+		if now != "" {
+			out.tell(now)
+		}
+		select {
+		case <-news:
+		case <-f.settled:
+			return true
+		case <-ctx.Done():
+			f.leave(false)
+			return false
+		}
 	}
 }
 
