@@ -112,7 +112,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
 
   const parameters = useMemo(() => declarationsFor(sql, declarations), [sql, declarations]);
   // The editor adds those in the text, except the one that is being written.
-  const names = useMemo(() => declarations.map(({ name }) => name), [declarations]);
+  const names = useMemo(() => declarations.flatMap(({ name, type }) => (type === "period" ? [`${name}.start`, `${name}.end`] : [name])), [declarations]);
   const tableRows = useMemo(() => {
     const index = schema.catalog && indexCatalog(schema.catalog);
     return (inSchema: string, table: string) => index?.schemas.get(inSchema)?.get(table)?.table.estimated_rows;

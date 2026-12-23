@@ -19,6 +19,7 @@ import { dashboardLinksPath, type DashboardSharing } from "../sharing/types";
 import { PageHeader } from "../shell/AppShell";
 import { useShortcuts } from "../shell/shortcuts";
 import type { ParameterInput } from "../sql/parameters";
+import { hintsFor } from "../sql/values";
 import { Badge, Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
@@ -26,7 +27,7 @@ import styles from "./DashboardPage.module.css";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
-import { givenTo, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
@@ -100,6 +101,9 @@ const jobsOf = ({ id, version, cards, filters }: Dashboard, values: ParameterInp
       }];
     });
 
+/** In milliseconds. A card that takes longer is not started again by each change of a filter. */
+const expensiveAfter = 5000;
+
 const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 
 function OpenDashboard({
@@ -169,6 +173,12 @@ function OpenDashboard({
       reload();
     }
   }, [isOld, dashboard.version, reload]);
+
+  /** Once a card took long, also when its stored result was made, the button stays. */
+  const [isExpensive, setIsExpensive] = useState(false);
+  if (!isExpensive && [...runs.values()].some(({ execution }) => "duration" in execution && (execution.duration ?? 0) > expensiveAfter)) {
+    setIsExpensive(true);
+  }
 
   const refreshing = running || resource.loading;
   /** When the oldest of the stored results on the screen ran. */
@@ -273,6 +283,11 @@ function OpenDashboard({
             <FilterBar
               filters={fields}
               values={values}
+              expensive={isExpensive}
+              hints={hintsFor(fields, values, periodsOf(dashboard.cards, (index) => {
+                const run = runs.get(dashboard.cards[index]?.id ?? "");
+                return run?.outdated === true ? undefined : run?.periods;
+              }))}
               // Not replaced, so that Back returns to the values before.
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />

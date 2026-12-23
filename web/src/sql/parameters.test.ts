@@ -23,14 +23,15 @@ function bind(sql: string, without: readonly string[] = []) {
       { from, to: from + 2, text: () => "  " },
       { from: to - 2, to, text: () => "  " },
     ]),
-    ...uses.filter(({ from }) => !left.some((part) => part.from < from && from < part.to)).map(({ name, from, to }) => ({
+    ...uses.filter(({ from }) => !left.some((part) => part.from < from && from < part.to)).map(({ name, side, from, to }) => ({
       from,
       to,
       text: () => {
-        if (!names.includes(name)) {
-          names.push(name);
+        const key = side === undefined ? name : `${name}.${side}`;
+        if (!names.includes(key)) {
+          names.push(key);
         }
-        return `$${String(names.indexOf(name) + 1)}`;
+        return `$${String(names.indexOf(key) + 1)}`;
       },
     })),
   ].sort((a, b) => a.from - b.from);
@@ -109,6 +110,10 @@ describe("declarationsFor", () => {
       since,
     ]);
   });
+});
+
+it("takes a parameter with two sides for a period", () => {
+  expect(declarationsFor("select {{day.start}}, {{other}}", [])).toEqual([declaration("day", { type: "period" }), declaration("other")]);
 });
 
 describe("problemWithValue", () => {

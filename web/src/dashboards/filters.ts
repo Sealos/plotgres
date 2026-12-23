@@ -1,6 +1,7 @@
 import type { ApiClient } from "../api/client";
 import type { Card, DashboardFilter, Filter, FilterMapping, Parameter, Question } from "../api/types";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
+import type { PeriodDays } from "../sql/periods";
 import type { EditedCard } from "./cards";
 import { nameOf } from "./CardFrame";
 
@@ -56,6 +57,22 @@ export const givenTo = (
     const value = entered ?? filters.find(({ name }) => name === filter)?.default_value ?? "";
     return value === "" ? [] : [[parameter, value]];
   }));
+
+/** The days that the periods of filters mean on the cards. If they differ, because the connections have other time zones, there are none. */
+export function periodsOf(cards: readonly Mapped[], periodsOn: (card: number) => Readonly<Record<string, PeriodDays>> | undefined): Readonly<Record<string, PeriodDays>> {
+  const found = new Map<string, PeriodDays | undefined>();
+  for (const [index, { mappings = [] }] of cards.entries()) {
+    const periods = periodsOn(index) ?? {};
+    for (const { parameter, filter } of mappings) {
+      const days = Object.hasOwn(periods, parameter) ? periods[parameter] : undefined;
+      if (days !== undefined) {
+        const other = found.get(filter);
+        found.set(filter, !found.has(filter) || (other?.start === days.start && other.end === days.end) ? days : undefined);
+      }
+    }
+  }
+  return Object.fromEntries([...found].flatMap(([filter, days]) => (days === undefined ? [] : [[filter, days]])));
+}
 
 function withFitting(card: EditedCard, filters: readonly Filter[]): EditedCard {
   const { mappings, question } = card;

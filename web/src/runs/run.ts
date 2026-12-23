@@ -3,6 +3,7 @@ import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import type { Question } from "../api/types";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import type { PeriodDays } from "../sql/periods";
 import type { Execution, QueryError, Waiting } from "../workspace/execution";
 
 /** What to run: a route of the API that streams a result, and its body. */
@@ -46,6 +47,8 @@ export interface Source {
   question_version: number;
   /** There if it did not run now. */
   stored?: StoredInfo;
+  /** The days that its periods mean, by the name of the parameter. */
+  periods?: Readonly<Record<string, PeriodDays>>;
 }
 
 /** The lines of a result, see docs/api.md. */

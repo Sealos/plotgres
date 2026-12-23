@@ -2,12 +2,15 @@
  * The grammar of parameters. The server parses the same text on its own, and both
  * are tested with parameter-cases.json. Change the three together.
  *
- *   parameter = "{{" blank* name blank* "}}"
+ *   parameter = "{{" blank* name side? blank* "}}"
+ *   side      = ".start" | ".end"
  *   blank     = space | tab
  *   name      = [A-Za-z_] [A-Za-z0-9_]{0,62}
  *
  * 1. Names are case-sensitive. The same name can appear many times and is one
  *    parameter. Parameters are numbered in the order of their first appearance.
+ *    A period has two sides, "{{day.start}}" and "{{day.end}}", which are values of
+ *    their own in what PostgreSQL gets. No other parameter has them.
  * 2. "{{" has this meaning only in SQL itself. It is ordinary text inside
  *      - strings: '...' with '' for a quote, also after B, X, N and U&;
  *      - E'...' strings, where a backslash also escapes the next character. After a
@@ -38,11 +41,11 @@
  * 9. A bracket pair of a part that is there becomes two spaces, and a part that is left
  *    out becomes one, so that the words around it stay apart.
  */
-const parameter = /\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ \t]*\}\}/y;
+const parameter = /\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})(?:\.(?:start|end))?[ \t]*\}\}/y;
 const wordCharacter = /[A-Za-z0-9_$\u0080-\uffff]/;
 
 /** The same grammar, for the formatter, which takes the source of an expression. */
-export const parameterPattern = String.raw`\{\{[ \t]*[A-Za-z_][A-Za-z0-9_]{0,62}[ \t]*\}\}`;
+export const parameterPattern = String.raw`\{\{[ \t]*[A-Za-z_][A-Za-z0-9_]{0,62}(?:\.(?:start|end))?[ \t]*\}\}`;
 
 /** Reads the parameter that starts at an offset where the text is SQL. */
 export function parameterAt(sql: string, at: number): { valid: boolean; to: number } | undefined {

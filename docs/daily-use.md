@@ -119,6 +119,23 @@ WHERE paid
 - **A part cannot be inside of another one.**
 - **Arrays mean what they always do.** `ARRAY[[1, 2], [3, 4]]` and `a[b[1]]` are no optional parts, and neither is what is in quotes or in a comment.
 
+### Periods
+
+A period is one parameter that gives two days, such as "last 7 days". Use both sides:
+
+```sql
+SELECT * FROM orders WHERE ordered_at >= {{period.start}} AND ordered_at < {{period.end}}
+```
+
+This is right for a date, for a time and for a time with a time zone. `{{period.end}}` is the day **after** the last one, so write `<` and not `<=`.
+
+The field offers today, yesterday, this and last week, month, quarter and year, any number of the last days, weeks, months, quarters or years, and from one day to another. A side can stay open.
+
+- **"Last 7 days" are the 7 days before today.** With "Include today", they are 7 days of which today is the last. The same holds for weeks and months.
+- **The word counts, not the date.** It is stored, and it is in the address. Which days it means is decided each time the question runs. A report on Monday with "last week" has the week that just ended.
+- **Days begin at midnight in the time zone of the connection.** An administrator chooses it there, together with the first day of the week.
+- **An open side** is `-infinity` or `infinity` in PostgreSQL. That is fine in a comparison, but not in `generate_series`.
+
 ## Filters of a dashboard
 
 A filter is a field above the cards. Its value goes to parameters of the questions below, so one date can change all of them.
@@ -126,6 +143,7 @@ A filter is a field above the cards. Its value goes to parameters of the questio
 An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parameters that have no filter yet. Choose which ones get the value.
 
 - **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
+- **What you choose counts at once.** What you type counts when you press Enter or leave the field. If a card of the dashboard took more than 5 seconds, there is a button **Apply**, so that you can change several filters first. A [public link](sharing.md) always has it.
 - **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
 - **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
 
@@ -192,6 +210,7 @@ Open a saved question that you may edit, and choose **Schedule** in its menu: ev
 
 - **Above the result** you see from when it is, such as "From 07:00 today", and when the question runs next. **Run now** gets a new result, for everyone. On a dashboard, each card with a schedule has a button for that, and says when its result is from. **Live** means that the card just ran.
 - **Old** means that there should be a newer result by now. The last run failed or is late, and the earlier result stays. You see the reason if you own the schedule or may edit the question. A run that fails because of the query is tried again at the next regular time.
+- **A period such as "last 7 days"** means other days tomorrow. Then the stored result is not shown any more: the question runs for the first person who opens it, and that answer is the stored one for everybody else. For a heavy question, choose a time soon after midnight.
 - **Only the default values of the parameters are used.** With other values, also from a [filter of a dashboard](#filters-of-a-dashboard), the question runs as always.
 - **It runs with your access**, as it is at that time. If you lose the access to the connection, it fails. If you are deactivated, it stands still until an administrator gives the schedule to someone else. Whoever saves the schedule becomes its owner.
 - **If you change the SQL, a default or the connection**, the stored result is deleted. A new name or chart keeps it.

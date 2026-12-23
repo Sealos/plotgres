@@ -1,6 +1,7 @@
+import { isDate, readPeriod } from "./periods";
 import { type Token, tokenize } from "./tokens";
 
-export type ParameterType = "text" | "integer" | "number" | "boolean" | "date" | "timestamp" | "uuid";
+export type ParameterType = "text" | "integer" | "number" | "boolean" | "date" | "timestamp" | "uuid" | "period";
 
 /** How a question describes one of its parameters. */
 export interface ParameterDeclaration {
@@ -17,6 +18,8 @@ export interface ParameterDeclaration {
 
 export interface ParameterUse {
   name: string;
+  /** Which side of a period it is. Absent for a whole value. */
+  side?: "start" | "end";
   from: number;
   to: number;
 }
@@ -41,10 +44,13 @@ export interface ParametersInText {
   malformed: readonly Mistake[];
 }
 
-const nameIn = ({ text }: Token) => text.slice(2, -2).trim();
+function readUse({ text, from, to }: Token): ParameterUse {
+  const [name = "", side] = text.slice(2, -2).trim().split(".");
+  return { name, from, to, ...(side === "start" || side === "end" ? { side } : {}) };
+}
 
 export const usesIn = (tokens: readonly Token[]): readonly ParameterUse[] =>
-  tokens.filter(({ kind }) => kind === "parameter").map((token) => ({ name: nameIn(token), from: token.from, to: token.to }));
+  tokens.filter(({ kind }) => kind === "parameter").map(readUse);
 
 /** The optional parts in a text, and the tokens that are their brackets, also those of malformed ones. */
 export function optionalPartsIn(tokens: readonly Token[]) {
@@ -66,7 +72,7 @@ export function optionalPartsIn(tokens: readonly Token[]) {
       if (part !== undefined) {
         part.isUsed = true;
         if (kind === "parameter") {
-          part.names.add(nameIn(token));
+          part.names.add(readUse(token).name);
         }
       }
       continue;
@@ -142,20 +148,22 @@ function malformedMessage({ text }: Token): string {
 
 /**
  * One declaration for each parameter in the text, in order. Those not declared yet
- * are optional texts. Pass all that were ever declared: one that is taken out of the
+ * are optional texts, or periods if the text has their sides. Pass all that were ever declared: one that is taken out of the
  * text and put back then keeps its settings.
  */
 export function declarationsFor(
   sql: string,
   declared: readonly ParameterDeclaration[],
 ): readonly ParameterDeclaration[] {
-  const names = new Set(findParameters(sql).uses.map(({ name }) => name));
+  const { uses } = findParameters(sql);
+  const names = new Set(uses.map(({ name }) => name));
+  const periods = new Set(uses.filter(({ side }) => side !== undefined).map(({ name }) => name));
   return [...names].map(
     (name) =>
       declared.find((declaration) => declaration.name === name) ?? {
         name,
         label: "",
-        type: "text",
+        type: periods.has(name) ? "period" : "text",
         defaultValue: null,
         required: false,
       },
@@ -164,16 +172,6 @@ export function declarationsFor(
 
 export function labelOf({ label, name }: ParameterDeclaration): string {
   return label.trim() === "" ? name : label;
-}
-
-function isDate(text: string): boolean {
-  const match = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
-  if (match === null) {
-    return false;
-  }
-  // Rejects the 31st of February, which Date moves to March.
-  const date = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
 const formats: Record<ParameterType, { accepts: (text: string) => boolean; message: string }> = {
@@ -194,12 +192,19 @@ const formats: Record<ParameterType, { accepts: (text: string) => boolean; messa
     accepts: (text) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(text),
     message: "Enter a UUID such as 0f3c2a4e-5b7d-4c1a-9e8f-1a2b3c4d5e6f.",
   },
+  period: { accepts: (text) => readPeriod(text) !== undefined, message: "Choose a period." },
 };
 
 /** What is wrong with a value of this type, or undefined. Empty means no value, which is valid. */
 export function problemWithValue(type: ParameterType, text: string): string | undefined {
   return text === "" || formats[type].accepts(text) ? undefined : formats[type].message;
 }
+
+/** The same for a parameter. */
+export const problemWith = ({ type }: Pick<ParameterDeclaration, "type">, text: string): string | undefined => problemWithValue(type, text);
+
+/** Whether a value is chosen and not typed, so that it is complete at once. */
+export const isChosen = ({ type }: Pick<ParameterDeclaration, "type">): boolean => type === "period" || type === "boolean";
 
 /** What people entered, by the name of the parameter. An empty text is no value. */
 export type ParameterInput = Readonly<Record<string, string>>;
@@ -216,10 +221,11 @@ export function resolveParameters(
 ): ResolvedParameters {
   const values: [string, string | null][] = [];
   const problems: [string, string][] = [];
-  for (const { name, type, defaultValue, required } of declarations) {
+  for (const declaration of declarations) {
+    const { name, defaultValue, required } = declaration;
     const entered = Object.hasOwn(input, name) ? (input[name] ?? "") : "";
     const text = entered === "" ? (defaultValue ?? "") : entered;
-    const problem = text === "" && required ? "Enter a value." : problemWithValue(type, text);
+    const problem = text === "" && required ? "Enter a value." : problemWith(declaration, text);
     if (problem === undefined) {
       values.push([name, text === "" ? null : text]);
     } else {

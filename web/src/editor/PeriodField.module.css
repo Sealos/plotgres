@@ -1,0 +1,106 @@
+.value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.value > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value > svg {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.value[data-empty] > span {
+  color: var(--color-text-muted);
+}
+
+.popover {
+  position: fixed;
+  width: 21rem;
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100dvh - 2rem);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--color-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+  overflow: auto;
+}
+
+/* Without anchor support it opens in the middle of the page. */
+@supports (position-area: bottom) {
+  .popover {
+    inset: auto;
+    margin: var(--space-1) 0;
+    position-area: bottom span-right;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline,
+      right span-bottom,
+      right span-top;
+  }
+}
+
+.usual {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+
+.usual button {
+  min-height: 1.875rem;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.usual button:hover {
+  background: var(--color-hover);
+}
+
+.usual button[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  font-weight: 600;
+}
+
+.own {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.line > div {
+  flex: 1 1 6rem;
+}
+
+.line > .count {
+  flex: 0 0 4rem;
+}
+
+@media (pointer: coarse) {
+  .usual button {
+    min-height: 2.75rem;
+  }
+}

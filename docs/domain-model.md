@@ -89,7 +89,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at. One for each user and issuer |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, source_version |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
@@ -115,7 +115,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
-| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation |
+| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, asked_on |
 | `question_result_chunks` | result_id, position, data |
 | `alerts` | schedule_id, question_id, name, condition, column_name, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |

@@ -121,7 +121,10 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
   const known = useMemo(() => Object.fromEntries(Object.entries(values).filter(([name]) => filters.some((filter) => filter.name === name))), [values, filters]);
   return (
     <>
-      {filters.length > 0 && <FilterBar filters={filters} values={known} onApply={onChange} />}
+      {filters.length > 0 && (
+        // The queries run in the database of somebody else, and what visitors may ask for is limited.
+        <FilterBar filters={filters} values={known} expensive onApply={onChange} />
+      )}
       {dashboard.cards.length === 0 ? <EmptyState title="There is nothing here yet" /> : (
         <div className={viewStyles.grid} style={gridStyle}>
           {[...dashboard.cards].sort((a, b) => a.y - b.y || a.x - b.x).map((card) => (

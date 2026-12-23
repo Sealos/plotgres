@@ -168,11 +168,35 @@ describe("the filters of an open dashboard", () => {
     await waitFor(() => { expect(router.state.location.search).toBe(""); });
     expect(field(/^City/)).toBe("");
     type(/^City/, "Oslo");
-    press("Apply");
+    fireEvent.blur(screen.getByLabelText(/^City/));
     expect(await screen.findByText("Enter a value.")).toBeDefined();
     await settled();
     expect(router.state.location.search).toBe("");
     expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: {} });
+  });
+
+  it("count at once if they are chosen, and say which days a period means", async () => {
+    const asked = { ...orders, question: testQuestion({ parameters: [parameter("p", { type: "period" })] }), mappings: [{ parameter: "p", filter: "period" }] };
+    const { dashboard, router, routes, sent } = start("/dashboards/d1?period=last-month");
+    routes["GET /api/dashboards/d1"] = () => Response.json({ ...dashboard, filters: [filter("period", { label: "Period", type: "period" })], cards: [asked] });
+    routes[ordersRun] = () => ndjson([{ ...sourceLine(3), periods: { p: { start: "2025-12-01", end: "2026-01-01" } } }, columnsLine(["n", "text"]), ["1"], lastLine]);
+    expect(await screen.findByText("1 Dec 2025 to 31 Dec 2025")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Period: Last month" }));
+    press("Yesterday");
+    await waitFor(() => { expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: { period: "yesterday" } }); });
+    expect(router.state.location.search).toBe("?period=yesterday");
+  });
+
+  it("wait for a button once a card took long", async () => {
+    const slow = () => ndjson([sourceLine(3), columnsLine(["n", "text"]), ["1"], { ...lastLine, duration_ms: 6000 }]);
+    const { sent } = start("/dashboards/d1?since=2026-01-31", { [placesRun]: slow });
+    await screen.findByRole("button", { name: "Apply" });
+    type(/^City/, "Oslo");
+    fireEvent.blur(screen.getByLabelText(/^City/));
+    await settled();
+    expect(sent(ordersRun)).toHaveLength(1);
+    press("Apply");
+    await waitFor(() => { expect(sent(ordersRun)).toHaveLength(2); });
   });
 
   it("mark rows of earlier values until the new ones are there", async () => {
@@ -184,7 +208,7 @@ describe("the filters of an open dashboard", () => {
     let answer: (response: Response) => void = () => undefined;
     routes[ordersRun] = () => new Promise((resolve) => { answer = resolve; });
     type(/^City/, "Oslo");
-    press("Apply");
+    fireEvent.blur(screen.getByLabelText(/^City/));
     await waitFor(() => { expect(isMarked()).toBe(true); });
     answer(rows());
     await waitFor(() => { expect(isMarked()).toBe(false); });
@@ -228,7 +252,7 @@ describe("the filters of an open dashboard", () => {
     await screen.findByRole("form", { name: "Filters" });
     expect(field(/^At/)).toBe("2026-01-31T09:30+02:00");
     type(/^City/, "Oslo");
-    press("Apply");
+    fireEvent.blur(screen.getByLabelText(/^City/));
     await waitFor(() => { expect(sent(ordersRun).at(-1)).toEqual({ version: 1, filters: { at: "2026-01-31T09:30+02:00", city: "Oslo" } }); });
   });
 

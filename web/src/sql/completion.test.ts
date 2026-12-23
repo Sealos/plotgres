@@ -367,6 +367,13 @@ it("suggests the declared parameters between braces", () => {
   expect(suggest("select {{ na|me }}, 1".replace("|", ""), 12, undefined, ["name"])).toMatchObject({ from: 10, to: 17 });
 });
 
+it("suggests both sides of a period", () => {
+  const labels = (text: string, ...parameters: string[]) =>
+    suggest(text.replace("|", ""), text.indexOf("|"), undefined, parameters)?.items.map(({ label }) => label);
+  expect(labels("select {{day.|}}", "day.start", "day.end")).toEqual(["day.start}}", "day.end}}"]);
+  expect(labels("select {{|}}, {{day.start}}")).toEqual(["day.start}}"]);
+});
+
 it("works without a catalog", () => {
   expect(suggest("sel", 3)?.items.map(({ label }) => label)).toContain("select");
 });

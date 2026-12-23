@@ -137,6 +137,7 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 - A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
 - `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
 - `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
+- `first_weekday` is `monday`, `sunday` or `saturday`, for periods such as `this-week`. If it is left out, it stays, and is `monday` for a new connection.
 - `forbid_public_links` keeps its cards out of every [public link](#public-links), at once. It can be left out too.
 
 ## Schema
@@ -262,8 +263,9 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 {"name": "since", "label": "Since", "type": "date", "default_value": "2026-01-01", "required": true}
 ```
 
-- Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
+- Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset), `uuid` and `period`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
+- A `period` is used as `{{name.start}}` and `{{name.end}}`, and in no other way. Its value is one of `today`, `yesterday`, `this-week` and `last-week`, the same with `month`, `quarter` and `year`, `last-7-days` with any number up to 9999 and `days`, `weeks`, `months`, `quarters` or `years`, or two days such as `2026-01-01..2026-01-31`, of which one can be missing. `last-7-days` ends before today. `last-7-days-including-current` ends with it. PostgreSQL gets the first day and the one after the last, as dates without a time, or `-infinity` and `infinity`. The server works them out when it gets the request, in the time zone of the connection. For a saved question, the first line of the answer has them in `periods`: `{"name": {"start": "2026-12-16", "end": "2026-12-23"}}`.
 - `[[ AND country = {{country}} ]]` is an optional part: it is left out while one of its parameters is NULL. It needs a parameter, and cannot be inside of another one. `[[` right after `ARRAY` or inside of brackets is an array, as in PostgreSQL. A mistake is 422 `invalid_placeholder`. The position of an error is that in the SQL as it was sent.
 - The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead. Both can have [`stored`](#stored-results).
 

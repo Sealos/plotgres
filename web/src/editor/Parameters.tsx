@@ -9,14 +9,18 @@ import {
 } from "../sql/parameters";
 import { Checkbox, Select, TextField } from "../ui";
 import styles from "./Parameters.module.css";
+import { PeriodField } from "./PeriodField";
 
 interface ParameterInputsProps {
   parameters: readonly ParameterDeclaration[];
   /** What was entered so far, by name. */
   values: ParameterInput;
-  onChange: (values: ParameterInput) => void;
+  /** Also gets the name of the parameter that changed. */
+  onChange: (values: ParameterInput, name: string) => void;
   /** Messages by name, from resolveParameters. */
   problems?: Readonly<Record<string, string>> | undefined;
+  /** Notes below the fields, such as the days that a period means, by name. */
+  hints?: Readonly<Record<string, string>> | undefined;
   /** Enter in a field. */
   onSubmit: () => void;
   /** What the fields are, for people who cannot see them. */
@@ -25,7 +29,7 @@ interface ParameterInputsProps {
   actions?: ReactNode;
 }
 
-const inputTypes: Record<Exclude<ParameterType, "boolean">, string> = {
+const inputTypes: Record<Exclude<ParameterType, "boolean" | "period">, string> = {
   text: "text",
   // Not "number", which rounds and changes with the mouse wheel.
   integer: "text",
@@ -47,11 +51,16 @@ interface ValueFieldProps {
   fallback?: string | null;
   optional?: boolean;
   error?: string | undefined;
+  /** Such as the days that a period means. */
+  hint?: string | undefined;
   onChange: (value: string) => void;
 }
 
 /** One value in the form that suits its type. */
-export function ValueField({ name, label, type, value, fallback = null, optional = false, error, onChange }: ValueFieldProps) {
+export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, onChange }: ValueFieldProps) {
+  if (type === "period") {
+    return <PeriodField {...{ name, label, value, fallback, optional, error, hint, onChange }} />;
+  }
   const common = { name, label, optional, error };
   if (type === "boolean") {
     return (
@@ -83,7 +92,7 @@ export function ValueField({ name, label, type, value, fallback = null, optional
 }
 
 /** One field for the value of each parameter, in a line. Enter submits. */
-export function ParameterInputs({ parameters, values, onChange, problems, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
+export function ParameterInputs({ parameters, values, onChange, problems, hints = {}, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
   return (
     <form
       noValidate
@@ -108,7 +117,8 @@ export function ParameterInputs({ parameters, values, onChange, problems, onSubm
             fallback={defaultValue}
             optional={!required && defaultValue === null}
             error={problems !== undefined && Object.hasOwn(problems, name) ? problems[name] : undefined}
-            onChange={(value) => { onChange({ ...values, [name]: value }); }}
+            hint={Object.hasOwn(hints, name) ? hints[name] : undefined}
+            onChange={(value) => { onChange({ ...values, [name]: value }, name); }}
           />
         );
       })}
@@ -184,6 +194,7 @@ export const typeOptions: readonly { value: ParameterType; label: string }[] = [
   { value: "integer", label: "Whole number" },
   { value: "number", label: "Number" },
   { value: "boolean", label: "True or false" },
+  { value: "period", label: "Period" },
   { value: "date", label: "Date" },
   { value: "timestamp", label: "Date and time" },
   { value: "uuid", label: "UUID" },
@@ -214,6 +225,9 @@ export function ParameterPanel({ parameters, onChange }: ParameterPanelProps) {
             <h3 id={`${id}-${String(index)}`}>
               <code>{`{{${name}}}`}</code>
             </h3>
+            {parameter.type === "period" && (
+              <p>A period has two sides: <code>{`column >= {{${name}.start}} AND column < {{${name}.end}}`}</code></p>
+            )}
             <DeclarationFields parameter={parameter} withoutValue="Without a value it is NULL." onChange={onChange} />
           </section>
         );

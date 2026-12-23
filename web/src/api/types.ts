@@ -182,6 +182,8 @@ export interface ConnectionSettings {
   byte_limit_megabytes: number;
   time_zone: string;
   default_access: AccessLevel;
+  /** With which day a week begins. Servers before 0.3.0 leave it out. */
+  first_weekday?: FirstWeekday;
   expose_user_identity: boolean;
   /** Older servers do not know these two. They can still answer during an update. */
   forbid_stored_results?: boolean;
@@ -197,6 +199,8 @@ export interface ConnectionInput extends ConnectionSettings {
 }
 
 /** For administrators only. */
+export type FirstWeekday = "monday" | "saturday" | "sunday";
+
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
 }

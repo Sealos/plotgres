@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ParameterInputs } from "../editor/Parameters";
-import { type ParameterDeclaration, type ParameterInput, problemWithValue, resolveParameters } from "../sql/parameters";
-import { Button } from "../ui";
+import { isChosen, labelOf, type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
+import { describeValue } from "../sql/values";
+import { Button, Icon, useWide } from "../ui";
 import styles from "./FilterBar.module.css";
 import { sameValues } from "./values";
 
@@ -10,14 +11,32 @@ interface FilterBarProps {
   filters: readonly ParameterDeclaration[];
   /** Those in the address, which the cards have. */
   values: ParameterInput;
+  /**
+   * Whether the cards take long. Then changes wait for a button, so that several of them start
+   * the queries once. Otherwise each one counts at once.
+   */
+  expensive: boolean;
+  /** Such as the days that a period means, by the name of the filter. */
+  hints?: Readonly<Record<string, string>>;
   onApply: (values: ParameterInput) => void;
 }
+
+/** More of them would leave a phone no room for the cards. */
+const mostOnPhone = 2;
 
 /** Without the fields that are empty. */
 const entered = (values: ParameterInput): ParameterInput => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
 
-/** The filters above the cards. What is typed counts once it is applied. */
-export function FilterBar({ filters, values, onApply }: FilterBarProps) {
+const of = (input: ParameterInput, name: string) => (Object.hasOwn(input, name) ? (input[name] ?? "") : "");
+
+/**
+ * The filters above the cards. What is chosen counts at once. What is typed counts with Enter or
+ * when the field is left, because half a word is no value.
+ */
+export function FilterBar({ filters, values, expensive, hints, onApply }: FilterBarProps) {
+  const id = useId();
+  const wide = useWide();
+  const [open, setOpen] = useState(false);
   const [fields, setFields] = useState(values);
   const [applied, setApplied] = useState(values);
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
@@ -27,52 +46,85 @@ export function FilterBar({ filters, values, onApply }: FilterBarProps) {
     setFields(values);
     setProblems(undefined);
   }
-  const of = (input: ParameterInput, name: string) => (Object.hasOwn(input, name) ? (input[name] ?? "") : "");
   const inAddress = Object.fromEntries(
-    filters.flatMap(({ name, type }) => {
-      const problem = of(fields, name) === of(values, name) ? problemWithValue(type, of(values, name)) : undefined;
+    filters.flatMap((filter) => {
+      const { name } = filter;
+      const problem = of(fields, name) === of(values, name) ? problemWith(filter, of(values, name)) : undefined;
       return problem === undefined ? [] : [[name, problem]];
     }),
   );
   const changed = !sameValues(entered(fields), entered(values));
 
-  const apply = () => {
-    const resolved = resolveParameters(filters, fields);
+  const apply = (next: ParameterInput) => {
+    const resolved = resolveParameters(filters, next);
     setProblems(resolved.ok ? undefined : resolved.problems);
-    if (resolved.ok && changed) {
-      onApply(fields);
+    if (resolved.ok && !sameValues(entered(next), entered(values))) {
+      onApply(entered(next));
+    }
+  };
+  const reset = () => {
+    setFields({});
+    setProblems(undefined);
+    if (Object.keys(values).length > 0) {
+      onApply({});
     }
   };
 
+  const collapses = !wide && filters.length > mostOnPhone;
+  const summary = filters.flatMap((filter) => {
+    const value = of(values, filter.name) || (filter.defaultValue ?? "");
+    return value === "" ? [] : [`${labelOf(filter)}: ${describeValue(filter, value)}`];
+  }).join(" · ");
   return (
-    <div className={styles.bar}>
-      <ParameterInputs
-        label="Filters"
-        parameters={filters}
-        values={fields}
-        onChange={setFields}
-        problems={problems ?? inAddress}
-        onSubmit={apply}
-        actions={
-          <>
-            <Button type="submit" variant={changed ? "primary" : "secondary"}>Apply</Button>
-            {/* It stays, so that the keyboard does not lose its place. */}
-            <Button
-              variant="quiet"
-              aria-disabled={!changed && Object.keys(values).length === 0}
-              onClick={() => {
-                setFields({});
-                setProblems(undefined);
-                if (Object.keys(values).length > 0) {
-                  onApply({});
-                }
-              }}
-            >
-              Reset
-            </Button>
-          </>
+    <div
+      className={styles.bar}
+      onBlur={({ target }) => {
+        if (!expensive && changed && target instanceof HTMLInputElement) {
+          apply(fields);
         }
-      />
+      }}
+    >
+      {collapses && (
+        <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); }}>
+          <Icon name="filter" />
+          <span className={styles.summary}><strong>Filters</strong> {summary === "" ? "None chosen" : summary}</span>
+          <Icon name="chevron-down" />
+        </button>
+      )}
+      <div id={id} hidden={collapses && !open}>
+        <ParameterInputs
+          label="Filters"
+          parameters={filters}
+          values={fields}
+          hints={hints}
+          onChange={(next, name) => {
+            setFields(next);
+            const filter = filters.find((other) => other.name === name);
+            if (!expensive && filter !== undefined && isChosen(filter)) {
+              apply(next);
+            } else if (problems !== undefined) {
+              setProblems(undefined);
+            }
+          }}
+          problems={problems ?? inAddress}
+          onSubmit={() => { apply(fields); }}
+          actions={
+            <>
+              {expensive ? <Button type="submit" variant={changed ? "primary" : "secondary"}>Apply</Button> : <button type="submit" hidden />}
+              {/* It stays, so that the keyboard does not lose its place. */}
+              <Button
+                variant="quiet"
+                aria-disabled={!changed && Object.keys(values).length === 0}
+                // Leaving a field would apply it first.
+                onMouseDown={(event) => { event.preventDefault(); }}
+                onClick={reset}
+              >
+                Reset
+              </Button>
+            </>
+          }
+        />
+      </div>
     </div>
   );
 }

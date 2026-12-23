@@ -60,6 +60,20 @@ function Label({ id, label, optional }: { id: string; label: string; optional: b
   );
 }
 
+/** A field whose control is something else than one of those below. */
+export function Field({ name, label, hint, optional, error, children }: FieldTexts & {
+  children: (control: ReturnType<typeof useField>["control"] & { className: string | undefined }) => ReactNode;
+}) {
+  const { control, notes } = useField({ name, hint, error });
+  return (
+    <div className={styles.field}>
+      <Label id={control.id} label={label} optional={optional} />
+      {children({ ...control, className: styles.control })}
+      {notes}
+    </div>
+  );
+}
+
 /**
  * `code` uses the monospaced font, for values that must match exactly. The browser offers the
  * `suggestions`, and takes any other text too.

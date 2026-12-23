@@ -21,6 +21,8 @@ export interface Answer {
   about?: Asked | undefined;
   /** There if the rows were stored before. */
   stored?: StoredInfo | undefined;
+  /** See Source. */
+  periods?: Source["periods"];
 }
 
 /** What the screen would ask now. */

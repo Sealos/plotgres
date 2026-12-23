@@ -13,6 +13,7 @@ import { useRun } from "../runs/useRun";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
+import { hintsFor } from "../sql/values";
 import { Button, IconButton } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { resultOf } from "../workspace/execution";
@@ -151,7 +152,7 @@ export function QuestionView({
           <>
             {notice}
             {declarations.length > 0 && (
-              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} onSubmit={run} />
+              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} hints={outdated === undefined ? hintsFor(declarations, values, answer.periods) : undefined} onSubmit={run} />
             )}
           </>
         }
