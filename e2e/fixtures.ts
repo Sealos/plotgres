@@ -142,8 +142,12 @@ export async function signIn(request: APIRequestContext, { email, password }: Ac
 /**
  * Saves the page as <name>-light.png and <name>-dark.png, ready for
  * scripts/publish-screenshots.sh.
+ *
+ * For a picture of the whole page, Chrome makes the window one pixel large for a moment. The app then changes
+ * to its layout for phones and back, which closes an open list. So a test that goes on with one needs
+ * fullPage: false.
  */
-export async function screenshot(page: Page, name: string) {
+export async function screenshot(page: Page, name: string, { fullPage = true }: { fullPage?: boolean } = {}) {
   if (!/^[a-z0-9-]+$/.test(name)) {
     throw new Error(`Use only lowercase letters, digits and hyphens in the screenshot name "${name}"`);
   }
@@ -152,7 +156,7 @@ export async function screenshot(page: Page, name: string) {
     await page.emulateMedia({ colorScheme });
     await page.screenshot({
       path: `test-results/${prefix}/screenshots/${name}-${colorScheme}.png`,
-      fullPage: true,
+      fullPage,
       animations: "disabled",
     });
   }
