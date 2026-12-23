@@ -38,7 +38,7 @@ find_release() {
 	elif ((drafts == 1)); then
 		state=draft
 	elif ((drafts == 0)); then
-		fail "$tag has no release, also no draft. The workflow Release makes it: run its failed job again."
+		fail "$tag has no release, also no draft. Only the workflow Release makes one, not a tag that somebody pushes. See Releases in docs/development.md."
 	else
 		jq --raw-output '.[].html_url' <<<"$found" >&2
 		fail "$tag has $drafts drafts. Delete all but one on the page of the releases, and not the tag. Then run the failed jobs again."

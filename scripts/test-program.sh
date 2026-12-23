@@ -37,7 +37,7 @@ fail() {
 	exit 1
 }
 
-LC_ALL=C tar -tzf "$archive" | sort >"$work/files"
+tar -tzf "$archive" | LC_ALL=C sort >"$work/files"
 printf '%s\n' "$name/LICENSE" "$name/README.txt" "$name/plotgres" | LC_ALL=C sort | cmp - "$work/files" ||
 	fail "the archive has other files"
 tar -xzf "$archive" -C "$work"
