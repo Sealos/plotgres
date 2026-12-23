@@ -33,45 +33,60 @@ func TestLimits(t *testing.T) {
 
 	var leaves []func()
 	for range maxParallel {
-		leave, _ := l.enter("a")
+		leave, _ := l.enter("a", false)
 		if leave == nil {
 			t.Fatal("refused within the limit")
 		}
 		leaves = append(leaves, leave)
 	}
-	if leave, wait := l.enter("a"); leave != nil || wait <= 0 {
+	if leave, wait := l.enter("a", false); leave != nil || wait <= 0 {
 		t.Error("more at once than allowed")
 	}
-	if leave, _ := l.enter("b"); leave == nil {
+	if leave, _ := l.enter("b", false); leave == nil {
 		t.Error("one token holds up another")
+	}
+	// What it runs can still be listed and cancelled, and that has the same limit of its own.
+	var inspecting []func()
+	for range maxParallel {
+		leave, _ := l.enter("a", true)
+		if leave == nil {
+			t.Fatal("a busy token cannot look at what it runs")
+		}
+		inspecting = append(inspecting, leave)
+	}
+	if leave, _ := l.enter("a", true); leave != nil {
+		t.Error("more at once than allowed, to look at the others")
+	}
+	for _, leave := range inspecting {
+		leave()
 	}
 	for _, leave := range leaves {
 		leave()
 	}
-	for range burst - maxParallel {
-		leave, _ := l.enter("a")
+	for range burst - 2*maxParallel {
+		leave, _ := l.enter("a", false)
 		if leave == nil {
 			t.Fatal("refused within the burst")
 		}
 		leave()
 	}
-	leave, wait := l.enter("a")
+	leave, wait := l.enter("a", false)
 	if leave != nil || wait <= 0 || wait > 1/rate {
 		t.Errorf("after the burst: wait %v", wait)
 	}
 	now = now.Add(time.Second)
 	for range int(rate) {
-		if leave, _ := l.enter("a"); leave == nil {
+		if leave, _ := l.enter("a", false); leave == nil {
 			t.Fatal("refused after a second")
 		} else {
 			leave()
 		}
 	}
-	if leave, _ := l.enter("a"); leave != nil {
+	if leave, _ := l.enter("a", false); leave != nil {
 		t.Error("more than the rate")
 	}
 	now = now.Add(time.Hour)
-	l.enter("c")
+	l.enter("c", false)
 	if _, kept := l.byToken["a"]; kept {
 		t.Error("a token that is idle is not forgotten")
 	}

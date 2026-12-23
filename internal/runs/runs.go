@@ -6,10 +6,12 @@ package runs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -44,13 +46,17 @@ type Service struct {
 	flights     *flights
 	answers     *answers
 	export      ExportLimits
+	// CollectTimeout is how long Collect can take, also while a query waits for its place. Clients of the MCP
+	// server give up at about that time, and nothing tells them that it goes on. It is a minute, and tests change
+	// it before the first request.
+	CollectTimeout time.Duration
 }
 
 // New returns a Service that must be closed before queries and db. historyRows is the same as for
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
 	recheck access.Recheck, compiler *questions.Compiler, results *results.Service, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export}
+	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export, time.Minute}
 }
 
 // Routes returns the endpoints of this package.
@@ -112,6 +118,8 @@ type job struct {
 	visitor bool
 	// collected is whether the result goes into memory for a program, see Collect.
 	collected bool
+	// deadline is when it ends then, whether it runs or waits. It is zero for everything else.
+	deadline time.Time
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
 	// source is what a stored result of this job would be about. It is nil if none is stored,
@@ -409,7 +417,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		return
 	}
 	if j.collected {
-		connection.StatementTimeout = min(connection.StatementTimeout, collectTimeout)
+		connection.StatementTimeout = min(connection.StatementTimeout, s.CollectTimeout)
 	}
 	if j.visitor {
 		limitForVisitor(&connection)
@@ -521,7 +529,13 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	f.err = query.ErrCanceled
 	defer func() { s.history.finish(f.ctx, id, result) }()
 
-	ctx, execution, err := s.queries.Begin(f.ctx, id, user.Principal())
+	limited := f.ctx
+	if !j.deadline.IsZero() {
+		var stop context.CancelFunc
+		limited, stop = context.WithDeadline(limited, j.deadline)
+		defer stop()
+	}
+	ctx, execution, err := s.queries.Begin(limited, id, user.Principal())
 	if err != nil {
 		f.err = err
 		return
@@ -758,6 +772,9 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	switch {
 	case errors.As(err, &known):
 		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
+	case errors.Is(err, query.ErrTimedOut) && !j.deadline.IsZero() && !time.Now().Before(j.deadline):
+		return simple("query_timed_out", fmt.Sprintf("The query was stopped after %g seconds, which is the most that it can take here, whatever the connection allows. "+
+			"The time in which it waited for other queries counts too.", s.CollectTimeout.Seconds()))
 	case errors.Is(err, query.ErrTimedOut):
 		return simple("query_timed_out", "The query took longer than this connection allows.")
 	case errors.As(err, &sql):

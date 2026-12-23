@@ -38,6 +38,9 @@ type Draft struct {
 var errNobodyToOwn = &server.APIError{Status: http.StatusForbidden, Code: "person_required",
 	Message: "A question belongs to a person, and a service token is nobody. Use a personal token to create one."}
 
+var errNobodyToName = server.Invalid("person_required",
+	"This connection tells the database who runs a query, and a service token is nobody. Use a personal token to change what the question asks.")
+
 // Create saves a draft for the person who sent the request.
 func (s *Service) Create(r *http.Request, d Draft) (Question, error) {
 	if server.CurrentUser(r.Context()).IsService() {

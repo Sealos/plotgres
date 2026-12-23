@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
 import type { APIRequestContext, Page } from "@playwright/test";
 
 import { accounts, url } from "../environment.ts";
@@ -21,13 +24,13 @@ const secretIn = async (page: Page, name: string) => page.getByRole("textbox", {
 
 test.beforeAll(async ({ playwright, sessionOf }) => {
   const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
-  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90 } });
+  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90, sign_in_days: 30 } });
   await request.dispose();
 });
 
 test.afterAll(async ({ playwright, sessionOf }) => {
   const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
-  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90 } });
+  await request.put("/api/api-settings", { data: { enabled: false, mcp: false, max_days: 90, sign_in_days: 30 } });
   await request.dispose();
 });
 
@@ -125,5 +128,98 @@ test.describe("as an editor", () => {
     // A token opens nothing but the API.
     expect((await script.get("/api/account")).status()).toBe(401);
     expect((await script.get("/api/account/tokens")).status()).toBe(401);
+  });
+});
+
+/** Runs a program as someone who copied it from the guide. */
+function runExample(command: string, args: readonly string[], cwd: string, env: Record<string, string>): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(command, args, { cwd, env: { ...process.env, ...env }, timeout: 60_000 }, (error, stdout, stderr) => {
+      resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : -1, stdout, stderr });
+    });
+  });
+}
+
+test.describe("the examples of the guide", () => {
+  test.use({ role: "administrator" });
+
+  test("work as they stand there", async ({ playwright, library }, testInfo) => {
+    await library.send("PUT", "/api/api-settings", { enabled: true, mcp: true });
+    const connection = await library.connection({ default_access: "none" });
+    const person = await library.user("editor");
+    await library.grant(connection, person, "sql");
+    const revenue = `select date_trunc('month', ordered_at)::date as month, count(*)::numeric as revenue from orders where ordered_at >= {{since}} group by 1 order by 1`;
+    const question = await library.question(connection, revenue, {
+      name: unique("Sales"),
+      parameters: [{ name: "since", label: "", type: "date", default_value: "2020-01-01", required: true }],
+    });
+    const request = await playwright.request.newContext({ baseURL: url, storageState: signedOut });
+    expect((await request.post("/api/session", { data: { email: person.email, password: person.password } })).status()).toBe(200);
+    const made = await request.post("/api/account/tokens", {
+      data: { name: "Guide", scopes: ["library:read", "sql:run"], expires_in_days: 1, password: person.password },
+    });
+    const { secret } = await made.json() as { secret: string };
+    await request.dispose();
+
+    // Only what stands for something of the reader is replaced, and all of it has to be there.
+    const guide = await readFile(new URL("../../docs/public-api.md", import.meta.url), "utf8");
+    const placeholders = { "https://plotgres.example.com": url, "plotgres_pat_...": secret, "9d2b1c1e-5a57-4b0f-8a3e-0f1f6d3c2b1a": question.id };
+    const examples = [...guide.matchAll(/^```(\w+)\n(.*?)^```$/gms)].map(([, language = "", code = ""]) => {
+      let text = code;
+      for (const [placeholder, value] of Object.entries(placeholders)) {
+        text = text.replaceAll(placeholder, value);
+      }
+      return { language, code: text };
+    });
+    for (const placeholder of Object.keys(placeholders)) {
+      expect(guide).toContain(placeholder);
+    }
+    const of = (wanted: string) => examples.filter(({ language }) => language === wanted).map(({ code }) => code);
+    const [find, run, file, ...others] = of("sh");
+    const [program, ...otherPrograms] = of("python");
+    const [document, settings, ...otherDocuments] = of("json");
+    // A new example has to be tried here too.
+    expect([find, run, file, program, document, settings].every((example) => example !== undefined)).toBe(true);
+    expect([...others, ...otherPrograms, ...otherDocuments]).toEqual([]);
+    expect(new Set(examples.map(({ language }) => language))).toEqual(new Set(["sh", "json", "python"]));
+
+    const cwd = testInfo.outputPath();
+    const environment = { PLOTGRES: url, TOKEN: secret };
+    const inShell = (code = "", env: Record<string, string> = environment) => runExample("bash", ["-euo", "pipefail", "-c", code], cwd, env);
+
+    // The first one sets the variables for the others.
+    const found = await inShell(find, {});
+    expect(found.code, found.stderr).toBe(0);
+    expect((JSON.parse(found.stdout) as { questions: { id: string }[] }).questions.map(({ id }) => id)).toContain(question.id);
+
+    const answer = await inShell(run);
+    expect(answer.code, answer.stdout + answer.stderr).toBe(0);
+    const result = JSON.parse(answer.stdout) as Record<string, unknown> & { rows: unknown[]; columns: unknown };
+    const shown = JSON.parse(document ?? "") as typeof result;
+    expect(Object.keys(result)).toEqual(Object.keys(shown));
+    expect(result.columns).toEqual(shown.columns);
+    expect(result.rows.length).toBe(result.row_count);
+
+    const download = await inShell(file);
+    expect(download.code, download.stderr).toBe(0);
+    expect((await readFile(testInfo.outputPath("sales.csv"), "utf8")).split("\r\n")[0]).toBe("month,revenue");
+
+    const script = await runExample("python3", ["-c", program ?? ""], cwd, environment);
+    expect(script.code, script.stderr).toBe(0);
+    expect(script.stdout).toMatch(/^\{'status': '\w+', 'count': '\d+'\}$/m);
+
+    // The guide promises that neither takes a part of a result for all of it.
+    const broken = await library.question(connection, "select repeat('x', 9000), 1 / (500 - n) from generate_series(1, 1000) n");
+    for (const example of [run, file]) {
+      const cut = await inShell(example?.replaceAll(question.id, broken.id).replace(/'\{"values": .*\}\}'/, "'{}'"));
+      expect(cut.code, "curl takes a part of a result for all of it").not.toBe(0);
+    }
+
+    // The settings for an AI application lead to the server.
+    const { mcpServers } = JSON.parse(settings ?? "") as { mcpServers: { plotgres: { url: string; headers: Record<string, string> } } };
+    const context = await playwright.request.newContext({ storageState: signedOut });
+    const tools = await context.post(mcpServers.plotgres.url, { headers: mcpServers.plotgres.headers, data: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
+    expect(((await tools.json()) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name)).toEqual(["search", "get_question", "get_dashboard", "run_question", "list_connections", "run_sql"]);
+    await context.dispose();
   });
 });

@@ -12,6 +12,9 @@ export interface ApiSettings {
   max_days_source: Source;
   mcp: boolean;
   mcp_source: Source;
+  /** After how many days without a sign-in the tokens of people without a password pause. 0 is never. */
+  sign_in_days: number;
+  sign_in_days_source: Source;
   /** Whether a new service token needs the password of the administrator. */
   needs_password: boolean;
 }
@@ -43,6 +46,9 @@ export interface Token {
   expires_at: string;
   last_used_at: string | null;
   expired: boolean;
+  /** When it pauses unless its person signs in before. null if that never happens. */
+  pauses_at: string | null;
+  paused: boolean;
 }
 
 export interface OwnTokens {

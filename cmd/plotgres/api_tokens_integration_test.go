@@ -21,6 +21,9 @@ func tokensOn(c *config.Config) {
 	c.API.Tokens, c.API.MCP = &on, &on
 }
 
+// pause makes the last sign-in of somebody without a password too old for their tokens.
+const pause = "UPDATE plotgres.users SET password_hash = NULL, last_sign_in_at = now() - interval '31 days' WHERE id = $1"
+
 var allScopes = []string{"library:read", "library:write", "schema:read", "sql:run"}
 
 // withoutPassword does something while a person has none, so that none is asked for.
@@ -478,7 +481,7 @@ func TestSettingsOfTheAPI(t *testing.T) {
 	a := newAPI(t)
 	owner := a.person("Owner", server.RoleEditor)
 	valid := object{"name": "Program", "scopes": []string{"library:read"}, "expires_in_days": 7}
-	want := object{"enabled": false, "enabled_source": "app", "max_days": 90.0, "max_days_source": "app", "mcp": false, "mcp_source": "app"}
+	want := object{"enabled": false, "enabled_source": "app", "max_days": 90.0, "max_days_source": "app", "mcp": false, "mcp_source": "app", "sign_in_days": 30.0, "sign_in_days_source": "app"}
 	same := func(got object) {
 		t.Helper()
 		for key, value := range want {
@@ -495,6 +498,11 @@ func TestSettingsOfTheAPI(t *testing.T) {
 	same(a.admin.send("PUT", "/api/api-settings", object{"enabled": true, "max_days": 5}).want(200).decode())
 	a.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", owner.id)
 	owner.send("POST", "/api/account/tokens", valid).wantError(http.StatusUnprocessableEntity, "invalid_expires_in_days")
+	for _, days := range []int{-1, 3651} {
+		a.admin.send("PUT", "/api/api-settings", object{"sign_in_days": days}).wantError(http.StatusUnprocessableEntity, "invalid_sign_in_days")
+	}
+	want["sign_in_days"] = 0.0
+	same(a.admin.send("PUT", "/api/api-settings", object{"sign_in_days": 0}).want(200).decode())
 	for _, days := range []int{0, -3, 3651} {
 		a.admin.send("PUT", "/api/api-settings", object{"max_days": days}).wantError(http.StatusUnprocessableEntity, "invalid_max_days")
 	}
@@ -530,7 +538,7 @@ func TestSettingsOfTheAPI(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(changes, ", "); got != "api_tokens true false, mcp false true, token_max_days 5 90, api_tokens false true, token_max_days 90 5" {
+	if got := strings.Join(changes, ", "); got != "api_tokens true false, mcp false true, token_max_days 5 90, token_sign_in_days 30 0, api_tokens false true, token_max_days 90 5" {
 		t.Errorf("changes = %s", got)
 	}
 }
@@ -540,9 +548,9 @@ func TestTheEnvironmentWins(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t, func(c *config.Config) {
 		off, days := false, 7
-		c.API = config.API{Tokens: &off, TokenMaxDays: &days, MCP: &off}
+		c.API = config.API{Tokens: &off, TokenMaxDays: &days, MCP: &off, TokenSignInDays: &days}
 	})
-	for _, change := range []object{{"enabled": true}, {"max_days": 100}, {"mcp": true}} {
+	for _, change := range []object{{"enabled": true}, {"max_days": 100}, {"mcp": true}, {"sign_in_days": 0}} {
 		a.admin.send("PUT", "/api/api-settings", change).wantError(http.StatusConflict, "set_by_environment")
 	}
 	a.exec("UPDATE plotgres.instance_settings SET api_tokens_enabled = true, mcp_enabled = true, api_token_max_days = 100")
@@ -596,4 +604,164 @@ func TestATokenDoesNotOutliveThePasswordThatMadeIt(t *testing.T) {
 	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.api_tokens"); n != 0 {
 		t.Errorf("there are %d tokens", n)
 	}
+}
+
+// Attack: leave the company, where only the provider hears of it, and go on with a token. It pauses some days after
+// the last sign-in, and works again with the next one.
+func TestATokenPausesWithoutASignIn(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, func(c *config.Config) { c.SignIn.Providers = onlyProvidersOf() })
+	a.admin.send("PUT", "/api/api-settings", object{"enabled": true, "mcp": true}).want(200)
+	leaver, colleague := a.person("Leaver", server.RoleEditor), a.person("Colleague", server.RoleEditor)
+	token, other := leaver.issue("Program", "library:read"), colleague.issue("Program", "library:read")
+	service := a.service("Service", "viewer", []string{"library:read"})
+	signedIn := func(who *person, ago string) {
+		a.exec("UPDATE plotgres.users SET password_hash = NULL, last_sign_in_at = now() - $2::interval WHERE id = $1", who.id, ago)
+	}
+	own := func() object {
+		t.Helper()
+		listed := leaver.send("GET", "/api/account/tokens", nil).want(200).decode()["tokens"].([]any)[0].(object)
+		for _, entry := range a.admin.send("GET", "/api/tokens", nil).want(200).decode()["tokens"].([]any) {
+			if e := entry.(object); e["id"] == token.id && (e["paused"] != listed["paused"] || e["pauses_at"] != listed["pauses_at"]) {
+				t.Errorf("an administrator sees %v, and the person %v", e, listed)
+			}
+		}
+		return listed
+	}
+	works := func() { t.Helper(); token.send("GET", "/api/v1/questions", nil).want(200) }
+	paused := func() {
+		t.Helper()
+		got := token.send("GET", "/api/v1/questions", nil)
+		got.wantError(http.StatusUnauthorized, "token_paused")
+		if challenge := got.header.Get("WWW-Authenticate"); !strings.Contains(challenge, `error="invalid_token"`) || !strings.Contains(got.body, "as soon as they sign in") {
+			t.Errorf("challenge %q, answer %s", challenge, got.body)
+		}
+		token.send("POST", "/api/mcp", object{"jsonrpc": "2.0", "id": 1, "method": "ping"}).wantError(http.StatusUnauthorized, "token_paused")
+	}
+
+	// With a password, a sign-in says nothing about the provider.
+	a.exec("UPDATE plotgres.users SET last_sign_in_at = now() - interval '300 days' WHERE id = $1", leaver.id)
+	works()
+	if listed := own(); listed["pauses_at"] != nil || listed["paused"] != false {
+		t.Errorf("listed = %v", listed)
+	}
+	signedIn(leaver, "29 days")
+	works()
+	if listed := own(); listed["pauses_at"] == nil || listed["paused"] != false {
+		t.Errorf("listed = %v", listed)
+	}
+	signedIn(leaver, "30 days")
+	paused()
+	if listed := own(); listed["pauses_at"] == nil || listed["paused"] != true {
+		t.Errorf("listed = %v", listed)
+	}
+	// Nobody else is concerned, and a service token is nobody.
+	other.send("GET", "/api/v1/questions", nil).want(200)
+	a.exec("UPDATE plotgres.users SET password_hash = NULL, last_sign_in_at = now() - interval '300 days', created_at = now() - interval '400 days' WHERE id = $1", a.admin.id)
+	service.send("GET", "/api/v1/questions", nil).want(200)
+
+	// The next sign-in is enough.
+	signedIn(leaver, "0")
+	works()
+	// The setting counts at once, for tokens that exist.
+	signedIn(leaver, "10 days")
+	a.admin.send("PUT", "/api/api-settings", object{"sign_in_days": 7}).want(200)
+	paused()
+	a.admin.send("PUT", "/api/api-settings", object{"sign_in_days": 0}).want(200)
+	signedIn(leaver, "3000 days")
+	works()
+	if listed := own(); listed["pauses_at"] != nil {
+		t.Errorf("listed = %v", listed)
+	}
+	// Whoever was never seen to sign in was not seen since the account exists.
+	a.admin.send("PUT", "/api/api-settings", object{"sign_in_days": 30}).want(200)
+	a.exec("UPDATE plotgres.users SET last_sign_in_at = NULL, created_at = now() - interval '31 days' WHERE id = $1", leaver.id)
+	paused()
+	// What is wrong with a token for another reason is not told.
+	a.exec("UPDATE plotgres.api_tokens SET created_at = now() - interval '2 days', expires_at = now() WHERE id = $1", token.id)
+	token.send("GET", "/api/v1/questions", nil).wantError(http.StatusUnauthorized, "invalid_token")
+}
+
+func onlyProvidersOf() []config.OpenIDProvider {
+	var c config.Config
+	onlyProviders(&c)
+	return c.SignIn.Providers
+}
+
+// While nobody can sign in with a password, having one makes no difference. The environment wins here too.
+func TestWithoutPasswordsEveryTokenPauses(t *testing.T) {
+	t.Parallel()
+	days := 5
+	a := newAPI(t, tokensOn, onlyProviders, func(c *config.Config) { c.API.TokenSignInDays = &days })
+	a.exec("UPDATE plotgres.instance_settings SET api_token_sign_in_days = 0")
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	token := owner.issue("Program", allScopes...)
+	token.send("GET", "/api/v1/questions", nil).want(200)
+	a.exec("UPDATE plotgres.users SET last_sign_in_at = now() - interval '6 days' WHERE id = $1", owner.id)
+	token.send("GET", "/api/v1/questions", nil).wantError(http.StatusUnauthorized, "token_paused")
+	if listed := owner.send("GET", "/api/account/tokens", nil).want(200).decode()["tokens"].([]any)[0].(object); listed["paused"] != true {
+		t.Errorf("listed = %v", listed)
+	}
+}
+
+// Attack: hide a token behind very many others.
+func TestEveryTokenOfAPersonIsListedAndRevoked(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	owner := a.person("Owner", server.RoleEditor)
+	oldest := owner.issue("Oldest", "library:read")
+	a.exec(`INSERT INTO plotgres.api_tokens (token_hash, user_id, name, created_at, expires_at)
+		SELECT sha256(gen_random_uuid()::text::bytea), $1, 'One of many', now() + interval '1 second', now() + interval '1 day' FROM generate_series(1, 300)`, owner.id)
+	if listed := owner.send("GET", "/api/account/tokens", nil).want(200).decode()["tokens"].([]any); len(listed) != 301 || listed[300].(object)["id"] != oldest.id {
+		t.Errorf("%d tokens are listed", len(listed))
+	}
+	a.admin.send("PUT", "/api/users/"+owner.id+"/password", object{"password": "a long enough password"}).want(http.StatusNoContent)
+	if left := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.api_tokens"); left != 0 {
+		t.Errorf("%d tokens are left", left)
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(DISTINCT target_id) FROM plotgres.audit_events WHERE action = 'token_revoked'"); n != 301 {
+		t.Errorf("%d tokens are in the audit log", n)
+	}
+	if !scan[bool](t, a.metadata, "SELECT EXISTS (SELECT FROM plotgres.audit_events WHERE action = 'token_revoked' AND target_id = $1)", oldest.id) {
+		t.Error("the oldest token is not in the audit log")
+	}
+}
+
+// A token that waits for as many answers as it may can still see what they are, and end them.
+func TestABusyTokenCancelsItsOwn(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	a.work()
+	connection := a.connection("max_connections", 20)
+	token := a.service("Busy", "editor", []string{"sql:run"}, connection, "sql")
+	const most = 10
+	done := make(chan answer, most)
+	for range most {
+		go func() { done <- token.send("POST", "/api/v1/connections/"+connection+"/run", object{"sql": endless}) }()
+	}
+	// Some of them wait for their place, and all of them are in progress once the next one is refused.
+	a.awaitActive(8)
+	a.await("the limit", func() bool { return token.send("GET", "/api/v1/connections", nil).status == http.StatusTooManyRequests })
+	for ended := 0; ended < most; {
+		for _, e := range token.send("GET", "/api/v1/executions", nil).want(200).decode()["executions"].([]any) {
+			if got := token.send("POST", "/api/v1/executions/"+e.(object)["id"].(string)+"/cancel", nil); got.status == http.StatusNoContent {
+				(<-done).wantError(http.StatusUnprocessableEntity, "query_canceled")
+				ended++
+			}
+		}
+	}
+	a.awaitActive(0)
+}
+
+// A service token cannot run anything on a connection that names people, so it does not change what others run there.
+func TestAServiceTokenWritesNoSQLForPeople(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	connection := a.connection("expose_user_identity", true)
+	path := "/api/v1/questions/" + a.question(connection, "SELECT 1")
+	token := a.service("Service", "editor", allScopes, connection, "sql")
+	token.send("PATCH", path, object{"version": 1, "sql": "SELECT 2"}).wantError(http.StatusUnprocessableEntity, "person_required")
+	token.send("PATCH", path, object{"version": 1, "name": "Renamed"}).want(http.StatusOK)
+	a.sql(connection, "Person").issue("Program", allScopes...).send("PATCH", path, object{"version": 2, "sql": "SELECT 2"}).want(http.StatusOK)
 }

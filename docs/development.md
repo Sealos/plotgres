@@ -217,7 +217,10 @@ server.Route{
 - With a service token, `User.ID` is that of the token, and is in no table of users. Use `User.PersonID()` for a column that refers to a person: it is nil then. `audit.CurrentUser` does so too.
 - No token has the role of an administrator, so a check for that role always refuses them.
 - What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
-- A tool of the MCP server needs a scope, limits for its answer and, if it has texts of people, the sentence `asData` in its description. It must not change anything.
+- `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
+- With `InspectsToken`, a route also answers a token that has as many requests in progress as it may.
+- A tool of the MCP server needs a scope and the sentence `asData` in its description. It must not change anything. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
+- The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
 - `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.
 
 ## Users and sessions

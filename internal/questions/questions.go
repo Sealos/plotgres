@@ -515,6 +515,16 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 	if err != nil {
 		return "", err
 	}
+	if user := server.CurrentUser(ctx); !same && user.IsService() {
+		// It could not run the question there either. Others would, in their own name.
+		var named bool
+		if err := tx.QueryRow(ctx, "SELECT expose_user_identity FROM plotgres.connections WHERE id = $1", in.ConnectionID).Scan(&named); err != nil {
+			return "", err
+		}
+		if named {
+			return "", errNobodyToName
+		}
+	}
 	_, err = tx.Exec(ctx, `
 			UPDATE plotgres.questions
 			SET connection_id = $2, name = $3, description = $4, sql = $5, version = version + 1, updated_at = now(), updated_by = $7,

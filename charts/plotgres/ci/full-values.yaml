@@ -37,6 +37,7 @@ settings:
   embedOrigins: [https://intranet.example.com, "http://localhost:3000"]
   apiTokens: true
   apiTokenMaxDays: 30
+  apiTokenSignInDays: 0
   mcp: false
   logLevel: debug
   listenAddress: ":9000"

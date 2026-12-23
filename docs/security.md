@@ -122,6 +122,7 @@ What Plotgres does:
 
 - A token never does more than its person may at that moment, and less if it has fewer scopes. It cannot sign in, change accounts, users, tokens, settings and connections, or make public links. The token of an administrator does not administer anything.
 - It stops within a second, also what it runs, when it is revoked or expires, when its person is deactivated or loses the access, and when an administrator turns tokens off. All tokens of a person end when their password changes or is reset, because someone else could have made one. **Ending the sessions of a person does not end their tokens**: revoke those too if someone else used the account.
+- **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net. It does not exist for people with a password.
 - It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
 - Making one needs the password. People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
 - Pages of other sites cannot use the API, also not with a token.

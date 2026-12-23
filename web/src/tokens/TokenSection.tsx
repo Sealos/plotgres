@@ -3,13 +3,14 @@ import { Link } from "react-router";
 
 import { useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
+import { exactTime } from "../app/time";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
 import { Button, Dialog } from "../ui";
 import { NewestToken, NewPersonalToken } from "./NewToken";
 import { TokenTable } from "./TokenTable";
 import styles from "./tokens.module.css";
-import { type CreatedToken, type OwnTokens, ownTokensPath } from "./types";
+import { type CreatedToken, type OwnTokens, ownTokensPath, type Token } from "./types";
 
 /** One's own access tokens. Nothing if there are none and nobody but an administrator could change that. */
 export function TokenSection() {
@@ -23,6 +24,7 @@ export function TokenSection() {
   if (inDemo || data === undefined || (!data.enabled && data.tokens.length === 0 && user.role !== "administrator")) {
     return null;
   }
+  const pausing = data.enabled ? data.tokens.find(({ expired, pauses_at }) => !expired && pauses_at !== null) : undefined;
   const close = () => {
     setAdding(false);
     setCreated(undefined);
@@ -36,6 +38,7 @@ export function TokenSection() {
             : "An administrator can allow them in the settings."}
         </p>
       )}
+      {pausing !== undefined && <Pause token={pausing} />}
       {data.tokens.length > 0 && (
         <TokenTable label="Your access tokens" tokens={data.tokens} path={ownTokensPath} enabled={data.enabled} onRevoked={() => { own.reload(); region.current?.focus(); }} />
       )}
@@ -48,4 +51,12 @@ export function TokenSection() {
       </Dialog>
     </PageSection>
   );
+}
+
+/** When the tokens of someone without a password stop until they sign in again. It is the same for all of them. */
+function Pause({ token: { paused, pauses_at } }: { token: Token }) {
+  const time = pauses_at === null ? "" : exactTime(pauses_at);
+  return paused
+    ? <p><strong>Your tokens are paused since {time},</strong> because you have not signed in for a while. Sign out and sign in again, and they work again.</p>
+    : <p>Your tokens pause on {time}, unless you sign in again before. If they are paused, signing in makes them work again.</p>;
 }

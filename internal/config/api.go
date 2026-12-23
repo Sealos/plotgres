@@ -17,6 +17,9 @@ type API struct {
 	TokenMaxDays *int
 	// MCP is whether the MCP server answers. It needs tokens too.
 	MCP *bool
+	// TokenSignInDays is for how many days after a sign-in the tokens of somebody without a password work.
+	// 0 is for ever.
+	TokenSignInDays *int
 }
 
 func api(getenv func(string) string) (a API, err error) {
@@ -26,14 +29,24 @@ func api(getenv func(string) string) (a API, err error) {
 	if a.MCP, err = choice(getenv, "PLOTGRES_MCP"); err != nil {
 		return a, err
 	}
-	if value := getenv("PLOTGRES_API_TOKEN_MAX_DAYS"); value != "" {
-		days, err := strconv.Atoi(value)
-		if err != nil || days < 1 || days > MaxTokenDays {
-			return a, fmt.Errorf("PLOTGRES_API_TOKEN_MAX_DAYS must be a whole number from 1 to %d, got %q", MaxTokenDays, value)
-		}
-		a.TokenMaxDays = &days
+	if a.TokenMaxDays, err = chosenDays(getenv, "PLOTGRES_API_TOKEN_MAX_DAYS", 1); err != nil {
+		return a, err
 	}
-	return a, nil
+	a.TokenSignInDays, err = chosenDays(getenv, "PLOTGRES_API_TOKEN_SIGN_IN_DAYS", 0)
+	return a, err
+}
+
+// chosenDays reads a number of days that can be left to an administrator.
+func chosenDays(getenv func(string) string, name string, least int) (*int, error) {
+	value := getenv(name)
+	if value == "" {
+		return nil, nil
+	}
+	days, err := strconv.Atoi(value)
+	if err != nil || days < least || days > MaxTokenDays {
+		return nil, fmt.Errorf("%s must be a whole number from %d to %d, got %q", name, least, MaxTokenDays, value)
+	}
+	return &days, nil
 }
 
 // choice reads a setting that is true, false or left to an administrator.

@@ -1,8 +1,10 @@
 -- Tokens with which programs use the API. There are none until an administrator allows them, and the
--- MCP server has a switch of its own. The environment of the server can decide all three instead.
+-- MCP server has a switch of its own. The tokens of somebody without a password pause that many days after
+-- their last sign-in, or never if it is 0. The environment of the server can decide all four instead.
 ALTER TABLE plotgres.instance_settings
     ADD COLUMN api_tokens_enabled boolean NOT NULL DEFAULT false,
     ADD COLUMN api_token_max_days integer NOT NULL DEFAULT 90 CHECK (api_token_max_days BETWEEN 1 AND 3650),
+    ADD COLUMN api_token_sign_in_days integer NOT NULL DEFAULT 30 CHECK (api_token_sign_in_days BETWEEN 0 AND 3650),
     ADD COLUMN mcp_enabled        boolean NOT NULL DEFAULT false;
 
 -- A token that is revoked is deleted.

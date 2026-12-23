@@ -40,12 +40,16 @@ type settings struct {
 	// MCP is whether the MCP server is on. It answers only while Enabled is true too.
 	MCP       bool   `json:"mcp"`
 	MCPSource source `json:"mcp_source"`
+	// SignInDays is for how many days after a sign-in the tokens of somebody without a password work, see
+	// access.TokenPausesAt. 0 is for ever.
+	SignInDays       int    `json:"sign_in_days"`
+	SignInDaysSource source `json:"sign_in_days_source"`
 }
 
 // chosen returns what an administrator entered in Plotgres, whatever the environment says.
 func chosen(ctx context.Context, db access.DB) (now settings, err error) {
-	rows, _ := db.Query(ctx, "SELECT api_tokens_enabled, api_token_max_days, mcp_enabled FROM plotgres.instance_settings")
-	_, err = pgx.ForEachRow(rows, []any{&now.Enabled, &now.MaxDays, &now.MCP}, func() error { return nil })
+	rows, _ := db.Query(ctx, "SELECT api_tokens_enabled, api_token_max_days, mcp_enabled, api_token_sign_in_days FROM plotgres.instance_settings")
+	_, err = pgx.ForEachRow(rows, []any{&now.Enabled, &now.MaxDays, &now.MCP, &now.SignInDays}, func() error { return nil })
 	if err != nil {
 		return now, fmt.Errorf("find the settings for the API: %w", err)
 	}
@@ -56,6 +60,7 @@ func chosen(ctx context.Context, db access.DB) (now settings, err error) {
 func (s *Service) current(ctx context.Context, db access.DB) (settings, error) {
 	now, err := chosen(ctx, db)
 	now.EnabledSource, now.MaxDaysSource, now.MCPSource = sourceOf(s.fixed.Tokens), sourceOf(s.fixed.TokenMaxDays), sourceOf(s.fixed.MCP)
+	now.SignInDaysSource = sourceOf(s.fixed.TokenSignInDays)
 	if s.fixed.Tokens != nil {
 		now.Enabled = *s.fixed.Tokens
 	}
@@ -64,6 +69,9 @@ func (s *Service) current(ctx context.Context, db access.DB) (settings, error) {
 	}
 	if s.fixed.MCP != nil {
 		now.MCP = *s.fixed.MCP
+	}
+	if s.fixed.TokenSignInDays != nil {
+		now.SignInDays = *s.fixed.TokenSignInDays
 	}
 	return now, err
 }
@@ -117,14 +125,22 @@ type settingsInput struct {
 	Enabled *bool `json:"enabled"`
 	MaxDays *int  `json:"max_days"`
 	MCP     *bool `json:"mcp"`
+
+	SignInDays *int `json:"sign_in_days"`
 }
 
 func (in settingsInput) validate(fixed config.API) error {
-	if in.Enabled != nil && fixed.Tokens != nil || in.MaxDays != nil && fixed.TokenMaxDays != nil || in.MCP != nil && fixed.MCP != nil {
+	if in.Enabled != nil && fixed.Tokens != nil || in.MaxDays != nil && fixed.TokenMaxDays != nil || in.MCP != nil && fixed.MCP != nil ||
+		in.SignInDays != nil && fixed.TokenSignInDays != nil {
 		return errFixed
 	}
 	if in.MaxDays != nil {
-		return server.CheckNumber("max_days", *in.MaxDays, 1, config.MaxTokenDays)
+		if err := server.CheckNumber("max_days", *in.MaxDays, 1, config.MaxTokenDays); err != nil {
+			return err
+		}
+	}
+	if in.SignInDays != nil {
+		return server.CheckNumber("sign_in_days", *in.SignInDays, 0, config.MaxTokenDays)
 	}
 	return nil
 }
@@ -153,7 +169,7 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, fmt.Errorf("save the settings for the API: %w", err))
 		return
 	}
-	s.info(r, "API configured", slog.Bool("enabled", now.Enabled), slog.Bool("mcp", now.MCP), slog.Int("max_days", now.MaxDays))
+	s.info(r, "API configured", slog.Bool("enabled", now.Enabled), slog.Bool("mcp", now.MCP), slog.Int("max_days", now.MaxDays), slog.Int("sign_in_days", now.SignInDays))
 	body, err := s.describe(r, now)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
@@ -185,14 +201,28 @@ func save(ctx context.Context, tx pgx.Tx, in settingsInput) error {
 		next.MCP = *in.MCP
 		event.Changes = append(event.Changes, audit.Changed("mcp", strconv.FormatBool(before.MCP), strconv.FormatBool(next.MCP)))
 	}
+	if in.SignInDays != nil && *in.SignInDays != before.SignInDays {
+		next.SignInDays = *in.SignInDays
+		event.Changes = append(event.Changes, audit.Changed("token_sign_in_days", strconv.Itoa(before.SignInDays), strconv.Itoa(next.SignInDays)))
+	}
 	if len(event.Changes) == 0 {
 		return nil
 	}
-	_, err = tx.Exec(ctx, "UPDATE plotgres.instance_settings SET api_tokens_enabled = $1, api_token_max_days = $2, mcp_enabled = $3", next.Enabled, next.MaxDays, next.MCP)
+	_, err = tx.Exec(ctx, "UPDATE plotgres.instance_settings SET api_tokens_enabled = $1, api_token_max_days = $2, mcp_enabled = $3, api_token_sign_in_days = $4",
+		next.Enabled, next.MaxDays, next.MCP, next.SignInDays)
 	if err != nil {
 		return err
 	}
 	return audit.Record(ctx, tx, event)
+}
+
+// WarnIfUnwatched logs a warning if tokens go on for ever after somebody stopped signing in.
+func (s *Service) WarnIfUnwatched(ctx context.Context) {
+	now, err := s.current(ctx, s.db)
+	if err == nil && now.Enabled && now.SignInDays == 0 {
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "access tokens of people without a password do not pause when they stop signing in: "+
+			"deactivate everyone who leaves in Plotgres too, or set PLOTGRES_API_TOKEN_SIGN_IN_DAYS")
+	}
 }
 
 func (s *Service) info(r *http.Request, event string, attrs ...slog.Attr) {

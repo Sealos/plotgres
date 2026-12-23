@@ -70,6 +70,11 @@ type Service struct {
 	limits *limits
 }
 
+// token returns what the settings of the server say about every token.
+func (s *Service) token() server.Token {
+	return server.Token{AlwaysOn: isTrue(s.fixed.Tokens), SignInDays: s.fixed.TokenSignInDays, PasswordsOff: !s.passwords}
+}
+
 // New returns a Service. passwords is whether people can sign in with one.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, confirm ConfirmPassword, passwords bool, fixed config.API) *Service {
 	return &Service{db: db, logger: logger, recheck: recheck, confirm: confirm, passwords: passwords, fixed: fixed, limits: newLimits()}
@@ -96,32 +101,39 @@ func (s *Service) Routes() []server.Route {
 const usedPrecision = time.Minute
 
 // Enter is server.Options.EnterToken. It finds the token of a request if it works now, and counts the
-// request until leave is called. Whatever is wrong with a token, the error is server.ErrNotSignedIn.
-func (s *Service) Enter(w http.ResponseWriter, r *http.Request) (user server.User, leave func(), err error) {
+// request until leave is called. Whatever is wrong with a token, the error is server.ErrNotSignedIn, unless it only
+// waits for its person: then it is server.ErrTokenPaused.
+func (s *Service) Enter(w http.ResponseWriter, r *http.Request, inspects bool) (user server.User, leave func(), err error) {
 	scheme, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	// What cannot be a token is not worth a question to the database.
 	if !strings.EqualFold(scheme, "Bearer") || !form.MatchString(secret) || isFalse(s.fixed.Tokens) {
 		return user, nil, server.ErrNotSignedIn
 	}
 	ctx := r.Context()
-	token := server.Token{AlwaysOn: isTrue(s.fixed.Tokens)}
+	token := s.token()
 	var (
 		personID, email, person *string
 		personRole, ownRole     *server.Role
 		stale                   bool
+		state                   string
 	)
 	err = s.db.QueryRow(ctx, `
 		SELECT t.id::text, t.name, ARRAY(SELECT scope FROM plotgres.api_token_scopes c WHERE c.token_id = t.id ORDER BY scope),
-			u.id::text, u.email, u.name, u.role, t.role, t.last_used_at IS NULL OR t.last_used_at < now() - $3::interval
+			u.id::text, u.email, u.name, u.role, t.role, t.last_used_at IS NULL OR t.last_used_at < now() - $3::interval,
+			`+access.TokenState(access.TokenTerms{AlwaysOn: "$2::boolean", NeedsMCP: "false", SignInDays: "$4::integer", OnlyProviders: "$5::boolean"})+`
 		FROM plotgres.api_tokens t LEFT JOIN plotgres.users u ON u.id = t.user_id
-		WHERE t.token_hash = $1 AND (t.role IS NOT NULL OR u.active) AND `+access.ValidToken("$2::boolean", "false"),
-		hashToken(secret), token.AlwaysOn, usedPrecision).
-		Scan(&token.ID, &token.Name, &token.Scopes, &personID, &email, &person, &personRole, &ownRole, &stale)
+		WHERE t.token_hash = $1`, hashToken(secret), token.AlwaysOn, usedPrecision, token.SignInDays, token.PasswordsOff).
+		Scan(&token.ID, &token.Name, &token.Scopes, &personID, &email, &person, &personRole, &ownRole, &stale, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return user, nil, server.ErrNotSignedIn
 	}
 	if err != nil {
 		return user, nil, fmt.Errorf("find a token: %w", err)
+	}
+	if err := access.TokenError(state); errors.Is(err, server.ErrTokenPaused) {
+		return user, nil, err
+	} else if err != nil {
+		return user, nil, server.ErrNotSignedIn
 	}
 	if ownRole != nil {
 		token.Service = true
@@ -129,7 +141,7 @@ func (s *Service) Enter(w http.ResponseWriter, r *http.Request) (user server.Use
 	} else {
 		user = server.User{ID: *personID, Email: *email, Name: *person, Role: *personRole, Token: &token}
 	}
-	leave, retryAfter := s.limits.enter(token.ID)
+	leave, retryAfter := s.limits.enter(token.ID, inspects)
 	if leave == nil {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter))))
 		return user, nil, errTooManyRequests

@@ -119,6 +119,7 @@ const fieldNames: Record<string, string> = {
   share_card: "Only the card",
   api_tokens: "Access tokens",
   token_max_days: "Longest time of a token in days",
+  token_sign_in_days: "Days without a sign-in until tokens pause",
   mcp: "MCP server",
   scopes: "Used for",
   expires_at: "End",

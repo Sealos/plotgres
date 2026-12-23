@@ -25,6 +25,16 @@ interface TokenTableProps {
 const describeOwner = ({ user, role, created_by }: Token) =>
   user !== null ? `Of ${user.name}` : `Service token, ${role === null ? "" : roleNames[role].toLowerCase()}, made by ${created_by?.name ?? "someone who is gone"}`;
 
+const stateOf = ({ expired, paused }: Token, enabled: boolean) => {
+  if (expired) {
+    return <Badge tone="warning">Expired</Badge>;
+  }
+  if (!enabled) {
+    return <Badge>Turned off</Badge>;
+  }
+  return paused && <Badge tone="warning">Paused</Badge>;
+};
+
 /** Access tokens, and what can be done about them. */
 export function TokenTable({ label, tokens, path, enabled, isWhole = false, onRevoked }: TokenTableProps) {
   const [asked, setAsked] = useState<Token>();
@@ -39,11 +49,14 @@ export function TokenTable({ label, tokens, path, enabled, isWhole = false, onRe
             header: "Token",
             cell: (token) => (
               <>
-                {token.name} {token.expired ? <Badge tone="warning">Expired</Badge> : !enabled && <Badge>Turned off</Badge>}
+                {token.name} {stateOf(token, enabled)}
                 {isWhole && <span className={styles.detail}>{describeOwner(token)}</span>}
                 <span className={styles.detail}>{token.scopes.map(scopeName).join(", ")}</span>
                 {token.grants.length > 0 && <span className={styles.detail}>{token.grants.map(({ connection, access }) => `${connection.name}: ${accessNames[access]}`).join(", ")}</span>}
                 <span className={styles.detail}>{token.expired ? "Expired" : "Expires"} {exactTime(token.expires_at)}</span>
+                {isWhole && token.pauses_at !== null && !token.expired && (
+                  <span className={styles.detail}>{token.paused ? "Paused since" : "Pauses"} {exactTime(token.pauses_at)}, until {token.user?.name} signs in again</span>
+                )}
               </>
             ),
           },

@@ -33,6 +33,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
 | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens, with which [programs use the API](public-api.md). `false` forbids them, and stops those that exist |
 | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest, from 1 to 3650 |
+| `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | [The tokens of people without a password](public-api.md#when-people-leave) pause after this many days without a sign-in, from 0 to 3650. **With 0 they never pause**, and whoever leaves keeps their access through a token until you deactivate them in Plotgres |
 | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows [the MCP server](public-api.md#the-mcp-server), with which AI applications read data with an access token. It also needs access tokens. `false` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |

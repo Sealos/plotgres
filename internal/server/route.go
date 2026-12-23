@@ -49,6 +49,9 @@ type Route struct {
 	// cookies. Every other route knows no tokens. The token needs one of these scopes. Access is
 	// then about the role that is behind the token.
 	Scopes []Scope
+	// InspectsToken is for a route with Scopes with which a token sees and stops what it runs. It
+	// also works while the token has as many other requests in progress as it may.
+	InspectsToken bool
 	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
@@ -68,6 +71,8 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q takes a form from any site, so it must be public and POST", r.pattern())
 	case len(r.Scopes) > 0 && r.Access != SignedIn && r.Access != Editor:
 		return fmt.Errorf("route %q is for tokens, which nobody administers Plotgres with", r.pattern())
+	case r.InspectsToken && len(r.Scopes) == 0:
+		return fmt.Errorf("route %q is about what a token runs, but accepts no tokens", r.pattern())
 	case slices.ContainsFunc(r.Scopes, func(s Scope) bool { return !s.Valid() }):
 		return fmt.Errorf("route %q has an unknown scope", r.pattern())
 	case r.ErrorPage != nil && !r.FormFromAnySite:

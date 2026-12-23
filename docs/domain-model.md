@@ -133,7 +133,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address, token_id, token_name |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
-| `instance_settings` | one row: public_links_enabled, api_tokens_enabled, api_token_max_days, mcp_enabled, setup_token_hash |
+| `instance_settings` | one row: public_links_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash |
 
 Rules that the schema alone does not express:
 
@@ -223,6 +223,7 @@ Further rules:
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
+- The token of a person who has no password, or cannot use it, works only for `api_token_sign_in_days` after `users.last_sign_in_at`. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
 - The default level of a connection does not apply to service tokens.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
 - Cards on a connection that exposes the user's identity are never shown through a public link, because there is no user whose rows they could show. Neither are those of a connection that forbids it.

@@ -44,6 +44,11 @@ type Token struct {
 	// NeedsMCP is whether the request came through the MCP server, so that it also ends when an
 	// administrator turns that off. It is false if the settings of the server allow it.
 	NeedsMCP bool
+	// SignInDays is for how many days after a sign-in the token of somebody without a password works, if the
+	// settings of the server say so. 0 is for ever. It is nil if an administrator chooses that in Plotgres.
+	SignInDays *int
+	// PasswordsOff is whether nobody can sign in with a password, so that nobody counts as having one.
+	PasswordsOff bool
 }
 
 // Has reports whether the token has a scope.
@@ -91,6 +96,10 @@ func tokenRole(role Role) Role {
 var ErrTokenRequired = &APIError{http.StatusUnauthorized, "invalid_token",
 	"Send a token that works in the header Authorization: Bearer. This one is missing or wrong, has expired or was revoked, or an administrator has not allowed the API."}
 
+// ErrTokenPaused says why a token does not work that is right otherwise. Whoever has it learns nothing else.
+var ErrTokenPaused = &APIError{http.StatusUnauthorized, "token_paused",
+	"This token is paused, because the person whose access it has has not signed in to Plotgres for too long. It works again as soon as they sign in."}
+
 // ErrScope is for a token without what a request needs, see ChallengeScope.
 func ErrScope(needed ...Scope) *APIError {
 	return &APIError{http.StatusForbidden, "insufficient_scope", "This token does not have the scope for this. It needs " + JoinScopes(needed, " or ") + "."}
@@ -121,7 +130,10 @@ func (o Options) authorizeToken(route Route, next http.Handler) http.Handler {
 		}
 		user, leave, err := User{}, func() {}, ErrNotSignedIn
 		if o.EnterToken != nil {
-			user, leave, err = o.EnterToken(w, r)
+			user, leave, err = o.EnterToken(w, r, route.InspectsToken)
+		}
+		if errors.Is(err, ErrTokenPaused) {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="The token is paused until its owner signs in to Plotgres"`)
 		}
 		if errors.Is(err, ErrNotSignedIn) {
 			w.Header().Set("WWW-Authenticate", "Bearer")

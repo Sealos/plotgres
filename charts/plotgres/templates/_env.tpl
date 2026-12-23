@@ -114,6 +114,10 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_API_TOKEN_MAX_DAYS
   value: {{ int64 . | quote }}
 {{- end }}
+{{- if not (kindIs "invalid" .apiTokenSignInDays) }}
+- name: PLOTGRES_API_TOKEN_SIGN_IN_DAYS
+  value: {{ int64 .apiTokenSignInDays | quote }}
+{{- end }}
 {{- if kindIs "bool" .mcp }}
 - name: PLOTGRES_MCP
   value: {{ .mcp | quote }}
@@ -335,6 +339,7 @@ PLOTGRES_PUBLIC_LINKS: settings.publicLinks
 PLOTGRES_EMBED_ORIGINS: settings.embedOrigins
 PLOTGRES_API_TOKENS: settings.apiTokens
 PLOTGRES_API_TOKEN_MAX_DAYS: settings.apiTokenMaxDays
+PLOTGRES_API_TOKEN_SIGN_IN_DAYS: settings.apiTokenSignInDays
 PLOTGRES_MCP: settings.mcp
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress

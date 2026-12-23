@@ -372,6 +372,15 @@
           "maximum": 3650,
           "description": "PLOTGRES_API_TOKEN_MAX_DAYS"
         },
+        "apiTokenSignInDays": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "PLOTGRES_API_TOKEN_SIGN_IN_DAYS"
+        },
         "mcp": {
           "type": [
             "boolean",

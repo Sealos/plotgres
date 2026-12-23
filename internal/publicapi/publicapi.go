@@ -79,6 +79,10 @@ func (s *Service) endpoints() []endpoint {
 	route := func(method, path string, least server.Access, scopes []server.Scope, handler http.HandlerFunc) server.Route {
 		return server.Route{Method: method, Path: Prefix + path, Access: least, Scopes: scopes, Handler: handler}
 	}
+	inspecting := func(r server.Route) server.Route {
+		r.InspectsToken = true
+		return r
+	}
 	return []endpoint{
 		{Route: route(http.MethodGet, "/connections", server.SignedIn, anyScope, s.listConnections),
 			summary: "List the connections that the token may use", answer: connectionList{}},
@@ -107,9 +111,9 @@ func (s *Service) endpoints() []endpoint {
 		{Route: route(http.MethodPost, "/dashboards/{id}/cards/{card_id}/run", server.SignedIn, reading, s.runCard),
 			summary: "Run the question of a card, with values for the filters of the dashboard", details: strings.TrimSpace(csvDetails + cutDetails), body: cardRun{}, answer: result{}, csv: true},
 
-		{Route: route(http.MethodGet, "/executions", server.SignedIn, anyScope, s.listExecutions),
+		{Route: inspecting(route(http.MethodGet, "/executions", server.SignedIn, anyScope, s.listExecutions)),
 			summary: "List the queries that this token runs now", details: "A query that still waits for its place is not there.", answer: executionList{}},
-		{Route: route(http.MethodPost, "/executions/{id}/cancel", server.SignedIn, anyScope, s.cancel),
+		{Route: inspecting(route(http.MethodPost, "/executions/{id}/cancel", server.SignedIn, anyScope, s.cancel)),
 			summary: "Cancel a query that this token runs", details: "To close the connection of a request cancels its query too.", status: http.StatusNoContent},
 
 		{Route: route(http.MethodGet, "/openapi.json", server.SignedIn, anyScope, s.openAPI),
@@ -386,7 +390,7 @@ func (s *Service) listExecutions(w http.ResponseWriter, r *http.Request) {
 func (s *Service) cancel(w http.ResponseWriter, r *http.Request) {
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = s.runs.CancelOf(r.Context(), *server.CurrentToken(r.Context()), id)
+		err = s.runs.CancelOf(r, id)
 	}
 	if err != nil {
 		s.fail(w, r, err)

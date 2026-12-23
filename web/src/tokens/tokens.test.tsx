@@ -9,11 +9,11 @@ import { type ApiSettings, endsWithin, type OwnTokens, type Token } from "./type
 
 const token: Token = {
   id: "t1", name: "Nightly export", scopes: ["library:read"], user: { id: "u1", name: "Ada" }, role: null, grants: [], created_by: { id: "u1", name: "Ada" },
-  created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false,
+  created_at: "2026-01-31T12:00:00Z", expires_at: "2026-03-01T12:00:00Z", last_used_at: null, expired: false, pauses_at: null, paused: false,
 };
 const service: Token = { ...token, id: "t2", name: "Warehouse", user: null, role: "editor", grants: [{ connection: { id: "c1", name: "Shop" }, access: "view" }] };
 const own: OwnTokens = { enabled: true, mcp: true, max_days: 90, needs_password: true, tokens: [] };
-const settings: ApiSettings = { enabled: false, enabled_source: "app", max_days: 90, max_days_source: "app", mcp: false, mcp_source: "app", needs_password: true };
+const settings: ApiSettings = { enabled: false, enabled_source: "app", max_days: 90, max_days_source: "app", mcp: false, mcp_source: "app", sign_in_days: 30, sign_in_days_source: "app", needs_password: true };
 
 function open(address: string, role: string, more: Record<string, Handler>) {
   const server = serve({
@@ -107,11 +107,14 @@ it("lets an administrator allow tokens and make one for nobody", async () => {
   expect(screen.queryByRole("button", { name: "New service token" })).toBeNull();
   fireEvent.click(screen.getByLabelText("Allow access tokens"));
   type("Longest time of a token, in days", "20");
+  type("Pause tokens after days without a sign-in", "0");
+  expect(screen.queryByText("Tokens never pause.")).toBeNull();
   const form = screen.getByLabelText("Allow access tokens").closest("form");
   fireEvent.click(within(form ?? document.body).getByRole("button", { name: "Save" }));
   fireEvent.click(await screen.findByRole("button", { name: "New service token" }));
-  expect(sent("PUT /api/api-settings")).toEqual([{ enabled: true, max_days: 20, mcp: false }]);
+  expect(sent("PUT /api/api-settings")).toEqual([{ enabled: true, max_days: 20, sign_in_days: 0, mcp: false }]);
 
+  expect(screen.getByText("Tokens never pause.")).toBeDefined();
   type("Name", "Warehouse");
   type("Role", "editor");
   type("Access to Shop", "sql");
@@ -132,11 +135,35 @@ it("lets an administrator allow tokens and make one for nobody", async () => {
 
 it("does not offer what the server decided", async () => {
   open("/settings", "administrator", {
-    "GET /api/api-settings": () => Response.json({ ...settings, enabled_source: "environment", max_days_source: "environment", mcp_source: "environment" }),
+    "GET /api/api-settings": () => Response.json({ ...settings, enabled_source: "environment", max_days_source: "environment", mcp_source: "environment", sign_in_days_source: "environment" }),
     "GET /api/tokens": () => Response.json({ tokens: [], next_before: null }),
   });
   expect((await screen.findByLabelText<HTMLInputElement>("Allow access tokens")).disabled).toBe(true);
   expect(screen.getByText("PLOTGRES_MCP")).toBeDefined();
+  expect(screen.getByText("PLOTGRES_API_TOKEN_SIGN_IN_DAYS")).toBeDefined();
+});
+
+it("says when the tokens of someone without a password pause, and what makes them work again", async () => {
+  const pauses_at = "2026-02-15T12:00:00Z";
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json({ ...own, needs_password: false, tokens: [{ ...token, pauses_at }] }) });
+  expect(await screen.findByText(/^Your tokens pause on .*2026.*, unless you sign in again before\./)).toBeDefined();
+  expect(screen.queryByText("Paused")).toBeNull();
+});
+
+it("says that tokens are paused", async () => {
+  const paused = { ...token, pauses_at: "2026-02-15T12:00:00Z", paused: true };
+  open("/account", "editor", { "GET /api/account/tokens": () => Response.json({ ...own, needs_password: false, tokens: [paused] }) });
+  expect(await screen.findByText("Paused")).toBeDefined();
+  expect(screen.getByText(/Sign out and sign in again, and they work again\./)).toBeDefined();
+});
+
+it("shows an administrator whose tokens pause", async () => {
+  open("/settings", "administrator", {
+    "GET /api/api-settings": () => Response.json({ ...settings, enabled: true }),
+    "GET /api/tokens": () => Response.json({ tokens: [{ ...token, pauses_at: "2026-02-15T12:00:00Z", paused: true }, service], next_before: null }),
+  });
+  expect(await screen.findByText(/^Paused since .*, until Ada signs in again$/)).toBeDefined();
+  expect(screen.getAllByText(/signs in again/)).toHaveLength(1);
 });
 
 it("offers no end later than what is allowed", () => {

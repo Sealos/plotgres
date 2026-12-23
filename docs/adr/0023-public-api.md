@@ -37,7 +37,8 @@ Until now only the web app used the API of Plotgres, and both change together. P
 - Revoking deletes it. The history and the audit log keep its identifier and its name.
 - Everything that ends all sessions of a person because someone else can know their password also deletes their tokens: a new password, a reset, a deactivation, and an administrator who disconnects a provider. Ending the sessions alone does not, because that is no sign of a known password. Otherwise a token would be a way to keep an account that was taken over.
 - Making one, also a service token, needs the password, as connecting a provider does, so that a stolen session does not become something that lasts. People without a password have nothing that could be asked for.
-- The answer to every token that does not work is the same.
+- The answer to every token that does not work is the same, except for one that is paused.
+- **A token pauses without sign-ins.** Whoever signs in only through a provider and leaves is removed there, and nothing tells Plotgres. So the token of a person without a password works only for some days after their last sign-in, 30 at first, which is also the longest time of a session: whoever uses Plotgres in a browser does not notice. It pauses and does not end, because a holiday is no reason to change every script. The answer says why, since only the token's owner can do something about it, and it tells nobody else anything. For somebody with a password, a sign-in proves nothing about the provider, so there it would only look like protection. Service tokens are for programs without a person.
 - Tokens and what they run stop when an administrator turns them off, and work again after that.
 
 **Limits**
@@ -54,8 +55,9 @@ Until now only the web app used the API of Plotgres, and both change together. P
 - For the present revision, the headers that repeat the method and the tool must agree with the body. A proxy can then rely on them.
 - **Authorization** is optional in the protocol. What it describes is OAuth 2.1, for which Plotgres would have to be an authorization server: with registration of clients, consent and refresh tokens. We use our tokens in the same header instead, with the same status codes and challenges. We do not offer metadata for OAuth, because that would promise something that is not there. Applications that can only do OAuth cannot connect.
 - Every tool only reads. Tools for which the token has no scope are not listed, and are refused.
+- Every answer has at most 60,000 bytes. One place cuts all of them, after whole items, and says how to get the rest: with the name of the part and how much of it to skip. The answers hold no state for that.
 - Results are cut to 100 rows and about 40 KB, and say so. The query ends once there is enough, and never replaces a stored result, because it is only a part.
-- Texts from the database are data. The descriptions of the tools say so, and the guide says that this is no protection. What protects is what the token can read.
+- Texts from the database are data. The descriptions of the tools, every answer and every error say so, and the guide says that this is no protection. What protects is what the token can read.
 
 ## Alternatives
 
@@ -65,10 +67,12 @@ Until now only the web app used the API of Plotgres, and both change together. P
 - **Signed tokens (JWT)**: cannot be revoked at once without a table, and then have no advantage.
 - **A stream of lines for scripts**: shows progress, and every script would have to understand it.
 - **Tokens in the address**: end up in logs.
+- **Asking the provider whether somebody is still there**: OpenID Connect has no such question without keeping a refresh token of each person, and SAML has none at all.
 
 ## Consequences
 
 - A token in the wrong hands opens what its owner can read until it is revoked or expires. The history shows what was read with SQL and questions.
 - While the instances of Plotgres are replaced one by one, an old one answers `/api/v1` with 404. It also does not show queries of service tokens in the history.
 - A new field in `internal/publicapi/types.go` is a promise. A new way to end the access of a person has to call `revokeSessions`, which also ends their tokens.
-- A query of an MCP tool ends after one minute, whatever the connection allows.
+- A query of an MCP tool ends after one minute, with the time that it waits, whatever the connection allows.
+- Someone without a password who only uses scripts has to sign in once a month, or ask for a service token.

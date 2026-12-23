@@ -191,10 +191,6 @@ func writeFailure(w http.ResponseWriter, r *http.Request, failed *failure) {
 	}{f})
 }
 
-// collectTimeout is how long a query can take whose result goes to Collect. Clients of the MCP server
-// give up at about that time, and nothing tells them that it goes on.
-const collectTimeout = time.Minute
-
 // Collected is the beginning of a result, in memory.
 type Collected struct {
 	// Header has the name and the type of each column.
@@ -225,11 +221,12 @@ func (e *CollectError) Error() string { return e.Message }
 // Collect runs what a program asks for, and returns the beginning of the result. The query ends once
 // there is enough.
 func (s *Service) Collect(r *http.Request, a Ask, limits CollectLimits) (*Collected, error) {
+	deadline := time.Now().Add(s.CollectTimeout)
 	j, err := s.jobFor(r, a)
 	if err != nil {
 		return nil, err
 	}
-	j.collected = true
+	j.collected, j.deadline = true, deadline
 	j.source = nil // It is only a part, so it must not replace what is stored for everybody.
 	c := &Collected{limits: limits, Rows: [][]*string{}}
 	s.run(nil, r, j, &batches{}, c)
@@ -332,9 +329,13 @@ type Running struct {
 
 // CancelOf cancels a query that a token runs. Any other one does not exist for it, also not those of
 // its own person.
-func (s *Service) CancelOf(ctx context.Context, token server.Token, id string) error {
-	var own bool
-	err := s.db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.executions WHERE id = $1 AND token_id = $2 AND status = 'running')", id, token.ID).Scan(&own)
+func (s *Service) CancelOf(r *http.Request, id string) error {
+	now, err := s.recheck.Again(r, s.db)
+	if err != nil {
+		return err
+	}
+	ctx, token, own := now.Context(), server.CurrentToken(now.Context()), false
+	err = s.db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.executions WHERE id = $1 AND token_id = $2 AND status = 'running')", id, token.ID).Scan(&own)
 	if err != nil {
 		return fmt.Errorf("find what a token runs: %w", err)
 	}

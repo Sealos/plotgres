@@ -69,6 +69,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
   const [errors, setErrors] = useState<FormErrors>();
   const isFixed = settings.enabled_source === "environment";
   const isTimeFixed = settings.max_days_source === "environment";
+  const isPauseFixed = settings.sign_in_days_source === "environment";
   const isMcpFixed = settings.mcp_source === "environment";
 
   async function save(values: FormData) {
@@ -79,6 +80,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
         body: {
           ...(isFixed ? {} : { enabled: values.has("enabled") }),
           ...(isTimeFixed ? {} : { max_days: Number(textOf(values, "max_days")) }),
+          ...(isPauseFixed ? {} : { sign_in_days: Number(textOf(values, "sign_in_days")) }),
           ...(isMcpFixed ? {} : { mcp: values.has("mcp") }),
         },
       });
@@ -86,7 +88,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
       toast("success", saved.enabled ? "Saved. Access tokens are allowed." : "Saved. No access token works.");
       onChange(saved);
     } catch (error) {
-      setErrors(toFormErrors(error, { invalid_max_days: "max_days" }));
+      setErrors(toFormErrors(error, { invalid_max_days: "max_days", invalid_sign_in_days: "sign_in_days" }));
     }
     setPending(false);
   }
@@ -119,8 +121,24 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           disabled={isTimeFixed}
           hint={isTimeFixed ? byServer("PLOTGRES_API_TOKEN_MAX_DAYS") : "For new tokens. Those that exist keep their end."}
         />
+        <TextField
+          name="sign_in_days"
+          label="Pause tokens after days without a sign-in"
+          type="number"
+          min={0}
+          max={3650}
+          required
+          defaultValue={String(settings.sign_in_days)}
+          disabled={isPauseFixed}
+          hint={isPauseFixed ? byServer("PLOTGRES_API_TOKEN_SIGN_IN_DAYS") : "For people who sign in only through a provider, because Plotgres does not hear when they leave. Signing in makes their tokens work again. 0 turns it off."}
+        />
+        {settings.sign_in_days === 0 && (
+          <p>
+            <strong>Tokens never pause.</strong> Whoever leaves and is only removed at the provider keeps their access through a token, until you deactivate them in Plotgres too.
+          </p>
+        )}
       </FormFields>
-      {!(isFixed && isTimeFixed && isMcpFixed) && <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>}
+      {!(isFixed && isTimeFixed && isPauseFixed && isMcpFixed) && <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>}
     </Form>
   );
 }

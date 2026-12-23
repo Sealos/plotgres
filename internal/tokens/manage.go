@@ -58,10 +58,51 @@ type tokenBody struct {
 	ExpiresAt  time.Time    `json:"expires_at"`
 	LastUsedAt *time.Time   `json:"last_used_at"`
 	Expired    bool         `json:"expired"`
+	// PausesAt is when it stops until its person signs in again. It is nil if that does not happen, or is not known here,
+	// see addPauses.
+	PausesAt *time.Time `json:"pauses_at"`
+	Paused   bool       `json:"paused"`
 }
 
-// find returns the tokens for which a condition is true, whose alias is t, the newest first.
-func find(ctx context.Context, db access.DB, condition string, args ...any) ([]tokenBody, error) {
+// addPauses completes tokens for who reads the list.
+func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBody) error {
+	people := []string{}
+	for _, t := range tokens {
+		if t.User != nil {
+			people = append(people, t.User.ID)
+		}
+	}
+	fixed := s.token()
+	rows, _ := db.Query(ctx, `
+		SELECT id, at, coalesce(at <= now(), false) FROM (SELECT u.id::text, `+access.TokenPausesAt(access.TokenTerms{SignInDays: "$2::integer", OnlyProviders: "$3::boolean"})+` AS at
+			FROM plotgres.users u, plotgres.instance_settings i WHERE u.id = ANY ($1)) u`, people, fixed.SignInDays, fixed.PasswordsOff)
+	type pause struct {
+		at     *time.Time
+		paused bool
+	}
+	var (
+		id    string
+		next  pause
+		known = map[string]pause{}
+	)
+	_, err := pgx.ForEachRow(rows, []any{&id, &next.at, &next.paused}, func() error {
+		known[id] = next
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("find when tokens pause: %w", err)
+	}
+	for i, t := range tokens {
+		if t.User != nil {
+			tokens[i].PausesAt, tokens[i].Paused = known[t.User.ID].at, known[t.User.ID].paused
+		}
+	}
+	return nil
+}
+
+// find returns the tokens for which a condition is true, whose alias is t, the newest first. Its first
+// argument is $2. Without a limit, it is all of them.
+func find(ctx context.Context, db access.DB, condition string, limit *int, args ...any) ([]tokenBody, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT t.id::text, t.name, ARRAY(SELECT scope FROM plotgres.api_token_scopes s WHERE s.token_id = t.id ORDER BY scope),
 			u.id::text, u.name, t.role, m.id::text, m.name, t.created_at, t.expires_at, t.last_used_at, t.expires_at <= now(), g.ids, g.names, g.levels
@@ -73,7 +114,7 @@ func find(ctx context.Context, db access.DB, condition string, args ...any) ([]t
 				array_agg(a.access ORDER BY lower(c.name), c.id) AS levels
 			FROM plotgres.api_token_grants a JOIN plotgres.connections c ON c.id = a.connection_id WHERE a.token_id = t.id) g
 		WHERE `+condition+`
-		ORDER BY t.created_at DESC, t.id DESC LIMIT `+fmt.Sprint(maxPersonal*4), args...)
+		ORDER BY t.created_at DESC, t.id DESC LIMIT $1`, append([]any{limit}, args...)...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t tokenBody, err error) {
 		var (
 			userID, user, makerID, maker *string
@@ -103,7 +144,10 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	found, err := find(ctx, s.db, "t.user_id = $1", user.ID)
+	found, err := find(ctx, s.db, "t.user_id = $2", nil, user.ID)
+	if err == nil {
+		err = s.addPauses(ctx, s.db, found)
+	}
 	return struct {
 		Enabled bool `json:"enabled"`
 		MCP     bool `json:"mcp"`
@@ -138,9 +182,13 @@ func (s *Service) listAll(r *http.Request) (any, error) {
 		if timeErr != nil || idErr != nil {
 			return nil, server.ErrInvalidCursor
 		}
-		condition, args = "(t.created_at, t.id) < ($1, $2)", []any{at, id}
+		condition, args = "(t.created_at, t.id) < ($2, $3)", []any{at, id}
 	}
-	found, err := find(r.Context(), s.db, condition, args...)
+	most := pageSize + 1
+	found, err := find(r.Context(), s.db, condition, &most, args...)
+	if err == nil {
+		err = s.addPauses(r.Context(), s.db, found)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +401,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefi
 		if _, err := tx.Exec(ctx, "INSERT INTO plotgres.api_token_scopes (token_id, scope) SELECT $1, unnest($2::text[])", row.id, in.Scopes); err != nil {
 			return err
 		}
-		found, err := find(ctx, tx, "t.id = $1", row.id)
+		found, err := find(ctx, tx, "t.id = $2", nil, row.id)
+		if err == nil {
+			err = s.addPauses(ctx, tx, found)
+		}
 		if err != nil {
 			return err
 		}
@@ -419,7 +470,7 @@ func (s *Service) revoke(r *http.Request, whose func(server.User) (condition str
 		if err != nil {
 			return err
 		}
-		found, err := find(ctx, tx, "t.id = $1", id)
+		found, err := find(ctx, tx, "t.id = $2", nil, id)
 		if err != nil {
 			return err
 		}
@@ -439,7 +490,7 @@ func (s *Service) revoke(r *http.Request, whose func(server.User) (condition str
 // has locked the person, so none is made at the same time. It can be on a public route, or no request at
 // all: then nobody is named as the one who did it.
 func RevokeAllOf(ctx context.Context, tx pgx.Tx, userID string) error {
-	found, err := find(ctx, tx, "t.user_id = $1", userID)
+	found, err := find(ctx, tx, "t.user_id = $2", nil, userID)
 	if err != nil {
 		return err
 	}
