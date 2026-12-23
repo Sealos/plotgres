@@ -16,12 +16,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Sealos/plotgres/internal/store/schema"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 func open(t *testing.T, databaseURL string) *Store {
 	t.Helper()
-	s, err := Open(t.Context(), databaseURL)
+	s, err := Open(t.Context(), databaseURL, testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +35,17 @@ func open(t *testing.T, databaseURL string) *Store {
 
 func newPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(t.Context(), testdb.New(t))
+	return poolFor(t, testdb.New(t))
+}
+
+func poolFor(t *testing.T, databaseURL string) *pgxpool.Pool {
+	t.Helper()
+	config, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema.Use(config.ConnConfig, testdb.Schema())
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,11 +112,7 @@ func TestMigrationIgnoresTimeoutsOfTheRole(t *testing.T) {
 	t.Parallel()
 	databaseURL := testdb.New(t)
 	settings := []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout"}
-	pool, err := pgxpool.New(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
+	pool := poolFor(t, databaseURL)
 	if scalar[bool](t, pool, "SELECT current_setting('server_version_num')::integer >= 170000") {
 		settings = append(settings, "transaction_timeout")
 	}
@@ -130,12 +137,10 @@ func testConcurrentMigration(t *testing.T, databaseURL string, step time.Duratio
 	errs := make([]error, 4)
 	for i := range errs {
 		// Separate pools, as separate processes would have.
-		pool, err := pgxpool.New(t.Context(), databaseURL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(pool.Close)
-		wg.Go(func() { errs[i] = migrate(t.Context(), pool, migrations, slog.New(slog.DiscardHandler)) })
+		pool := poolFor(t, databaseURL)
+		wg.Go(func() {
+			errs[i] = migrate(t.Context(), pool, testdb.Schema(), migrations, slog.New(slog.DiscardHandler))
+		})
 	}
 	wg.Wait()
 
@@ -144,11 +149,7 @@ func testConcurrentMigration(t *testing.T, databaseURL string, step time.Duratio
 			t.Errorf("instance %d: %v", i, err)
 		}
 	}
-	pool, err := pgxpool.New(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
+	pool := poolFor(t, databaseURL)
 	if got := scalar[int](t, pool, "SELECT count(*) FROM plotgres.schema_migrations"); got != len(migrations) {
 		t.Errorf("%d migrations recorded, want %d", got, len(migrations))
 	}
@@ -160,7 +161,7 @@ func TestFailedMigrationLeavesNoTrace(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 
 	broken := fixture(t, "CREATE TABLE plotgres.a (id integer);", "CREATE TABLE plotgres.b (id integer); SELECT 1/0;")
-	err := migrate(t.Context(), pool, broken, logger)
+	err := migrate(t.Context(), pool, testdb.Schema(), broken, logger)
 	if err == nil || !strings.Contains(err.Error(), "0003_step") {
 		t.Fatalf("error = %v, want one naming 0003_step", err)
 	}
@@ -172,7 +173,7 @@ func TestFailedMigrationLeavesNoTrace(t *testing.T) {
 	}
 
 	fixed := fixture(t, "CREATE TABLE plotgres.a (id integer);", "CREATE TABLE plotgres.b (id integer);")
-	if err := migrate(t.Context(), pool, fixed, logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), fixed, logger); err != nil {
 		t.Errorf("a corrected migration did not apply: %v", err)
 	}
 }
@@ -181,7 +182,7 @@ func TestMigrateRejectsForeignHistory(t *testing.T) {
 	t.Parallel()
 	pool := newPool(t)
 	logger := slog.New(slog.DiscardHandler)
-	if err := migrate(t.Context(), pool, fixture(t, "SELECT 1;"), logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), fixture(t, "SELECT 1;"), logger); err != nil {
 		t.Fatal(err)
 	}
 
@@ -194,7 +195,7 @@ func TestMigrateRejectsForeignHistory(t *testing.T) {
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			err := migrate(t.Context(), pool, test.migrations, logger)
+			err := migrate(t.Context(), pool, testdb.Schema(), test.migrations, logger)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Errorf("error = %v, want %q", err, test.want)
 			}
@@ -229,7 +230,7 @@ func TestMigrateIntoExistingSchemaWithoutCreatePrivilege(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restricted.Close()
-	if err := migrate(t.Context(), restricted, fixture(t), slog.New(slog.DiscardHandler)); err != nil {
+	if err := migrate(t.Context(), restricted, testdb.Schema(), fixture(t), slog.New(slog.DiscardHandler)); err != nil {
 		t.Error(err)
 	}
 }
@@ -255,7 +256,7 @@ func TestLastSignInComesFromExistingSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(t.Context(), pool, migrations[:6], logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations[:6], logger); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `
@@ -268,7 +269,7 @@ func TestLastSignInComesFromExistingSessions(t *testing.T) {
 		FROM people, unnest(ARRAY['2026-01-02', '2026-01-03', '2026-01-01']::timestamptz[]) AS day WHERE name = 'A'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations, logger); err != nil {
 		t.Fatal(err)
 	}
 	if !scalar[bool](t, pool, "SELECT last_sign_in_at = '2026-01-03'::timestamptz FROM plotgres.users WHERE name = 'A'") {
@@ -289,7 +290,7 @@ func TestEmailDoesNotConnectWhoWasDeactivatedBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := slices.IndexFunc(migrations, func(m migration) bool { return strings.Contains(m.name, "create_user_identities") })
-	if err := migrate(t.Context(), pool, migrations[:before], logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations[:before], logger); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `
@@ -309,7 +310,7 @@ func TestEmailDoesNotConnectWhoWasDeactivatedBefore(t *testing.T) {
 		SELECT id, 1, CASE name WHEN 'always active' THEN 'role' ELSE 'active' END, 'true', 'false' FROM e`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations, logger); err != nil {
 		t.Fatal(err)
 	}
 	const all = "SELECT string_agg(name, ', ' ORDER BY name) FROM plotgres.users WHERE connect_by_email"
@@ -327,7 +328,7 @@ func TestBuilderComesToExistingQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(t.Context(), pool, migrations[:8], logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations[:8], logger); err != nil {
 		t.Fatal(err)
 	}
 	const add = `
@@ -350,7 +351,7 @@ func TestBuilderComesToExistingQuestions(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), add, "builder", nil); err == nil {
 		t.Fatal("there were built questions before")
 	}
-	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations, logger); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), add, "builder", nil); err != nil {
@@ -375,7 +376,7 @@ func TestExistingConnectionsKeepTheirRoles(t *testing.T) {
 	}
 	next := slices.IndexFunc(migrations, func(m migration) bool { return m.name == "allow_server_programs" })
 	pool, logger := newPool(t), slog.New(slog.DiscardHandler)
-	if err := migrate(t.Context(), pool, migrations[:next], logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations[:next], logger); err != nil {
 		t.Fatal(err)
 	}
 	const insert = `INSERT INTO plotgres.connections (name, host, port, database, username, tls_mode, max_connections, statement_timeout_seconds,
@@ -384,7 +385,7 @@ func TestExistingConnectionsKeepTheirRoles(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), insert); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+	if err := migrate(t.Context(), pool, testdb.Schema(), migrations, logger); err != nil {
 		t.Fatal(err)
 	}
 	if !scalar[bool](t, pool, "SELECT allow_server_programs FROM plotgres.connections") {

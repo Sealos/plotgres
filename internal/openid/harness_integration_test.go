@@ -206,7 +206,7 @@ func openApp(t *testing.T, databaseURL string, methods config.SignIn, google, mi
 	t.Helper()
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
-	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, databaseURL, url.Values{"connect_timeout": {"60"}}))
+	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, databaseURL, url.Values{"connect_timeout": {"60"}}), testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}

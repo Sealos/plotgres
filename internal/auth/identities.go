@@ -237,10 +237,9 @@ func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, prov
 
 // lockIdentities makes sign-ins through providers and additions of identities run one after
 // the other. Otherwise two first sign-ins of the same person could both find nothing. It
-// always comes before the lock of a user, and is held only for a few statements. The number
-// stands for nothing else.
+// always comes before the lock of a user, and is held only for a few statements.
 func lockIdentities(ctx context.Context, tx pgx.Tx) error {
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7203684113)"); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres sign-ins through providers', 0))"); err != nil {
 		return fmt.Errorf("wait for other sign-ins through providers: %w", err)
 	}
 	return nil

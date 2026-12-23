@@ -294,7 +294,7 @@ func TestIdentitiesAreLockedBeforeTheUser(t *testing.T) {
 		eventually(t, "the sign-in waits for the user", func() bool {
 			return countLocks("pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 1
 		})
-		if n := countLocks("pg_locks WHERE locktype = 'advisory' AND granted AND "+here+" AND (classid::bigint << 32) + objid::bigint = $1", 7203684113); n != 1 {
+		if n := countLocks("pg_locks WHERE locktype = 'advisory' AND granted AND " + here + " AND (classid::bigint << 32) + objid::bigint = hashtextextended('plotgres sign-ins through providers', 0)"); n != 1 {
 			t.Errorf("%d locks for identities are held", n)
 		}
 		return nil

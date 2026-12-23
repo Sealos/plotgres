@@ -342,7 +342,8 @@ func (b *compiler) relation(part, alias, schema, table string, r relation) strin
 			b.fail(part+".alias", "is already used")
 		}
 	}
-	// The catalog does not list these either. This is a second barrier.
+	// The catalog does not list these either. This is a second barrier. It does not know the
+	// schemas of Plotgres that have another name, but the catalog recognises them.
 	if strings.HasPrefix(schema, "pg_") || schema == "information_schema" || schema == "plotgres" {
 		b.fail(part+".schema", "is not available in the query builder")
 	} else if r.table = findTable(b.catalog, schema, table); r.table == nil {

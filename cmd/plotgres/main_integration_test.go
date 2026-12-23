@@ -16,13 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
+	"github.com/Sealos/plotgres/internal/store/schema"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
-
-// migrationLock is the key in internal/store/migrate.go, which never changes.
-const migrationLock int64 = 0x706c6f7467726573
 
 func environment(t *testing.T, databaseURL string) func(string) string {
 	t.Helper()
@@ -34,9 +30,10 @@ func environment(t *testing.T, databaseURL string) func(string) string {
 	defer func() { _ = listener.Close() }()
 
 	values := map[string]string{
-		"DATABASE_URL":            databaseURL,
-		"PLOTGRES_ENCRYPTION_KEY": base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"PLOTGRES_LISTEN_ADDRESS": listener.Addr().String(),
+		"DATABASE_URL":             databaseURL,
+		"PLOTGRES_ENCRYPTION_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"PLOTGRES_LISTEN_ADDRESS":  listener.Addr().String(),
+		"PLOTGRES_DATABASE_SCHEMA": testdb.Schema(),
 	}
 	return func(name string) string { return values[name] }
 }
@@ -126,11 +123,8 @@ func awaitReady(t *testing.T, status func(string) int) {
 // is called.
 func holdMigrationLock(t *testing.T, databaseURL string) (release func()) {
 	t.Helper()
-	conn, err := pgx.Connect(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(t.Context(), "SELECT pg_advisory_lock($1)", migrationLock); err != nil {
+	conn := testdb.Connect(t, databaseURL, testdb.Schema())
+	if _, err := conn.Exec(t.Context(), "SELECT pg_advisory_lock($1)", schema.LockKey(testdb.Schema())); err != nil {
 		t.Fatal(err)
 	}
 	return func() { _ = conn.Close(context.Background()) }
@@ -170,11 +164,7 @@ func TestReadyOnlyOnceTheSetupTokenIsLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conn, err := pgx.Connect(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(context.Background()) }()
+	conn := testdb.Connect(t, databaseURL, testdb.Schema())
 	tx, err := conn.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -251,16 +241,12 @@ func TestStoppingWhileMigratingIsNotAFailure(t *testing.T) {
 
 func TestFailedMigrationStopsTheServer(t *testing.T) {
 	databaseURL := testdb.New(t)
-	conn, err := pgx.Connect(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(context.Background()) }()
+	conn := testdb.Connect(t, databaseURL, testdb.Schema())
 	// A history table of another shape.
 	if _, err := conn.Exec(t.Context(), "CREATE SCHEMA plotgres CREATE TABLE schema_migrations (id integer)"); err != nil {
 		t.Fatal(err)
 	}
-	err = run(t.Context(), nil, environment(t, databaseURL), io.Discard, io.Discard)
+	err := run(t.Context(), nil, environment(t, databaseURL), io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "migrate the metadata database") {
 		t.Errorf("error = %v", err)
 	}
@@ -285,11 +271,7 @@ func TestPasswordLinkCommand(t *testing.T) {
 	if err := <-stopped; err != nil {
 		t.Fatal(err)
 	}
-	conn, err := pgx.Connect(t.Context(), databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(context.Background())
+	conn := testdb.Connect(t, databaseURL, testdb.Schema())
 	if _, err := conn.Exec(t.Context(), `INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ('ada@example.com', 'Ada', 'administrator', '$argon2id$none')`); err != nil {
 		t.Fatal(err)
 	}

@@ -90,6 +90,11 @@ jobs:
         run: make oidc-up
       - if: steps.changes.outputs.code == 'true'
         run: go test -race -count=1 -tags integration ./...
+      # The same tests, with a name of the schema that needs quotes.
+      - if: steps.changes.outputs.code == 'true'
+        run: go test -race -count=1 -tags integration ./cmd/plotgres ./internal/store
+        env:
+          PLOTGRES_TEST_DATABASE_SCHEMA: My "BI" data
 
   web:
     runs-on: ubuntu-24.04

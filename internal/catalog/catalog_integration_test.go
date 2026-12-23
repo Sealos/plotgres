@@ -152,7 +152,9 @@ func TestObjectKinds(t *testing.T) {
 		CREATE TABLE partition_a PARTITION OF partitioned FOR VALUES IN ('a') PARTITION BY RANGE (id);
 		CREATE TABLE partition_a_1 PARTITION OF partition_a FOR VALUES FROM (0) TO (10);
 		CREATE TABLE inherited () INHERITS (plain);
-		CREATE SCHEMA plotgres; CREATE TABLE plotgres.users (id integer);`)
+		CREATE SCHEMA plotgres; CREATE TABLE plotgres.users (id integer);
+		CREATE SCHEMA "My ""BI"" data"; CREATE TABLE "My ""BI"" data".users (id integer);
+		CREATE TABLE "My ""BI"" data".schema_migrations (checksum bytea); CREATE TABLE "My ""BI"" data".instance_settings (setup_token_hash bytea);`)
 	c := mustLoad(t, conn)
 
 	kinds := map[string]Kind{}

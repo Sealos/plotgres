@@ -67,6 +67,28 @@ func TestLoadOverrides(t *testing.T) {
 	}
 }
 
+func TestLoadDatabaseSchema(t *testing.T) {
+	const name = "PLOTGRES_DATABASE_SCHEMA"
+	for value, want := range map[string]string{"": "plotgres", `My "BI" data`: `My "BI" data`} {
+		if cfg, err := Load(env(map[string]string{name: value})); err != nil || cfg.DatabaseSchema != want {
+			t.Errorf("%q gives %q, %v", value, cfg.DatabaseSchema, err)
+		}
+	}
+	for _, value := range []string{" ", "pg_bi", "information_schema", "public", strings.Repeat("a", 64)} {
+		if _, err := Load(env(map[string]string{name: value})); err == nil || !strings.Contains(err.Error(), name+" must") {
+			t.Errorf("%q gives %v", value, err)
+		}
+	}
+	// Set to nothing is a mistake, but only here.
+	t.Setenv("DATABASE_URL", testURL)
+	t.Setenv("PLOTGRES_ENCRYPTION_KEY", testKey)
+	t.Setenv("PLOTGRES_LOG_LEVEL", "")
+	t.Setenv(name, "")
+	if _, err := Load(Getenv); err == nil || !strings.Contains(err.Error(), name+" must not be empty") || strings.Contains(err.Error(), "LOG_LEVEL") {
+		t.Errorf("an empty value gives %v", err)
+	}
+}
+
 func TestLoadExportLimits(t *testing.T) {
 	cfg, err := Load(env(nil))
 	if err != nil || cfg.ExportRows != 1_000_000 || cfg.ExportMegabytes != 1000 {
