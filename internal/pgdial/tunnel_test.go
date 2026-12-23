@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"errors"
 	"net"
@@ -237,6 +238,60 @@ func TestAServerThatTakesNothingCannotKeepTheTunnel(t *testing.T) {
 	}
 	_ = conn.Close()
 	eventually(t, "the tunnel closes", func() bool { return d.tunnels.count() == 0 })
+}
+
+func TestAStuckTunnelGetsNoNewSessions(t *testing.T) {
+	server, database := testssh.New(t), newFakeServer(t, nil)
+	d, destination := NewDialer(nil, nil), through(server, database)
+	healthy, err := d.dialThrough(t.Context(), destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Behave(testssh.Behavior{Stuck: true})
+	stuck, err := d.dialThrough(t.Context(), destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = stuck.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+	for err == nil {
+		_, err = stuck.Write(make([]byte, 1<<16))
+	}
+	_ = stuck.Close()
+	eventually(t, "the tunnel is retired", func() bool { return d.tunnels.count() == 0 })
+	// The other session goes on.
+	if _, err := healthy.Write([]byte{0, 0, 0, 8, 4, 210, 22, 47}); err != nil {
+		t.Error(err)
+	}
+	if n, err := healthy.Read(make([]byte, 1)); n != 1 || err != nil {
+		t.Errorf("the other session ended: %v", err)
+	}
+	_ = healthy.Close()
+}
+
+func TestNothingUsesSHA1(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(key, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, host := testssh.NewKey(t)
+	settings := Tunnel{Host: "bastion", Port: 22, Username: "tunnel", HostKey: testssh.PublicLine(host.PublicKey()), Key: config.NewSecret(pem.EncodeToMemory(block))}
+	cfg, err := settings.clientConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.MACs) == 0 || len(cfg.KeyExchanges) == 0 || strings.Contains(strings.Join(append(cfg.MACs, cfg.KeyExchanges...), " "), "sha1") {
+		t.Errorf("algorithms: %v %v", cfg.MACs, cfg.KeyExchanges)
+	}
+	// Against a server that takes RSA keys and nothing else.
+	server := testssh.NewFor(t, config.NewSecret(pem.EncodeToMemory(block)))
+	destination := through(server, newFakeServer(t, nil))
+	if _, err := connect(t, NewDialer(nil, nil), destination); err != nil {
+		t.Errorf("RSA key: %v (%v)", err, errors.Unwrap(err))
+	}
 }
 
 func TestWhoeverGivesUpDoesNotStopTheOthers(t *testing.T) {

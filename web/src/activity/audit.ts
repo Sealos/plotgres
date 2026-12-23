@@ -126,6 +126,7 @@ const fieldNames: Record<string, string> = {
   username: "Database user",
   tls_mode: "TLS mode",
   ca_certificate: "CA certificate",
+  client_certificate: "Client certificate",
   client_key: "Key of the client certificate",
   ssh_host: "SSH host",
   ssh_port: "SSH port",

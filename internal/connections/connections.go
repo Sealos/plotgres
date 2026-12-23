@@ -286,8 +286,14 @@ func (c settings) connection(id string, s secrets) query.Connection {
 }
 
 // secretsFor returns the secrets of a request, and the stored ones for those that it does not
-// send. Of a stored connection without a request, in is empty.
+// send but needs. Without a request, in has only the settings of c.
 func (s *Service) secretsFor(c record, in input) (found secrets, err error) {
+	if in.ClientCertificate == "" {
+		c.clientKey = nil
+	}
+	if in.SSHHost == "" {
+		c.sshKey = nil
+	}
 	if found.password, err = s.reveal(in.Password, c.password, c.binding(c.ID), errPasswordUnreadable); err != nil {
 		return found, err
 	}
@@ -319,7 +325,7 @@ func (s *Service) Load(ctx context.Context, id string) (query.Connection, error)
 	if err != nil {
 		return query.Connection{}, err
 	}
-	found, err := s.secretsFor(c, input{})
+	found, err := s.secretsFor(c, input{settings: c.settings})
 	if err != nil {
 		s.logger.LogAttrs(ctx, slog.LevelError, "secret of a connection unreadable", append(server.RequestAttrs(ctx),
 			slog.String("connection_id", id), slog.Any("error", err))...)
@@ -746,11 +752,11 @@ func (in input) reusable(c record) error {
 	if in.SSHKey == nil && in.SSHHost != "" && (c.sshKey == nil || c.tunnelSettings.binding(c.ID) != in.tunnelSettings.binding(c.ID)) {
 		return errSSHKeyRequired
 	}
-	if in.Password == nil && c.password != nil && c.binding(c.ID) != in.settings.binding(c.ID) {
+	if in.Password == nil && c.password != nil && c.binding(c.ID) != in.binding(c.ID) {
 		return errPasswordRequired
 	}
 	if in.ClientKey == nil && in.ClientCertificate != "" &&
-		(c.clientKey == nil || c.clientKeyBinding(c.ID) != in.settings.clientKeyBinding(c.ID)) {
+		(c.clientKey == nil || c.clientKeyBinding(c.ID) != in.clientKeyBinding(c.ID)) {
 		return errClientKeyRequired
 	}
 	return nil

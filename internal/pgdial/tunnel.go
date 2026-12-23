@@ -77,10 +77,14 @@ func (t Tunnel) clientConfig() (*ssh.ClientConfig, error) {
 	if err != nil {
 		return nil, InvalidError("the SSH key must be a private key without a passphrase, in the form of OpenSSH or PEM")
 	}
-	// Only algorithms that are safe today: those of the library include none with SHA-1 here.
-	safe := ssh.SupportedAlgorithms()
+	if several, ok := signer.(ssh.AlgorithmSigner); ok && signer.PublicKey().Type() == ssh.KeyAlgoRSA {
+		// Otherwise it signs with SHA-1 for a server that does not say what it takes.
+		if signer, err = ssh.NewSignerWithAlgorithms(several, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}); err != nil {
+			return nil, InvalidError("this SSH key cannot be used")
+		}
+	}
 	return &ssh.ClientConfig{
-		Config:        ssh.Config{KeyExchanges: safe.KeyExchanges, Ciphers: safe.Ciphers, MACs: safe.MACs},
+		Config:        safeAlgorithms(),
 		User:          t.Username,
 		Auth:          []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		ClientVersion: sshVersion,
@@ -93,6 +97,15 @@ func (t Tunnel) clientConfig() (*ssh.ClientConfig, error) {
 			return nil
 		},
 	}, nil
+}
+
+// safeAlgorithms are those of the library without SHA-1.
+func safeAlgorithms() ssh.Config {
+	all := ssh.SupportedAlgorithms()
+	hasSHA1 := func(name string) bool { return strings.Contains(name, "sha1") }
+	return ssh.Config{
+		KeyExchanges: slices.DeleteFunc(all.KeyExchanges, hasSHA1), Ciphers: all.Ciphers, MACs: slices.DeleteFunc(all.MACs, hasSHA1),
+	}
 }
 
 func hostKeyAlgorithms(key ssh.PublicKey) []string {
@@ -180,11 +193,10 @@ func (d *Dialer) HostKey(ctx context.Context, host string, port uint16) (key, fi
 		return "", "", unreachableSSH(err)
 	}
 	defer closeWith(ctx, conn)()
-	safe := ssh.SupportedAlgorithms()
 	enough := errors.New("the key is known")
 	var shown ssh.PublicKey
 	_, _, _, err = ssh.NewClientConn(conn, net.JoinHostPort(host, strconv.Itoa(int(port))), &ssh.ClientConfig{
-		Config:            ssh.Config{KeyExchanges: safe.KeyExchanges, Ciphers: safe.Ciphers, MACs: safe.MACs},
+		Config:            safeAlgorithms(),
 		User:              "plotgres",
 		ClientVersion:     sshVersion,
 		HostKeyAlgorithms: []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256},
@@ -285,6 +297,13 @@ func (all *tunnels) forget(t *tunnel) {
 	if all.open[t.key] == t {
 		delete(all.open, t.key)
 	}
+}
+
+// retire lets the sessions go on, but no new one use the tunnel.
+func (t *tunnel) retire() {
+	t.owner.mu.Lock()
+	defer t.owner.mu.Unlock()
+	t.owner.forget(t)
 }
 
 func (t *tunnel) broke() {
@@ -422,7 +441,7 @@ func (t *tunnel) dial(ctx context.Context, target Target) (net.Conn, error) {
 		t.broke()
 		return nil, &Error{SSHUnreachable, errors.Join(errBroken, err)}
 	}
-	return newChannelConn(channel, throughAddress(address), t.leave), nil
+	return newChannelConn(channel, throughAddress(address), t.retire, t.leave), nil
 }
 
 // endsInNumber is for names that many systems read as an IPv4 address, such as 2852039166,
@@ -457,11 +476,16 @@ type channelConn struct {
 	net.Conn // our end of the pipe
 	remote   throughAddress
 	leave    func()
+	// retire is for a server that does not let go of the channel. What waits for it ends only
+	// with the tunnel, which must not go on for ever with ever more of that.
+	retire func()
+	copied chan struct{} // closed when nothing waits for the channel any more
 }
 
-func newChannelConn(channel net.Conn, remote throughAddress, leave func()) net.Conn {
+func newChannelConn(channel net.Conn, remote throughAddress, retire, leave func()) net.Conn {
 	ours, theirs := net.Pipe()
-	c := &channelConn{Conn: ours, remote: remote, leave: sync.OnceFunc(leave)}
+	c := &channelConn{Conn: ours, remote: remote, leave: sync.OnceFunc(leave), retire: retire, copied: make(chan struct{})}
+	var copying sync.WaitGroup
 	forward := func(to io.Writer, from io.Reader) {
 		_, _ = io.Copy(to, from)
 		// Either end ends both: PostgreSQL never goes on in one direction.
@@ -469,15 +493,26 @@ func newChannelConn(channel net.Conn, remote throughAddress, leave func()) net.C
 		_ = theirs.Close()
 		c.leave()
 	}
-	go forward(theirs, channel)
-	go forward(channel, theirs)
+	copying.Go(func() { forward(theirs, channel) })
+	copying.Go(func() { forward(channel, theirs) })
+	go func() {
+		copying.Wait()
+		close(c.copied)
+	}()
 	return c
 }
 
 // Close lets what was written still leave. A server that takes nothing more cannot keep the
 // tunnel open by that.
 func (c *channelConn) Close() error {
-	time.AfterFunc(lingerTime, c.leave)
+	time.AfterFunc(lingerTime, func() {
+		select {
+		case <-c.copied:
+		default:
+			c.retire()
+		}
+		c.leave()
+	})
 	return c.Conn.Close()
 }
 

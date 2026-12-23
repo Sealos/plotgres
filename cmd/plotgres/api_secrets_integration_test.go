@@ -87,6 +87,9 @@ func TestClientKeyRules(t *testing.T) {
 	a.admin.send("PUT", path, keep("name", "Renamed")).want(http.StatusOK)
 	a.admin.send("POST", path+"/test", object{}).wantError(http.StatusUnprocessableEntity, "data_server_tls")
 
+	// Without the certificate, the stored key is not tried either.
+	a.admin.send("POST", path+"/test", object{"client_certificate": ""}).wantError(http.StatusUnprocessableEntity, "data_server_tls")
+
 	// Nobody who can write to the metadata can use the key with another certificate or elsewhere.
 	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.connections SET client_certificate = $2 WHERE id = $1", id, otherCertificate); err != nil {
 		t.Fatal(err)

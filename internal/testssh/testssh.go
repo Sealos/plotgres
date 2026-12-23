@@ -2,6 +2,7 @@
 package testssh
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -73,15 +74,24 @@ func (s *Server) Behave(b Behavior) {
 // New starts a server that ends with the test.
 func New(t *testing.T) *Server {
 	t.Helper()
-	s := &Server{}
+	key, _ := NewKey(t)
+	return NewFor(t, key)
+}
+
+// NewFor is New for a key of a kind that matters.
+func NewFor(t *testing.T, key config.Secret) *Server {
+	t.Helper()
+	s := &Server{UserKey: key}
 	_, s.HostKey = NewKey(t)
-	var user ssh.Signer
-	s.UserKey, user = NewKey(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	user, err := ssh.ParsePrivateKey(key.Reveal())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Port = uint16(listener.Addr().(*net.TCPAddr).Port)
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Port = uint16(listener.Addr().(*net.TCPAddr).Port) //nolint:gosec // A port fits.
 	t.Cleanup(func() {
 		_ = listener.Close()
 		s.Drop()
@@ -164,7 +174,7 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 }
 
 func (s *Server) forward(request ssh.NewChannel, address string, stuck bool) {
-	target, err := net.Dial("tcp", address)
+	target, err := new(net.Dialer).DialContext(context.Background(), "tcp", address)
 	if err != nil {
 		_ = request.Reject(ssh.ConnectionFailed, "no")
 		return
