@@ -23,8 +23,8 @@ type Source struct {
 	query catalog.Query
 	// tables are those that a built question names.
 	tables []catalog.Relation
-	// isUnsure is whether it is not known of which tables the stored result has rows.
-	isUnsure bool
+	// stored is why it is not known of which tables the stored result has rows.
+	stored catalog.Doubt
 }
 
 // SourceOf is what reads these tables, and nothing else.
@@ -114,7 +114,14 @@ func addStored(ctx context.Context, db access.DB, found map[string]Source) error
 		WHERE q.id = ANY ($1::uuid[]) AND EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id)`, slices.Collect(maps.Keys(found)))
 	_, err := pgx.ForEachRow(rows, []any{&id, &doubt, &oids, &schemas, &names}, func() error {
 		source := found[id]
-		source.isUnsure = doubt == nil || catalog.Doubt(*doubt) != catalog.NoDoubt
+		switch {
+		case doubt == nil:
+			source.stored = catalog.DoubtStored
+		case catalog.Doubt(*doubt) == catalog.DoubtTooMany:
+			source.stored = catalog.DoubtTooMany // The next run finds as many.
+		case catalog.Doubt(*doubt) != catalog.NoDoubt:
+			source.stored = catalog.DoubtStored
+		}
 		for i, oid := range oids {
 			source.query.Kept = append(source.query.Kept, catalog.KeptRelation{OID: oid, Schema: schemas[i], Name: names[i]})
 		}
@@ -155,8 +162,8 @@ func ReadsOf(r *http.Request, tables TableReader, connectionID string, sources m
 				}
 			}
 		}
-		if answer.Doubt == catalog.NoDoubt && sources[id].isUnsure {
-			answer.Doubt = catalog.DoubtStored
+		if answer.Doubt == catalog.NoDoubt {
+			answer.Doubt = sources[id].stored
 		}
 		found[id] = answer
 	}

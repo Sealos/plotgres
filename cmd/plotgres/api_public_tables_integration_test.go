@@ -493,6 +493,10 @@ func TestMarksOfStoredResults(t *testing.T) {
 	a.exec("DELETE FROM plotgres.question_result_tables")
 	a.admin.wantMarks("stored by an older version", connection, "orders pay ?stored")
 
+	// The next run finds as many, so nothing may promise that it helps.
+	a.exec("UPDATE plotgres.question_results SET tables_doubt = 'too_many'")
+	a.admin.wantMarks("stored with too many tables", connection, "orders pay ?too_many")
+
 	b := a.due()
 	a.await("the next run", func() bool {
 		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.question_results WHERE completed_at IS NOT NULL AND tables_doubt = ''") == 1
