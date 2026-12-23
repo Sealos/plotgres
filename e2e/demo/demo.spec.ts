@@ -171,18 +171,22 @@ test("the shop comes back after a query that crashes PGlite", async ({ page }) =
   await expect(page.getByRole("gridcell", { name: "12" })).toBeVisible();
 });
 
-test("leaving during the first start does not leave half an example", async ({ page }) => {
+test("leaving during the first start does not leave half an example", async ({ page, context }) => {
   // The log of the server says how far it is.
   for (const route of ["/api/setup", "/api/questions", "/api/dashboards"]) {
-    const reached = page.waitForEvent("console", (message) => message.text().includes(route));
-    await page.goto(demo);
-    await reached;
+    const visit = await context.newPage();
+    const reached = visit.waitForEvent("console", (message) => message.text().includes(route));
+    await visit.goto(demo);
+    // If the log arrives late, the example may be complete, and the next visits only open it.
+    await Promise.race([reached, note(visit).waitFor()]);
     // A slow computer: the database has time to store what is there, while the server is busy.
-    await page.workers().find((worker) => worker.url().includes("server.worker"))?.evaluate(() => {
+    await visit.workers().find((worker) => worker.url().includes("server.worker"))?.evaluate(() => {
       const end = Date.now() + 1000;
       while (Date.now() < end);
     });
+    await visit.close();
   }
+  problems.length = 0; // Firefox and WebKit report what was still loading when somebody left.
   await page.goto(demo);
   await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
   await expect(chart(page, "Revenue by country")).toBeVisible();
