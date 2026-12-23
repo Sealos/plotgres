@@ -14,8 +14,12 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
 | `GET` and `DELETE /api/account/sessions`, `DELETE /api/account/sessions/{id}` | any, for their own | |
 | `GET` and `POST /api/users`, `PATCH /api/users/{id}` | administrator | |
-| `POST /api/users/{id}/password-link`, `PUT /api/users/{id}/password`, `DELETE /api/users/{id}/sessions` | administrator | |
+| `POST /api/users/{id}/password-link`, `POST /api/users/{id}/invitation`, `PUT /api/users/{id}/password`, `DELETE /api/users/{id}/sessions` | administrator | |
 | `GET /api/users/{id}/connections` | administrator | |
+| `GET /api/sign-in`, `POST /api/sign-in/{provider}`, `POST /api/sign-in/{provider}/complete` | nobody needs to be signed in | |
+| `GET /api/account/identities`, `POST /api/account/identities/{provider}`, `DELETE /api/account/identities/{id}` | any, for their own | |
+| `GET /api/sign-in/settings` | administrator | |
+| `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
 | `POST /api/connections`, `PUT` and `DELETE /api/connections/{id}` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
@@ -27,13 +31,15 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/questions`, `GET /api/questions/{id}` | any | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
+| `GET /api/questions/{id}/schedule` | any | `view` |
+| `PUT /api/questions/{id}/schedule`, `DELETE /api/questions/{id}/schedule` | editor | the level to edit the question |
 | `GET /api/dashboards`, `GET /api/dashboards/{id}` | any | |
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
-| `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
+| `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
 | `GET /api/audit-events` | administrator | |
 | `GET /api/email`, `POST /api/email/test`, `GET /api/deliveries` | administrator | |
 
@@ -43,14 +49,16 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 
 ## Users
 
-- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link. With `"send_email": true` the link is sent to the user, and the answer does not have it.
+- `POST /api/users` takes `email`, `name` and `role`, and answers with the user and a `password_link`: `{"token", "expires_at"}`. With a `password` in the request, for scripts, there is no link. With `"send_email": true` the link is sent to the user, and the answer does not have it. While passwords are turned off, there is no link, and the message says how to sign in.
 - `POST /api/users/{id}/password-link` takes `{"has_password"}`, what the caller knows about the user, and is 409 `password_changed` if that is not true any more. Otherwise a new link for someone who seems to have no password could remove one that they have just chosen.
-- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link, or with 204 if `"send_email": true` asks to send it. For a deactivated user it is 409 `user_inactive`.
+- It resets a password. The old one stops working and every session of the user ends at once, not only when the link is used. It answers with the new link, or with 204 if `"send_email": true` asks to send it. `disconnect_providers` decides whether the sign-in providers of the user are disconnected too. The default is true if there is a password to reset, and false if there is none. For a deactivated user it is 409 `user_inactive`.
+- `PUT /api/users/{id}/password` takes `{"password"}`, for scripts. It ends every session and link of the user. It also disconnects their sign-in providers, unless `disconnect_providers` is false.
+- `POST /api/users/{id}/invitation` sends the message that says how to sign in once more, while passwords are turned off, and answers 204. It replaces one that still waits. It is 409 `signed_in_before` for someone who has signed in, 409 `email_does_not_connect` if their email cannot connect them any more, 409 `user_inactive` for a deactivated user, and 409 `password_sign_in_on` while passwords work. The errors of `send_email` below apply too.
 - The link that a person opens is `/choose-password#<token>`. The part after `#` never reaches a server or a proxy. A token is in no other answer and no log: only its hash is stored.
 - A link works once and for 24 hours. A newer link, a password that an administrator sets, a deactivation and a changed email or role end it, because whoever has it got it for the earlier address and role. A changed name does not. All tokens that do not work get the same 403 `invalid_password_link`, and count as failed attempts of their address, as failed sign-ins do.
-- `send_email` is 409 `email_not_configured` without email, and 422 `recipient_not_allowed` for a domain that may not get any. Then nothing changes.
-- `POST /api/password-reset` takes `{"email"}` and always answers 204, whether there is an account or not. If there is one, it gets a link that works for one hour. The password, the sessions and a link from an administrator stay until it is used. Too many requests from one address get 429 `too_many_requests`. `GET /api/setup` says in `password_reset` whether there is email.
-- `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in.
+- `send_email` is 409 `email_not_configured` without email, and 422 `recipient_not_allowed` for a domain that may not get any. While passwords are turned off, a new user is 422 `no_provider_for_email` if no provider can connect the email, with `send_email` or without, and so is an invitation. Then nothing changes.
+- `POST /api/password-reset` takes `{"email"}` and always answers 204, whether there is an account or not. If there is one, it gets a link that works for one hour, except if the user has no password and is connected to a provider. The password, the sessions and a link from an administrator stay until it is used. Too many requests from one address get 429 `too_many_requests`. `GET /api/setup` says in `password_reset` whether people can ask for one: there is email, and passwords are not turned off.
+- `POST /api/password-link/check` takes `{"token"}` and answers with the `email` and `name` of its user, without using it. `disconnects_providers` says whether using it disconnects sign-in providers: the user has some, and asked for the link. `POST /api/password-link` takes `{"token", "password"}`. It does not sign in. `disconnect_providers` decides about the providers. The default is true for a link that the user asked for, and false for one from an administrator.
 - `PATCH /api/users/{id}` changes `email`, `name`, `role` and `active`, and leaves out what stays. Deactivating ends all sessions. What the user made, and their grants, stay. A changed role applies to the next request.
 - What a user runs is cancelled within about a second if their session ended or expired, they were deactivated, or their role or access level is too low for it now. A request that was accepted before gets 401, 403 or 404 when its body arrives later.
 - The last administrator who can sign in cannot lose the role or be deactivated: 409 `last_administrator`. Someone who has not chosen a password yet (`has_password` is false) does not count.
@@ -61,6 +69,19 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `PUT /api/account/password` ends all of one's own sessions except the one that asks. That one gets a new cookie, and the old cookie stops working. What it runs, and requests that were accepted before, go on.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
 - A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.
+
+## Sign-in through a provider
+
+`{provider}` is `oidc`, `google` or `microsoft`. One that is not configured is 404. [Sign-in providers](sign-in.md) has the rules.
+
+1. `GET /api/sign-in` answers with `password`, whether passwords work, and `providers`, each with `id` and `name`.
+2. `POST /api/sign-in/{provider}` takes `{"return_to"}`, a path in Plotgres, and answers with the `url` of the provider. It sets a cookie that lasts 10 minutes. A `return_to` that leads elsewhere becomes `/`.
+3. The provider sends the browser to the page `/sign-in/{provider}/callback`, which passes `code`, `state`, `iss` and `error` on to `POST /api/sign-in/{provider}/complete`. This sets the session and answers with `return_to`. It works once, and only in the browser that started.
+
+- `POST /api/account/identities/{provider}` takes the current `password` and starts the same way. At the end, the provider is connected to the user who asked, if the session is still theirs. It is 401 `sign_in_required` if the session ended meanwhile, and 403 `other_person` if someone else is signed in.
+- With `DELETE`, an administrator also ends the sessions of the user. The email does not connect the user again. Nobody can disconnect their own last way in, with either route: 409 `only_way_in`.
+- `has_identity` of a user says whether they can sign in through a provider with the current settings, and `connected_providers` names all that are connected. `connect_by_email` says whether their email can connect the next sign-in. It becomes false with the first connection, a disconnection, a deactivation and an activation. `PATCH /api/users/{id}` with `allow_email`, the email of the user, makes it true. It is 409 `email_changed` if the user has another email, and 409 `user_inactive` if they are deactivated and not activated by the same request. `can_allow_email` says whether that would do anything.
+- While passwords are turned off, every route about them answers 403 `password_sign_in_off`, and `POST /api/users` answers without a `password_link`.
 
 ## Email
 
@@ -78,6 +99,7 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - Everyone else sees only `id`, `name` and `access`.
 - A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
 - `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
+- `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
 
 ## Schema
 
@@ -167,7 +189,7 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 
 - Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
-- The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead.
+- The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead. Both can have [`stored`](#stored-results).
 
 - A value is sent to PostgreSQL once for each place that uses it, so there are limits, also when a question is saved:
   - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
@@ -187,7 +209,7 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 {"row_count":2,"duration_ms":12.4,"truncated":false}
 ```
 
-1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it.
+1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it. If the result was stored, there is also `stored`, see [stored results](#stored-results).
 2. A line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
 3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. A query that fails before it has a row does not have this line.
 4. An array is a row. Each value is PostgreSQL's text, or `null`.
@@ -225,6 +247,16 @@ The `export` routes take the same bodies as `run`, and answer with a CSV file wi
 - A text that a spreadsheet would run as a formula gets a `'` in front.
 - This protects only a spreadsheet that separates the fields at commas. In some countries they expect semicolons, and then the second half of `a;=1+1`, or a new line inside of a text, can become a cell of its own and a formula. Fields with a semicolon or a tab are quoted, but this helps only in the first column. Their content is not changed, because lists and indented lines look the same. When you do not trust the data, import the file and choose the comma as the only separator instead of opening it.
 
+## Stored results
+
+A question with `"scheduled": true` runs on a [schedule](#schedule-of-a-question), and its last result with the default values is stored.
+
+- With `{"stored": true}` in the body, `run` answers with the stored result, if there is one for these values. Otherwise the query runs. `export` does the same, except if the stored result was cut at a limit of the connection.
+- Then the first line has `"stored": {"at": "2026-01-31T06:00:04Z", "old": false}`. `at` is when its query started. `old` is true if a newer one should be there by now, because the last run failed, is late or was paused. `problem` says why, for the owner of the schedule, administrators and those who may edit the question. No query runs, so there is no `execution_id` and there are no lines with `state`. The columns follow at once. `duration_ms` is that of the query at that time.
+- The access is checked as for a query, also while the rows are sent. If it ends, the last line has the error `sign_in_required`, `not_found` or `forbidden`, and an export is cut.
+- Without `stored`, the query runs. If it ends well and has the default values, its result replaces the stored one for everyone. One that was cancelled, or whose client left, does not.
+- If the result is replaced while it is read, the last line has the error `stored_result_replaced`. Send the request again.
+
 ## History
 
 Entries come newest first, at most 50 at a time, and fewer if they have more than 1 MB of SQL together. `next_before` is the value of `?before=` for the next page, and has no other meaning. What the user's current access does not allow is `null`: without `view` an entry has only its status, SQLSTATE, start and duration, and the SQL needs the level that its `kind` needs: `sql`, or `explore` if it was built.
@@ -233,17 +265,41 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
+`scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves these out.
+
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
 
 ## Schedules
 
-No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-scheduled-jobs.md) describes how they work.
+[ADR 11](adr/0011-scheduled-jobs.md) describes how they work.
+
+### Schedule of a question
+
+`PUT /api/questions/{id}/schedule` takes when the question runs, in the form of `schedule` below, and answers as `GET` does. It creates the schedule or changes it, and makes the user its owner. `DELETE` removes it with the stored result, and answers with 204, also if there is none.
+
+```json
+{
+  "schedule": {"frequency": "daily", "time": "07:00", "time_zone": "Europe/Rome"},
+  "owner": {"id": "5b1e…", "name": "Ada", "active": true},
+  "next_run_at": "2026-02-01T06:00:00Z", "paused": null, "last_run": null,
+  "result": {"at": "2026-01-31T06:00:04Z", "old": false, "row_count": 12},
+  "refusal": null
+}
+```
+
+- Without a schedule, everything is null. `refusal` says to those who could make one why there cannot be one.
+- `interval_minutes` is at least 5 here.
+- `error` in `last_run` is null for people who may not edit the question, unless they are the owner or an administrator.
+- `PUT` is refused with 422 `schedule_identity` if the connection tells the database who runs a query, `stored_results_forbidden` if an administrator does not allow it there, and `schedule_needs_defaults` if a required parameter has no default. It is refused with 409 `too_many_schedules` if the user has as many as [allowed](configuration.md#stored-results).
+
+### All schedules
 
 `GET /api/schedules` has all of them, those that run next first:
 
 ```json
 {
-  "id": "7c1d…", "kind": "example", "title": "Sales by month",
+  "id": "7c1d…", "kind": "question_result", "title": "Sales by month",
+  "subject": {"kind": "question", "id": "9d2b…", "name": "Sales by month"},
   "owner": {"id": "5b1e…", "name": "Ada", "active": true},
   "schedule": {"frequency": "weekly", "time": "08:30", "weekdays": [1, 5], "time_zone": "Europe/Rome"},
   "next_run_at": "2026-02-02T07:30:00Z",
@@ -256,7 +312,9 @@ No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-schedul
 ```
 
 - `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
-- `paused` is null, or has `at` and a `reason` for people: Plotgres stopped five times in a row while the job ran. The schedule then stands still until someone changes it, gives it to another owner or sends `POST /api/schedules/{id}/resume`, which answers with 204, also if it is not paused.
+- `paused` is null, or has `at` and a `reason` for people: an administrator paused it, or Plotgres stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the second case it also starts again when it is changed.
+- `POST /api/schedules/{id}/pause` and `resume` answer with 204, also if nothing changes. A run in progress goes on. Pausing does not stop an editor from deleting the schedule and making a new one: `forbid_stored_results` of the [connection](#connections) does.
+- `subject` is what the schedule is about. It is null for a kind that this version does not know.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
 - `last_run` is null before the first run, and once old runs are deleted. Its `error` is null while another attempt runs. Its `status` is `running`, `waiting` for another attempt, `succeeded`, `failed`, `canceled` because the owner was deactivated, or `replaced` because the next regular time came before it ended. `failures` counts the attempts that failed or were lost with their instance.
 - `PUT /api/schedules/{id}/owner` takes `{"owner_id"}` and answers with 204. Someone who is not active is refused with 422 `invalid_owner`, also if they are the owner already.
@@ -281,5 +339,5 @@ No feature uses schedules yet, so the lists are empty. [ADR 11](adr/0011-schedul
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
 - `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs` and the `owner` of a schedule.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `connection`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

@@ -8,8 +8,9 @@ import { usePageTitle } from "../ui/usePageTitle";
 import { AuditLog } from "./AuditLog";
 import { QueryHistory } from "./QueryHistory";
 import { RunningQueries } from "./RunningQueries";
+import { Schedules } from "./Schedules";
 
-const sections = ["running", "queries", "audit"] as const;
+const sections = ["running", "queries", "schedules", "audit"] as const;
 type Section = (typeof sections)[number];
 
 /** What everybody does and did, for administrators. */
@@ -31,6 +32,7 @@ export function ActivityPage() {
         tabs={[
           { id: "running", label: "Running now", content: <RunningQueries /> },
           { id: "queries", label: "Queries", content: <QueryHistory /> },
+          { id: "schedules", label: "Schedules", content: <Schedules /> },
           { id: "audit", label: "Audit log", content: <AuditLog /> },
         ]}
       />

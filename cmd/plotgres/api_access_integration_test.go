@@ -44,14 +44,24 @@ func at(path string, body any) func(*api, scene) request {
 }
 
 var policies = map[string]policy{
-	"GET /api/setup":               {server.Public, "", 200, at("/api/setup", nil)},
-	"POST /api/setup":              {server.Public, "", 409, at("/api/setup", object{})},
-	"POST /api/session":            {server.Public, "", 401, at("/api/session", object{})},
-	"DELETE /api/session":          {server.Public, "", 204, at("/api/session", nil)},
-	"GET /api/account":             {server.SignedIn, "", 200, at("/api/account", nil)},
-	"PATCH /api/account":           {server.SignedIn, "", 422, at("/api/account", object{})},
-	"GET /api/account/sessions":    {server.SignedIn, "", 200, at("/api/account/sessions", nil)},
-	"DELETE /api/account/sessions": {server.SignedIn, "", 204, at("/api/account/sessions", nil)},
+	"GET /api/setup":            {server.Public, "", 200, at("/api/setup", nil)},
+	"POST /api/setup":           {server.Public, "", 409, at("/api/setup", object{})},
+	"POST /api/session":         {server.Public, "", 401, at("/api/session", object{})},
+	"DELETE /api/session":       {server.Public, "", 204, at("/api/session", nil)},
+	"GET /api/sign-in":          {server.Public, "", 200, at("/api/sign-in", nil)},
+	"GET /api/sign-in/settings": {server.Administrator, "", 200, at("/api/sign-in/settings", nil)},
+	// None is configured. The tests of the package openid have some.
+	"POST /api/sign-in/{provider}":                    {server.Public, "", 404, at("/api/sign-in/google", object{})},
+	"POST /api/sign-in/{provider}/complete":           {server.Public, "", 404, at("/api/sign-in/google/complete", object{})},
+	"POST /api/account/identities/{provider}":         {server.SignedIn, "", 404, at("/api/account/identities/google", object{})},
+	"GET /api/account/identities":                     {server.SignedIn, "", 200, at("/api/account/identities", nil)},
+	"DELETE /api/account/identities/{id}":             {server.SignedIn, "", 404, at("/api/account/identities/{session}", nil)},
+	"GET /api/users/{id}/identities":                  {server.Administrator, "", 200, at("/api/users/{user}/identities", nil)},
+	"DELETE /api/users/{id}/identities/{identity_id}": {server.Administrator, "", 404, at("/api/users/{user}/identities/{session}", nil)},
+	"GET /api/account":                                {server.SignedIn, "", 200, at("/api/account", nil)},
+	"PATCH /api/account":                              {server.SignedIn, "", 422, at("/api/account", object{})},
+	"GET /api/account/sessions":                       {server.SignedIn, "", 200, at("/api/account/sessions", nil)},
+	"DELETE /api/account/sessions":                    {server.SignedIn, "", 204, at("/api/account/sessions", nil)},
 	// Someone else's.
 	"DELETE /api/account/sessions/{id}":  {server.SignedIn, "", 404, at("/api/account/sessions/{session}", nil)},
 	"POST /api/password-link/check":      {server.Public, "", 400, at("/api/password-link/check", object{"token": 1})},
@@ -63,14 +73,16 @@ var policies = map[string]policy{
 	"PATCH /api/users/{id}":              {server.Administrator, "", 422, at("/api/users/{user}", object{"role": "king"})},
 	"PUT /api/users/{id}/password":       {server.Administrator, "", 422, at("/api/users/{user}/password", object{})},
 	"POST /api/users/{id}/password-link": {server.Administrator, "", 201, at("/api/users/{user}/password-link", object{"has_password": true})},
-	"DELETE /api/users/{id}/sessions":    {server.Administrator, "", 204, at("/api/users/{user}/sessions", nil)},
-	"GET /api/users/{id}/connections":    {server.Administrator, "", 200, at("/api/users/{user}/connections", nil)},
-	"GET /api/connections":               {server.SignedIn, "", 200, at("/api/connections", nil)},
-	"GET /api/connections/{id}":          {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
-	"POST /api/connections":              {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
-	"POST /api/connections/test":         {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
-	"DELETE /api/connections/{id}":       {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
-	"GET /api/connections/{id}/grants":   {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},
+	// While passwords work, a link is sent instead.
+	"POST /api/users/{id}/invitation":  {server.Administrator, "", 409, at("/api/users/{user}/invitation", nil)},
+	"DELETE /api/users/{id}/sessions":  {server.Administrator, "", 204, at("/api/users/{user}/sessions", nil)},
+	"GET /api/users/{id}/connections":  {server.Administrator, "", 200, at("/api/users/{user}/connections", nil)},
+	"GET /api/connections":             {server.SignedIn, "", 200, at("/api/connections", nil)},
+	"GET /api/connections/{id}":        {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
+	"POST /api/connections":            {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
+	"POST /api/connections/test":       {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
+	"DELETE /api/connections/{id}":     {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
+	"GET /api/connections/{id}/grants": {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},
 	"PUT /api/connections/{id}": {server.Administrator, "", 200, func(a *api, s scene) request {
 		return request{"/api/connections/" + s.connection, a.settings}
 	}},
@@ -114,6 +126,10 @@ var policies = map[string]policy{
 	"POST /api/email/test":                          {server.Administrator, "", 409, at("/api/email/test", nil)},
 	"GET /api/schedules":                            {server.Administrator, "", 200, at("/api/schedules", nil)},
 	"GET /api/schedule-runs":                        {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
+	"POST /api/schedules/{id}/pause":                {server.Administrator, "", 204, at("/api/schedules/{schedule}/pause", nil)},
+	"GET /api/questions/{id}/schedule":              {server.SignedIn, access.View, 200, at("/api/questions/{question}/schedule", nil)},
+	"PUT /api/questions/{id}/schedule":              {server.Editor, access.SQL, 200, at("/api/questions/{question}/schedule", daily)},
+	"DELETE /api/questions/{id}/schedule":           {server.Editor, access.SQL, 204, at("/api/questions/{question}/schedule", nil)},
 	"POST /api/schedules/{id}/resume":               {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
 	"PUT /api/schedules/{id}/owner":                 {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
@@ -123,11 +139,14 @@ var policies = map[string]policy{
 // builderPolicies are for the same routes when the question was built and not written.
 // Those that are not here do not depend on that.
 var builderPolicies = map[string]policy{
-	"GET /api/questions/{id}":         policies["GET /api/questions/{id}"],
-	"POST /api/questions/{id}/run":    policies["POST /api/questions/{id}/run"],
-	"POST /api/questions/{id}/export": policies["POST /api/questions/{id}/export"],
-	"DELETE /api/questions/{id}":      {server.Editor, access.Explore, 204, at("/api/questions/{question}", nil)},
-	"POST /api/questions":             {server.Editor, access.Explore, 201, func(_ *api, s scene) request { return request{"/api/questions", builtOn(s.connection, countItems)} }},
+	"GET /api/questions/{id}":             policies["GET /api/questions/{id}"],
+	"POST /api/questions/{id}/run":        policies["POST /api/questions/{id}/run"],
+	"POST /api/questions/{id}/export":     policies["POST /api/questions/{id}/export"],
+	"GET /api/questions/{id}/schedule":    policies["GET /api/questions/{id}/schedule"],
+	"PUT /api/questions/{id}/schedule":    {server.Editor, access.Explore, 200, at("/api/questions/{question}/schedule", daily)},
+	"DELETE /api/questions/{id}/schedule": {server.Editor, access.Explore, 204, at("/api/questions/{question}/schedule", nil)},
+	"DELETE /api/questions/{id}":          {server.Editor, access.Explore, 204, at("/api/questions/{question}", nil)},
+	"POST /api/questions":                 {server.Editor, access.Explore, 201, func(_ *api, s scene) request { return request{"/api/questions", builtOn(s.connection, countItems)} }},
 	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
@@ -386,6 +405,20 @@ func TestConnectionsOfAUser(t *testing.T) {
 	}
 	for _, id := range []string{"00000000-0000-4000-8000-000000000000", "x"} {
 		a.admin.send("GET", "/api/users/"+id+"/connections", nil).wantError(http.StatusNotFound, "not_found")
+	}
+}
+
+// Someone who signs in through a provider has no password.
+func TestAnAdministratorNeedsNoPassword(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	admin, user := a.person("NoPassword", server.RoleAdministrator), a.person("User", server.RoleEditor)
+	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", admin.id); err != nil {
+		t.Fatal(err)
+	}
+	id := admin.send("POST", "/api/connections", with(a.settings, "name", "Mine")).want(http.StatusCreated).id()
+	if got := admin.send("PUT", "/api/connections/"+id+"/grants/"+user.id, object{"access": "view"}); got.status >= 300 {
+		t.Errorf("a grant: %d", got.status)
 	}
 }
 

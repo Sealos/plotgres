@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	engine "github.com/Sealos/plotgres/internal/query"
 )
 
 const (
@@ -29,7 +31,14 @@ type Cache struct {
 	mu      sync.Mutex
 	clock   uint64 // Orders loads, refreshes and uses.
 	entries map[string]*entry
-	loads   map[string]*sharedLoad
+	loads   map[loadKey]*sharedLoad
+}
+
+// loadKey keeps the loads of background work apart: people have a better chance of a place
+// and more patience. What either one loads is for both.
+type loadKey struct {
+	connectionID string
+	background   bool
 }
 
 type entry struct {
@@ -50,7 +59,7 @@ type sharedLoad struct {
 
 // NewCache returns an empty cache.
 func NewCache() *Cache {
-	return &Cache{limit: maxCacheBytes, entries: map[string]*entry{}, loads: map[string]*sharedLoad{}}
+	return &Cache{limit: maxCacheBytes, entries: map[string]*entry{}, loads: map[loadKey]*sharedLoad{}}
 }
 
 // Get returns the cached catalog of a connection, or loads it. Concurrent callers
@@ -78,23 +87,25 @@ func (c *Cache) Forget(connectionID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.entries, connectionID)
-	delete(c.loads, connectionID)
+	delete(c.loads, loadKey{connectionID, false})
+	delete(c.loads, loadKey{connectionID, true})
 }
 
 // get returns a catalog whose load started at since or later. The caller holds
 // the lock, which is released while waiting.
 func (c *Cache) get(ctx context.Context, id string, load LoadFunc, since uint64) (*Catalog, error) {
+	key := loadKey{id, engine.IsBackground(ctx)}
 	for {
 		if e := c.entries[id]; e != nil && e.started >= since {
 			c.clock++
 			e.used = c.clock
 			return e.catalog, nil
 		}
-		l := c.loads[id]
+		l := c.loads[key]
 		if l == nil {
-			l = c.start(ctx, id, load)
+			l = c.start(ctx, key, load)
 		}
-		if err := c.wait(ctx, id, l); err != nil {
+		if err := c.wait(ctx, key, l); err != nil {
 			return nil, err
 		}
 		if l.started >= since {
@@ -103,7 +114,7 @@ func (c *Cache) get(ctx context.Context, id string, load LoadFunc, since uint64)
 	}
 }
 
-func (c *Cache) wait(ctx context.Context, id string, l *sharedLoad) error {
+func (c *Cache) wait(ctx context.Context, key loadKey, l *sharedLoad) error {
 	l.waiting++
 	c.mu.Unlock()
 	var err error
@@ -117,18 +128,18 @@ func (c *Cache) wait(ctx context.Context, id string, l *sharedLoad) error {
 	if l.waiting == 0 {
 		l.cancel()
 		// The next caller must not join a load that is being cancelled.
-		if c.loads[id] == l {
-			delete(c.loads, id)
+		if c.loads[key] == l {
+			delete(c.loads, key)
 		}
 	}
 	return err
 }
 
-func (c *Cache) start(ctx context.Context, id string, load LoadFunc) *sharedLoad {
+func (c *Cache) start(ctx context.Context, key loadKey, load LoadFunc) *sharedLoad {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	c.clock++
 	l := &sharedLoad{started: c.clock, cancel: cancel, done: make(chan struct{})}
-	c.loads[id] = l
+	c.loads[key] = l
 	go func() {
 		defer cancel()
 		catalog, err := safely(ctx, load)
@@ -136,11 +147,12 @@ func (c *Cache) start(ctx context.Context, id string, load LoadFunc) *sharedLoad
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		l.catalog, l.err = catalog, err
-		if c.loads[id] == l {
-			delete(c.loads, id)
-			if err == nil {
+		if c.loads[key] == l {
+			delete(c.loads, key)
+			// The other kind of load can have started later and ended before.
+			if known := c.entries[key.connectionID]; err == nil && (known == nil || known.started < l.started) {
 				c.clock++
-				c.store(id, &entry{catalog: catalog, started: l.started, used: c.clock})
+				c.store(key.connectionID, &entry{catalog: catalog, started: l.started, used: c.clock})
 			}
 		}
 		close(l.done)

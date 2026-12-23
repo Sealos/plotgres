@@ -22,6 +22,11 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
 | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most. The oldest are deleted first |
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
+| `PLOTGRES_RESULT_MAX_MEGABYTES` | 10 | Size of one [stored result](#stored-results), as it is stored, so compressed |
+| `PLOTGRES_RESULT_TOTAL_MEGABYTES` | 1000 | Size of all stored results together. The oldest are deleted first |
+| `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |
+| `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
+| `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
 | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
@@ -31,6 +36,31 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_SMTP_FROM` | required with a host | Address that the email comes from, for example `Plotgres <plotgres@example.com>` |
 | `PLOTGRES_SMTP_ALLOWED_DOMAINS` | every domain | Comma-separated domains that email may go to, for example `example.com, example.org`. Subdomains have to be listed too |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+### Sign-in providers
+
+All of these are optional. [Sign-in providers](sign-in.md) explains them step by step. As soon as one variable of a provider is set, those marked as required are needed, and `PLOTGRES_PUBLIC_URL` too.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PLOTGRES_OIDC_ISSUER` | required | Address of any provider with OpenID Connect, for example `https://login.example.com/realms/example` |
+| `PLOTGRES_OIDC_CLIENT_ID` | required | Client ID |
+| `PLOTGRES_OIDC_CLIENT_SECRET` | required, or the file | Client secret |
+| `PLOTGRES_OIDC_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
+| `PLOTGRES_OIDC_NAME` | `single sign-on` | Name on the button, after "Sign in with" |
+| `PLOTGRES_OIDC_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with a verified email there can sign in |
+| `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
+| `PLOTGRES_GOOGLE_CLIENT_ID` | required | Client ID from the Google Cloud console |
+| `PLOTGRES_GOOGLE_CLIENT_SECRET` | required, or the file | Client secret |
+| `PLOTGRES_GOOGLE_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
+| `PLOTGRES_GOOGLE_ALLOWED_DOMAINS` | everyone | Comma-separated domains of Google Workspace. Only accounts of these organizations can sign in |
+| `PLOTGRES_GOOGLE_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
+| `PLOTGRES_MICROSOFT_CLIENT_ID` | required | Application (client) ID from Microsoft Entra |
+| `PLOTGRES_MICROSOFT_CLIENT_SECRET` | required, or the file | Client secret |
+| `PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE` | none | Path of a file that contains it. Set this or the variable above, not both |
+| `PLOTGRES_MICROSOFT_TENANTS` | required | Comma-separated directory (tenant) IDs whose people can sign in. `consumers` stands for personal accounts |
+| `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Comma-separated domains. Only people with a verified email there can sign in, and the email connects them to their account. [Set it if the directory has guests](sign-in.md#microsoft) |
+| `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
 
 These are all the settings of the server. The limits of queries are not here: an administrator sets them for each connection, in Plotgres.
 
@@ -128,6 +158,7 @@ Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is o
 
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
+- **People sign in through a [provider](sign-in.md)**, which sends them back to this address.
 - **Plotgres sends email.** The links in it start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
 
 **With an `https://` address**, Plotgres sends the header `Strict-Transport-Security`. Browsers that opened it once then use only HTTPS for this host name for one year, on every port. Do not run something else with plain HTTP under the same name. Other names, also below this one, are not affected.
@@ -147,7 +178,7 @@ If an address is refused, the message tells administrators why and what helps.
 
 ## Email
 
-With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. Without one, administrators hand over the links, and nothing else is missing. Every provider of email has an SMTP server, so no particular one is needed.
+With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. Without one, administrators hand over the links, and nothing else is missing. While [passwords are turned off](sign-in.md#turn-off-passwords), new users get a message that says how to sign in, and no one gets a link to choose a password. Every provider of email has an SMTP server, so no particular one is needed.
 
 Four settings are usually enough, besides the [public address](#the-public-address):
 
@@ -178,9 +209,20 @@ Plotgres stores every query that somebody runs, and what people do: who signed i
 
 - **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
 - **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
-- Runs of [schedules](adr/0011-scheduled-jobs.md) have the same limits as the history, counted separately. No feature uses schedules yet.
+- Runs of [schedules](adr/0011-scheduled-jobs.md) have the same limits as the history, counted separately.
 - To keep days practically for ever, set 36500, which is 100 years. 0 is refused.
 - PostgreSQL uses the space of deleted entries for new ones. It does not give it back to the disk by itself.
+
+## Stored results
+
+The last result of each question [with a schedule](daily-use.md#schedules) is stored in the database of Plotgres, encrypted with [the encryption key](security.md#stored-results). Old ones are deleted by themselves:
+
+- **One result** can have 10 MB. It is compressed, so that is often 30 to 50 MB of data. The limits of the connection for rows and size apply before. A larger result is not stored: the question then runs for each person, and the run of the schedule says why.
+- **All results together** can have 1,000 MB. When a new one does not fit, the oldest are deleted. The limit for one result cannot be higher than this one. PostgreSQL can need up to twice as much space on the disk if results are replaced often.
+- **After 35 days** a result is deleted, for example that of a schedule that is paused. With fewer than 31, the result of a monthly schedule can be gone before the next run.
+- **One person** can have 50 scheduled questions. An administrator can give someone more than that.
+
+To allow no stored results at all, turn them off in each connection, under **Access**.
 
 ## Logs
 

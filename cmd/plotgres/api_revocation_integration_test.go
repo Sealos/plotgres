@@ -8,12 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/auth"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -75,6 +78,28 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		a.exec("UPDATE plotgres.users SET password_hash = (SELECT password_hash FROM plotgres.users WHERE id = $2) WHERE id = $1", p.id, donor.id)
 		p.at(b).send("PUT", "/api/account/password", object{"current_password": password, "new_password": password + "!"}).want(http.StatusNoContent)
 	}
+	// What the provider says is made up. The rest is what its answer leads to.
+	signInFromProvider := func(p *person) {
+		t.Helper()
+		var user auth.Person
+		user.Issuer, user.Subject, user.Email, user.MayConnect = "https://login.example", p.id, p.email, true
+		srv, err := server.New(server.Options{Logger: slog.New(slog.DiscardHandler), Routes: []server.Route{
+			{Method: "POST", Path: "/api/complete", Access: server.Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b.modules.authentication.SignInFrom(w, r, "Example", func(context.Context) (auth.Person, error) { return user, nil })
+			})},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/api/complete", nil)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
+			t.Fatalf("status = %d: %s", w.Code, w.Body)
+		}
+	}
 	grant := func(level access.Level) func(scenery) {
 		return func(s scenery) {
 			admin.send("PUT", "/api/connections/"+s.connection+"/grants/"+s.person.id, object{"access": level}).want(http.StatusNoContent)
@@ -118,6 +143,10 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		}, false},
 		"another session ended": {sql, func(s scenery) {
 			s.person.again("elsewhere "+s.person.id).at(b).send("DELETE", "/api/session", nil).want(http.StatusNoContent)
+		}, true},
+		"signed in again through a provider": {sql, func(s scenery) { signInFromProvider(s.person) }, false},
+		"signed in elsewhere through a provider": {sql, func(s scenery) {
+			signInFromProvider(s.person.again("elsewhere " + s.person.id))
 		}, true},
 		"lower grant":                  {sql, grant(access.View), false},
 		"a grant that is still enough": {export, grant(access.View), true},
@@ -241,10 +270,14 @@ func TestLateBodiesDoNothing(t *testing.T) {
 	question := a.question(connection, "SELECT 1")
 	builder := "/api/connections/" + connection + "/builder/"
 	built := a.admin.send("POST", "/api/questions", builtOn(connection, countItems)).want(http.StatusCreated).id()
+	stored := a.question(connection, "SELECT 1", "name", "Stored")
+	a.admin.schedule(stored, daily)
+	a.admin.see(stored)
 	dashboard := a.dashboard(cardFor(question))
 	dashboardID, card := dashboard["id"].(string), cardsOf(dashboard)[0]["id"].(string)
 	const state = `SELECT concat_ws(' ', (SELECT count(*) FROM plotgres.executions), (SELECT string_agg(name, ',') FROM plotgres.questions),
-		(SELECT string_agg(name, ',') FROM plotgres.dashboards), (SELECT count(*) FROM plotgres.audit_events WHERE action = 'result_exported'))`
+		(SELECT string_agg(name, ',') FROM plotgres.dashboards), (SELECT count(*) FROM plotgres.audit_events WHERE action = 'result_exported'),
+		(SELECT count(*) FROM plotgres.schedules))`
 
 	requests := map[string]struct {
 		method, path string
@@ -257,6 +290,9 @@ func TestLateBodiesDoNothing(t *testing.T) {
 		"run a question":   {"POST", "/api/questions/" + question + "/run", object{}, true, true},
 		"export it":        {"POST", "/api/questions/" + question + "/export", object{}, true, true},
 		"run a card":       {"POST", "/api/dashboards/" + dashboardID + "/cards/" + card + "/run", object{}, true, true},
+		"stored result":    {"POST", "/api/questions/" + stored + "/run", object{"stored": true}, true, true},
+		"stored export":    {"POST", "/api/questions/" + stored + "/export", object{"stored": true}, true, true},
+		"schedule":         {"PUT", "/api/questions/" + question + "/schedule", daily, false, true},
 		"create question":  {"POST", "/api/questions", questionOn(connection, "SELECT 2", "name", "New"), false, true},
 		"change question":  {"PUT", "/api/questions/" + question, questionOn(connection, "SELECT 2", "name", "New", "version", 1), false, true},
 		"compile":          {"POST", builder + "compile", object{"definition": countItems}, false, true},
@@ -329,7 +365,8 @@ func TestDeletionsAfterTheAccessEnded(t *testing.T) {
 	connection := a.connection()
 	question, dashboard := a.question(connection, "SELECT 1"), a.dashboard()["id"].(string)
 	other := connectLike(t, a.metadata)
-	for _, path := range []string{"/api/questions/" + question, "/api/dashboards/" + dashboard} {
+	a.admin.schedule(question, daily)
+	for _, path := range []string{"/api/questions/" + question, "/api/questions/" + question + "/schedule", "/api/dashboards/" + dashboard} {
 		person := a.person("Person", server.RoleEditor)
 		a.grant(connection, person, access.SQL)
 		tx, err := other.Begin(t.Context())
@@ -350,8 +387,8 @@ func TestDeletionsAfterTheAccessEnded(t *testing.T) {
 		}
 		(<-done).wantError(http.StatusUnauthorized, "sign_in_required")
 	}
-	if left := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions) + (SELECT count(*) FROM plotgres.dashboards)"); left != 2 {
-		t.Errorf("%d of 2 are left", left)
+	if left := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.questions) + (SELECT count(*) FROM plotgres.dashboards) + (SELECT count(*) FROM plotgres.schedules)"); left != 3 {
+		t.Errorf("%d of 3 are left", left)
 	}
 }
 
@@ -618,13 +655,15 @@ func TestANewTokenDoesNotEndRequests(t *testing.T) {
 func TestSettingThatIsNotSentStays(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
-	path := "/api/connections/" + a.connection("allow_server_programs", true)
-	old := with(a.settings, "name", "Renamed")
-	delete(old, "allow_server_programs")
-	if got := a.admin.send("PUT", path, old).want(http.StatusOK).decode()["allow_server_programs"]; got != true {
-		t.Errorf("it became %v", got)
-	}
-	if got := a.admin.send("PUT", path, with(old, "allow_server_programs", false)).want(http.StatusOK).decode()["allow_server_programs"]; got != false {
-		t.Errorf("it stayed %v", got)
+	for _, name := range []string{"allow_server_programs", "forbid_stored_results"} {
+		path := "/api/connections/" + a.connection(name, true)
+		old := with(a.settings, "name", "Renamed")
+		delete(old, name)
+		if got := a.admin.send("PUT", path, old).want(http.StatusOK).decode()[name]; got != true {
+			t.Errorf("%s became %v", name, got)
+		}
+		if got := a.admin.send("PUT", path, with(old, name, false)).want(http.StatusOK).decode()[name]; got != false {
+			t.Errorf("%s stayed %v", name, got)
+		}
 	}
 }

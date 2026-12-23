@@ -1,5 +1,7 @@
 import { Link } from "react-router";
 
+import type { SignInMethods } from "../api/types";
+import { ProviderLinks, ProvidersFailed } from "../session/ProviderLinks";
 import { Button, Form, type FormErrors, PasswordField, requireFields, textOf, TextField } from "../ui";
 import { EntryLayout } from "./EntryLayout";
 
@@ -16,10 +18,19 @@ interface SignInScreenProps {
   passwordReset?: boolean | undefined;
 }
 
-export function SignInScreen(props: SignInScreenProps) {
+export const passwordOnly: SignInMethods = { password: true, providers: [] };
+
+/** `methods` is undefined until they are known, and `retry` if that worked. `returnTo` is where a provider leads back to. */
+export function SignInScreen({ methods, retry, returnTo = "/", ...props }: SignInScreenProps & {
+  methods: SignInMethods | undefined;
+  retry?: (() => void) | undefined;
+  returnTo?: string;
+}) {
   return (
     <EntryLayout title="Sign in">
-      <SignInForm {...props} />
+      {methods?.password === true && <SignInForm {...props} />}
+      {methods !== undefined && <ProviderLinks providers={methods.providers} returnTo={returnTo} alternative={methods.password} />}
+      <ProvidersFailed retry={retry} />
     </EntryLayout>
   );
 }

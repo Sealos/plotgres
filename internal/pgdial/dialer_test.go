@@ -125,6 +125,30 @@ func TestPolicy(t *testing.T) {
 }
 
 // OrbStack gives host.docker.internal such an address.
+func TestDialFollowsThePolicy(t *testing.T) {
+	list := NewDialer([]string{"db.example.com"}, nil)
+	for name, test := range map[string]struct {
+		dialer  *Dialer
+		host    string
+		answers []netip.Addr
+		want    []string // what is dialled
+	}{
+		"every address in turn": {NewDialer(nil, nil), "login.example.com", addresses("203.0.113.1", "2001:db8::1"), []string{"203.0.113.1:443", "[2001:db8::1]:443"}},
+		"metadata service":      {NewDialer(nil, nil), "login.example.com", addresses("203.0.113.1", "169.254.169.254"), nil},
+		"not in the list":       {list, "login.example.com", addresses("203.0.113.1"), nil},
+		"allowed besides":       {list.Allowing("Login.example.com"), "login.example.com", addresses("203.0.113.1"), []string{"203.0.113.1:443"}},
+		"list still counts":     {list.Allowing("login.example.com"), "db.example.com", addresses("203.0.113.1"), []string{"203.0.113.1:443"}},
+		"allowed but dangerous": {list.Allowing("login.example.com"), "login.example.com", addresses("169.254.169.254"), nil},
+		"no list to add to":     {NewDialer(nil, nil).Allowing("login.example.com"), "other.example.com", addresses("203.0.113.1"), []string{"203.0.113.1:443"}},
+	} {
+		r := &recorder{answers: [][]netip.Addr{test.answers}}
+		_, err := r.attach(test.dialer).Dial(t.Context(), test.host, 443)
+		if err == nil || !slices.Equal(r.dialled, test.want) || test.want == nil && category(err) != NotAllowed {
+			t.Errorf("%s: dialled %v, %v", name, r.dialled, err)
+		}
+	}
+}
+
 func TestReservedAddresses(t *testing.T) {
 	networks := func(values ...string) (parsed []netip.Prefix) {
 		for _, value := range values {
@@ -548,6 +572,24 @@ func TestDialTriesEachAddress(t *testing.T) {
 	r.answers = [][]netip.Addr{addresses("192.0.2.2", "169.254.169.254")}
 	if _, err := d.Dial(t.Context(), "mail.example.com", 25); category(err) != NotAllowed {
 		t.Errorf("a name that also leads to a refused address gives %v", err)
+	}
+}
+
+// An address that does not answer must not take the time of the next one.
+func TestDialSharesTheTime(t *testing.T) {
+	r := &recorder{answers: [][]netip.Addr{addresses("192.0.2.1", "192.0.2.2")}}
+	d := r.attach(NewDialer(nil, nil))
+	var given []time.Duration
+	d.dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		deadline, _ := ctx.Deadline()
+		given = append(given, time.Until(deadline))
+		return nil, errDialled
+	}
+	if _, err := d.Dial(t.Context(), "mail.example.com", 25); err == nil {
+		t.Error("nothing answered, but Dial succeeds")
+	}
+	if len(given) != 2 || given[0] > attemptTimeout/2 || given[1] <= attemptTimeout/2 || given[1] > attemptTimeout {
+		t.Errorf("the addresses got %v", given)
 	}
 }
 

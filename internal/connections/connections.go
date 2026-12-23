@@ -44,12 +44,19 @@ type Service struct {
 	// checkSession refuses a request whose session ended after it was accepted, once
 	// the transaction has locked its user.
 	checkSession func(tx pgx.Tx, r *http.Request) error
+	results      Results
 }
 
-// New returns a Service. It tells queries when a connection changes.
+// Results is told when the stored results of a connection must not be shown any more, in the
+// transaction of the change. It is the Service of the package results.
+type Results interface {
+	ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error
+}
+
+// New returns a Service. It tells queries and results when a connection changes.
 func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *query.Manager,
-	checkSession func(tx pgx.Tx, r *http.Request) error) *Service {
-	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter(), checkSession: checkSession}
+	checkSession func(tx pgx.Tx, r *http.Request) error, results Results) *Service {
+	return &Service{db: db, logger: logger, keys: keys, queries: queries, tests: newTestLimiter(), checkSession: checkSession, results: results}
 }
 
 // Routes returns the endpoints of this package.
@@ -85,28 +92,35 @@ type settings struct {
 	TimeZone                string         `json:"time_zone"`
 	DefaultAccess           access.Level   `json:"default_access"`
 	ExposeUserIdentity      bool           `json:"expose_user_identity"`
+	ForbidStoredResults     bool           `json:"forbid_stored_results"`
 	// AllowServerPrograms accepts a role that can take over the database server.
 	AllowServerPrograms bool `json:"allow_server_programs"`
 }
 
 const settingsColumns = `host, port, database, username, tls_mode, ca_certificate, max_connections,
 	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity,
-	allow_server_programs`
+	forbid_stored_results, allow_server_programs`
 
 // fields are in the order of settingsColumns.
 func (c *settings) fields() []any {
 	return []any{&c.Host, &c.Port, &c.Database, &c.Username, &c.TLSMode, &c.CACertificate, &c.MaxConnections,
 		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.DefaultAccess, &c.ExposeUserIdentity,
-		&c.AllowServerPrograms}
+		&c.ForbidStoredResults, &c.AllowServerPrograms}
+}
+
+// source is what decides which data a query reads, besides who runs it.
+func (c settings) source() any {
+	return []any{c.binding(""), c.Database, c.TimeZone, c.ExposeUserIdentity}
 }
 
 // input is a connection as an administrator sends it.
 type input struct {
 	Name string `json:"name"`
 	settings
-	// AllowServerPrograms hides that of the settings, to know whether it was sent: tabs
-	// that are older than it leave it out. See complete.
+	// These hide those of the settings, to know whether they were sent: tabs that are older
+	// than one leave it out. See complete.
 	AllowServerPrograms *bool `json:"allow_server_programs"`
+	ForbidStoredResults *bool `json:"forbid_stored_results"`
 	// Password is nil to keep the stored one, and empty for none.
 	Password *string `json:"password"`
 }
@@ -116,6 +130,10 @@ func (in *input) complete(stored settings) {
 	in.settings.AllowServerPrograms = stored.AllowServerPrograms
 	if in.AllowServerPrograms != nil {
 		in.settings.AllowServerPrograms = *in.AllowServerPrograms
+	}
+	in.settings.ForbidStoredResults = stored.ForbidStoredResults
+	if in.ForbidStoredResults != nil {
+		in.settings.ForbidStoredResults = *in.ForbidStoredResults
 	}
 }
 
@@ -403,7 +421,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		c := record{ID: id, Name: in.Name, settings: in.settings}
 		s.setPassword(&c, in.Password)
 		err := s.write(ctx, tx, c, &created, `INSERT INTO plotgres.connections (id, name, password_ciphertext, key_id, `+settingsColumns+`)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`)
 		if err != nil {
 			return err
 		}
@@ -485,10 +503,13 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			}
 			err = s.write(ctx, tx, c, &updated, `UPDATE plotgres.connections
 				SET (name, password_ciphertext, key_id, updated_at, `+settingsColumns+`)
-					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 				WHERE id = $1`)
 			if err != nil {
 				return fmt.Errorf("update connection: %w", err)
+			}
+			if err := s.forgetResults(ctx, tx, before, updated); err != nil {
+				return err
 			}
 			changes := changesOf(before, updated, in.Password)
 			if len(changes) == 0 {
@@ -505,6 +526,19 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	s.queries.CloseConnection(updated.ID)
 	s.info(r, "connection updated", slog.String("connection_id", updated.ID))
 	server.WriteJSON(w, http.StatusOK, describe(server.CurrentUser(ctx), updated, access.SQL))
+}
+
+// forgetResults deletes what is stored if the connection can lead to other data now, or if
+// nothing may be stored any more.
+func (s *Service) forgetResults(ctx context.Context, tx pgx.Tx, before, after record) error {
+	if !reflect.DeepEqual(before.source(), after.source()) {
+		if _, err := tx.Exec(ctx, "UPDATE plotgres.connections SET source_version = source_version + 1 WHERE id = $1", after.ID); err != nil {
+			return fmt.Errorf("count the changes of a connection: %w", err)
+		}
+	} else if before.ForbidStoredResults || !after.ForbidStoredResults {
+		return nil
+	}
+	return s.results.ConnectionChanged(ctx, tx, after.ID)
 }
 
 func recordEvent(ctx context.Context, tx pgx.Tx, action audit.Action, c record, changes ...audit.Change) error {

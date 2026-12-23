@@ -76,7 +76,7 @@ const newKey = () => {
 const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
   cards.flatMap(({ key, question }) =>
     question !== undefined
-      ? [{ key, path: `/api/questions/${question.id}/run`, body: {}, question }]
+      ? [{ key, path: `/api/questions/${question.id}/run`, body: question.scheduled === true ? { stored: true } : {}, question }]
       : [],
   );
 

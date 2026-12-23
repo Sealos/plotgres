@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { describeError, toApiError } from "../api/failures";
-import type { ConnectionSummary, Question } from "../api/types";
+import type { ConnectionSummary, Question, QuestionSchedule } from "../api/types";
+import { useResource } from "../api/useResource";
 import { settle, useLatest, usePageNavigate } from "../app/late";
 import { newQuestionNames } from "../connections/access";
+import { schedulePath } from "../schedules/ScheduleDialog";
 import { dropDraft, readDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
@@ -25,7 +27,7 @@ export interface QuestionEditorProps {
   onCreated: (question: Question) => void;
 }
 
-export type QuestionDialogName = "save" | "copy" | "history" | "delete";
+export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule";
 
 /** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
@@ -97,6 +99,7 @@ export function useQuestionDraft<D extends Draft>(
   usePageTitle(title);
 
   const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
+  const schedule = useResource<QuestionSchedule>(saved?.scheduled === true ? schedulePath(saved.id) : undefined);
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {
@@ -198,6 +201,12 @@ export function useQuestionDraft<D extends Draft>(
     change,
     changeConnection,
     changed,
+    /** Loaded only if the saved question has one. */
+    schedule: saved?.scheduled === true ? schedule.data : undefined,
+    changeSchedule: (next: QuestionSchedule) => {
+      setSaved((current) => current && { ...current, scheduled: next.schedule !== null });
+      schedule.replace(next);
+    },
     draftName,
     /** Whether it started with unsaved work of this browser. */
     wasRestored: restored !== undefined,

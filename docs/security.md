@@ -46,6 +46,18 @@ openssl rand -base64 32
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
 
+### Stored results
+
+The key also encrypts the results of questions [with a schedule](daily-use.md#schedules), which are in the database of Plotgres. Nothing else of your data is stored.
+
+- **Backups contain them**, encrypted. Someone who has a backup and the key can read them. To leave them out, add `--exclude-table-data='plotgres.question_result*'` to `pg_dump`. The next runs bring them back.
+- If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
+- The access to the connection is checked each time a result is shown, and until its last row is sent. Results are deleted when the question, its defaults or the database of the connection change.
+- **Tell the database who runs a query** and stored results exclude each other, because each person can get other rows.
+- To have none, choose **Do not store results** in a connection. This forbids schedules there, and deletes the results that are there. Pausing a schedule is not enough: an editor can remove it and make a new one.
+
+[ADR 14](adr/0014-stored-results.md) describes this.
+
 ## A read-only role for your data
 
 Plotgres only wants to read your data: each query runs in a read-only transaction that is rolled back. That is a second line of defence, not the first. If the role has the privileges, a query can still have effects that no rollback undoes:
@@ -224,15 +236,17 @@ By default, administrators can point Plotgres at almost every host that it can r
 
 ## Users and passwords
 
-Only an administrator can add users. Each new person gets a link and chooses a password with it. If [email](configuration.md#email) is set up, Plotgres can send the link. Otherwise the administrator gets it and hands it over. [Getting started](getting-started.md#invite-a-colleague) shows how.
+An administrator adds users. With a [default role for a sign-in provider](sign-in.md#who-can-sign-in), people of your organization also get an account when they first sign in. Everyone else gets a link and chooses a password with it. If [email](configuration.md#email) is set up, Plotgres can send the link. Otherwise the administrator gets it and hands it over. [Getting started](getting-started.md#invite-a-colleague) shows how.
 
 - **A link works once and for 24 hours.** Whoever has it can take the account. An administrator who hands it over sees it once, and should send it in a way that only this person can read. If someone else used it first, it does not work for the right person: then reset the password at once.
 - A newer link, a deactivation, and a change of the email or the role end the link before.
-- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used or arrives. Check that the request really comes from this person.
-- **Deactivate** a person who leaves. They are signed out at once, and what they run stops, [as described below](#when-access-ends). What they made stays, and so does their access, for when you activate them again.
+- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used or arrives. Check that the request really comes from this person. Leave **Also disconnect them** on if someone else may have known the password: that person can have connected a [sign-in provider](sign-in.md) of their own. A script that sets a password [through the API](api.md#users) disconnects them too, unless it says otherwise.
+- **Deactivate** a person who leaves. They are signed out at once, and what they run stops, [as described below](#when-access-ends). What they made stays, and so does their access, for when you activate them again. If their email address is given to someone else, [change the email of the old account](sign-in.md#when-an-email-address-gets-a-new-owner).
 - Everyone can change their own password and end their own sessions, in their account.
 
-**Create a second administrator, and check that they can sign in.** Without email, nobody can reset their own password. If the only administrator forgets it then, Plotgres has no way to set a new one. Plotgres refuses to deactivate the last administrator who has a password, or to take away their role.
+**Create a second administrator, and check that they can sign in.** Without email, nobody can reset their own password. If the only administrator forgets it then, someone who can run commands on the server has to [make a link](sign-in.md#if-no-administrator-can-sign-in). Plotgres refuses to deactivate the last administrator who can sign in, or to take away their role.
+
+People can also sign in [through Google, Microsoft or another provider](sign-in.md). Then whoever administers the provider can sign in as anyone of the domains that you listed.
 
 ### Links by email
 
@@ -240,9 +254,12 @@ With email, everyone can ask for a link for a forgotten password at the sign-in.
 
 - **Whoever can read the email of a person can get their account.** This is so with every service that resets passwords by email. If a mailbox was taken over, change the email of the user in Plotgres, or deactivate the user, before you reset the password.
 - Asking changes nothing. The password and the sessions stay until the link is used, and then all sessions end. The link works once and for one hour. It ends no other link, so a stranger who asks cannot keep the person out. They can only cause up to 3 messages an hour, or 10 attempts if none arrives.
+- **Such a link also disconnects your [sign-in providers](sign-in.md)**, because someone who knew the old password can have connected one. If you have any, the page says so, but not which. Remove the tick at **Also disconnect my sign-in providers** to keep them. You can connect them again in your account.
+- **Someone who has no password and signs in through a provider gets no link.** A password would be another way in, which the provider does not control. If they need one, an administrator makes a link for them.
 - The answer is always the same, and it is sent before Plotgres looks for the account. So nobody can find out who has one, also not by measuring the time.
 - **No link is stored.** A message that waits says only what it is about and to whom it goes. The link is made when the message is sent, and the database gets only its hash. So neither the database nor a backup has a link that works.
 - Links start with `PLOTGRES_PUBLIC_URL`, never with an address from a request.
+- While [passwords are turned off](sign-in.md#turn-off-passwords), there are no such links. A message with one that still waits is cancelled.
 
 ### When access ends
 
@@ -251,7 +268,7 @@ Every request checks the session, the role and the access level. A request that 
 A query or an export that runs is stopped within about a second, on every instance of Plotgres, if the person could not start it any more:
 
 - they are deactivated, or their role or access level is too low now
-- the session that started it ended: they signed out, or changed their password in another browser, or an administrator ended the session or reset the password, or it [reached its limit](#what-plotgres-does)
+- the session that started it ended: they signed out, or changed their password in another browser, or signed in again there, or an administrator ended the session or reset the password, or it [reached its limit](#what-plotgres-does)
 - the connection was deleted
 
 The same holds while Plotgres reads the tables and columns of a connection, or the keys in a JSON column, for someone who builds a question. Who changes their own password stays signed in at that browser, and what its tabs run goes on.
@@ -272,11 +289,11 @@ Every editor can change and delete every dashboard. With the level Explore, an e
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access and schedules, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
@@ -286,6 +303,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 
 - **Passwords** of users are stored as Argon2id hashes. They need at least 12 characters.
 - **Sessions** end after 7 days without use, and 30 days after signing in. The database holds only a hash of each session token, and of each link to choose a password.
+- **Providers** have to sign who someone is, for this browser and this sign-in. An email connects someone to an account only if the provider verified it and you listed its domain, and only once for each account.
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.

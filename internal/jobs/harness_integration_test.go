@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/testdb"
@@ -29,15 +30,15 @@ type chore struct {
 
 func (chore) Name() string { return "chore" }
 
-func (chore) Titles(ctx context.Context, db access.DB, ids []string) (map[string]string, error) {
+func (chore) Subjects(ctx context.Context, db access.DB, ids []string) (map[string]audit.Target, error) {
 	rows, _ := db.Query(ctx, "SELECT schedule_id::text, title FROM chores WHERE schedule_id = ANY ($1)", ids)
-	titles := map[string]string{}
+	subjects := map[string]audit.Target{}
 	var id, title string
 	_, err := pgx.ForEachRow(rows, []any{&id, &title}, func() error {
-		titles[id] = title
+		subjects[id] = audit.Target{Kind: "chore", Named: audit.Named{ID: "1", Name: title}}
 		return nil
 	})
-	return titles, err
+	return subjects, err
 }
 
 func (c chore) Run(ctx context.Context, run *Run) error {

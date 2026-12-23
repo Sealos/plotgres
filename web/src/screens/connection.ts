@@ -17,6 +17,7 @@ export interface ConnectionValues {
   byteLimitMegabytes: number;
   timeZone: string;
   exposeUserIdentity: boolean;
+  forbidStoredResults: boolean;
   /** Accepts a database user that can take over the database server. */
   allowServerPrograms: boolean;
 }
@@ -94,6 +95,7 @@ export const newConnection: ConnectionValues = {
   byteLimitMegabytes: 50,
   timeZone: "UTC",
   exposeUserIdentity: false,
+  forbidStoredResults: false,
   allowServerPrograms: false,
 };
 
@@ -115,7 +117,8 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     time_zone: values.timeZone,
     default_access: values.defaultAccess,
     expose_user_identity: values.exposeUserIdentity,
-    // Left out if it stays, because older servers refuse what they do not know.
+    // Left out if they stay, because older servers refuse what they do not know.
+    ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
     ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
   };
 }
@@ -137,6 +140,7 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     byteLimitMegabytes: connection.byte_limit_megabytes,
     timeZone: connection.time_zone,
     exposeUserIdentity: connection.expose_user_identity,
+    forbidStoredResults: connection.forbid_stored_results ?? false,
     allowServerPrograms: connection.allow_server_programs ?? false,
   };
 }

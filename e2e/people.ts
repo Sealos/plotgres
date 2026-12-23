@@ -22,5 +22,5 @@ export async function choosePassword(page: Page, link: string, chosen: string) {
 export async function signInOnPage(page: Page, email: string, given: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(given);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }

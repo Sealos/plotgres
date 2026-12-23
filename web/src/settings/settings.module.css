@@ -36,3 +36,7 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
+
+.setting {
+  overflow-wrap: anywhere;
+}

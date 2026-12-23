@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode } from "./connection";
 import { ConnectionForm } from "./ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
-import { SignInScreen } from "./SignInScreen";
+import { passwordOnly, SignInScreen } from "./SignInScreen";
 
 const type = (label: string | RegExp, value: string) => {
   fireEvent.input(screen.getByLabelText(label), { target: { value } });
@@ -15,7 +15,7 @@ const press = (name: string) => {
 
 it("sign-in keeps spaces in the password but not around the email", () => {
   const onSubmit = vi.fn();
-  render(<SignInScreen onSubmit={onSubmit} />);
+  render(<SignInScreen methods={passwordOnly} onSubmit={onSubmit} />);
   type("Email", " ada@example.com ");
   type("Password", " secret ");
   press("Sign in");
@@ -64,6 +64,7 @@ describe("connection form", () => {
     byteLimitMegabytes: 50,
     timeZone: "UTC",
     exposeUserIdentity: false,
+    forbidStoredResults: false,
     allowServerPrograms: false,
   };
 
@@ -202,8 +203,8 @@ describe("connection form", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("sends the switch for the server only if it changes", () => {
-    const sent = (now: boolean, before: boolean) => toConnectionInput({ ...stored, allowServerPrograms: now }, { ...stored, allowServerPrograms: before }).allow_server_programs;
+  it.each([["allowServerPrograms", "allow_server_programs"], ["forbidStoredResults", "forbid_stored_results"]] as const)("sends %s only if it changes", (name, field) => {
+    const sent = (now: boolean, before: boolean) => toConnectionInput({ ...stored, [name]: now }, { ...stored, [name]: before })[field];
     expect([sent(true, true), sent(false, false), sent(true, false), sent(false, true)]).toEqual([undefined, undefined, true, false]);
   });
 

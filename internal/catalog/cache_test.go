@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	engine "github.com/Sealos/plotgres/internal/query"
 )
 
 // result returns a LoadFunc that needs a second of (fake) time and counts its runs.
@@ -55,6 +57,30 @@ func TestCacheSharesOneLoad(t *testing.T) {
 		}
 		other := &Catalog{}
 		mustGet(t, c, "b", result(other, &runs), other)
+	})
+}
+
+// Neither people nor background work wait for the places of the other.
+func TestCacheKeepsBackgroundLoadsApart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c, runs := NewCache(), atomic.Int32{}
+		older, newer, end := &Catalog{}, &Catalog{}, make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			got, err := c.Get(engine.InBackground(t.Context()), "a", func(context.Context) (*Catalog, error) {
+				<-end
+				return older, nil
+			})
+			if err != nil || got != older {
+				t.Errorf("the job gets %p, %v", got, err)
+			}
+		})
+		synctest.Wait()
+		mustGet(t, c, "a", result(newer, &runs), newer)
+		close(end)
+		wg.Wait()
+		mustGet(t, c, "a", unexpected(t), newer)
 	})
 }
 

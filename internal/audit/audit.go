@@ -25,6 +25,11 @@ const (
 	SignedOut     Action = "signed_out"
 	SessionsEnded Action = "sessions_ended"
 
+	// AccountStarted is for someone who got an account by signing in through a provider.
+	AccountStarted  Action = "account_started"
+	IdentityAdded   Action = "identity_added"
+	IdentityRemoved Action = "identity_removed"
+
 	SetupCompleted      Action = "setup_completed"
 	UserCreated         Action = "user_created"
 	UserChanged         Action = "user_changed"
@@ -32,14 +37,19 @@ const (
 	PasswordSet         Action = "password_set" // by an administrator
 	PasswordLinkCreated Action = "password_link_created"
 	PasswordEmailAsked  Action = "password_email_requested"
-	PasswordForgotten   Action = "password_forgotten" // someone asked for a link at the sign-in
-	PasswordReset       Action = "password_reset"     // removed by an administrator
-	PasswordChosen      Action = "password_chosen"    // with a link
+	InvitationAsked     Action = "invitation_requested" // an email that says how to sign in without a password
+	PasswordForgotten   Action = "password_forgotten"   // someone asked for a link at the sign-in
+	PasswordReset       Action = "password_reset"       // removed by an administrator
+	PasswordChosen      Action = "password_chosen"      // with a link
 
 	AccessGranted Action = "access_granted"
 	AccessRemoved Action = "access_removed"
 
+	ScheduleCreated    Action = "schedule_created"
+	ScheduleChanged    Action = "schedule_changed"
+	ScheduleDeleted    Action = "schedule_deleted"
 	ScheduleReassigned Action = "schedule_reassigned"
+	SchedulePaused     Action = "schedule_paused"
 	ScheduleResumed    Action = "schedule_resumed"
 
 	ConnectionCreated Action = "connection_created"
@@ -54,12 +64,14 @@ const (
 
 // kinds group the actions, to filter by them.
 var kinds = map[string][]Action{
-	"sign_in":    {SignedIn, SignInFailed, SignedOut, SessionsEnded},
-	"user":       {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, PasswordForgotten, PasswordReset, PasswordChosen},
-	"access":     {AccessGranted, AccessRemoved, ScheduleReassigned, ScheduleResumed},
+	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded},
+	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
+		AccountStarted, IdentityAdded, IdentityRemoved},
+	"access":     {AccessGranted, AccessRemoved},
+	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted},
+	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted},
 }
 
 // Named is something at the time of the event.

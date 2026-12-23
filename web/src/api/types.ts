@@ -23,6 +23,53 @@ export interface UserAccount extends Account {
   has_password: boolean;
   /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
   last_sign_in_at: string | null;
+  /** Whether they can sign in through an identity provider with the current settings. */
+  has_identity: boolean;
+  /** Names to show, also of providers that the settings do not let in any more. */
+  connected_providers: readonly string[];
+  /** Whether the next sign-in through a provider that has their email may connect itself. */
+  connect_by_email: boolean;
+  /** Whether allowing that would do anything. */
+  can_allow_email: boolean;
+}
+
+export interface SignInProvider {
+  /** oidc, google or microsoft. */
+  id: string;
+  name: string;
+}
+
+/** What everyone may know before they sign in. */
+export interface SignInMethods {
+  password: boolean;
+  providers: readonly SignInProvider[];
+}
+
+/** With whom someone signs in at a provider. */
+export interface Identity {
+  id: string;
+  /** Only to show it. null if the provider is not configured any more. */
+  provider: string | null;
+  issuer: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface OwnSignIn extends SignInMethods {
+  /** `can_connect` is false once everything that the provider has is connected. */
+  providers: readonly (SignInProvider & { can_connect: boolean })[];
+  has_password: boolean;
+  identities: readonly Identity[];
+}
+
+/** For administrators only. The settings are environment variables of the server. */
+export interface SignInSettings {
+  password: boolean;
+  providers: readonly (SignInProvider & {
+    redirect_url: string;
+    /** `value` is null for a secret. */
+    settings: readonly { variable: string; value: string | null }[];
+  })[];
 }
 
 /** Shown once. With the token, a person chooses a password. */
@@ -101,7 +148,8 @@ export interface ConnectionSettings {
   time_zone: string;
   default_access: AccessLevel;
   expose_user_identity: boolean;
-  /** Older servers do not know it. They can still answer during an update. */
+  /** Older servers do not know these two. They can still answer during an update. */
+  forbid_stored_results?: boolean;
   allow_server_programs?: boolean;
 }
 
@@ -186,6 +234,76 @@ export interface Question extends Named {
   version: number;
   created_by: Named;
   updated_at: string;
+  /** Whether it runs on a schedule, so that its last result is stored. */
+  scheduled?: boolean;
+}
+
+export type Frequency = "interval" | "daily" | "weekly" | "monthly";
+
+/** When something runs, with only the fields of its frequency. */
+export interface ScheduleTimes {
+  frequency: Frequency;
+  interval_minutes?: number;
+  /** Such as 07:00, in the time zone. */
+  time?: string;
+  /** From 1 for Monday to 7 for Sunday. */
+  weekdays?: readonly number[];
+  /** A shorter month has it on the last day. */
+  month_day?: number;
+  time_zone?: string;
+}
+
+export type RunStatus = "running" | "waiting" | "succeeded" | "failed" | "canceled" | "replaced";
+
+export interface LastRun {
+  id: string;
+  status: RunStatus;
+  /** Attempts that failed. */
+  failures: number;
+  scheduled_for: string;
+  started_at: string;
+  ended_at: string | null;
+  /** null also for people who may not know why it failed. */
+  error: string | null;
+}
+
+export interface ScheduleOwner extends Named {
+  /** Its schedules stand still if not. */
+  active: boolean;
+}
+
+export interface SchedulePause {
+  at: string;
+  reason: string;
+}
+
+/** The schedule of a question. Everything is null if it has none. */
+export interface QuestionSchedule {
+  schedule: ScheduleTimes | null;
+  owner: ScheduleOwner | null;
+  next_run_at: string | null;
+  paused: SchedulePause | null;
+  last_run: LastRun | null;
+  result: { at: string; old: boolean; row_count: number } | null;
+  /** Why it cannot have one, for those who could make it. */
+  refusal: string | null;
+}
+
+/** For administrators only. */
+export interface ScheduleState {
+  id: string;
+  title: string;
+  /** What it is about. null for a kind that this version does not know. */
+  subject: (Named & { kind: string }) | null;
+  owner: ScheduleOwner;
+  schedule: ScheduleTimes;
+  next_run_at: string;
+  paused: SchedulePause | null;
+  last_run: LastRun | null;
+}
+
+export interface ScheduleRun extends LastRun, Pick<ScheduleState, "title" | "subject" | "owner"> {
+  schedule_id: string;
 }
 
 export interface QuestionInput {
@@ -293,6 +411,8 @@ export interface HistoryEntry {
   sql: string | null;
   /** Whether `sql` is only the beginning, which only happens in the list of running queries. */
   sql_cut: boolean;
+  /** Whether a schedule of the person ran it. */
+  scheduled?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */

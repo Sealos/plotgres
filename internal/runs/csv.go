@@ -25,7 +25,11 @@ type csv struct {
 	exact   []bool // by column, see exactType
 }
 
-func (o *csv) begin(executionID string) { o.w.Header().Set(executionHeader, executionID) }
+func (o *csv) begin(executionID string) {
+	if executionID != "" { // A stored result has none.
+		o.w.Header().Set(executionHeader, executionID)
+	}
+}
 
 // tell does nothing: a file has no place for it, so a proxy has to be patient.
 func (o *csv) tell(state) {}

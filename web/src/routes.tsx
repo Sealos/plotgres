@@ -9,6 +9,7 @@ import { PlainLayout } from "./pages/PlainLayout";
 import { StatusPage } from "./pages/StatusPage";
 import { ChoosePasswordPage } from "./session/ChoosePasswordPage";
 import { ForgotPasswordPage } from "./session/ForgotPasswordPage";
+import { ProviderCallbackPage, ProviderStartPage } from "./session/ProviderPages";
 import { QuestionsPage } from "./questions/QuestionsPage";
 
 // Constant at build time, so production builds contain neither the route nor the
@@ -34,6 +35,9 @@ export const routes: RouteObject[] = [
   // For people who cannot sign in yet, whoever is signed in at this browser.
   { path: "/choose-password", element: <ChoosePasswordPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/sign-in/:provider", element: <ProviderStartPage /> },
+  // Registered at each provider, so it never changes.
+  { path: "/sign-in/:provider/callback", element: <ProviderCallbackPage /> },
   {
     element: <Root />,
     errorElement: <LoadFailure />,
@@ -67,6 +71,8 @@ export const routes: RouteObject[] = [
             path: "users",
             lazy: async () => ({ Component: (await import("./users/UsersPage")).UsersPage }),
           },
+          // Where the settings for signing in were at first.
+          { path: "users/sign-in", loader: () => redirect("/settings") },
           {
             path: "users/:id/:section?",
             lazy: async () => ({ Component: (await import("./users/UserPage")).UserPage }),

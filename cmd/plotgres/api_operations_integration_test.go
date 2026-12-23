@@ -662,6 +662,14 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	saved := send(person, "POST", "/api/questions", questionOn(connection, "SELECT 'zebra-sql', {{zebra}}", "parameters", parameters)).want(http.StatusCreated).id()
 	send(person, "POST", "/api/questions/"+saved+"/run", object{"values": values}).want(http.StatusOK)
 	send(person, "POST", "/api/questions/"+saved+"/export", object{"values": values}).want(http.StatusOK)
+	// Its result is stored, and then a schedule fails.
+	send(person, "PUT", "/api/questions/"+saved+"/schedule", daily).want(http.StatusOK)
+	send(person, "POST", "/api/questions/"+saved+"/run", object{"stored": true}).want(http.StatusOK)
+	send(person, "POST", "/api/questions/"+saved+"/export", object{"stored": true}).want(http.StatusOK)
+	failing := send(person, "POST", "/api/questions", questionOn(connection, "SELECT ('zebra' || n)::int FROM generate_series(1, 2) n")).want(http.StatusCreated).id()
+	send(person, "PUT", "/api/questions/"+failing+"/schedule", daily).want(http.StatusOK)
+	worker := a.due()
+	a.awaitRun(failing, "failed")
 	send(person, "POST", "/api/questions", questionOn("zebra", "SELECT 'zebra'")).want(http.StatusNotFound)
 	board := a.dashboard(cardFor(saved), object{"kind": "text", "body": "zebra", "x": 0, "y": 5, "width": 6, "height": 4})
 	filtered := object{"name": "zebra", "version": 1, "filters": []object{{"name": "zebra", "label": "zebra", "type": "text", "default_value": "zebra"}},
@@ -701,10 +709,11 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	send(person, "PUT", "/api/account/password", object{"current_password": "wrong zebra password", "new_password": password}).want(http.StatusForbidden)
 	send(person, "DELETE", "/api/session", nil).want(http.StatusNoContent)
 
-	log := a.logs.String() + b.logs.String()
+	log := a.logs.String() + b.logs.String() + worker.logs.String()
 	events := scan[string](t, a.metadata, "SELECT coalesce(string_agg(to_jsonb(e)::text, E'\n'), '') FROM plotgres.audit_events e") +
-		scan[string](t, a.metadata, "SELECT coalesce(string_agg(to_jsonb(c)::text, E'\n'), '') FROM plotgres.audit_event_changes c")
-	if !strings.Contains(log, "data server failed") || !strings.Contains(log, "request failed") || !strings.Contains(events, "result_exported") {
+		scan[string](t, a.metadata, "SELECT coalesce(string_agg(to_jsonb(c)::text, E'\n'), '') FROM plotgres.audit_event_changes c") +
+		scan[string](t, a.metadata, "SELECT string_agg(to_jsonb(r)::text, E'\n') FROM plotgres.schedule_runs r")
+	if !strings.Contains(log, "a job failed") || !strings.Contains(log, "data server failed") || !strings.Contains(log, "request failed") || !strings.Contains(events, "result_exported") {
 		t.Fatal("the flows did not leave what this test looks at")
 	}
 	for name, text := range map[string]string{"log": log, "events": events} {

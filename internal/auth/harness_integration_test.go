@@ -71,7 +71,7 @@ func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...deliver
 		t.Fatal(err)
 	}
 
-	s := New(metadata.Pool(), logger, publicOrigin, delivery.New(metadata.Pool(), logger, channels...))
+	s := New(metadata.Pool(), logger, publicOrigin, delivery.New(metadata.Pool(), logger, channels...), Methods{})
 	s.hasher.params = hashParams{memory: 64, time: 1, threads: 1}
 	s.addresses.free, s.accounts.free = 1_000_000, 1_000_000
 

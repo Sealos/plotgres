@@ -31,6 +31,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
 | `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
 | `make test-terraform` | Checks the Terraform module and its examples without a cluster. Needs Terraform, or OpenTofu with `TERRAFORM=tofu` |
+| `make oidc-up` | Starts an identity provider for `make test-integration`, or to [try one](#sign-in-providers) |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -43,7 +44,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
 | `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the three ports, to run two checkouts side by side |
+| `PLOTGRES_DEV_OIDC_PORT` | 5556 | Host port of the identity provider |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the four ports, to run two checkouts side by side |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout
@@ -52,6 +54,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 |---|---|
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
+| `internal/openid` | Signing in through Google, Microsoft and other providers with OpenID Connect |
 | `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/config` | Environment variables and their validation |
@@ -63,11 +66,12 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/audit` | Audit events: recording and listing them |
 | `internal/retention` | The job that deletes old records |
 | `internal/jobs` | Work on a schedule: when, as whom, retries and history |
+| `internal/results` | Schedules of questions, and their stored results |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
-| `internal/secret` | Encryption of connection passwords |
+| `internal/secret` | Encryption of connection passwords and stored results |
 | `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
@@ -87,6 +91,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
+| `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/settings` | What the server is configured with, and the messages that it sent |
 | `web/src/activity` | What everybody does and did, for administrators |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
@@ -96,7 +101,7 @@ Each product area gets its own package under `internal`, for example `internal/c
 
 ## Server configuration
 
-[Configuration](configuration.md) describes every variable. When you add one to `internal/config/config.go`, add it there too: `make site-check` compares the two.
+[Configuration](configuration.md) describes every variable. When you add one to `internal/config`, add it there too: `make site-check` compares it with the chart, which has all of them.
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
 
@@ -138,18 +143,28 @@ server.Route{
 
 ## Add a kind of job
 
-`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. There is no kind of job yet. To add one:
+`internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. `internal/results/job.go` is an example. To add one:
 
 1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
 2. Implement `jobs.Kind`, and give it to `jobs.New` in `cmd/plotgres/modules.go`.
 3. Call `jobs.Create`, `jobs.Change` and `jobs.Delete` in the transaction that changes your table. They validate the schedule. Who may do it is up to you.
 
 - `Run` acts as `run.Owner`. Check with `internal/access` what that user may do now, as for a request. Do it in every run: it may have changed since the last one.
-- Send queries with `Background: true`, so that people go first.
+- Send queries with `Background: true`, and borrow sessions with a context of `query.InBackground`, so that people go first.
+- A job has no session. `server.WithOwner` makes the owner the current user, and `access.Recheck` then checks their role and access without one.
 - Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. Keep its transaction short, because the run cannot be renewed meanwhile. A run can be repeated, so replace what an earlier one stored.
 - Return soon after the context ends. Set a time limit for everything that waits.
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
+
+## Stored results
+
+`internal/results` stores the results of questions with a schedule. [ADR 14](adr/0014-stored-results.md) has the reasons.
+
+- A result is about a `Source`: one version of what the question asks, on one version of its connection. Read it in the snapshot from which you read the question, with `SourceOf`. If you add something that changes what a question returns, increase one of the two versions with it, in `sameQuery` or in `source` of a connection.
+- A `Recorder` is a `query.Consumer`, so it can stand beside another one. What it stores is visible only after `Complete`.
+- `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
+- An alert can be another `query.Consumer` for the same run. `Runner` runs a question for a job.
 
 ## Users and sessions
 
@@ -169,6 +184,26 @@ To call the API with curl, sign in and send the cookie back. curl sends no `Orig
 curl -c cookies -H 'Content-Type: application/json' -d '{"email": "...", "password": "..."}' localhost:8080/api/session
 curl -b cookies localhost:8080/api/account
 ```
+
+### Sign-in providers
+
+[ADR 13](adr/0013-sign-in-providers.md) has the reasons.
+
+- `internal/openid` finds out who someone is, and hands an `auth.Person` to `internal/auth`, which decides which account they get. Another protocol does the same from a package of its own.
+- `Email` of a person is empty unless the provider verified it, and `MayConnect` is set only if the operator listed its domain. Keep it so: together they connect people to accounts.
+- Names of providers are only shown. Look for a provider by its ID or its issuer.
+- The tests use two providers. A real one, [Dex](https://dexidp.io), runs in a container, configured by `e2e/openid/dex.yaml`, for the integration and end-to-end tests. For what no real one does, such as wrong tokens and the claims of Google and Microsoft, `internal/openid` has a server that signs whatever a test wants.
+
+To try it with `make dev`, start Dex and pass the settings. Sign in as `nele@example.org` with `made-up password`:
+
+```sh
+make oidc-up
+PLOTGRES_OIDC_ISSUER=http://oidc.localhost:5556/dex PLOTGRES_OIDC_CLIENT_ID=plotgres \
+  PLOTGRES_OIDC_CLIENT_SECRET=made-up-client-secret PLOTGRES_OIDC_ALLOWED_DOMAINS=example.org \
+  PLOTGRES_OIDC_DEFAULT_ROLE=viewer make dev
+```
+
+If Go is installed on your computer, write `localhost` in place of `oidc.localhost`.
 
 ## Add a migration
 
@@ -201,7 +236,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 
 `ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
 
-To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339), `E2E_OIDC_PORT` (5566) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
 
 ### Results
 
@@ -246,6 +281,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 ## Web app
 
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
+- `/sign-in/<provider>` has the button that goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.
 - `/choose-password` is outside of `SessionGate`, because a link to choose a password must work whoever is signed in at that browser. Its requests name no user.
 - Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it. If a change is refused like that, pass the error to `fail`, so that nothing about a person stays on the screen of someone who may not see it any more.
 - People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, `holdFocus` does not take the focus from someone who went on, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.

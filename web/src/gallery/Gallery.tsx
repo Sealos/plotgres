@@ -445,6 +445,10 @@ function SignInPage() {
   const [errors, setErrors] = useState<FormErrors>();
   return (
     <SignInScreen
+      methods={{
+        password: true,
+        providers: [{ id: "google", name: "Google" }, { id: "microsoft", name: "Microsoft" }, { id: "oidc", name: "Example Inc." }],
+      }}
       errors={errors}
       onSubmit={() => {
         setErrors({ form: "The email or the password is wrong." });

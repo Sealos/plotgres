@@ -91,7 +91,7 @@ test("a session that ends leads to the sign-in and back, without losing SQL", as
   await page.reload();
   await page.getByLabel("Email").fill(person.email);
   await page.getByLabel("Password", { exact: true }).fill(person.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(editor).toContainText("select 42 as answer");
 
   // But not for the next person at this browser.
@@ -121,9 +121,9 @@ test("signing out takes unsaved SQL from the other tabs too", async ({ page, lib
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByLabel("Email").fill(person.email);
   await page.getByLabel("Password", { exact: true }).fill(person.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("link", { name: "Questions" }).click();
-  await expect(page.getByRole("heading", { name: "Questions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Questions", exact: true })).toBeVisible();
   await expect(page.getByText("select 42 as answer")).toHaveCount(0);
 });
 

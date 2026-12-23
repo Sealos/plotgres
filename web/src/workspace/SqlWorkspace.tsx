@@ -56,6 +56,9 @@ export interface SqlWorkspaceProps {
    * schema of each table. Without it, the sizes of the tables are not known.
    */
   onExplain?: ((request: SqlRequest, analyze: boolean) => void) | undefined;
+  /** See QuestionWorkspace. */
+  runLabel?: string;
+  notice?: ReactNode;
   /** More buttons for the question as a whole, after those of the editor. */
   actions?: ReactNode;
   /** The parsed JSON of the last EXPLAIN. */
@@ -159,7 +162,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         execution={execution}
         outdated={props.outdated}
         planOutdated={props.planOutdated}
-        runLabel={hasSelection ? "Run selection" : "Run"}
+        runLabel={hasSelection ? "Run selection" : (props.runLabel ?? "Run")}
         onRun={runCurrent}
         onCancel={props.onCancel}
         onSave={props.onSave}
@@ -243,6 +246,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
             onSelectionChange={setHasSelection}
           />
         }
+        notice={props.notice}
         parameters={
           parameters.length === 0 ? undefined : (
             <ParameterInputs

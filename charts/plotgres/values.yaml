@@ -82,12 +82,94 @@ settings:
   historyMaxRows: null
   # PLOTGRES_AUDIT_DAYS: how long the audit log is kept. Default: 365.
   auditDays: null
+  # PLOTGRES_RESULT_MAX_MEGABYTES: size of one stored result of a scheduled question,
+  # compressed. Default: 10.
+  resultMaxMegabytes: null
+  # PLOTGRES_RESULT_TOTAL_MEGABYTES: size of all stored results together, in the
+  # database of Plotgres. The oldest are deleted first. Default: 1000.
+  resultTotalMegabytes: null
+  # PLOTGRES_RESULT_DAYS: how long a stored result is kept. Default: 35.
+  resultDays: null
+  # PLOTGRES_SCHEDULES_PER_USER: how many scheduled questions one person can have.
+  # Default: 50.
+  schedulesPerUser: null
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
   # "0.0.0.0:8080" or "[::]:8080".
   # The ports and checks of the chart follow it.
   listenAddress: ""
+
+# -- Signing in ------------------------------------------------------------------
+# Identity providers. Each one that has a clientId gets a button. The redirect address
+# to register there is settings.publicUrl with /sign-in/oidc/callback at the end, or
+# google or microsoft in place of oidc. Use at most one of clientSecret,
+# existingSecret and clientSecretFile. The guide is docs/sign-in.md in the repository.
+signIn:
+  # PLOTGRES_PASSWORD_SIGN_IN: false turns passwords off. Default: true.
+  passwords: null
+  # Any provider with OpenID Connect, such as Keycloak or Okta.
+  oidc:
+    # PLOTGRES_OIDC_ISSUER: for example https://login.example.com/realms/example
+    issuer: ""
+    # PLOTGRES_OIDC_CLIENT_ID: from the provider.
+    clientId: ""
+    # PLOTGRES_OIDC_NAME: for the button, after "Sign in with". Default: single sign-on.
+    name: ""
+    # PLOTGRES_OIDC_ALLOWED_DOMAINS: only people with a verified email in
+    # these domains can sign in, and the email connects them to their account.
+    allowedDomains: []
+    # PLOTGRES_OIDC_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
+    # time. Empty: only people whom an administrator added can sign in.
+    defaultRole: ""
+    # PLOTGRES_OIDC_CLIENT_SECRET. The chart stores it in a Secret.
+    clientSecret: ""
+    # A Secret of yours that contains it.
+    existingSecret:
+      name: ""
+      key: PLOTGRES_OIDC_CLIENT_SECRET
+    # PLOTGRES_OIDC_CLIENT_SECRET_FILE: path in the container, see extraVolumes.
+    clientSecretFile: ""
+  # Google.
+  google:
+    # PLOTGRES_GOOGLE_CLIENT_ID: from the Google Cloud console.
+    clientId: ""
+    # PLOTGRES_GOOGLE_ALLOWED_DOMAINS: only accounts of these Google
+    # Workspace organizations can sign in.
+    allowedDomains: []
+    # PLOTGRES_GOOGLE_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
+    # time. Empty: only people whom an administrator added can sign in.
+    defaultRole: ""
+    # PLOTGRES_GOOGLE_CLIENT_SECRET. The chart stores it in a Secret.
+    clientSecret: ""
+    # A Secret of yours that contains it.
+    existingSecret:
+      name: ""
+      key: PLOTGRES_GOOGLE_CLIENT_SECRET
+    # PLOTGRES_GOOGLE_CLIENT_SECRET_FILE: path in the container, see extraVolumes.
+    clientSecretFile: ""
+  # Microsoft Entra ID.
+  microsoft:
+    # PLOTGRES_MICROSOFT_CLIENT_ID: the application (client) ID.
+    clientId: ""
+    # PLOTGRES_MICROSOFT_TENANTS: directory (tenant) IDs whose people can sign in.
+    # Required. consumers stands for personal accounts.
+    tenants: []
+    # PLOTGRES_MICROSOFT_ALLOWED_DOMAINS: only people with a verified email in these
+    # domains can sign in, and the email connects them to their account. Set it if the
+    # directory has guests.
+    allowedDomains: []
+    # PLOTGRES_MICROSOFT_DEFAULT_ROLE: viewer or editor, for people who sign in for the first
+    # time. Empty: only people whom an administrator added can sign in.
+    defaultRole: ""
+    # PLOTGRES_MICROSOFT_CLIENT_SECRET. The chart stores it in a Secret.
+    clientSecret: ""
+    # A Secret of yours that contains it.
+    existingSecret:
+      name: ""
+      key: PLOTGRES_MICROSOFT_CLIENT_SECRET
+    # PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: path in the container, see extraVolumes.
+    clientSecretFile: ""
 
 # -- Email -----------------------------------------------------------------------
 # For links to choose a password. Optional: without a host, Plotgres sends no email and

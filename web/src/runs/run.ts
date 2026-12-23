@@ -1,6 +1,7 @@
 import type { ApiClient } from "../api/client";
 import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
+import type { Question } from "../api/types";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Execution, QueryError, Waiting } from "../workspace/execution";
 
@@ -8,7 +9,34 @@ import type { Execution, QueryError, Waiting } from "../workspace/execution";
 export interface RunRequest {
   path: string;
   body: object;
+  /** Of a saved question whose text the page compares, and not its version: the version that has this text. */
+  questionVersion?: number;
 }
+
+/** What the server says about an answer that was stored before. */
+export interface StoredInfo {
+  /** When its query ran. */
+  at: string;
+  /** A newer one should be there by now. */
+  old: boolean;
+  /** Why it is not, for people who may know. */
+  problem?: string;
+}
+
+/**
+ * Runs a saved question. With `stored`, the stored result of a scheduled one is enough. Without it, the
+ * answer to its default values becomes the stored one.
+ */
+export const savedRun = ({ id, scheduled }: Pick<Question, "id" | "scheduled">, values: object, { stored }: { stored: boolean }): RunRequest => ({
+  path: `/api/questions/${id}/run`,
+  body: { values, ...(stored && scheduled === true ? { stored: true } : {}) },
+});
+
+/** Exports a saved question. If its rows on the screen were stored, those are what the file has. */
+export const savedExport = ({ id }: Pick<Question, "id">, values: object, shown: StoredInfo | undefined): RunRequest => ({
+  path: `/api/questions/${id}/export`,
+  body: { values, ...(shown === undefined ? {} : { stored: true }) },
+});
 
 export type Outcome = Extract<Execution, { state: "succeeded" | "failed" | "cancelled" }>;
 
@@ -16,6 +44,8 @@ export type Outcome = Extract<Execution, { state: "succeeded" | "failed" | "canc
 export interface Source {
   connection_id: string;
   question_version: number;
+  /** There if it did not run now. */
+  stored?: StoredInfo;
 }
 
 /** The lines of a result, see docs/api.md. */

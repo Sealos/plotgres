@@ -10,10 +10,12 @@ import { PageSection } from "../app/PageSection";
 import { TimeAgo } from "../app/TimeAgo";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import { useSession } from "../session/session";
+import { useSignInMethods } from "../session/useSignInMethods";
 import { useCanEmail } from "../settings/email";
+import { LastMessage } from "../settings/LastMessage";
 import type { Role } from "../shell/navigation";
 import { Button, Checkbox, ConfirmDialog, Form, type FormErrors, requireFields, Select, TextField, useToast } from "../ui";
-import { LastMessage } from "../settings/LastMessage";
+import { Identities } from "./Identities";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
 import { roleOptions, UserStatus, userErrorFields } from "./users";
 import styles from "./users.module.css";
@@ -59,6 +61,7 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   // of the password loads it again.
   const [shown, setShown] = useState(() => detailsOf(user));
   const [values, setValues] = useState(shown);
+  const passwords = useSignInMethods().methods?.password !== false;
   const { dialog } = useUnsavedChanges(detailFields.some((field) => values[field] !== shown[field]));
 
   async function save() {
@@ -73,7 +76,7 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
       setErrors(undefined);
       setShown(detailsOf(saved));
       setValues((current) => settle(current, values, detailsOf(saved)));
-      const linkEnded = saved.active && !saved.has_password && (saved.email !== shown.email || saved.role !== shown.role);
+      const linkEnded = passwords && saved.active && !saved.has_password && (saved.email !== shown.email || saved.role !== shown.role);
       toast("success", `${saved.name} was saved.${linkEnded ? " An earlier link stopped working, so make a new one." : ""}`);
       onChanged(saved);
     } catch (error) {
@@ -99,7 +102,7 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
           autoComplete="off"
           value={values.email}
           onChange={({ target }) => { setValues({ ...values, email: target.value }); }}
-          hint="They sign in with it. A connection with row-level security can use it to decide which rows they see."
+          hint="They sign in with it, or a provider finds them by it. A connection with row-level security can use it to decide which rows they see."
         />
         <Select
           name="role"
@@ -116,16 +119,19 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   );
 }
 
-type Action = "link" | "sessions" | "deactivate";
+type Action = "link" | "invite" | "sessions" | "deactivate" | "connect";
 
 function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsProps) {
   const { api } = useSession();
   const toast = useToast();
-  const { id, name, email, role, active, has_password: hasPassword, last_sign_in_at: lastSignIn } = user;
+  const { id, name, email, role, active, has_password: hasPassword, has_identity: hasIdentity, last_sign_in_at: lastSignIn } = user;
+  const connected = user.connected_providers;
+  const passwords = useSignInMethods().methods?.password !== false;
+  const [disconnect, setDisconnect] = useState(true);
   const canEmail = useCanEmail();
   const [wantsEmail, setWantsEmail] = useState(true);
   const byEmail = canEmail && wantsEmail;
-  /** Counts the links that were made here: each one brings a message or cancels one. */
+  /** Counts the links and invitations that were made here: each one brings a message or cancels one. */
   const [links, setLinks] = useState(0);
   const [asking, setAsking] = useState<Action>();
   const [pending, setPending] = useState(false);
@@ -138,25 +144,34 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
   const moveFocus = useRef<ReturnType<typeof holdFocus>>(undefined);
 
   const setActive = async (next: boolean) => {
-    onChanged(await api.request<UserAccount>(`/api/users/${id}`, { method: "PATCH", body: { active: next } }));
-    toast("success", next ? `${name} can sign in again.` : `${name} was deactivated.`);
+    const saved = await api.request<UserAccount>(`/api/users/${id}`, { method: "PATCH", body: { active: next } });
+    onChanged(saved);
+    const canSignIn = (saved.has_password && passwords) || saved.has_identity;
+    toast("success", !next ? `${name} was deactivated.` : canSignIn ? `${name} can sign in again.` : `${name} was activated, but cannot sign in yet.`);
   };
 
   const actions: Record<Action, { title: string; confirm: string; failed: string; text: ReactNode; run: (signal: AbortSignal) => Promise<void> }> = {
     link: {
-      title: hasPassword ? `Reset the password of ${name}?` : `Make a new link for ${name}?`,
+      title: hasPassword ? `Reset the password of ${name}?` : hasIdentity ? `Make a password link for ${name}?` : `Make a new link for ${name}?`,
       confirm: hasPassword ? "Reset password" : byEmail ? "Send link" : "Make link",
       failed: hasPassword ? `The password of ${name} was not reset.` : `No new link for ${name} was made.`,
       text: (
         <>
           {hasPassword && "Their password stops working and they are signed out everywhere, both at once. "}
           {byEmail ? "They get a link by email" : "You get a link to give to them"}
-          {hasPassword ? ", with which they choose a new password." : ", with which they choose a password. An earlier link stops working."}
+          {hasPassword ? ", with which they choose a new password." : ", with which they choose a password."}
+          {!hasPassword && hasIdentity && " They are signed out everywhere, and can go on using the provider."}
+          {!hasPassword && " An earlier link stops working."}
+          {hasPassword && connected.length > 0 && ` They can also sign in through ${connected.join(", ")}. If someone else knew the password, that person can have connected it. They can connect it again with the new password.`}
         </>
       ),
       run: async (signal) => {
         // The server refuses if this page is old: a person may have chosen a password since.
-        const body = { has_password: hasPassword, ...(byEmail ? { send_email: true } : {}) };
+        const body = {
+          has_password: hasPassword,
+          ...(hasPassword && connected.length > 0 ? { disconnect_providers: disconnect } : {}),
+          ...(byEmail ? { send_email: true } : {}),
+        };
         const link = await api.request<PasswordLink | undefined>(`/api/users/${id}/password-link`, { method: "POST", body });
         setLinks((count) => count + 1);
         if (link === undefined) {
@@ -170,11 +185,22 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
         onOutdated();
       },
     },
+    invite: {
+      title: `Send an invitation to ${name}?`,
+      confirm: "Send invitation",
+      failed: `${name} was not invited.`,
+      text: `${email} gets an email that says how to sign in through a provider.`,
+      run: async () => {
+        await api.request(`/api/users/${id}/invitation`, { method: "POST" });
+        setLinks((count) => count + 1);
+        toast("success", `An email that says how to sign in is on its way to ${name}.`);
+      },
+    },
     sessions: {
       title: `Sign ${name} out everywhere?`,
       confirm: "End all sessions",
       failed: `${name} was not signed out.`,
-      text: "Every browser where they are signed in asks for their password again. What they have not saved can get lost.",
+      text: "Every browser where they are signed in asks them to sign in again. What they have not saved can get lost.",
       run: async () => {
         await api.request(`/api/users/${id}/sessions`, { method: "DELETE" });
         toast("success", `${name} was signed out everywhere.`);
@@ -187,7 +213,19 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       text: "They are signed out everywhere at once and cannot sign in, and a link to choose a password stops working. Queries they are running are stopped. Their questions and dashboards stay, and so does their access, for when you activate them again.",
       run: () => setActive(false),
     },
+    connect: {
+      title: `Let the email connect ${name}?`,
+      confirm: "Allow",
+      failed: `${name} was not changed.`,
+      text: `Whoever signs in next through a provider that confirms ${user.email} gets this account, once. Check that the address still belongs to ${name}, and not to someone who got it later.`,
+      run: async () => {
+        onChanged(await api.request<UserAccount>(`/api/users/${id}`, { method: "PATCH", body: { allow_email: user.email } }));
+        toast("success", `${name} is connected when they next sign in through a provider.`);
+      },
+    },
   };
+  // The server decides. Someone who signed in once knows how.
+  const canInvite = !passwords && canEmail && lastSignIn === null && connected.length === 0 && user.connect_by_email;
   const asked = asking && actions[asking];
 
   const close = () => {
@@ -234,26 +272,35 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
   }
 
   const ask = (action: Action) => () => {
+    setDisconnect(true);
     setError(undefined);
     setAsking(action);
   };
 
   return (
-    <PageSection ref={region} title="Sign-in" description={<UserStatus user={user} />}>
+    <PageSection ref={region} title="Sign-in" description={<UserStatus user={user} passwords={passwords} />}>
       <p>
         {active
-          ? hasPassword
+          ? hasIdentity && !(hasPassword && passwords)
+            ? "This user signs in through a provider."
+            : !passwords
+            ? user.connect_by_email
+              ? "This user is not connected to a provider yet. That happens when they sign in through one that confirms their email."
+              : `This user cannot sign in, because no provider that is set up is connected to them.${user.can_allow_email ? " You can allow that their email connects them." : ""}`
+            : hasPassword
             ? "This user can sign in."
             : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
           : "This user cannot sign in. What they made is still there."}{" "}
         {lastSignIn === null ? "No sign-in is recorded. Sign-ins from before Plotgres was updated can be missing." : <>Last sign-in: <TimeAgo time={lastSignIn} />.</>}
       </p>
-      {canEmail && active && !hasPassword && <LastMessage key={`${String(links)} ${role} ${email}`} userId={id} />}
+      {canEmail && active && (!hasPassword || canInvite) && <LastMessage key={`${String(links)} ${role} ${email}`} userId={id} />}
       <div className={styles.actions}>
         {active ? (
           <>
-            <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : "Make a new link"}</Button>
-            {hasPassword && <Button onClick={ask("sessions")}>End all sessions</Button>}
+            {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Make a password link" : "Make a new link"}</Button>}
+            {canInvite && <Button onClick={ask("invite")}>Send an invitation</Button>}
+            {(hasPassword || connected.length > 0) && <Button onClick={ask("sessions")}>End all sessions</Button>}
+            {user.can_allow_email && <Button icon="link" onClick={ask("connect")}>Allow connecting by email</Button>}
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>
           </>
         ) : (
@@ -265,6 +312,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           </Button>
         )}
       </div>
+      {connected.length > 0 && <Identities key={connected.length} user={user} onRemoved={onOutdated} onRefused={onRefused} />}
       <ConfirmDialog
         open={asked !== undefined}
         danger
@@ -283,6 +331,15 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
         }}
       >
         <p>{asked?.text}</p>
+        {asking === "link" && hasPassword && connected.length > 0 && (
+          <Checkbox
+            className={styles.choice}
+            name="disconnect"
+            label="Also disconnect them"
+            checked={disconnect}
+            onChange={({ target }) => { setDisconnect(target.checked); }}
+          />
+        )}
         {asking === "link" && canEmail && (
           <Checkbox
             className={styles.choice}

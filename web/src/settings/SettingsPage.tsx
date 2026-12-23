@@ -16,6 +16,7 @@ import { usePageTitle } from "../ui/usePageTitle";
 import { type DeliveryPage, describeKind, statusNames } from "./deliveries";
 import { type EmailAnswer, emailPath } from "./email";
 import styles from "./settings.module.css";
+import { SignInSettings } from "./SignInSettings";
 
 /** What whoever runs the server configured, for administrators. */
 export function SettingsPage() {
@@ -29,13 +30,14 @@ function Settings() {
   return (
     <>
       <PageHeader title="Settings" description="Set by the server. To change them, change its environment variables and start it again." />
-      <ResourceView resource={email} loading="Loading the settings" failed="The settings could not be loaded">
+      <SignInSettings />
+      <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
         {({ settings }) => (
           <div>
-            <PageSection title="Email" description="For links to choose a password.">
+            <PageSection title="Email" description="For links to choose a password, and to tell people that they have an account.">
               {settings === null ? (
                 <p>
-                  Email is not set up, so you hand over the links yourself. To set it up, set <code>PLOTGRES_SMTP_HOST</code>,{" "}
+                  Email is not set up, so nobody gets a message from Plotgres, and you tell people yourself how to sign in. To set it up, set <code>PLOTGRES_SMTP_HOST</code>,{" "}
                   <code>PLOTGRES_SMTP_FROM</code> and <code>PLOTGRES_PUBLIC_URL</code>.
                 </p>
               ) : (
