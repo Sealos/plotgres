@@ -206,6 +206,22 @@ test.describe("as a viewer", () => {
     await changes();
   });
 
+  test("cards say that they wait for each other, and can be cancelled", async ({ page, library }) => {
+    const connection = await library.connection({ max_connections: 1 });
+    // Which of the two gets the only place is open.
+    const slow = [await library.question(connection, "select 1, pg_sleep(50)"), await library.question(connection, "select 2, pg_sleep(50)")];
+    const dashboard = await library.dashboard(slow.map((question, index) => ({ question, x: index * 6 })));
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const cards = page.getByRole("region");
+    await expect(cards.filter({ hasText: "Waiting for your other queries" })).toHaveCount(1);
+    await expect(cards.filter({ hasText: "Running the query" })).toHaveCount(1);
+    await screenshot(page, "dashboard-waiting");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(cards.filter({ hasText: "The query was stopped" })).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeHidden();
+  });
+
   test("a pie names its slices once, and nothing looks selected before it is used", async ({ page, library }) => {
     const connection = await library.connection();
     const pie = await library.question(connection, "select category, count(*) as products from products group by 1", {
