@@ -39,6 +39,8 @@ const pause = 200;
 export function ListField({ name, label, type, value, multiple, source, fallback = null, optional = false, error, hint, onChange }: ListFieldProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  /** How often the list was opened. */
+  const [round, setRound] = useState(0);
   const popover = useRef<HTMLDivElement>(null);
   const draft = useRef<string>(undefined);
   const usual = valuesIn(fallback ?? "", multiple);
@@ -47,8 +49,10 @@ export function ListField({ name, label, type, value, multiple, source, fallback
   const shown = chosen.map((each) => labels.get(each) ?? each);
   const text = shown.length === 0 ? "No value" : shown.length > 3 ? `${shown.slice(0, 2).join(", ")} +${String(shown.length - 2)}` : shown.join(", ");
   // What is typed can be taken over after the list was asked, and then something else can have changed.
-  const latest = useRef({ value, onChange });
-  useLayoutEffect(() => { latest.current = { value, onChange }; });
+  const about = `${String(round)} ${source?.key ?? ""}`;
+  const latest = useRef({ value, onChange, about });
+  useLayoutEffect(() => { latest.current = { value, onChange, about }; });
+  useEffect(() => () => { latest.current = { ...latest.current, about: "" }; }, []); // It is gone.
   /** Tells what was chosen, once. */
   const commit = () => {
     const next = draft.current;
@@ -99,7 +103,9 @@ export function ListField({ name, label, type, value, multiple, source, fallback
             onToggle={(event) => {
               const isOpen = event.newState === "open";
               setOpen(isOpen);
-              if (!isOpen) {
+              if (isOpen) {
+                setRound((before) => before + 1);
+              } else {
                 commit();
               }
             }}
@@ -121,6 +127,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
                     close();
                   }
                 }}
+                isStill={() => latest.current.about === about}
                 onClose={close}
               />
             )}
@@ -172,6 +179,8 @@ interface PanelProps {
   clear: string | undefined;
   /** Gets undefined for no value. `done` is whether the choice is complete. */
   onChange: (values: readonly string[] | undefined, done: boolean) => void;
+  /** Whether the field still is about the same, and its list was not opened again. */
+  isStill: () => boolean;
   onClose: () => void;
 }
 
@@ -204,7 +213,7 @@ function optionsFor(typed: string, type: ParameterType, only: boolean, found: Fo
 /** How long the keys that run wait for the list, in milliseconds. */
 const patience = 10_000;
 
-function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, clear, onChange, onClose }: PanelProps) {
+function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, clear, onChange, isStill, onClose }: PanelProps) {
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -303,9 +312,9 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
     if (taking.current === undefined) {
       const controller = new AbortController();
       const done = source.load({ search: typed, selected: isValue && only ? [typed] : [], refresh: false }, AbortSignal.any([controller.signal, AbortSignal.timeout(patience)])).then(
-        (answer) => (controller.signal.aborted ? { isDropped: true } : accept(optionsFor(typed, type, only, answer)[0])),
+        (answer) => (controller.signal.aborted || !isStill() ? { isDropped: true } : accept(optionsFor(typed, type, only, answer)[0])),
         () => {
-          if (controller.signal.aborted) {
+          if (controller.signal.aborted || !isStill()) {
             return { isDropped: true };
           }
           // Without its list, a field that takes other values has what was typed.

@@ -116,7 +116,9 @@ export function useSettling() {
         }
       };
       const first = takes ? [...early.current, ...[...fields.current].map((settle) => settle(true))] : [];
-      early.current = [];
+      if (takes) {
+        early.current = [];
+      }
       whenAll(first, (before) => {
         if (before.some((now) => now?.problem !== undefined || now?.isDropped === true)) {
           end(before);

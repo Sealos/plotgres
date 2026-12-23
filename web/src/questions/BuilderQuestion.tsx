@@ -159,6 +159,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   });
   /** Runs what changed, unless the person is still entering a value: then they also say when it is complete. */
   const follow = (counted: ParameterInput | undefined) => {
+    if (!shouldRun) {
+      return; // Something else changed while the values were checked.
+    }
     const resolved = resolveParameters(used, counted ?? values);
     if (resolved.ok) {
       run(resolved.values, { stored: true });

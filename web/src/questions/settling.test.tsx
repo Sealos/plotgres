@@ -147,6 +147,21 @@ describe.each(Object.entries(pages))("%s", (_, page) => {
     expect(ran()[2]).toEqual({ country: "DE", city: "Rome", code: null });
   });
 
+  it("does not export either when a run was refused by the same check", async () => {
+    let fail: () => void = () => undefined;
+    const field = await open();
+    server.routes[page.list] = () => new Promise((resolve) => { fail = () => { resolve(Response.json({ error: { code: "choices_failed", message: "No." } }, { status: 422 })); }; });
+    fireEvent.change(field, { target: { value: "DE" } });
+    fireEvent.submit(field);
+    click("Export as CSV");
+    await waitFor(() => { expect(server.sent(page.list).length).toBeGreaterThan(0); });
+    fail();
+    expect(await toast(/^Not run: /)).toBeDefined();
+    expect(await toast(/^Not exported: /)).toBeDefined();
+    expect(server.sent(page.export)).toEqual([]);
+    expect(ran()).toHaveLength(2);
+  });
+
   it("does not wait for a check for ever", async () => {
     const field = await open();
     server.routes[page.list] = () => new Promise(() => undefined);
@@ -219,5 +234,46 @@ describe("the builder", () => {
     answer();
     await waitFor(() => { expect(server.sent(page.run)).toHaveLength(2); });
     expect(valuesOf(server.sent(page.run)[1])).toEqual({ country: "DE", city: null });
+  });
+
+  it("does not follow without a filter that lost its value meanwhile", async () => {
+    let answer: () => void = () => undefined;
+    const { definition } = page.question;
+    await show({ ...page.question, ...(definition === undefined ? {} : { definition: { ...definition, filters: [...(definition.filters ?? []), { alias: "places", column: "code", operator: "equals" as const, operands: ["7"] }] } }) });
+    click("City: No value");
+    fireEvent.click(await screen.findByRole("option", { name: "Rome" }));
+    server.routes[page.list] = (body) => {
+      const { values } = body as { values: { country?: string } };
+      return values.country === undefined ? cityList(body) : new Promise((resolve) => { answer = () => { resolve(cityList(body)); }; });
+    };
+    const field = screen.getByLabelText(/^Country/);
+    fireEvent.change(field, { target: { value: "DE" } });
+    fireEvent.blur(field);
+    const compiled = () => server.sent("POST /api/connections/c1/builder/compile").at(-1) as { definition: { filters: unknown[] } };
+    fireEvent.click(button(/^Remove code is \(asks/));
+    await waitFor(() => { expect(compiled().definition.filters).toHaveLength(3); });
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+    fireEvent.click(button(/^code is 7/));
+    click("Value: 7");
+    fireEvent.click(await screen.findByRole("button", { name: "Take the value away" }));
+    answer();
+    expect(await screen.findByText(/^Taken away, because/)).toBeDefined();
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+    expect(server.sent(page.run)).toHaveLength(1);
+  });
+
+  it("does not write what was typed for one filter into another one", async () => {
+    let answer: () => void = () => undefined;
+    const filterOn = (column: string, operand: string) => ({ alias: "places", column, operator: "equals" as const, operands: [operand] });
+    await show({ ...page.question, parameters: [], definition: { source: { alias: "places", schema: "public", table: "places" }, columns: [{ aggregate: "count" }], filters: [filterOn("country", "IT"), filterOn("city", "Rome")] } });
+    fireEvent.click(button(/^country is IT/));
+    click("Value: IT");
+    server.routes[page.list] = () => new Promise((resolve) => { answer = () => { resolve(Response.json({ choices: [{ value: "DE", label: "DE" }], selected: [], more: false })); }; });
+    fireEvent.change(await screen.findByRole("combobox", { name: /for Value$/ }), { target: { value: "D" } });
+    click(/^Run/);
+    fireEvent.click(button(/^Remove country is IT/));
+    answer();
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+    expect(button(/^city is Rome/)).toBeDefined();
   });
 });

@@ -163,8 +163,9 @@ func (t Template) checkMultiple(p place) error {
 const operatorSigns = "+-*/<>=~!@#%^&|`?"
 
 var (
-	// arrayCast is what makes an array of a value. The type can have words such as those of "timestamp with time zone".
-	arrayCast      = `\s*::\s*[\w". ]+(\([\d, ]*\))?\s*(\[\d*\]\s*)+`
+	// arrayCast is what makes an array of a value. The types with several words are named, so that the brackets are
+	// not those of something further on.
+	arrayCast      = `\s*::\s*(?i:double\s+precision|(?:character|bit)\s+varying|time(?:stamp)?\s*(?:\(\d\))?\s*with(?:out)?\s+time\s+zone|(?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)\s*(?:\([\d, ]*\))?\s*(?:\[\d*\]\s*)+`
 	arrayAtStart   = regexp.MustCompile(`^(?i:array\s*[\[(]|('([^']|'')*'|[\w".]+)` + arrayCast + `)`)
 	arrayCastAtEnd = regexp.MustCompile(arrayCast + `$`)
 	arrayWordAtEnd = regexp.MustCompile(`(?i)(^|[^\w".])array\s*$`)

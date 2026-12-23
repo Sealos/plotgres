@@ -94,8 +94,10 @@ export function useDependents(props: Dependents) {
   };
   const finish = (submits: boolean) => {
     check.current = undefined;
+    // Before the submit, which can accept a doubt for itself. Nobody has accepted it for the others.
+    const now = settled();
     (submits ? latest.current.onSubmit : latest.current.onCount)?.(counted());
-    waiting.current.splice(0).forEach((tell) => { tell(settled()); });
+    waiting.current.splice(0).forEach((tell) => { tell(now); });
   };
 
   /** `chosen` has the value that one had before somebody chose another one. */
