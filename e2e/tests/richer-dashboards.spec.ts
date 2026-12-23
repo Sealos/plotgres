@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expectAccessible } from "../accessibility.ts";
+import { development } from "../environment.ts";
 import { expect, screenshot, test } from "../fixtures.ts";
 import { chart, type Library, unique } from "../library.ts";
 
@@ -42,7 +43,9 @@ test.describe("as an editor", () => {
     await expect(card(page, "Revenue by month").getByRole("img")).toBeVisible();
     await expect(page.getByRole("heading", { name: "How to read this" })).toBeVisible();
     await expect(page.getByText("<b>Not bold</b>")).toBeVisible();
-    expect(cards).toHaveLength(1);
+    // While developing, React does everything twice at first.
+    expect(new Set(cards).size).toBe(1);
+    expect(cards).toHaveLength(development ? 2 : 1);
     await screenshot(page, "dashboard-tabs");
     await expectAccessible(page, async () => { await expect(card(page, "Revenue by month").getByRole("img")).toBeVisible(); });
 
