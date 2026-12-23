@@ -9,7 +9,7 @@ import styles from "./BuilderPanel.module.css";
 import type { Choices, Compiled } from "./choices";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
 import { type Building, BuildingContext, type Focus } from "./context";
-import { type Definition, isSummary, startWith, tablesOf } from "./definition";
+import { type Definition, isSummary, startWith, tablesOf, tidy } from "./definition";
 import { tableGroups, tableOf } from "./fields";
 import { FilterSection } from "./FilterSection";
 import { OptionList } from "./Picker";
@@ -97,7 +97,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
 }
 
 function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: boolean }) {
-  const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, areChoicesCurrent, fits, failure, note } = props;
+  const { connectionId, schema, definition, declarations, onDeclarationsChange, choices, areChoicesCurrent, fits, failure, note } = props;
   const id = useId();
   const compiled = props.compiled ?? nothing;
   const tables = useMemo(() => tablesOf(schema.catalog, definition), [schema.catalog, definition]);
@@ -107,6 +107,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     onOpen(part);
     setWantsFocus(focus);
   }, [onOpen]);
+  const onChange = (next: Definition) => { props.onChange(tidy(next)); };
   const sectionId = useCallback((section: string) => `${id}-${section}`, [id]);
   const { takesFocus } = props;
   useEffect(() => {

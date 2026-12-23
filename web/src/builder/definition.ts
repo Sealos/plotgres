@@ -27,11 +27,13 @@ export interface Field {
   column: string;
   json_path: readonly string[];
   json_type: JsonType | "";
+  /** A value that does not fit the type is empty. Otherwise it stops the query, as in questions from before there was a choice. */
+  json_lenient: boolean;
 }
 
 export type TimeBucket = "hour" | "day" | "week" | "month" | "quarter" | "year";
 export type Aggregate = "count" | "count_distinct" | "sum" | "average" | "minimum" | "maximum";
-export type WindowFunction = "running_total" | "change" | "percent_of_total";
+export type WindowFunction = "running_total" | "change" | "change_percent" | "percent_of_total" | "percent_of_period" | "rank";
 
 /** A column of the result. If any has an aggregate, those without one form the groups. */
 export interface Column extends Field {
@@ -39,6 +41,8 @@ export interface Column extends Field {
   aggregate: Aggregate | "";
   window_function: WindowFunction | "";
   label: string;
+  /** A group for each value of a list. */
+  each_element: boolean;
 }
 
 export type Operator =
@@ -66,6 +70,8 @@ export interface Definition {
   sorts: readonly Sort[];
   /** 0 leaves only the limit of the connection. */
   row_limit: number;
+  /** Also shows the periods of the only time group that have no rows. */
+  fill_periods: boolean;
 }
 
 /** As the API sends it: what is empty is left out. */
@@ -76,15 +82,16 @@ export interface SentDefinition {
   filters?: readonly (Partial<Filter> & Pick<Filter, "operator">)[];
   sorts?: readonly (Partial<Sort> & Pick<Sort, "column">)[];
   row_limit?: number;
+  fill_periods?: boolean;
 }
 
 export const maxColumns = 50;
 /** Enough to see what is in a table, without reading all of it. */
 export const firstRows = 1000;
 
-export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "" };
+export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "", json_lenient: false };
 const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "" };
-const emptyColumn: Column = { ...emptyField, time_bucket: "", aggregate: "", window_function: "", label: "" };
+const emptyColumn: Column = { ...emptyField, time_bucket: "", aggregate: "", window_function: "", label: "", each_element: false };
 
 /* Both have their parts in one order, whatever that of the changes is, because definitions are compared as text. */
 export const newColumn = (changes: Partial<Column>): Column => ({ ...emptyColumn, ...changes });
@@ -92,7 +99,7 @@ export const newFilter = (changes: Partial<Filter> & Pick<Filter, "operator">): 
 
 /** The same for a whole definition, which can also be one of the API. */
 
-export function fromSent({ source, joins = [], columns = [], filters = [], sorts = [], row_limit = 0 }: SentDefinition): Definition {
+export function fromSent({ source, joins = [], columns = [], filters = [], sorts = [], row_limit = 0, fill_periods = false }: SentDefinition): Definition {
   return {
     source: { alias: source.alias, schema: source.schema, table: source.table },
     joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns }) =>
@@ -101,6 +108,7 @@ export function fromSent({ source, joins = [], columns = [], filters = [], sorts
     filters: filters.map((filter) => newFilter(filter)),
     sorts: sorts.map(({ column, descending = false }) => ({ column, descending })),
     row_limit,
+    fill_periods,
   };
 }
 
@@ -121,6 +129,23 @@ export function isDefinition(value: unknown): value is SentDefinition {
 
 /** Whether it summarizes rows, and does not list them. */
 export const isSummary = ({ columns }: Pick<Definition, "columns">) => columns.some(({ aggregate }) => aggregate !== "");
+
+/** Whether it has exactly one group of periods, which is what missing periods and comparisons need. */
+export const hasPeriods = (definition: Pick<Definition, "columns">) =>
+  isSummary(definition) && definition.columns.filter(({ time_bucket }) => time_bucket !== "").length === 1;
+
+const isChange = ({ window_function }: Pick<Column, "window_function">) => window_function === "change" || window_function === "change_percent";
+
+/**
+ * Shows the periods without rows if a change needs them: without them it would compare with
+ * one that is further back. Whoever looks at the question can turn it off again.
+ */
+export const withPeriods = (definition: Definition): Definition =>
+  definition.columns.some(isChange) && hasPeriods(definition) ? { ...definition, fill_periods: true } : definition;
+
+/** Leaves out what makes no sense any more after a change. */
+export const tidy = (definition: Definition): Definition =>
+  definition.fill_periods && !hasPeriods(definition) ? { ...definition, fill_periods: false } : definition;
 
 /** Every use of a table, the first one first. */
 export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly Source[] => [source, ...joins];
@@ -181,6 +206,7 @@ export function startWith(schema: string, table: CatalogTable): Definition {
     filters: [],
     sorts: [],
     row_limit: firstRows,
+    fill_periods: false,
   };
 }
 
@@ -259,7 +285,8 @@ export function addSummary(definition: Definition, column: Column): Definition {
 export function addGroup(definition: Definition, group: Column): Definition {
   const summary = isSummary(definition) ? definition : addSummary(definition, newColumn({ aggregate: "count" }));
   const at = summary.columns.findIndex(({ aggregate }) => aggregate !== "");
-  const next = insertColumn(summary, at, group);
+  const inserted = insertColumn(summary, at, group);
+  const next = group.time_bucket === "" ? inserted : withPeriods(inserted);
   if (next.sorts.length > 0) {
     return next;
   }

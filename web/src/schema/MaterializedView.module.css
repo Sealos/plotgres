@@ -1,0 +1,25 @@
+.warning {
+  display: flex;
+  align-items: start;
+  gap: var(--space-1);
+  max-width: none;
+  color: var(--color-warning);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}
+
+.warning svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+.definition summary {
+  cursor: pointer;
+}
+
+.definition pre {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+}

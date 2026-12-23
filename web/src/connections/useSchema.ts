@@ -39,6 +39,7 @@ export function useSchema(connectionId: string | undefined) {
 
   const refreshing = refresh !== undefined && refresh.path === path;
   return {
+    connectionId,
     catalog: data,
     loading: loading || refreshing,
     error: refreshing || error === undefined ? undefined : describeError(error),

@@ -26,9 +26,11 @@ import {
   setAllColumns,
   startWith,
   tablesOf,
+  tidy,
+  withPeriods,
 } from "./definition";
 import cases from "./column-names.json";
-import { describeDefinition, filterName, matchWords } from "./words";
+import { describeDefinition, filterName, matchWords, windowHelp } from "./words";
 
 const columns = (...names: string[]) => names.map((name, index) => ({ name, position: index + 1, type: "text", type_oid: 25 }));
 const table = (name: string, ...names: string[]) => ({ name, kind: "table" as const, columns: columns(...names) });
@@ -217,4 +219,33 @@ it("tells joins of the same table apart by the column that refers to the other",
   // A key that is also unique.
   expect(matchWords(games, false, false)).toBe("at most one for each row of teams, by home_team_id");
   expect(matchWords({ left_alias: "games", left_columns: ["home_team_id"], right_columns: ["id"] }, false, true)).toBe("at most one for each row of games, by home_team_id");
+});
+
+describe("periods without rows", () => {
+  const month = newColumn({ alias: "orders", column: "at", time_bucket: "month" });
+  const change = newColumn({ aggregate: "count", window_function: "change" });
+
+  it("shows them if a change needs them, whichever comes first", () => {
+    expect(addGroup(start, month).fill_periods).toBe(false);
+    const counted = addSummary(start, change);
+    expect(withPeriods(counted).fill_periods).toBe(false);
+    expect(addGroup(counted, month).fill_periods).toBe(true);
+    expect(withPeriods({ ...addGroup(start, month), columns: [month, change] }).fill_periods).toBe(true);
+  });
+
+  it("forgets them when the periods are gone or not the only ones", () => {
+    const filled = addGroup(addSummary(start, change), month);
+    expect(tidy(filled)).toBe(filled);
+    expect(tidy({ ...filled, columns: [change] }).fill_periods).toBe(false);
+    expect(tidy({ ...filled, columns: [month, { ...month, column: "paid_at" }, change] }).fill_periods).toBe(false);
+  });
+
+  it("says what a comparison does with them", () => {
+    const filled = addGroup(addSummary(start, change), month);
+    expect(windowHelp(change, filled)).toBe("Compares with the month right before. A month without rows counts as 0.");
+    expect(windowHelp({ ...change, aggregate: "average" }, filled)).toContain("has no value");
+    expect(windowHelp(change, { ...filled, fill_periods: false })).toBe("Compares with the last month that has rows, which can be further back.");
+    expect(windowHelp({ ...change, window_function: "rank" }, addGroup(filled, status))).toBe("1 is the largest in each month. Equal values share a rank.");
+    expect(describeDefinition(filled)).toContain("For each: at by month, also periods without rows");
+  });
 });

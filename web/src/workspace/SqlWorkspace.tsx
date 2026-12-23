@@ -37,7 +37,7 @@ export interface SqlWorkspaceProps {
   startWriting?: boolean;
   sql: string;
   onSqlChange: (sql: string) => void;
-  schema: Pick<SchemaBrowserProps, "catalog" | "loading" | "error" | "onRefresh">;
+  schema: Pick<SchemaBrowserProps, "connectionId" | "catalog" | "loading" | "error" | "onRefresh">;
   /** All that were ever declared. Pass them through declarationsFor to save those in use. */
   declarations: readonly ParameterDeclaration[];
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;

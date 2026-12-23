@@ -1,4 +1,4 @@
-import { Button, Icon, IconButton, Select, TextField } from "../ui";
+import { Button, Checkbox, Icon, IconButton, Select, TextField } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { noticesAt, optionsOf } from "./choices";
 import { useBuilding } from "./context";
@@ -9,6 +9,7 @@ import {
   type Aggregate,
   changeColumn,
   type Column,
+  hasPeriods,
   isSummary,
   maxColumns,
   moveColumn,
@@ -18,11 +19,12 @@ import {
   type TimeBucket,
   usesOf,
   type WindowFunction,
+  withPeriods,
 } from "./definition";
-import { columnGroups, fieldKey, fieldOf } from "./fields";
+import { columnGroups, fieldKey, fieldOf, insideKey, insideOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
-import { aggregateName, bucketNames, columnName, windowNames } from "./words";
+import { aggregateName, bucketNames, columnName, windowHelp, windowNames } from "./words";
 
 const isListed = ({ aggregate }: Column) => aggregate === "";
 const isCalculated = ({ aggregate }: Column) => aggregate !== "";
@@ -36,7 +38,7 @@ const allKey = (alias: string) => fieldKey({ alias, column: "" });
 
 /** The columns of a list of rows. */
 export function ColumnsSection() {
-  const { definition, onChange, tables, setOpen, problems } = useBuilding();
+  const { definition, onChange, tables, open, setOpen, problems } = useBuilding();
   const { columns } = definition;
   // A value inside of a column is not the column.
   const selected = new Set(columns.filter(({ json_path: path }) => path.length === 0).map(fieldKey));
@@ -45,7 +47,12 @@ export function ColumnsSection() {
     if (group.options.every(({ key }) => selected.has(key))) {
       selected.add(all);
     }
-    return { ...group, options: [{ key: all, label: "All columns" }, ...group.options] };
+    const options = group.options.flatMap((option) => {
+      const category = tables.category(fieldOf(option.key));
+      const inside = { key: insideKey(option.key), label: `A value inside ${option.label}`, icon: "plus" as const };
+      return category === "json" || category === "jsonb" ? [option, inside] : [option];
+    });
+    return { ...group, options: [{ key: all, label: "All columns" }, ...options] };
   });
   // They are at columns that are not shown.
   const isWrong = problems.some(({ part }) => part.startsWith("columns["));
@@ -61,6 +68,14 @@ export function ColumnsSection() {
       selected={selected}
       onAdd={(key) => {
         setOpen(undefined);
+        const inside = insideOf(key);
+        if (inside !== undefined) {
+          if (columns.length < maxColumns) {
+            onChange(addColumn(definition, newColumn(inside)));
+            setOpen(`columns[${String(columns.length)}]`, true);
+          }
+          return;
+        }
         const alias = usesOf(definition).find((use) => allKey(use.alias) === key)?.alias;
         if (alias !== undefined) {
           onChange(setAllColumns(definition, alias, tables, !selected.has(key)));
@@ -71,7 +86,7 @@ export function ColumnsSection() {
         }
       }}
     >
-      <details className={styles.columns} open={isWrong || undefined}>
+      <details className={styles.columns} open={isWrong || open?.startsWith("columns[") === true || undefined}>
         <summary>{`${String(columns.length)} ${columns.length === 1 ? "column" : "columns"}${columns.length === maxColumns ? ", which is the most" : ""}`}</summary>
         <ColumnItems section="columns" accepts={isListed} />
       </details>
@@ -144,11 +159,14 @@ export function GroupSection() {
       empty="There is no column that can form groups."
       onAdd={(key) => {
         const field = fieldOf(key);
-        const buckets = optionsOf(choices, tables, field)?.time_buckets ?? [];
-        const next = addGroup(definition, newColumn({ ...field, time_bucket: buckets.includes("month") ? "month" : "" }));
+        const options = optionsOf(choices, tables, field);
+        const buckets = options?.time_buckets ?? [];
+        // PostgreSQL can take only one list apart.
+        const isTakenApart = options?.each_element === true && !definition.columns.some(({ each_element: each }) => each);
+        const next = addGroup(definition, newColumn({ ...field, time_bucket: buckets.includes("month") ? "month" : "", each_element: isTakenApart }));
         onChange(next);
         const at = next.columns.findIndex(isCalculated) - 1;
-        const needsMore = buckets.length > 0 || optionsOf(choices, tables, field)?.json_path === true;
+        const needsMore = buckets.length > 0 || options?.json_path === true || options?.each_element === true;
         setOpen(needsMore ? `columns[${String(at)}]` : undefined, true);
       }}
     >
@@ -183,7 +201,10 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
     };
   };
   const calculation = options?.aggregates.find(({ aggregate }) => aggregate === column.aggregate);
-  const comparisons = calculation?.window_functions ?? [];
+  const hasOtherGroups = definition.columns.some(({ aggregate, time_bucket }) => aggregate === "" && time_bucket === "");
+  // It would be 100 for every period.
+  const comparisons = (calculation?.window_functions ?? []).filter((each) =>
+    each !== "percent_of_period" || each === column.window_function || (hasPeriods(definition) && hasOtherGroups));
   const buckets = options?.time_buckets ?? [];
   /** The key of the table whose rows are counted, if a join repeats them. Rows of tables that inherit from it can have the same key. */
   const source = tables.table(definition.source.alias);
@@ -219,6 +240,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
           const keepsComparison = possible === undefined || same?.window_functions?.some((each) => each === column.window_function) === true;
           change({
             ...changes,
+            each_element: column.each_element && possible?.each_element === true,
             time_bucket: possible?.time_buckets?.find((bucket) => bucket === column.time_bucket) ?? "",
             ...(column.aggregate !== "" && possible !== undefined && same === undefined ? { aggregate: "count" } : {}),
             ...(keepsComparison ? {} : { window_function: "" }),
@@ -247,7 +269,12 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
           label="Show it as"
           value={column.window_function}
           options={[{ value: "", label: "The number itself" }, ...comparisons.map((each) => ({ value: each, label: windowNames[each] }))]}
-          onChange={(event) => { change({ window_function: event.target.value as WindowFunction | "" }); }}
+          hint={windowHelp(column, definition)}
+          onChange={(event) => {
+            const chosen = event.target.value as WindowFunction | "";
+            const next = changeColumn(definition, index, { window_function: chosen });
+            onChange(chosen === "change" || chosen === "change_percent" ? withPeriods(next) : next);
+          }}
         />
       )}
       {section === "groups" && buckets.length > 0 && (
@@ -257,6 +284,26 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
           value={column.time_bucket}
           options={[...buckets.map((bucket) => ({ value: bucket, label: bucketNames[bucket] })), { value: "", label: category === "date" ? "date as it is" : "moment as it is" }]}
           onChange={(event) => { change({ time_bucket: event.target.value as TimeBucket | "" }); }}
+          data-autofocus
+        />
+      )}
+      {section === "groups" && column.time_bucket !== "" && hasPeriods(definition) && (
+        <Checkbox
+          name="fill"
+          label={`Show every ${bucketNames[column.time_bucket]}, also without rows`}
+          hint="From the first to the last one with rows. Counts and sums are 0 there."
+          checked={definition.fill_periods}
+          onChange={(event) => { onChange({ ...definition, fill_periods: event.target.checked }); }}
+        />
+      )}
+      {section === "groups" && (options?.each_element === true || column.each_element) && (
+        <Select
+          name="element"
+          label="A group for"
+          value={column.each_element ? "each" : "whole"}
+          options={[{ value: "each", label: "each value in the list" }, { value: "whole", label: "each whole list" }]}
+          hint={column.each_element ? "A row with several values is in several groups, and one with an empty list in none." : undefined}
+          onChange={(event) => { change({ each_element: event.target.value === "each" }); }}
           data-autofocus
         />
       )}
@@ -287,7 +334,7 @@ export function OrderSection() {
   const nameOf = (column: Column) => (column.label === "" ? columnName(column, definition, tables.category(column)) : column.label);
   const canSort = (column: Column) => column.aggregate !== "" || optionsOf(choices, tables, column)?.sortable === true;
   const directionsOf = (column: Column) => {
-    const category = tables.category(column);
+    const category = column.each_element ? tables.element(column) : tables.category(column);
     const keepsType = column.aggregate === "" || column.aggregate === "minimum" || column.aggregate === "maximum";
     if (!keepsType || category === "number" || category === "interval") {
       return directions.number;

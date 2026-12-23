@@ -250,5 +250,41 @@
       "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt_2",
       "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
     ]
+  },
+  {
+    "name": "comparisons, and each value of a list",
+    "columns": [
+      {
+        "alias": "orders",
+        "column": "created_at",
+        "time_bucket": "month"
+      },
+      {
+        "alias": "orders",
+        "column": "tags",
+        "each_element": true
+      },
+      {
+        "aggregate": "count",
+        "window_function": "rank"
+      },
+      {
+        "alias": "orders",
+        "column": "total",
+        "aggregate": "sum",
+        "window_function": "change_percent"
+      },
+      {
+        "aggregate": "count",
+        "window_function": "percent_of_period"
+      }
+    ],
+    "names": [
+      "created_at_month",
+      "tags",
+      "count_rank",
+      "sum_total_change_percent",
+      "count_percent_of_period"
+    ]
   }
 ]

@@ -70,8 +70,37 @@ export const aggregateName = (aggregate: Aggregate, category: TypeCategory): str
 export const windowNames: Record<WindowFunction, string> = {
   running_total: "Running total",
   change: "Change since the period before",
+  change_percent: "Change since the period before, in percent",
   percent_of_total: "Percent of the total",
+  percent_of_period: "Percent of the period",
+  rank: "Rank, from the largest",
 };
+
+/** What a comparison does with the order and with missing periods, in a sentence or two. */
+export function windowHelp({ aggregate, window_function: window }: Column, { columns, fill_periods: filled }: Pick<Definition, "columns" | "fill_periods">): string | undefined {
+  const bucket = columns.find(({ time_bucket }) => time_bucket !== "")?.time_bucket;
+  const period = bucket === undefined || bucket === "" ? "period" : bucketNames[bucket];
+  const isGrouped = columns.some(({ aggregate, time_bucket }) => aggregate === "" && time_bucket === "");
+  const each = isGrouped ? ", separately for each group" : "";
+  const added = aggregate === "count" || aggregate === "count_distinct" || aggregate === "sum";
+  switch (window) {
+    case "":
+      return undefined;
+    case "running_total":
+      return `Adds up from the first ${period} to this one${each}, whatever the answer is sorted by.`;
+    case "change":
+    case "change_percent":
+      return filled
+        ? `Compares with the ${period} right before${each}. A ${period} without rows ${added ? "counts as 0" : "has no value"}.${window === "change_percent" ? " After 0 there is no percentage." : ""}`
+        : `Compares with the last ${period} that has rows${each}, which can be further back.`;
+    case "percent_of_total":
+      return "The share of everything in the answer, also of rows that a limit leaves out.";
+    case "percent_of_period":
+      return `The share of the total of its ${period}.`;
+    case "rank":
+      return `1 is the largest${bucket !== undefined && isGrouped ? ` in each ${period}` : ""}. Equal values share a rank.`;
+  }
+}
 
 export const categoryNames: Record<TypeCategory, string> = {
   number: "number",
@@ -104,6 +133,9 @@ export function fieldName({ alias, column, json_path }: Field, definition: Pick<
 export function columnName(column: Column, definition: Pick<Definition, "joins">, category: TypeCategory): string {
   const field = fieldName(column, definition);
   if (column.aggregate === "") {
+    if (column.each_element) {
+      return `each value of ${field}`;
+    }
     return column.time_bucket === "" ? field : `${field} by ${bucketNames[column.time_bucket]}`;
   }
   const calculation = column.column === "" ? "Number of rows" : `${aggregateName(column.aggregate, category)} of ${field}`;
@@ -142,7 +174,7 @@ export const matchWords = (
 
 /** What a definition does, step by step, for places that do not show the builder. */
 export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
-  const { source, joins, columns, filters, sorts, row_limit } = definition;
+  const { source, joins, columns, filters, sorts, row_limit, fill_periods } = definition;
   const nameOf = (column: Column) => columnName(column, definition, "other");
   const named = (all: readonly Column[]) => all.map(nameOf).join(", ");
   const isSum = isSummary(definition);
@@ -154,7 +186,7 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
   return [
     { step: "Table", does: [source, ...joins].map(({ table }) => table).join(", ") },
     ...(isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
-    ...(isSum && groups.length > 0 ? [{ step: "For each", does: named(groups) }] : []),
+    ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods ? ", also periods without rows" : ""}` }] : []),
     ...filters.map((filter) => ({ step: "Filter", does: filterName(filter, definition, "other") })),
     ...(sorted.length > 0 ? [{ step: "Sort", does: sorted.join("; ") }] : []),
     ...(row_limit > 0 ? [{ step: "Limit", does: `${row_limit.toLocaleString("en")} rows` }] : []),

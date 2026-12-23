@@ -705,3 +705,77 @@ it("lets a slow query end instead of starting another one with each change", asy
   expect(await screen.findByText(/changes wait until you press Run/)).toBeDefined();
   expect(ran()).toHaveLength(2);
 });
+
+it("reads a value inside of JSON as what it looks like, and leaves out what does not fit", async () => {
+  server.routes[keys] = (body) => Response.json({
+    rows: 200,
+    keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "size", types: ["number"], rows: 199 }, { key: "sent", types: ["null", "string"], rows: 1, dates: "date" }],
+  });
+  open(built({ columns: [{ alias: "orders", column: "id" }] }));
+  await settled();
+  await pick("Choose columns", /^A value inside details/);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  expect(await screen.findByRole("option", { name: /^size.*number, in 99 %/ })).toBeDefined();
+  fireEvent.click(screen.getByRole("option", { name: /^sent.*date, in 1 %/ }));
+  await waitFor(() => { expect(ran().at(-1)?.columns).toMatchObject([{ column: "id" }, { json_path: ["sent"], json_type: "date", json_lenient: true }]); });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Leave a value empty if it is not a date" }));
+  await waitFor(() => { expect(ran().at(-1)?.columns?.[1]?.json_lenient).toBe(false); });
+  expect(screen.getByText("Such a value now stops the query with an error.")).toBeDefined();
+});
+
+it("keeps how a saved question reads JSON", async () => {
+  server.routes[keys] = () => Response.json({ keys: [] });
+  open(built({ columns: [inside] }));
+  await settled();
+  expect(ran()[0]?.columns).toMatchObject([{ json_type: "number", json_lenient: false }]);
+  expect(screen.queryByText("Not saved")).toBeNull();
+});
+
+it("makes a group for each value of a list", async () => {
+  server.routes[choose] = () => chooses({ types: { 2: { operators: [], aggregates: [{ aggregate: "count" }], sortable: true, each_element: true } } });
+  open(built());
+  await settled();
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(ran().at(-1)?.columns).toMatchObject([{ column: "city", each_element: true }, { aggregate: "count" }]); });
+  expect(screen.getByRole("button", { name: /^each value of city/ })).toBeDefined();
+  fireEvent.change(screen.getByLabelText("A group for"), { target: { value: "whole" } });
+  await waitFor(() => { expect(ran().at(-1)?.columns).toMatchObject([{ each_element: false }, {}]); });
+  // Only one list can be taken apart, so the second one starts whole.
+  fireEvent.change(screen.getByLabelText("A group for"), { target: { value: "each" } });
+  await pick("Add a group", /^place/);
+  await waitFor(() => { expect(ran().at(-1)?.columns).toMatchObject([{ each_element: true }, { column: "place", each_element: false }, {}]); });
+});
+
+it("fills in periods without rows for a change, and says so", async () => {
+  server.routes[choose] = () => chooses({
+    types: { 2: { operators: [], aggregates: [{ aggregate: "count" }], sortable: true, time_buckets: ["day", "month"] } },
+    rows: [{ aggregate: "count", window_functions: ["change", "percent_of_period", "rank"] }],
+  });
+  open(built());
+  await settled();
+  await pick("Add a group", /^city/);
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: false }); });
+  press(/^Number of rows/);
+  expect(screen.queryByRole("option", { name: "Percent of the period" })).toBeNull();
+  fireEvent.change(await screen.findByLabelText("Show it as"), { target: { value: "change" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: true }); });
+  expect(screen.getByText("Compares with the month right before. A month without rows counts as 0.")).toBeDefined();
+  press(/^city by month/);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Show every month, also without rows" }));
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: false }); });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show every month, also without rows" }));
+  press("Remove city by month");
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: false, columns: [{ window_function: "change" }] }); });
+});
+
+it("warns of a materialized view that is not filled, in place of an error", async () => {
+  const [schema] = catalog.schemas;
+  server.routes["GET /api/connections/c1/schema"] = () =>
+    Response.json({ ...catalog, schemas: [{ ...schema, tables: schema?.tables.map((table) => ({ ...table, kind: "materialized_view" })) }] });
+  server.routes["GET /api/connections/c1/materialized-view?schema=public&name=orders"] = () => Response.json({ size_bytes: 0, populated: false });
+  server.routes[run] = () => ndjson([{ error: { code: "view_not_filled", message: "This reads a materialized view that has no data yet." } }]);
+  open(built());
+  expect(await screen.findByText(/This view has no data yet, so it cannot be asked/)).toBeDefined();
+  expect(await screen.findByText("No data yet")).toBeDefined();
+  expect(screen.queryByText("The query failed")).toBeNull();
+});
