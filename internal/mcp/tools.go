@@ -416,18 +416,23 @@ func (s *Service) getSchema(r *http.Request, arguments json.RawMessage) (a answe
 	if err != nil {
 		return a, err
 	}
+	return describe(known, in.Tables)
+}
+
+// describe lists the tables of a database, or describes those that are asked for.
+func describe(known *catalog.Catalog, wanted []string) (a answer, err error) {
 	cut := false // whether some comment is
 	comment := func(text string, most int) string {
 		short := shorten(text, most)
 		cut = cut || short != text
 		return short
 	}
-	names, described, missing := []tableName{}, []tableDetails{}, slices.Compact(slices.Sorted(slices.Values(in.Tables)))
+	names, described, missing := []tableName{}, []tableDetails{}, slices.Compact(slices.Sorted(slices.Values(wanted)))
 	for _, schema := range known.Schemas {
 		for _, t := range schema.Tables {
 			name := tableName{schema.Name + "." + t.Name, t.Kind, "", t.EstimatedRows}
-			asked := slices.Contains(in.Tables, name.Name)
-			if len(in.Tables) == 0 || asked {
+			asked := slices.Contains(wanted, name.Name)
+			if len(wanted) == 0 || asked {
 				name.Comment = comment(t.Comment, maxComment)
 				names = append(names, name)
 			}
@@ -444,7 +449,7 @@ func (s *Service) getSchema(r *http.Request, arguments json.RawMessage) (a answe
 		a.note("The database has more tables and columns than Plotgres reads, so some are missing here. In SQL, pg_catalog has all of them.")
 	}
 	switch {
-	case len(in.Tables) == 0:
+	case len(wanted) == 0:
 		tables := list("tables", names)
 		tables.most = maxTables
 		a.parts = []part{short("total", len(names)), tables}

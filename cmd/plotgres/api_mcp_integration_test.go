@@ -44,7 +44,7 @@ func (p *person) whole(tool string, arguments object, part string) (items []any)
 			p.a.t.Fatalf("%s %v: %s", tool, asked, got.text)
 		}
 		items = append(items, body[part].([]any)...)
-		note, _ := body["cut"].(string)
+		note := fmt.Sprint(body["cut"])
 		next := ""
 		for _, match := range nextPiece.FindAllStringSubmatch(note, -1) {
 			if match[1] == tool && match[2] == part {
@@ -117,7 +117,7 @@ func TestNoAnswerOfAToolIsTooLong(t *testing.T) {
 	if got := token.whole("search", object{"query": "zebra"}, "items"); len(got) != 120 {
 		t.Errorf("%d items", len(got))
 	}
-	if body := a.parsed("search", token.tool("search", object{"query": "zebra"})); body["total"] != 120.0 || !strings.Contains(body["cut"].(string), "get_question and get_dashboard have all of them") {
+	if body := a.parsed("search", token.tool("search", object{"query": "zebra"})); body["total"] != 120.0 || !strings.Contains(fmt.Sprint(body["cut"]), "get_question and get_dashboard have all of them") {
 		t.Errorf("search: %v, %v", body["total"], body["cut"])
 	}
 
@@ -141,7 +141,7 @@ func TestNoAnswerOfAToolIsTooLong(t *testing.T) {
 		t.Errorf("%d columns", len(got))
 	}
 	body := a.parsed("get_schema", token.tool("get_schema", with(tables, "tables", []string{"public.wide", "public.small", "public.smal"})))
-	if note := body["cut"].(string); !strings.Contains(note, "alone") || !strings.Contains(note, "not there: public.smal.") || len(body["tables"].([]any)) != 2 {
+	if note := fmt.Sprint(body["cut"]); !strings.Contains(note, "alone") || !strings.Contains(note, "not there: public.smal.") || len(body["tables"].([]any)) != 2 {
 		t.Errorf("note = %q", note)
 	}
 
@@ -153,12 +153,12 @@ func TestNoAnswerOfAToolIsTooLong(t *testing.T) {
 	for i := range columns {
 		columns[i] = fmt.Sprintf(`'' AS "%d%s"`, i, strings.Repeat("ü", 28))
 	}
-	if body := run("SELECT " + strings.Join(columns, ", ") + " FROM generate_series(1, 90)"); !strings.Contains(body["cut"].(string), `Of "columns", only 1 to `) || !strings.Contains(body["cut"].(string), "Ask for less") {
+	if body := run("SELECT " + strings.Join(columns, ", ") + " FROM generate_series(1, 90)"); !strings.Contains(fmt.Sprint(body["cut"]), `Of "columns", only 1 to `) || !strings.Contains(fmt.Sprint(body["cut"]), "Ask for less") {
 		t.Errorf("cut = %v", body["cut"])
 	}
 	// A character that takes six times its size in JSON.
 	body = run(`SELECT repeat(E'\x01', 900) FROM generate_series(1, 40)`)
-	if body["row_count"] != float64(len(body["rows"].([]any))) || body["row_count"] == 40.0 || !strings.Contains(body["cut"].(string), "of 40 are here") {
+	if body["row_count"] != float64(len(body["rows"].([]any))) || body["row_count"] == 40.0 || !strings.Contains(fmt.Sprint(body["cut"]), "of 40 are here") {
 		t.Errorf("%v rows, cut = %v", body["row_count"], body["cut"])
 	}
 	if body := run("SELECT 1"); body["cut"] != nil || body["row_count"] != 1.0 {
@@ -199,7 +199,7 @@ func TestToolsSayWhatIsThere(t *testing.T) {
 	}
 	got := token.tool("get_schema", object{"connection_id": connection, "tables": []string{"public.items", "public.itmes", "items"}})
 	body := a.parsed("get_schema", got)
-	if body["name"] != "public.items" || !strings.Contains(body["cut"].(string), "These tables are not there: items, public.itmes.") {
+	if body["name"] != "public.items" || !strings.Contains(fmt.Sprint(body["cut"]), "These tables are not there: items, public.itmes.") {
 		t.Errorf("got %v", body)
 	}
 	if got := token.tool("get_schema", object{"connection_id": connection, "tables": []string{"public.itmes"}}); !got.failed {

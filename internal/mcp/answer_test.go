@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Sealos/plotgres/internal/catalog"
 )
 
 func decodeAnswer(t *testing.T, a answer, asked piece) object {
@@ -120,6 +122,21 @@ func TestNothingIsLongerThanTheLimit(t *testing.T) {
 	for _, wrong := range []piece{{"items", 4}, {"other", 0}} {
 		if text, err := (answer{parts: []part{most}}).encode("a_tool", wrong); err == nil {
 			t.Errorf("%v: %s", wrong, text)
+		}
+	}
+}
+
+// Plotgres does not read all of a very large database, and the model has to know.
+func TestAPartOfASchemaSaysSo(t *testing.T) {
+	t.Parallel()
+	known := &catalog.Catalog{Truncated: true, Schemas: []catalog.Schema{{Name: "public", Tables: []catalog.Table{{Name: "orders"}}}}}
+	for _, wanted := range [][]string{nil, {"public.orders"}, {"public.beyond"}} {
+		a, err := describe(known, wanted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if note, _ := decodeAnswer(t, a, piece{})["cut"].(string); !strings.Contains(note, "more tables and columns than Plotgres reads") {
+			t.Errorf("%v: note = %q", wanted, note)
 		}
 	}
 }
