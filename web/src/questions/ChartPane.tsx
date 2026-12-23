@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useMemo, useState } from "react";
 
 import { Chart } from "../charts/Chart";
+import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
 import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from "../charts/format";
@@ -9,7 +10,7 @@ import { canCombine, hasOneSeries } from "../charts/model";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
-import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -128,7 +129,9 @@ function Data({ result, spec, onChange }: SettingsProps) {
               onChange={() => {
                 // A card has no axis, so what comes after it needs one.
                 const x = kindOf(next).places !== undefined && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
-                change({ type: next, x, stacked: spec.stacked === true && canStack(next) });
+                // What is on the right among bars has to be a line.
+                const series = kindOf(next).lines ? spec.series.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : spec.series;
+                change({ type: next, x, series, stacked: spec.stacked === true && canStack(next) });
               }}
             />
             <Icon name={kindOf(next).icon} />
@@ -197,6 +200,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => { choose("compare", event.target.value); }}
         />
       )}
+      {(kind.lines || kind.secondAxis) && !isSingle && spec.series.length > 1 && <Placing result={result} spec={spec} onChange={onChange} />}
       {canCombine(spec) && (
         <Select
           name="chart-combine"
@@ -218,8 +222,125 @@ function Data({ result, spec, onChange }: SettingsProps) {
   );
 }
 
+/** How each series is drawn, and on which axis. */
+function Placing({ result, spec, onChange }: SettingsProps) {
+  const { series, right = {}, format } = spec;
+  const { lines } = kindOf(spec.type);
+  const heading = headingsOf(result.columns);
+  const choices = useMemo(() => formatChoices(), []);
+  const onRight = series.filter(({ rightAxis }) => rightAxis === true);
+  const { format: rightFormat = {} } = right;
+  const change = (changes: Partial<NonNullable<NamedChartSpec["right"]>>) => { onChange({ ...spec, right: { ...right, ...changes } }); };
+  const changeFormat = (changes: Partial<FormatSpec>) => { change({ format: { ...rightFormat, ...changes } }); };
+  return (
+    <Fold title={lines ? "Lines and second axis" : "Second axis"} isOpen={series.some(({ asLine, rightAxis }) => asLine === true || rightAxis === true)}>
+      {series.map((item) => (
+        <Select
+          key={item.column}
+          name={`place-${item.column}`}
+          label={lines ? `Draw ${heading(item.column)} as` : `Axis of ${heading(item.column)}`}
+          value={item.rightAxis === true ? "right" : item.asLine === true ? "line" : "usual"}
+          options={[
+            { value: "usual", label: lines ? "Bars" : "Left" },
+            ...(lines ? [{ value: "line", label: "Line" }] : []),
+            // Something has to stay on the left.
+            ...(item.rightAxis === true || series.length - onRight.length > 1 ? [{ value: "right", label: lines ? "Line on the right axis" : "Right" }] : []),
+          ]}
+          onChange={(event) => {
+            const place = event.target.value;
+            const next = withOptional(withOptional(item, "asLine", lines && place !== "usual" ? true : undefined), "rightAxis", place === "right" ? true : undefined);
+            onChange(withoutHidden({ ...spec, series: series.map((other) => (other === item ? next : other)) }));
+          }}
+        />
+      ))}
+      {onRight.length === 0 ? (
+        <p className={styles.hint}>The right axis is for another unit, such as % beside €.{lines && " It is for lines, because the heights of bars side by side are compared."}</p>
+      ) : (
+        <>
+          <TextField
+            name="chart-right-title"
+            label="Title of the right axis"
+            autoComplete="off"
+            maxLength={100}
+            placeholder={onRight.map(({ column, label = "" }) => (label === "" ? heading(column) : label)).join(", ")}
+            value={right.title ?? ""}
+            onChange={(event) => { change({ title: event.target.value }); }}
+          />
+          <Select name="chart-right-numbers" label="Numbers on the right" value={rightFormat.numbers ?? "auto"} options={choices.numbers} onChange={(event) => { changeFormat({ numbers: event.target.value as NumberStyle }); }} />
+          <NumberField
+            name="chart-right-decimals"
+            label="Decimals on the right"
+            placeholder="Automatic"
+            min={0}
+            max={10}
+            step={1}
+            value={rightFormat.decimals}
+            onChange={(decimals) => { change({ format: withOptional(rightFormat, "decimals", toDecimals(decimals)) }); }}
+          />
+          <div className={styles.pair}>
+            <TextField name="chart-right-prefix" label="Before, right" autoComplete="off" maxLength={20} placeholder="€" value={rightFormat.prefix ?? ""} onChange={(event) => { changeFormat({ prefix: event.target.value }); }} />
+            <TextField name="chart-right-suffix" label="After, right" autoComplete="off" maxLength={20} placeholder=" kg" value={rightFormat.suffix ?? ""} onChange={(event) => { changeFormat({ suffix: event.target.value }); }} />
+          </div>
+          {haveSameUnits(format, rightFormat) && <p className={styles.warning}>Both axes have the same unit. One axis compares such numbers better. If the units differ, write them before or after the numbers.</p>}
+          <p className={styles.hint}>Where two axes meet or cross says nothing, because it depends on their scales. Both start at zero.</p>
+        </>
+      )}
+    </Fold>
+  );
+}
+
+const mostGoals = 4;
+
+/** Lines across the chart. */
+function Goals({ result, spec, onChange }: SettingsProps) {
+  const { goals = [], series } = spec;
+  const heading = headingsOf(result.columns);
+  const numeric = namedColumns(result.columns).filter((column) => isNumeric(column.type)).map(({ name }) => name);
+  const hasRight = series.some(({ rightAxis }) => rightAxis === true);
+  const set = (next: readonly NamedGoalSpec[]) => { onChange(withOptional(spec, "goals", next.length === 0 ? undefined : next)); };
+  return (
+    <Fold title="Goals and limits" isOpen={goals.length > 0}>
+      {goals.map((goal, index) => {
+        const change = (next: NamedGoalSpec) => { set(goals.map((other, place) => (place === index ? next : other))); };
+        const { value, column, ...plain } = goal;
+        const which = goals.length === 1 ? "goal" : `goal ${String(index + 1)}`;
+        return (
+          <div key={index} className={styles.item}>
+            <TextField
+              name={`goal-${String(index)}-label`}
+              label={`Name of ${which}`}
+              autoComplete="off"
+              maxLength={100}
+              placeholder={column === undefined ? "Goal" : heading(column)}
+              value={goal.label ?? ""}
+              onChange={(event) => { change(withOptional(goal, "label", event.target.value === "" ? undefined : event.target.value)); }}
+            />
+            <Select
+              name={`goal-${String(index)}-column`}
+              label={`Number of ${which}`}
+              value={column ?? ""}
+              options={[
+                { value: "", label: "The same everywhere" },
+                ...[...(column === undefined || numeric.includes(column) ? [] : [column]), ...numeric].map((name) => ({ value: name, label: `From ${heading(name)}` })),
+              ]}
+              onChange={(event) => { change(event.target.value === "" ? plain : { ...plain, column: event.target.value }); }}
+            />
+            {column === undefined && <NumberField name={`goal-${String(index)}-value`} label={`Value of ${which}`} placeholder="50000" value={value} onChange={(next) => { change(withOptional(goal, "value", next)); }} />}
+            {hasRight && <Checkbox name={`goal-${String(index)}-right`} label="On the right axis" checked={goal.rightAxis === true} onChange={(event) => { change(withOptional(goal, "rightAxis", event.target.checked ? true : undefined)); }} />}
+            <Button variant="quiet" onClick={() => { set(goals.filter((other) => other !== goal)); }}>{`Remove ${which}`}</Button>
+          </div>
+        );
+      })}
+      {goals.length < mostGoals && <Button onClick={() => { set([...goals, {}]); }}>{goals.length === 0 ? "Add a goal" : "Add another goal"}</Button>}
+    </Fold>
+  );
+}
+
+const toDecimals = (decimals: number | undefined) => (decimals === undefined ? undefined : Math.min(Math.max(Math.round(decimals), 0), 10));
+
 /** What is changed rarely. */
-function Details({ result: { columns }, spec, onChange }: SettingsProps) {
+function Details({ result, spec, onChange }: SettingsProps) {
+  const { columns } = result;
   const { type, series, format = {} } = spec;
   const change = (changes: Partial<NamedChartSpec>) => { onChange({ ...spec, ...changes }); };
   const changeFormat = (changes: Partial<FormatSpec>) => { change({ format: { ...format, ...changes } }); };
@@ -255,11 +376,15 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
           onChange={(event) => { change({ totals: event.target.checked }); }}
         />
       )}
+      {kindOf(type).shades && (
+        <Checkbox name="chart-shading" label="Shade by value" checked={spec.shading === true} onChange={(event) => { change({ shading: event.target.checked }); }} />
+      )}
+      {hasAxes(type) && <Goals result={result} spec={spec} onChange={onChange} />}
       {named.length > 0 && (
         <Fold title={type === "kpi" || type === "pivot" ? "Names" : "Names and colours"}>
           {named.map((item) => {
             const changeItem = ({ label = item.label ?? "", color = item.color ?? 0 }: { label?: string; color?: number }) => {
-              const next = { column: item.column, ...(label === "" ? {} : { label }), ...(color === 0 ? {} : { color: color as ColorSlot }) };
+              const next = { column: item.column, ...(item.asLine === true ? { asLine: true } : {}), ...(item.rightAxis === true ? { rightAxis: true } : {}), ...(label === "" ? {} : { label }), ...(color === 0 ? {} : { color: color as ColorSlot }) };
               change({ series: series.map((other) => (other === item ? next : other)) });
             };
             return (
@@ -321,7 +446,7 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
           step={1}
           value={format.decimals}
           onChange={(decimals) => {
-            change({ format: withOptional(format, "decimals", decimals === undefined ? undefined : Math.min(Math.max(Math.round(decimals), 0), 10)) });
+            change({ format: withOptional(format, "decimals", toDecimals(decimals)) });
           }}
         />
         <div className={styles.pair}>
@@ -369,9 +494,10 @@ function NumberField({ value, onChange, ...props }: NumberFieldProps) {
   );
 }
 
-function Fold({ title, children }: { title: string; children: ReactNode }) {
+function Fold({ title, isOpen = false, children }: { title: string; /** Only at first. */ isOpen?: boolean; children: ReactNode }) {
+  const [open] = useState(isOpen);
   return (
-    <details className={styles.fold}>
+    <details className={styles.fold} open={open}>
       <summary>{title}</summary>
       <div className={styles.folded}>{children}</div>
     </details>

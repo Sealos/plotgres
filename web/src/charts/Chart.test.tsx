@@ -65,3 +65,24 @@ it("says that names are missing when there are too many", async () => {
   await show(products(100));
   expect(await screen.findByText(/^There is no room for every name/)).toBeDefined();
 });
+
+it("names the axis of a series and its form in the legend, and goals in the table", async () => {
+  const result = resultFromColumns(
+    [{ name: "month", type: "date" }, { name: "revenue", type: "integer" }, { name: "rate", type: "numeric" }],
+    [["2026-01-01", "2026-02-01"], ["40", "50"], ["0.1", "0.2"]],
+  );
+  await show(result, { x: "month", series: [{ column: "revenue" }, { column: "rate", asLine: true, rightAxis: true }], goals: [{ label: "Target", value: 45 }] });
+  expect(items()).toEqual(["revenue", "rate(right axis)"]);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
+    await import("../results/ResultsTable");
+  });
+  expect(await screen.findByRole("columnheader", { name: /Target/ })).toBeDefined();
+});
+
+it("shades the cells of a pivot table, and those below zero in another colour", async () => {
+  const result = resultFromColumns([{ name: "name", type: "text" }, { name: "n", type: "integer" }], [["a", "b", "c"], ["-10", "5", null]]);
+  await show(result, { type: "pivot", shading: true, totals: false });
+  // jsdom does not know color-mix, so only that there is a table can be seen here. See axes.test.ts for the shares.
+  expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["-10", "5", "NULL"]);
+});

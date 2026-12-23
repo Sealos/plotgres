@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+
+import { resultFromColumns, type Value } from "../results/resultSet";
+import { alignedTicks, haveSameUnits, withGoals } from "./axes";
+import { type ChartSpec, describeChart, outsideNotes, prepareChart, type SeriesChart } from "./model";
+import { type ChartColors, seriesOption } from "./options";
+
+const result = (names: Record<string, string>, ...rows: Value[][]) =>
+  resultFromColumns(Object.entries(names).map(([name, type]) => ({ name, type })), Object.keys(names).map((_, column) => rows.map((row) => row[column] ?? null)));
+const sales = result(
+  { month: "text", revenue: "integer", rate: "numeric", target: "integer" },
+  ["Jan", "40000", "0.1", "45000"], ["Feb", "52000", "0.35", "45000"], ["Mar", "48000", "0.2", "50000"],
+);
+const both: ChartSpec = {
+  type: "bar", x: "month", series: [{ column: "revenue" }, { column: "rate", asLine: true, rightAxis: true }],
+  right: { format: { numbers: "percent" } }, format: { prefix: "€" },
+};
+
+function ready(rows: typeof sales, spec: ChartSpec) {
+  const prepared = prepareChart(rows, spec);
+  if (prepared.state !== "ready") {
+    throw new Error(prepared.state === "incompatible" ? prepared.reason : prepared.state);
+  }
+  return { ...prepared, chart: prepared.chart as SeriesChart };
+}
+const colors: ChartColors = { series: { 1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f", 7: "g", 8: "h", other: "i" }, surface: "white", text: "black", muted: "gray", line: "gray", axis: "gray", font: "sans-serif" };
+interface Axis { min?: number; max?: number; interval?: number; name?: string; show?: boolean; position?: string; axisLabel: { formatter: (value: number) => string } }
+interface Drawn { id: string; type: string; yAxisIndex?: number; stack?: string; lineStyle?: { type?: unknown }; data: unknown; markLine?: { data: unknown; label: { formatter: () => string } } }
+function drawn(rows: typeof sales, spec: ChartSpec, hidden = new Set<string>()) {
+  const { yAxis, series } = seriesOption(ready(rows, spec).chart, hidden, colors, 600, false, 300);
+  return { axes: [yAxis].flat() as unknown as Axis[], series: series as unknown as Drawn[] };
+}
+
+describe("two axes", () => {
+  it("have the same ticks at the same heights, and zero", () => {
+    for (const [left = [], right = [], ...more] of [
+      [[40_000, 52_000], [0.1, 0.35]], [[3], [1]], [[-20, 80], [5, 12]], [[-5, -9], [3, 7]], [[0, 0], [0.002]], [[1e9], [-1e-6, 1e-6]], [[], [4]],
+    ]) {
+      const ticks = alignedTicks([left, right, ...more], 5);
+      const [one, other] = ticks.map(({ min, max, interval }) => [Math.round(min / interval), Math.round(max / interval)]);
+      expect(one).toEqual(other);
+      for (const [index, numbers] of [left, right].entries()) {
+        const { min = 1, max = 0 } = ticks[index] ?? {};
+        expect(Math.min(0, ...numbers)).toBeGreaterThanOrEqual(min);
+        expect(Math.max(0, ...numbers)).toBeLessThanOrEqual(max * (1 + 1e-9));
+      }
+    }
+  });
+
+  it("have no halves between whole numbers", () => {
+    expect(alignedTicks([[7], [3]], 5).every(({ interval }) => Number.isInteger(interval))).toBe(true);
+  });
+
+  it("have names and units of their own", () => {
+    const { axes, series } = drawn(sales, both);
+    expect(axes).toMatchObject([{ name: "revenue", min: 0 }, { name: "rate", min: 0, position: "right" }]);
+    expect(axes[0]?.axisLabel.formatter(20_000)).toMatch(/^€20/);
+    expect(axes[1]?.axisLabel.formatter(0.2)).toBe("20%");
+    expect(series.map(({ type, yAxisIndex }) => [type, yAxisIndex])).toEqual([["bar", undefined], ["line", 1]]);
+    expect(drawn(sales, { ...both, yTitle: "Euros", right: { title: "Share" } }).axes).toMatchObject([{ name: "Euros" }, { name: "Share" }]);
+  });
+
+  it("tell lines apart without colours", () => {
+    const { series } = drawn(sales, { ...both, type: "line" });
+    expect(series.map(({ lineStyle }) => lineStyle?.type)).toEqual([undefined, "dotted"]);
+    expect(describeChart(ready(sales, both).chart, new Set())).toContain("revenue, rate (a line on the right axis) by month");
+  });
+
+  it("show only the axis that has something", () => {
+    expect(drawn(sales, both, new Set(["revenue 1"])).axes.map(({ show }) => show)).toEqual([false, true]);
+  });
+
+  it("are one if nothing is on the left, or if there are groups", () => {
+    expect(drawn(sales, { ...both, series: [{ column: "rate", asLine: true, rightAxis: true }] }).axes).toHaveLength(1);
+    expect(drawn(sales, { ...both, group: "month" }).series.every(({ type, yAxisIndex }) => type === "bar" && yAxisIndex === undefined)).toBe(true);
+  });
+
+  it("stack what they have, and no lines", () => {
+    const spec: ChartSpec = { type: "bar", x: "month", stacked: true, series: [{ column: "revenue" }, { column: "target" }, { column: "rate", asLine: true }] };
+    expect(drawn(sales, spec).series.map(({ stack }) => stack)).toEqual(["all", "all", undefined]);
+    const areas = drawn(sales, { type: "area", x: "month", stacked: true, series: [{ column: "revenue" }, { column: "target" }, { column: "rate", rightAxis: true }] });
+    expect(areas.series.map(({ stack, yAxisIndex }) => [stack, yAxisIndex])).toEqual([["all", undefined], ["all", undefined], ["right", 1]]);
+    expect(areas.axes[0]?.max).toBeGreaterThanOrEqual(98_000);
+  });
+
+  it("need different units", () => {
+    expect([haveSameUnits(), haveSameUnits({ prefix: "€" }, { prefix: "€" }), haveSameUnits({}, { suffix: " kg" }), haveSameUnits({ numbers: "percent" }, {})]).toEqual([true, true, false, false]);
+  });
+});
+
+describe("a goal", () => {
+  const one = (goals: ChartSpec["goals"], changes: Partial<ChartSpec> = {}): ChartSpec => ({ type: "bar", x: "month", series: [{ column: "revenue" }], ...(goals === undefined ? {} : { goals }), ...changes });
+
+  it("is a line across the chart, with its name and number, and in its range", () => {
+    const { series } = drawn(sales, one([{ value: 90_000 }], { format: { prefix: "€" } }));
+    const goal = series.at(-1);
+    expect(goal).toMatchObject({ data: [[0, 90_000]], markLine: { data: [{ yAxis: 90_000 }] } });
+    expect(goal?.markLine?.label.formatter()).toBe("Goal: €90,000");
+  });
+
+  it("moves an end that a person fixed, and nothing else", () => {
+    const { chart } = ready(sales, one([{ value: 90_000 }], { yMin: 0, yMax: 50_000 }));
+    expect(chart.limits).toEqual({ min: 0, max: 90_000 });
+    expect(outsideNotes(chart, new Set())).toEqual([]);
+  });
+
+  it("follows a column, and is straight if that is the same everywhere", () => {
+    const steps = drawn(sales, one([{ column: "target" }]));
+    expect(steps.series.slice(1)).toMatchObject([{ type: "line", step: "middle", data: [[0, 45_000], [1, 45_000], [2, 50_000]] }, { type: "scatter", data: [[0, 45_000]] }]);
+    const same = result({ month: "text", revenue: "integer", target: "integer" }, ["Jan", "1", "5"], ["Feb", "2", "5"]);
+    expect(drawn(same, one([{ column: "target", label: "Plan" }])).series.at(-1)?.markLine?.label.formatter()).toBe("Plan: 5");
+  });
+
+  it("is said to people who cannot see it", () => {
+    expect(describeChart(ready(sales, one([{ value: 50_000 }, { column: "target" }])).chart, new Set())).toMatch(/ Goal: 50,000\. target: from 45,000 to 50,000\.$/);
+    const table = withGoals(sales, one([{ value: 50_000, label: "Plan" }, { column: "target" }]));
+    expect(table.columns.map(({ name }) => name)).toEqual(["month", "revenue", "rate", "target", "Plan"]);
+    expect([table.value(2, 4), table.value(2, 3)]).toEqual(["50000", "50000"]);
+  });
+
+  it("can belong to the right axis, with its unit", () => {
+    const { axes, series } = drawn(sales, { ...both, goals: [{ value: 0.8, rightAxis: true }] });
+    expect(series.at(-1)).toMatchObject({ yAxisIndex: 1 });
+    expect(series.at(-1)?.markLine?.label.formatter()).toBe("Goal: 80%");
+    expect(axes[1]?.max).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it("of groups is where their rows agree, and a note says where they do not", () => {
+    const rows = result({ month: "text", channel: "text", n: "integer", target: "integer" }, ["Jan", "a", "1", "5"], ["Jan", "b", "2", "5"], ["Feb", "a", "3", "5"], ["Feb", "b", "4", "6"], ["Mar", "a", "4", null]);
+    const { chart, notes } = ready(rows, { type: "bar", x: "month", group: "channel", series: [{ column: "n" }], goals: [{ column: "target" }] });
+    expect(chart.goals[0]?.numbers).toEqual([5, null, null]);
+    expect(notes).toEqual(expect.arrayContaining(['"target" has different numbers for the same month, and is left out at 1 place.', '"target" has no number at 1 place.']));
+  });
+});
+
+it("shades cells between the least and the most, or from zero if some are below", () => {
+  const shares = (...numbers: string[]) => {
+    const prepared = prepareChart(result({ name: "text", n: "integer" }, ...numbers.map((number, index) => [String(index), number])), { type: "pivot", x: "name", series: [{ column: "n" }], shading: true });
+    const chart = prepared.state === "ready" && prepared.chart.type === "pivot" ? prepared.chart : undefined;
+    return numbers.map((number) => chart?.shade?.(number, 0));
+  };
+  expect(shares("10", "15", "20").map((shade) => shade?.share)).toEqual([0, 0.5, 1]);
+  expect(shares("-10", "5")).toEqual([{ share: 1, isBelow: true }, { share: 0.5, isBelow: false }]);
+  expect(shares("7", "7").map((shade) => shade?.share)).toEqual([0, 0]);
+});

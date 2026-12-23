@@ -97,7 +97,8 @@ it("drops the values that another type does not show", () => {
   const saved = show();
   choose("KPI card");
   choose("Line chart");
-  expect(saved().series).toEqual([{ column: "orders", label: "", color: null }]);
+  expect(saved().series).toMatchObject([{ column: "orders", label: "", color: null }]);
+  expect(saved().series).toHaveLength(1);
 });
 
 it("never compares the number of a card with itself", () => {
@@ -108,4 +109,33 @@ it("never compares the number of a card with itself", () => {
   set("Value", "costs");
   expect(saved()).toMatchObject({ series: [{ column: "costs" }], compare_column: null });
   expect(screen.getByLabelText<HTMLSelectElement>("Compare with").value).toBe("");
+});
+
+it("puts a series on the right axis, among bars as a line, and never the last one", () => {
+  const saved = show();
+  choose("Line chart");
+  set("Axis of costs", "right");
+  expect(optionsOf("Axis of orders")).toEqual(["Left"]);
+  expect(screen.getByText(/^Both axes have the same unit/)).toBeDefined();
+  set("Before, right", "€");
+  expect(screen.queryByText(/^Both axes have the same unit/)).toBeNull();
+  set("Title of the right axis", "Costs in euros");
+  choose("Bar chart");
+  expect(screen.getByLabelText<HTMLSelectElement>("Draw costs as").value).toBe("right");
+  expect(saved()).toMatchObject({ type: "bar", series: [{ as_line: false, right_axis: false }, { as_line: true, right_axis: true }], right_title: "Costs in euros", right_number_prefix: "€" });
+  set("Draw costs as", "line");
+  expect(saved()).toMatchObject({ series: [{ as_line: false }, { as_line: true, right_axis: false }], right_title: "", right_number_prefix: "" });
+});
+
+it("adds goals with a number or a column, and removes them", () => {
+  const saved = show();
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
+  expect(saved().goals).toEqual([]);
+  set("Value of goal", "7.5");
+  set("Name of goal", "Target");
+  fireEvent.click(screen.getByRole("button", { name: "Add another goal" }));
+  set("Number of goal 2", "costs");
+  expect(saved().goals).toEqual([{ label: "Target", value: 7.5, column: null, right_axis: false }, { label: "", value: null, column: "costs", right_axis: false }]);
+  fireEvent.click(screen.getByRole("button", { name: "Remove goal 1" }));
+  expect(saved().goals).toEqual([{ label: "", value: null, column: "costs", right_axis: false }]);
 });

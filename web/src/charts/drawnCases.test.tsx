@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { Visualization } from "../api/types";
-import { toChartSpec } from "../questions/chartSpec";
+import { tableVisualization, toChartSpec } from "../questions/visualization";
 import { resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
 import saved from "./drawnCases.json";
 import { prepareChart, type PreparedChart } from "./model";
@@ -10,7 +10,7 @@ import { prepareChart, type PreparedChart } from "./model";
 // questions.Visualization.Drawn, whose test has the same cases: a chart needs all of it, and nothing else.
 interface Case {
   name: string;
-  visualization: Pick<Visualization, "type"> & Partial<Pick<Visualization, "x_column" | "group_column" | "compare_column">> & { series: readonly string[] };
+  visualization: Pick<Visualization, "type"> & Partial<Pick<Visualization, "x_column" | "group_column" | "compare_column">> & { series: readonly string[]; goals?: readonly string[] };
   /** null if the chart cannot be drawn. */
   columns: readonly string[] | null;
   rows?: number;
@@ -18,10 +18,10 @@ interface Case {
 const cases = saved as unknown as readonly Case[];
 
 /** The result has these columns, with whole numbers in those that have no type here. */
-const whole = ["secret", "day", "city", "orders", "returns", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice"];
+const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice"];
 const types: Record<string, string> = { secret: "text", day: "date", city: "text" };
 const texts: Record<string, readonly Value[]> = {
-  secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
+  target: ["7", "7", "8", "8"], secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
 };
 
 function resultOf(names: readonly string[], rows: number): ResultSet {
@@ -45,15 +45,17 @@ function seen(prepared: PreparedChart): unknown {
     case "pivot":
       return chart.rows.map((row) => chart.columns.map((column) => chart.values.map((name, value) => [row.label, column.label, name, chart.cell(row, column, value)])));
     default:
-      return chart.series.map(({ label, valueAt }) => [label, chart.x.map((_, index) => [chart.xText(index), valueAt(index)])]);
+      return [...chart.series, ...chart.goals].map(({ label, valueAt }) => [label, chart.x.map((_, index) => [chart.xText(index), valueAt(index)])]);
   }
 }
 
-it.each(cases)("knows what is drawn of $name", ({ visualization: { series, ...chosen }, columns, rows = 0 }) => {
+it.each(cases)("knows what is drawn of $name", ({ visualization: { series, goals = [], ...chosen }, columns, rows = 0 }) => {
   const spec = toChartSpec({
+    ...tableVisualization,
     x_column: null, group_column: null, compare_column: null, combine: "sum", stacked: false, show_legend: true, show_labels: false, show_totals: true, x_title: "", y_title: "",
     y_min: null, y_max: null, number_style: "plain", decimals: null, number_prefix: "", number_suffix: "", date_style: "iso", ...chosen,
     series: series.map((column) => ({ column, label: "", color: null })),
+    goals: goals.map((column) => ({ label: "", value: null, column, right_axis: false })),
   });
   if (spec === undefined) {
     throw new Error("A table is not a chart");

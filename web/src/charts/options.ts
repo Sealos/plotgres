@@ -1,7 +1,8 @@
 import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, ScatterSeriesOption } from "echarts/charts";
-import type { GridComponentOption, TooltipComponentOption } from "echarts/components";
+import type { GridComponentOption, MarkLineComponentOption, TooltipComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 
+import { alignedTicks, type Goal, isDotted, type Ticks } from "./axes";
 import type { ColorSlot } from "./colors";
 import { browserLanguage, createFormat, type Format } from "./format";
 import { kindOf } from "./kinds";
@@ -10,7 +11,7 @@ import { categoryLabelSize } from "./names";
 import { buildTooltip } from "./tooltip";
 
 type AnySeries = LineSeriesOption | BarSeriesOption | ScatterSeriesOption | PieSeriesOption;
-export type ChartOption = ComposeOption<AnySeries | GridComponentOption | TooltipComponentOption>;
+export type ChartOption = ComposeOption<AnySeries | GridComponentOption | MarkLineComponentOption | TooltipComponentOption>;
 
 /** Resolved values, because a canvas cannot use CSS variables. */
 export interface ChartColors {
@@ -170,8 +171,8 @@ function horizontalAxis(chart: SeriesChart, colors: ChartColors, width: number):
  * person fixed only one of them, beyond every mark, the axis would run from there back to the marks,
  * upside down. Then it gets another end on the right side.
  */
-function verticalAxis(series: readonly Series[], stacked: boolean, fromZero: boolean, limits: SeriesChart["limits"]) {
-  const ends = [...endsOf(series, stacked), ...(fromZero ? [0] : [])];
+function verticalAxis(shown: readonly number[], fromZero: boolean, limits: SeriesChart["limits"]) {
+  const ends = [...shown, ...(fromZero ? [0] : [])];
   let { min, max } = limits;
   if (min !== undefined && max === undefined && ends.every((end) => end <= (min ?? 0))) {
     max = min + (Math.abs(min) || 1);
@@ -194,33 +195,19 @@ export function seriesOption(
   height = 300,
   averaged: ReadonlySet<string> = new Set(),
 ): ChartOption {
-  const { type, x, format, limits } = chart;
+  const { type, x, goals } = chart;
   const series = chart.series.filter((item) => !hidden.has(item.key));
   const many = x.length > manyPoints;
-  // Lengths and areas must start at zero to be compared. Positions need not.
-  const { fromZero } = kindOf(type);
-  const { numbers, ends } = verticalAxis(series, chart.stacked, fromZero, limits);
-  const { label, ...interval } = numberAxis(numbers, fromZero, format);
+  // Fewer ticks in a low card.
+  const splitNumber = Math.min(Math.max(Math.floor(height / 48), 2), 5);
 
   return {
     ...baseOption(colors, animate && !many),
     // Positions are clock times, see parseTime.
     useUTC: true,
-    grid: { top: 12, right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
+    grid: { top: chart.goals.length > 0 ? 18 : 12, right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
     xAxis: horizontalAxis(chart, colors, width),
-    yAxis: {
-      type: "value",
-      ...interval,
-      scale: !fromZero,
-      // Fewer ticks in a low card.
-      splitNumber: Math.min(Math.max(Math.floor(height / 48), 2), 5),
-      ...ends,
-      ...axisTitle(chart.titles.y, colors, 48),
-      axisLine: { show: false },
-      axisTick: { show: false },
-      splitLine: { lineStyle: { color: colors.line } },
-      axisLabel: { ...axisText(colors), formatter: label },
-    },
+    yAxis: verticalAxes(chart, series, colors, splitNumber),
     tooltip: {
       ...tooltipBox,
       trigger: type === "scatter" ? "item" : "axis",
@@ -244,10 +231,16 @@ export function seriesOption(
               : [{
                   color: colors.series[item.color],
                   label: item.label,
-                  value: value && format.number(value),
+                  value: value && item.format.number(value),
                   change: chart.overTime && type !== "scatter" && item.valueAt(index - 1) !== undefined ? changeOf(item.numbers[index - 1], item.numbers[index]) : undefined,
                 }];
           });
+        for (const goal of id === undefined ? goals : []) {
+          const value = goal.valueAt(index);
+          if (value !== undefined && value !== null) {
+            rows.push({ color: colors.text, label: goal.label, value: goal.format.number(value), change: undefined });
+          }
+        }
         return buildTooltip(
           `${chart.overTime ? "" : `${chart.xLabel}: `}${chart.xText(index)}${index === chart.goingOn ? " (not over yet)" : ""}`,
           rows,
@@ -255,8 +248,101 @@ export function seriesOption(
         );
       },
     },
-    series: series.flatMap((item) => drawSeries(chart, item, colors, many, averaged.has(item.key))),
+    series: [
+      ...series.flatMap((item) => drawSeries(chart, item, colors, many, averaged.has(item.key)).map((drawn) => (item.right ? { ...drawn, yAxisIndex: 1 } : drawn))),
+      ...goals.flatMap((goal, index) => drawGoal(chart, goal, index, colors, width)),
+    ],
   };
+}
+
+/** The axis on the left, and the one on the right if there is one. `series` are those that are visible. */
+function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: ChartColors, splitNumber: number): NonNullable<ChartOption["yAxis"]> {
+  // Lengths and areas must start at zero to be compared. Positions need not.
+  const { fromZero } = kindOf(chart.type);
+  const shownOn = (right: boolean) => [
+    ...endsOf(series.filter((item) => item.right === right)),
+    ...chart.goals.filter((goal) => goal.right === right).flatMap(({ numbers }) => numbers.filter((number) => number !== null)),
+  ];
+  const common = (title: string) => ({
+    type: "value" as const,
+    splitNumber,
+    ...axisTitle(title, colors, 48),
+    axisLine: { show: false },
+    axisTick: { show: false },
+    splitLine: { lineStyle: { color: colors.line } },
+  });
+  const { format, limits, titles } = chart;
+  const single = () => {
+    const { numbers, ends } = verticalAxis(shownOn(false), fromZero, limits);
+    const { label, ...interval } = numberAxis(numbers, fromZero, format);
+    return { ...common(titles.y), ...interval, scale: !fromZero, ...ends, axisLabel: { ...axisText(colors), formatter: label } };
+  };
+  const right = chart.series.find((item) => item.right);
+  if (right === undefined) {
+    return single();
+  }
+  const aligned = (ticks: Ticks | undefined, title: string, written: Format) => {
+    const { min, max, interval } = ticks ?? { min: 0, max: 1, interval: 1 };
+    return { ...common(title), min, max, interval, axisLabel: { ...axisText(colors), formatter: (value: number) => written.tick(value, interval, Math.max(-min, max)) } };
+  };
+  const isFixed = limits.min !== undefined || limits.max !== undefined;
+  // An axis whose series are all switched off says nothing.
+  const isUsed = [false, true].map((isRight) => series.some((item) => item.right === isRight) || chart.goals.some((goal) => goal.right === isRight));
+  const ticks = alignedTicks([...(isFixed ? [] : [shownOn(false)]), shownOn(true)], splitNumber);
+  return [
+    { ...(isFixed ? single() : aligned(ticks[0], titles.y, format)), show: isUsed[0] === true },
+    // The lines behind the chart belong to both, unless the ends on the left are fixed.
+    { ...aligned(ticks.at(-1), titles.right, right.format), position: "right", show: isUsed[1] === true, splitLine: { show: isUsed[0] !== true, lineStyle: { color: colors.line } } },
+  ];
+}
+
+/** Beside each other as long as possible: at the start and the end, above and below the line. */
+const goalPlaces = ["insideStartTop", "insideEndTop", "insideStartBottom", "insideEndBottom"] as const;
+
+/** A dashed line in the colour of text, with its name. It is no series, so no colour of the palette stands for it. */
+function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartColors, width: number): AnySeries[] {
+  const { constant, numbers, key, right } = goal;
+  const place = goalPlaces[index % goalPlaces.length] ?? "insideStartTop";
+  const lineStyle = { color: colors.text, width: 1.5, type: [6, 4] };
+  const label = {
+    show: true,
+    color: colors.text,
+    fontSize: axisFont,
+    fontWeight: 600 as const,
+    // Readable also over the marks.
+    textBorderColor: colors.surface,
+    textBorderWidth: 3,
+    width: Math.max(width * 0.42, 60),
+    overflow: "truncate" as const,
+  };
+  const base = { silent: true, animation: false, z: 4, tooltip: { show: false }, ...(right ? { yAxisIndex: 1 } : {}) };
+  const at = (position: number): number | string => (chart.xAxis === "category" ? position : (chart.x[position] ?? 0));
+  if (constant !== undefined) {
+    return [
+      {
+        ...base,
+        id: key,
+        type: "line",
+        // A line across the chart does not count for the ends of an axis, and a point does.
+        data: [[at(0), numbers[0] ?? null]],
+        showSymbol: false,
+        markLine: { silent: true, animation: false, symbol: "none", data: [{ yAxis: numbers[0] ?? 0 }], lineStyle, label: { ...label, position: place, formatter: () => `${goal.label}: ${goal.format.number(constant)}` } },
+      },
+    ];
+  }
+  const first = numbers.findIndex((number) => number !== null);
+  return [
+    { ...base, id: key, type: "line", step: "middle", showSymbol: false, lineStyle, data: numbers.map((number, position) => [at(position), number]) },
+    {
+      ...base,
+      id: `${key} name`,
+      type: "scatter",
+      symbolSize: 1,
+      itemStyle: { color: colors.text },
+      label: { ...label, position: place.endsWith("Top") ? [2, -16] : [2, 5], align: "left", formatter: () => goal.label },
+      data: first < 0 ? [] : [[at(first), numbers[first] ?? null]],
+    },
+  ];
 }
 
 /** "+5.2%", or undefined where a share says nothing: from zero, or from below it. */
@@ -289,7 +375,10 @@ const placeLabel =
     inside && (rect.width < labelRect.width + 4 || rect.height < labelRect.height + 2) ? { x: -1000, y: -1000 } : { hideOverlap: true };
 
 function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many: boolean, isAveraged: boolean): AnySeries[] {
-  const { type, x, xAxis, stacked } = chart;
+  const { x, xAxis } = chart;
+  const { form: type, stacks: stacked, overBars } = item;
+  // Each axis adds up its own.
+  const stack = item.right ? "right" : "all";
   const color = colors.series[item.color];
   // Text on the canvas is not HTML, so labels are safe here.
   const base = {
@@ -305,7 +394,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
             ...(type === "bar" && stacked ? { position: "inside" as const, color: inkOn(color) } : { position: "top" as const, color: colors.text }),
             formatter: ({ dataIndex }: { dataIndex: number }) => {
               const value = item.valueAt(dataIndex);
-              return value === undefined || value === null ? "" : chart.format.number(value);
+              return value === undefined || value === null ? "" : item.format.number(value);
             },
           },
           labelLayout: placeLabel(type === "bar" && stacked),
@@ -340,7 +429,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
           barMaxWidth: stacked && labelled(chart) ? 48 : 32,
           barCategoryGap: "32%",
           barGap: "6%",
-          ...(stacked ? { stack: "all" } : {}),
+          ...(stacked ? { stack } : {}),
           large: many,
           largeThreshold: manyPoints,
           itemStyle: { color, ...(stacked && !many ? { borderColor: colors.surface, borderWidth: 1 } : {}) },
@@ -364,13 +453,15 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
         ...base,
         type: "line",
         // Labels belong to the symbols, and disappear without them.
-        showSymbol: labelled(chart),
+        // Over bars, the values are at places and not between them.
+        showSymbol: labelled(chart) || (overBars && x.length <= fewPlaces),
+        ...(overBars ? { z: 3, showAllSymbol: true } : {}),
         symbol: "circle",
         symbolSize: 8,
-        lineStyle: { color, width: item.isDense ? 1 : 2 },
+        lineStyle: { color, width: item.isDense ? 1 : 2, ...(isDotted(chart, item) ? { type: "dotted" as const } : {}) },
         emphasis: { lineStyle: { width: 2 }, itemStyle: { color, borderColor: colors.surface, borderWidth: 2 } },
         ...(type === "area" ? { areaStyle: { color, opacity: stacked ? 0.45 : 0.1 } } : {}),
-        ...(stacked ? { stack: "all" } : {}),
+        ...(stacked ? { stack } : {}),
         // Keeps the peaks when there are more points than pixels. Series of a
         // stack must keep the same points, and "lttb" breaks lines with NULLs.
         ...(stacked || labelled(chart) ? {} : { sampling: isAveraged ? "average" : item.numbers.includes(null) ? furthestFromMean : "lttb" }),
@@ -399,7 +490,7 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
             lineStyle: { color, width: 2, type: "dashed" },
             ...(type === "area" ? { areaStyle: { color, opacity: 0.04 } } : {}),
             sampling: "none",
-            ...(labelled(chart) ? { label: { ...line.label, formatter: ({ dataIndex }: { dataIndex: number }) => (dataIndex === goingOn ? chart.format.number(item.valueAt(goingOn) ?? "") : "") } } : {}),
+            ...(labelled(chart) ? { label: { ...line.label, formatter: ({ dataIndex }: { dataIndex: number }) => (dataIndex === goingOn ? item.format.number(item.valueAt(goingOn) ?? "") : "") } } : {}),
           },
           ...(alone.length === 0 || labelled(chart) ? [] : [marksOf(item, alone, color)]),
         ];
@@ -411,6 +502,9 @@ function drawSeries(chart: SeriesChart, item: Series, colors: ChartColors, many:
     }
   }
 }
+
+/** Up to this many places, a line over bars has a mark at each. */
+const fewPlaces = 31;
 
 /** A mark for each point that no line reaches. */
 const marksOf = (item: Series, points: readonly (number | string)[][], color: string): ScatterSeriesOption => (

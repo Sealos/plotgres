@@ -18,11 +18,17 @@ export interface Kind {
   groups: string | undefined;
   /** Whether it shows another number to compare with. */
   compares: boolean;
-  /** Whether the values are along a vertical axis. */
+  /** Whether the values are along a vertical axis, which can have goals. */
   axes: boolean;
   /** Whether its marks are lengths or areas, which start at zero to be compared. */
   fromZero: boolean;
   stacks: boolean;
+  /** Whether some of its series can be drawn as lines instead. */
+  lines: boolean;
+  /** Whether some of its series can have a vertical axis of their own, on the right. */
+  secondAxis: boolean;
+  /** Whether its cells can be shaded by their value. */
+  shades: boolean;
   /** Whether its places have an order, so that dates among them make a time series of it. */
   inOrder: boolean;
   /** When several rows can end up in one place: always, only with groups, or never because each row has a mark of its own. */
@@ -35,18 +41,18 @@ export interface Kind {
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
-const chart = { drawnAs: "chart", places: "Horizontal axis", groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
+const chart = { drawnAs: "chart", places: "Horizontal axis", groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
 
 /** In the order in which people choose them. */
 export const kinds = {
   table: { ...chart, name: "Table", short: "Table", icon: "table", drawnAs: "table", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0 },
-  line: { ...chart, name: "Line chart", short: "Line", icon: "chart-line" },
-  area: { ...chart, name: "Area chart", short: "Area", icon: "chart-area", fromZero: true, stacks: true },
-  bar: { ...chart, name: "Bar chart", short: "Bar", icon: "chart-bar", fromZero: true, stacks: true },
+  line: { ...chart, name: "Line chart", short: "Line", icon: "chart-line", secondAxis: true },
+  area: { ...chart, name: "Area chart", short: "Area", icon: "chart-area", fromZero: true, stacks: true, secondAxis: true },
+  bar: { ...chart, name: "Bar chart", short: "Bar", icon: "chart-bar", fromZero: true, stacks: true, lines: true, secondAxis: true },
   pie: { ...chart, name: "Pie chart", short: "Pie", icon: "chart-pie", places: "Slices", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
   scatter: { ...chart, name: "Scatter chart", short: "Scatter", icon: "chart-scatter", combines: "never" },
   kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1 },
-  pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, combines: "always", totals: true, series: Infinity },
+  pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },
 } as const satisfies Record<string, Kind>;
 
 export type VisualizationType = keyof typeof kinds;

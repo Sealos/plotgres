@@ -296,7 +296,31 @@ export interface Visualization {
   number_prefix: string;
   number_suffix: string;
   date_style: DateStyle;
-  series: readonly { column: string; label: string; color: number | null }[];
+  series: readonly VisualizationSeries[];
+  goals: readonly VisualizationGoal[];
+  right_title: string;
+  right_number_style: NumberStyle;
+  right_decimals: number | null;
+  right_number_prefix: string;
+  right_number_suffix: string;
+  show_shading: boolean;
+}
+
+export interface VisualizationSeries {
+  column: string;
+  label: string;
+  color: number | null;
+  /** The server always says these. */
+  as_line?: boolean;
+  right_axis?: boolean;
+}
+
+/** It has either a value or a column. */
+export interface VisualizationGoal {
+  label: string;
+  value: number | null;
+  column: string | null;
+  right_axis: boolean;
 }
 
 /** Written in SQL, or built visually. */
