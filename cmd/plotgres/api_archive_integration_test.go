@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -323,8 +324,9 @@ func TestARunThatEndsInTheArchive(t *testing.T) {
 	running := a.admin.start(t.Context(), "POST", "/api/questions/"+question+"/run", object{})
 	a.awaitActive(1)
 	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
-	if r := parse(t, readAll(t, running)); r.failure() == nil {
-		t.Errorf("the run ended with %v", r.last)
+	archived := time.Now()
+	if r := parse(t, readAll(t, running)); r.failure() == nil || time.Since(archived) > 30*time.Second {
+		t.Errorf("the run ended after %s with %v", time.Since(archived), r.last)
 	}
 	a.await("the end of the execution", func() bool {
 		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE status = 'running'") == 0
