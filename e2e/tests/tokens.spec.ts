@@ -7,8 +7,6 @@ import { unique } from "../library.ts";
 // They change the settings of the whole server, which nothing else in these tests uses.
 test.describe.configure({ mode: "serial" });
 
-
-
 /** A program, which has a token and no session. */
 async function program(page: Page, token: string): Promise<APIRequestContext> {
   const browser = page.context().browser();
@@ -84,7 +82,7 @@ test.describe("as an administrator", () => {
 
     await page.goto("/settings#api");
     await row.getByRole("button", { name: `Revoke the token ${name}` }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Revoke token" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Revoke token" }).click();
     await expect(page.getByText(`The token ${name} does not work any more.`)).toBeVisible();
     expect((await robot.get("/api/v1/questions")).status()).toBe(401);
   });
