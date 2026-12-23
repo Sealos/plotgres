@@ -98,6 +98,8 @@ test("a stored password can be removed", async ({ page, library, browserErrors }
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText("The connection does not work")).toBeVisible();
   await page.getByRole("button", { name: "Save connection" }).click();
+  // Until then, the tab of this page is a link of the same name.
+  await expect(page.getByRole("heading", { name: "Connections", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: connection.name, exact: true }).click();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue(connection.name);
   await expect(page.getByLabel("Remove the stored password")).toBeHidden();
@@ -113,7 +115,8 @@ test("a user that controls the server needs a decision", async ({ page, library,
   await allow.check();
   await screenshot(page, "connection-server-programs");
   await page.getByRole("button", { name: "Save connection" }).click();
-  await page.getByRole("link", { name: connection.name, exact: true }).click();
+  // The tab of the form has the same name until it is saved.
+  await page.getByRole("table", { name: "Connections" }).getByRole("link", { name: connection.name, exact: true }).click();
   await expect(allow).toBeChecked();
   // The data of Plotgres is on the same server, where the decision makes no difference.
   await page.getByLabel("User", { exact: true }).fill("plotgres");

@@ -2,7 +2,7 @@ import type { LastRun, QuestionSchedule } from "../api/types";
 import type { StoredInfo } from "../runs/run";
 import { Badge, Button } from "../ui";
 import styles from "./schedules.module.css";
-import { describeAge, describeNextRun, describeSchedule, describeTime } from "./words";
+import { describeAge, describeNextRun, describeSchedule, describeTime, withinSentence } from "./words";
 
 /** When a schedule ran last, and how that went. */
 export function describeLastRun({ status, failures, scheduled_for }: LastRun): string {
@@ -23,11 +23,11 @@ export function describeLastRun({ status, failures, scheduled_for }: LastRun): s
   }
 }
 
-/** How old a stored result is, for a question or a card. */
-export function StoredAge({ stored: { at, old, problem } }: { stored: StoredInfo }) {
+/** How old a stored result is, for a question or a card. `continues` a sentence, such as "51 rows, from 07:00 today". */
+export function StoredAge({ stored: { at, old, problem }, continues = false }: { stored: StoredInfo; continues?: boolean }) {
   return (
     <span title={problem}>
-      {describeAge(at)}
+      {continues ? withinSentence(describeAge(at)) : describeAge(at)}
       {old && <> <Badge tone="warning">Old</Badge></>}
     </span>
   );
@@ -54,7 +54,7 @@ export function ScheduleStrip({ schedule, stored, onChange }: {
           ? <span>Stands still, because its owner was deactivated.</span>
           : schedule?.schedule != null && schedule.next_run_at !== null && <span>{describeNextRun(schedule.next_run_at, schedule.schedule)}</span>}
       {lastRun !== undefined && <span>{describeLastRun(lastRun)}</span>}
-      {onChange !== undefined && <Button onClick={onChange}>Change schedule</Button>}
+      {onChange !== undefined && <Button variant="quiet" onClick={onChange}>Change schedule</Button>}
       {problem !== undefined && <p className={styles.problem}>{problem}</p>}
     </div>
   );

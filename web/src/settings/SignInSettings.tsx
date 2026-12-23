@@ -11,7 +11,7 @@ export function SignInSettings() {
   return (
     <ResourceView resource={settings} loading="Loading the settings for signing in" failed="The settings for signing in could not be loaded">
       {({ password, providers }) => (
-        <div>
+        <div className={styles.group}>
           <PageSection title="Sign-in">
             <p>{password ? "People can sign in with a password." : "Passwords are turned off with PLOTGRES_PASSWORD_SIGN_IN. People sign in only through a provider."}</p>
             {providers.length === 0 && (

@@ -22,7 +22,7 @@ export function SlackSettings() {
   return (
     <ResourceView resource={slack} loading="Loading the settings for Slack" failed="The settings for Slack could not be loaded">
       {({ settings }) => (
-        <div>
+        <div className={styles.group}>
           <PageSection title="Slack" description="For messages to channels. Tokens and addresses of webhooks are never shown.">
             {settings === null && <p>Slack is not connected.</p>}
             {settings?.source === "environment" && <p>Set by the environment variables of the server, so it cannot be changed here.</p>}

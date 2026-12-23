@@ -200,8 +200,14 @@ it("says in words what a question asks", () => {
   expect(filterName(newFilter({ alias: "orders", column: "at", operator: "greater_or_equal", parameter: "since" }), start, "date", () => "Since"))
     .toBe("at is on or after (asks for Since)");
   expect(describeDefinition({ ...addGroup(start, status), filters: [between], row_limit: 1000 })).toBe(
-    "Table: orders\nSummarize: Number of rows\nFor each: status\nFilter: at is between 2026-01-01 and 2026-01-31 10:00\nAt most 1,000 rows",
+    "Table: orders\nSummarize: Number of rows\nFor each: status\nFilter: at is between 2026-01-01 and 2026-01-31 10:00\nSort: Number of rows, descending\nLimit: 1,000 rows",
   );
+});
+
+it("says how the rows are sorted", () => {
+  const grouped = addGroup(start, status);
+  const column = grouped.columns.findIndex((other) => other.column === "status");
+  expect(describeDefinition({ ...grouped, sorts: [{ column, descending: true }] })).toContain("\nSort: status, descending");
 });
 
 it("tells joins of the same table apart by the column that refers to the other", () => {

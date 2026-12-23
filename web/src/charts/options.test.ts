@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest";
 import { daily } from "../gallery/data";
 import { type ResultSet, resultFromColumns } from "../results/resultSet";
 import { createFormat, type FormatSpec } from "./format";
-import { type ChartSpec, type Drawing, prepareChart, type SeriesChart } from "./model";
+import { type ChartSpec, type Drawing, latestOf, prepareChart, type SeriesChart } from "./model";
 import { type ChartColors, furthestFromMean, numberAxis, pieOption, seriesOption } from "./options";
-import { labelledRadius } from "./pieLabels";
 
 const colors: ChartColors = {
   series: { 1: "rgb(1, 1, 1)", 2: "blue", 3: "green", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", other: "gray" },
@@ -24,7 +23,7 @@ function optionFor(result: ResultSet, spec: ChartSpec, hidden = new Set<string>(
   }
   const chart = prepared.chart as Drawing;
   return chart.type === "pie"
-    ? pieOption(chart, hidden, colors, false, 100)
+    ? pieOption(chart, hidden, colors, false)
     : seriesOption(chart, hidden, colors, 400, false);
 }
 
@@ -175,35 +174,43 @@ it("leaves out dates that would be cut, but shortens names", () => {
   expect(labelsOf(["Kitchen", "Storage", "Garden", "Furniture", "Lighting", "Office"]).interval).toBe(0);
 });
 
-describe("the names of slices", () => {
-  const pie = (names: readonly string[]) => {
-    const result = resultFromColumns([{ name: "name", type: "text" }, { name: "n", type: "integer" }], [names, names.map(() => "1")]);
-    const prepared = prepareChart(result, { type: "pie", x: "name", series: [{ column: "n" }] });
-    if (prepared.state !== "ready" || prepared.chart.type !== "pie") {
-      throw new Error("There is no pie");
-    }
-    return prepared.chart;
+describe("the change since the point before", () => {
+  const changesOf = (days: readonly string[], numbers: readonly (string | null)[], type: "line" | "bar" = "line") => {
+    const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [days, numbers]);
+    const option = optionFor(result, { type, x: "day", series: [{ column: "n" }] });
+    return days.map((_, dataIndex) => tooltipOf(option, [{ dataIndex }]).textContent.replaceAll("\u00a0", " "));
   };
-  const categories = pie(["Kitchen", "Storage", "Garden", "Furniture", "Lighting", "Office", "Travel"]);
 
-  it("stand beside a pie that leaves enough room for the longest one", () => {
-    const radius = labelledRadius(categories, 380, 290) ?? 0;
-    expect(radius).toBeGreaterThan(90);
-    // Nothing is wider than what is left at the narrowest place.
-    expect(380 / 2 - radius).toBeGreaterThan(75);
-    expect(labelledRadius(categories, 1000, 400)).toBeCloseTo(156);
+  it("is in the box of a line over time, unless it says nothing", () => {
+    const texts = changesOf(["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05"], ["100", "105", "0", "7", null]);
+    expect(texts[0]).toBe("Jan 1, 2026n100");
+    expect(texts[1]).toBe("Jan 2, 2026n105+5%Change since Jan 1, 2026");
+    expect(texts[2]).toContain("-100%");
+    expect(texts[3]).toBe("Jan 4, 2026n7");
+    expect(texts[4]).toBe("Jan 5, 2026nNULL");
   });
 
-  it("do not fit a narrow or a low card, or if one is long", () => {
-    expect(labelledRadius(categories, 200, 290)).toBeUndefined();
-    expect(labelledRadius(categories, 380, 100)).toBeUndefined();
-    expect(labelledRadius(pie(["Kitchen", "Everything that is needed to work in a garden"]), 380, 290)).toBeUndefined();
-    expect(labelledRadius(pie(["キッチンと食卓の道具", "b"]), 300, 290)).toBeUndefined();
+  it("is not in that of bars that go back in time", () => {
+    expect(changesOf(["2026-01-01", "2026-01-02"], ["100", "105"], "bar")[1]).toContain("+5%");
+    expect(changesOf(["2026-01-02", "2026-01-01"], ["105", "100"], "bar").join()).not.toContain("%");
   });
+});
 
-  it("are not drawn if they do not fit", () => {
-    const labelOf = (radius?: number) => seriesOf(pieOption(categories, new Set(), colors, false, radius))[0]?.label;
-    expect(labelOf(100)).toMatchObject({ show: true });
-    expect(labelOf()).toMatchObject({ show: false });
-  });
+it("says the last value of a single line over time", () => {
+  const chartOf = (spec: Partial<ChartSpec>, numbers: readonly (string | null)[]) => {
+    const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [["2026-01-02", "2026-01-01"], numbers]);
+    const prepared = prepareChart(result, { type: "line", x: "day", series: [{ column: "n" }], ...spec });
+    return prepared.state === "ready" ? latestOf(prepared.chart as Drawing) : undefined;
+  };
+  expect(chartOf({}, ["12345", "1"])).toEqual({ value: "12,345", at: "Jan 2, 2026" });
+  expect(chartOf({ type: "bar" }, ["12345", "1"])).toBeUndefined();
+  expect(chartOf({}, [null, "1"])).toBeUndefined();
+});
+
+it("does not compare rows of the same day, or call one of them the latest", () => {
+  const result = resultFromColumns([{ name: "day", type: "date" }, { name: "n", type: "integer" }], [["2026-01-01", "2026-01-02", "2026-01-02"], ["100", "105", "7"]]);
+  const spec: ChartSpec = { type: "line", x: "day", series: [{ column: "n" }] };
+  const prepared = prepareChart(result, spec);
+  expect(prepared.state === "ready" && latestOf(prepared.chart as Drawing)).toBeUndefined();
+  expect(tooltipOf(optionFor(result, spec), [{ dataIndex: 2 }]).textContent).not.toContain("%");
 });

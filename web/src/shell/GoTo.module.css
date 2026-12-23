@@ -1,0 +1,99 @@
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 3rem;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--color-text);
+  font-size: 1rem;
+}
+
+.search input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.list {
+  max-height: min(24rem, 60dvh);
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  overflow: auto;
+}
+
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+/* The name of the group that begins here, which is no option. */
+.option[data-group] {
+  margin-top: 1.75rem;
+}
+
+.option[data-group]::before {
+  position: absolute;
+  bottom: 100%;
+  left: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: 1.625rem;
+  content: attr(data-group);
+}
+
+.option > svg {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.option[aria-selected="true"] {
+  background: var(--color-accent-soft);
+}
+
+.name {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* It gives way before the name does. */
+.detail {
+  flex-shrink: 1000;
+  min-width: 4.5rem;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.none {
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+}
+
+@media (pointer: coarse) {
+  .option {
+    min-height: 2.75rem;
+  }
+}

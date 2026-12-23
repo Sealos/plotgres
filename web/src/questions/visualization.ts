@@ -1,4 +1,4 @@
-import type { Visualization, VisualizationType } from "../api/types";
+import type { Visualization } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
 import { type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
@@ -13,17 +13,6 @@ export interface NamedChartSpec extends ChartSpec {
   compare?: string;
   series: readonly { column: string; label?: string; color?: ColorSlot }[];
 }
-
-export const visualizationNames: Record<VisualizationType, string> = {
-  table: "Table",
-  line: "Line chart",
-  area: "Area chart",
-  bar: "Bar chart",
-  pie: "Pie chart",
-  scatter: "Scatter chart",
-  kpi: "KPI card",
-  pivot: "Pivot table",
-};
 
 export const tableVisualization: Visualization = {
   type: "table",
@@ -169,6 +158,20 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
 /** The columns that a chart can name. Those with the same name cannot be told apart. */
 export function namedColumns(columns: readonly ResultColumn[]): readonly ResultColumn[] {
   return columns.filter(({ name }) => name !== "" && columns.filter((other) => other.name === name).length === 1);
+}
+
+/** Whether a result has every column that a chart shows, with the types that it needs. */
+export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
+  const { type, x, group, compare, series } = spec;
+  const named = namedColumns(result.columns);
+  const has = (name: string | undefined, isRight: (type: string) => boolean = () => true) =>
+    name === undefined || named.some((column) => column.name === name && isRight(column.type));
+  return (
+    (type === "kpi" || has(x)) &&
+    (!canGroup(type) || has(group)) &&
+    (type !== "kpi" || has(compare, isNumeric)) &&
+    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, isNumeric))
+  );
 }
 
 const isIdentifier = (name: string) => /(^|_)id$/i.test(name);

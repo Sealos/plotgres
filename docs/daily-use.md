@@ -2,9 +2,30 @@
 
 What helps when you work with Plotgres every day. [Getting started](getting-started.md) explains the first steps.
 
+## Finding your way
+
+The rail at the left leads to dashboards, questions and the other pages. Beside it is a list: what else there is of the same kind, or what narrows the list on the page.
+
+- **What you opened stays in the line of tabs**, also after a reload. The current tab is the title of the page, and the buttons of the page are at the end of the line. If there is no room for all of them, a menu after them has every open tab. After twelve, the one that you opened first gives way.
+- **Go to**, with Ctrl+K, finds dashboards, questions, pages and what you can create. It starts with what you opened last, and so do the lists. Only this browser knows what that was.
+- **The list of questions** says more about one of them at the right, if the window is wide enough: what it is about, its connection and author, and its SQL or its steps. Point at a question, or go to it with the arrow keys. People who may not see the SQL do not see it here either.
+- **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them. While a dashboard is edited, the grid is as wide as the screen. **More** also has the list of keys, for a phone or a narrow window with a keyboard.
+
 ## Shortcuts
 
-On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
+On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctrl or ⌘ for a moment to see the keys on every button, or press ? for all of them.
+
+| Everywhere, unless you are typing | |
+|---|---|
+| Ctrl+K | Go to a dashboard, a question or a page |
+| / | Search the list |
+| C | Create something |
+| G, then the first letter of a page | Go there: G and Q for questions |
+| 1 to 9, [ and ] | Go to an open tab, the one before or the next one |
+| W | Close the tab |
+| B | Show or hide the list or the schema at the side |
+| R and E | Refresh or edit the dashboard |
+| T and V | Show the result of a question as a table or as a chart |
 
 | In the SQL editor | |
 |---|---|
@@ -25,6 +46,8 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions.
 | Enter | Show the whole value of a cell, for example JSON |
 | Ctrl+A | Select everything |
 | Ctrl+C | Copy the selected cells, ready to paste into a spreadsheet |
+
+Tables group the digits of numbers with five or more digits before the point, such as 1,234,567, and all numbers have the decimal point or comma of the browser's language. Digits stay together if the name of the column ends in `id`, `zip`, `code` or `year`, such as `customer_id`, `orderid` or `zipcode`. What you copy or export has the number as PostgreSQL wrote it.
 
 A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
@@ -93,7 +116,11 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
 | Pivot table | The values of one column as rows, and those of another one as columns |
 
-**Show as table** below a chart shows the rows behind it, as PostgreSQL wrote them.
+The table button above a chart shows the rows behind it.
+
+- **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes.
+- **A single line over time** has its latest value above it. Pointing at a line or at bars over time also shows the change since the point before.
+- **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing.
 
 ### Group by a column
 
@@ -106,7 +133,7 @@ FROM orders GROUP BY month, country ORDER BY month
 
 - **Several rows for the same place.** If two rows have the same month and the same country, a chart asks how to combine them: add them up, or take the average, the smallest or the largest. A pivot table adds them up unless you change that. A note below says how many values were combined.
 - **More than eight groups.** A stack shows the seven largest and adds up the others, so its height is right. If some of the others are below zero, those have a sum of their own. A scatter chart shows the others in grey. Other charts show the eight largest and say so.
-- **Colours belong to names.** The same name has the same colour after a refresh, and in most charts: if two names in a chart want the same colour, one of them gets another. For columns you can choose the colour yourself.
+- **Colours belong to names.** The same name has the same colour after a refresh, and in most charts: if two names in a chart want the same colour, one of them gets another. Columns have the colours in their order, blue first, and you can choose others.
 - **The order** of names is that of the query. If the groups have them in different orders, dates and numbers go upwards, or downwards if the query has them so.
 - **A group without a row** leaves a gap in a line. It is not zero, because only the query knows that.
 
@@ -118,7 +145,7 @@ If the result ended at a limit, a badge says so. Values that were combined can t
 
 ### Settings
 
-What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. The table always has the text of PostgreSQL.
+What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. In a table of results the numbers follow the language too, and everything else is the text of PostgreSQL.
 
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
 - **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.

@@ -43,7 +43,7 @@ test("an error points to its place in the SQL", async ({ page, library }) => {
 test("the message after saving covers neither the chart nor the buttons, and goes away", async ({ page, library }) => {
   const question = await library.question(await library.connection(), "select 'n' || n as name, n from generate_series(1, 5) as n", chart("bar", "name", "n"));
   await page.goto(`/questions/${question.id}`);
-  const drawing = page.getByRole("img", { name: /^Bar chart/ });
+  const drawing = page.getByRole("list", { name: /^Bar chart/ });
   await expect(drawing).toBeVisible();
   await editorOf(page).click();
   await page.keyboard.press("ControlOrMeta+End");
@@ -64,7 +64,7 @@ test("the message after saving covers neither the chart nor the buttons, and goe
   expect(covering.y + covering.height).toBeLessThan((await boxOf(drawing)).y);
   expect(covering.x + covering.width).toBeLessThan((await boxOf(save)).x);
   // Opening a dialog gives it no more time.
-  await page.getByRole("button", { name: "Your recent queries" }).click();
+  await page.getByRole("button", { name: "Recent queries", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(message).toBeHidden({ timeout: 6500 });
 });
@@ -92,7 +92,7 @@ test("cancelling a query stops it in PostgreSQL", async ({ page, library }) => {
     const { executions } = await library.send<{ executions: { sql: string | null; status: string }[] }>("GET", "/api/executions");
     return executions.find(({ sql }) => sql?.includes(marker))?.status;
   }).toBe("canceled");
-  await page.getByRole("button", { name: "Your recent queries" }).click();
+  await page.getByRole("button", { name: "Recent queries", exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: marker })).toContainText("Cancelled");
 });
 
@@ -201,7 +201,7 @@ test("unsaved SQL survives a reload, and saving over someone else's version is a
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete question" }).click();
   await expect(page).toHaveURL(/\/questions$/);
-  await expect(page.getByRole("link", { name: question.name, exact: true })).toBeHidden();
+  await expect(page.getByRole("link", { name: question.name, exact: true })).toHaveCount(0);
 });
 
 test("unsaved SQL of a question that someone deleted becomes a new question", async ({ page, library, browserErrors }) => {

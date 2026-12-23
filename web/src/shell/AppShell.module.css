@@ -1,10 +1,4 @@
 .shell {
-  --axis: var(--color-control-border);
-
-  display: grid;
-  grid-template:
-    "header" auto
-    "content" 1fr / minmax(0, 1fr);
   min-height: 100dvh;
 }
 
@@ -15,7 +9,6 @@
   left: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
-  border: 1px solid var(--color-accent-edge);
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
@@ -24,96 +17,32 @@
   translate: 0 -200%;
 }
 
-.header {
-  grid-area: header;
-  display: flex;
-  align-items: center;
-  min-height: 3.5rem;
-  padding: 0 var(--space-4);
-}
-
-.home {
-  border-radius: var(--radius-control);
-  color: inherit;
-  text-decoration: none;
+/* What is inside belongs to the grid of the shell. */
+.main {
+  display: contents;
 }
 
 .content {
   grid-area: content;
   min-width: 0;
-  padding: var(--space-2) var(--space-4) calc(5.5rem + env(safe-area-inset-bottom));
+  padding: 0 var(--page-x) var(--page-x);
+  --state-x: 0;
+  background: var(--sheet, var(--color-surface));
 }
 
-.content:focus {
+/* The mark of a failure keeps away from the tab. */
+.content > [role="alert"]:first-child {
+  margin-top: var(--space-4);
+}
+
+.content:focus,
+.end:focus {
   outline: none;
 }
 
-.navigation ul {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-  font-weight: 550;
-  text-decoration: none;
-}
-
-.item:hover {
-  color: var(--color-text);
-}
-
-.item[aria-current="page"] {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font-weight: 650;
-}
-
-/* The ring is inside the item, where the usual colour can be that of the background. */
-.item[aria-current="page"]:focus-visible {
-  outline-color: var(--color-on-accent);
-}
-
-/* The tick of each item on the axis. */
-.item::after {
-  position: absolute;
-  background: var(--axis);
-  content: "";
-}
-
-.item[aria-current="page"]::after {
-  background: currentcolor;
-}
-
-.account {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 100%;
-  min-height: var(--control-height);
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.account:hover,
-.account[aria-expanded="true"] {
-  background: var(--color-hover);
-}
-
-.name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The page chooses its ground, and the tab above it has the same one, see Sheet. */
+.shell:has([data-sheet="quiet"]) {
+  --sheet: var(--color-sunken);
 }
 
 .identity {
@@ -124,127 +53,247 @@
   overflow-wrap: anywhere;
 }
 
+/* Below other pages, in the menu of a phone. */
+* + .identity {
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
 .identity strong {
   color: var(--color-text);
   font-size: var(--text-body);
 }
 
-.pageHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
+/* The end of the line of tabs, which belongs to the page. Its buttons lie on the frame. */
+.bar {
+  --color-control: var(--color-field);
 }
 
-.pageHeader p {
-  margin-top: var(--space-1);
-  color: var(--color-text-muted);
+.end {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Only a search gives way. */
+.end > :not(label) {
+  flex-shrink: 0;
+}
+
+.barTitle {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .pageActions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  gap: 0.375rem;
 }
 
-/* Phones: the x axis at the bottom. */
+/* The first line of the sheet. */
+.intro {
+  max-width: none;
+  padding: var(--space-3) 0;
+  color: var(--color-text-muted);
+}
+
+/* A page that is shown without the shell has its own bar. */
+.pageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--bar);
+  margin: 0 calc(-1 * var(--page-x)) var(--page-x);
+  padding: 0.375rem var(--page-x);
+}
+
+.pageTitle {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+.pageTitle p {
+  color: var(--color-text-muted);
+}
+
+.phoneTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+
+/* Two buttons need a line of their own. */
+.phoneTools:has(> :nth-child(3)) > :first-child {
+  flex: 1 1 100%;
+}
+
+/* Phones: one line with the title above, and the navigation below. */
 @media (width < 48rem) {
-  .navigation {
-    position: fixed;
+  .shell {
+    display: grid;
+    grid-template: "bar" 3rem "content" 1fr / minmax(0, 1fr);
+    padding-bottom: calc(var(--phone-bar) + env(safe-area-inset-bottom));
+  }
+
+  .bar {
+    position: sticky;
     z-index: 5;
-    inset: auto 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-    border-top: 1px solid var(--axis);
-    background: var(--color-background);
-  }
-
-  .navigation li {
-    flex: 1;
+    top: 0;
+    grid-area: bar;
+    display: flex;
+    align-items: center;
     min-width: 0;
+    padding-inline: var(--space-1) var(--space-1);
+    background: var(--sheet, var(--color-surface));
   }
 
-  .item {
+  /* What is open is in the lists. */
+  .bar nav {
+    display: none !important;
+  }
+
+  .bar > :first-child:not(.end) {
+    display: contents;
+  }
+
+  .end {
+    flex: 1;
+    gap: 0;
+    padding-left: calc(var(--page-x) - var(--space-1));
+  }
+
+  .end > .barTitle {
+    display: grid;
+    flex: 1 1 0;
+    line-height: 1.2;
+  }
+
+  .barTitle h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .side {
+    display: none;
+  }
+
+  .phone {
+    position: fixed;
+    z-index: 6;
+    inset: auto 0 0;
+    display: flex;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--color-raised);
+    box-shadow: 0 -1px var(--color-border);
+  }
+
+  .place {
+    position: relative;
+    display: flex;
+    flex: 1;
     flex-direction: column;
+    align-items: center;
     justify-content: center;
-    gap: 0.125rem;
-    min-height: 3.75rem;
-    padding-top: var(--space-1);
-    font-size: var(--text-small);
+    gap: 0.1875rem;
+    min-width: 0;
+    height: var(--phone-bar);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-text-muted);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+    transition: color var(--quick);
   }
 
-  .item:focus-visible {
+  .place:active,
+  .place[aria-expanded="true"] {
+    color: var(--color-text);
+  }
+
+  .place:focus-visible {
     outline-offset: -3px;
   }
 
-  .item::after {
-    top: 0;
-    left: calc(50% - 0.5px);
-    width: 1px;
-    height: 5px;
+  .place:is([aria-current="page"], [data-current]) {
+    color: var(--color-text);
+    font-weight: 650;
   }
 
-  .item[aria-current="page"]::after {
-    left: calc(50% - 1.5px);
-    width: 3px;
-    height: 9px;
-  }
-
-  .user {
+  .place::before {
     position: absolute;
-    top: 0.375rem;
-    right: var(--space-2);
-  }
-
-  /* The menu says who it is, and the name would leave no room for Create. */
-  .name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
-  .create {
-    position: absolute;
-    top: 0.375rem;
-    right: 3.75rem;
-  }
-}
-
-/* Wider: the y axis at the side. */
-@media (width >= 48rem) {
-  .shell {
-    grid-template:
-      "header content" auto
-      "create content" auto
-      "navigation content" 1fr
-      "user content" auto / 6.5rem minmax(0, 1fr);
-  }
-
-  /* One line along the whole height, however long the page is. */
-  .shell::before {
-    grid-row: 1 / -1;
-    grid-column: 1;
-    justify-self: end;
-    width: 1px;
-    background: var(--axis);
+    inset: 0 20% auto;
+    height: 3px;
+    border-radius: 0 0 2px 2px;
+    background: var(--color-accent-line);
+    opacity: 0;
+    transition: opacity var(--smooth);
     content: "";
   }
 
-  .header,
-  .create,
-  .navigation,
-  .user {
+  .place:is([aria-current="page"], [data-current])::before {
+    opacity: 1;
+  }
+}
+
+@media (width >= 48rem) {
+  .shell {
+    display: grid;
+    grid-template:
+      "rail side bar" var(--bar)
+      "rail side content" 1fr / var(--rail) auto minmax(0, 1fr);
+    background: var(--color-frame);
+  }
+
+  .rail {
     position: sticky;
-    align-self: start;
+    z-index: 6;
+    top: 0;
+    grid-area: rail;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    height: 100dvh;
+    padding-bottom: var(--space-2);
+    background: var(--color-rail);
+  }
+
+  /* A phone on its side does not have room for all of it. Elsewhere, hints about keys reach out of it. */
+  @media (height < 31rem) {
+    .rail {
+      overflow: hidden auto;
+      scrollbar-width: none;
+    }
   }
 
   .header {
-    top: 0;
-    justify-content: center;
-    min-height: 3rem;
-    padding: 0;
+    display: grid;
+    flex: none;
+    place-items: center;
+    height: var(--bar);
+  }
+
+  .home {
+    display: block;
+    border-radius: var(--radius-control);
+    color: inherit;
+    text-decoration: none;
   }
 
   /* Only the mark fits. The name stays for screen readers. */
@@ -256,134 +305,202 @@
     clip-path: inset(50%);
   }
 
-  .create {
-    grid-area: create;
-    top: 3rem;
-    padding: 0 var(--space-3) var(--space-2) var(--space-2);
+  .home > span {
+    gap: 0;
   }
 
-  .create > button {
-    width: 100%;
+  .tool.tool {
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    color: var(--color-rail-text);
+  }
+
+  .tool.tool:is(:hover, [aria-expanded="true"]) {
+    background: var(--color-rail-hover);
+    color: var(--color-on-rail);
+  }
+
+  .home:focus-visible,
+  .tool.tool:focus-visible,
+  .account:focus-visible {
+    outline-color: var(--color-accent);
   }
 
   .navigation {
-    grid-area: navigation;
-    top: 6rem;
+    flex: 1 0 auto;
+    padding-top: var(--space-2);
   }
 
   .navigation ul {
-    flex-direction: column;
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .navigation li > span {
+    display: flex;
   }
 
   .item {
-    flex-direction: column;
-    justify-content: center;
-    gap: var(--space-1);
-    min-height: 3.5rem;
-    font-size: var(--text-small);
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--radius-control);
+    color: var(--color-rail-text);
+    text-decoration: none;
+    transition:
+      background-color var(--quick),
+      color var(--quick);
+  }
+
+  .item:hover {
+    background: var(--color-rail-hover);
+    color: var(--color-on-rail);
+  }
+
+  .item[aria-current="page"] {
+    background: var(--color-rail-hover);
+    color: var(--color-accent);
+  }
+
+  /* At the edge of the window, beside the item. */
+  .item::before {
+    position: absolute;
+    inset: 0.375rem auto 0.375rem -0.375rem;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--color-accent);
+    opacity: 0;
+    transition: opacity var(--smooth);
+    content: "";
+  }
+
+  .item[aria-current="page"]::before {
+    opacity: 1;
   }
 
   .item:focus-visible {
-    outline-offset: -4px;
+    outline-color: var(--color-accent);
+    outline-offset: -3px;
   }
 
-  .item::after {
-    top: calc(50% - 0.5px);
+  .letter {
+    position: absolute;
+    top: 0;
     right: 0;
-    width: 6px;
-    height: 1px;
+    display: none;
+    place-items: center;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: var(--radius-control);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font: 650 var(--text-small) / 1 var(--font-sans);
   }
 
-  .item[aria-current="page"]::after {
-    top: calc(50% - 1.5px);
-    width: 14px;
-    height: 3px;
+  .letter::before {
+    content: attr(data-letter) / "";
   }
 
-  .user {
-    grid-area: user;
-    bottom: 0;
-    align-self: end;
-    padding: var(--space-3) var(--space-2);
+  .navigation[data-going] .letter {
+    display: grid;
   }
 
   .account {
-    flex-direction: column;
-    gap: var(--space-1);
-    width: 100%;
-    padding: var(--space-2) 0;
-    font-size: var(--text-small);
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: none;
+    cursor: pointer;
   }
 
-  .name {
-    max-width: 100%;
+  .initials {
+    display: grid;
+    place-items: center;
+    width: 1.625rem;
+    height: 1.625rem;
+    border-radius: var(--radius-control);
+    background: var(--color-rail-hover);
+    color: var(--color-on-rail);
+    font-size: var(--text-small);
+    font-weight: 650;
+  }
+
+  .bar {
+    position: sticky;
+    z-index: 5;
+    top: 0;
+    grid-area: bar;
+    display: flex;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: 0 var(--space-3) 0 var(--space-1);
+    background: var(--color-frame);
+    isolation: isolate;
+  }
+
+  /* The current tab is the title that is seen. */
+  .barTitle h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .side {
+    position: sticky;
+    top: 0;
+    grid-area: side;
+    display: flex;
+    width: var(--side);
+    height: 100dvh;
+    min-width: 0;
+  }
+
+  .side > :only-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* As wide as what a workspace puts there. */
+  .side[data-slot] {
+    width: auto;
+    max-width: 50vw;
   }
 
   .content {
-    padding: var(--space-4) var(--space-5) var(--space-5);
-  }
-}
-
-@media (width >= 75rem) {
-  .shell[data-layout="page"] {
-    grid-template-columns: 12rem minmax(0, 1fr);
-
-    .header {
-      justify-content: start;
-      padding-left: var(--space-4);
-    }
-
-    .home > span > span {
-      position: static;
-      width: auto;
-      height: auto;
-      clip-path: none;
-    }
-
-    .create {
-      padding: 0 var(--space-5) var(--space-2) var(--space-4);
-    }
-
-    .item {
-      flex-direction: row;
-      justify-content: start;
-      gap: var(--space-3);
-      min-height: 2.25rem;
-      padding: 0 var(--space-4);
-      font-size: var(--text-body);
-    }
-
-    .user {
-      padding: var(--space-3) var(--space-2);
-    }
-
-    .account {
-      flex-direction: row;
-      gap: var(--space-3);
-      padding: 0 var(--space-2);
-      font-size: var(--text-body);
-    }
+    border-top-left-radius: var(--radius-panel);
   }
 }
 
 .shell[data-layout="workspace"] {
   height: 100dvh;
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
 
   .content {
+    --state-x: var(--space-5);
+
+    min-height: 0;
     padding: 0;
     overflow: hidden;
   }
 
   @media (width < 48rem) {
-    /* Not under the fixed navigation. */
-    .content {
-      margin-bottom: calc(3.75rem + 1px + env(safe-area-inset-bottom));
-    }
+    grid-template-rows: 3rem minmax(0, 1fr);
   }
 
   @media (width >= 48rem) {
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: var(--bar) minmax(0, 1fr);
   }
 }

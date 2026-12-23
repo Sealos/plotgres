@@ -210,7 +210,7 @@ const timeZones = (chosen: string) => [...new Set(["UTC", ...Intl.supportedValue
 
 function ScheduleFacts({ schedule: { schedule, owner, next_run_at, paused, last_run } }: { schedule: QuestionSchedule }) {
   return (
-    <ul>
+    <ul className={styles.facts}>
       {owner !== null && <li>{`Runs with the access of ${owner.name}${owner.active ? "" : ", who was deactivated, so it stands still"}`}</li>}
       {paused !== null ? <li>{`Paused. ${paused.reason}`}</li> : schedule !== null && next_run_at !== null && <li>{describeNextRun(next_run_at, schedule)}</li>}
       {last_run !== null && <li>{describeLastRun(last_run)}{last_run.error !== null && `: ${last_run.error}`}</li>}

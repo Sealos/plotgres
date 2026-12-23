@@ -3,7 +3,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--color-sunken);
+  background: var(--color-frame);
 }
 
 .parts {
@@ -22,8 +22,7 @@ h2.start {
 }
 
 .section {
-  padding: var(--space-1) var(--space-3) var(--space-2);
-  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-3) var(--space-3);
 }
 
 .section > header {
@@ -54,17 +53,16 @@ h2.start {
 
 .item {
   min-width: 0;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface);
 }
 
 .openItem {
-  border-color: var(--color-accent-edge);
+  box-shadow: 0 0 0 1px var(--color-accent-edge);
 }
 
 .wrong {
-  border-color: var(--color-danger);
+  box-shadow: 0 0 0 1px var(--color-danger);
 }
 
 .line {

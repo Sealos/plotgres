@@ -18,7 +18,7 @@ const appearance = EditorView.theme({
   "@media (pointer: coarse)": { "&": { fontSize: "var(--text-control)" } },
   "&.cm-focused": { outline: "none" },
   // Inside, because the pane around it cuts off what is outside.
-  "&.cm-focused .cm-gutters": { boxShadow: "inset 2px 0 0 var(--color-emphasis)" },
+  "&.cm-focused .cm-gutters": { boxShadow: "inset 2px 0 0 var(--color-accent-line)" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
   ".cm-content": { padding: "var(--space-2) 0", caretColor: "var(--color-text)" },
   ".cm-line": { padding: "0 var(--space-3) 0 var(--space-2)" },
