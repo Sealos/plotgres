@@ -42,7 +42,7 @@ const maker = `
 async function checkThatNoneStays() {
   const name = `${prefix}-quick-start-stopped-${String(process.pid)}`;
   const docker = (...parts: string[]) => execFileSync("docker", parts, { encoding: "utf8" });
-  const machines = () => docker("ps", "--all", "--quiet", "--filter", `name=${name}`).split("\n").filter((id) => id !== "");
+  const machines = () => docker("ps", "--all", "--quiet", "--filter", `name=^/?${name}-`).split("\n").filter((id) => id !== "");
   const until = async (what: string, done: () => boolean) => {
     const deadline = Date.now() + 2 * 60_000;
     while (!done()) {

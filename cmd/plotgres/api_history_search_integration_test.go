@@ -228,6 +228,46 @@ func TestQuestionsThatExplainAreNamedInTheHistory(t *testing.T) {
 	}
 }
 
+// Whoever sends exactly what a question asks learns nothing about it once it is private to someone else.
+func TestRunsDoNotTellOfHiddenQuestions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData("CREATE TABLE items (id int); GRANT SELECT ON items TO " + a.reader)
+	connection := a.connection()
+	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
+	written := owner.send("POST", "/api/questions", questionOn(connection, "SELECT 1 AS margin")).want(http.StatusCreated).id()
+	built := owner.send("POST", "/api/questions", builtOn(connection, countItems)).want(http.StatusCreated).id()
+	named := func() int {
+		for _, r := range []request{
+			{"/run", object{"sql": "SELECT 1 AS margin", "question_id": written}},
+			{"/run", object{"sql": "EXPLAIN (FORMAT JSON, VERBOSE) SELECT 1 AS margin", "question_id": written}},
+			{"/export", object{"sql": "SELECT 1 AS margin", "question_id": written}},
+			{"/builder/run", object{"definition": countItems, "question_id": built}},
+			{"/builder/export", object{"definition": countItems, "question_id": built}},
+		} {
+			colleague.send("POST", "/api/connections/"+connection+r.path, r.body).want(http.StatusOK)
+		}
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE user_id = $1 AND question_id IS NOT NULL", colleague.id)
+	}
+	if n := named(); n != 5 {
+		t.Errorf("%d of 5 runs name a question that everybody sees", n)
+	}
+	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", written), ref("question", built))).want(http.StatusNoContent)
+	if n := named(); n != 5 {
+		t.Errorf("%d runs name a question that is private", n-5)
+	}
+	// What the colleague sent since then is their own, and not hidden as if there were such a question.
+	hidden := 0
+	for _, entry := range colleague.history("/api/executions") {
+		if entry["sql"] == nil {
+			hidden++
+		}
+	}
+	if hidden != 5 {
+		t.Errorf("%d entries are hidden, want the 5 from before", hidden)
+	}
+}
+
 func TestBuiltQuestionsAreFoundByTheirName(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

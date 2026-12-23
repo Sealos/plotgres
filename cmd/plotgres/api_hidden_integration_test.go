@@ -47,7 +47,7 @@ func both(path string, body object) []naming {
 const (
 	oneself        = "It is about the account of whoever asks, and names no question or dashboard."
 	onlyConnection = "It is about a connection and what its database has. Whoever has the access to it sees the same, whatever is saved."
-	onlyRecorded   = onlyConnection + " That a question_id of something hidden changes nothing is in TestSQLOfPrivateQuestionsIsHiddenInTheHistory."
+	onlyRecorded   = onlyConnection + " That a question_id of something hidden changes nothing is in TestRunsDoNotTellOfHiddenQuestions."
 	onlyFolders    = "Everybody sees all folders of the team. What is private is in none of them."
 )
 
