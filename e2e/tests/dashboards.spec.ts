@@ -224,7 +224,7 @@ test.describe("as a viewer", () => {
     for (const name of [pie.name, "Small"]) {
       const names = card(page, name).getByRole("list", { name: "Series" }).getByRole("button");
       await expect(names).toHaveCount(7);
-      expect(await names.locator("span").evaluateAll((all) => all.filter((text) => text.scrollWidth > text.clientWidth + 1).length)).toBe(0);
+      expect(await names.evaluateAll((all) => all.flatMap((name) => [...name.querySelectorAll("span")]).filter((text) => text.scrollWidth > text.clientWidth + 1).length)).toBe(0);
     }
     await expect(card(page, table.name).getByRole("gridcell").first()).toBeVisible();
     await expect(page.getByRole("gridcell", { selected: true })).toHaveCount(0);
