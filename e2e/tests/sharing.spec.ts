@@ -134,6 +134,45 @@ test.describe("as an editor", () => {
     await screenshot(visitor, "shared-gone");
     await context.close();
   });
+
+  test("a public link stops while its dashboard is private or in the archive, and works again afterwards", async ({ page, browser, library, browserErrors }) => {
+    browserErrors.expect(/status of 404/);
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const { dashboard } = await sales(library);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Make public link" }).click();
+    const address = await page.getByLabel("Public link", { exact: true }).inputValue();
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    const works = visitor.getByRole("heading", { name: dashboard.name });
+    const gone = visitor.getByRole("heading", { name: "This link does not work" });
+    await visitor.goto(address);
+    await expect(works).toBeVisible();
+
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "More for this dashboard" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("Its public links stop at once");
+    await screenshot(page, "archive-public-dashboard");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete dashboard" }).click();
+    await expect(page.getByText("is in the archive now.")).toBeVisible();
+    await visitor.reload();
+    await expect(gone).toBeVisible();
+
+    const item = { items: [{ kind: "dashboard", id: dashboard.id }] };
+    await library.send("POST", "/api/library/restore", item);
+    await visitor.reload();
+    await expect(works).toBeVisible();
+
+    await library.send("POST", "/api/library/move", { ...item, folder_id: "personal" });
+    await visitor.reload();
+    await expect(gone).toBeVisible();
+    await library.send("POST", "/api/library/move", { ...item, folder_id: "00000000-0000-4000-8000-000000000001" });
+    await visitor.reload();
+    await expect(works).toBeVisible();
+    await context.close();
+  });
 });
 
 test("another site shows a dashboard only if it is listed", async ({ page, library, browserErrors }) => {
