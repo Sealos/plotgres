@@ -176,19 +176,21 @@ An alert runs a question at certain times, and tells people when its answer need
 | A number is above, below or outside of a range | the value of a column **in the first row** is. A value that equals the limit is still normal |
 | The question returns rows | there is at least one, for example of a question for orders that failed |
 | The question returns no rows | there is none, for example of a question for the backups of today |
-| The question fails | PostgreSQL returns an error, or cannot be reached |
+| The question fails | PostgreSQL returns an error for the query, the query takes longer than the connection allows, or the database cannot be reached |
 
-**Try it** runs the question now and shows what the alert would find. Nothing is sent.
+**Try it** runs the question now and shows what the alert would find. Nothing is sent. The names of the columns of the last result are offered, and you can also type one.
 
-- **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails. Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
-- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack) that an administrator allows. Without recipients, the alert only shows its state in the list.
-- **Recipients may have no access to Plotgres.** A message has the name of the alert and a link, so do not write a secret into the name. The name of the question, the condition and the value are in it only if you choose them.
+- **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails and the alert looks for something else. It also happens if the query did not run because of Plotgres, for example because of its limits, a parameter without a default, or a question [without SQL](#questions-without-sql) whose columns are gone. That is not "the question fails". Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
+- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack) that an administrator allows. Without recipients, the alert only shows its state in the list.
+- **If a message cannot be sent**, the recipient is told again at a later check that still needs attention, at most once a day.
+- **At most 200 messages a day** come from all alerts of a person together. Those above that are not sent. The alert and its history say so, and the recipients are told once there is room.
+- **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value are in it only if you choose them.
 - **Mute** stops the messages until a time, and the checks go on. If the condition is still met afterwards, recipients are told then. **Pause** stops the checks too.
-- **The history** shows each check, its value, and whether the messages were sent.
+- **The history** shows each check, its value, and whether the messages were sent. If somebody cancels the query of a check, it says nothing: nobody is told, and the state stays.
 - **Only the default values of the parameters are used**, as for [schedules](#schedules).
 - **It runs with your access**, as it is at that time. If you lose it, the checks fail and nothing is sent any more. If you are deactivated, the alert stands still until an administrator gives it to someone else.
 - A new condition begins anew: what was found before does not count.
-- Connections that tell the database who runs a query cannot have alerts. If an administrator does not allow stored results for a connection, messages and the history have no values.
+- Connections that tell the database who runs a query cannot have alerts. If an administrator does not allow stored results for a connection, messages and the history have no values. If a question moves to another connection, earlier values keep the rules of the one that they came from.
 
 Only you and administrators see your alerts. Administrators see all of them under **Alerts**, and can pause one, delete it or give it to someone else. The recipients stay then.
 

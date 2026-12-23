@@ -69,6 +69,8 @@ Everyone who may see a question can make an [alert](daily-use.md#alerts) on it, 
 - To limit where email goes, set `PLOTGRES_SMTP_ALLOWED_DOMAINS`. For Slack, an administrator chooses the channels. Both are checked when an alert is saved and again when a message is sent.
 - A message has a value, the condition and the name of the question only if the owner of the alert chose them.
 - Each check needs the access that the owner has at that time. Without it nothing is sent, also not what was waiting.
+- A value keeps the rules of the connection from which it was read, also after the question moved to another one.
+- The alerts of one person send at most 200 messages a day together, and each message names that person. At most half of the workers of an instance check alerts at the same time.
 - The audit log has the recipients of every alert that somebody makes or changes. Administrators see all alerts, and can pause or delete them.
 - Connections that [tell the database who runs a query](#tell-the-database-who-runs-a-query) cannot have alerts.
 

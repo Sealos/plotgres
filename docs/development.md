@@ -156,6 +156,7 @@ server.Route{
 - A job has no session. `server.WithOwner` makes the owner the current user, and `access.Recheck` then checks their role and access without one.
 - Store results with `run.Save`. It refuses if another instance has the run by now, or if the owner changed. Keep its transaction short, because the run cannot be renewed meanwhile. A run can be repeated, so replace what an earlier one stored.
 - If you record failures, ask `run.WillRetry` in `Save`, so that only the last attempt counts. A repeated run has the same `run.ID`.
+- If there can be very many of a kind, call `KeepToHalf`, so that they leave half of the workers to the others.
 - Return soon after the context ends. Set a time limit for everything that waits.
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.

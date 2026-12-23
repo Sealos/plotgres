@@ -327,7 +327,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 ```
 
 - `frequency` is `interval` with `interval_minutes` from 1 to 1440, `daily`, `weekly` with `weekdays` from 1 for Monday to 7 for Sunday, or `monthly` with `month_day`. All but the first have a `time` and a `time_zone`, which is a name from `pg_timezone_names`. `UTC+2` is refused, because PostgreSQL reads it as two hours behind UTC.
-- `paused` is null, or has `at` and a `reason` for people: the owner of an alert or an administrator paused it, or Plotgres stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the second case it also starts again when it is changed.
+- `paused` is null, or has `at`, `by` and a `reason` for people: the `owner` of an alert or an `administrator` paused it, or `plotgres`, because it stopped five times in a row while the job ran. The schedule then stands still until an administrator gives it to another owner or sends `POST /api/schedules/{id}/resume`. In the last case it also starts again when it is changed.
 - `POST /api/schedules/{id}/pause` and `resume` answer with 204, also if nothing changes. A run in progress goes on. Pausing does not stop an editor from deleting the schedule and making a new one: `forbid_stored_results` of the [connection](#connections) does.
 - `subject` is what the schedule is about. It is null for a kind that this version does not know.
 - If the owner is not `active`, the schedule stands still, and `next_run_at` can be in the past.
@@ -354,7 +354,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 - `repeat` is `once`, `every_check` or `after_pause` with `pause_minutes` from 5 to 43200.
 - `schedule` is that of [all schedules](#all-schedules). An interval has at least 5 minutes.
 - `destinations` can be empty, and has at most 10. `channel` is `email`, or `slack` with a `recipient` from `GET /api/slack/channels`.
-- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
+- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` or, for Slack, `channel_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
 
 The answers have the same fields, and these:
 
@@ -363,14 +363,14 @@ The answers have the same fields, and these:
   "id": "7c1d…", "question": {"id": "9d2b…", "name": "Stock"}, "owner": {"id": "5b1e…", "name": "Ada", "active": true},
   "state": "triggered", "state_since": "2026-01-31T09:00:01Z",
   "muted_until": null, "paused": null, "next_run_at": "2026-01-31T10:00:00Z",
-  "last_check": {"id": "0f3c…", "checked_at": "2026-01-31T09:00:01Z", "state": "triggered", "value": "12", "problem": null, "notified": true}
+  "last_check": {"id": "0f3c…", "checked_at": "2026-01-31T09:00:01Z", "state": "triggered", "value": "12", "problem": null, "notified": true, "dropped": 0}
 }
 ```
 
-- `state` is `normal`, `triggered` or `failed`, and null before the first check of this condition. `problem` says why a check failed, or why the question did.
-- `question` and every `value` are null for an owner who may not see the question any more.
+- `state` is `normal`, `triggered` or `failed`, and null before the first check of this condition. A check can also be `cancelled`, because somebody ended its query. The alert then keeps its state. `problem` says why a check failed or was cancelled, or why the question failed. `dropped` is how many messages were not made, because the alerts of the owner had made 200 within a day.
+- `question` and every `value` are null for an owner who may not see the question any more. A `value` is also null without access to the connection that the check read, if the question was on another one then.
 - `GET /api/questions/{id}/alerts` has the user's `alerts` on a question, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured. The channels of Slack are in `GET /api/slack/channels`. `may_include_value` is false if messages cannot have the value.
-- `POST /api/questions/{id}/alerts/test` takes `{"condition"}`, runs the question as the user, and answers with `state`, `value` and `problem`. It stores and sends nothing.
+- `POST /api/questions/{id}/alerts/test` takes `{"condition"}`, runs the question as the user, and answers with `state`, `value`, `problem` and the names of the `columns`. It stores and sends nothing.
 - `POST /api/alerts/{id}/mute` takes `{"until"}`, a time within the next year, or null to end it. `pause` and `resume` stop the checks and start them again. All three answer with 204. `resume` is 409 `paused_by_administrator` if an administrator did it.
 - Administrators pause and start the alerts of others, and give them to someone else, with the routes of [all schedules](#all-schedules): the identifier is the same, and `kind` is `alert`. Someone else's alert is 403 for them in `PUT`, `mute`, `pause` and `resume`, and 404 for everybody else.
 - `GET /api/alerts/{id}/checks` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each check also has `messages` with `channel`, `recipient`, `status` as in `GET /api/deliveries`, and for administrators the `error`. They are gone after 30 days.

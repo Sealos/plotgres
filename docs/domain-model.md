@@ -97,9 +97,9 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `question_schedules` | schedule_id, question_id (one schedule each) |
 | `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation |
 | `question_result_chunks` | result_id, position, data |
-| `alerts` | schedule_id, question_id, name, condition, column_name, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, told_state, told_for, muted_until |
-| `alert_destinations` | alert_id, position, channel, recipient |
-| `alert_checks` | id (that of the scheduled run), alert_id, scheduled_for, checked_at, state, value (encrypted), problem, notified |
+| `alerts` | schedule_id, question_id, name, condition, column_name, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
+| `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
+| `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value (encrypted), problem, notified, dropped |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
 | `instance_settings` | one row: public_links_enabled, setup_token_hash |
@@ -120,7 +120,7 @@ Rules that the schema alone does not express:
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
 - Executions, scheduled runs, checks of alerts and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - A delivery does not have the text of its message, because that can contain a link which opens an account. The text is made when it is sent.
-- An alert has the identifier of its schedule. `state` is what the last check found, and `told_state` what recipients were told last. See [ADR 15](adr/0015-alerts.md).
+- An alert has the identifier of its schedule. `state` is what the last check found, and `told_state` what a recipient was told last. A check names the connection that it read, whose rules its value keeps. See [ADR 15](adr/0015-alerts.md).
 - The results of questions with a schedule are stored, encrypted. No others are: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
 - `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.

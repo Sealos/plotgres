@@ -38,6 +38,13 @@ test.describe("as a viewer", () => {
     await dialog.getByLabel("Upper limit").fill("10");
     await dialog.getByRole("button", { name: "Try it" }).click();
     await expect(dialog.getByText("The result has no column “sales”.")).toBeVisible();
+    // The columns of the result are offered.
+    await expect(dialog.getByRole("option", { name: "orders", includeHidden: true })).toHaveCount(1);
+    // What was entered is not lost by accident.
+    await page.keyboard.press("Escape");
+    const leaving = page.getByRole("alertdialog", { name: "Leave without saving?" });
+    await leaving.getByRole("button", { name: "Cancel" }).click();
+    await expect(leaving).toBeHidden();
     await dialog.getByLabel("Column", { exact: true }).fill("orders");
     await dialog.getByRole("button", { name: "Try it" }).click();
     await expect(dialog.getByText(/The condition is met now\. orders: \d+\./)).toBeVisible();
@@ -65,6 +72,7 @@ test.describe("as a viewer", () => {
     expect(mail.subject).toBe(`Alert: ${name}`);
     expect(mail.text).toMatch(/orders: \d+/);
     expect(mail.text).toContain(`${url}/questions/${question.id}`);
+    expect(mail.text).toContain("This alert belongs to");
     // Only what was chosen.
     expect(mail.text).not.toContain(question.name);
     expect(mail.text).not.toContain("above");
