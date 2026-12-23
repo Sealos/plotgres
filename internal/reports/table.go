@@ -1,12 +1,14 @@
 package reports
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/Sealos/plotgres/internal/delivery"
@@ -22,9 +24,14 @@ const (
 	// maxPoints is of how many rows a trend can be, and maxMarks how wide it is.
 	maxPoints = 10_000
 	maxMarks  = 30
+
+	// largest is the largest number that a chart of the web app draws.
+	largest = 1e300
 )
 
-// table is a query.Consumer that keeps the first rows of a result, and what a trend needs.
+// table is a query.Consumer that keeps the first rows of a result, and what a trend and bars
+// need of all rows. Whatever it shows of a chart is what the web app shows for the same result:
+// web/src/charts/reportCases.json has examples that the tests of both check.
 type table struct {
 	question *questions.Question
 	most     int // rows
@@ -32,11 +39,17 @@ type table struct {
 	rows     [][]*string // the first columns only
 	count    int
 	points   []point
+	// hasTimes is whether any position of a trend has a time that says something.
+	hasTimes bool
+	// longest is the largest value of a bar chart or a pie, and negative whether one is below zero.
+	longest  float64
+	negative bool
 }
 
 type point struct {
 	at, text string
-	value    float64
+	// order is where it is on the axis. It is the same for all if their names are no positions.
+	order, value float64
 }
 
 func newTable(q *questions.Question, most int) *table { return &table{question: q, most: most} }
@@ -49,24 +62,93 @@ func (t *table) Columns(_ context.Context, columns []query.Column) error {
 
 // Row implements query.Consumer.
 func (t *table) Row(_ context.Context, values [][]byte) error {
-	if t.count++; t.count <= t.most {
-		row := make([]*string, len(values))
-		for i, value := range values {
-			// A figure or a bar can be of a column that the table does not show.
-			if value != nil && (i < maxColumns || t.isDrawn(i)) {
-				text := oneLine(value)
-				row[i] = &text
-			}
-		}
-		t.rows = append(t.rows, row)
+	t.count++
+	t.keep(values)
+	if series, at := t.trendOf(); series >= 0 && t.count <= maxPoints {
+		t.addPoint(values[at], values[series], t.columns[at].Type)
 	}
-	if series, at := t.trendOf(); series >= 0 && t.count <= maxPoints && values[series] != nil {
-		text := string(values[series])
-		if value, err := strconv.ParseFloat(text, 64); err == nil && !math.IsNaN(value) && !math.IsInf(value, 0) {
-			t.points = append(t.points, point{oneLine(values[at]), text, value})
+	if series, _ := t.barsOf(); series >= 0 {
+		if value, ok := toNumber(values[series]); ok {
+			t.longest, t.negative = max(t.longest, value), t.negative || value < 0
 		}
 	}
 	return nil
+}
+
+// keep adds a row if it is one of the first, or of the largest slices of a pie.
+func (t *table) keep(values [][]byte) {
+	place := len(t.rows)
+	if series, _ := t.slicesOf(); series >= 0 {
+		size, isSlice := toNumber(values[series])
+		for isSlice && place > 0 && isSmaller(t.rows[place-1][series], size) {
+			place--
+		}
+	}
+	if place >= t.most {
+		return
+	}
+	row := make([]*string, len(values))
+	for i, value := range values {
+		// A figure or a bar can be of a column that the table does not show.
+		if value != nil && (i < maxColumns || t.isDrawn(i)) {
+			text := string(value) // A number that is cut would be another one.
+			if !isNumeric(t.columns[i].Type) || len(value) > maxDigits {
+				text = oneLine(value)
+			}
+			row[i] = &text
+		}
+	}
+	t.rows = slices.Insert(t.rows, place, row)
+	t.rows = t.rows[:min(len(t.rows), t.most)]
+}
+
+// isSmaller is also true for what a pie leaves out.
+func isSmaller(value *string, size float64) bool {
+	if value == nil {
+		return true
+	}
+	other, isSlice := toNumber([]byte(*value))
+	return !isSlice || other < size
+}
+
+// addPoint adds a point of a trend, if it has a place on the axis and a value.
+func (t *table) addPoint(at, text []byte, axis string) {
+	p := point{at: oneLine(at), text: string(text)}
+	placed := true
+	switch {
+	case isNumeric(axis):
+		p.order, placed = toNumber(at)
+	case isTemporal(axis):
+		p.order, placed = toTime(string(at))
+		t.hasTimes = t.hasTimes || at != nil && axis != "date" && !midnight.Match(at)
+	case at == nil:
+		p.at = nullText
+	case len(at) == 0:
+		p.at = "(empty)"
+	case axis == "boolean":
+		p.at = strconv.FormatBool(p.at == "t")
+	}
+	var drawn bool
+	if p.value, drawn = toNumber(text); placed && drawn {
+		t.points = append(t.points, p)
+	}
+}
+
+// toNumber returns the position of a number. NULL, NaN and what is too large have none.
+func toNumber(text []byte) (float64, bool) {
+	value, err := strconv.ParseFloat(string(text), 64)
+	return value, err == nil && math.Abs(value) <= largest
+}
+
+// toTime returns the position of a date or a time. Infinity and years before 1 or after 9999 have
+// none.
+func toTime(text string) (float64, bool) {
+	for _, layout := range []string{"2006-01-02", "2006-01-02 15:04:05", "2006-01-02 15:04:05-07", "2006-01-02 15:04:05-07:00", "2006-01-02 15:04:05-07:00:00"} {
+		if at, err := time.Parse(layout, text); err == nil {
+			return float64(at.UnixMicro()), true
+		}
+	}
+	return 0, false
 }
 
 // oneLine is a value without line breaks, and not longer than a cell.
@@ -83,13 +165,34 @@ func oneLine(value []byte) string {
 	}, strings.ToValidUTF8(string(value), "�")), maxCell)
 }
 
+// indexOf returns -1 if there is no such column, or more than one: then the web app draws nothing.
 func (t *table) indexOf(name *string) int {
-	return slices.IndexFunc(t.columns, func(c query.Column) bool { return name != nil && c.Name == *name })
+	found := -1
+	for i, column := range t.columns {
+		if name != nil && column.Name == *name {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	return found
+}
+
+// numbersOf is indexOf for a column that must have numbers.
+func (t *table) numbersOf(name *string) int {
+	if i := t.indexOf(name); i >= 0 && isNumeric(t.columns[i].Type) {
+		return i
+	}
+	return -1
+}
+
+func (t *table) isSeries(column int) bool {
+	return slices.ContainsFunc(t.question.Visualization.Series, func(s questions.Series) bool { return s.Column == t.columns[column].Name })
 }
 
 func (t *table) isDrawn(column int) bool {
-	v := t.question.Visualization
-	return column == t.indexOf(v.CompareColumn) || slices.ContainsFunc(v.Series, func(s questions.Series) bool { return s.Column == t.columns[column].Name })
+	return t.isSeries(column) || column == t.indexOf(t.question.Visualization.CompareColumn)
 }
 
 // single returns the columns of a chart with one series, or -1.
@@ -98,14 +201,16 @@ func (t *table) single(types ...questions.ChartType) (series, at int) {
 	if !slices.Contains(types, v.Type) || len(v.Series) != 1 || v.GroupColumn != nil {
 		return -1, -1
 	}
-	series, at = t.indexOf(&v.Series[0].Column), t.indexOf(v.XColumn)
-	if series < 0 || at < 0 || !isNumeric(t.columns[series].Type) {
+	series, at = t.numbersOf(&v.Series[0].Column), t.indexOf(v.XColumn)
+	if series < 0 || at < 0 {
 		return -1, -1
 	}
 	return series, at
 }
 
-func (t *table) trendOf() (series, at int) { return t.single(questions.Line, questions.Area) }
+func (t *table) trendOf() (series, at int)  { return t.single(questions.Line, questions.Area) }
+func (t *table) barsOf() (series, at int)   { return t.single(questions.Bar, questions.Pie) }
+func (t *table) slicesOf() (series, at int) { return t.single(questions.Pie) }
 
 func isNumeric(name string) bool {
 	return slices.Contains([]string{"smallint", "integer", "bigint", "numeric", "real", "double precision"}, name)
@@ -117,6 +222,11 @@ func isTemporal(name string) bool { return name == "date" || strings.HasPrefix(n
 func (t *table) section(title string, summary query.Summary) delivery.Section {
 	s := delivery.Section{Title: title}
 	if s.Figures = t.figures(); len(s.Figures) > 0 {
+		if summary.Truncation != query.Complete {
+			s.Note = "From the first of more than " + rowsInWords(t.count) + "."
+		} else if t.count > 1 {
+			s.Note = "From the first of " + rowsInWords(t.count) + "."
+		}
 		return s
 	}
 	s.Trend, s.TrendNote = t.trend(summary)
@@ -131,13 +241,20 @@ func (t *table) section(title string, summary query.Summary) delivery.Section {
 		cells := make([]string, len(shown))
 		for i := range cells {
 			if cells[i] = nullText; row[i] != nil {
-				cells[i] = write[i](*row[i])
+				cells[i] = delivery.Shorten(write[i](*row[i]), maxCell)
 			}
 		}
 		s.Table.Rows = append(s.Table.Rows, cells)
 	}
 	s.Table.Bars = t.bars()
 	return s
+}
+
+func rowsInWords(count int) string {
+	if count == 1 {
+		return "1 row"
+	}
+	return numberStyle{}.group(strconv.Itoa(count)) + " rows"
 }
 
 // midnight is the time in what date_trunc makes, which says nothing.
@@ -147,7 +264,9 @@ var midnight = regexp.MustCompile(` 00:00:00([+-][0-9:]+)?$`)
 func (t *table) writer(column int) func(string) string {
 	c := t.columns[column]
 	switch {
-	case isNumeric(c.Type):
+	case isNumeric(c.Type) && t.isSeries(column):
+		return styleOf(t.question.Visualization).write // As beside the bars, and in the trend.
+	case isNumeric(c.Type) && column != t.indexOf(t.question.Visualization.XColumn): // Those are names.
 		return styleOfColumn(c.Name, true).write
 	case c.Type == "boolean":
 		return func(text string) string {
@@ -171,79 +290,75 @@ func (t *table) figures() []delivery.Figure {
 	}
 	first, v := t.rows[0], t.question.Visualization
 	if v.Type == questions.KPI && len(v.Series) > 0 {
-		column := t.indexOf(&v.Series[0].Column)
-		if column < 0 || !isNumeric(t.columns[column].Type) {
+		column, before := t.numbersOf(&v.Series[0].Column), t.numbersOf(v.CompareColumn)
+		if column < 0 || v.CompareColumn != nil && before < 0 {
 			return nil
 		}
 		f, style := delivery.Figure{Name: v.Series[0].Label, Value: nullText}, styleOf(v)
 		if f.Name == "" {
-			f.Name = v.Series[0].Column
+			f.Name = oneLine([]byte(v.Series[0].Column))
 		}
 		if first[column] != nil {
-			f.Value = style.write(*first[column])
-			if before := t.indexOf(v.CompareColumn); before >= 0 && first[before] != nil {
-				if change := style.change(*first[column], *first[before]); change != "" {
-					f.Detail = change + ", " + t.columns[before].Name
-				}
-			}
+			f.Value = delivery.Shorten(style.write(*first[column]), maxCell)
+		}
+		if before >= 0 {
+			f.Detail = delivery.Shorten(style.compare(first[column], first[before], oneLine([]byte(t.columns[before].Name))), 2*maxCell)
 		}
 		return []delivery.Figure{f}
 	}
-	if t.count != 1 || len(t.columns) > maxFigures || slices.ContainsFunc(t.columns, func(c query.Column) bool { return !isNumeric(c.Type) }) {
+	if v.Type != questions.Table || t.count != 1 || len(t.columns) > maxFigures || slices.ContainsFunc(t.columns, func(c query.Column) bool { return !isNumeric(c.Type) }) {
 		return nil
 	}
 	figures := make([]delivery.Figure, len(t.columns))
 	for i, column := range t.columns {
 		if figures[i] = (delivery.Figure{Name: oneLine([]byte(column.Name)), Value: nullText}); first[i] != nil {
-			figures[i].Value = styleOfColumn(column.Name, false).write(*first[i])
+			figures[i].Value = delivery.Shorten(styleOfColumn(column.Name, false).write(*first[i]), maxCell)
 		}
 	}
 	return figures
 }
 
-// bars compare the rows of a bar or pie chart with one series. There are none if a value has no
-// length.
+// bars compare the rows of a bar or pie chart with one series with the longest of all, also of
+// those that the table does not have. There are none if a value is below zero.
 func (t *table) bars() []float64 {
-	series, _ := t.single(questions.Bar, questions.Pie)
-	if series < 0 || len(t.rows) < 2 {
+	series, _ := t.barsOf()
+	if series < 0 || len(t.rows) < 2 || t.negative || t.longest == 0 {
 		return nil
 	}
-	bars, most := make([]float64, len(t.rows)), 0.0
+	bars := make([]float64, len(t.rows))
 	for i, row := range t.rows {
 		if row[series] == nil {
 			continue
 		}
-		value, err := strconv.ParseFloat(*row[series], 64)
-		if err != nil || !(value >= 0) || math.IsInf(value, 0) {
-			return nil
+		if value, ok := toNumber([]byte(*row[series])); ok {
+			bars[i] = value / t.longest
 		}
-		bars[i], most = value, max(most, value)
-	}
-	if most == 0 {
-		return nil
-	}
-	for i := range bars {
-		bars[i] /= most
 	}
 	return bars
 }
 
 var marks = []rune(delivery.TrendMarks)
 
+// inOrder returns the points of a trend in the order of its axis, as prepareSeries in
+// web/src/charts/model.ts has them.
+func (t *table) inOrder() []point {
+	points := slices.Clone(t.points)
+	slices.SortStableFunc(points, func(a, b point) int { return cmp.Compare(a.order, b.order) })
+	for i := range points {
+		if !t.hasTimes {
+			points[i].at = withoutMidnight(points[i].at)
+		}
+	}
+	return points
+}
+
 // trend draws the line of a chart with one series. Each mark is the average of as many rows as
 // needed.
 func (t *table) trend(summary query.Summary) (line, note string) {
-	series, at := t.trendOf()
-	points := t.points
-	if series < 0 || len(points) < 3 || summary.Truncation != query.Complete || t.count > maxPoints {
+	if series, _ := t.trendOf(); series < 0 || len(t.points) < 3 || summary.Truncation != query.Complete || t.count > maxPoints {
 		return "", ""
 	}
-	first, last := points[0], points[len(points)-1]
-	if isTemporal(t.columns[at].Type) && first.at > last.at { // The newest row came first.
-		points = slices.Clone(points)
-		slices.Reverse(points)
-		first, last = last, first
-	}
+	points := t.inOrder()
 	count := min(len(points), maxMarks)
 	averages := make([]float64, count)
 	for i := range averages {
@@ -260,7 +375,21 @@ func (t *table) trend(summary query.Summary) (line, note string) {
 		}
 		line += string(marks[mark])
 	}
-	style, by := styleOf(t.question.Visualization), func(a, b point) int { return int(math.Copysign(1, a.value-b.value)) }
-	return line, "From " + style.write(first.text) + " (" + withoutMidnight(first.at) + ") to " + style.write(last.text) + " (" + withoutMidnight(last.at) +
-		"). Lowest " + style.write(slices.MinFunc(points, by).text) + ", highest " + style.write(slices.MaxFunc(points, by).text) + "."
+	style, first, last := styleOf(t.question.Visualization), points[0], points[len(points)-1]
+	write := func(p point) string { return delivery.Shorten(style.write(p.text), maxCell) }
+	return line, "From " + write(first) + " (" + first.at + ") to " + write(last) + " (" + last.at +
+		"). Lowest " + write(slices.MinFunc(points, byValue)) + ", highest " + write(slices.MaxFunc(points, byValue)) + "."
+}
+
+// byValue also tells numbers apart that are the same after they were rounded for their position.
+func byValue(a, b point) int {
+	if order := cmp.Compare(a.value, b.value); order != 0 {
+		return order
+	}
+	exact, _ := read(a.text)
+	other, _ := read(b.text)
+	if exact == nil || other == nil {
+		return 0
+	}
+	return exact.Cmp(other)
 }
