@@ -7,7 +7,11 @@
 //
 // With the cookie `encoding=gzip`, it says that .gz files are only encoded with gzip, so
 // that the browser unpacks them. A server for files may do either.
-import { createReadStream, existsSync, statSync } from "node:fs";
+//
+// With the cookie `build=old`, the website is as it was before an update: the files of the
+// demo have other names, which nobody finds without the cookie. As on GitHub Pages, browsers
+// keep the page for ten minutes. They keep the scripts too with `build=old-scripts`.
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize } from "node:path";
 
@@ -26,20 +30,36 @@ const types: Record<string, string> = {
 const workerPolicy =
   "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'";
 
+const assets = join(root, "demo/assets");
+const names = existsSync(assets) ? readdirSync(assets).map((name) => name.replaceAll(".", "\\.")) : [];
+/** What the files are called in each other. */
+const anyName = new RegExp(`(?<![\\w.-])(?:${names.join("|")})(?![\\w.-])`, "g");
+const old = "old-";
+
 createServer((request, response) => {
   const { pathname } = new URL(request.url ?? "/", "http://localhost");
-  const path = decodeURI(pathname);
+  const build = /\bbuild=(old(?:-scripts)?)\b/.exec(request.headers.cookie ?? "")?.[1];
+  const path = build === undefined ? decodeURI(pathname) : decodeURI(pathname).replace(`/assets/${old}`, "/assets/");
   let file = join(root, normalize(path.slice(base.length)) + (path.endsWith("/") ? "/index.html" : ""));
   let status = 200;
   if (!path.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
     file = join(root, "404.html");
     status = 404;
   }
+  const text = build !== undefined && status === 200 && path.startsWith(`${base}demo/`) && /\.(?:html|js|css)$/.test(file)
+    ? Buffer.from(readFileSync(file, "utf8").replaceAll(anyName, `${old}$&`))
+    : undefined;
+  const isKept = file.endsWith(".html") || (build === "old-scripts" && file.endsWith(".js"));
   response.writeHead(status, {
     "Content-Type": types[extname(file)] ?? "application/octet-stream",
-    "Content-Length": statSync(file).size,
+    "Content-Length": text?.length ?? statSync(file).size,
+    ...(build === undefined ? {} : { "Cache-Control": isKept ? "max-age=600" : "no-store" }),
     ...(file.endsWith(".gz") && request.headers.cookie?.includes("encoding=gzip") ? { "Content-Encoding": "gzip" } : {}),
     ...(file.includes(".worker-") ? { "Content-Security-Policy": workerPolicy } : {}),
   });
-  createReadStream(file).pipe(response);
+  if (text === undefined) {
+    createReadStream(file).pipe(response);
+  } else {
+    response.end(text);
+  }
 }).listen(Number(process.env.DEMO_PORT ?? "8091"), "127.0.0.1");

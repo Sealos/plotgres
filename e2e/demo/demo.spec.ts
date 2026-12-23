@@ -73,14 +73,16 @@ async function save(page: Page, name: string) {
   await expect(page).toHaveURL(/\/demo\/questions\/[\da-f-]{36}$/);
 }
 
+/** In the order of web/demo/src/server.worker.ts. */
+const databases = ["plotgres", "shop", "support"] as const;
 type Execute = (index: number, message: Uint8Array, onData: (bytes: Uint8Array) => void) => Promise<void>;
 
 /**
- * Runs SQL as a superuser in the data of Plotgres or in the shop, and returns the answer as text.
+ * Runs SQL in the data of Plotgres, in the shop or in its support, and returns the answer as text.
  * The server asks each database one thing after the other. This comes in between when it asks
  * nothing, and lets it wait meanwhile. Otherwise one would get the answer of the other.
  */
-async function runInPGlite(page: Page, database: "plotgres" | "shop", sql: string): Promise<string> {
+async function runInPGlite(page: Page, database: (typeof databases)[number], sql: string): Promise<string> {
   const worker = page.workers().find((candidate) => candidate.url().includes("server.worker"));
   const answer = await worker?.evaluate(async ([index, text]) => {
     const { plotgresDemo } = globalThis as unknown as { plotgresDemo: { execute: Execute } };
@@ -112,7 +114,7 @@ async function runInPGlite(page: Page, database: "plotgres" | "shop", sql: strin
       plotgresDemo.execute = execute;
     }
     return received;
-  }, [database === "plotgres" ? 0 : 1, sql] as const);
+  }, [databases.indexOf(database), sql] as const);
   if (answer === undefined || answer.includes("SERROR")) {
     throw new Error(`PGlite answered: ${String(answer)}`);
   }
@@ -391,6 +393,250 @@ test("data of a demo with another shop or PostgreSQL is replaced, which the note
   await expect.poll(stores).toEqual([expect.stringMatching(/^\/pglite\/plotgres-demo-\d+-[\da-f]{12}$/)]);
   await page.reload();
   await expect(note(page)).toContainText("Your changes stay here.");
+});
+
+const inBoth = "Shop and support";
+
+/** Runs a query through the API, as the app does it. The values are the texts of PostgreSQL. */
+const run = (page: Page, path: string, body: object) => page.evaluate(async ([address, content]) => {
+  const answer = await fetch(address, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(content) });
+  const lines = (await answer.text()).trim().split("\n").map((line) => JSON.parse(line) as unknown);
+  const end = lines.at(-1) as { truncated?: boolean; error?: { code: string; message: string } };
+  return { rows: lines.filter((line) => Array.isArray(line)) as (string | null)[][], truncated: end.truncated, error: end.error };
+}, [path, body] as const);
+
+/** The identifiers of questions or connections by their names. */
+const idsOf = (page: Page, kind: "questions" | "connections") => page.evaluate(async (name) => {
+  const answer = await (await fetch(`/api/${name}`)).json() as Record<string, { id: string; name: string }[]>;
+  return Object.fromEntries((answer[name] ?? []).map((item) => [item.name, item.id]));
+}, kind);
+
+test("a second dashboard joins two databases, and says which table is from where", async ({ page }) => {
+  await page.goto(demo);
+  await expect(page.getByText(`The dashboard "${inBoth}" joins two databases.`)).toBeVisible();
+  await goTo(page, "Dashboards");
+  await page.getByRole("main").getByRole("table").getByRole("link", { name: inBoth }).click();
+  await expect(title(page, inBoth)).toBeVisible();
+  await expect(page.getByText(/support\.tickets is in the database Support, and customers, orders and products are in the database Shop/)).toBeVisible();
+  await expect(page.getByText(/An installation uses postgres_fdw/)).toBeVisible();
+  const cards = ["Tickets by country and topic", "Tickets about damage by product", "Orders again after a rating", "Late and damaged per 100 orders"];
+  for (const card of cards) {
+    await expect(chart(page, card)).toBeVisible();
+  }
+  await page.getByRole("textbox", { name: "Country" }).fill("Spain");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page).toHaveURL(/\?country=Spain$/);
+  await expect(page.getByRole("region", { name: cards[0] ?? "" }).getByRole("img", { name: /by Country, with 1 point/ })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(chart(page, cards[3] ?? "")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await test.step("the schema browser names the foreign server", async () => {
+    await openEditor(page);
+    await page.getByRole("treeitem", { name: "support", exact: true }).click();
+    await page.getByRole("treeitem", { name: /^tickets/ }).click();
+    const details = page.getByRole("complementary", { name: "Details" });
+    await expect(details).toContainText("Read from the foreign server support");
+    await expect(details).toContainText("An installation uses postgres_fdw.");
+  });
+
+  await test.step("a question without SQL suggests the table of the other database", async () => {
+    await goTo(page, "Connections");
+    await page.getByRole("link", { name: "New question on Shop" }).click();
+    await page.getByRole("combobox", { name: "Search tables" }).fill("customers");
+    await page.getByRole("option", { name: /^customers/ }).click();
+    await page.getByRole("button", { name: "Add a table" }).click();
+    await expect(page.getByText("Could belong together")).toBeVisible();
+    await page.getByRole("option", { name: /^tickets/ }).first().click();
+    await expect(page.getByLabel("is the same as tickets")).toHaveValue("customer_id");
+  });
+
+  await test.step("both are connections of their own", async () => {
+    await goTo(page, "Connections");
+    await expect(page.getByRole("link", { name: "Combine databases" })).toHaveAttribute("href", "https://sealos.github.io/plotgres/combine-databases/");
+    await page.getByRole("link", { name: "Write SQL on Support" }).click();
+    await writeAndRun(page, "select current_user as who, max(opened_at) > now() - interval '2 days' as fresh from tickets");
+    await expect(page.getByRole("gridcell", { name: "support_reader" })).toBeVisible();
+    await expect(page.getByRole("gridcell", { name: "true" })).toBeVisible();
+  });
+});
+
+test("the questions about both databases have the right numbers", async ({ page }) => {
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  const [questionIds, connections] = [await idsOf(page, "questions"), await idsOf(page, "connections")];
+  const read = async (connection: string, sql: string) => {
+    const { rows, truncated, error } = await run(page, `/api/connections/${connections[connection] ?? ""}/run`, { sql, parameters: [], values: {} });
+    expect({ truncated, error }).toEqual({ truncated: false, error: undefined });
+    return rows;
+  };
+  // Each table by itself, from its own database. Everything else is calculated here.
+  const countries = new Map((await read("Shop", "select id, country from customers")).map(([id, country]) => [id, country ?? ""]));
+  const orders = (await read("Shop", "select customer_id, extract(epoch from ordered_at), to_char(ordered_at, 'YYYY-MM-01'), status from orders"))
+    .filter(([, , , status]) => status !== "cancelled").map(([customer, at, month]) => ({ customer, at: Number(at), month: month ?? "" }));
+  const products = new Map((await read("Shop", "select id, name from products")).map(([id, name]) => [id, name ?? ""]));
+  const lines = (await Promise.all([0, 1, 2].map((part) => read("Shop", `select order_id, product_id from order_lines where order_id % 3 = ${String(part)}`)))).flat();
+  const tickets = (await read("Support", `select customer_id, order_id, topic, rating, extract(epoch from closed_at),
+    to_char(opened_at, 'YYYY-MM-01'), extract(epoch from now()) from tickets`))
+    .map(([customer, order, topic, rating, closed, month, now]) => ({ customer, order, topic: topic ?? "", rating, closed: closed === null ? undefined : Number(closed), month: month ?? "", now: Number(now) }));
+  const count = (values: string[]) => {
+    const counts = new Map<string, number>();
+    for (const value of values) {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const day = 86_400;
+
+  for (const country of [undefined, "Spain"]) {
+    const answer = async (name: string) => {
+      const { rows, error } = await run(page, `/api/questions/${questionIds[name] ?? ""}/run`, { values: country === undefined ? {} : { country } });
+      expect(error).toBeUndefined();
+      return rows;
+    };
+    const isHere = ({ customer }: { customer: string | null | undefined }) => country === undefined || countries.get(customer ?? "") === country;
+    const [here, ordersHere] = [tickets.filter(isHere), orders.filter(isHere)];
+
+    const byTopic = await answer("Tickets by country and topic");
+    expect(new Map(byTopic.map(([place, topic, number]) => [`${place ?? ""} ${topic ?? ""}`, Number(number)])))
+      .toEqual(count(here.map(({ customer, topic }) => `${countries.get(customer ?? "") ?? ""} ${topic}`)));
+
+    const damaged = here.filter(({ topic }) => topic === "Damaged").map(({ order }) => order);
+    const byProduct = await answer("Tickets about damage by product");
+    expect(new Map(byProduct.map(([name, number]) => [name, Number(number)])))
+      .toEqual(count(lines.filter(([order]) => damaged.includes(order ?? "")).map(([, product]) => products.get(product ?? "") ?? "")));
+    expect(byProduct[0]?.[0]).toBe("Glass teapot");
+
+    const rated = here.flatMap(({ customer, rating, closed, now }) => (rating === null || rating === undefined || closed === undefined || closed > now - 90 * day ? [] : [{
+      rating, returns: ordersHere.some((order) => order.customer === customer && order.at > closed && order.at <= closed + 90 * day),
+    }]));
+    const ratings = [...new Set(rated.map(({ rating }) => rating))].sort();
+    const shares = ratings.map((rating) => {
+      const same = rated.filter((ticket) => ticket.rating === rating);
+      return [rating, String(same.length), String(Math.round((100 * same.filter(({ returns }) => returns).length) / same.length))];
+    });
+    const again = await answer("Orders again after a rating");
+    expect(again).toEqual(shares);
+
+    const months = [...new Set(ordersHere.map(({ month }) => month))].sort().slice(-13);
+    const per100 = (month: string, topic: string) =>
+      (100 * here.filter((ticket) => ticket.month === month && ticket.topic === topic).length) / ordersHere.filter((order) => order.month === month).length;
+    const perMonth = await answer("Late and damaged per 100 orders");
+    expect(perMonth.map(([month]) => month)).toEqual(months);
+    for (const [month, late, broken] of perMonth) {
+      expect(Math.abs(Number(late) - per100(month ?? "", "Late delivery"))).toBeLessThan(0.051);
+      expect(Math.abs(Number(broken) - per100(month ?? "", "Damaged"))).toBeLessThan(0.051);
+    }
+
+    if (country === undefined) { // What the example wants to show.
+      const late = byTopic.filter(([, topic]) => topic === "Late delivery").sort((a, b) => Number(b[2]) - Number(a[2]));
+      expect(late[0]?.[0]).toBe("Spain");
+      expect(Number(again.at(-1)?.[2])).toBeGreaterThan(Number(again[0]?.[2]) + 20);
+    }
+  }
+});
+
+test("the two databases neither wait for each other nor hide what goes wrong", async ({ page }) => {
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  const { Shop: shop = "", Support: support = "" } = await idsOf(page, "connections");
+  const query = (connection: string, sql: string) => run(page, `/api/connections/${connection}/run`, { sql, parameters: [], values: {} });
+  const joined = "select count(*) from support.tickets join orders on orders.id = order_id";
+  const answers = await Promise.all(Array.from({ length: 12 }, (_, index) => query(index % 2 === 0 ? shop : support, index % 2 === 0 ? joined : "select count(order_id) from tickets")));
+  expect(answers.map(({ error }) => error)).toEqual(answers.map(() => undefined));
+  expect(new Set(answers.map(({ rows }) => rows[0]?.[0])).size).toBe(1);
+
+  // Nobody can change the support, but if its table were not there, this is what people would see.
+  await runInPGlite(page, "support", "SET SESSION AUTHORIZATION postgres; ALTER TABLE tickets RENAME TO moved");
+  await openEditor(page);
+  await writeAndRun(page, joined);
+  await expect(page.getByText("A table of the other database is not there any more, or it changed since it was imported.").first()).toBeVisible();
+
+  // Stopping a query makes both again.
+  await writeAndRun(page, "select count(*) from support.tickets, generate_series(1, 5000000000)");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(/^Cancelled after/)).toBeVisible();
+  expect((await query(shop, joined)).rows).toEqual(answers[0]?.rows);
+  expect((await query(support, "select count(order_id) from tickets")).rows).toEqual(answers[0]?.rows);
+});
+
+test.describe("after an update of the website", () => {
+  // The files that are missing, which this is about.
+  const isExpected = (problem: string) => /could not be loaded|Failed to (?:fetch|load)|error loading|Importing a module script failed|MIME type|Loading module|Unable to preload|Error$/i.test(problem);
+  test.afterEach(() => { problems = problems.filter((problem) => !isExpected(problem)); });
+
+  /** The page of the old demo is still in the browser, and its files are not on the website any more. */
+  async function openOldPage(page: Page, build: string) {
+    const url = new URL(demo, test.info().project.use.baseURL).origin;
+    await page.context().addCookies([{ name: "build", value: build, url }]);
+    await page.goto(demo);
+    await expect(title(page, "Coffee and tea")).toBeVisible();
+    return () => page.context().clearCookies({ name: "build" });
+  }
+  const isOld = (page: Page) => page.evaluate(() => document.querySelector("script[type=module]")?.getAttribute("src")?.includes("/old-") === true);
+
+  for (const [build, missing] of [["old", "its script is"], ["old-scripts", "only the larger files are"]] as const) {
+    test(`it loads the new page once if ${missing} missing`, async ({ page }) => {
+      const update = await openOldPage(page, build);
+      await openEditor(page);
+      await writeAndRun(page, "select 1 as one");
+      await save(page, "My SQL");
+      await update();
+      const pages: string[] = [];
+      page.on("framenavigated", (frame) => { pages.push(frame.url()); });
+      await page.goto(demo);
+      await expect(title(page, "Coffee and tea")).toBeVisible();
+      expect(await isOld(page)).toBe(false);
+      expect(pages.filter((url) => url.includes("renewed="))).toHaveLength(1);
+      await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
+      await expect(note(page)).toContainText("Your changes stay here.");
+      await goTo(page, "Questions");
+      await expect(questions(page).getByRole("link", { name: "My SQL" })).toBeVisible();
+    });
+  }
+
+  test("it loads the new page when a part of the app is missing later, and stays at the same place", async ({ page }) => {
+    const update = await openOldPage(page, "old");
+    await update();
+    await goTo(page, "Library");
+    await expect.poll(() => isOld(page).catch(() => true)).toBe(false);
+    await expect(title(page, "Library")).toBeVisible();
+    await expect(page).toHaveURL(/\/demo\/library$/);
+  });
+
+  test("it loads the new page when the shop cannot start again", async ({ page }) => {
+    const update = await openOldPage(page, "old");
+    await openEditor(page);
+    await writeAndRun(page, "select 1 as one");
+    await expect(page.getByText(/^1 row in/)).toBeVisible();
+    await update();
+    await writeAndRun(page, "select count(*) from generate_series(1, 5000000000)");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => isOld(page).catch(() => true)).toBe(false);
+    await expect(note(page)).toBeVisible();
+    await writeAndRun(page, "select count(*) as products from products");
+    await expect(page.getByRole("gridcell", { name: "12" })).toBeVisible();
+  });
+
+  test("it says that it does not work if the new page misses files too", async ({ page }) => {
+    await page.route(/\/server-[^/]*\.gz$/, (route) => route.fulfill({ status: 404 }));
+    let loads = 0;
+    page.on("domcontentloaded", () => { loads++; });
+    await page.goto(demo);
+    await expect(page.getByText("The demo does not work here")).toBeVisible();
+    await expect(page.getByText(/server could not be loaded: 404/)).toBeVisible();
+    expect(loads).toBe(1); // The website has no other page.
+
+    // And if it has, but that one does not work either.
+    await page.route(/\/demo\/$/, async (route) => {
+      await (route.request().resourceType() === "document" ? route.fallback() : route.fulfill({ body: "<script type=module src=new.js></script>" }));
+    });
+    await page.reload();
+    await expect(page.getByText(/server could not be loaded: 404/)).toBeVisible();
+    expect(loads).toBe(3);
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
 });
 
 for (const encoding of [undefined, "gzip"]) {

@@ -5,6 +5,7 @@ import { type ConnectionSummary, hasDetails } from "../api/types";
 import { useConnections } from "../app/connections";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { LinkButton } from "../app/LinkButton";
+import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { inDemo } from "../demo";
@@ -99,6 +100,14 @@ export function ConnectionsPage() {
           )
         }
       </ResourceView>
+      {inDemo && (
+        <PageSection title="Both in one question">
+          <p>
+            Shop also has the table <code>support.tickets</code>, which it reads from Support. The demo does this with <code>file_fdw</code>. An
+            installation uses <code>postgres_fdw</code>: see <a href="https://sealos.github.io/plotgres/combine-databases/">Combine databases</a>.
+          </p>
+        </PageSection>
+      )}
       <DeleteDialog
         kind="connection"
         item={deleting && { path: `/api/connections/${deleting.id}`, name: deleting.name }}
