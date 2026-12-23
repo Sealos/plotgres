@@ -37,10 +37,12 @@ type answers struct {
 	kept   int // bytes of the recent ones
 	used   int // bytes of all of them
 	byLink map[string]int
+	// loading has what load reads now. The channel is closed at its end.
+	loading map[string]chan struct{}
 }
 
 func newAnswers() *answers {
-	return &answers{recent: map[string]*answer{}, byLink: map[string]int{}}
+	return &answers{recent: map[string]*answer{}, byLink: map[string]int{}, loading: map[string]chan struct{}{}}
 }
 
 // answer is a result with all of its columns, for everybody who is waiting for it. What each
@@ -68,11 +70,57 @@ func (all *answers) start(link string) *answer {
 func (all *answers) find(key string) *answer {
 	all.mu.Lock()
 	defer all.mu.Unlock()
+	return all.findLocked(key)
+}
+
+func (all *answers) findLocked(key string) *answer {
 	a := all.recent[key]
 	if a != nil {
 		a.users++
 	}
 	return a
+}
+
+// load returns the answer with this key, which the caller has to leave. If it is not a recent
+// one, read fills it. Whoever asks for the same meanwhile waits, because each of many copies
+// would need its memory. If read fails, the next one tries.
+func (all *answers) load(ctx context.Context, key, link string, read func(*answer) error) (*answer, error) {
+	for {
+		all.mu.Lock()
+		if known := all.findLocked(key); known != nil {
+			all.mu.Unlock()
+			return known, nil
+		}
+		done := all.loading[key]
+		if done == nil {
+			break
+		}
+		all.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	done := make(chan struct{})
+	all.loading[key] = done
+	all.mu.Unlock()
+	a, complete := all.start(link), false
+	defer func() { // Also after a panic.
+		if !complete {
+			a.leave()
+		}
+		all.mu.Lock()
+		defer all.mu.Unlock()
+		delete(all.loading, key)
+		close(done)
+	}()
+	if err := read(a); err != nil {
+		return nil, err
+	}
+	all.keep(key, a)
+	complete = true
+	return a, nil
 }
 
 // use counts somebody else who needs the answer, while the caller still does.

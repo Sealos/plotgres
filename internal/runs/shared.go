@@ -210,13 +210,15 @@ func (f *flight) wait(ctx context.Context, out output) bool {
 
 // Columns implements query.Consumer.
 func (f *flight) Columns(ctx context.Context, columns []query.Column) error {
-	f.flights.mu.Lock()
-	f.landLocked()
-	f.keeping = f.others > 0 || f.answer != nil
-	f.flights.mu.Unlock()
 	if f.answer != nil {
+		// All of it is kept, so others can still join, until the end.
+		f.keeping = true
 		return f.answer.Columns(ctx, columns)
 	}
+	f.flights.mu.Lock()
+	f.landLocked()
+	f.keeping = f.others > 0
+	f.flights.mu.Unlock()
 	if !f.keeping {
 		return f.out.Columns(ctx, columns)
 	}

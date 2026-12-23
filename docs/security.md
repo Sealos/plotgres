@@ -92,7 +92,7 @@ What Plotgres does:
 - Visitors get [a small part](sharing.md#limits) of what a connection allows, after everybody who is signed in.
 - Only the page `/embed` can be shown inside of other sites, and only by those in the list. The session of someone who is signed in at the same browser is not used there.
 - Search engines are asked not to list the pages. That is a request, not a protection.
-- Someone who asks and does not read, or sends slowly, keeps nothing from others for long: neither your database, nor that of Plotgres, nor much memory.
+- Someone who asks and does not read, or sends slowly, holds no place of your database, and memory only within a limit and for 30 seconds. With several large answers they can still make other visitors wait, but not people who are signed in. If that happens, withdraw the link.
 - The history has the queries of visitors, marked, with the maker of the link and the version of the question in place of the SQL. The audit log has every link that was made or withdrawn, and by whom.
 
 [ADR 18](adr/0018-public-links.md) has the reasons.

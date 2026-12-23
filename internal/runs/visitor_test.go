@@ -1,11 +1,14 @@
 package runs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -204,6 +207,82 @@ func TestAnswersForVisitorsHaveABudget(t *testing.T) {
 	}
 	if all.used != 0 || len(all.byLink) != 0 {
 		t.Errorf("%d bytes are left: %v", all.used, all.byLink)
+	}
+}
+
+// Many visitors come at once when a page is new, and must not need the memory many times.
+func TestAnswersAreLoadedOnce(t *testing.T) {
+	all := newAnswers()
+	started, resume := make(chan struct{}), make(chan struct{})
+	var loads atomic.Int32
+	read := func(a *answer) error {
+		if loads.Add(1) == 1 {
+			close(started)
+			<-resume
+			return errors.New("the first one fails")
+		}
+		return a.take(linkBytes / 2)
+	}
+	var wg sync.WaitGroup
+	load := func() {
+		if a, err := all.load(t.Context(), "key", "link", read); err == nil {
+			a.leave()
+		}
+	}
+	wg.Go(load)
+	<-started
+	for range 20 {
+		wg.Go(load)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := all.load(gone, "key", "link", read); !errors.Is(err, context.Canceled) {
+		t.Errorf("a visitor who left waits: %v", err)
+	}
+	close(resume)
+	wg.Wait()
+	if got := loads.Load(); got != 2 || all.used != linkBytes/2 {
+		t.Errorf("%d loads take %d bytes", got, all.used)
+	}
+	// Nothing stays behind after a panic.
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = all.load(t.Context(), "other", "link", func(a *answer) error { _ = a.take(1); panic("read") })
+	}()
+	if all.used != linkBytes/2 || len(all.loading) != 0 {
+		t.Errorf("after a panic %d bytes are used, and %d are loading", all.used, len(all.loading))
+	}
+}
+
+// All rows are kept for visitors, so nobody has to run the query again who comes while they arrive.
+func TestVisitorsJoinUntilTheEnd(t *testing.T) {
+	all, kept := &flights{byKey: map[string]*flight{}}, newAnswers()
+	start := func() *answer { return kept.start("link") }
+	f, _ := all.joinWith(t.Context(), "key", &recorder{}, newBatches(httptest.NewRecorder()), start)
+	if err := errors.Join(f.Columns(t.Context(), nil), f.Row(t.Context(), [][]byte{[]byte("a")})); err != nil {
+		t.Fatal(err)
+	}
+	late, first := all.joinWith(t.Context(), "key", nil, nil, start)
+	if first || late != f {
+		t.Fatal("the query runs again")
+	}
+	if err := f.Row(t.Context(), [][]byte{[]byte("b")}); err != nil {
+		t.Fatal(err)
+	}
+	f.ended()
+	f.finish()
+	f.answer.leave() // The first one is done.
+	out := &recorder{}
+	if !late.wait(t.Context(), out) {
+		t.Fatal("it does not end")
+	}
+	late.deliver(httptest.NewRequest("POST", "/", nil), out)
+	if strings.Join(out.rows, "") != "ab" || kept.used == 0 {
+		t.Errorf("the late one gets %v, with %d bytes counted", out.rows, kept.used)
+	}
+	late.answer.leave()
+	if kept.used != 0 {
+		t.Errorf("%d bytes stay", kept.used)
 	}
 }
 

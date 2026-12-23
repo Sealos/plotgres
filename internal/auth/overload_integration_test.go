@@ -182,3 +182,22 @@ func TestTooLongPasswordsAreRefusedAtOnce(t *testing.T) {
 	}
 	stranger.signIn(adminEmail, adminPassword).want(http.StatusOK)
 }
+
+// Whoever sends slowly keeps no place from those who have sent all of it.
+func TestSlowBodiesLeaveThePlacesOfAttempts(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.administrator()
+	a.attempts, a.bodies = make(chan struct{}, 1), make(chan struct{}, 2)
+	body, sender := io.Pipe()
+	r := httptest.NewRequest("POST", "/api/session", body)
+	r.Header.Set("Content-Type", "application/json")
+	var wg sync.WaitGroup
+	wg.Go(func() { a.handler.ServeHTTP(httptest.NewRecorder(), r) })
+	if _, err := io.WriteString(sender, "{"); err != nil { // It returns when the server reads.
+		t.Fatal(err)
+	}
+	a.client().signIn(adminEmail, adminPassword).want(http.StatusOK)
+	_ = sender.Close()
+	wg.Wait()
+}

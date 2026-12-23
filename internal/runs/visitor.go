@@ -109,21 +109,14 @@ func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j
 // answer.
 func (s *Service) loadStored(ctx context.Context, linkID string, stored *results.Stored) (*answer, error) {
 	key := "stored " + linkID + " " + stored.ID() // No key of a flight looks like this.
-	if known := s.answers.find(key); known != nil {
-		return known, nil
-	}
-	a := s.answers.start(linkID)
-	a.summary = stored.Summary
-	err := stored.Read(ctx, a)
-	if errors.Is(err, errEnough) {
-		a.summary.Truncation, err = query.TruncatedRows, nil
-	}
-	if err != nil {
-		a.leave()
-		return nil, err
-	}
-	s.answers.keep(key, a)
-	return a, nil
+	return s.answers.load(ctx, key, linkID, func(a *answer) error {
+		a.summary = stored.Summary
+		err := stored.Read(ctx, a)
+		if errors.Is(err, errEnough) {
+			a.summary.Truncation, err = query.TruncatedRows, nil
+		}
+		return err
+	})
 }
 
 // limitForVisitor makes the limits of a connection those of a visitor.

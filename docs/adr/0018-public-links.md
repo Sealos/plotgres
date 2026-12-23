@@ -43,7 +43,7 @@ People want to show a dashboard to others who have no account, and inside of oth
 - Visitors get stored results if there are some. They never store one, because they get fewer rows than others. Otherwise an answer is kept in memory for a minute, by link, version of the question, values and settings of the connection. The access is checked before it is given.
 - The result of a visitor is collected in memory before it is sent, also a stored one. So a client that is slow, or does not read, does not hold a place of the database. All results for visitors together can take 32 MB, with the recent ones, and one link half of it. Above that they are asked to come again. The delivery has 30 seconds in total.
 - Nothing of a request is read before the limits let it in and the link was found. What follows has to arrive within 10 seconds. The same holds for the other routes without a session.
-- They use at most half of the connections of the pool for the metadata database, so nobody who is signed in waits behind them there.
+- They use at most half of the connections of the pool for the metadata database, so people who are signed in do not wait behind them there, unless the pool has only one.
 - Requests are limited by address and by link, in memory.
 - Queries of visitors are in the history, marked, and can fill at most a fifth of it. They have the version of the question in place of the SQL. After every 1,000 of them, or earlier if few are kept, the instance deletes the oldest ones, without waiting for the hourly clean-up.
 - A dashboard has at most 50 links that did not end. Others are deleted a week after their end.

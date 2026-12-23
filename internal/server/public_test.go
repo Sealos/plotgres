@@ -46,6 +46,9 @@ func TestBodiesWithoutASessionAreSmall(t *testing.T) {
 					t.Errorf("%s with %d bytes: %d after %d bytes", method, length, w.Code, bytes)
 				}
 			}
+			if w, bytes := send(method, "/api/unknown", -1); w.Code != http.StatusRequestEntityTooLarge || bytes != 0 {
+				t.Errorf("%s of an unknown address: %d after %d bytes", method, w.Code, bytes)
+			}
 			if w := request(handler, method, "/api/x"); w.Code != http.StatusOK {
 				t.Errorf("%s without a body: %d", method, w.Code)
 			}

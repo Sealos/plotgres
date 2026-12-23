@@ -22,6 +22,11 @@ func ForVisitor(ctx context.Context) context.Context {
 	return context.WithValue(ctx, visitorKey, true)
 }
 
+// ForEverybody takes the mark away, for work that a visitor started and others wait for too.
+func ForEverybody(ctx context.Context) context.Context {
+	return context.WithValue(ctx, visitorKey, false)
+}
+
 // visitorShare keeps the visitors to their part of the pool. The pool calls it for every
 // connection that it gives away and gets back, so nothing that uses the pool can forget it.
 type visitorShare struct {
@@ -38,7 +43,7 @@ func newVisitorShare(connections int32) *visitorShare {
 // TraceAcquireStart implements pgxpool.AcquireTracer. The pool goes on with the context that this
 // returns, so when the request ended meanwhile, it gives no connection.
 func (s *visitorShare) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
-	if ctx.Value(visitorKey) == nil {
+	if ctx.Value(visitorKey) != true {
 		return ctx
 	}
 	select {

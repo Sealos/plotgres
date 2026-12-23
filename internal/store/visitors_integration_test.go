@@ -41,6 +41,7 @@ func TestVisitorsUseAPartOfThePool(t *testing.T) {
 		cancel()
 		if size != "1" {
 			acquire(t.Context()).Release()
+			acquire(ForEverybody(visitor)).Release()
 		}
 		for _, conn := range held {
 			conn.Release()
