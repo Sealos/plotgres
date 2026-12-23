@@ -124,6 +124,9 @@ func list(ctx context.Context, db access.DB, condition string, args ...any) ([]*
 			&a.condition.Kind, &a.condition.Column, &a.condition.LatestBy, &a.oldestBy, &a.condition.Lower, &a.condition.Upper, &a.conditionSince,
 			&a.repeat.Kind, &a.repeat.PauseMinutes, &a.include.Question, &a.include.Condition, &a.include.Value,
 			&a.state, &a.stateSince, &a.mutedUntil, &a.schedule.Frequency)
+		if !a.condition.compares() {
+			a.condition.LatestBy = "" // An older version left it there.
+		}
 		return a, err
 	})
 	if err != nil {

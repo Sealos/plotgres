@@ -19,6 +19,7 @@ import {
   isDefinition,
   moveColumn,
   newColumn,
+  isUnfinished,
   newFilter,
   parameterName,
   removeColumns,
@@ -217,4 +218,11 @@ it("tells joins of the same table apart by the column that refers to the other",
   // A key that is also unique.
   expect(matchWords(games, false, false)).toBe("at most one for each row of teams, by home_team_id");
   expect(matchWords({ left_alias: "games", left_columns: ["home_team_id"], right_columns: ["id"] }, false, true)).toBe("at most one for each row of games, by home_team_id");
+});
+
+it("tells a filter that waits for a value from one that asks for an empty text", () => {
+  const waits = (operator: Parameters<typeof newFilter>[0]["operator"], ...operands: string[]) => isUnfinished(newFilter({ operator, operands }));
+  expect([waits("equals"), waits("in"), waits("between", "1", ""), waits("between", "1")]).toEqual([true, true, true, true]);
+  expect([waits("equals", ""), waits("is_empty"), waits("between", "1", "2")]).toEqual([false, false, false]);
+  expect(isUnfinished(newFilter({ operator: "equals", parameter: "city" }))).toBe(false);
 });

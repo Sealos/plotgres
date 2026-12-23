@@ -36,16 +36,22 @@ function clockIn(timeZone: string, instant: number): number | undefined {
 }
 
 /**
- * Whether a period was not over when its rows were read. The time zone is that of the connection. Without
- * one, the offset of the text has to do.
+ * Whether a period was not over when its rows were read. The time zone is that of the connection. Visitors
+ * with a public link do not learn it. Then the offset of the text has to do, and without one, only
+ * what is going on everywhere on earth counts.
  */
 export function isGoingOn(text: Value, period: Period, { timeZone, askedAt }: Pick<ResultSet, "timeZone" | "askedAt">): boolean {
   const time = parseTime(text);
   if (time === null || askedAt === undefined) {
     return false;
   }
-  const now = (timeZone === undefined ? undefined : clockIn(timeZone, askedAt)) ?? askedAt + time.clock - time.instant;
-  return startOf(now, period) === startOf(time.clock, period);
+  const isAt = (now: number) => startOf(now, period) === startOf(time.clock, period);
+  const now = timeZone === undefined ? undefined : clockIn(timeZone, askedAt);
+  if (now !== undefined) {
+    return isAt(now);
+  }
+  const hasOffset = / .*[+-]\d\d(:\d\d)*$/.test(text ?? "");
+  return hasOffset ? isAt(askedAt + time.clock - time.instant) : isAt(askedAt - 12 * 3_600_000) && isAt(askedAt + 14 * 3_600_000);
 }
 
 /** The shortest period that makes a readable number of points of these dates, or undefined if they are no dates. */

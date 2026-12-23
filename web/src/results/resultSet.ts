@@ -90,7 +90,7 @@ export function isRightAligned(type: string): boolean {
 }
 
 export function isTemporal(type: string): boolean {
-  return type === "date" || type.startsWith("timestamp");
+  return type === "date" || (type.startsWith("timestamp") && !type.endsWith("[]"));
 }
 
 /** What a person reads. Only booleans differ from PostgreSQL's text, "t" and "f". */

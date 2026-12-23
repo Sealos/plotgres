@@ -157,7 +157,7 @@ export function AlertForm({ questionId, alert, settings, slack, columns, isQuest
         {hasUpper && <TextField name="upper" label="Upper limit" inputMode="decimal" value={upper} onChange={(event) => { setUpper(event.target.value); }} />}
         {/* Another condition starts without the answer of this one. */}
         <TryCondition key={JSON.stringify(condition)} questionId={questionId} condition={condition} titles={titles} isWhole={Object.keys(conditionProblems()).length === 0}
-          onFound={({ fields: next, oldest_by: oldest }) => {
+          onFound={({ fields: next = [], oldest_by: oldest = null }) => {
             setFields(next.length > 0 ? next : fields);
             setOldestBy(oldest);
           }} />
@@ -226,7 +226,7 @@ function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy
     setPending(true);
     setProblem("");
     try {
-      onFields((await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition: { kind: "rows" } } })).fields);
+      onFields((await api.request<Finding>(`/api/questions/${questionId}/alerts/test`, { method: "POST", body: { condition: { kind: "rows" } } })).fields ?? []);
     } catch (error) {
       setProblem(`The columns could not be read. ${describeError(error)}`);
     }

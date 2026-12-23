@@ -48,9 +48,10 @@ export interface Outcome {
 
 /** What a try found, and the columns that the result has. */
 export interface Finding extends Outcome {
-  fields: readonly ResultColumn[];
+  /** Absent from servers of version 0.2.0. */
+  fields?: readonly ResultColumn[];
   /** A column by which the first row is the oldest, although the alert reads it. */
-  oldest_by: string | null;
+  oldest_by?: string | null;
 }
 
 /** A cancelled one says nothing, and the alert keeps its state. */
@@ -73,9 +74,9 @@ export interface Alert extends AlertInput {
   question: Named | null;
   owner: ScheduleOwner;
   /** What people read in place of the names of columns, if that differs. */
-  titles: Readonly<Record<string, string>>;
-  /** As in a finding, from the last check. */
-  oldest_by: string | null;
+  titles?: Readonly<Record<string, string>>;
+  /** As in a finding, from the last check. Older servers do not have these two. */
+  oldest_by?: string | null;
   /** null before the first check. */
   state: AlertState | null;
   state_since: string | null;

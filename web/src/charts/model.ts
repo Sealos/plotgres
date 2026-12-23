@@ -673,7 +673,8 @@ function adviceFor(result: ResultSet, { x, series, spec }: Located): Advice | un
     return undefined;
   }
   const isShown = (column: ResultColumn, index: number) => index === x.column || series.some((each) => each.column === index) || column.name === "";
-  const groups = result.columns.flatMap((column, index) => {
+  // With groups a chart shows one series, so the others would disappear.
+  const groups = series.length > 1 ? [] : result.columns.flatMap((column, index) => {
     if (isShown(column, index) || isNumeric(column.type) || result.columns.some((other) => other !== column && other.name === column.name)) {
       return [];
     }

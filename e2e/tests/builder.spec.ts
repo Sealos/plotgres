@@ -94,7 +94,7 @@ test.describe("someone who may explore but not write SQL", () => {
 
     await test.step("draw and save it", async () => {
       await page.getByRole("tab", { name: "Chart" }).click();
-      await expect(page.getByRole("img", { name: /^Line chart of sum_quantity by ordered_at_quarter, with 8 points/ })).toBeVisible();
+      await expect(page.getByRole("img", { name: /^Line chart of Sum of quantity by Quarter of ordered at, with 8 points/ })).toBeVisible();
       await screenshot(page, "builder-chart");
       await save(page, name);
       await expect(page).toHaveTitle(`${name} - Plotgres`);
@@ -229,7 +229,7 @@ test.describe("someone who may write SQL", () => {
     await page.getByRole("button", { name: "Number of rows" }).first().click();
     await page.getByLabel("Show it as").selectOption("Running total");
     await expect(page.getByText(/^3 rows in/)).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: /count_running_total/ })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: /Number of rows, running total/ })).toBeVisible();
     const expected = await written(library, connection, `
       select date_trunc('year', created_at), sum(count(*)) over (order by date_trunc('year', created_at))
       from customers where preferences ->> 'language' = 'de' group by 1 order by 1`);

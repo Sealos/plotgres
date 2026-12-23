@@ -37,11 +37,11 @@ func TestWhoDoesNotSeeADashboard(t *testing.T) {
 		}
 		return all
 	}
-	if got, want := fmt.Sprint(describe(a.admin)), "[Shop 2 1 [Viewer] Open 1 1 [Viewer] Secret 1 2 [Editor Viewer]]"; got != want {
+	if got, want := fmt.Sprint(describe(a.admin)), "[Open 1 1 [Viewer] Secret 1 2 [Editor Viewer] Shop 2 1 [Viewer]]"; got != want {
 		t.Errorf("an administrator learns %s, want %s", got, want)
 	}
 	// What the editor does not see is not even counted.
-	if got, want := fmt.Sprint(describe(editor)), "[Shop 2 1 [] Open 1 1 []]"; got != want {
+	if got, want := fmt.Sprint(describe(editor)), "[Open 1 1 [] Shop 2 1 []]"; got != want {
 		t.Errorf("an editor learns %s, want %s", got, want)
 	}
 	viewer.send("GET", path+"/audience", nil).wantError(http.StatusForbidden, "forbidden")

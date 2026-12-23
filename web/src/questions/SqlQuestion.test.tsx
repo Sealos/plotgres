@@ -74,7 +74,7 @@ it("says why there are no rows if an optional parameter has no value, and how to
   let rows: readonly string[][] = [];
   routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["n", "bigint"]), ...rows, { ...lastLine, row_count: rows.length }]);
   open(question);
-  const said = () => screen.queryByText(/^“Since” has no value, so it is NULL\. A comparison with NULL finds no rows\./);
+  const said = () => screen.queryByText(/^“Since” has no value, so it is NULL\. A comparison with NULL finds no rows, which can be why/);
   await waitFor(() => { expect(said()).not.toBeNull(); });
   expect(screen.getByText("({{since}}::date IS NULL OR your_column >= {{since}}::date)")).toBeDefined();
   // Counting nothing is the same trap.
@@ -100,6 +100,14 @@ it("says why there are no rows if an optional parameter has no value, and how to
   press(/^Run/);
   await waitFor(() => { expect(screen.getByLabelText(/^Since/).getAttribute("aria-invalid")).toBe("true"); });
   expect(sent("POST /api/connections/c1/run")).toHaveLength(runs);
+});
+
+it.each(["({{c}}::text IS NULL OR city = {{c}})", "city = coalesce({{c}}, city)"])("does not blame a missing value that the query expects: %s", async (condition) => {
+  const parameters = [{ name: "c", label: "City", type: "text" as const, default_value: null, required: false }];
+  routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["n", "bigint"]), { ...lastLine, row_count: 0 }]);
+  open(testQuestion({ sql: `select n from t where ${condition}`, parameters }));
+  await screen.findByText(/^0 rows in/);
+  expect(screen.queryByText(/has no value, so it is NULL/)).toBeNull();
 });
 
 it("does not say that something is back when a built question continues as SQL", async () => {

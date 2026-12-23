@@ -143,6 +143,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         explanation={outdated === undefined && (
           <MissingValues
             declarations={asking.declarations}
+            sql={draft.sql}
             values={answer.about?.values}
             result={result}
             onRequire={(name) => { change({ declarations: asking.declarations.map((each) => (each.name === name ? { ...each, required: true } : each)) }); }}

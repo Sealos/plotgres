@@ -65,7 +65,7 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const columns: ListColumn<Alert>[] = [
     {
       header: "Name",
-      cell: (alert) => { const { name, condition, titles, oldest_by: oldest, schedule, question, owner, paused } = alert; return (
+      cell: (alert) => { const { name, condition, titles = {}, oldest_by: oldest = null, schedule, question, owner, paused } = alert; return (
         <>
           {isWhole && question !== null ? <Link to={`/questions/${question.id}`}>{name}</Link> : name}
           {isWhole && <span className={styles.detail}>{question === null ? (paused?.by === "archive" ? "Its question is in the archive" : "You have no access to its question any more") : `On ${question.name}`}</span>}

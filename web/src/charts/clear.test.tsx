@@ -55,6 +55,10 @@ describe("a period that is not over yet", () => {
     // Without one, or with one that the browser does not know, the offset of the text counts.
     expect(isGoingOn("2027-01-01 00:00:00+01", "month", newYear)).toBe(true);
     expect(isGoingOn("2026-12-01 00:00:00+00", "month", { ...newYear, timeZone: "Nowhere/Else" })).toBe(true);
+    // Without an offset either, only what is certain everywhere.
+    expect(isGoingOn("2026-12-01", "month", newYear)).toBe(false);
+    expect(isGoingOn("2027-01-01", "month", newYear)).toBe(false);
+    expect(isGoingOn("2026-12-01", "month", { askedAt: at("2026-12-23T12:00:00Z") })).toBe(true);
     // Weeks begin on Monday.
     expect(isGoingOn("2026-12-28", "week", { ...newYear, timeZone: "UTC" })).toBe(true);
     expect(isGoingOn("2026-12-21", "week", { ...newYear, timeZone: "UTC" })).toBe(false);
@@ -110,6 +114,12 @@ describe("several rows for one point", () => {
     expect(await screen.findByText(/Summarize them in the question, so that there is one row for each\./)).toBeDefined();
     expect(screen.queryByRole("button", { name: /Group by/ })).toBeNull();
     expect(prepared(resultOf([month, count], months), line).advice).toBeUndefined();
+  });
+
+  it("does not propose groups where these would hide another series", () => {
+    const amount: ResultColumn = { name: "amount", type: "numeric" };
+    const result = resultOf([month, country, count, amount], rows.map((row) => [...row, "5"]));
+    expect(prepared(result, { ...line, series: [{ column: "count" }, { column: "amount" }] }).advice).toMatchObject({ groups: [] });
   });
 
   it("starts with groups, also if there are more than colours", () => {

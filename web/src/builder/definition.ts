@@ -135,7 +135,7 @@ export const parametersOf = ({ filters }: Pick<Definition, "filters">): Readonly
  */
 export const isUnfinished = ({ operator, operands, parameter }: Filter) =>
   operator !== "is_empty" && operator !== "is_not_empty" && parameter === "" &&
-  (operands.length < (operator === "between" ? 2 : 1) || operands.includes(""));
+  (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes(""))));
 
 /** The question without the filters that wait for a value. It is the same one if there are none. */
 export function asAsked(definition: Definition): Definition {

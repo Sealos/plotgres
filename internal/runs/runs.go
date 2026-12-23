@@ -114,7 +114,7 @@ type job struct {
 	visitor bool
 	// headings are those of a built question.
 	headings []builder.Heading
-	// timeZone is that of the connection, in which a month begins and ends. It is empty if nobody needs it.
+	// timeZone is that of the connection, in which a month begins and ends. It is there only for a stream.
 	timeZone string
 	// visualization is how the question is drawn.
 	visualization questions.Visualization
@@ -377,11 +377,19 @@ type output interface {
 	end(summary query.Summary, failed *failure)
 }
 
-func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
-	// If the connection is gone, the run says so.
-	err := s.db.QueryRow(r.Context(), "SELECT time_zone FROM plotgres.connections WHERE id = $1", j.connectionID).Scan(&j.timeZone)
+// timeZoneOf is empty for a connection that is gone. The run then says so.
+func (s *Service) timeZoneOf(ctx context.Context, connectionID string) (name string, err error) {
+	err = s.db.QueryRow(ctx, "SELECT time_zone FROM plotgres.connections WHERE id = $1", connectionID).Scan(&name)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		server.WriteFailure(w, r, s.logger, fmt.Errorf("find the time zone of a connection: %w", err))
+		return "", fmt.Errorf("find the time zone of a connection: %w", err)
+	}
+	return name, nil
+}
+
+func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
+	var err error
+	if j.timeZone, err = s.timeZoneOf(r.Context(), j.connectionID); err != nil {
+		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
 	b := newBatches(w)
