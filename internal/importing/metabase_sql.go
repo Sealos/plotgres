@@ -27,7 +27,7 @@ type mbConverter struct {
 
 // text is SQL that is being written. In an optional part, it is apart until that is complete.
 type text struct {
-	strings.Builder
+	whole    strings.Builder
 	optional *strings.Builder
 	// decides is whether the optional part has a parameter, without which it would always be there.
 	decides bool
@@ -37,8 +37,10 @@ func (t *text) to() *strings.Builder {
 	if t.optional != nil {
 		return t.optional
 	}
-	return &t.Builder
+	return &t.whole
 }
+
+func (t *text) add(sql string) { _, _ = t.to().WriteString(sql) } // A strings.Builder never fails.
 
 func (c *mbConverter) sql(ctx context.Context, query mbQuery, own []mbParameter) (string, error) {
 	c.settings = map[string]mbParameter{}
@@ -56,7 +58,7 @@ func (c *mbConverter) sql(ctx context.Context, query mbQuery, own []mbParameter)
 	if out.optional != nil {
 		return "", because("Its SQL has [[ without ]].", "")
 	}
-	return c.finish(out.String()), nil
+	return c.finish(out.whole.String()), nil
 }
 
 // finish writes lists in the way of Plotgres. A parameter that is still compared as one value gets only one.
@@ -72,7 +74,7 @@ func (c *mbConverter) write(ctx context.Context, out *text, sql string, tags map
 	for _, p := range pieces {
 		switch p.kind {
 		case code:
-			out.to().WriteString(p.text)
+			out.add(p.text)
 		case open:
 			if out.optional != nil {
 				return because("Its SQL has an optional part [[ … ]] inside of another one.", "Copy the SQL by hand and use two parts.")
@@ -80,14 +82,14 @@ func (c *mbConverter) write(ctx context.Context, out *text, sql string, tags map
 			out.optional, out.decides = &strings.Builder{}, false
 		case closing:
 			if out.optional == nil {
-				out.WriteString(p.text) // The end of an array.
+				out.add(p.text) // The end of an array.
 				continue
 			}
 			part, decides := out.optional.String(), out.decides
 			if out.optional = nil; decides {
 				part = "[[" + part + "]]"
 			}
-			out.WriteString(part)
+			out.add(part)
 		case tag:
 			if err := c.tag(ctx, out, p.text, tags); err != nil {
 				return err
@@ -122,7 +124,7 @@ func (c *mbConverter) tag(ctx context.Context, out *text, name string, tags map[
 	}
 	switch t.Type {
 	case "text", "number", "date", "boolean":
-		out.to().WriteString(c.variable(t, out))
+		out.add(c.variable(t, out))
 		return nil
 	case "snippet":
 		content, ok := c.reader.snippets[t.SnippetName]
@@ -180,7 +182,7 @@ func (c *mbConverter) other(ctx context.Context, out *text, t mbTag) error {
 		part := &text{}
 		err = c.write(ctx, part, query.text, query.tags)
 		c.inside = c.inside[:len(c.inside)-1]
-		inner = part.String()
+		inner = part.whole.String()
 	} else {
 		inner, err = c.reader.compile(ctx, query.raw)
 	}
@@ -188,7 +190,7 @@ func (c *mbConverter) other(ctx context.Context, out *text, t mbTag) error {
 		return err
 	}
 	// The line break ends a comment in the last line.
-	out.to().WriteString("(" + strings.TrimRight(strings.TrimSpace(inner), "; \n\t") + "\n)")
+	out.add("(" + strings.TrimRight(strings.TrimSpace(inner), "; \n\t") + "\n)")
 	c.question.approximate(fmt.Sprintf("It is built on the question %q. The SQL of that is now a part of its own, so a change there does not reach it any more.", cut(oneLine(card.Name), 80)), "")
 	return nil
 }
@@ -329,10 +331,10 @@ func (c *mbConverter) condition(ctx context.Context, out *text, t mbTag) error {
 	}
 	if out.optional != nil {
 		out.decides = true
-		out.optional.WriteString(condition.inside)
+		out.add(condition.inside)
 		return nil
 	}
-	out.WriteString(condition.alone)
+	out.add(condition.alone)
 	return nil
 }
 
@@ -464,7 +466,7 @@ func (c *mbConverter) unit(ctx context.Context, out *text, t mbTag) error {
 	c.question.inputs["tag:"+t.Name] = name
 	c.question.approximate("Weeks begin on Monday in the grouping by time. In Metabase, a setting decides that.", "")
 	out.decides = true
-	out.to().WriteString("date_trunc(" + placeholder(name) + ", " + column + ")")
+	out.add("date_trunc(" + placeholder(name) + ", " + column + ")")
 	return nil
 }
 
