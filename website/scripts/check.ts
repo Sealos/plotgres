@@ -297,6 +297,18 @@ if (main.length !== 1) {
   }
 }
 
+// The demo gives its visitors copies of the work of others. Its build writes this file, and
+// these are parts of it from each of its sources.
+if (files.includes(demoPage)) {
+  const path = join(root, "demo/licences.txt");
+  const titles = existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
+  for (const name of ["Plotgres", "Go", "github.com/jackc/pgx/v5", "@electric-sql/pglite", "PostgreSQL, in PGlite", "ICU, in PGlite", "react", "echarts"]) {
+    if (!titles.some((line, index) => (line === name || line.startsWith(`${name} `)) && /^=+$/.test(titles[index - 1] ?? "") && /^=+$/.test(titles[index + 1] ?? ""))) {
+      problems.push(`demo/licences.txt: the licence of ${name} is missing`);
+    }
+  }
+}
+
 if (files.length === 0) {
   problems.push("there is no built website in dist");
 }

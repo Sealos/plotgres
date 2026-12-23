@@ -299,7 +299,7 @@ The public website, <https://sealos.github.io/plotgres/>, is built from `website
 
 ### The demo
 
-<https://sealos.github.io/plotgres/demo/> is the whole of Plotgres in the browser: the server as WebAssembly, and PGlite in the place of PostgreSQL. [ADR 11](adr/0011-demo.md) explains how. It is built from the same source, so new features reach it by themselves.
+<https://sealos.github.io/plotgres/demo/> is the whole of Plotgres in the browser: the server as WebAssembly, and PGlite in the place of PostgreSQL. [ADR 15](adr/0015-demo.md) explains how. It is built from the same source, so new features reach it by themselves.
 
 ```sh
 make demo site
@@ -313,7 +313,7 @@ The first command builds the demo and the website around it. The second tests it
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
 - What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If you rename or remove a table or column of the shop, also change `storeName` in `server.worker.ts`, so that their old questions do not fail.
-- PGlite has the Apache License 2.0. Its licence is published beside it.
+- `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`. The build fails if a package has none. PGlite does not say which libraries it contains, so check `web/demo/licences` when you update it.
 
 The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:
 

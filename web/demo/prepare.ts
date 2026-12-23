@@ -25,7 +25,6 @@ const sizes = await Promise.all(
 );
 await writeFile(`${target}/sizes.json`, JSON.stringify(Object.fromEntries(sizes)));
 await copyFile("../bin/wasm_exec.js", `${target}/wasm_exec.js`);
-await copyFile(`${pglite}/LICENSE`, `${target}/pglite-license.txt`);
 
 const megabytes = (bytes: number) => (bytes / 1e6).toFixed(1);
 console.log(sizes.map(([name, size]) => `${name} ${megabytes(size)} MB`).join(", "));

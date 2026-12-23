@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
+import { licences } from "./licences";
+
 const root = import.meta.dirname;
 const generated = `${root}/generated`;
 
@@ -29,14 +31,16 @@ const withoutUncompressedFiles: Plugin = {
   },
 };
 
+const { collect, write } = licences();
+
 export default defineConfig({
   root,
   // Where website/ publishes it.
   base: "/plotgres/demo/",
   mode: "demo",
   publicDir: "../public",
-  plugins: [react(), roomForNote],
+  plugins: [react(), roomForNote, collect, write],
   define: { __SIZES__: readFileSync(`${generated}/sizes.json`, "utf8") },
-  worker: { format: "es", plugins: () => [withoutUncompressedFiles] },
+  worker: { format: "es", plugins: () => [withoutUncompressedFiles, collect] },
   build: { outDir: "dist", emptyOutDir: true, assetsInlineLimit: 0, target: "es2023" },
 });
