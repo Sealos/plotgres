@@ -115,21 +115,13 @@ type job struct {
 	stored       *results.Stored
 }
 
-// needed is the level that the user needs on the connection as long as the query runs.
-func (j job) needed() access.Level {
+// need is what the user needs until they have the last row, whether the query runs or its
+// result is stored.
+func (j job) need() access.Need {
 	if j.questionID != nil {
-		return access.View
+		return access.Need{ConnectionID: j.connectionID, Level: access.View, QuestionID: *j.questionID}
 	}
-	return j.kind.Editing()
-}
-
-// useBy is what the access of the user is watched for as long as the job runs.
-func (j job) useBy(user server.User) access.Use {
-	use := access.UseBy(user, j.connectionID, j.needed())
-	if j.questionID != nil {
-		use.QuestionID = *j.questionID
-	}
-	return use
+	return access.Need{ConnectionID: j.connectionID, Level: j.kind.Editing()}
 }
 
 // handler joins what to run with how to deliver it. prepare checks the access of
@@ -190,7 +182,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		return job{}, false, err
 	}
 	j := job{connectionID: id, name: "result", kind: questions.KindBuilder, showSQL: true}
-	err = s.recheck.Read(r, s.db, id, j.needed(), func(r *http.Request, _ access.Level) error {
+	err = s.recheck.Read(r, s.db, j.need(), func(r *http.Request, _ access.Level) error {
 		if err := questions.CheckDefinition(in.Definition, in.Parameters); err != nil {
 			return err
 		}
@@ -320,7 +312,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		j.source = source
 	}
 	if q.Kind == questions.KindBuilder {
-		err := s.recheck.Read(r, s.db, j.connectionID, j.needed(), func(r *http.Request, level access.Level) error {
+		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.showSQL = level.Allows(j.kind.Editing())
 			return s.build(r, &j, *q.Definition, q.Parameters, values)
 		})
@@ -387,7 +379,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	}
 	// From here on, what the person may see is what they may see now. Their access is
 	// watched until the end, also while the query waits for its place.
-	r, level, err := s.recheck.Now(asked, s.db, j.connectionID, j.needed())
+	r, level, err := s.recheck.Now(asked, s.db, j.need())
 	if err != nil {
 		server.WriteFailure(w, asked, s.logger, err)
 		return
@@ -397,7 +389,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	ctx, end := context.WithCancelCause(r.Context())
 	defer end(nil)
 	r = r.WithContext(ctx)
-	defer s.history.watchReader(j.useBy(user), end)()
+	defer s.history.watchReader(access.UseBy(user, j.need()), end)()
 	refuse := func(id string, err error) { out.end(query.Summary{}, s.explain(r, j, parameters.Statement{}, id, err)) }
 
 	principal := query.UserPrincipal(user.ID)
@@ -422,7 +414,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	}
 	if ctx.Err() != nil && (!first || !f.placed) {
 		if asked.Context().Err() == nil { // The access ended, and the client is still there.
-			refuse(f.id, s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed()))
+			refuse(f.id, s.recheck.WhyEnded(asked, s.db, j.need()))
 		}
 		return
 	}
@@ -442,7 +434,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 // recheckError decides again what the person may know about an error, because the query can
 // have waited and run for long.
 func (s *Service) recheckError(asked, r *http.Request, j job, err error) (*http.Request, job, error) {
-	now, level, checkErr := s.recheck.Now(asked, s.db, j.connectionID, j.needed())
+	now, level, checkErr := s.recheck.Now(asked, s.db, j.need())
 	j.showSQL = checkErr == nil && level.Allows(j.kind.Editing())
 	switch {
 	case checkErr == nil:

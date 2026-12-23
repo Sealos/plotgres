@@ -1,20 +1,40 @@
 import { useSession } from "../session/session";
-import { Select } from "../ui";
+import { Button, LoadingState, Select } from "../ui";
+import styles from "./FolderField.module.css";
 import { lastFolder, placeOptions } from "./folders";
-import { useFolders } from "./library";
+import type { useFolders } from "./library";
 
-/** Where to put something new. It starts with the folder that this person chose last. */
-export function FolderField({ defaultValue }: { defaultValue?: string | undefined }) {
+interface FolderFieldProps {
+  /** Those of the form, which cannot be saved until they are loaded. */
+  places: ReturnType<typeof useFolders>;
+  /** Without it, the folder that this person chose last. */
+  defaultValue?: string | undefined;
+  /** For a form that follows the choice. An empty value is none. */
+  value?: string;
+  onChange?: (folder: string) => void;
+}
+
+/**
+ * Where to put something. There is no field until the folders are loaded, because a form must not
+ * save with another folder than the person sees: until then `places.isLoaded` disables its button.
+ */
+export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange }: FolderFieldProps) {
   const { user } = useSession();
-  const { folders } = useFolders();
+  if (!isLoaded) {
+    return error === undefined ? <LoadingState>Loading the folders</LoadingState> : (
+      <div role="alert" className={styles.failure}>
+        <p>The folders could not be loaded, so nothing can be saved yet. {error.message}</p>
+        <Button onClick={reload}>Try again</Button>
+      </div>
+    );
+  }
   return (
     <Select
-      // The folders can arrive later than the form.
-      key={folders.length === 0 ? "loading" : "loaded"}
       name="folder"
       label="Folder"
-      defaultValue={defaultValue ?? lastFolder(user.id, folders)}
-      options={placeOptions(folders)}
+      {...(value === undefined ? { defaultValue: defaultValue ?? lastFolder(user.id, folders) } : { value })}
+      onChange={({ target }) => { onChange?.(target.value); }}
+      options={[...(value === "" ? [{ value: "", label: "Choose a folder" }] : []), ...placeOptions(folders)]}
       hint="Everybody sees what is in the folders of the team, but the data only with access to its connection."
     />
   );

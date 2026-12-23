@@ -335,6 +335,8 @@ type input struct {
 	FolderID string `json:"folder_id"`
 	// Tags stay as they are if they are left out.
 	Tags *[]string `json:"tags"`
+	// KnownTags are those from which the editor began, see library.WriteTags.
+	KnownTags []string `json:"known_tags"`
 	// Version is the one that was edited. It is ignored for a new question.
 	Version int `json:"version"`
 }
@@ -394,7 +396,7 @@ func (s *Service) compileInput(r *http.Request, in input) error {
 	if in.Kind != KindBuilder {
 		return nil
 	}
-	return s.recheck.Read(r, s.db, in.ConnectionID, in.Kind.Editing(), func(r *http.Request, _ access.Level) error {
+	return s.recheck.Read(r, s.db, access.Need{ConnectionID: in.ConnectionID, Level: in.Kind.Editing()}, func(r *http.Request, _ access.Level) error {
 		return s.compileBuilt(r, in)
 	})
 }
@@ -514,6 +516,39 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Copy saves a question once more, in the personal folder of someone else. Its author stays, and so does who changed
+// it last. The caller has locked it and checked the access.
+func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
+	found, err := find(ctx, tx, true, id)
+	if err != nil {
+		return "", err
+	}
+	q, ok := found[id]
+	if !ok {
+		return "", access.ErrNotFound
+	}
+	if q.Kind == KindBuilder {
+		if q.Definition, err = findDefinition(ctx, tx, id); err != nil {
+			return "", err
+		}
+	}
+	var copied string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, updated_by, owner_id)
+		SELECT connection_id, name, description, kind, sql, NULL, created_by, `+library.EditorOf("q")+`, $2 FROM plotgres.questions q WHERE id = $1 RETURNING id::text`,
+		id, ownerID).Scan(&copied)
+	if err == nil {
+		err = writeParts(ctx, tx, copied, input{Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization})
+	}
+	if err == nil {
+		err = library.WriteTags(ctx, tx, library.Question, copied, true, q.Tags, nil)
+	}
+	if err != nil {
+		return "", fmt.Errorf("copy a question: %w", err)
+	}
+	return copied, nil
+}
+
 // lockForEditing returns the question of the path if the user may change it. It
 // makes other changes wait until the transaction ends.
 func lockForEditing(ctx context.Context, tx pgx.Tx, r *http.Request) (Question, error) {
@@ -568,7 +603,7 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, event
 				return err
 			}
 			if in.Tags != nil {
-				if err := library.WriteTags(ctx, tx, library.Question, id, *in.Tags); err != nil {
+				if err := library.WriteTags(ctx, tx, library.Question, id, r.Method == http.MethodPost, *in.Tags, in.KnownTags); err != nil {
 					return err
 				}
 			}

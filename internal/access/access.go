@@ -164,41 +164,57 @@ const reviewInterval = time.Second
 
 var errEnded = errors.New("the access ended")
 
-// Now checks whether a person has the level that is needed on a connection at this moment.
-// It returns the request with the user as they are now, and their level.
-func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, connectionID string, needed Level) (now *http.Request, level Level, err error) {
+// Need is what a person needs for something that takes longer than a moment.
+type Need struct {
+	ConnectionID string
+	Level        Level
+	// QuestionID is there if it is about a saved question. That can become private to someone else, or go to the
+	// archive.
+	QuestionID string
+}
+
+// Now checks whether a person has what is needed at this moment. It returns the request with
+// the user as they are now, and their level on the connection.
+func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, need Need) (now *http.Request, level Level, err error) {
 	err = store.InTx(r.Context(), db, func(tx pgx.Tx) error {
 		ctx, err := c(tx, r)
 		if err != nil {
 			return err
 		}
-		if level, err = On(ctx, tx, server.CurrentUser(ctx), connectionID); err != nil {
+		user := server.CurrentUser(ctx)
+		if level, err = On(ctx, tx, user, need.ConnectionID); err != nil {
 			return err
 		}
 		now = r.WithContext(ctx)
-		return level.Check(needed)
+		if err := level.Check(need.Level); err != nil || need.QuestionID == "" {
+			return err
+		}
+		ended, err := Ended(ctx, tx, map[string]Use{"": UseBy(user, need)})
+		if err == nil && len(ended) > 0 { // Only the question is left as the reason.
+			return ErrNotFound
+		}
+		return err
 	})
 	return now, level, err
 }
 
 // WhyEnded is what to answer to a request whose access ended while it was in progress.
-func (c Recheck) WhyEnded(r *http.Request, db *pgxpool.Pool, connectionID string, needed Level) error {
-	if _, _, err := c.Now(r, db, connectionID, needed); err != nil {
+func (c Recheck) WhyEnded(r *http.Request, db *pgxpool.Pool, need Need) error {
+	if _, _, err := c.Now(r, db, need); err != nil {
 		return err
 	}
 	return ErrForbidden // They have it again, but what was in progress is gone.
 }
 
-// Read runs read for a person who has the level that is needed on a connection. If they
-// lose it, or their session, it cancels the context of the request that read gets, and
+// Read runs read for a person who has what is needed. If they lose it, or their session, it cancels the context of the request that read gets, and
 // returns why. The user in that request, and the level, are those of now, because the
 // body can have arrived long after the session was checked.
-func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, connectionID string, needed Level, read func(*http.Request, Level) error) error {
-	now, level, err := c.Now(r, db, connectionID, needed)
+func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, need Need, read func(*http.Request, Level) error) error {
+	now, level, err := c.Now(r, db, need)
 	if err != nil {
 		return err
 	}
-	use := UseBy(server.CurrentUser(now.Context()), connectionID, needed)
+	use := UseBy(server.CurrentUser(now.Context()), need)
 	ctx, cancel := context.WithCancelCause(now.Context())
 	defer cancel(nil)
 	go func() {
@@ -221,23 +237,20 @@ func (c Recheck) Read(r *http.Request, db *pgxpool.Pool, connectionID string, ne
 	if !errors.Is(context.Cause(ctx), errEnded) {
 		return err
 	}
-	return c.WhyEnded(r, db, connectionID, needed)
+	return c.WhyEnded(r, db, need)
 }
 
 // Use is something on a connection that takes longer than the request to start it.
 type Use struct {
 	SessionID string
 	// OwnerID is there instead of a session if a schedule of this user started it.
-	OwnerID      string
-	ConnectionID string
-	Needed       Level
-	// QuestionID is there if it is a saved question, which can become private to someone else.
-	QuestionID string
+	OwnerID string
+	Need
 }
 
-// UseBy is a use by someone as server.CurrentUser returns them.
-func UseBy(user server.User, connectionID string, needed Level) Use {
-	use := Use{SessionID: user.SessionID, ConnectionID: connectionID, Needed: needed}
+// UseBy is a use by someone as server.CurrentUser returns them. Whatever is watched is made here.
+func UseBy(user server.User, need Need) Use {
+	use := Use{SessionID: user.SessionID, Need: need}
 	if user.Scheduled {
 		use.SessionID, use.OwnerID = "", user.ID
 	}
@@ -246,7 +259,7 @@ func UseBy(user server.User, connectionID string, needed Level) Use {
 
 // Ended returns the keys of the uses that would be refused now: the session ended if there was one, the
 // connection is gone, the user is not active any more, their level is too low, or the question is private to
-// someone else.
+// someone else, in the archive or deleted.
 func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	var (
 		keys, connections []string
@@ -260,7 +273,8 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	}
 	rows, _ := db.Query(ctx, `
 		SELECT use.key, coalesce(u.role, ''), c.default_access, g.access,
-			coalesce(q.folder_id IS NULL AND q.owner_id <> u.id AND u.role <> 'administrator', false)
+			use.question_id IS NOT NULL AND (q.id IS NULL OR q.archived_at IS NOT NULL
+				OR coalesce(q.folder_id IS NULL AND q.owner_id <> u.id AND u.role <> 'administrator', false))
 		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[]) AS use (key, session_id, owner_id, connection_id, question_id)
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
 		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
@@ -276,7 +290,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		hidden    bool
 	)
 	_, err := pgx.ForEachRow(rows, []any{&key, &role, &byDefault, &grant, &hidden}, func() error {
-		if hidden || byDefault == nil || !Effective(role, *byDefault, grant).Allows(uses[key].Needed) {
+		if hidden || byDefault == nil || !Effective(role, *byDefault, grant).Allows(uses[key].Level) {
 			ended = append(ended, key)
 		}
 		return nil

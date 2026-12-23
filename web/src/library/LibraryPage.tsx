@@ -67,13 +67,15 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
   /** Whatever narrows the list looks into the folders inside too, and so do the views. */
   const isNarrowed = search !== "" || Object.keys(facets).some((name) => name !== "folder");
   const isSearching = isNarrowed || view !== undefined;
+  /** At the top it looks everywhere, also into the personal folder, which is in no other. */
+  const within = (item: LibraryItem) => (isTop && isNarrowed && item.folder_id === personalFolder ? personalFolder : (open?.id ?? topFolder));
   const [recent] = useState(() => readRecent(user.id));
   const placeOf = (item: LibraryItem) => recent.indexOf(recentKey(isQuestion(item) ? "questions" : "dashboards", item.id));
   const isInView = (item: LibraryItem) =>
-    view === "favourites" ? item.favourite === true : view === "mine" ? item.owner.id === user.id : view === "recent" ? placeOf(item) >= 0 : fits(item, { folder: open?.id ?? topFolder }, folders);
+    view === "favourites" ? item.favourite === true : view === "mine" ? item.owner.id === user.id : view === "recent" ? placeOf(item) >= 0 : true;
   const found = items.filter((item) =>
     isInView(item) &&
-    fits(item, view === undefined ? { ...facets, folder: open?.id ?? topFolder } : facets, folders) &&
+    fits(item, view === undefined ? { ...facets, folder: within(item) } : facets, folders) &&
     (isSearching || open === undefined || item.folder_id === open.id) &&
     (matches(search, item.name, item.description, "connection" in item ? item.connection.name : "", ...item.tags) || byServer.has(item.id)));
   if (view === "recent") {

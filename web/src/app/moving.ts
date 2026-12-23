@@ -15,14 +15,26 @@ export interface ItemReference {
 export interface Chosen extends ItemReference {
   name: string;
   owner: Named;
+  /** Where it is. Absent in a list of what is private to others. */
+  folder_id?: string;
 }
 
-export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name, owner: item.owner });
+export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name, owner: item.owner, folder_id: item.folder_id });
 
 /** For a request, which accepts nothing else. */
 export const referTo = ({ kind, id }: ItemReference): ItemReference => ({ kind, id });
 
 export const countOf = (count: number) => (count === 1 ? "1 item" : `${String(count)} items`);
+
+/** What the items are, such as "question", "dashboards" or, for both kinds together, "items". */
+export function kindOf(items: readonly ItemReference[]): string {
+  const [first, ...others] = new Set(items.map(({ kind }) => kind));
+  const kind = first === undefined || others.length > 0 ? "item" : first;
+  return items.length === 1 ? kind : `${kind}s`;
+}
+
+/** The name of one item, or how many there are. */
+export const nameOf = (items: readonly Chosen[]) => (items.length === 1 ? (items[0]?.name ?? "") : `${String(items.length)} ${kindOf(items)}`);
 
 /** What a drag from the library has. Links have an address of their own, which is enough for one item. */
 const dragType = "application/x-plotgres-items";

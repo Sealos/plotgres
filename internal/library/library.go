@@ -78,6 +78,23 @@ func require(ctx context.Context, db access.DB, user server.User, kind Kind, id 
 	return nil
 }
 
+// CountSchedules returns how many schedules of questions a user has, for a limit. table has their schedule_id and
+// question_id. Those that stand still because the question is in the archive, or whose question the user cannot
+// see any more, do not count: the user could not find them to remove one.
+func CountSchedules(ctx context.Context, db access.DB, user server.User, table string) (int, error) {
+	levels, err := access.All(ctx, db, user)
+	if err != nil {
+		return 0, err
+	}
+	rows, _ := db.Query(ctx, `
+		SELECT count(*) FROM `+table+` t
+		JOIN plotgres.schedules s ON s.id = t.schedule_id
+		JOIN plotgres.questions q ON q.id = t.question_id
+		WHERE s.owner_id = $1 AND q.connection_id = ANY ($2) AND q.archived_at IS NULL AND (q.folder_id IS NOT NULL OR q.owner_id = $1 OR $3)`,
+		user.ID, levels.Allowing(access.View), user.Role == server.RoleAdministrator)
+	return pgx.CollectExactlyOneRow(rows, pgx.RowTo[int])
+}
+
 // Kind is what an item of the library is.
 type Kind string
 
@@ -101,13 +118,15 @@ type Service struct {
 	content Content
 }
 
-// Content is told in the transaction of a change what happens to a question, because more belongs to it: a
-// schedule with its result, and alerts.
+// Content is told in the transaction of a change what happens to a question, because more belongs to it than this
+// package knows: a schedule with its result, alerts, and what it asks.
 type Content interface {
 	QuestionArchived(ctx context.Context, tx pgx.Tx, questionID string) error
 	QuestionRestored(ctx context.Context, tx pgx.Tx, questionID string) error
 	// QuestionDeleted is called before a question is deleted for good.
 	QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error
+	// CopyQuestion makes a private copy for somebody else, without a schedule and alerts, and returns its identifier.
+	CopyQuestion(ctx context.Context, tx pgx.Tx, questionID, ownerID string) (string, error)
 }
 
 // New returns a Service. editing is the level that is needed to change a question of a kind,
@@ -125,6 +144,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/folders/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.deleteFolder)},
 		{Method: http.MethodPost, Path: "/api/library/move", Access: server.Editor, Handler: http.HandlerFunc(s.move)},
 		{Method: http.MethodPost, Path: "/api/library/transfer", Access: server.Editor, Handler: http.HandlerFunc(s.transfer)},
+		{Method: http.MethodPost, Path: "/api/library/transfer/preview", Access: server.Editor, Handler: http.HandlerFunc(s.previewTransfer)},
 		{Method: http.MethodGet, Path: "/api/library/owners", Access: server.Editor, Handler: http.HandlerFunc(s.listOwners)},
 		{Method: http.MethodGet, Path: "/api/library/private", Access: server.Administrator, Handler: http.HandlerFunc(s.listPrivate)},
 		{Method: http.MethodDelete, Path: "/api/questions/{id}", Access: server.Editor, Handler: s.archiveOne(Question)},

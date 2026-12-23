@@ -10,7 +10,7 @@ import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import { dropDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
-import { withoutSameTags } from "../app/TagsField";
+import { noteLostTags, withoutSameTags } from "../app/TagsField";
 import { PageHeader } from "../shell/AppShell";
 import { Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
@@ -231,7 +231,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         // The person left, and may be anywhere by now.
         dropDraft(user.id, draftName, toDashboardDraft(details, cards, version));
         onSaved(saved);
-        toast("success", `${saved.name} was saved.`);
+        toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}`);
         return;
       }
       forget();
@@ -240,7 +240,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       onSaved(saved);
       await onClose();
       const lost = (input.filters ?? []).filter(({ name }) => !saved.filters.some((filter) => filter.name === name)).map(titleOfFilter);
-      toast("success", `${saved.name} was saved.${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
+      toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
     } catch (error) {
       setSaving(false);
       if (over !== undefined) {
@@ -473,7 +473,7 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
   return shown;
 }
 
-const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput(details, cards, 0));
+const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput({ ...details, knownTags: undefined }, cards, 0));
 
 const detailsOf = ({ name, description, refresh_seconds, tags, filters }: Dashboard): EditedDetails =>
-  ({ name, description, refresh_seconds, tags, filters, known: idsOf(filters) });
+  ({ name, description, refresh_seconds, tags, knownTags: tags, filters, known: idsOf(filters) });

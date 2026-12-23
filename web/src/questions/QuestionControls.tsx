@@ -72,7 +72,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
     <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
-      {saved !== undefined && <FilingItems item={{ kind: "question", id: saved.id, name: saved.name, owner: saved.owner }} canChange onAct={act} />}
+      {saved !== undefined && <FilingItems item={{ kind: "question", id: saved.id, name: saved.name, owner: saved.owner, folder_id: saved.folder_id }} canChange onAct={act} />}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
       {children}
@@ -165,7 +165,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         onClose={close}
         onDeleted={editing.leaveDeleted}
       >
-        <ArchiveNote hasQuestion={true} />
+        <ArchiveNote questions={1} dashboards={0} />
       </DeleteDialog>
     </>
   );

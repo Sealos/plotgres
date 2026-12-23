@@ -6,8 +6,10 @@ import type { DashboardSummary, Folder, QuestionSummary } from "../api/types";
 import { folderOptions, isWithin, nameOfFolder, topFolder } from "../app/folders";
 import { withFacet } from "../app/library";
 import { droppedItems } from "../app/moving";
+import { TagsField } from "../app/TagsField";
 import { routes } from "../routes";
 import { testQuestion } from "../test/api";
+import { Dialog } from "../ui";
 
 const id = (digit: number) => `${String(digit).repeat(8)}-0000-4000-8000-000000000000`;
 const [sales, italy, stock] = [id(1), id(2), id(3)];
@@ -27,17 +29,24 @@ const question = (key: number, name: string, folder_id: string, tags: string[] =
 let role: string;
 let requests: { method: string; path: string; body: unknown }[];
 let refuse: Record<string, { status: number; code: string; message: string }>;
+let preview: { moved: { id: string; name: string }[]; copied: { id: string; name: string }[] };
+let archive: object[];
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   role = "administrator";
   requests = [];
   refuse = {};
+  preview = { moved: [], copied: [] };
+  archive = [{ kind: "question", id: id(9), name: "Old numbers", owner: author, connection: { id: "c1", name: "Shop" }, updated_at: shared.updated_at, archived_at: shared.updated_at, archived_by: { id: "u2", name: "Bo" } }];
   vi.stubGlobal("fetch", vi.fn((path: string, options: RequestInit = {}) => {
     const { method = "GET" } = options;
     if (method !== "GET") {
       requests.push({ method, path, body: typeof options.body === "string" ? JSON.parse(options.body) : undefined });
       const refusal = refuse[path];
+      if (path === "/api/library/transfer/preview" && refusal === undefined) {
+        return Promise.resolve(Response.json(preview));
+      }
       if (method === "POST" && path === "/api/questions") {
         return Promise.resolve(Response.json(testQuestion({ id: id(8), name: "Orders (copy)" }), { status: 201 }));
       }
@@ -48,7 +57,7 @@ beforeEach(() => {
       "/api/connections": { connections: [{ id: "c1", name: "Shop", access: "sql" }] },
       "/api/folders": { folders },
       "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
-      "/api/library/archive": { items: [{ kind: "question", id: id(9), name: "Old numbers", owner: author, connection: { id: "c1", name: "Shop" }, updated_at: shared.updated_at, archived_at: shared.updated_at, archived_by: { id: "u2", name: "Bo" } }] },
+      "/api/library/archive": { items: archive },
       [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" } }),
       [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }] },
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
@@ -167,7 +176,9 @@ describe("several items", () => {
     expect(screen.getByText("2 items chosen")).toBeDefined();
     press("Move to a folder");
     const field = await screen.findByLabelText<HTMLSelectElement>("Folder");
-    expect(field.value).toBe(topFolder);
+    // They are in different folders, so none is suggested.
+    expect(field.value).toBe("");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move" }).disabled).toBe(true);
     fireEvent.change(field, { target: { value: stock } });
     press("Move");
     await waitFor(() => {
@@ -211,9 +222,46 @@ describe("the personal folder", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Choose Plans" }));
     press("Change the owner");
     fireEvent.change(await screen.findByLabelText("New owner"), { target: { value: "u2" } });
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Change the owner" }));
+    const give = within(screen.getByRole("dialog")).getByRole<HTMLButtonElement>("button", { name: "Change the owner" });
+    await waitFor(() => { expect(give.disabled).toBe(false); });
+    fireEvent.click(give);
     expect(await screen.findByText("Plans belongs to Bo now.")).toBeDefined();
-    expect(requests[0]?.body).toEqual({ items: [{ kind: "dashboard", id: id(9) }], owner_id: "u2", with_questions: true });
+    expect(requests[1]?.body).toEqual({ items: [{ kind: "dashboard", id: id(9) }], owner_id: "u2", with_questions: true });
+  });
+
+  it("says before it is given away what goes along and what is copied", async () => {
+    preview = { moved: [{ id: id(1), name: "Costs" }], copied: [{ id: id(2), name: "Margins" }, { id: id(3), name: "Wages" }] };
+    refuse["/api/library/transfer/preview"] = { status: 500, code: "internal_error", message: "It broke." };
+    open("/library?folder=personal");
+    await table("Personal");
+    press("Actions for Draft");
+    press("Give to someone else", "menuitem");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("It could not be found out what goes along. It broke.")).toBeDefined();
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Change the owner" }).disabled).toBe(true);
+    refuse = {};
+    press("Try again");
+    expect(await dialog.findByText("This private question goes along: Costs.")).toBeDefined();
+    expect(dialog.getByText(/^The new owner gets copies of these private questions, .* needs them: Margins, Wages\.$/)).toBeDefined();
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Change the owner" }).disabled).toBe(false);
+  });
+
+  it("is found from the top with a search or a filter, and marked", async () => {
+    open("/library?author=u1");
+    const all = await table("Library");
+    expect(names(all)).toEqual(["Draft", "Orders", "Overview", "Pallets", "Returns", "Rome"]);
+    expect(within(within(all).getByRole("rowheader", { name: /Draft/ })).getByText("Private")).toBeDefined();
+    expect(within(all).getAllByText("Private")).toHaveLength(1);
+    cleanup();
+    open("/library?search=draft");
+    expect(names(await table("Library"))).toEqual(["Draft"]);
+    cleanup();
+    // It is in no folder of the team, and what is at the top is only what is there.
+    open(`/library?folder=${sales}&author=u1`);
+    expect(names(await table("Sales"))).toEqual(["Orders", "Returns", "Rome"]);
+    cleanup();
+    open("/library");
+    expect(names(await table("Library"))).not.toContain("Draft");
   });
 
   it("of others is not offered to editors", async () => {
@@ -224,7 +272,92 @@ describe("the personal folder", () => {
   });
 });
 
+it("suggests the folder where something is, and moves it only to another one", async () => {
+  localStorage.setItem("plotgres.folder.u1", stock);
+  open(`/library?folder=${sales}`);
+  await table("Sales");
+  press("Actions for Orders");
+  press("Move to a folder", "menuitem");
+  const field = await screen.findByLabelText<HTMLSelectElement>("Folder");
+  const move = () => screen.getByRole<HTMLButtonElement>("button", { name: "Move" });
+  expect(field.value).toBe(sales);
+  expect(move().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: italy } });
+  expect(move().disabled).toBe(false);
+  fireEvent.change(field, { target: { value: sales } });
+  expect(move().disabled).toBe(true);
+});
+
 describe("the archive", () => {
+  it("keeps unsaved changes until something is deleted for good", async () => {
+    const key = `plotgres.draft.u1.${id(6)}`;
+    sessionStorage.setItem(key, JSON.stringify({ connectionId: "c1", name: "Orders", sql: "select 2" }));
+    sessionStorage.setItem(`plotgres.draft.u1.${id(9)}`, JSON.stringify({ connectionId: "c1", name: "Old numbers", sql: "select 3" }));
+    open(`/library?folder=${sales}`);
+    await table("Sales");
+    press("Actions for Orders");
+    press("Delete", "menuitem");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete question" }));
+    expect(await screen.findByText("Orders is in the archive now.")).toBeDefined();
+    expect(sessionStorage.getItem(key)).toContain("select 2");
+    fireEvent.click(screen.getByRole("link", { name: "Archive" }));
+    await table("Archive");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old numbers" }));
+    press("Delete for good");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete question" }));
+    expect(await screen.findByText("Old numbers was deleted for good.")).toBeDefined();
+    expect(sessionStorage.getItem(`plotgres.draft.u1.${id(9)}`)).toBeNull();
+    expect(sessionStorage.getItem(key)).toContain("select 2");
+  });
+
+  it("has the right words for several items", async () => {
+    archive = [...archive, { ...archive[0], id: id(1), name: "Older numbers" }, { ...archive[0], kind: "dashboard", id: id(2), name: "Old board", connection: null }];
+    open(`/library?folder=${sales}&search=r`);
+    await table("Sales");
+    const ask = async (button: string, ...chosen: string[]) => {
+      for (const name of chosen) {
+        fireEvent.click(screen.getByRole("checkbox", { name: `Choose ${name}` }));
+      }
+      press(button);
+      return screen.findByRole("alertdialog");
+    };
+    const mixed = await ask("Delete", "Orders", "Rome");
+    expect(within(mixed).getByRole("heading").textContent).toBe("Delete 2 items?");
+    expect(mixed.textContent).toContain("You can restore them from the archive of the library. Until then, the cards of the question say that it is in the archive, and its schedule and alerts stand still.");
+    fireEvent.click(within(mixed).getByRole("button", { name: "Delete items" }));
+    expect(await screen.findByText("2 items are in the archive now.")).toBeDefined();
+    fireEvent.click(screen.getByRole("link", { name: "Archive" }));
+    await table("Archive");
+    const board = await ask("Delete for good", "Old board");
+    expect(within(board).getByText("This cannot be undone.")).toBeDefined();
+    press("Cancel");
+    const questions = await (async () => {
+      fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old board" }));
+      return ask("Delete for good", "Old numbers", "Older numbers");
+    })();
+    expect(within(questions).getByRole("heading").textContent).toBe("Delete 2 questions?");
+    expect(questions.textContent).toContain("say that they are gone. Their schedules and all alerts on them are deleted too.");
+    fireEvent.click(within(questions).getByRole("button", { name: "Delete questions" }));
+    expect(await screen.findByText("2 questions were deleted for good.")).toBeDefined();
+  });
+
+  it("asks what happens to a private question whose dashboard was shared meanwhile", async () => {
+    refuse["/api/library/restore"] = { status: 409, code: "restored_question_private", message: "Old numbers is private, and the dashboard Sales was shared meanwhile." };
+    open("/library?view=archive");
+    await table("Archive");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Old numbers" }));
+    press("Restore");
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Restore Old numbers?" }));
+    expect(dialog.getByText(/the dashboard Sales was shared meanwhile/)).toBeDefined();
+    expect(dialog.getByRole<HTMLInputElement>("radio", { name: /^Keep it private/ }).checked).toBe(true);
+    fireEvent.click(dialog.getByRole("radio", { name: /^Share it/ }));
+    refuse = {};
+    fireEvent.click(dialog.getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText("Old numbers is back.")).toBeDefined();
+    expect(requests[1]?.body).toEqual({ items: [{ kind: "question", id: id(9) }], private_questions: "share" });
+    await waitFor(() => { expect(screen.queryByRole("alertdialog")).toBeNull(); });
+  });
+
   it("gets several items at once, and gives them back", async () => {
     open("/library?view=mine");
     await table("Mine");
@@ -317,6 +450,15 @@ describe("tags", () => {
     expect(screen.getByRole("button", { name: "Remove the tag money" })).toBeDefined();
     press("Create dashboard");
     await waitFor(() => { expect(requests[0]?.body).toMatchObject({ folder_id: italy, tags: ["money", "weekly"] }); });
+  });
+
+  it("that are removed count as entered before the dialog closes", async () => {
+    render(<Dialog open title="Rename" onClose={() => undefined}><TagsField defaultValue={["daily", "money"]} /></Dialog>);
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove the tag daily" }));
+    fireEvent.pointerDown(dialog, { clientX: 5, clientY: 5 });
+    fireEvent.click(dialog, { clientX: 5, clientY: 5 });
+    expect(await screen.findByRole("alertdialog", { name: "Close without saving?" })).toBeDefined();
   });
 
   it("become one only after the administrator pressed again", async () => {

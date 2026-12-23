@@ -60,12 +60,12 @@ function toCardInput({ id, kind, status, title = "", body = "", question, mappin
 export const idsOf = (filters: readonly DashboardFilter[]): readonly string[] => filters.flatMap(({ id }) => (id === undefined ? [] : [id]));
 
 export function toDashboardInput(
-  { filters, known = [], ...details }: EditedDetails,
+  { filters, known = [], knownTags, ...details }: EditedDetails,
   cards: readonly EditedCard[],
   version: number,
 ): DashboardInput {
   const sent = filters?.map(({ id, name, label, type, default_value }) => ({ ...(id === undefined ? {} : { id }), name, label, type, default_value }));
-  return { ...details, ...(sent === undefined ? {} : { filters: sent, known_filters: known }), version, cards: cards.map(toCardInput).filter((card) => card !== undefined) };
+  return { ...details, ...(knownTags === undefined ? {} : { known_tags: knownTags }), ...(sent === undefined ? {} : { filters: sent, known_filters: known }), version, cards: cards.map(toCardInput).filter((card) => card !== undefined) };
 }
 
 /**

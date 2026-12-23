@@ -8,9 +8,18 @@ import { useKnownTags } from "./library";
 /** The tags of a form that has this field, also one that was typed and not added yet. */
 export const tagsOf = (values: FormData): string[] => [...new Set(values.getAll("tags").flatMap((tag) => (typeof tag === "string" ? clean(tag) : [])))].sort();
 
-/** What nobody changed is not sent, because an administrator can have given a tag another name since. */
-export function withoutSameTags<Input extends { tags?: readonly string[] }>(input: Input, before: readonly string[] | undefined): Input {
-  return input.tags?.join("\n") === before?.join("\n") ? { ...input, tags: undefined } : input;
+/**
+ * What nobody changed is not sent, because an administrator can have given a tag another name since. `before` is for
+ * a draft that does not know from which tags it began.
+ */
+export function withoutSameTags<Input extends { tags?: readonly string[]; known_tags?: readonly string[] }>(input: Input, before: readonly string[] | undefined): Input {
+  return input.tags?.join("\n") === (input.known_tags ?? before)?.join("\n") ? { ...input, tags: undefined, known_tags: undefined } : input;
+}
+
+/** For the end of a message: which tags the server left out, because nothing has them under this name any more. */
+export function noteLostTags(sent: readonly string[] | undefined, saved: readonly string[]): string {
+  const lost = (sent ?? []).filter((tag) => !saved.includes(tag));
+  return lost.length === 0 ? "" : ` Without ${lost.length === 1 ? "a tag that was" : "tags that were"} renamed or removed meanwhile: ${lost.join(", ")}.`;
 }
 
 const clean = (text: string) => text.split(",").map((tag) => tag.trim().toLowerCase()).filter((tag) => tag !== "");
@@ -27,6 +36,13 @@ export function TagsField({ defaultValue }: { defaultValue: readonly string[] })
     setTags((current) => [...new Set([...current, ...clean(more)])]);
     setText("");
   };
+  const remove = (gone: string | undefined) => {
+    if (gone !== undefined) {
+      setTags(tags.filter((tag) => tag !== gone));
+      // A dialog asks before it loses this, and the form takes back an error about the tags.
+      input.current?.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
   return (
     <div className={styles.field}>
       <label htmlFor={id} className={styles.label}>Tags<span> (optional)</span></label>
@@ -34,7 +50,7 @@ export function TagsField({ defaultValue }: { defaultValue: readonly string[] })
         {tags.map((tag) => (
           <span key={tag} className={styles.tag}>
             {tag}
-            <button type="button" aria-label={`Remove the tag ${tag}`} onClick={() => { setTags(tags.filter((other) => other !== tag)); input.current?.focus(); }}>
+            <button type="button" aria-label={`Remove the tag ${tag}`} onClick={() => { remove(tag); input.current?.focus(); }}>
               <Icon name="close" size={10} />
             </button>
             <input type="hidden" name="tags" value={tag} />
@@ -64,7 +80,7 @@ export function TagsField({ defaultValue }: { defaultValue: readonly string[] })
               event.preventDefault(); // It would save the form.
               add(text);
             } else if (event.key === "Backspace" && text === "") {
-              setTags(tags.slice(0, -1));
+              remove(tags.at(-1));
             }
           }}
         />

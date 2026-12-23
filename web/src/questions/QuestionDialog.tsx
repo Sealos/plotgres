@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toFormErrors } from "../api/failures";
 import { FolderField } from "../app/FolderField";
 import { useLatest } from "../app/late";
-import { visualizationNames } from "../app/library";
+import { useFolders, visualizationNames } from "../app/library";
 import { TagsField, tagsOf } from "../app/TagsField";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf } from "../ui";
 import type { Draft } from "./draft";
@@ -42,6 +42,7 @@ function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart,
   const pending = submitted || saving;
   const [errors, setErrors] = useState<FormErrors>();
   const attempt = useLatest();
+  const places = useFolders();
   return (
     <Form
       pending={pending}
@@ -75,7 +76,7 @@ function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart,
       <FormFields saving={pending}>
         <TextField name="name" label="Name" autoComplete="off" defaultValue={draft.name} data-autofocus />
         <TextArea name="description" label="Description" optional rows={2} defaultValue={draft.description} />
-        {isNew && <FolderField defaultValue={folderId} />}
+        {isNew && <FolderField places={places} defaultValue={folderId} />}
         <TagsField defaultValue={draft.tags} />
         <Select
           name="showAs"
@@ -93,7 +94,7 @@ function QuestionForm<D extends Draft>({ draft, isNew, folderId, shownAs, chart,
         />
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending}>Save question</Button>{" "}
+        <Button type="submit" variant="primary" pending={pending} disabled={isNew && !places.isLoaded}>Save question</Button>{" "}
         <Button variant="quiet" onClick={onClose}>Cancel</Button>
       </div>
     </Form>

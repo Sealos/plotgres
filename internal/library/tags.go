@@ -50,10 +50,37 @@ func TagsOf(kind Kind, id string) string {
 	return "ARRAY(SELECT t.name FROM plotgres." + string(kind) + "_tags t WHERE t." + string(kind) + "_id = " + id + ` ORDER BY t.name COLLATE "C")`
 }
 
-// WriteTags replaces the tags of an item. They must be clean.
-func WriteTags(ctx context.Context, tx pgx.Tx, kind Kind, id string, tags []string) error {
+// WriteTags replaces the tags of an item. They must be clean. known are those from which the person began, or nil if
+// the client does not say. A known one that is gone since got another name or was removed, so it does not come back,
+// and one that the item got since stays. For a new item, only what nothing has any more is gone.
+func WriteTags(ctx context.Context, tx pgx.Tx, kind Kind, id string, isNew bool, tags, known []string) error {
 	_, reference := kind.table()
 	table := "plotgres." + string(kind) + "_tags"
+	if known != nil {
+		now := "SELECT name FROM " + table + " WHERE " + reference + " = $1"
+		if isNew {
+			now = "SELECT name FROM plotgres.question_tags WHERE $1::uuid IS NOT NULL UNION SELECT name FROM plotgres.dashboard_tags"
+		}
+		rows, _ := tx.Query(ctx, now, id)
+		present, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("find the present tags: %w", err)
+		}
+		merged := []string{}
+		for _, tag := range tags {
+			if slices.Contains(present, tag) || !slices.Contains(known, tag) {
+				merged = append(merged, tag)
+			}
+		}
+		for _, tag := range present {
+			if !isNew && !slices.Contains(known, tag) {
+				merged = append(merged, tag)
+			}
+		}
+		if tags, err = CleanTags(merged); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE "+reference+" = $1", id); err != nil {
 		return fmt.Errorf("remove tags: %w", err)
 	}

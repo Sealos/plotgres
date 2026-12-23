@@ -13,6 +13,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -281,8 +282,7 @@ func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, user server.User) e
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1::text, 0))", user.ID); err != nil {
 		return fmt.Errorf("lock the schedules of a person: %w", err)
 	}
-	var count int
-	err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.schedules WHERE owner_id = $1 AND kind = $2", user.ID, kindName).Scan(&count)
+	count, err := library.CountSchedules(ctx, tx, user, "plotgres.question_schedules")
 	if err != nil {
 		return fmt.Errorf("count the schedules of a person: %w", err)
 	}

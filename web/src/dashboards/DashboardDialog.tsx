@@ -5,6 +5,7 @@ import type { Dashboard } from "../api/types";
 import { FolderField } from "../app/FolderField";
 import { noteFolder } from "../app/folders";
 import { useLatest, usePageNavigate } from "../app/late";
+import { useFolders } from "../app/library";
 import { TagsField, tagsOf } from "../app/TagsField";
 import { useSession } from "../session/session";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf, useToast } from "../ui";
@@ -15,6 +16,8 @@ export interface DashboardDetails {
   refresh_seconds: number | null;
   /** Absent in a draft from before there were tags. */
   tags?: readonly string[];
+  /** The saved ones from which this person began. */
+  knownTags?: readonly string[] | undefined;
   /** Only for a new dashboard. */
   folder_id?: string;
 }
@@ -85,6 +88,7 @@ const intervals: readonly { seconds: number; label: string }[] = [
 function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, onClose }: Omit<DetailsDialogProps, "open" | "title">) {
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
+  const places = useFolders();
   const { refresh_seconds: current } = details;
   const options = intervals.some(({ seconds }) => seconds === current) || current === null
     ? intervals
@@ -123,7 +127,7 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
       <FormFields saving={pending}>
         <TextField name="name" label="Name" autoComplete="off" defaultValue={details.name} data-autofocus />
         <TextArea name="description" label="Description" optional rows={2} defaultValue={details.description} />
-        {asksForFolder && <FolderField />}
+        {asksForFolder && <FolderField places={places} />}
         <TagsField defaultValue={details.tags ?? []} />
         <Select
           name="refresh"
@@ -134,7 +138,7 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
         />
       </FormFields>
       <div>
-        <Button type="submit" variant="primary" pending={pending}>{confirmLabel}</Button>{" "}
+        <Button type="submit" variant="primary" pending={pending} disabled={asksForFolder && !places.isLoaded}>{confirmLabel}</Button>{" "}
         <Button variant="quiet" onClick={onClose}>Cancel</Button>
       </div>
     </Form>

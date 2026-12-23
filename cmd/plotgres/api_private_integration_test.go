@@ -239,6 +239,81 @@ func TestPrivacyUnderTwoChanges(t *testing.T) {
 	}
 }
 
+// Giving a private dashboard away takes only those private questions along that nothing else of the old owner needs.
+func TestGivingAwayLeavesWhatIsNeeded(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)))
+	a.execData("CREATE TABLE visits (city text, n integer); GRANT SELECT ON visits TO " + a.reader)
+	connection := a.connection()
+	owner, heir := a.sql(connection, "Owner"), a.sql(connection, "Heir")
+	private := func(name string) string {
+		return owner.send("POST", "/api/questions", questionOn(connection, "SELECT {{n}}::int AS n", "name", name, "description", "About "+name, "folder_id", library.Personal, "tags", []string{"money"},
+			"parameters", []object{{"name": "n", "label": "Number", "type": "integer", "default_value": "7", "required": true}})).want(http.StatusCreated).id()
+	}
+	only, elsewhere, archived, scheduled, watched := private("Only"), private("Elsewhere"), private("Archived"), private("Scheduled"), private("Watched")
+	built := owner.send("POST", "/api/questions", object{"connection_id": connection, "name": "Built", "kind": "builder", "folder_id": library.Personal, "parameters": []object{}, "visualization": object{"type": "table"},
+		"definition": object{"source": object{"alias": "visits", "schema": "public", "table": "visits"}, "columns": []object{{"aggregate": "count"}}}}).want(http.StatusCreated).id()
+	cards := []object{}
+	for i, id := range []string{only, elsewhere, archived, scheduled, watched, built} {
+		cards = append(cards, with(cardFor(id), "y", i*4))
+	}
+	given := owner.dashboardIn(library.Personal, cards...)
+	kept := owner.dashboardIn(library.Personal, with(cards[1], "y", 0), with(cards[5], "y", 4))
+	owner.send("DELETE", "/api/dashboards/"+owner.dashboardIn(library.Personal, with(cards[2], "y", 0)), nil).want(http.StatusNoContent)
+	owner.schedule(scheduled, daily)
+	owner.alert(watched, returnsRows)
+
+	names := func(list any) string {
+		var all []string
+		for _, q := range list.([]any) {
+			all = append(all, q.(object)["name"].(string))
+		}
+		return strings.Join(all, " ")
+	}
+	heir.send("POST", "/api/library/transfer/preview", these(ref("dashboard", given))).wantError(http.StatusNotFound, "not_found")
+	preview := owner.send("POST", "/api/library/transfer/preview", these(ref("dashboard", given))).want(http.StatusOK).decode()
+	if moved, copied := names(preview["moved"]), names(preview["copied"]); moved != "Only" || copied != "Archived Built Elsewhere Scheduled Watched" {
+		t.Errorf("moved %q, copied %q", moved, copied)
+	}
+	// To oneself, nothing happens.
+	owner.send("POST", "/api/library/transfer", object{"items": []object{ref("dashboard", given)}, "owner_id": owner.id, "with_questions": true}).want(http.StatusNoContent)
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions"); n != 6 {
+		t.Errorf("there are %d questions", n)
+	}
+	owner.send("POST", "/api/library/transfer", object{"items": []object{ref("dashboard", given)}, "owner_id": heir.id, "with_questions": true}).want(http.StatusNoContent)
+
+	for name, id := range map[string]string{"elsewhere": elsewhere, "archived": archived, "scheduled": scheduled, "watched": watched, "built": built} {
+		if owner.listed("question", id) == nil {
+			t.Errorf("the old owner lost the question %s", name)
+		}
+	}
+	if owner.listed("question", only) != nil || heir.listed("question", only) == nil {
+		t.Error("what nothing else needs did not go along")
+	}
+	for _, card := range cardsOf(owner.send("GET", "/api/dashboards/"+kept, nil).want(http.StatusOK).decode()) {
+		if card["status"] != "ready" {
+			t.Errorf("a card of the old owner is %v", card)
+		}
+	}
+	for i, card := range cardsOf(heir.send("GET", "/api/dashboards/"+given, nil).want(http.StatusOK).decode()) {
+		q, ready := card["question"].(object)
+		if !ready || q["owner"].(object)["id"] != heir.id || q["folder_id"] != library.Personal || q["created_by"].(object)["id"] != owner.id {
+			t.Fatalf("card %d of the new owner is %v", i, card)
+		}
+		id := q["id"].(string)
+		if q["name"] != "Built" {
+			if whole := heir.send("GET", "/api/questions/"+id, nil).decode(); whole["description"] != "About "+q["name"].(string) || fmt.Sprint(whole["tags"]) != "[money]" ||
+				whole["sql"] != "SELECT {{n}}::int AS n" || len(whole["parameters"].([]any)) != 1 {
+				t.Errorf("the copy is %v", whole)
+			}
+		}
+		answer := heir.send("POST", "/api/dashboards/"+given+"/cards/"+card["id"].(string)+"/run", object{})
+		if failed := parse(t, answer.want(http.StatusOK).body).failure(); failed != nil {
+			t.Errorf("the card %v fails: %v", q["name"], failed)
+		}
+	}
+}
+
 func TestTakingOver(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

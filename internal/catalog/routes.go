@@ -57,7 +57,7 @@ func (s *Service) read(r *http.Request, read func(*Cache, context.Context, strin
 	if err != nil {
 		return nil, err
 	}
-	err = s.recheck.Read(r, s.db, id, access.Explore, func(r *http.Request, _ access.Level) (err error) {
+	err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
 		catalog, err = s.load(r, id, read)
 		return err
 	})
@@ -103,7 +103,7 @@ func (s *Service) jsonKeys(w http.ResponseWriter, r *http.Request) {
 	var keys *JSONKeys
 	id, err := access.PathID(r, "id")
 	if err == nil {
-		err = s.recheck.Read(r, s.db, id, access.Explore, func(r *http.Request, _ access.Level) (err error) {
+		err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
 			keys, err = s.keysAt(r, id, in)
 			return err
 		})

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testsmtp"
@@ -153,9 +154,57 @@ func TestPrivacyOfTheArchive(t *testing.T) {
 	owner.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", shared))).wantError(http.StatusConflict, "on_shared_dashboard")
 	// The question on the dashboard is in the archive, so it can be shared, and the question cannot come back then.
 	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("dashboard", own))).want(http.StatusNoContent)
-	owner.send("POST", "/api/library/restore", these(ref("question", private))).wantError(http.StatusConflict, "on_shared_dashboard")
+	owner.send("POST", "/api/library/restore", these(ref("question", private))).wantError(http.StatusConflict, "restored_question_private")
 	owner.send("PUT", "/api/dashboards/"+own, object{"name": "D", "version": 1, "cards": []any{}}).want(http.StatusOK)
 	owner.send("POST", "/api/library/restore", these(ref("question", private))).want(http.StatusNoContent)
+}
+
+// A private question can come back to a dashboard that was shared meanwhile. The person decides what gives way.
+func TestRestoringAPrivateQuestionOfASharedDashboard(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner, colleague := a.sql(connection, "Owner"), a.sql(connection, "Colleague")
+	folder := owner.folder("Sales", nil)
+	prepare := func() (question, dashboard string) {
+		question = owner.questionIn(library.Personal, connection)
+		dashboard = owner.dashboardIn(library.Personal, cardFor(question), object{"kind": "text", "body": "Stays", "x": 0, "y": 9, "width": 4, "height": 2})
+		owner.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+		owner.send("POST", "/api/library/move", moveTo(folder, ref("dashboard", dashboard))).want(http.StatusNoContent)
+		return question, dashboard
+	}
+	restore := func(question, choice string) answer {
+		return owner.send("POST", "/api/library/restore", with(these(ref("question", question)), "private_questions", choice))
+	}
+
+	question, dashboard := prepare()
+	refused := restore(question, "")
+	refused.wantError(http.StatusConflict, "restored_question_private")
+	if !strings.Contains(refused.body, "was shared meanwhile") || strings.Contains(refused.body, "before you make it private") {
+		t.Errorf("the refusal is %s", refused.body)
+	}
+	restore(question, "other").wantError(http.StatusUnprocessableEntity, "invalid_private_questions")
+	if len(owner.archived()) != 1 {
+		t.Error("a refusal restored it")
+	}
+	restore(question, "share").want(http.StatusNoContent)
+	if got := colleague.listed("question", question); got == nil || got["folder_id"] != folder {
+		t.Errorf("the shared question is %v", got)
+	}
+	if status := cardsOf(colleague.send("GET", "/api/dashboards/"+dashboard, nil).decode())[0]["status"]; status != "ready" {
+		t.Errorf("the card is %v", status)
+	}
+
+	question, dashboard = prepare()
+	before := colleague.send("GET", "/api/dashboards/"+dashboard, nil).decode()
+	restore(question, "remove").want(http.StatusNoContent)
+	if got := owner.listed("question", question); got == nil || got["folder_id"] != library.Personal || colleague.listed("question", question) != nil {
+		t.Errorf("the private question is %v", got)
+	}
+	after := colleague.send("GET", "/api/dashboards/"+dashboard, nil).decode()
+	if cards := cardsOf(after); len(cards) != 1 || cards[0]["body"] != "Stays" || after["version"].(float64) != before["version"].(float64)+1 {
+		t.Errorf("the dashboard is %v", after)
+	}
 }
 
 // A folder can be deleted with what is in it, except for what the person may not delete.
@@ -183,6 +232,41 @@ func TestArchivingAFolder(t *testing.T) {
 	if got := editor.listed("question", question)["folder_id"]; got != library.Top {
 		t.Errorf("restored into %v", got)
 	}
+}
+
+// What stands still, or what its owner cannot find any more to remove it, does not use up the limits.
+func TestLimitsCountOnlyWhatTheOwnerCanSee(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)), func(c *config.Config) { c.SchedulesPerUser, c.AlertsPerUser = 1, 1 })
+	connection, other := a.connection(), a.connection()
+	owner := a.sql(connection, "Owner")
+	a.grant(other, owner, access.SQL)
+	use := func(connection string) (question string) {
+		question = a.question(connection, "SELECT 1 AS n")
+		owner.schedule(question, daily)
+		owner.alert(question, returnsRows)
+		return question
+	}
+	full := func(when string) {
+		next := "/api/questions/" + a.question(connection, "SELECT 2 AS n")
+		if got := owner.send("PUT", next+"/schedule", daily).failure(); !strings.Contains(got, "too_many_schedules") {
+			t.Errorf("%s: %s", when, got)
+		}
+		if got := owner.send("POST", next+"/alerts", returnsRows).failure(); !strings.Contains(got, "too_many_alerts") {
+			t.Errorf("%s: %s", when, got)
+		}
+	}
+	question := use(connection)
+	full("at first")
+	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
+	question = use(connection)
+	full("after one went to the archive")
+	a.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("question", question))).want(http.StatusNoContent)
+	use(other)
+	full("after one became private to someone else")
+	a.grant(other, owner, access.None)
+	use(connection)
+	full("after the access to one ended")
 }
 
 func TestFavouritesUsageAndAuthors(t *testing.T) {
@@ -228,17 +312,18 @@ func TestFavouritesUsageAndAuthors(t *testing.T) {
 	}
 }
 
-// A run that ends after its question went to the archive stores nothing there.
+// A run ends when its question goes to the archive, and stores nothing there.
 func TestARunThatEndsInTheArchive(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
+	a.work()
 	connection := a.connection()
-	question := a.question(connection, "SELECT 1 FROM pg_sleep(2)")
+	question := a.question(connection, "SELECT 1 FROM pg_sleep(60)")
 	a.admin.schedule(question, daily)
 	running := a.admin.start(t.Context(), "POST", "/api/questions/"+question+"/run", object{})
 	a.awaitActive(1)
 	a.admin.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
-	if r := parse(t, readAll(t, running)); len(r.rows) != 1 {
+	if r := parse(t, readAll(t, running)); r.failure() == nil {
 		t.Errorf("the run ended with %v", r.last)
 	}
 	a.await("the end of the execution", func() bool {

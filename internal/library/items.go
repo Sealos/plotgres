@@ -19,6 +19,9 @@ import (
 // maxItems is how many can be changed with one request.
 const maxItems = 500
 
+// maxCopies is how many questions can be copied with one request.
+const maxCopies = 100
+
 // reference names an item.
 type reference struct {
 	Kind Kind   `json:"kind"`
@@ -58,6 +61,8 @@ type item struct {
 	owner        audit.Named
 	connection   *audit.Named // nil for a dashboard
 	questionKind string
+	// along is whether nobody chose it: it is a private question on a private dashboard that was chosen.
+	along bool
 }
 
 func (i item) target() *audit.Target {
@@ -81,6 +86,7 @@ func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selectio
 	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = ANY ($1) ORDER BY id FOR UPDATE", chosen[Dashboard]); err != nil {
 		return nil, fmt.Errorf("lock dashboards: %w", err)
 	}
+	var along []string
 	if withQuestions {
 		rows, _ := tx.Query(ctx, `
 			SELECT DISTINCT q.id::text FROM plotgres.questions q
@@ -88,11 +94,11 @@ func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selectio
 			JOIN plotgres.dashboards d ON d.id = c.dashboard_id
 			WHERE d.id = ANY ($1) AND q.archived_at IS NULL AND q.folder_id IS NULL AND d.folder_id IS NULL AND q.owner_id = d.owner_id AND (q.owner_id = $2 OR $3) AND q.id <> ALL ($4::uuid[])`,
 			chosen[Dashboard], user.ID, user.Role == server.RoleAdministrator, append([]string{}, chosen[Question]...))
-		more, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
+		var err error
+		if along, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return nil, fmt.Errorf("find the private questions of dashboards: %w", err)
 		}
-		chosen[Question] = append(chosen[Question], more...)
+		chosen[Question] = append(chosen[Question], along...)
 	}
 	// Also those on the dashboards, so that none of them becomes private at the same time.
 	_, err := tx.Exec(ctx, `
@@ -117,7 +123,7 @@ func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selectio
 		var connection audit.Named
 		err = row.Scan(&i.Kind, &i.ID, &i.name, &i.folder, &i.owner.ID, &i.owner.Name, &i.questionKind, &connection.ID, &connection.Name)
 		if i.Kind == Question {
-			i.connection = &connection
+			i.connection, i.along = &connection, slices.Contains(along, i.ID)
 		}
 		return i, err
 	})
@@ -230,6 +236,12 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 		return err
 	}, func(ctx context.Context, tx pgx.Tx, items []item) error {
 		user := server.CurrentUser(ctx)
+		if folderID == nil { // An administrator can take what belongs to others.
+			var err error
+			if items, err = s.leaveNeeded(ctx, tx, items, user); err != nil {
+				return err
+			}
+		}
 		for _, i := range items {
 			var err error
 			switch {
@@ -327,6 +339,11 @@ func (s *Service) transfer(w http.ResponseWriter, r *http.Request) {
 			if i.connection != nil && !levels.Of(i.connection.ID).Allows(access.View) {
 				return server.Invalid("owner_without_access", fmt.Sprintf("%s has no access to the connection of %s.", next.Name, i.name))
 			}
+		}
+		if items, err = s.leaveNeeded(ctx, tx, items, next); err != nil {
+			return err
+		}
+		for _, i := range items {
 			if i.owner.ID == next.ID {
 				continue
 			}
@@ -343,6 +360,103 @@ func (s *Service) transfer(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	s.answer(w, r, "items transferred", err)
+}
+
+// previewTransfer answers with what happens to the private questions on private dashboards when these are given
+// away: some go along, and the new owner gets copies of the others.
+func (s *Service) previewTransfer(w http.ResponseWriter, r *http.Request) {
+	var in together
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	in.WithQuestions = true
+	var answer struct {
+		Moved  []named `json:"moved"`
+		Copied []named `json:"copied"`
+	}
+	err := s.changeItems(r, in, nil, func(ctx context.Context, tx pgx.Tx, items []item) error {
+		for _, i := range items {
+			if !i.belongsTo(server.CurrentUser(ctx)) {
+				return errNotOwner(i)
+			}
+		}
+		needed, err := neededByOwners(ctx, tx, items)
+		answer.Moved, answer.Copied = []named{}, []named{}
+		for _, i := range items {
+			switch {
+			case needed[i.ID]:
+				answer.Copied = append(answer.Copied, named{i.ID, i.name})
+			case i.along:
+				answer.Moved = append(answer.Moved, named{i.ID, i.name})
+			}
+		}
+		return err
+	})
+	if err != nil {
+		s.fail(w, r, fmt.Errorf("preview a transfer: %w", err))
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, answer)
+}
+
+// neededByOwners returns those of the questions that only came along which their owner still needs: for a private
+// dashboard that is not among the items, also one in the archive, for a schedule or for an alert.
+func neededByOwners(ctx context.Context, tx pgx.Tx, items []item) (map[string]bool, error) {
+	along := []string{}
+	for _, i := range items {
+		if i.along {
+			along = append(along, i.ID)
+		}
+	}
+	rows, _ := tx.Query(ctx, `
+		SELECT q.id::text FROM plotgres.questions q WHERE q.id = ANY ($1) AND (
+			EXISTS (SELECT FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id
+				WHERE c.question_id = q.id AND d.folder_id IS NULL AND d.owner_id = q.owner_id AND d.id <> ALL ($2))
+			OR EXISTS (SELECT FROM plotgres.question_schedules t JOIN plotgres.schedules s ON s.id = t.schedule_id
+				WHERE t.question_id = q.id AND s.owner_id = q.owner_id)
+			OR EXISTS (SELECT FROM plotgres.alerts a JOIN plotgres.schedules s ON s.id = a.schedule_id
+				WHERE a.question_id = q.id AND s.owner_id = q.owner_id))`, along, idsOf(items)[Dashboard])
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find what needs private questions: %w", err)
+	}
+	needed := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		needed[id] = true
+	}
+	return needed, nil
+}
+
+// leaveNeeded returns the items that get a new owner. Questions that their owner still needs are not among them:
+// the new owner gets copies, and the dashboards use these.
+func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next server.User) ([]item, error) {
+	needed, err := neededByOwners(ctx, tx, items)
+	if err != nil {
+		return nil, err
+	}
+	dashboards, given, copied := idsOf(items)[Dashboard], []item{}, 0
+	for _, i := range items {
+		if !needed[i.ID] || i.owner.ID == next.ID {
+			given = append(given, i)
+			continue
+		}
+		if copied++; copied > maxCopies {
+			return nil, &server.APIError{Status: http.StatusConflict, Code: "too_many_copies",
+				Message: fmt.Sprintf("%s and more than %d other private questions are needed by something else of their owner, so they would have to be copied. Choose fewer dashboards.", i.name, maxCopies-1)}
+		}
+		id, err := s.content.CopyQuestion(ctx, tx, i.ID, next.ID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE plotgres.cards SET question_id = $2 WHERE question_id = $1 AND dashboard_id = ANY ($3)", i.ID, id, dashboards); err != nil {
+			return nil, fmt.Errorf("use the copy of a question: %w", err)
+		}
+		i.ID = id
+		if err := record(ctx, tx, audit.LibraryTransferred, i, audit.Changed("owner", i.owner.Name, next.Name)); err != nil {
+			return nil, err
+		}
+	}
+	return given, nil
 }
 
 var errInvalidOwner = server.Invalid("invalid_owner", "Choose an active person who is an editor or an administrator.")

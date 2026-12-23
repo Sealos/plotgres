@@ -10,7 +10,7 @@ import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { NotFoundPage } from "../pages/NotFoundPage";
-import { dropDraft, readDraft } from "../session/drafts";
+import { hasNewerDraft, readDraft } from "../session/drafts";
 import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
@@ -235,7 +235,7 @@ function OpenDashboard({
               trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
             >
               {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
-              <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner }} canChange={canEdit} onAct={act} />
+              <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>
           </>
@@ -269,8 +269,8 @@ function OpenDashboard({
         item={deleting ? { path: `/api/dashboards/${dashboard.id}`, name: dashboard.name } : undefined}
         onClose={() => { setDeleting(false); }}
         onDeleted={() => {
-          dropDraft(user.id, draftName, deleted);
-          if (readDraft(user.id, draftName) === null) {
+          // It is still there if the dashboard comes back from the archive.
+          if (!hasNewerDraft(user.id, draftName, deleted)) {
             void navigate("/dashboards", { replace: true });
           } else {
             // The person went on to edit it, which the page then offers as a new one.
@@ -278,7 +278,7 @@ function OpenDashboard({
           }
         }}
       >
-        <ArchiveNote hasQuestion={false} />
+        <ArchiveNote questions={0} dashboards={1} />
       </DeleteDialog>
     </>
   );
