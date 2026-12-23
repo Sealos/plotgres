@@ -246,6 +246,9 @@ func (l *loader) run(ctx context.Context) error {
 	if err := l.foreign(ctx); err != nil {
 		return err
 	}
+	if err := l.parents(ctx); err != nil {
+		return err
+	}
 	if err := l.constraints(ctx); err != nil {
 		return err
 	}
@@ -391,6 +394,35 @@ func (l *loader) relations(ctx context.Context) error {
 	})
 	if err != nil {
 		return fmt.Errorf("read tables: %w", err)
+	}
+	return nil
+}
+
+const parentsSQL = `
+WITH RECURSIVE above(oid, parent) AS (
+	SELECT inhrelid, inhparent FROM pg_inherits WHERE inhrelid = ANY ($1::oid[])
+	UNION
+	SELECT above.oid, i.inhparent FROM above JOIN pg_inherits i ON i.inhrelid = above.parent
+)
+SELECT above.oid, n.nspname::text, c.relname::text
+FROM above JOIN pg_class c ON c.oid = above.parent JOIN pg_namespace n ON n.oid = c.relnamespace
+ORDER BY above.oid, n.nspname, c.relname`
+
+// parents adds to each table those that it is a part of, or inherits from.
+func (l *loader) parents(ctx context.Context) error {
+	var (
+		oid    uint32
+		parent TableName
+	)
+	err := readCatalog(ctx, l.conn, parentsSQL, []any{&oid, &parent.Schema, &parent.Name}, func() error {
+		if l.reserve(4*stringBytes, l.limit) {
+			table := l.table(l.locations[oid])
+			table.PartOf = append(table.PartOf, TableName{l.intern(parent.Schema), l.intern(parent.Name)})
+		}
+		return nil
+	}, slices.Collect(maps.Keys(l.locations)))
+	if err != nil {
+		return fmt.Errorf("read what tables are a part of: %w", err)
 	}
 	return nil
 }
