@@ -58,6 +58,8 @@ test.describe("as an administrator", () => {
     await addGroup(page, "Example Inc.", "Data Team", "Editor: create and change dashboards and questions", connection, "SQL");
     const groups = page.getByRole("table", { name: "Groups", exact: true });
     await expect(groups.getByRole("row", { name: /Data Team/ })).toContainText(`SQL on ${connection.name}`);
+    await page.reload(); // Without the message.
+    await expect(groups).toBeVisible();
     await screenshot(page, "groups-list");
     await groups.getByRole("link", { name: "Everyone" }).click();
     await expect(page.getByText("which an environment variable of the server sets")).toBeVisible();

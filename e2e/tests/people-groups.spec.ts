@@ -1,3 +1,4 @@
+import { expectAccessible } from "../accessibility.ts";
 import { expect, screenshot, signIn, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
 import { elsewhere } from "../people.ts";
@@ -43,7 +44,11 @@ test.describe("as an administrator", () => {
     await page.getByRole("button", { name: "Give access" }).click();
     await expect(page.getByRole("table", { name: "What this group gives" })).toContainText(connection.name);
     await expect(page.getByText("Viewers never get more than View.")).toBeVisible();
+    await page.reload(); // Without the messages.
+    await expect(people).toBeVisible();
+    await expect(page.getByLabel("Connection", { exact: true })).toBeVisible();
     await screenshot(page, "people-groups-page");
+    await expectAccessible(page, async () => { await expect(people).toBeVisible(); });
     expect(await reaches()).toBe("sql");
 
     // Where the access comes from is on the pages of the person and of the connection.
@@ -66,6 +71,7 @@ test.describe("as an administrator", () => {
     expect(await reaches()).toBeUndefined();
 
     await page.goto("/users/groups");
+    await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Groups", exact: true })).toBeVisible(); });
     await page.getByRole("table", { name: "Groups", exact: true }).getByRole("link", { name }).click();
     await page.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByRole("alertdialog")).toContainText("1 person loses at once what only this group gives");
@@ -89,7 +95,7 @@ test.describe("on a phone, as an administrator", () => {
     await library.send("PUT", `/api/people-groups/${id}/connections/${connection.id}`, { access: "explore" });
     for (const [path, name] of [["/users/groups", "list"], [`/users/groups/${id}`, "page"], [`/users/${user.id}/access`, "user"], [`/connections/${connection.id}/access`, "connection"]] as const) {
       await page.goto(path);
-      await expect(page.getByText("Everyone who works in the warehouse").first()).toBeVisible();
+      await expect(page.getByText("Everyone who works in the warehouse").filter({ visible: true }).first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(375);
       await screenshot(page, `people-groups-phone-${name}`);
     }

@@ -25,8 +25,13 @@
 /* The table of the groups goes from side to side, and there it keeps its cells in one line. */
 .gives {
   display: block;
-  max-width: 28rem;
   white-space: normal;
+}
+
+@media (width >= 48rem) {
+  .gives {
+    width: min(28rem, 40vw);
+  }
 }
 
 .levels {
@@ -43,13 +48,18 @@
 }
 
 .people {
-  display: grid;
-  gap: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   max-height: 20rem;
   margin: 0;
   padding: 0;
   overflow: auto;
   border: 0;
+}
+
+.people > * {
+  flex: none;
 }
 
 .give {
