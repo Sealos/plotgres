@@ -3,8 +3,8 @@ name: plotgres
 description: Simply PostgreSQL analytics. One container that uses your existing PostgreSQL.
 type: application
 # Both follow the version of Plotgres and are set by release-please.
-version: 0.1.0 # x-release-please-version
-appVersion: "0.1.0" # x-release-please-version
+version: 0.2.0 # x-release-please-version
+appVersion: "0.2.0" # x-release-please-version
 # The pause before a pod stops needs a feature that is on by default since 1.30.
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/Sealos/plotgres
