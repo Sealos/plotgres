@@ -50,6 +50,12 @@ func CurrentUser(ctx context.Context) User {
 	return user
 }
 
+// WithUser makes CurrentUser return this person for work that no request started, such as a
+// scheduled query. The caller makes sure that they are active.
+func WithUser(ctx context.Context, user User) context.Context {
+	return context.WithValue(ctx, userKey, user)
+}
+
 // permits reports whether a signed-in user with this role satisfies the policy.
 func (a Access) permits(role Role) bool {
 	switch a {

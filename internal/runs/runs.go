@@ -21,6 +21,7 @@ import (
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -38,13 +39,14 @@ type Service struct {
 	queries     *query.Manager
 	compiler    *questions.Compiler
 	history     *history
+	results     *results.Service
 	export      ExportLimits
 }
 
 // New returns a Service that must be closed before queries and db.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	compiler *questions.Compiler, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, compiler, newHistory(db, logger), export}
+	compiler *questions.Compiler, results *results.Service, export ExportLimits) *Service {
+	return &Service{db, logger, connections, queries, compiler, newHistory(db, logger), results, export}
 }
 
 // Routes returns the endpoints of this package.
@@ -98,6 +100,15 @@ type job struct {
 	rebuild func() (questions.Built, error)
 	// export is whether the result becomes a file.
 	export bool
+	// scheduled is whether nobody waits for it, see RunForJob.
+	scheduled bool
+	// source is what a stored result of this job would be about. It is nil if none is stored,
+	// for example because the values are not the default ones.
+	source *results.Source
+	// acceptStored is whether a stored result does instead of a new one, and stored is the one
+	// that is delivered.
+	acceptStored bool
+	stored       *results.Stored
 }
 
 // handler joins what to run with how to deliver it. prepare checks the access of
@@ -189,6 +200,8 @@ func (s *Service) build(r *http.Request, j *job, d builder.Definition, declared 
 
 type valuesInput struct {
 	Values parameters.Values `json:"values"`
+	// Stored accepts the stored result of a scheduled question.
+	Stored bool `json:"stored"`
 }
 
 func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, error) {
@@ -196,7 +209,9 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
 	}
-	return s.saved(r, in.Values, func(pgx.Tx) (string, error) { return access.PathID(r, "id") })
+	j, ok, err := s.saved(r, in.Values, func(pgx.Tx) (string, error) { return access.PathID(r, "id") })
+	j.acceptStored = in.Stored
+	return j, ok, err
 }
 
 func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error) {
@@ -215,22 +230,26 @@ func (s *Service) card(w http.ResponseWriter, r *http.Request) (job, bool, error
 	j, ok, err := s.saved(r, in.Values, func(tx pgx.Tx) (string, error) {
 		return dashboards.QuestionOf(r.Context(), tx, dashboardID, cardID)
 	})
-	j.dashboardID = dashboardID
+	j.dashboardID, j.acceptStored = dashboardID, in.Stored
 	return j, ok, err
 }
 
 // saved runs the question that find names.
 func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx.Tx) (string, error)) (job, bool, error) {
 	var (
-		q     questions.Question
-		level access.Level
+		q      questions.Question
+		level  access.Level
+		source *results.Source
 	)
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
 		id, err := find(tx)
 		if err != nil {
 			return err
 		}
-		q, level, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
+		if q, level, err = questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id); err != nil {
+			return err
+		}
+		source, err = s.results.SourceOf(r.Context(), tx, id)
 		return err
 	})
 	if err != nil {
@@ -239,6 +258,9 @@ func (s *Service) saved(r *http.Request, values parameters.Values, find func(pgx
 	j := job{
 		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind,
 		showSQL: level.Allows(q.Kind.Editing()),
+	}
+	if areDefaults(q.Parameters, values) {
+		j.source = source
 	}
 	if q.Kind == questions.KindBuilder {
 		err := s.build(r, &j, *q.Definition, q.Parameters, values)
@@ -266,30 +288,55 @@ type output interface {
 func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end() // Also after a panic, nothing may be sent once this returns.
-	s.run(w, r, j, b, &ndjson{w: w, batches: b, job: j})
+	if s.deliverStored(w, r, &j, func() output { return &ndjson{w: w, batches: b, job: j} }) {
+		return
+	}
+	out, discard := s.recorded(r.Context(), j, &ndjson{w: w, batches: b, job: j})
+	defer discard()
+	s.run(w, r, j, b, out)
 }
 
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end()
 	j.export = true
+	if s.deliverStored(w, r, &j, func() output { return &csv{w: w, r: r, name: j.name, batches: b} }) {
+		return
+	}
 	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b})
 }
 
 func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches, out output) {
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
-	connection, err := s.connections.Load(ctx, j.connectionID)
+	p, err := s.perform(r, j, out, func() { b.ended.Store(true) })
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return
+	}
+	out.end(p.summary, s.explain(r, j, p.statement, p.id, p.err))
+}
+
+// performed is an execution that ended.
+type performed struct {
+	id        string
+	statement parameters.Statement
+	summary   query.Summary
+	err       error // nil if it succeeded
+}
+
+// perform executes a job for the current user, and calls ended once the query did. It
+// returns an error if there was no execution. Then nothing was delivered.
+func (s *Service) perform(r *http.Request, j job, out output, ended func()) (performed, error) {
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	connection, err := s.connections.Load(ctx, j.connectionID)
+	if err != nil {
+		return performed{}, err
 	}
 	if j.export {
 		connection.RowLimit, connection.ByteLimit = s.export.Rows, s.export.Bytes
 	}
 	id, err := s.history.start(ctx, user, j)
 	if err != nil {
-		server.WriteFailure(w, r, s.logger, err)
-		return
+		return performed{}, err
 	}
 	// Unless it is replaced below, this is what a panic leaves in the history.
 	result := outcome{status: statusCanceled}
@@ -302,8 +349,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		if known := connections.Failure(err); known != nil {
 			err = known
 		}
-		server.WriteFailure(w, r, s.logger, err)
-		return
+		return performed{}, err
 	}
 	defer execution.Close()
 
@@ -311,6 +357,7 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 	request := query.Request{
 		Connection: connection,
 		Dashboard:  j.dashboardID,
+		Background: j.scheduled,
 		// The email, because it is what policies and tables in a company's own
 		// database can know.
 		UserIdentity: user.Email,
@@ -344,11 +391,11 @@ func (s *Service) run(w http.ResponseWriter, r *http.Request, j job, b *batches,
 		}
 	}
 	err = execution.End(ctx, err)
-	b.ended.Store(true)
+	ended()
 	result = outcomeOf(summary, err)
 	// Recorded first, so that whoever sees the end also finds it in the history.
 	s.history.finish(id, result)
-	out.end(summary, s.explain(r, j, statement, id, err))
+	return performed{id, statement, summary, err}, nil
 }
 
 // tryStatements runs the first statement that PostgreSQL accepts, and returns it

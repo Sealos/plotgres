@@ -1,10 +1,11 @@
-// Package secret encrypts the passwords of connections for storage in the
+// Package secret encrypts the passwords of connections, and stored results, for the
 // metadata database.
 package secret
 
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
@@ -18,11 +19,11 @@ import (
 const keySize = 32
 
 var (
-	// ErrUnknownKey means that the key which encrypted a password is neither the
+	// ErrUnknownKey means that the key which encrypted something is neither the
 	// current one nor one of the previous ones.
-	ErrUnknownKey = errors.New("the password was encrypted with a key that is not configured")
+	ErrUnknownKey = errors.New("it was encrypted with a key that is not configured")
 	// ErrDecrypt means that the ciphertext or its binding changed.
-	ErrDecrypt = errors.New("the password cannot be decrypted for this connection")
+	ErrDecrypt = errors.New("what is stored cannot be decrypted for what it belongs to")
 )
 
 // Binding lists the settings that decide where a password is sent. Decryption
@@ -49,29 +50,47 @@ type Keyring struct {
 	// A function, because fmt would print the key schedule inside an AEAD that is
 	// held in a field.
 	aead func(keyID string) cipher.AEAD
+	// derive returns a key that is made from another one, for one purpose. The key must be known.
+	derive func(keyID, purpose string) cipher.AEAD
 }
 
 // NewKeyring returns a keyring. Each key must have 32 bytes.
 func NewKeyring(current config.Secret, previous ...config.Secret) (*Keyring, error) {
 	aeads := make(map[string]cipher.AEAD, 1+len(previous))
+	keys := make(map[string]config.Secret, 1+len(previous))
 	for _, key := range append([]config.Secret{current}, previous...) {
 		if len(key.Reveal()) != keySize {
 			return nil, fmt.Errorf("an encryption key must have %d bytes", keySize)
 		}
-		block, err := aes.NewCipher(key.Reveal())
+		aead, err := newAEAD(key.Reveal())
 		if err != nil {
 			return nil, fmt.Errorf("create the cipher: %w", err)
 		}
-		aead, err := cipher.NewGCMWithRandomNonce(block)
-		if err != nil {
-			return nil, fmt.Errorf("create the cipher: %w", err)
-		}
-		aeads[keyID(key)] = aead
+		aeads[keyID(key)], keys[keyID(key)] = aead, key
 	}
 	return &Keyring{
 		currentID: keyID(current),
 		aead:      func(id string) cipher.AEAD { return aeads[id] },
+		derive: func(id, purpose string) cipher.AEAD {
+			derived, err := hkdf.Key(sha256.New, keys[id].Reveal(), nil, purpose, keySize)
+			if err != nil {
+				panic(err) // Only for a key that is too long.
+			}
+			aead, err := newAEAD(derived)
+			if err != nil {
+				panic(err) // Only for a key of another size.
+			}
+			return aead
+		},
 	}, nil
+}
+
+func newAEAD(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCMWithRandomNonce(block)
 }
 
 // keyID derives a name that reveals nothing about the key, so operators do not

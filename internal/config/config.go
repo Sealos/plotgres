@@ -51,7 +51,14 @@ type Config struct {
 	HistoryDays int
 	HistoryRows int
 	AuditDays   int
-	LogLevel    slog.Level
+	// ResultMegabytes and ResultTotalMegabytes bound one stored result and all together, as
+	// they are stored. ResultDays is how long one is kept.
+	ResultMegabytes      int
+	ResultTotalMegabytes int
+	ResultDays           int
+	// SchedulesPerUser is how many scheduled questions one person can have.
+	SchedulesPerUser int
+	LogLevel         slog.Level
 }
 
 // Load reads the configuration through getenv. The returned error lists every
@@ -59,7 +66,7 @@ type Config struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [13]error
+		errs [18]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -74,6 +81,13 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.HistoryDays, errs[10] = positiveNumber(getenv, "PLOTGRES_HISTORY_DAYS", 90, maxDays)
 	cfg.HistoryRows, errs[11] = positiveNumber(getenv, "PLOTGRES_HISTORY_MAX_ROWS", 500_000, math.MaxInt32)
 	cfg.AuditDays, errs[12] = positiveNumber(getenv, "PLOTGRES_AUDIT_DAYS", 365, maxDays)
+	cfg.ResultMegabytes, errs[13] = positiveNumber(getenv, "PLOTGRES_RESULT_MAX_MEGABYTES", 10, math.MaxInt32)
+	cfg.ResultTotalMegabytes, errs[14] = positiveNumber(getenv, "PLOTGRES_RESULT_TOTAL_MEGABYTES", 1000, math.MaxInt32)
+	cfg.ResultDays, errs[15] = positiveNumber(getenv, "PLOTGRES_RESULT_DAYS", 30, maxDays)
+	cfg.SchedulesPerUser, errs[16] = positiveNumber(getenv, "PLOTGRES_SCHEDULES_PER_USER", 50, math.MaxInt32)
+	if errs[13] == nil && errs[14] == nil && cfg.ResultMegabytes > cfg.ResultTotalMegabytes {
+		errs[17] = errors.New("PLOTGRES_RESULT_MAX_MEGABYTES must not be more than PLOTGRES_RESULT_TOTAL_MEGABYTES")
+	}
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

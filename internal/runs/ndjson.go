@@ -36,14 +36,17 @@ func (o *ndjson) begin(executionID string) {
 	h.Set("Cache-Control", "no-store")
 	// Reverse proxies such as nginx would otherwise collect the rows.
 	h.Set("X-Accel-Buffering", "no")
-	h.Set(executionHeader, executionID)
+	if executionID != "" { // A stored result has none.
+		h.Set(executionHeader, executionID)
+	}
 	o.w.WriteHeader(http.StatusOK)
 	if o.job.questionID != nil {
 		// Not through the batches, which send the first row at once only if it is the first.
 		source, _ := json.Marshal(struct {
-			ConnectionID string `json:"connection_id"`
-			Version      int    `json:"question_version"`
-		}{o.job.connectionID, o.job.version}) // It never fails.
+			ConnectionID string      `json:"connection_id"`
+			Version      int         `json:"question_version"`
+			Stored       *storedBody `json:"stored,omitempty"`
+		}{o.job.connectionID, o.job.version, describeStored(o.job)}) // It never fails.
 		_, _ = o.w.Write(append(source, '\n')) // If this does, so does the next one.
 	}
 	_ = o.batches.controller.Flush()
@@ -56,7 +59,7 @@ func (o *ndjson) Columns(ctx context.Context, columns []query.Column) error {
 		described[i] = columnBody{column.Name, column.Type}
 	}
 	return o.line(struct {
-		ExecutionID string       `json:"execution_id"`
+		ExecutionID string       `json:"execution_id,omitempty"`
 		Columns     []columnBody `json:"columns"`
 	}{o.executionID, described})
 }

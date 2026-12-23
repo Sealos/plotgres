@@ -110,6 +110,10 @@ var policies = map[string]policy{
 	"GET /api/audit-events":                         {server.Administrator, "", 200, at("/api/audit-events", nil)},
 	"GET /api/schedules":                            {server.Administrator, "", 200, at("/api/schedules", nil)},
 	"GET /api/schedule-runs":                        {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
+	"POST /api/schedules/{id}/pause":                {server.Administrator, "", 204, at("/api/schedules/{schedule}/pause", nil)},
+	"GET /api/questions/{id}/schedule":              {server.SignedIn, access.View, 200, at("/api/questions/{question}/schedule", nil)},
+	"PUT /api/questions/{id}/schedule":              {server.Editor, access.SQL, 200, at("/api/questions/{question}/schedule", daily)},
+	"DELETE /api/questions/{id}/schedule":           {server.Editor, access.SQL, 204, at("/api/questions/{question}/schedule", nil)},
 	"POST /api/schedules/{id}/resume":               {server.Administrator, "", 204, at("/api/schedules/{schedule}/resume", nil)},
 	"PUT /api/schedules/{id}/owner":                 {server.Administrator, "", 422, at("/api/schedules/{schedule}/owner", object{})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
@@ -119,11 +123,14 @@ var policies = map[string]policy{
 // builderPolicies are for the same routes when the question was built and not written.
 // Those that are not here do not depend on that.
 var builderPolicies = map[string]policy{
-	"GET /api/questions/{id}":         policies["GET /api/questions/{id}"],
-	"POST /api/questions/{id}/run":    policies["POST /api/questions/{id}/run"],
-	"POST /api/questions/{id}/export": policies["POST /api/questions/{id}/export"],
-	"DELETE /api/questions/{id}":      {server.Editor, access.Explore, 204, at("/api/questions/{question}", nil)},
-	"POST /api/questions":             {server.Editor, access.Explore, 201, func(_ *api, s scene) request { return request{"/api/questions", builtOn(s.connection, countItems)} }},
+	"GET /api/questions/{id}":             policies["GET /api/questions/{id}"],
+	"POST /api/questions/{id}/run":        policies["POST /api/questions/{id}/run"],
+	"POST /api/questions/{id}/export":     policies["POST /api/questions/{id}/export"],
+	"GET /api/questions/{id}/schedule":    policies["GET /api/questions/{id}/schedule"],
+	"PUT /api/questions/{id}/schedule":    {server.Editor, access.Explore, 200, at("/api/questions/{question}/schedule", daily)},
+	"DELETE /api/questions/{id}/schedule": {server.Editor, access.Explore, 204, at("/api/questions/{question}/schedule", nil)},
+	"DELETE /api/questions/{id}":          {server.Editor, access.Explore, 204, at("/api/questions/{question}", nil)},
+	"POST /api/questions":                 {server.Editor, access.Explore, 201, func(_ *api, s scene) request { return request{"/api/questions", builtOn(s.connection, countItems)} }},
 	"PUT /api/questions/{id}": {server.Editor, access.Explore, 200, func(_ *api, s scene) request {
 		return request{"/api/questions/" + s.question, builtOn(s.connection, countItems, "version", 1)}
 	}},
