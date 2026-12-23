@@ -1,6 +1,7 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ParameterInputs, ParameterPanel } from "../editor/Parameters";
+import { type Settling, SettlingContext, useSettling } from "../editor/settling";
 import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from "../editor/SqlEditor";
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
@@ -49,6 +50,8 @@ export interface SqlWorkspaceProps {
   /** The settings of the list of a parameter. The parameters are those in use. */
   list?: (parameter: ParameterDeclaration, all: readonly ParameterDeclaration[], onChange: (changed: ParameterDeclaration) => void) => ReactNode;
 
+  /** Of the page, if it does more with the values than this. */
+  settling?: Settling;
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   /** See QuestionWorkspace. */
@@ -133,8 +136,10 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
   }
   const clearMalformed = () => { setMarked((current) => (current?.malformed === true ? undefined : current)); };
 
-  /** Calls `send` if the parameters allow it, otherwise shows what is wrong. */
-  function check(run: SqlRun, send: (request: SqlRequest) => void) {
+  const own = useSettling();
+  const settling = props.settling ?? own;
+  /** Calls `send` if the parameters allow it, otherwise shows what is wrong. `counted` has the values that count, if there are parameters. */
+  function check(run: SqlRun, counted: ParameterInput | undefined, send: (request: SqlRequest) => void) {
     if (execution.state === "running" || run.sql.trim() === "") {
       return;
     }
@@ -151,7 +156,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
       return;
     }
     clearMalformed();
-    const resolved = resolveParameters(declarationsFor(run.sql, declarations), values);
+    const resolved = resolveParameters(declarationsFor(run.sql, declarations), counted ?? values);
     if (resolved.ok) {
       setSent(run);
       setProblems(undefined);
@@ -166,15 +171,21 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     setProblems(undefined);
     onDeclarationsChange([...declarations.filter(({ name }) => name !== changed.name), changed]);
   };
-  const run = (what: SqlRun) => { check(what, props.onRun); };
+  // What is typed first becomes a value, and changes the page.
+  const latest = useRef({ check, props });
+  useLayoutEffect(() => { latest.current = { check, props }; });
+  const run = (what: SqlRun) => {
+    settling.settle("run", (counted) => { latest.current.check(what, counted, latest.current.props.onRun); });
+  };
   const runCurrent = () => { run(editor.current?.current() ?? { sql, from: 0 }); };
   const explain = (analyze: boolean) => {
-    check(editor.current?.current() ?? { sql, from: 0 }, (request) => props.onExplain?.(request, analyze));
+    const what = editor.current?.current() ?? { sql, from: 0 };
+    settling.settle("plan", (counted) => { latest.current.check(what, counted, (request) => latest.current.props.onExplain?.(request, analyze)); });
   };
   const reportFormat = (message: string) => { toast("error", message); };
 
   return (
-    <>
+    <SettlingContext value={settling.context}>
       <QuestionWorkspace
         title={props.title}
         subtitle={props.subtitle}
@@ -314,6 +325,6 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
           onChange={declare}
         />
       </Dialog>
-    </>
+    </SettlingContext>
   );
 }

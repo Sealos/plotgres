@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
 import { useSchema } from "../connections/useSchema";
+import { takesTyped, useSettling } from "../editor/settling";
 import { ListSettings } from "../lists/ListSettings";
 import { listsOfDraft } from "../lists/load";
 import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
@@ -106,14 +107,20 @@ export function SqlQuestion(props: QuestionEditorProps) {
     setAnswering(newest);
   }
 
-  const runWhole = (action: (request: SqlRequest) => void) => {
-    const resolved = resolveParameters(declarationsFor(draft.sql, draft.declarations), values);
-    if (resolved.ok) {
-      action({ sql: draft.sql, from: 0, values: resolved.values });
-    } else {
-      toast("error", "Some parameters need a value first.");
-    }
+  const settling = useSettling();
+  const exportRows = (counted: ParameterInput | undefined) => {
+    onConnection(() => {
+      const resolved = resolveParameters(declarationsFor(draft.sql, draft.declarations), counted ?? values);
+      if (resolved.ok) {
+        void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, resolved.values, stored) : requestFor("export", { sql: draft.sql, from: 0, values: resolved.values }));
+      } else {
+        toast("error", "Some parameters need a value first.");
+      }
+    });
   };
+  // What is typed first becomes a value, and changes the page.
+  const latest = useRef({ exportRows, save: editing.save });
+  useLayoutEffect(() => { latest.current = { exportRows, save: editing.save }; });
 
   return (
     <>
@@ -167,7 +174,8 @@ export function SqlQuestion(props: QuestionEditorProps) {
         )}
         runLabel={saved?.scheduled === true && !changed ? "Run now" : "Run"}
         onCancel={cancel}
-        onSave={editing.save}
+        onSave={() => { settling.settle("save", () => { latest.current.save(); }); }}
+        settling={settling}
         saving={saving}
         onExplain={(request, analyze) => {
           onConnection(() => {
@@ -204,9 +212,10 @@ export function SqlQuestion(props: QuestionEditorProps) {
         tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
         resultActions={
           <Button
+            {...takesTyped}
             variant="quiet"
             pending={exporting}
-            onClick={() => { onConnection(() => { runWhole((request) => { void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, request.values, stored) : requestFor("export", request)); }); }); }}
+            onClick={() => { settling.settle("export", (counted) => { latest.current.exportRows(counted); }); }}
           >
             Export as CSV
           </Button>

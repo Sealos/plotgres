@@ -138,7 +138,7 @@ describe("an exact match", () => {
     type("Italy");
     await waitFor(() => { expect(names()[0]).toBe("ItalyIT"); });
     fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
-    expect(onChange.mock.calls).toEqual([["IT"]]);
+    await waitFor(() => { expect(onChange.mock.calls).toEqual([["IT"]]); });
   });
 
   it("can be used if a list that allows nothing else is too long to know it", async () => {
@@ -151,6 +151,86 @@ describe("an exact match", () => {
     expect(screen.getByText("The list is too long to search all of it.")).toBeDefined();
     press("Enter");
     await waitFor(() => { expect(onChange.mock.calls).toEqual([["5"]]); });
+  });
+});
+
+describe("a name in a list of numbers", () => {
+  const years: readonly Choice[] = [{ value: "7", label: "2024" }, { value: "8", label: "1999" }, { value: "9", label: "Before 1999" }];
+  const bothKeys = ["Enter", "Mod+Enter"] as const;
+
+  it.each(bothKeys)("comes before the number that was typed, with %s", async (keys) => {
+    const { onChange, names, type, search } = await open({ source: sourceOf(years), type: "integer" });
+    const enter = () => { fireEvent.keyDown(search, { key: "Enter", ctrlKey: keys === "Mod+Enter" }); };
+    type("2024");
+    await waitFor(() => { expect(names()).toEqual(["20247", "Use “2024”"]); });
+    enter();
+    expect(onChange.mock.calls).toEqual([["7"]]);
+  });
+
+  it.each(bothKeys)("is enough by its beginning, but not by what is inside of it, with %s", async (keys) => {
+    const { onChange, names, type, search } = await open({ source: sourceOf(years), type: "integer", multiple: true });
+    type("199");
+    await waitFor(() => { expect(names()).toEqual(["19998", "Add “199”", "Before 19999"]); });
+    fireEvent.keyDown(search, { key: "Enter", ctrlKey: keys === "Mod+Enter" });
+    if (keys === "Enter") {
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    }
+    expect(onChange.mock.calls).toEqual([['["8"]']]);
+  });
+
+  it("does not make a longer number of one that is complete", async () => {
+    const { names, type } = await open({ source: { ...sourceOf(["50", "5000"].map((value) => ({ value, label: value }))), hasLabels: false }, type: "integer" });
+    type("5");
+    await waitFor(() => { expect(names()).toEqual(["Use “5”", "50", "5000"]); });
+  });
+});
+
+describe("the keys that run", () => {
+  it("wait for the list, and take what Enter would take", async () => {
+    const { onChange, type, search } = await open({ source: sourceOf(countries) });
+    type("ital");
+    fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
+    expect(onChange).not.toHaveBeenCalled();
+    await waitFor(() => { expect(onChange.mock.calls).toEqual([["IT"]]); });
+  });
+
+  it("never take a value away", async () => {
+    const { onChange, search, type, names } = await open({ source: sourceOf(countries), multiple: true, value: '["IT"]' });
+    type("italy");
+    await waitFor(() => { expect(names()).toEqual(["ItalyIT", "Add “italy”"]); });
+    fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("take what the arrows moved to", async () => {
+    const { onChange, press, search } = await open({ source: sourceOf(countries), multiple: true, value: '["IT"]' });
+    press("ArrowDown");
+    fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
+    expect(onChange.mock.calls).toEqual([['["IT","DE"]']]);
+  });
+});
+
+describe("a list that somebody may not see", () => {
+  const refused = { ...sourceOf([], { only: true }), hasLabels: false, load: vi.fn(() => Promise.reject(new Error("no access"))) };
+
+  it("says nothing about the default, which always works", async () => {
+    render(<ListField name="c" label="City" type="text" value="" fallback="Rome" multiple={false} source={refused} onChange={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(refused.load).not.toHaveBeenCalled();
+    expect(screen.queryByText(/could not be checked/)).toBeNull();
+  });
+
+  it("says nothing about it if names were asked for", async () => {
+    render(<ListField name="c" label="City" type="text" value="" fallback="Rome" multiple={false} source={{ ...refused, hasLabels: true }} onChange={vi.fn()} />);
+    await waitFor(() => { expect(refused.load).toHaveBeenCalled(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText(/could not be checked/)).toBeNull();
+  });
+
+  it("says that another value could not be checked", async () => {
+    render(<ListField name="c" label="City" type="text" value="Oslo" fallback="Rome" multiple={false} source={refused} onChange={vi.fn()} />);
+    expect(await screen.findByText("It could not be checked whether the list has Oslo.")).toBeDefined();
   });
 });
 

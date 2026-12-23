@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type KeyboardEvent, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, use, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { isAborted } from "../api/errors";
@@ -10,6 +10,7 @@ import { Button, cx, Icon } from "../ui";
 import { Field } from "../ui/fields";
 import styles from "./ListField.module.css";
 import popoverStyles from "./PeriodField.module.css";
+import { type Settled, SettlingContext } from "./settling";
 
 interface ListFieldProps {
   name: string;
@@ -40,18 +41,26 @@ export function ListField({ name, label, type, value, multiple, source, fallback
   const [open, setOpen] = useState(false);
   const popover = useRef<HTMLDivElement>(null);
   const draft = useRef<string>(undefined);
-  const { labels, unchecked } = useLabels(source, valuesIn(value === "" ? (fallback ?? "") : value, multiple));
-  const shown = valuesIn(value === "" ? (fallback ?? "") : value, multiple).map((each) => labels.get(each) ?? each);
+  const usual = valuesIn(fallback ?? "", multiple);
+  const chosen = value === "" ? usual : valuesIn(value, multiple);
+  const { labels, unchecked } = useLabels(source, chosen, usual);
+  const shown = chosen.map((each) => labels.get(each) ?? each);
   const text = shown.length === 0 ? "No value" : shown.length > 3 ? `${shown.slice(0, 2).join(", ")} +${String(shown.length - 2)}` : shown.join(", ");
+  // What is typed can be taken over after the list was asked, and then something else can have changed.
+  const latest = useRef({ value, onChange });
+  useLayoutEffect(() => { latest.current = { value, onChange }; });
   /** Tells what was chosen, once. */
   const commit = () => {
     const next = draft.current;
     draft.current = undefined;
-    if (next !== undefined && next !== value) {
-      onChange(next);
+    if (next !== undefined && next !== latest.current.value) {
+      latest.current.onChange(next);
     }
   };
-  const close = () => { popover.current?.togglePopover(false); };
+  const close = () => {
+    commit(); // Not only when the browser says that it is closed, which it does later.
+    popover.current?.togglePopover(false);
+  };
   return (
     <Field name={name} label={label} optional={optional} error={error} hint={hint ?? (unchecked.length === 0 ? undefined : `It could not be checked whether the list has ${unchecked.slice(0, 3).join(", ")}${unchecked.length > 3 ? " and others" : ""}.`)}>
       {({ className, "aria-invalid": isInvalid, ...control }) => (
@@ -101,7 +110,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
                 key={source?.key}
                 label={label}
                 type={type}
-                chosen={valuesIn(value === "" ? (fallback ?? "") : value, multiple)}
+                chosen={chosen}
                 multiple={multiple}
                 source={source}
                 labels={labels}
@@ -109,7 +118,6 @@ export function ListField({ name, label, type, value, multiple, source, fallback
                 onChange={(next, done) => {
                   draft.current = next === undefined ? "" : fromSentValue(next, multiple);
                   if (done) {
-                    commit(); // Not only when the browser says that it is closed, which it does later.
                     close();
                   }
                 }}
@@ -123,10 +131,14 @@ export function ListField({ name, label, type, value, multiple, source, fallback
   );
 }
 
-/** The labels of the chosen values, as far as they are known, and those that a list which allows no others may not have. */
-function useLabels(source: ChoiceSource | undefined, values: readonly string[]): { labels: ReadonlyMap<string, string>; unchecked: readonly string[] } {
+/**
+ * The labels of the chosen values, as far as they are known, and those that a list which allows no others may not have.
+ * The default always works, so it is not checked: somebody who may not see the list would read about it at each visit.
+ */
+function useLabels(source: ChoiceSource | undefined, values: readonly string[], usual: readonly string[]): { labels: ReadonlyMap<string, string>; unchecked: readonly string[] } {
   const [found, setFound] = useState<{ about: string; labels: ReadonlyMap<string, string>; unchecked: readonly string[] }>();
-  const wanted = source !== undefined && (source.hasLabels || source.only) ? JSON.stringify(values) : "[]";
+  const doubtful = source?.only === true ? values.filter((value) => !usual.includes(value)) : [];
+  const wanted = JSON.stringify(source?.hasLabels === true ? values : doubtful);
   const current = useRef(source);
   useEffect(() => { current.current = source; });
   const key = source?.key ?? "";
@@ -146,7 +158,7 @@ function useLabels(source: ChoiceSource | undefined, values: readonly string[]):
     return () => { controller.abort(); };
   }, [key, wanted]);
   const known = found?.about === key ? found : undefined;
-  return { labels: known?.labels ?? new Map(), unchecked: (known?.unchecked ?? []).filter((value) => source?.only === true && values.includes(value)) };
+  return { labels: known?.labels ?? new Map(), unchecked: (known?.unchecked ?? []).filter((value) => doubtful.includes(value)) };
 }
 
 interface PanelProps {
@@ -166,6 +178,32 @@ interface PanelProps {
 /** What pasted text has several of. A comma can be a part of a text, but not of a number or a date. */
 const separators = (type: ParameterType) => (type === "text" ? /[\n\r\t]+/ : /[\n\r\t,;]+/);
 
+type Option = Choice & { isNew?: boolean };
+
+/** What the list has of a search, with what is most like it first. A long list shows only its beginning, so the exact value is looked up besides. */
+const matches = (found: FoundChoices | undefined, typed: string): readonly Choice[] =>
+  [...(found?.selected ?? []).filter(({ value }) => value === typed && found?.choices.some((choice) => choice.value === value) !== true), ...(found?.choices ?? [])]
+    .sort((a, b) => distance(a, typed) - distance(b, typed));
+
+/** What can be chosen after somebody typed something. Enter, and the keys that run, take the first one. */
+function optionsFor(typed: string, type: ParameterType, only: boolean, found: FoundChoices | undefined): readonly Option[] {
+  const all = matches(found, typed);
+  const isOther = problemWithValue(type, typed) === undefined && !all.some(({ value }) => value === typed) && (!only || found?.unchecked?.includes(typed) === true);
+  if (!isOther) {
+    return all;
+  }
+  const other = { value: typed, label: typed, isNew: true };
+  if (type === "text") {
+    return [...all, other];
+  }
+  // A whole number or a date is complete, and hardly the beginning of another one. But it can be that of a name.
+  const isNamed = ({ value, label }: Choice) => label !== value && label.toLowerCase().startsWith(typed.toLowerCase());
+  return [...all.filter(isNamed), other, ...all.filter((choice) => !isNamed(choice))];
+}
+
+/** How long the keys that run wait for the list, in milliseconds. */
+const patience = 10_000;
+
 function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, clear, onChange, onClose }: PanelProps) {
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
@@ -175,29 +213,20 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
   /** A new list sorts the chosen ones to its beginning. Those chosen since stay where they are. */
   const [first] = useState(chosenBefore);
   const typed = query.trim();
+  const only = source?.only === true;
   const isValue = typed !== "" && problemWithValue(type, typed) === undefined;
   const { found, loading, problem, refresh } = useFound(source, typed, isValue);
   useEffect(() => { field.current?.focus(); }, []);
 
-  const wrong = typed === "" || source?.only === true ? undefined : problemWithValue(type, typed);
-  // What was typed is looked up too, because a long list shows only its beginning. It comes first, so that Enter takes 5 and not 15.
-  const choices = typed === "" ? (found?.choices ?? [])
-    : [...(found?.selected ?? []).filter(({ value }) => value === typed && found?.choices.some((choice) => choice.value === value) !== true), ...(found?.choices ?? [])]
-      .sort((a, b) => distance(a, typed) - distance(b, typed));
-  /** Whether what was typed is a value, although the list does not show it. */
-  const isOther = isValue && !choices.some(({ value }) => value === typed) && (source?.only !== true || found?.unchecked?.includes(typed) === true);
+  const wrong = typed === "" || only ? undefined : problemWithValue(type, typed);
+  const choices = typed === "" ? (found?.choices ?? []) : matches(found, typed);
   const nameOf = (value: string) => choices.find((choice) => choice.value === value)?.label ?? labels.get(value) ?? value;
   const isInFound = (value: string) => choices.some((choice) => choice.value === value);
   // Also those that the shown part of the list does not have, so that each of them can be taken away.
   const kept = typed === "" && multiple ? [...new Set([...first, ...chosen.filter((value) => !isInFound(value))])] : [];
-  const other = isOther && !loading ? [{ value: typed, label: typed, isNew: true }] : [];
-  const options: (Choice & { isNew?: boolean })[] = [
-    // A whole number or a date is complete, and hardly the beginning of another one.
-    ...(type === "text" ? [] : other),
-    ...kept.map((value) => ({ value, label: nameOf(value) })),
-    ...choices.filter(({ value }) => !kept.includes(value)),
-    ...(type === "text" ? other : []),
-  ];
+  const options: readonly Option[] = typed === ""
+    ? [...kept.map((value) => ({ value, label: nameOf(value) })), ...choices.filter(({ value }) => !kept.includes(value))]
+    : optionsFor(typed, type, only, found).filter(({ isNew }) => isNew !== true || !loading);
   const moved = options.findIndex(({ value }) => value === activeKey);
   const activeIndex = moved < 0 ? 0 : moved;
   const active = options[activeIndex];
@@ -207,7 +236,10 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
     setChosen(next);
     onChange(next.length === 0 ? undefined : next, false);
   };
+  /** Whether the arrows moved to the active one, so that it is more than the first. */
+  const isPointed = useRef(false);
   const choose = (value: string) => {
+    isPointed.current = false;
     if (!multiple) {
       onChange([value], true);
       return;
@@ -234,18 +266,69 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
   const moveTo = (index: number) => {
     const next = options[(index + options.length) % options.length];
     if (next !== undefined) {
+      isPointed.current = true;
       setActiveKey(next.value);
       document.getElementById(optionId(options.indexOf(next)))?.scrollIntoView({ block: "nearest" });
     }
   };
+  /** The list that is asked for what was typed, before it is taken over. */
+  const taking = useRef<{ controller: AbortController; done: Promise<Settled | undefined> }>(undefined);
+  const chosenNow = useRef(chosen);
+  useLayoutEffect(() => { chosenNow.current = chosen; });
+  /**
+   * Takes over what Enter would choose, and closes. What is chosen already stays, because whoever runs something wants
+   * what is on the screen. This also works when the list was closed meanwhile, as by a press on Run.
+   */
+  const take = (): Settled | undefined | Promise<Settled | undefined> => {
+    waits.current = false;
+    const accept = (option: Option | undefined): Settled | undefined => {
+      if (option === undefined) {
+        return { problem: wrong === undefined ? `“${typed}” is not in the list of ${label}.` : `${label}: ${wrong}` };
+      }
+      const before = chosenNow.current;
+      flushSync(() => { onChange(!multiple ? [option.value] : before.includes(option.value) ? before : [...before, option.value], true); });
+      return undefined;
+    };
+    if (typed === "" && !isPointed.current) {
+      flushSync(onClose);
+      return undefined;
+    }
+    if (typed === "" || !loading || source === undefined) {
+      return accept(active);
+    }
+    const [first] = choices; // Of the search before. Nothing can be more exact than the value itself.
+    if (first?.value === typed) {
+      return accept(first);
+    }
+    if (taking.current === undefined) {
+      const controller = new AbortController();
+      const done = source.load({ search: typed, selected: isValue && only ? [typed] : [], refresh: false }, AbortSignal.any([controller.signal, AbortSignal.timeout(patience)])).then(
+        (answer) => (controller.signal.aborted ? { isDropped: true } : accept(optionsFor(typed, type, only, answer)[0])),
+        () => {
+          if (controller.signal.aborted) {
+            return { isDropped: true };
+          }
+          // Without its list, a field that takes other values has what was typed.
+          const [other] = optionsFor(typed, type, only, undefined);
+          return other === undefined ? { problem: `the list of ${label} could not be loaded, so “${typed}” was not taken over.` } : accept(other);
+        },
+      ).finally(() => { taking.current = undefined; });
+      taking.current = { controller, done };
+    }
+    return taking.current.done;
+  };
+  const settling = use(SettlingContext);
+  const latestTake = useRef(take);
+  useLayoutEffect(() => { latestTake.current = take; });
+  useEffect(() => settling?.addField(() => latestTake.current()), [settling]);
+
   const onKeyDown = (event: KeyboardEvent) => {
     if ((event.ctrlKey || event.metaKey) && (event.key === "Enter" || event.key === "s")) {
-      // The keys run or save what is on the screen, also what is only typed so far.
-      const named = choices.find((choice) => distance(choice, typed) <= 1)?.value;
-      const next = typed === "" ? undefined : (named ?? (isValue && source?.only !== true ? typed : undefined));
-      const isNew = next !== undefined && !chosen.includes(next);
-      flushSync(() => { onChange(isNew ? (multiple ? [...chosen, next] : [next]) : chosen.length === 0 ? undefined : chosen, true); });
+      void take(); // Then the key goes on to what it runs or saves.
       return;
+    }
+    if (event.key === "Escape") {
+      taking.current?.controller.abort();
     }
     if (event.key === "ArrowDown") {
       moveTo(activeIndex + 1);
@@ -299,7 +382,12 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
           autoComplete="off"
           spellCheck={false}
           value={query}
-          onChange={(event) => { setQuery(event.target.value); setActiveKey(undefined); waits.current = false; }}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveKey(undefined);
+            waits.current = isPointed.current = false;
+            taking.current?.controller.abort();
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />

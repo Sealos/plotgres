@@ -12,6 +12,7 @@ import { itemOf, partName } from "../builder/words";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { useSchema } from "../connections/useSchema";
 import { ParameterInputs } from "../editor/Parameters";
+import { SettlingContext, takesTyped, useSettling } from "../editor/settling";
 import { listsOfDraft } from "../lists/load";
 import { answerFor, type Asked } from "../runs/answer";
 import { type RunRequest, savedExport, savedRun } from "../runs/run";
@@ -104,9 +105,10 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     // The server decides whether this still is that question, for the history.
     body: { definition: whole, parameters, values: resolved, ...(editing.saved === undefined ? {} : { question_id: editing.saved.id }) },
   });
-  // What happens later acts on what the screen has then: an answer arrives, or a key first
-  // completes what is typed.
-  const latest = useRef<Record<"save" | "readTables", () => void>>(undefined);
+  const settling = useSettling();
+  // What happens later acts on what the screen has then: an answer arrives, or what is typed first
+  // becomes a value.
+  const latest = useRef<Record<"save" | "readTables", () => void> & Record<"run" | "follow" | "exportRows", (counted: ParameterInput | undefined) => void>>(undefined);
   const run = (resolved: Asked["values"], { stored }: { stored: boolean } = { stored: false }) => {
     sent.current = `${connectionId} ${text}`;
     if (answer.execution.state !== "running") {
@@ -152,14 +154,16 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     if (answer.execution.state === "running" && answer.about?.connectionId === connectionId && performance.now() - busySince.current >= slow) {
       return; // Its end tells whether changes go on asking at once. Starting anew each time would only keep the database busy.
     }
-    const resolved = resolveParameters(used, values);
+    sent.current = `${connectionId} ${text}`;
+    settling.settle("follow", (counted) => { latest.current?.follow(counted); });
+  });
+  /** Runs what changed, unless the person is still entering a value: then they also say when it is complete. */
+  const follow = (counted: ParameterInput | undefined) => {
+    const resolved = resolveParameters(used, counted ?? values);
     if (resolved.ok) {
       run(resolved.values, { stored: true });
-    } else {
-      // The person is still entering a value, so they also say when it is complete.
-      sent.current = `${connectionId} ${text}`;
     }
-  });
+  };
 
   const { execution, outdated } = answerFor(answer, { connectionId, query: text, declarations: used, values });
   /** Of the rows on the screen, unless something changed since. */
@@ -211,10 +215,10 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     }
   };
   /** The same, with the values of the parameters. */
-  const whenComplete = (action: (resolved: Asked["values"]) => void) => {
+  const whenComplete = (counted: ParameterInput | undefined, action: (resolved: Asked["values"]) => void) => {
     onConnection(() => {
       whenWhole(() => {
-        const resolved = resolveParameters(used, values);
+        const resolved = resolveParameters(used, counted ?? values);
         setProblems(resolved.ok ? undefined : resolved.problems);
         if (resolved.ok) {
           action(resolved.values);
@@ -222,7 +226,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
       });
     });
   };
-  const runAgain = () => { whenComplete((resolved) => { run(resolved); }); };
+  const runAgain = () => { settling.settle("run", (counted) => { latest.current?.run(counted); }); };
   /** Calls `action`, unless a filter has no value: what leaves this page must not lose it without a word. */
   const whenFiltered = (what: string, action: () => void) => {
     const at = definition?.filters.findIndex(isUnfinished) ?? -1;
@@ -236,7 +240,12 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     }
   };
   // The server checks the definition once more, so this does not wait for what it says now.
-  const save = () => { whenFiltered("save the question", () => { whenWhole(editing.save); }); };
+  const save = () => { settling.settle("save", () => { latest.current?.save(); }); };
+  const exportRows = (counted: ParameterInput | undefined) => {
+    whenFiltered("export the rows", () => {
+      whenComplete(counted, (resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); });
+    });
+  };
 
   /** Forgets the answer and what was entered for it. The next question can mean something else by the same names. */
   function forget() {
@@ -254,7 +263,15 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     forget();
   }
 
-  useLayoutEffect(() => { latest.current = { save, readTables: schema.onRefresh }; });
+  useLayoutEffect(() => {
+    latest.current = {
+      save: () => { whenFiltered("save the question", () => { whenWhole(editing.save); }); },
+      run: (counted) => { whenComplete(counted, (resolved) => { run(resolved); }); },
+      follow,
+      exportRows,
+      readTables: schema.onRefresh,
+    };
+  });
 
   const mayWriteSql = connection !== undefined && canEdit("sql", connection.access);
   const continueInSql = (sql: string, on: string, settings: Partial<SqlDraft>) => {
@@ -269,6 +286,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
 
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
   return (
+    <SettlingContext value={settling.context}>
     <div
       style={{ display: "contents" }}
       onKeyDown={(event: KeyboardEvent) => {
@@ -279,7 +297,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             if (saving) {
               toast("error", "An earlier save is still running. Save again when it is done.");
             } else {
-              latest.current?.save();
+              save();
             }
           }
         }
@@ -411,13 +429,10 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         }
         resultActions={
           <Button
+            {...takesTyped}
             variant="quiet"
             pending={exporting}
-            onClick={() => {
-              whenFiltered("export the rows", () => {
-                whenComplete((resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); });
-              });
-            }}
+            onClick={() => { settling.settle("export", (counted) => { latest.current?.exportRows(counted); }); }}
           >
             Export as CSV
           </Button>
@@ -449,5 +464,6 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         explanation="Choosing one opens its SQL as a new question."
       />
     </div>
+    </SettlingContext>
   );
 }
