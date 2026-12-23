@@ -617,6 +617,9 @@ func (s *Service) questionList(r *http.Request, p parameters.Parameter, parents 
 	values, needed := parameters.Values{}, []string(nil)
 	isSigned := server.CurrentUser(r.Context()).Link != nil && server.CurrentUser(r.Context()).Link.Signed != nil
 	for _, on := range parents {
+		if _, twice := values[on.target]; twice && isSigned {
+			return nil, errNotNeeded // The other value could be the signed one.
+		}
 		values[on.target] = on.value
 		if isSigned { // Otherwise the list could have what belongs to others.
 			needed = append(needed, on.target)

@@ -39,7 +39,14 @@ export function SharedPage({ embedded, signed = false }: { embedded: boolean; si
   }, []);
   const { token, values } = useMemo(() => readAddress(hash), [hash]);
   const sites = useRef<readonly string[]>(undefined);
-  const { door, key, current } = useDoor(token, signed, sites);
+  const { door, key, current } = useDoor(token, signed, sites, useCallback((next: string) => {
+    // Otherwise the address would bring back somebody else, with what they chose.
+    if (readAddress(window.location.hash).token !== next) {
+      const address = writeAddress({ token: next, values: {} });
+      window.history.replaceState(null, "", address);
+      setHash(address);
+    }
+  }, []));
   const change = useCallback((next: SharedAddress["values"]) => {
     const address = writeAddress({ token: current(), values: next });
     // Back leads to the values before. In a frame it would surprise: it belongs to the page around it.

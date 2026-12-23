@@ -18,17 +18,20 @@ interface OpenDoor {
 
 /**
  * How to ask the server with the token of the address. With `signed`, the page around this one can bring a new token at any time.
- * `sites` are those that may do so, once they are known.
+ * `sites` are those that may do so, once they are known. `onOther` hears of a token that shows something else.
  */
-export function useDoor(token: string, signed: boolean, sites: RefObject<readonly string[] | undefined>): OpenDoor {
+export function useDoor(token: string, signed: boolean, sites: RefObject<readonly string[] | undefined>, onOther: (token: string) => void): OpenDoor {
   const [first, setFirst] = useState(token);
   const open = useMemo<OpenDoor & { signedDoor?: SignedDoor }>(() => {
     if (!signed) {
       return { door: publicDoor(token), key: token, current: () => token };
     }
-    const door = new SignedDoor(first, askAround, setFirst);
+    const door = new SignedDoor(first, askAround, (next) => {
+      setFirst(next);
+      onOther(next);
+    });
     return { door, key: first, current: door.current, signedDoor: door };
-  }, [signed, signed ? first : token]); // eslint-disable-line react-hooks/exhaustive-deps -- A signed one keeps its door while its token is renewed.
+  }, [signed, signed ? first : token, onOther]); // eslint-disable-line react-hooks/exhaustive-deps -- A signed one keeps its door while its token is renewed.
   const { signedDoor } = open;
   const before = useRef(token);
   useEffect(() => {

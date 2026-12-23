@@ -79,7 +79,7 @@ This is checked on the server in each of these places. None of them trusts anoth
 | Use a token for a public link, or the other way round | They have different addresses and headers |
 | Open the page outside of the site | It works while the token does. The list of sites protects against pages that trick somebody, and not against the visitor |
 | Export, or read SQL | There is no such address for visitors |
-| Read the names of other customers in the list of a filter | A list is shown only if it depends on every signed filter, so that it is narrowed by their values. There is no setting for more. A list that somebody wrote by hand cannot depend on anything, so it is not shown |
+| Read the names of other customers in the list of a filter | A list is shown only if it depends on every signed filter, so that it is narrowed by their values, and if no other filter gives the same parameter of its question a value. There is no setting for more. A list that somebody wrote by hand cannot depend on anything, so it is not shown |
 | Try whether another customer is in a list that accepts nothing else | Such a list is not asked for embeds. It helps to write, and protects nothing ([ADR 26](0026-filters-and-parameters.md)) |
 | Learn from errors | There are two: the token ended, or it cannot be shown. The log of the server has the reason, for whoever builds the site |
 | Get the cached answer of somebody else | The key of an answer has the embed, a hash of all signed values and all values in the query. The same holds for lists and for queries that are shared while they run |

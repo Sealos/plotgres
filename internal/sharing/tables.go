@@ -190,7 +190,8 @@ func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) 
 const narrowedByEmbed = `EXISTS (SELECT FROM plotgres.embed_filters open WHERE open.filter_id = f.id AND NOT open.is_signed AND NOT EXISTS (
 	SELECT FROM plotgres.embed_filters s JOIN plotgres.dashboard_filters signed ON signed.id = s.filter_id
 	WHERE s.embed_id = open.embed_id AND s.is_signed
-		AND NOT EXISTS (SELECT FROM plotgres.choice_dependencies n WHERE n.list_id = cl.id AND n.depends_on = signed.name)))`
+		AND NOT EXISTS (SELECT FROM plotgres.choice_dependencies n WHERE n.list_id = cl.id AND n.depends_on = signed.name
+			AND NOT (cl.source = 'question' AND EXISTS (SELECT FROM plotgres.choice_dependencies o WHERE o.list_id = cl.id AND o.depends_on <> n.depends_on AND o.target = n.target)))))`
 
 // embedsOn is linksOn for embeds. A card on which a signed filter does not act counts too, although nobody gets it: that can change
 // with the next edit.

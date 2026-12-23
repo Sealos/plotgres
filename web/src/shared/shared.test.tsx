@@ -225,6 +225,7 @@ describe("with a token of another site", () => {
     say({ type: "plotgres:token", token: tokenFor("Bob", "two") });
     await waitFor(() => { expect(count).toBe(2); });
     expect(screen.queryByText("7")).toBeNull();
+    expect(readAddress(window.location.hash)).toEqual({ token: tokenFor("Bob", "two"), values: {} });
     release();
     expect(await screen.findByText("8")).toBeDefined();
   });

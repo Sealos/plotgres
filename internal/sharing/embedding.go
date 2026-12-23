@@ -221,9 +221,12 @@ func (s *Service) createKey(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			// The lock keeps two administrators from going over the limit together.
+			// The lock keeps two administrators from going over the limit together. Only a statement after it sees what the other did.
+			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.instance_settings FOR UPDATE"); err != nil {
+				return err
+			}
 			var count int
-			if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM plotgres.embed_keys), gen_random_uuid()::text FROM plotgres.instance_settings FOR UPDATE").Scan(&count, &made.ID); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT count(*), gen_random_uuid()::text FROM plotgres.embed_keys").Scan(&count, &made.ID); err != nil {
 				return err
 			}
 			if count >= maxKeys {

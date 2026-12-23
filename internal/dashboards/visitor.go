@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -82,7 +83,20 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	if cardID == nil {
 		view.Name, view.Description = dashboard.Name, dashboard.Description
 	}
-	var shown []cardBody
+	var (
+		shown []cardBody
+		// Of an embed only.
+		unfiltered []Unfiltered
+		whole      []filter
+	)
+	if signed := visitor.Link.Signed; signed != nil {
+		if unfiltered, err = FindUnfiltered(ctx, tx, visitor, dashboardID, slices.Collect(maps.Keys(signed.Values))); err != nil {
+			return VisitorView{}, err
+		}
+		if whole, err = findFilters(ctx, tx, dashboardID); err != nil {
+			return VisitorView{}, err
+		}
+	}
 	questionCards, shownQuestions := 0, 0
 	for _, c := range dashboard.Cards {
 		if cardID != nil && c.ID != *cardID {
@@ -95,7 +109,7 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 			continue
 		}
 		if c.Question != nil {
-			if signed := visitor.Link.Signed; signed != nil && lacksSigned(c, dashboard.Filters, signed) {
+			if slices.ContainsFunc(unfiltered, func(u Unfiltered) bool { return u.CardID == c.ID }) {
 				continue
 			}
 			shownQuestions++
@@ -118,8 +132,10 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 		for i := range view.Filters {
 			at := slices.IndexFunc(dashboard.Filters, func(f filterBody) bool { return f.Name == view.Filters[i].Name })
 			list := dashboard.Filters[at].Choices
-			if list != nil && visitor.Link.Signed != nil && !isNarrowed(list, plain(dashboard.Filters), visitor.Link.Signed) {
-				continue
+			if list != nil && visitor.Link.Signed != nil {
+				if stored, _ := withID(whole, dashboard.Filters[at].ID); stored.Choices == nil || !isNarrowed(stored.Choices, whole, visitor.Link.Signed) {
+					continue
+				}
 			}
 			if list != nil {
 				// The names of other filters are nobody's business.
@@ -137,14 +153,6 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
 	}
 	return view, nil
-}
-
-func plain(shown []filterBody) []filter {
-	filters := make([]filter, len(shown))
-	for i, f := range shown {
-		filters[i] = f.filter
-	}
-	return filters
 }
 
 // ListForVisitor is FilterWithList for the visitor of the current user, by the name of the filter. It

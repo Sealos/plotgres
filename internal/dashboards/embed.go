@@ -21,27 +21,18 @@ var errNotFiltered = server.Invalid("filter_not_applied", "A signed filter does 
 // errNotOpen is for a filter that a visitor cannot set. It says the same whether there is one or not.
 var errNotOpen = server.Invalid("unknown_filter", "There is no such filter here.")
 
-// lacksSigned reports whether a signed filter does not act on a card, as far as the card itself says it. What the SQL does
-// with the value is checked when it runs, see SignedParameters.
-func lacksSigned(c cardBody, filters []filterBody, signed *server.Signed) bool {
-	for id := range signed.Values {
-		i := slices.IndexFunc(filters, func(f filterBody) bool { return f.ID == id })
-		if i < 0 {
-			return true // It acts on nothing that this visitor sees.
-		}
-		if acts, _ := actsOn(filters[i].filter, []cardBody{c}); !acts {
-			return true
-		}
-	}
-	return false
-}
-
 // isNarrowed reports whether a list shows only what belongs to the signed values. Any other list could have the names of
-// others.
+// others. A parameter of a question has one value, so nothing else may give it one: the last one would win. filters must have
+// the whole lists, also what the visitor may not know.
 func isNarrowed(c *parameters.Choices, filters []filter, signed *server.Signed) bool {
 	for id := range signed.Values {
 		f, ok := withID(filters, id)
-		if !ok || !slices.ContainsFunc(c.DependsOn, func(d parameters.Dependency) bool { return d.On == f.Name }) {
+		i := slices.IndexFunc(c.DependsOn, func(d parameters.Dependency) bool { return d.On == f.Name })
+		if !ok || i < 0 {
+			return false
+		}
+		isShared := slices.ContainsFunc(c.DependsOn, func(d parameters.Dependency) bool { return d.On != f.Name && d.Target == c.DependsOn[i].Target })
+		if c.From == parameters.FromQuestion && isShared {
 			return false
 		}
 	}

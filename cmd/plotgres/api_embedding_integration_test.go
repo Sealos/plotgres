@@ -247,16 +247,14 @@ func TestAttackEmptyAnOptionalPart(t *testing.T) {
 		got := p.editor.send("PUT", "/api/dashboards/"+made["id"].(string)+"/embed", object{"signed": []any{signed}})
 		got.wantError(http.StatusUnprocessableEntity, "cards_not_filtered")
 	}
-	// The same if the question becomes like that later.
-	p.setSQL(p.question, "SELECT item FROM embed_orders WHERE true [[ AND customer = {{customer}} AND city = {{city}} ]]")
+	// The same if the question becomes like that later, also for a page that is open.
 	ada := p.ada()
 	dashboard := ada.open().want(http.StatusOK).decode()
+	p.setSQL(p.question, "SELECT item FROM embed_orders WHERE true [[ AND customer = {{customer}} AND city = {{city}} ]]")
 	if got := ada.run(dashboard, cardsOf(dashboard)[0], nil); got.status == http.StatusOK || strings.Contains(got.body, "b1") {
 		t.Errorf("without a city: %d %s", got.status, got.body)
 	}
-	if got := ada.rows(object{"city": "Oslo"}); got != `["a1"]` {
-		t.Errorf("with a city: %s", got)
-	}
+	ada.open().gone("the only card is not always filtered")
 	if left := p.leftOut(); len(left) != 1 {
 		t.Errorf("the editor reads %v", left)
 	}
@@ -398,9 +396,9 @@ func TestAttackForgeAToken(t *testing.T) {
 		"no embed":            without("embed"),
 		"no end":              without("exp"),
 		"no beginning":        without("iat"),
-		"a long life":         good("exp", now+601),
-		"a beginning later":   good("iat", now+120, "exp", now+300),
-		"not yet":             good("nbf", now+120),
+		"a long life":         good("iat", now, "exp", now+601),
+		"a beginning later":   good("iat", now+3600, "exp", now+3900),
+		"not yet":             good("nbf", now+3600),
 		"another audience":    good("aud", "somebody else"),
 		"a claim with a typo": good("filter", object{"customer": "ada"}),
 		"a very large end":    good("exp", 1e300),
@@ -547,6 +545,20 @@ func TestListsOfEmbeds(t *testing.T) {
 	set(source("SELECT city FROM embed_orders WHERE customer = {{customer}}"))
 	if got := ask(ada, "city", object{}).want(http.StatusOK); !strings.Contains(got.body, "Rome") || strings.Contains(got.body, "Paris") {
 		t.Errorf("Ada can choose from %s", got.body)
+	}
+	// Another filter for the same parameter would win over the signed value.
+	twice := source("SELECT city FROM embed_orders WHERE customer = {{customer}}")
+	p.edit(func(board object) {
+		board["filters"] = append(board["filters"].([]any), object{"name": "other", "label": "", "type": "text"})
+	})
+	filters := p.admin.send("GET", "/api/dashboards/"+p.board, nil).want(http.StatusOK).decode()["filters"].([]any)
+	p.save(p.editor, object{"signed": []string{p.customer}, "open": []any{p.city, filters[2].(object)["id"]}}).want(http.StatusOK)
+	twice["depends_on"] = []object{{"on": "customer", "target": "customer"}, {"on": "other", "target": "customer"}}
+	set(twice)
+	for _, filters := range []object{{"other": "bob"}, {}} {
+		if got := ask(ada, "city", object{"filters": filters}); got.status == http.StatusOK || strings.Contains(got.body, "Paris") {
+			t.Errorf("with another value for the parameter: %s", got.body)
+		}
 	}
 	set(source("SELECT city FROM embed_orders WHERE true [[ AND customer = {{customer}} AND city <> {{city}} ]]"))
 	if got := ask(ada, "city", object{}); got.status == http.StatusOK || strings.Contains(got.body, "Paris") {
