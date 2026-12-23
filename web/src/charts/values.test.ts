@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assignColors, type ColorSlot, colorSlots, alike } from "./colors";
+import { alike, assignColors, type ColorSlot, colorsInOrder, colorSlots } from "./colors";
 import { averageDigits, canonical, combineValues, compareNumbers, difference, rounded, shareOf } from "./decimal";
 import { categoryLabels, createFormat, type FormatSpec } from "./format";
 
@@ -64,9 +64,11 @@ describe("numbers", () => {
   it("are never infinite or zero because they are too large or too small for JavaScript", () => {
     const large = combineValues(["1e308", "1e308"], "sum") ?? "";
     const digits = `2${"0".repeat(308)}`;
-    expect(write(large)).toBe(digits);
+    expect(write(large)).toBe(`200${",000".repeat(102)}`);
+    expect(write(`${large}.5`, {}, "de")).toBe(`200${".000".repeat(102)},5`);
+    expect(write(large, { numbers: "plain" })).toBe(digits);
     expect(write(large, { numbers: "compact", prefix: "€" })).toBe(`€${digits}`);
-    expect(write(`-${large}.55`, { decimals: 1 })).toBe(`-${digits}.6`);
+    expect(write(`-${large}.55`, { decimals: 1 })).toBe(`-200${",000".repeat(102)}.6`);
     expect(write(large, { numbers: "percent" })).toBe(`${digits}00%`);
     expect(write("1e-400", { numbers: "compact" })).toBe(`0.${"0".repeat(399)}1`);
     expect(write("0e-400", { numbers: "compact" })).toBe("0");
@@ -145,15 +147,9 @@ describe("the colours of names", () => {
 
   it("stay when others leave or come", () => {
     const known = new Map<string, ColorSlot>();
-    const before = assignColors(channels, undefined, known);
-    expect(assignColors(["Store"], undefined, known)).toEqual([before[3]]);
-    expect(assignColors(["Fax", ...channels], undefined, known).slice(1)).toEqual(before);
-  });
-
-  it("leave a colour to the name for which it was chosen", () => {
-    const slots = assignColors(channels, new Map([["Phone", 1], ["Store", 1]]));
-    expect(slots.slice(2)).toEqual([1, 1]);
-    expect(slots.slice(0, 2)).not.toContain(1);
+    const before = assignColors(channels, known);
+    expect(assignColors(["Store"], known)).toEqual([before[3]]);
+    expect(assignColors(["Fax", ...channels], known).slice(1)).toEqual(before);
   });
 
   it("can be told apart with every colour vision: all of four, and neighbours of more", () => {
@@ -172,4 +168,9 @@ describe("the colours of names", () => {
     const used = new Set(Array.from({ length: 200 }, (_, index) => assignColors([`name ${String(index)}`])[0]));
     expect(used.size).toBe(colorSlots.length);
   });
+});
+
+it("gives columns the colours of the palette in order, and leaves out those that were chosen", () => {
+  expect(colorsInOrder([undefined, undefined, undefined])).toEqual([1, 2, 3]);
+  expect(colorsInOrder([undefined, 1, undefined, 1])).toEqual([2, 1, 3, 1]);
 });

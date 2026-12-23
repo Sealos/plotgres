@@ -56,6 +56,9 @@ export function describeAge(timestamp: string, now = Date.now()): string {
   return `From ${clock.format(at)} ${nearDay(at, today) ?? `on ${farDay(at, today)}`}`;
 }
 
+/** Only the first letter: a date after it keeps its own. */
+export const withinSentence = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
 /** When something runs next. Says whose time it is, if the schedule has another time zone with another time. */
 export function describeNextRun(timestamp: string, { time }: Pick<ScheduleTimes, "time">, now = Date.now()): string {
   const isElsewhere = time !== undefined && clock.format(new Date(timestamp)) !== time;

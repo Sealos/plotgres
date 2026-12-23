@@ -2,6 +2,11 @@
 const paths = {
   administration: "M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6M10 2.5v4M6 9.5v4",
   chart: "M2.5 2v11.5H14M5 10.5l3-4 2.5 2L14 4",
+  "chart-area": "M2 13.5V9.5l3.500-4 3 2.5L14 3v10.5z",
+  "chart-bar": "M2 13.5h12M4 13.5V8M8 13.5V3.5M12 13.5V6",
+  "chart-line": "M2 11.500 5.500 6.5l3 3L14 3.500",
+  "chart-pie": "M8 2a6 6 0 1 0 6 6H8zM11 1.900A6 6 0 0 1 14.1 5H11z",
+  "chart-scatter": "M3.5 11.500h.01M6 7.500h.01M9 9.500h.01M10 4.500h.01M13 6h.01M12.500 12h.01",
   check: "m3 8.5 3.5 3.5L13 4.5",
   "chevron-down": "m4 6 4 4 4-4",
   "chevron-right": "m6 4 4 4-4 4",
@@ -14,15 +19,19 @@ const paths = {
   expand: "M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9",
   eye: "M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 1 0 4 2 2 0 0 1 0-4",
   "eye-off": "M3.5 5.2C2.2 6.5 1.5 8 1.5 8S4 12.5 8 12.5c.9 0 1.7-.2 2.5-.6M6.5 3.7c.5-.1 1-.2 1.5-.2 4 0 6.5 4.5 6.5 4.5s-.5 1-1.5 2.1M2.5 2.5l11 11",
+  figure: "M2 3h12v10H2zM5 6.500 6.500 5.500V10.500M9 6.250a1.250 1.250 0 0 1 2.500 0c0 1.250-2.500 2-2.500 4.250h2.500",
   format: "M2.5 3.5h11M5.5 6.75h8M5.5 10h5.5M2.5 13.25h8",
   history: "M2.75 8A5.25 5.25 0 1 0 4.3 4.3L2.75 5.75M2.75 2.25v3.5h3.5M8 5v3l2 1.5",
   insert: "M2 8h8M7 5l3 3-3 3M13.5 3v10",
+  keyboard: "M1.500 4h13v8h-13zM4 6.500h.01M6.700 6.500h.01M9.300 6.500h.01M12 6.500h.01M5 9.500h6",
   key: "M5 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M7.5 8H14v2.5M11 8v2",
   link: "M6.5 9.5l3-3M7.25 4.75 8.5 3.5a2.8 2.8 0 0 1 4 4l-1.25 1.25M8.75 11.25 7.5 12.5a2.8 2.8 0 0 1-4-4l1.25-1.25",
+  mail: "M2 3.500h12v9H2zM2.500 4.250 8 8.750l5.500-4.500",
   "materialized-view": "M2 2.5h12v11H2zM4.5 8S5.75 6 8 6s3.5 2 3.5 2-1.25 2-3.5 2-3.5-2-3.5-2",
   move: "M8 1.75v12.5M1.75 8h12.5M6.25 3.5 8 1.75 9.75 3.500M6.25 12.500 8 14.25 9.75 12.500M3.500 6.25 1.75 8 3.500 9.75M12.500 6.25 14.25 8 12.500 9.75",
   more: "M3.25 8h.01M8 8h.01M12.75 8h.01",
   panel: "M2 2.5h12v11H2zM6.25 2.5v11",
+  pivot: "M2 2.5h12v11H2zM2 6.25h12M6.25 2.5v11M9 11.250h2.250V9",
   plan: "M2 2.5h5v3H2zM9 7h5v3H9zM9 11.500h5v2.5H9zM4.5 5.5v7.25H9M4.5 8.5H9",
   play: "M4.75 2.75v10.5L13 8z",
   plus: "M8 3v10M3 8h10",
@@ -49,7 +58,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
-      strokeWidth={name === "more" ? 2.5 : 1.5}
+      strokeWidth={name === "more" || name === "chart-scatter" ? 2.5 : 1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
       style={{ flex: "none" }}

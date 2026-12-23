@@ -5,6 +5,7 @@ import { SqlEditor, type SqlEditorHandle, type SqlProblem, type SqlRun } from ".
 import { PlanView } from "../plan/PlanView";
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
+import type { StoredInfo } from "../runs/run";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
 import { indexCatalog } from "../sql/catalog";
 import {
@@ -16,7 +17,7 @@ import {
   resolveParameters,
 } from "../sql/parameters";
 import { charactersBefore } from "../sql/tokens";
-import { Button, Dialog, IconButton, Menu, MenuItem, useToast } from "../ui";
+import { Button, Dialog, Menu, MenuItem, useToast } from "../ui";
 import type { Execution } from "./execution";
 import { QuestionWorkspace, type ResultView } from "./QuestionWorkspace";
 import styles from "./SqlWorkspace.module.css";
@@ -46,6 +47,7 @@ export interface SqlWorkspaceProps {
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
   /** See QuestionWorkspace. */
+  stored?: StoredInfo | undefined;
   outdated?: Outdated | undefined;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
@@ -59,11 +61,18 @@ export interface SqlWorkspaceProps {
   /** See QuestionWorkspace. */
   runLabel?: string;
   notice?: ReactNode;
-  /** More buttons for the question as a whole, after those of the editor. */
+  /** Buttons for the question as a whole, after Save. */
   actions?: ReactNode;
+  /** More buttons beside those of the editor. */
+  tools?: ReactNode;
+  /** Buttons that act on the rows. */
+  resultActions?: ReactNode;
+  /** Whether something is not saved. */
+  changed?: boolean;
   /** The parsed JSON of the last EXPLAIN. */
   plan?: unknown;
   planOutdated?: Outdated | undefined;
+  keepsChart?: (earlier: ResultSet) => boolean;
   chart: (result: ResultSet) => ReactNode;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
@@ -160,6 +169,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         title={props.title}
         subtitle={props.subtitle}
         execution={execution}
+        stored={props.stored}
         outdated={props.outdated}
         planOutdated={props.planOutdated}
         runLabel={hasSelection ? "Run selection" : (props.runLabel ?? "Run")}
@@ -167,13 +177,21 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         onCancel={props.onCancel}
         onSave={props.onSave}
         saving={props.saving ?? false}
+        {...(props.keepsChart === undefined ? {} : { keepsChart: props.keepsChart })}
         chart={props.chart}
         view={props.view}
         onViewChange={props.onViewChange}
         plan={plan === undefined ? undefined : <PlanView plan={plan} tableRows={tableRows} />}
         errorAction={
-          failure?.position === undefined ? undefined : (
-            <Button onClick={() => { editor.current?.goToProblem(); }}>Go to the error</Button>
+          failure?.position === undefined ? undefined : (reveal) => (
+            <Button
+              onClick={() => {
+                reveal();
+                editor.current?.goToProblem();
+              }}
+            >
+              Go to the error
+            </Button>
           )
         }
         browser={(done) => (
@@ -185,11 +203,14 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
             }}
           />
         )}
-        actions={
+        changed={props.changed ?? false}
+        actions={props.actions}
+        resultActions={props.resultActions}
+        tools={
           <>
-            <IconButton
-              icon="format"
-              label="Format the SQL (Shift+Alt+F)"
+            <Button
+              variant="quiet"
+              keys="Shift+Alt+F"
               onClick={() => {
                 void editor.current?.format().then((result) => {
                   if (!result.ok) {
@@ -197,10 +218,12 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                   }
                 });
               }}
-            />
-            <IconButton icon="administration" label="Parameters" onClick={() => { setDeclaring(true); }} />
+            >
+              Format
+            </Button>
+            <Button variant="quiet" onClick={() => { setDeclaring(true); }}>Parameters</Button>
             {props.onExplain !== undefined && (
-              <Menu label="Explain" trigger={(trigger) => <IconButton {...trigger} icon="plan" label="Explain" />}>
+              <Menu label="Explain" trigger={(trigger) => <Button {...trigger} variant="quiet">Explain</Button>}>
                 <MenuItem onSelect={() => { explain(false); }}>
                   <span className={styles.choice}>
                     Explain
@@ -215,9 +238,12 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
                 </MenuItem>
               </Menu>
             )}
-            {props.actions}
+            {props.tools}
           </>
         }
+        editorFirst={startsWriting}
+        text={sql}
+        mistake={marked?.malformed === true ? marked : undefined}
         editor={
           <SqlEditor
             ref={editorRef}

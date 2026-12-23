@@ -131,3 +131,9 @@
     padding-left: calc(15rem + var(--space-6));
   }
 }
+
+/* The bar of the page is the line above it. */
+.section:first-of-type {
+  padding-top: var(--space-2);
+  border-top: 0;
+}

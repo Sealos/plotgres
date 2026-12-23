@@ -15,6 +15,19 @@
   overflow-wrap: anywhere;
 }
 
+.tooltip:popover-open {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  animation: arrive var(--quick);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Without anchor support the tooltip would cover the page, so it stays away. */
 @supports not (position-area: bottom) {
   .tooltip {
@@ -27,5 +40,10 @@
     inset: auto;
     position-area: bottom;
     position-try-fallbacks: flip-block, right, left;
+  }
+
+  .right {
+    position-area: right;
+    position-try-fallbacks: bottom;
   }
 }

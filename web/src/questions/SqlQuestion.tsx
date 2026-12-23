@@ -7,7 +7,7 @@ import { type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
-import { IconButton, useToast } from "../ui";
+import { Button, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
@@ -17,7 +17,8 @@ import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
-import { suggestChart } from "./visualization";
+import { useFittingView } from "./useFittingView";
+import { hasColumnsOf, suggestChart } from "./visualization";
 
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion(props: QuestionEditorProps) {
@@ -77,6 +78,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const { execution, outdated } = answerFor(answer, asking);
   const planOutdated = plan && outdatedBy(plan.about, asking);
 
+  useFittingView(execution, draft.chart, view, setView);
   /** Of the rows on the screen, unless something changed since. */
   const stored = outdated === undefined ? answer.stored : undefined;
   /** Whether running this is running the saved question, whose result is stored for everyone. */
@@ -122,6 +124,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         values={values}
         onValuesChange={setValues}
         execution={execution}
+        stored={stored}
         outdated={outdated}
         onRun={(request) => {
           onConnection(() => {
@@ -161,6 +164,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         planOutdated={planOutdated}
         view={view}
         onViewChange={setView}
+        keepsChart={(rows) => draft.chart === undefined || hasColumnsOf(rows, draft.chart)}
         chart={(rows) => (
           <ChartPane
             result={rows}
@@ -169,17 +173,17 @@ export function SqlQuestion(props: QuestionEditorProps) {
             onChange={(chart) => { change({ chart, showAs: "chart" }); }}
           />
         )}
-        actions={
-          <>
-            <IconButton
-              icon="download"
-              label="Export as CSV"
-              pending={exporting}
-              onClick={() => { onConnection(() => { runWhole((request) => { void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, request.values, stored) : requestFor("export", request)); }); }); }}
-            />
-            <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
-            <QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />
-          </>
+        changed={changed}
+        actions={<QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />}
+        tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
+        resultActions={
+          <Button
+            variant="quiet"
+            pending={exporting}
+            onClick={() => { onConnection(() => { runWhole((request) => { void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, request.values, stored) : requestFor("export", request)); }); }); }}
+          >
+            Export as CSV
+          </Button>
         }
       />
       <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} onScheduled={(question) => {

@@ -10,6 +10,8 @@ interface ResourceViewProps<T> {
   loading: string;
   /** Such as "The dashboards could not be loaded". */
   failed: string;
+  /** Its outline, for a page that is not a list. */
+  skeleton?: ReactNode;
   /** Where to go from something that does not exist. */
   back?: { to: string; label: string };
   /** Shown below the message about something that does not exist. */
@@ -18,7 +20,7 @@ interface ResourceViewProps<T> {
 }
 
 /** What is shown while something loads, if it cannot be loaded, and then the thing itself. */
-export function ResourceView<T>({ resource, loading, failed, back, missing, children }: ResourceViewProps<T>) {
+export function ResourceView<T>({ resource, loading, failed, skeleton, back, missing, children }: ResourceViewProps<T>) {
   const { data, error, reload } = resource;
   const notFound = error?.status === 404;
   if (data !== undefined && !notFound) {
@@ -34,7 +36,14 @@ export function ResourceView<T>({ resource, loading, failed, back, missing, chil
     );
   }
   if (error === undefined) {
-    return <LoadingState>{loading}</LoadingState>;
+    return skeleton === undefined ? (
+      <LoadingState>{loading}</LoadingState>
+    ) : (
+      <div role="status" style={{ height: "100%" }}>
+        <span className="visually-hidden">{loading}</span>
+        {skeleton}
+      </div>
+    );
   }
   return (
     <>

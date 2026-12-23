@@ -1,6 +1,19 @@
+/* What changes the dashboard stands above it. The end of the line of tabs has only how to finish. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+
+p + .tools {
+  padding-top: 0;
+}
+
 .help {
+  flex: 1 1 20rem;
   max-width: none;
-  margin-bottom: var(--space-3);
   color: var(--color-text-muted);
   font-size: var(--text-label);
 }
@@ -9,15 +22,11 @@
   font-weight: 600;
 }
 
-/* A narrow screen shows part of the grid, because its places are those of a wide one. */
-.scroller {
-  margin: -4px;
-  padding: 4px;
-  overflow-x: auto;
-}
-
-.canvas {
-  min-width: 44rem;
+/* The places are those of a wide screen, so a phone shows all of them smaller. */
+@media (width < 48rem) {
+  .item > section {
+    --card-x: var(--space-2);
+  }
 }
 
 .grid {

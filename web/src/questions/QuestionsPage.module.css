@@ -1,0 +1,22 @@
+.catalog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(20rem, 34vw, 32rem);
+  /* Down to the end of the page too, or the preview would leave with the last lines. */
+  margin: 0 calc(-1 * var(--page-x)) calc(-1 * var(--page-x)) 0;
+}
+
+.found {
+  min-width: 0;
+  padding: 0 var(--page-x) var(--page-x) 0;
+}
+
+/* It stays while the list scrolls. */
+.preview {
+  position: sticky;
+  top: var(--bar);
+  align-self: start;
+  height: calc(100dvh - var(--bar));
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-sunken);
+  overflow: auto;
+}

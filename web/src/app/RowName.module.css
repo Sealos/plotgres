@@ -1,0 +1,27 @@
+.name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The shape says what it is before the name is read. */
+.icon {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-control);
+  background: var(--color-sunken);
+  color: var(--color-text-muted);
+}
+
+.detail {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: 400;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+}

@@ -39,3 +39,6 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
 export function navigationFor(role: Role): readonly NavigationItem[] {
   return items.filter((item) => item.roles.includes(role));
 }
+
+/** The key that leads to a page after G: the first letter of its name, which no other page has. */
+export const letterOf = ({ label }: NavigationItem) => label.charAt(0);

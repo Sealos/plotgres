@@ -10,11 +10,12 @@ import { useRun } from "../runs/useRun";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
-import { IconButton } from "../ui";
+import { Button } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
+import { useFittingView } from "./useFittingView";
 import { toChartSpec } from "./visualization";
 
 const parameterRefusals = new Set(["unknown_parameter", "parameter_required", "invalid_parameter_value"]);
@@ -95,6 +96,10 @@ export function QuestionView({
     }
   }, [isNewer, ran, hasOtherParameters, question.version, onNewer]);
   const { execution, outdated } = answerFor(answer, { ...source, declarations, values });
+  /** Of the rows on the screen, unless other values were entered since. */
+  const stored = outdated === undefined ? answer.stored : undefined;
+
+  useFittingView(execution, chart, view, setView);
 
   const withValues = (send: (body: { values: Readonly<Record<string, string | null>> }) => void) => {
     const resolved = resolveParameters(declarations, values);
@@ -110,22 +115,24 @@ export function QuestionView({
       title={question.name}
       subtitle={question.connection.name}
       execution={execution}
+      stored={stored}
       outdated={outdated}
       onRun={run}
       onCancel={cancel}
       view={view}
       onViewChange={setView}
       chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
-      actions={
-        <IconButton
-          icon="download"
-          label="Export as CSV"
+      resultActions={
+        <Button
+          variant="quiet"
           pending={exporting}
-          onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, answer.stored)); }); }}
-        />
+          onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, stored)); }); }}
+        >
+          Export as CSV
+        </Button>
       }
       runLabel={scheduled ? "Run now" : "Run"}
-      notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={outdated === undefined ? answer.stored : undefined} /> : undefined}
+      notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={stored} /> : undefined}
       parameters={
         <>
           {notice}

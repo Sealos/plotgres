@@ -74,7 +74,7 @@ test.describe("as an editor", () => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select sum(revenue) as revenue from monthly_sales", { name: unique("Revenue") });
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("tab", { name: "Chart" }).click();
-    await expect(settings(page).getByLabel("Chart", { exact: true })).toHaveValue("kpi");
+    await expect(settings(page).getByRole("radio", { name: "KPI card" })).toBeChecked();
     await settings(page).getByText("Numbers", { exact: true }).first().click();
     await settings(page).getByLabel("Before").fill("€");
     await settings(page).getByLabel("Decimals").fill("0");

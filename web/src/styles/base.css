@@ -7,9 +7,13 @@
 html {
   background: var(--color-background);
   color: var(--color-text);
-  font: var(--text-body) / 1.5 var(--font-sans);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+/* Not on html, whose size would change every rem. */
+body {
+  font: var(--text-body) / 1.5 var(--font-sans);
 }
 
 body,
@@ -34,7 +38,7 @@ fieldset {
 h1 {
   font-size: var(--text-title);
   font-weight: 650;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   line-height: 1.25;
   text-wrap: balance;
 }
@@ -72,7 +76,30 @@ pre {
 
 :focus-visible {
   outline: 2px solid var(--color-emphasis);
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+
+/* Tools that wait until somebody points at what they belong to, see --tools. */
+@property --tools {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@media (hover: none) {
+  :root {
+    --tools: 1;
+  }
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
 }
 
 .visually-hidden {
@@ -88,6 +115,7 @@ pre {
   *,
   *::before,
   *::after {
+    animation-delay: 0ms !important;
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;
   }

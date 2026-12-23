@@ -1,3 +1,17 @@
+/* The search is as wide as the list below it. */
+.picker {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.problem:empty {
+  position: absolute;
+}
+
+.picker > label {
+  width: 100%;
+}
+
 .list {
   max-height: 24rem;
   margin: 0;

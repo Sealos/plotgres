@@ -49,16 +49,14 @@ function readColors(parent: HTMLElement): ChartColors {
 interface ChartCanvasProps {
   chart: Drawing;
   hidden: ReadonlySet<string>;
-  /** Of a pie that has labels. */
-  radius?: number | undefined;
 }
 
 /** The part of a chart that needs ECharts. Only Chart.tsx imports it, lazily. */
-export default function ChartCanvas({ chart, hidden, radius }: ChartCanvasProps) {
+export default function ChartCanvas({ chart, hidden }: ChartCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType>(undefined);
   const drawn = useRef<Drawing>(undefined);
-  const [width, setWidth] = useState(0);
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const theme = useTheme();
 
   useEffect(() => {
@@ -70,7 +68,7 @@ export default function ChartCanvas({ chart, hidden, radius }: ChartCanvasProps)
     instance.current = created;
     const observer = new ResizeObserver(() => {
       created.resize();
-      setWidth(element.clientWidth);
+      setSize({ width: element.clientWidth, height: element.clientHeight });
     });
     observer.observe(element);
     return () => {
@@ -89,11 +87,11 @@ export default function ChartCanvas({ chart, hidden, radius }: ChartCanvasProps)
     const animate = drawn.current !== chart && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const option =
       chart.type === "pie"
-        ? pieOption(chart, hidden, colors, animate, radius)
-        : seriesOption(chart, hidden, colors, width, animate);
+        ? pieOption(chart, hidden, colors, animate)
+        : seriesOption(chart, hidden, colors, width, animate, height);
     instance.current?.setOption(option, { notMerge: true });
     drawn.current = chart;
-  }, [chart, hidden, radius, theme, width]);
+  }, [chart, hidden, theme, width, height]);
 
   return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
 }
