@@ -16,6 +16,8 @@ func TestForeignTablesOfMetadata(t *testing.T) {
 	const (
 		same      = "host 'Meta.example.com', dbname 'plotgres'"
 		elsewhere = "host 'other.example.com', dbname 'plotgres'"
+		own       = "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'My bi', table_name 'sessions')"
+		harmless  = "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'public')"
 	)
 	for name, test := range map[string]struct {
 		server  string
@@ -34,21 +36,46 @@ func TestForeignTablesOfMetadata(t *testing.T) {
 		"same database":         {same, "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'public')", false, false, true},
 		"no database":           {"host 'meta.example.com'", "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'public')", false, false, true},
 		"same schema elsewhere": {elsewhere, "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'My bi', table_name 'users')", false, false, true},
-		"columns":               {elsewhere, "CREATE FOREIGN TABLE t (id uuid, password_ciphertext bytea) SERVER s OPTIONS (schema_name 'bi', table_name 'connections')", false, true, false},
+		"columns":               {elsewhere, "CREATE FOREIGN TABLE t (id uuid, password_ciphertext bytea, key_id text) SERVER s OPTIONS (schema_name 'bi', table_name 'connections')", false, true, false},
 		"renamed columns": {elsewhere, `CREATE FOREIGN TABLE t (a text OPTIONS (column_name 'password_hash'), b bool OPTIONS (column_name 'connect_by_email'))
 			SERVER s OPTIONS (schema_name 'bi', table_name 'users')`, false, true, false},
 		"beside such a table": {elsewhere, `CREATE FOREIGN TABLE hidden (setup_token_hash bytea) SERVER s OPTIONS (schema_name 'bi', table_name 'instance_settings');
 			CREATE FOREIGN TABLE t (sql text) SERVER s OPTIONS (schema_name 'bi', table_name 'questions')`, false, true, false},
 		"users of another program": {elsewhere, "CREATE FOREIGN TABLE t (id int, email text, password_hash text) SERVER s OPTIONS (schema_name 'public', table_name 'users')", false, false, false},
+		// Another program can have these too.
+		"share links":              {elsewhere, "CREATE FOREIGN TABLE t (token_hash text, dashboard_id int) SERVER s OPTIONS (schema_name 'public', table_name 'share_links')", false, false, true},
+		"one column of a secret":   {elsewhere, "CREATE FOREIGN TABLE t (password_ciphertext text) SERVER s OPTIONS (schema_name 'public', table_name 'connections')", false, false, true},
+		"beside share links":       {elsewhere, "CREATE FOREIGN TABLE l (token_hash text, dashboard_id int) SERVER s OPTIONS (schema_name 'public', table_name 'share_links'); CREATE FOREIGN TABLE t (id int) SERVER s", false, false, false},
+		"one of several addresses": {"hostaddr '192.0.2.1, 192.0.2.2', dbname 'plotgres'", "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'My bi')", false, true, false},
+		"service":                  {"service 'x'", "CREATE FOREIGN TABLE t (name text) SERVER s OPTIONS (schema_name 'public')", false, false, true},
+		// {here} is a database of this server.
+		"socket":                    {"dbname '{here}'", own, false, true, false},
+		"directory of the socket":   {"host '/run/postgresql', dbname '{here}'", own, false, true, false},
+		"this machine":              {"host 'localhost', dbname '{here}'", own, false, true, false},
+		"address of this machine":   {"hostaddr '127.0.0.1', dbname '{here}'", own, false, true, false},
+		"second host is the socket": {"host 'other.example.com,', dbname '{here}'", own, false, true, false},
+		"socket, other schema":      {"dbname '{here}'", harmless, false, false, true},
+		"socket, no database":       {"host 'localhost'", harmless, false, false, true},
+		"socket, other database":    {"dbname 'postgres'", harmless, false, false, false},
+		"another server there":      {"host 'localhost', port '6000', dbname '{here}'", harmless, false, false, false},
+		"perhaps ours there":        {"host 'localhost', port '7000', dbname '{here}'", harmless, false, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			d := newDatabase(t)
+			metadata := Metadata{"meta.example.com", "5432", "plotgres", "My bi"}
+			switch {
+			case strings.Contains(test.server, "192.0.2.2"):
+				metadata.Host = "192.0.2.2"
+			case strings.Contains(test.server, "{here}"), strings.HasPrefix(name, "socket"):
+				metadata.Database, metadata.Port = d.name, "7000"
+			}
+			test.server = strings.ReplaceAll(test.server, "{here}", metadata.Database)
 			d.exec("CREATE EXTENSION postgres_fdw", "CREATE SERVER s FOREIGN DATA WRAPPER postgres_fdw OPTIONS ("+test.server+")", test.setup)
 			if !test.ungrant {
 				d.exec("SET search_path = public, plotgres", "GRANT SELECT ON t TO "+d.reader)
 			}
-			m := newManager(t, func(o *Options) { o.Metadata = Metadata{"meta.example.com", "5432", "plotgres", "My bi"} })
+			m := newManager(t, func(o *Options) { o.Metadata = metadata })
 			report, err := d.check(m, false)
 			if test.refused {
 				if refusal(err) != RefusedMetadata {

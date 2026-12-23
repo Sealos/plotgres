@@ -34,7 +34,9 @@ export function TablesSection({ catalog }: { catalog: Catalog | undefined }) {
       label: suggestion.join.table,
       icon: "link" as const,
       ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
-      description: isGuess ? guessWords(suggestion.join) : matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
+      description: isGuess
+        ? guessWords(suggestion.join, suggestion.multiplies_rows === true)
+        : matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
     }]));
     if (options.length > 0) {
       groups.push({ label, options });

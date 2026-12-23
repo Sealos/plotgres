@@ -5,7 +5,9 @@
 package foreign
 
 import (
+	"crypto/rand"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +30,17 @@ const (
 
 	// undoTag quotes a block of code, so no name in it may contain it.
 	undoTag = "$undo$"
+
+	// begin starts each script. Others can put functions, operators and types into schemas of
+	// the usual search path, and an administrator would run them. What the scripts call has the
+	// name of its schema too. Only the types of imported tables depend on this alone.
+	begin = "BEGIN;\nSET LOCAL search_path = pg_catalog, pg_temp;\n\n"
+
+	// extensionComment marks the extension if a script installed it, for the last undo.
+	extensionComment = "Installed by the SQL of Plotgres"
 )
+
+var setupCode = regexp.MustCompile("^[a-z0-9]{6,16}$")
 
 // Setup is what someone chose about another database, whose tables are to appear as foreign
 // tables next to those of a connection.
@@ -41,7 +53,11 @@ type Setup struct {
 	TLSMode  pgdial.TLSMode `json:"tls_mode"`
 	// CertificateFile is a file of the database server of the connection, or "system".
 	CertificateFile string `json:"certificate_file"`
-	// RemoteRole is made on the other server.
+	// Code is part of the names and comments of what the SQL makes, so that the undo touches
+	// nothing else. Without one there is a new one: only who wants the undo of a setup again
+	// gives that of then.
+	Code string `json:"setup"`
+	// RemoteRole is made on the other server. If it is empty, complete gives it a new name.
 	RemoteRole string `json:"remote_role"`
 	// Server and LocalSchema are made in the database of the connection.
 	Server      string   `json:"server"`
@@ -62,7 +78,6 @@ type here struct {
 	version          int // such as 180001
 	maxConnections   int
 	statementTimeout time.Duration
-	hasExtension     bool
 }
 
 // Scripts are the SQL for both sides, and what takes it back.
@@ -75,18 +90,56 @@ type Scripts struct {
 	UndoThere string `json:"undo_there"`
 }
 
+// complete adds the names that nobody chose. It comes after validate.
+func (s *Setup) complete(database string) {
+	if s.Code == "" {
+		s.Code = strings.ToLower(rand.Text())[:8]
+	}
+	if s.RemoteRole == "" {
+		s.RemoteRole = newName(database, s.Server) + "_" + s.Code
+	}
+}
+
+// owner is the role that gets the new tables here. ANALYZE and views use the user mapping of
+// the owner, and that of an administrator should not have to stay.
+func (s Setup) owner() string { return newName(s.Server) + "_" + s.Code + "_owner" }
+
+// marker is the comment of everything that the undo removes.
+func (s Setup) marker() string {
+	return "Made by the SQL of Plotgres, setup " + s.Code + ". The SQL that undoes it looks for this comment."
+}
+
+var notSimple = regexp.MustCompile("[^a-z0-9]+")
+
+// newName is made of others, so that people recognise what it is for.
+func newName(others ...string) string {
+	name := "plotgres"
+	for _, other := range others {
+		other = strings.Trim(notSimple.ReplaceAllString(strings.ToLower(other), "_"), "_")
+		if other != "" {
+			name += "_" + strings.TrimRight(other[:min(len(other), 18)], "_")
+		}
+	}
+	return name
+}
+
 func (s Setup) validate() error {
 	if err := server.CheckNumber("port", s.Port, 1, 65535); err != nil {
 		return err
 	}
-	for _, name := range []struct{ field, value string }{
-		{"database", s.Database}, {"remote_role", s.RemoteRole}, {"server", s.Server}, {"local_schema", s.LocalSchema},
-	} {
+	if s.Code != "" && !setupCode.MatchString(s.Code) {
+		return server.Invalid("invalid_setup", "The code of a setup has 6 to 16 small letters and digits.")
+	}
+	names := []struct{ field, value string }{{"database", s.Database}, {"server", s.Server}, {"local_schema", s.LocalSchema}}
+	if s.RemoteRole != "" {
+		names = append(names, struct{ field, value string }{"remote_role", s.RemoteRole})
+	}
+	for _, name := range names {
 		if err := checkName(name.field, name.value); err != nil {
 			return err
 		}
 	}
-	target := pgdial.Target{Host: s.Host, Port: uint16(s.Port), Database: s.Database, Username: s.RemoteRole, TLSMode: s.TLSMode} //nolint:gosec // Checked above.
+	target := pgdial.Target{Host: s.Host, Port: uint16(s.Port), Database: s.Database, Username: "any", TLSMode: s.TLSMode} //nolint:gosec // Checked above.
 	if err := target.Validate(); err != nil {
 		return server.Invalid("invalid_host", "The host must be a name or an IP address, without a port, and the TLS mode one of the list.")
 	}
@@ -96,10 +149,13 @@ func (s Setup) validate() error {
 	if strings.HasPrefix(s.RemoteRole, "pg_") || slices.Contains([]string{"public", "none"}, s.RemoteRole) {
 		return server.Invalid("invalid_remote_role", "PostgreSQL keeps this name for itself. Choose another name for the user.")
 	}
-	if strings.Contains(s.LocalSchema+s.Server, undoTag) {
+	if strings.Contains(s.LocalSchema+" "+s.Server+" "+s.RemoteRole, undoTag) {
 		return server.Invalid("invalid_server", "The names must not contain "+undoTag+".")
 	}
 	if err := server.CheckLine("certificate_file", s.CertificateFile, 0, 1000); err != nil {
+		return err
+	}
+	if err := checkVisible("certificate_file", s.CertificateFile); err != nil {
 		return err
 	}
 	return s.validateTables()
@@ -124,9 +180,13 @@ func (s Setup) validateTables() error {
 			if err := checkName("schemas", table); err != nil {
 				return err
 			}
-			if other, taken := from[table]; taken {
+			other, taken := from[table]
+			if taken && other == schema.Name {
+				return server.Invalid("invalid_schemas", fmt.Sprintf("The table %s of %s is there twice.", table, schema.Name))
+			}
+			if taken {
 				return server.Invalid("invalid_schemas", fmt.Sprintf("Both %s and %s have a table %s, and only one of them can be in the new schema. "+
-					"Add them one after the other, with a schema and a server of their own.", other, schema.Name, table))
+					"Add them one after the other. Each time needs another schema and another server, and gets a user of its own on the other side.", other, schema.Name, table))
 			}
 			from[table] = schema.Name
 		}
@@ -144,12 +204,40 @@ func checkName(field, value string) error {
 	if value == "" || len(value) > maxNameBytes {
 		return server.Invalid(code, fmt.Sprintf("Each name must have 1 to %d bytes.", maxNameBytes))
 	}
-	if strings.ContainsFunc(value, func(r rune) bool {
-		return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029'
-	}) {
-		return server.Invalid(code, "A name with line breaks or invisible characters has to be written by hand.")
+	return checkVisible(field, value)
+}
+
+// checkVisible says where a text has a character that nobody sees. Two names that look the
+// same would otherwise be two different tables.
+func checkVisible(field, value string) error {
+	at := 0
+	for _, r := range value {
+		at++
+		if isInvisible(r) {
+			return server.Invalid("invalid_"+field, fmt.Sprintf("Character %d of “%s” is invisible (U+%04X). SQL for such a name has to be written by hand, "+
+				"after somebody made sure that it is the right one.", at, visible(value), r))
+		}
 	}
 	return nil
+}
+
+// isInvisible is also about characters that change the order of others, line breaks, and
+// spaces that look like the usual one.
+func isInvisible(r rune) bool {
+	return r != ' ' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Z, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// visible writes such characters as their numbers.
+func visible(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		if isInvisible(r) {
+			fmt.Fprintf(&b, "⟨U+%04X⟩", r)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func name(parts ...string) string { return pgx.Identifier(parts).Sanitize() }
@@ -161,16 +249,6 @@ func literal(text string) string {
 		return "E" + strings.ReplaceAll(quoted, `\`, `\\`)
 	}
 	return quoted
-}
-
-// comment puts a text into the line of a comment, which it must not end.
-func comment(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, text)
 }
 
 // seconds is a time as a setting of PostgreSQL.
@@ -193,9 +271,10 @@ func (s Setup) there(h here) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "-- Part 1 of 2: run this in %s, as an administrator.\n", s.place())
 	fmt.Fprintf(&b, "-- Put a new password in single quotes in the place of %s.\n", password)
-	b.WriteString("BEGIN;\n\n")
+	b.WriteString(begin)
 	b.WriteString("-- A user for this purpose only. Each query here uses one of its connections.\n")
-	fmt.Fprintf(&b, "CREATE ROLE %s LOGIN CONNECTION LIMIT %d PASSWORD %s;\n\n", role, 2*h.maxConnections, password)
+	fmt.Fprintf(&b, "CREATE ROLE %s LOGIN CONNECTION LIMIT %d PASSWORD %s;\n", role, 2*h.maxConnections, password)
+	fmt.Fprintf(&b, "COMMENT ON ROLE %s IS %s;\n\n", role, literal(s.marker()))
 	b.WriteString("-- A read-only query on the other side does not make this side read-only, but this does.\n")
 	fmt.Fprintf(&b, "ALTER ROLE %s SET default_transaction_read_only = on;\n", role)
 	b.WriteString("-- What ends here if the other side cannot end it.\n")
@@ -263,20 +342,44 @@ func (s Setup) options(h here) string {
 }
 
 func (s Setup) here(h here) string {
-	server, schema, role := name(s.Server), name(s.LocalSchema), name(h.role)
+	server, schema, role, owner := name(s.Server), name(s.LocalSchema), name(h.role), name(s.owner())
 	credentials := fmt.Sprintf("OPTIONS (user %s, password %s)", literal(s.RemoteRole), password)
+	marker := literal(s.marker())
 	var b strings.Builder
-	fmt.Fprintf(&b, "-- Part 2 of 2: run this in the database %s of this connection, as an administrator.\n", comment(h.database))
+	fmt.Fprintf(&b, "-- Part 2 of 2: run this in the database %s of this connection, as an administrator.\n", visible(h.database))
 	fmt.Fprintf(&b, "-- Put the password from part 1 in single quotes in the place of %s. It is there twice.\n", password)
 	if strings.Contains(s.options(h), certificatePath) {
 		fmt.Fprintf(&b, "-- Put the path of a file on this database server in single quotes in the place of\n-- %s. It has the certificates that this server trusts.\n", certificatePath)
 	}
-	b.WriteString("BEGIN;\n\n")
-	b.WriteString("CREATE EXTENSION IF NOT EXISTS postgres_fdw;\n\n")
-	fmt.Fprintf(&b, "CREATE SERVER %s FOREIGN DATA WRAPPER postgres_fdw OPTIONS (\n%s\n);\n\n", server, s.options(h))
-	b.WriteString("-- Only for the import, so it is removed again below.\n")
-	fmt.Fprintf(&b, "CREATE USER MAPPING FOR CURRENT_USER SERVER %s\n    %s;\n", server, credentials)
-	fmt.Fprintf(&b, "CREATE SCHEMA %s;\n", schema)
+	b.WriteString(begin)
+	fmt.Fprintf(&b, `DO %[1]s
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_extension e WHERE e.extname OPERATOR(pg_catalog.=) 'postgres_fdw') THEN
+        CREATE EXTENSION postgres_fdw SCHEMA pg_catalog;
+        BEGIN
+            COMMENT ON EXTENSION postgres_fdw IS '%[2]s';
+        EXCEPTION WHEN insufficient_privilege THEN
+            NULL; -- It belongs to the provider of the database. Then the undo leaves it here.
+        END;
+    END IF;
+END
+%[1]s;
+
+`, undoTag, extensionComment)
+	b.WriteString("-- The owner of the new tables, as which nobody can sign in. ANALYZE and views use the user\n-- mapping of an owner, so you do not need one.\n")
+	fmt.Fprintf(&b, "CREATE ROLE %s NOLOGIN;\n", owner)
+	fmt.Fprintf(&b, "COMMENT ON ROLE %s IS %s;\n", owner, marker)
+	fmt.Fprintf(&b, "GRANT %s TO CURRENT_USER;\n\n", owner)
+	fmt.Fprintf(&b, "CREATE SERVER %s FOREIGN DATA WRAPPER postgres_fdw OPTIONS (\n%s\n);\n", server, s.options(h))
+	fmt.Fprintf(&b, "COMMENT ON SERVER %s IS %s;\n", server, marker)
+	fmt.Fprintf(&b, "GRANT USAGE ON FOREIGN SERVER %s TO %s;\n", server, owner)
+	fmt.Fprintf(&b, "CREATE USER MAPPING FOR %s SERVER %s\n    %s;\n\n", owner, server, credentials)
+	b.WriteString("-- For the user of the connection. Do not grant it USAGE on the server: everyone who writes\n-- SQL on the connection could then read the password.\n")
+	fmt.Fprintf(&b, "CREATE USER MAPPING FOR %s SERVER %s\n    %s;\n\n", role, server, credentials)
+	fmt.Fprintf(&b, "CREATE SCHEMA %s AUTHORIZATION %s;\n", schema, owner)
+	fmt.Fprintf(&b, "COMMENT ON SCHEMA %s IS %s;\n\n", schema, marker)
+	b.WriteString("-- The rest happens as the owner, until the end of the transaction.\n")
+	fmt.Fprintf(&b, "SET LOCAL ROLE %s;\n", owner)
 	for _, remote := range s.Schemas {
 		fmt.Fprintf(&b, "IMPORT FOREIGN SCHEMA %s", name(remote.Name))
 		if len(remote.Tables) > 0 {
@@ -288,55 +391,69 @@ func (s Setup) here(h here) string {
 		}
 		fmt.Fprintf(&b, "\n    FROM SERVER %s INTO %s;\n", server, schema)
 	}
-	fmt.Fprintf(&b, "DROP USER MAPPING FOR CURRENT_USER SERVER %s;\n\n", server)
-	b.WriteString("-- For the user of the connection, and nobody else. Do not grant it USAGE on the server:\n-- everyone who writes SQL on the connection could then read the password.\n")
-	fmt.Fprintf(&b, "CREATE USER MAPPING FOR %s SERVER %s\n    %s;\n", role, server, credentials)
 	fmt.Fprintf(&b, "GRANT USAGE ON SCHEMA %s TO %s;\n", schema, role)
 	fmt.Fprintf(&b, "GRANT SELECT ON ALL TABLES IN SCHEMA %s TO %s;\n", schema, role)
 	b.WriteString("\nCOMMIT;\n")
 	return b.String()
 }
 
-// undoHere stops if something that was made later needs the tables, such as a view.
+// undoHere stops if one of the names belongs to something else, or if something that was made
+// later needs the tables, such as a view.
 func (s Setup) undoHere(h here) string {
-	server, schema := name(s.Server), name(s.LocalSchema)
+	server, schema, owner := name(s.Server), name(s.LocalSchema), name(s.owner())
 	var b strings.Builder
-	fmt.Fprintf(&b, "-- Undo, part 1 of 2: run this in the database %s of this connection, as an administrator.\n", comment(h.database))
-	b.WriteString("-- It stops, and changes nothing, if a view or something else still uses the tables.\nBEGIN;\n\n")
+	fmt.Fprintf(&b, "-- Undo, part 1 of 2: run this in the database %s of this connection, as an administrator.\n", visible(h.database))
+	b.WriteString("-- It stops, and changes nothing, if a view or something else still uses the tables, or if\n-- the server, the schema or the owner is not of this setup.\n")
+	b.WriteString(begin)
 	fmt.Fprintf(&b, `DO %[1]s
 DECLARE
-    imported regclass;
+    command pg_catalog.text;
 BEGIN
-    FOR imported IN
-        SELECT c.oid FROM pg_foreign_table f
-        JOIN pg_foreign_server s ON s.oid = f.ftserver
-        JOIN pg_class c ON c.oid = f.ftrelid
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE s.srvname = %[2]s AND n.nspname = %[3]s
+    IF NOT EXISTS (
+        SELECT FROM pg_catalog.pg_foreign_server s, pg_catalog.pg_namespace n, pg_catalog.pg_roles r
+        WHERE s.srvname OPERATOR(pg_catalog.=) %[2]s
+            AND pg_catalog.obj_description(s.oid, 'pg_foreign_server') OPERATOR(pg_catalog.=) %[5]s
+            AND n.nspname OPERATOR(pg_catalog.=) %[3]s
+            AND pg_catalog.obj_description(n.oid, 'pg_namespace') OPERATOR(pg_catalog.=) %[5]s
+            AND r.rolname OPERATOR(pg_catalog.=) %[4]s
+            AND pg_catalog.shobj_description(r.oid, 'pg_authid') OPERATOR(pg_catalog.=) %[5]s
+    ) THEN
+        RAISE EXCEPTION 'This database does not have the setup %[6]s, so nothing was changed.'
+            USING HINT = 'If part 2 of the setup failed, there is nothing to undo here. Names that are there belong to something else, or somebody changed their comments.';
+    END IF;
+    FOR command IN
+        SELECT pg_catalog.format('DROP FOREIGN TABLE %%I.%%I', n.nspname, c.relname)
+        FROM pg_catalog.pg_foreign_table f
+        JOIN pg_catalog.pg_foreign_server s ON s.oid OPERATOR(pg_catalog.=) f.ftserver
+        JOIN pg_catalog.pg_class c ON c.oid OPERATOR(pg_catalog.=) f.ftrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+        WHERE s.srvname OPERATOR(pg_catalog.=) %[2]s AND n.nspname OPERATOR(pg_catalog.=) %[3]s
     LOOP
-        EXECUTE format('DROP FOREIGN TABLE %%s', imported);
+        EXECUTE command;
     END LOOP;
 END
 %[1]s;
-`, undoTag, literal(s.Server), literal(s.LocalSchema))
+`, undoTag, literal(s.Server), literal(s.LocalSchema), literal(s.owner()), literal(s.marker()), s.Code)
 	fmt.Fprintf(&b, "DROP SCHEMA %s;\n", schema)
 	fmt.Fprintf(&b, "DROP USER MAPPING IF EXISTS FOR %s SERVER %s;\n", name(h.role), server)
+	fmt.Fprintf(&b, "DROP USER MAPPING IF EXISTS FOR %s SERVER %s;\n", owner, server)
 	fmt.Fprintf(&b, "DROP SERVER %s;\n", server)
-	if h.hasExtension {
-		b.WriteString("-- The extension was there already. If nothing else needs it:\n-- DROP EXTENSION postgres_fdw;\n")
-	} else {
-		// Another database can have been added since this was written.
-		b.WriteString(`DO ` + undoTag + `
+	fmt.Fprintf(&b, "DROP ROLE %s;\n\n", owner)
+	fmt.Fprintf(&b, `-- The extension goes with the last server, if SQL of Plotgres installed it.
+DO %[1]s
 BEGIN
-    IF NOT EXISTS (
-        SELECT FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw
-        WHERE w.fdwname = 'postgres_fdw'
+    IF EXISTS (
+        SELECT FROM pg_catalog.pg_extension e
+        WHERE e.extname OPERATOR(pg_catalog.=) 'postgres_fdw'
+            AND pg_catalog.obj_description(e.oid, 'pg_extension') OPERATOR(pg_catalog.=) '%[2]s'
     ) THEN
         DROP EXTENSION postgres_fdw;
     END IF;
+EXCEPTION WHEN dependent_objects_still_exist THEN
+    NULL; -- Something else uses it.
 END
-` + undoTag + ";\n")
-	}
+%[1]s;
+`, undoTag, extensionComment)
 	b.WriteString("\nCOMMIT;\n")
 	return b.String()
 }
@@ -344,7 +461,22 @@ END
 func (s Setup) undoThere() string {
 	role := name(s.RemoteRole)
 	var b strings.Builder
-	fmt.Fprintf(&b, "-- Undo, part 2 of 2: run this in %s, as an administrator.\nBEGIN;\n\n", s.place())
+	fmt.Fprintf(&b, "-- Undo, part 2 of 2: run this in %s, as an administrator.\n", s.place())
+	b.WriteString("-- It stops, and changes nothing, if the user is not of this setup.\n")
+	b.WriteString(begin)
+	fmt.Fprintf(&b, `DO %[1]s
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM pg_catalog.pg_roles r
+        WHERE r.rolname OPERATOR(pg_catalog.=) %[2]s
+            AND pg_catalog.shobj_description(r.oid, 'pg_authid') OPERATOR(pg_catalog.=) %[3]s
+    ) THEN
+        RAISE EXCEPTION 'This server does not have the user of the setup %[4]s, so nothing was changed.'
+            USING HINT = 'If part 1 of the setup failed, there is nothing to undo here. A user with this name belongs to something else, or somebody changed its comment.';
+    END IF;
+END
+%[1]s;
+`, undoTag, literal(s.RemoteRole), literal(s.marker()), s.Code)
 	for _, schema := range s.Schemas {
 		fmt.Fprintf(&b, "REVOKE SELECT ON %s FROM %s;\n", schema.all(), role)
 		fmt.Fprintf(&b, "REVOKE USAGE ON SCHEMA %s FROM %s;\n", name(schema.Name), role)

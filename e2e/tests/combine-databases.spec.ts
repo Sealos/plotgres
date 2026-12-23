@@ -8,7 +8,7 @@ test.use({ role: "administrator" });
 
 test("one question combines two databases", async ({ page, library }) => {
   const id = randomUUID().slice(0, 8);
-  const [here, there, role] = [`crm_${id}`, `support_${id}`, `plotgres_crm_${id}_support_${id}`];
+  const [here, there] = [`crm_${id}`, `support_${id}`];
   await using server = await connect(metadata.login);
   await server.client.query(`CREATE DATABASE ${here}`);
   await server.client.query(`CREATE DATABASE ${there}`);
@@ -41,7 +41,8 @@ test("one question combines two databases", async ({ page, library }) => {
     // The administrators of the databases run it, with a password that Plotgres never sees.
     const script = async (label: string) => (await page.getByLabel(label).inputValue()).replaceAll("<password>", `'made-up ${id}'`);
     const first = await script("Part 1, for the other database");
-    expect(first).toContain(`GRANT SELECT ON "public"."tickets" TO "${role}"`);
+    const role = /GRANT SELECT ON "public"\."tickets" TO "(plotgres_crm_[a-z0-9_]+)"/.exec(first)?.[1] ?? "";
+    expect(role).toContain(`_support_${id}_`);
     expect(first).not.toContain("agents");
     await screenshot(page, "combine-databases-sql");
     await page.getByText("How to undo it").click();
@@ -86,11 +87,15 @@ test("one question combines two databases", async ({ page, library }) => {
 
     await crm.client.query(undo[0] ?? "");
     await support.client.query(undo[1] ?? "");
-    const { rows } = await server.client.query("SELECT FROM pg_roles WHERE rolname = $1", [role]);
+    // Neither the user there nor the owner of the tables here is left.
+    const { rows } = await server.client.query("SELECT FROM pg_roles WHERE rolname LIKE $1", [`plotgres_%support_${id}%`]);
     expect(rows).toHaveLength(0);
   } finally {
     await server.client.query(`DROP DATABASE ${here} WITH (FORCE)`);
     await server.client.query(`DROP DATABASE ${there} WITH (FORCE)`);
-    await server.client.query(`DROP ROLE IF EXISTS ${role}`);
+    const { rows } = await server.client.query<{ rolname: string }>("SELECT rolname FROM pg_roles WHERE rolname LIKE $1", [`plotgres_%support_${id}%`]);
+    for (const { rolname } of rows) {
+      await server.client.query(`DROP ROLE ${rolname}`);
+    }
   }
 });

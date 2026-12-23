@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -123,6 +125,10 @@ func (s *Service) write(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Scripts
+		// Code is what to give for the same names again, and RemoteRole and Owner are the new users.
+		Code       string `json:"setup"`
+		RemoteRole string `json:"remote_role"`
+		Owner      string `json:"owner"`
 		// Notices are what to know before running it.
 		Notices []string `json:"notices"`
 	}
@@ -136,8 +142,13 @@ func (s *Service) write(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			if err := checkVisible("connection_user", found.role); err != nil {
+				return err
+			}
+			in.complete(found.database)
+			body.Code, body.RemoteRole, body.Owner = in.Code, in.RemoteRole, in.owner()
 			body.Scripts = in.scripts(here{
-				database: found.database, role: found.role, version: found.version, hasExtension: found.installed,
+				database: found.database, role: found.role, version: found.version,
 				maxConnections: c.MaxConnections, statementTimeout: c.StatementTimeout,
 			})
 			body.Notices = s.notices(in, found)
@@ -154,12 +165,19 @@ func (s *Service) write(w http.ResponseWriter, r *http.Request) {
 // checkMetadata refuses to write SQL that opens a way to the data of a Plotgres.
 func (s *Service) checkMetadata(in Setup) error {
 	for _, remote := range in.Schemas {
-		if remote.Name == schema.Default || remote.Name == s.metadata.Schema && s.metadata.Is(in.Host, in.Port, in.Database) {
+		// The database server of the connection can itself be the one with the metadata.
+		isOurs := s.metadata.Is(in.Host, in.Port, in.Database) || isLoopback(in.Host) && in.Database == s.metadata.Database
+		if remote.Name == schema.Default || remote.Name == s.metadata.Schema && isOurs {
 			return server.Invalid("foreign_metadata", fmt.Sprintf("The schema %s has the data of Plotgres itself, such as password hashes. "+
 				"It must not be reachable from a connection.", remote.Name))
 		}
 	}
 	return nil
+}
+
+func isLoopback(host string) bool {
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.Unmap().IsLoopback() || strings.EqualFold(host, "localhost")
 }
 
 func (s *Service) notices(in Setup, found facts) []string {
@@ -172,13 +190,12 @@ func (s *Service) notices(in Setup, found facts) []string {
 		add("The database server of this connection does not have the extension postgres_fdw. Install the additional modules of PostgreSQL there first, or allow it in the settings of your provider.")
 	}
 	if found.serverThere {
-		add("This database already has a foreign server %s. If you ran this SQL before, undo it first. Otherwise choose another name.", in.Server)
+		add("This database already has a foreign server %s. If it is from an earlier try, undo that first, with the SQL of that time. Otherwise choose another name.", in.Server)
 	}
 	if found.schemaThere {
-		add("This database already has a schema %s. If you ran this SQL before, undo it first. Otherwise choose another name.", in.LocalSchema)
+		add("This database already has a schema %s. If it is from an earlier try, undo that first, with the SQL of that time. Otherwise choose another name.", in.LocalSchema)
 	}
-	switch in.Host {
-	case "localhost", "127.0.0.1", "::1":
+	if isLoopback(in.Host) {
 		add("%s is the machine of the database server of this connection, and not that of Plotgres.", in.Host)
 	}
 	switch in.TLSMode {
@@ -202,7 +219,7 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	report := Report{Findings: []Finding{}}
-	reading := false
+	reading, hasTables := false, false
 	err := checkName("server", in.Server)
 	if err == nil {
 		err = s.read(r, func(ctx context.Context, c query.Connection, open session) error {
@@ -225,12 +242,14 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 				report.tables(servers[0], tried)
 			}
 			if len(servers) > 0 {
-				report.settings(servers[0], found.role, found.version)
+				hasTables = servers[0].Tables > 0
+				report.settings(servers[0], found)
 			}
 			return nil
 		}, func(r *http.Request, id string) {
-			if report.Works {
-				// The new tables are then in the schema browser. The check is right without it.
+			if hasTables {
+				// The new tables are then in the schema browser, also if one of them fails. The
+				// check is right without it.
 				_, _ = s.catalog.Renew(r, id)
 			}
 		})

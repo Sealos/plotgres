@@ -41,6 +41,7 @@ const errorFields = {
   invalid_database: "database",
   invalid_certificate_file: "certificateFile",
   invalid_remote_role: "remoteRole",
+  invalid_setup: "setup",
   invalid_server: "server",
   invalid_local_schema: "localSchema",
   invalid_schemas: "tables",
@@ -118,7 +119,7 @@ function Assistant({ connection, onChecked }: { connection: ConnectionDetails; o
 
 function Setup({ connection, other, onChecked }: { connection: ConnectionDetails; other: ConnectionDetails | undefined; onChecked: () => void }) {
   const { api } = useSession();
-  const names = proposedNames(connection, other?.name ?? "");
+  const names = proposedNames(other?.name ?? "");
   const [tlsMode, setTlsMode] = useState<TlsMode>(other?.tls_mode ?? "verify-full");
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const schema = useSchema(other?.id);
@@ -146,6 +147,8 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
       database: textOf(values, "database"),
       tls_mode: tlsMode,
       certificate_file: verified ? textOf(values, "certificateFile").trim() : "",
+      // The same fields give the same SQL, as long as nobody changes them.
+      setup: textOf(values, "setup").trim() || (written?.scripts.setup ?? ""),
       remote_role: textOf(values, "remoteRole"),
       server: textOf(values, "server"),
       local_schema: textOf(values, "localSchema"),
@@ -175,7 +178,6 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
       database: "Enter the name of the other database.",
       localSchema: "Enter a name for the new schema.",
       server: "Enter a name for the foreign server.",
-      remoteRole: "Enter a name for the new user.",
     });
     const port = Number(textOf(values, "port"));
     if (!Number.isInteger(port) || port < 1 || port > 65_535) {
@@ -220,7 +222,7 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
               spellCheck={false}
               autoCapitalize="none"
               placeholder={"public.orders\npublic.customers"}
-              hint="One in each line. A schema alone means all tables that it has when the SQL runs."
+              hint="One in each line. A schema alone means all tables that it has when the SQL runs. As in SQL, names with capitals or dots need double quotes."
             />
           ) : schema.catalog === undefined ? (
             schema.error === undefined ? <LoadingState>Reading the tables of the other database</LoadingState> : <p role="alert" className={styles.failed}>{schema.error}</p>
@@ -240,7 +242,8 @@ function Setup({ connection, other, onChecked }: { connection: ConnectionDetails
             <summary>More names</summary>
             <div className={styles.form}>
               <TextField {...plain} name="server" label="Foreign server" defaultValue={names.server} hint="How this database calls the other one." />
-              <TextField {...plain} name="remoteRole" label="New user on the other server" defaultValue={names.remote_role} hint="It can only read the chosen tables." />
+              <TextField {...plain} name="remoteRole" label="New user on the other server" optional hint="If you leave it empty, each setup gets a new name. The user may read the chosen tables, and what every user there may." />
+              <TextField {...plain} name="setup" label="Code of an earlier setup" optional hint="Only to get the SQL that undoes it once more. It is in the comment of its foreign server. Enter the names and tables of that time too." />
             </div>
           </details>
         </div>
@@ -268,7 +271,7 @@ function Scripts({ connectionId, server, scripts, onChecked }: { connectionId: s
         </div>
       )}
       {script("there", "Part 1, for the other database", scripts.there, "Its administrator runs it there. PostgreSQL refuses it until somebody puts a password into it.")}
-      {script("here", "Part 2, for this database", scripts.here, "Its administrator runs it here, with the same password. If anything fails, nothing is changed.")}
+      {script("here", "Part 2, for this database", scripts.here, "Its administrator runs it here, with the same password. If anything fails, nothing is changed. The new tables get an owner of their own.")}
       <div className={styles.step}>
         <h3>Then check it</h3>
         <p>Plotgres reads one row of each new table.</p>
@@ -277,8 +280,9 @@ function Scripts({ connectionId, server, scripts, onChecked }: { connectionId: s
       <details className={styles.more}>
         <summary>How to undo it</summary>
         <div className={styles.form}>
+          <p>{`Keep this SQL. It undoes only this setup, ${scripts.setup}, and changes nothing if one of the names belongs to something else.`}</p>
           {script("undoHere", "Undo 1, for this database", scripts.undo_here, "Questions that use the tables stop working.")}
-          {script("undoThere", "Undo 2, for the other database", scripts.undo_there, "It removes the user that part 1 made.")}
+          {script("undoThere", "Undo 2, for the other database", scripts.undo_there, `It removes the user ${scripts.remote_role}.`)}
         </div>
       </details>
     </>

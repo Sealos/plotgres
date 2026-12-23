@@ -32,6 +32,8 @@ const (
 	ForeignChanged   ForeignFailure = "table_changed"
 	ForeignForbidden ForeignFailure = "forbidden"
 	ForeignTimedOut  ForeignFailure = "timed_out"
+	// ForeignCanceled means that someone there cancelled the query.
+	ForeignCanceled ForeignFailure = "canceled"
 	// ForeignFailed is any other error of the other database.
 	ForeignFailed ForeignFailure = "failed"
 )
@@ -59,6 +61,8 @@ func foreignFailure(err *pgconn.PgError) ForeignFailure {
 		return "" // A value of the query, such as a division by zero. It says enough itself.
 	case strings.HasPrefix(err.Code, "08"), strings.HasPrefix(err.Code, "57P"):
 		return ForeignLost
+	case IsCanceledByPerson(err.Code, err.Message):
+		return ForeignCanceled
 	case err.Code == queryCanceled:
 		return ForeignTimedOut
 	case err.Code == "42501":
@@ -67,6 +71,13 @@ func foreignFailure(err *pgconn.PgError) ForeignFailure {
 		return ForeignChanged
 	}
 	return ForeignFailed
+}
+
+// IsCanceledByPerson reports whether someone at a database ended a query. A time limit has the
+// same code, and only the message tells them apart. In another language than English, this is
+// false.
+func IsCanceledByPerson(code, message string) bool {
+	return code == queryCanceled && message == "canceling statement due to user request"
 }
 
 // connectFailure reads the text of libpq, which has no code. In another language than
@@ -129,27 +140,21 @@ func option(options, name string) string {
 // other server. Whether they show a Plotgres cannot be seen from here for certain:
 //
 //   - by_name is for a schema with the default name, which only a Plotgres has, or the
-//     schema of this installation on the server that stores it.
+//     schema of this installation in the database that stores it.
 //   - by_columns is for columns that no other program has.
-//   - by_place is for any table of the server and database that store the metadata, and
-//     for any schema with its name. It can be harmless.
+//   - perhaps is for any table of the database that stores the metadata, for any schema with
+//     its name, and for columns that another program can have too. It can be harmless.
+//
+// A server without a host, or with a local one, leads to the machine of the data server. Only
+// here is it known which that is: with the port of this server, it is this server.
 //
 // The parameters are those of Metadata.
 var foreignTables = `, foreign_tables AS MATERIALIZED (
 	SELECT c.oid, s.oid AS server, names.schema,
 		(names.schema = '` + schema.Default + `' OR names.schema = $4::text AND place.is_ours) AS by_name,
-		EXISTS (
-			SELECT FROM (VALUES
-				('connections', '{password_ciphertext}'::text[]),
-				('instance_settings', '{setup_token_hash}'),
-				('users', '{password_hash,connect_by_email}'),
-				('share_links', '{token_hash,dashboard_id}')
-			) known (name, columns)
-			WHERE known.name = names.name AND known.columns <@ ARRAY(
-				SELECT coalesce((SELECT o.option_value FROM pg_options_to_table(a.attfdwoptions) o WHERE o.option_name = 'column_name'), a.attname::text)
-				FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped)
-		) AS by_columns,
-		(place.is_ours OR place.can_be_ours OR names.schema = $4::text) AS by_place
+		` + hasColumns(`('connections', '{password_ciphertext,key_id}'::text[]), ('instance_settings', '{setup_token_hash}'), ('users', '{password_hash,connect_by_email}')`) + ` AS by_columns,
+		(place.is_ours OR place.can_be_ours OR names.schema = $4::text
+			OR ` + hasColumns(`('connections', '{password_ciphertext}'::text[]), ('share_links', '{token_hash,dashboard_id}')`) + `) AS perhaps
 	FROM pg_foreign_table f
 	JOIN pg_class c ON c.oid = f.ftrelid
 	JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -158,15 +163,37 @@ var foreignTables = `, foreign_tables AS MATERIALIZED (
 	CROSS JOIN LATERAL (SELECT
 		coalesce(` + TableOption("schema_name") + `, n.nspname::text) AS schema,
 		coalesce(` + TableOption("table_name") + `, c.relname::text) AS name) names
+	-- Of several hosts, each can be the one. An address takes the place of the name.
 	CROSS JOIN LATERAL (SELECT
-		(lower($1::text) = ANY (string_to_array(lower(` + ServerOption("host") + `), ',')) OR $1::text = ` + ServerOption("hostaddr") + `)
-		AND $2::text = ANY (string_to_array(coalesce(` + ServerOption("port") + `, '5432'), ',')) AS same_server,
-		` + ServerOption("dbname") + ` AS database) address
+		string_to_array(translate(lower(concat_ws(',', ` + ServerOption("host") + `, ` + ServerOption("hostaddr") + `)), ' ', ''), ',') AS names,
+		string_to_array(lower(coalesce(nullif(` + ServerOption("hostaddr") + `, ''), ` + ServerOption("host") + `, '')), ',') AS used,
+		string_to_array(translate(` + ServerOption("port") + `, ' ', ''), ',') AS ports,
+		` + ServerOption("service") + ` IS NOT NULL AS by_service, -- A file on the server says where.
+		` + ServerOption("dbname") + ` AS database) option
+	CROSS JOIN LATERAL (SELECT
+		option.used = '{}' OR EXISTS (SELECT FROM unnest(option.used) h WHERE btrim(h) ~ '^(|[/@].*|localhost|127[.][0-9.]+|::1)$') AS local,
+		coalesce($2::text = ANY (option.ports), option.ports IS NULL AND $2::text = '5432') AS our_port,
+		coalesce(current_setting('port') = ANY (option.ports), true) AS this_port,
+		EXISTS (SELECT FROM pg_database d WHERE d.datname = $3::text) AS database_here) known
+	CROSS JOIN LATERAL (SELECT
+		lower($1::text) = ANY (option.names) AND known.our_port AS by_address,
+		known.local AND known.this_port AND known.database_here AS by_this_server,
+		option.by_service OR known.local AND known.our_port AND NOT known.this_port AS unknown) address
 	-- Without a database, it is the one with the name of the user there.
 	CROSS JOIN LATERAL (SELECT
-		coalesce(address.same_server AND address.database = $3::text, false) AS is_ours,
-		coalesce(address.same_server, false) AND address.database IS NULL AS can_be_ours) place
+		coalesce((address.by_address OR address.by_this_server) AND option.database = $3::text, false) AS is_ours,
+		(address.by_address OR address.by_this_server OR address.unknown) AND coalesce(option.database = $3::text, true) AS can_be_ours) place
 )`
+
+// hasColumns is a condition for a foreign table with the name and all the columns of one of
+// the known ones, whatever it is called here.
+func hasColumns(known string) string {
+	return `EXISTS (
+			SELECT FROM (VALUES ` + known + `) known (name, columns)
+			WHERE known.name = names.name AND known.columns <@ ARRAY(
+				SELECT coalesce((SELECT o.option_value FROM pg_options_to_table(a.attfdwoptions) o WHERE o.option_name = 'column_name'), a.attname::text)
+				FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped))`
+}
 
 // exposedForeignTables are those that show a Plotgres. One table that is recognised by its
 // columns gives away the others of its schema.
@@ -175,7 +202,7 @@ const exposedForeignTables = `
 	WHERE t.by_name OR EXISTS (SELECT FROM foreign_tables o WHERE o.by_columns AND o.server = t.server AND o.schema = t.schema)`
 
 const readsMetadataServer = `EXISTS (
-	SELECT FROM foreign_tables t WHERE t.by_place AND has_any_column_privilege(r.oid, t.oid, 'SELECT'))`
+	SELECT FROM foreign_tables t WHERE t.perhaps AND has_any_column_privilege(r.oid, t.oid, 'SELECT'))`
 
 // ForeignFailureOf returns what is wrong with another database, or nothing if err is not
 // about one. It is for errors of statements in a borrowed session.
@@ -193,11 +220,12 @@ var foreignMessages = map[ForeignFailure]string{
 	ForeignNoDatabase:     "The other server does not have this database, or its user may not connect to it.",
 	ForeignTooMany:        "The other database has no free connections for this user.",
 	ForeignLost:           "The connection to the other database was lost during the query.",
-	ForeignNoMapping:      "The user of this connection has no user mapping for the other database.",
+	ForeignNoMapping:      "A user mapping for the other database is missing: that of the user of this connection, or of the owner of a view.",
 	ForeignNoPassword:     "The user mapping for the other database has no password, or the other database did not ask for it.",
 	ForeignChanged:        "A table of the other database is not there any more, or it changed since it was imported.",
 	ForeignForbidden:      "The user on the other database may not read one of the tables.",
 	ForeignTimedOut:       "The other database stopped the query, because it took longer than that database allows.",
+	ForeignCanceled:       "Someone cancelled the query on the other database.",
 	ForeignFailed:         "The other database could not answer the query.",
 }
 

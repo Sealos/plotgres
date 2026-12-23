@@ -563,7 +563,7 @@ it("lets a person confirm a join that is only a guess", async () => {
   press("Add a table");
   expect(await screen.findByText("Could belong together")).toBeDefined();
   expect(screen.queryByText("Belongs together")).toBeNull();
-  fireEvent.click(screen.getByRole("option", { name: /Check that they mean the same/ }));
+  fireEvent.click(screen.getByRole("option", { name: /can be several for each row of orders, by the names orders\.id and id\. Check that they mean the same/ }));
   // The columns are open, so that they can be read and corrected.
   expect(await screen.findByLabelText("is the same as customers")).toBeDefined();
 });

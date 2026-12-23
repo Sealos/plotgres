@@ -17,7 +17,7 @@ const connection = (id: string, name: string, changes: Partial<ConnectionDetails
 const shop = connection("shop", "Shop");
 const stock = connection("stock", "Größe & Lager", { port: 6000 });
 const table = (name: string, kind = "table") => ({ name, kind, columns: [] });
-const scripts = { there: "CREATE ROLE x PASSWORD <password>;", here: "CREATE SERVER y;", undo_here: "DROP SERVER y;", undo_there: "DROP ROLE x;", notices: ["Mind this."] };
+const scripts = { there: "CREATE ROLE x PASSWORD <password>;", here: "CREATE SERVER y;", undo_here: "DROP SERVER y;", undo_there: "DROP ROLE x;", setup: "abc123", remote_role: "plotgres_x_abc123", notices: ["Mind this."] };
 
 function open() {
   const server = serve({
@@ -47,6 +47,11 @@ const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const type = (label: string, value: string) => { fireEvent.input(field(label), { target: { value } }); };
 const sql = "POST /api/connections/shop/foreign-servers/sql";
 
+it("does not promise that the new user can read nothing else", () => {
+  open();
+  expect(screen.getByText(/may read the chosen tables, and what every user there may/)).toBeDefined();
+});
+
 it("says what it means for access before there is any SQL", () => {
   open();
   expect(screen.getByRole("heading", { name: "What this means for access" })).toBeDefined();
@@ -73,13 +78,29 @@ it("writes the SQL for tables of another connection, without its user", async ()
   expect(screen.getByText("Mind this.")).toBeDefined();
   expect(sent(sql)).toEqual([{
     host: "stock.example.com", port: 6000, database: "stock_data", tls_mode: "disable", certificate_file: "",
-    remote_role: "plotgres_shop_data_grosse_lager", server: "grosse_lager_server", local_schema: "grosse_lager",
+    setup: "", remote_role: "", server: "grosse_lager_server", local_schema: "grosse_lager",
     schemas: [{ name: "public", tables: ["places"] }, { name: "old", tables: ["items"] }],
   }]);
+
+  expect(screen.getByText(/undoes only this setup, abc123/)).toBeDefined();
+  expect(screen.getByText("It removes the user plotgres_x_abc123.")).toBeDefined();
+
+  // Once more without a change is the same setup, so that both parts belong together.
+  press("Write the SQL");
+  await waitFor(() => { expect(sent(sql)).toHaveLength(2); });
+  expect(sent(sql)[1]).toMatchObject({ setup: "abc123" });
 
   // The SQL is never that of other fields.
   type("New schema for them here", "warehouse");
   expect(screen.queryByDisplayValue(/CREATE ROLE x/)).toBeNull();
+  press("Write the SQL");
+  await waitFor(() => { expect(sent(sql)).toHaveLength(3); });
+  expect(sent(sql)[2]).toMatchObject({ setup: "", local_schema: "warehouse" });
+  // An earlier setup, for its undo.
+  type("Code of an earlier setup (optional)", " xyz789 ");
+  press("Write the SQL");
+  await waitFor(() => { expect(sent(sql)).toHaveLength(4); });
+  expect(sent(sql)[3]).toMatchObject({ setup: "xyz789" });
 });
 
 it("writes the SQL for a server that is no connection", async () => {
@@ -120,6 +141,9 @@ it("shows what a check found and what to do", async () => {
 describe("parseTables", () => {
   it("takes a whole schema before its tables, and each table once", () => {
     expect(parseTables('a.x\na.x\n b \nb.y\n"C ""d"""."e.f"\n\n')).toEqual({ schemas: [{ name: "a", tables: ["x"] }, { name: "b", tables: [] }, { name: 'C "d"', tables: ["e.f"] }] });
+  });
+  it("reads capitals as PostgreSQL does", () => {
+    expect(parseTables('Public.Orders\nSales."Orders"\nÄrzte')).toEqual({ schemas: [{ name: "public", tables: ["orders"] }, { name: "sales", tables: ["Orders"] }, { name: "Ärzte", tables: [] }] });
   });
   it.each(["a.b.c", "a.", ".b", '"a', 'a"b".c"'])("refuses %s", (line) => { expect(parseTables(line)).toEqual({ wrong: line }); });
 });

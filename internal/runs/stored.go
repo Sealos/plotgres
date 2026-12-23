@@ -303,8 +303,7 @@ func failedJob(f *failure, err error) error {
 // English this is false, and the query is tried again.
 func isCanceledByPerson(err error) bool {
 	sql := new(query.SQLError)
-	return errors.As(err, &sql) && sql.SQLState == "57014" && !errors.Is(err, query.ErrTimedOut) &&
-		sql.Message == "canceling statement due to user request"
+	return errors.As(err, &sql) && !errors.Is(err, query.ErrTimedOut) && query.IsCanceledByPerson(sql.SQLState, sql.Message)
 }
 
 // isUnreachable reports whether a query could not run because of the data server or the way to

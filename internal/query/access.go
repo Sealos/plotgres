@@ -36,7 +36,7 @@ const (
 	// who can read the Plotgres metadata. Whether it shows them is unknown.
 	WarnMetadataFunctions WarningCode = "metadata_functions"
 	// WarnMetadataServer means that a foreign table leads to the database that stores the
-	// metadata, or to a schema with the same name. What it shows there is unknown.
+	// metadata, or perhaps to it, or looks like one of a Plotgres. What it shows is unknown.
 	WarnMetadataServer WarningCode = "metadata_server"
 	// WarnRLSOwner is reported only for connections that expose the user's
 	// identity: a table's owner is exempt from its policies unless forced.

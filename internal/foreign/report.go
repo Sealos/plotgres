@@ -84,10 +84,12 @@ var advice = map[query.ForeignFailure]string{
 	query.ForeignLost:       "Try again. If it stays, look at the log of the other server.",
 	query.ForeignNoMapping:  "Run CREATE USER MAPPING for the user of this connection, as in part 2 of the SQL.",
 	query.ForeignNoPassword: "Put a password into the user mapping, and let pg_hba.conf of the other server ask for it with scram-sha-256. Do not turn off password_required.",
-	query.ForeignChanged:    "Run DROP FOREIGN TABLE for this table, import it again with IMPORT FOREIGN SCHEMA ... LIMIT TO, and grant SELECT on it again.",
-	query.ForeignForbidden:  "Run GRANT SELECT on the other server for the user in the user mapping, as in part 1 of the SQL.",
-	query.ForeignTimedOut:   "It is probably a view that takes long. Its queries may never end in time.",
-	query.ForeignFailed:     "Look at what the other server said.",
+	query.ForeignChanged: "Run DROP FOREIGN TABLE for this table, import it again with IMPORT FOREIGN SCHEMA ... LIMIT TO, and grant SELECT on it again. " +
+		"Do it as the owner of the table, with SET ROLE, because importing needs a user mapping.",
+	query.ForeignForbidden: "Run GRANT SELECT on the other server for the user in the user mapping, as in part 1 of the SQL.",
+	query.ForeignTimedOut:  "It is probably a view that takes long. Its queries may never end in time.",
+	query.ForeignCanceled:  "Try again.",
+	query.ForeignFailed:    "Look at what the other server said.",
 }
 
 // maxShown is how many tables with a problem are named.
@@ -131,28 +133,49 @@ func (r *Report) tables(server Server, tried []table) {
 }
 
 // settings warns about what is less safe or slower than what the SQL of Plotgres has.
-func (r *Report) settings(server Server, role string, version int) {
-	if server.showsPassword {
-		r.add(Warning, fmt.Sprintf("%s has USAGE on the foreign server, so everyone who writes SQL on this connection can read the password for the other database.", role),
-			"Run REVOKE USAGE ON FOREIGN SERVER. Reading the foreign tables does not need it.")
+func (r *Report) settings(server Server, f facts) {
+	const canRead = "so everyone who writes SQL on this connection can read the password for the other database."
+	switch {
+	case f.superuser:
+		r.add(Warning, fmt.Sprintf("%s is a superuser, %s", f.role, canRead),
+			"No REVOKE changes that. Use another user for this connection, and give it a user mapping and SELECT on the foreign tables.")
+	case server.ownsIt:
+		r.add(Warning, fmt.Sprintf("%s has the rights of the owner of the foreign server, %s", f.role, canRead),
+			"Run ALTER SERVER ... OWNER TO for an administrator. REVOKE does not change what an owner can see.")
+	case server.showsPassword:
+		r.add(Warning, fmt.Sprintf("%s has USAGE on the foreign server, %s", f.role, canRead),
+			"Run REVOKE USAGE ON FOREIGN SERVER for this user, for PUBLIC and for the roles that it belongs to. Reading the foreign tables does not need it.")
+	}
+	switch {
+	case server.unmapped != "":
+		r.add(Warning, fmt.Sprintf("%s owns foreign tables and has no user mapping, so ANALYZE of them fails.", server.unmapped),
+			"Give the tables an owner that has one, as in part 2 of the SQL. Without ANALYZE, the schema browser shows no numbers of rows. "+
+				"Views and materialized views need a mapping for their own owner.")
+	case server.uncounted != "":
+		advice := "An administrator can run this in the database of this connection, and again when the numbers have changed much: ANALYZE " + server.uncounted + ";"
+		if f.version < 160000 {
+			advice += " This version of PostgreSQL then reads each of these tables as a whole."
+		}
+		r.add(Warning, "PostgreSQL does not know how many rows the tables have, so the schema browser shows no numbers.", advice)
 	}
 	if server.mappedForAll {
 		r.add(Warning, "The user mapping is for PUBLIC, so every user of this database can use it.", "Replace it with one for the user of this connection.")
 	}
 	if server.writes {
-		r.add(Warning, fmt.Sprintf("%s may change the foreign tables.", role), "Grant only SELECT, and use a user on the other server that can only read.")
+		r.add(Warning, fmt.Sprintf("%s may change the foreign tables.", f.role), "Grant only SELECT, and use a user on the other server that can only read.")
 	}
 	if !server.verified {
 		r.add(Warning, "The certificate of the other server is not verified, so someone in the network could pretend to be it.", "Set sslmode to verify-full, with sslrootcert.")
 	}
 	switch {
 	case server.limitsConnecting:
-	case version < 160000:
+	case f.version < 160000:
 		r.add(Warning, "The foreign server has no connect_timeout. If the other server does not answer, a query waits for minutes, and not even cancelling ends that.",
 			"Set connect_timeout, for example to 10.")
 	default:
-		r.add(Warning, "The foreign server has no tcp_user_timeout. If the other server does not answer, a query waits until its own time limit.",
-			"Set tcp_user_timeout, for example to 15000. Since PostgreSQL 16, connect_timeout has no effect here.")
+		r.add(Warning, "The foreign server has no tcp_user_timeout. If the other machine or the network to it is gone, a query waits until its own time limit.",
+			"Set tcp_user_timeout, for example to 15000. Since PostgreSQL 16, connect_timeout has no effect here. If the machine is there and only its PostgreSQL does not answer, "+
+				"no such setting helps, and the time limit of the connection is what ends the query.")
 	}
 	if server.keepsConnections {
 		r.add(Warning, "The foreign server keeps its connections, so the other server has some that nobody uses.", "Set keep_connections to off.")

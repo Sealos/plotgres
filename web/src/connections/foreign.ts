@@ -1,4 +1,4 @@
-import type { ConnectionDetails, TlsMode } from "../api/types";
+import type { TlsMode } from "../api/types";
 import type { Catalog } from "../sql/catalog";
 
 export interface ForeignSchema {
@@ -13,6 +13,9 @@ export interface ForeignSetup {
   database: string;
   tls_mode: TlsMode;
   certificate_file: string;
+  /** The code of an earlier setup, or empty for a new one. */
+  setup: string;
+  /** Empty for a new name. */
   remote_role: string;
   server: string;
   local_schema: string;
@@ -24,6 +27,8 @@ export interface ForeignScripts {
   here: string;
   undo_here: string;
   undo_there: string;
+  setup: string;
+  remote_role: string;
   notices: readonly string[];
 }
 
@@ -70,7 +75,8 @@ export const chosenSchemas = (available: readonly ForeignSchema[], chosen: Reado
 
 /**
  * Reads one schema or table in each line, such as `public`, `public.orders` or
- * `"My schema"."a.b"`. A line that is neither is returned as the text of an error.
+ * `"My schema"."a.b"`. As in SQL, capitals count only in double quotes. A line that is neither
+ * is returned as the text of an error.
  */
 export function parseTables(text: string): { schemas: readonly ForeignSchema[] } | { wrong: string } {
   const found = new Map<string, string[] | "all">();
@@ -79,7 +85,7 @@ export function parseTables(text: string): { schemas: readonly ForeignSchema[] }
     if (parts?.[1] === undefined) {
       return { wrong: line };
     }
-    const nameOf = (part: string) => (part.startsWith('"') ? part.slice(1, -1).replaceAll('""', '"') : part);
+    const nameOf = (part: string) => (part.startsWith('"') ? part.slice(1, -1).replaceAll('""', '"') : part.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase()));
     const schema = nameOf(parts[1]);
     const known = found.get(schema) ?? [];
     if (parts[2] === undefined) {
@@ -99,8 +105,7 @@ export function simpleName(text: string, fallback: string): string {
 }
 
 /** What to propose for another database. `name` is that of its connection, if it has one. */
-export function proposedNames(connection: ConnectionDetails, name: string) {
-  // Users belong to the whole server, so the name says which two databases it is for.
+export function proposedNames(name: string) {
   const local = simpleName(name, "other");
-  return { local_schema: local, server: `${local}_server`, remote_role: `plotgres_${simpleName(connection.database, "here").slice(0, 24)}_${local.slice(0, 24)}` };
+  return { local_schema: local, server: `${local}_server` };
 }

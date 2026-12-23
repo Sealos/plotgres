@@ -207,7 +207,11 @@ func reference(c *catalog.Catalog, from, to *catalog.Table) (column, key string)
 		return "", ""
 	}
 	table := strings.ToLower(to.Name)
-	for _, word := range []string{table, strings.TrimSuffix(table, "s"), strings.TrimSuffix(table, "es"), strings.TrimSuffix(table, "ies") + "y"} {
+	words := []string{table, strings.TrimSuffix(table, "s"), strings.TrimSuffix(table, "es")}
+	if stem, isPlural := strings.CutSuffix(table, "ies"); isPlural {
+		words = append(words, stem+"y") // countries and country_id
+	}
+	for _, word := range words {
 		for _, candidate := range from.Columns {
 			if name := strings.ToLower(candidate.Name); (name == word+"_id" || name == word+"id") && sameKind(c, candidate, target) {
 				return candidate.Name, target.Name

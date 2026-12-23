@@ -35,6 +35,7 @@ type foreignScene struct {
 	other  testdb.Foreign
 	remote *pgx.Conn // a superuser there
 	setup  object
+	more   []string // the codes of other setups
 }
 
 func newForeignScene(t *testing.T, changes ...any) *foreignScene {
@@ -51,22 +52,55 @@ func newForeignScene(t *testing.T, changes ...any) *foreignScene {
 		CREATE TABLE ` + quoted(oddSchema, oddTable) + ` (item_id bigint, ` + quoted(oddColumn) + ` text);
 		INSERT INTO ` + quoted(oddSchema, oddTable) + ` VALUES (3, 'drei')`)
 	s.id = a.connection(changes...)
-	role := "test_foreign_" + strings.ToLower(rand.Text())
+	code := newCode()
+	role := "test_foreign_" + code
 	s.setup = object{
-		"host": s.other.Host, "port": s.other.Port, "database": s.other.Name, "tls_mode": "disable", "certificate_file": "",
+		"setup": code,
+		"host":  s.other.Host, "port": s.other.Port, "database": s.other.Name, "tls_mode": "disable", "certificate_file": "",
 		"remote_role": role, "server": `The "other" one`, "local_schema": `other's data`,
 		"schemas": []object{{"name": "public", "tables": []string{"stock"}}, {"name": oddSchema, "tables": []string{}}},
 	}
 	t.Cleanup(func() {
 		a.execData("DROP SERVER IF EXISTS " + quoted(`The "other" one`) + " CASCADE")
-		s.there(`DO $$ BEGIN
-			IF EXISTS (SELECT FROM pg_roles WHERE rolname = '` + role + `') THEN
-				DROP OWNED BY ` + role + `;
-				DROP ROLE ` + role + `;
-			END IF;
-		END $$`)
+		s.forget(code)
 	})
 	return s
+}
+
+func newCode() string { return strings.ToLower(rand.Text())[:10] }
+
+// forget removes the users of a setup, whatever a test left of it.
+func (s *foreignScene) forget(code string) {
+	s.t.Helper()
+	drop := `DO $$ DECLARE r record; BEGIN
+		FOR r IN SELECT rolname FROM pg_roles WHERE rolname ~ '_` + code + `(_owner)?$' LOOP
+			EXECUTE format('DROP OWNED BY %I CASCADE', r.rolname);
+			EXECUTE format('DROP ROLE %I', r.rolname);
+		END LOOP;
+	END $$`
+	s.execData("ROLLBACK; RESET search_path; " + drop)
+	s.there("ROLLBACK; RESET search_path; " + drop)
+}
+
+// another writes the SQL for a second setup with the same other database.
+func (s *foreignScene) another(changes ...any) (setup, scripts object) {
+	s.t.Helper()
+	code := newCode()
+	setup = with(s.setup, append([]any{"setup", code, "remote_role", "", "server", "second", "local_schema", "second"}, changes...)...)
+	s.more = append(s.more, code)
+	s.t.Cleanup(func() { s.forget(code) })
+	return setup, s.admin.send("POST", s.path("/sql"), setup).want(http.StatusOK).decode()
+}
+
+// refused runs SQL that has to fail, and ends its transaction.
+func (s *foreignScene) refused(conn *pgx.Conn, sql, why string) {
+	s.t.Helper()
+	if err := script(conn, sql); err == nil || !strings.Contains(err.Error(), why) {
+		s.t.Errorf("%v, want %q", err, why)
+	}
+	if err := script(conn, "ROLLBACK"); err != nil {
+		s.t.Error(err)
+	}
 }
 
 func quoted(names ...string) string { return pgx.Identifier(names).Sanitize() }
@@ -228,20 +262,43 @@ func TestForeignTablesInTheSchemaAndBuilder(t *testing.T) {
 	}
 }
 
-func TestUndoingForeignDatabase(t *testing.T) {
-	t.Parallel()
-	s := newForeignScene(t)
-	// What everyone else has. An empty list of privileges and that of the owner mean the same.
+// state is what both databases have, and the users of setups. An empty list of privileges and
+// that of the owner mean the same.
+func (s *foreignScene) state() (here, there string) {
+	s.t.Helper()
 	const state = `SELECT concat_ws(' | ',
 		(SELECT string_agg(extname, ',' ORDER BY extname) FROM pg_extension),
 		(SELECT string_agg(nspname || coalesce(nullif(nspacl, acldefault('n', nspowner))::text, ''), ',' ORDER BY nspname) FROM pg_namespace WHERE nspname !~ '^pg_'),
 		(SELECT string_agg(relname || coalesce(nullif(relacl, acldefault('r', relowner))::text, ''), ',' ORDER BY relname) FROM pg_class WHERE relnamespace::regnamespace::text !~ '^(pg_|information_schema)'),
 		(SELECT string_agg(srvname, ',') FROM pg_foreign_server), (SELECT count(*) FROM pg_user_mappings),
-		(SELECT string_agg(proname, ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace))`
+		(SELECT string_agg(proname, ',' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace),
+		(SELECT count(*) FROM pg_proc WHERE proname ~ '^postgres_fdw'),
+		(SELECT string_agg(rolname, ',' ORDER BY rolname) FROM pg_roles WHERE rolname ~ ('_(' || $1 || ')(_owner)?$')))`
+	return scan[string](s.t, s.data, state, s.codes()), scan[string](s.t, s.remote, state, s.codes())
+}
+
+func (s *foreignScene) codes() string {
+	return strings.Join(append(s.more, s.setup["setup"].(string)), "|")
+}
+
+func (s *foreignScene) unchanged(here, there string) {
+	s.t.Helper()
+	nowHere, nowThere := s.state()
+	if nowHere != here {
+		s.t.Errorf("here: %s\nwant %s", nowHere, here)
+	}
+	if nowThere != there {
+		s.t.Errorf("there: %s\nwant %s", nowThere, there)
+	}
+}
+
+func TestUndoingForeignDatabase(t *testing.T) {
+	t.Parallel()
+	s := newForeignScene(t)
 	s.execData("CREATE SCHEMA mine")
-	here, there := scan[string](t, s.data, state), scan[string](t, s.remote, state)
+	here, there := s.state()
 	scripts := s.combine()
-	if scan[string](t, s.data, state) == here || scan[string](t, s.remote, state) == there {
+	if a, b := s.state(); a == here || b == there {
 		t.Fatal("the comparison sees no difference")
 	}
 
@@ -254,22 +311,14 @@ func TestUndoingForeignDatabase(t *testing.T) {
 	s.execData("DROP VIEW mine.stock")
 	// Nor may a database that was added later keep this one from being undone.
 	s.execData("BEGIN; CREATE SERVER later FOREIGN DATA WRAPPER postgres_fdw")
-	s.execData(strings.NewReplacer("BEGIN;\n\n", "", "COMMIT;", "").Replace(scripts["undo_here"].(string)))
+	s.execData(strings.NewReplacer("BEGIN;\n", "", "COMMIT;", "").Replace(scripts["undo_here"].(string)))
 	if !scan[bool](t, s.data, "SELECT EXISTS (SELECT FROM pg_extension WHERE extname = 'postgres_fdw') AND count(*) = 1 FROM pg_foreign_server") {
 		t.Error("undoing one database changed another")
 	}
 	s.execData("ROLLBACK")
 	s.execData(scripts["undo_here"].(string))
 	s.there(scripts["undo_there"].(string))
-	if got := scan[string](t, s.data, state); got != here {
-		t.Errorf("here: %s\nwant %s", got, here)
-	}
-	if got := scan[string](t, s.remote, state); got != there {
-		t.Errorf("there: %s\nwant %s", got, there)
-	}
-	if scan[bool](t, s.remote, "SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1)", s.setup["remote_role"]) {
-		t.Error("the user is still there")
-	}
+	s.unchanged(here, there)
 	// It can be done again, and a present extension stays.
 	s.execData("CREATE EXTENSION postgres_fdw")
 	scripts = s.combine()
@@ -473,6 +522,10 @@ func TestForeignSetupIsChecked(t *testing.T) {
 		"line break":             {[]any{"schemas", []object{{"name": "a", "tables": []string{"t\nDROP TABLE x; --"}}}}, "invalid_schemas"},
 		"line break in database": {[]any{"database", "x\nDROP TABLE x; --"}, "invalid_database"},
 		"hidden direction":       {[]any{"server", "a\u202eb"}, "invalid_server"},
+		"invisible character":    {[]any{"schemas", []object{{"name": "public", "tables": []string{"stock\u200b"}}}}, "invalid_schemas"},
+		"table twice":            {[]any{"schemas", []object{{"name": "a", "tables": []string{"t", "t"}}}}, "invalid_schemas"},
+		"code":                   {[]any{"setup", "x'; --"}, "invalid_setup"},
+		"end of the other block": {[]any{"remote_role", "$undo$; DROP"}, "invalid_server"},
 		"options in the host":    {[]any{"host", "db' , password 'x"}, "invalid_host"},
 		"port":                   {[]any{"port", 0}, "invalid_port"},
 		"tls":                    {[]any{"tls_mode", "prefer"}, "invalid_host"},
@@ -482,6 +535,7 @@ func TestForeignSetupIsChecked(t *testing.T) {
 		"a Plotgres":             {[]any{"schemas", []object{{"name": "plotgres"}}}, "foreign_metadata"},
 		"this Plotgres": {[]any{"host", metadata.Host, "port", metadata.Port, "database", metadata.Database,
 			"schemas", []object{{"name": testdb.Schema()}}}, "foreign_metadata"},
+		"this Plotgres on the server itself": {[]any{"host", "localhost", "database", metadata.Database, "schemas", []object{{"name": testdb.Schema()}}}, "foreign_metadata"},
 	} {
 		s.t.Run(name, func(t *testing.T) {
 			s.admin.send("POST", s.path("/sql"), with(s.setup, test.changes...)).wantError(http.StatusUnprocessableEntity, test.code)

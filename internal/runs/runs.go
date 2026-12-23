@@ -769,6 +769,9 @@ func explainForeign(user server.User, j job, sql *query.SQLError) *failure {
 		f.Hint = "Check the other databases on the page of the connection."
 		return f
 	}
+	if sql.Foreign == query.ForeignCanceled {
+		return f // There is nothing to check.
+	}
 	f.Message += " An administrator can check it on the page of the connection."
 	switch sql.SQLState {
 	// A table, a column or a privilege. Other texts can name a server or a user.

@@ -493,18 +493,21 @@ func TestGuessJoins(t *testing.T) {
 			table("customers", catalog.KindTable, []string{"id"}, column("id", "integer"), column("name", "text"), column("country_code", "text")),
 			table("products", catalog.KindTable, []string{"sku"}, column("sku", "text"), column("name", "text")),
 			table("notes", catalog.KindTable, []string{"id"}, column("id", "integer"), column("customer_id", "integer")),
+			table("part", catalog.KindTable, []string{"id"}, column("id", "integer")),
+			table("countries", catalog.KindTable, []string{"id"}, column("id", "integer")),
 		}},
 		{Name: "remote", Tables: []catalog.Table{
 			table("tickets", catalog.KindForeignTable, nil, column("id", "bigint"), column("Customer_ID", "bigint"), column("name", "text")),
 			table("stock", catalog.KindForeignTable, nil, column("sku", "text"), column("name", "text")),
 			table("logins", catalog.KindForeignTable, nil, column("id", "uuid"), column("customer_id", "text")),
 			table("replies", catalog.KindForeignTable, nil, column("ticket_id", "bigint"), column("name", "text")),
+			table("guests", catalog.KindForeignTable, nil, column("party_id", "bigint"), column("country_id", "bigint")),
 		}},
 	}}
 	guesses := func(schema, name string) (lines []string) {
 		for _, s := range SuggestJoins(c, Definition{Source: Source{name, schema, name}}) {
 			equal(t, s.Join.Table+": marked as a guess", s.ForeignKey, "")
-			equal(t, s.Join.Table+": can repeat", s.MultipliesRows, s.Join.Table != "customers" && s.Join.Table != "products")
+			equal(t, s.Join.Table+": can repeat", s.MultipliesRows, !slices.Contains([]string{"customers", "products", "countries"}, s.Join.Table))
 			lines = append(lines, strings.Join(s.Join.LeftColumns, ",")+" = "+s.Join.Alias+"."+strings.Join(s.Join.RightColumns, ","))
 		}
 		return lines
@@ -512,6 +515,7 @@ func TestGuessJoins(t *testing.T) {
 	equal(t, "by the name of the table", guesses("public", "customers"), []string{"id = tickets.Customer_ID"})
 	equal(t, "by a key with the same name", guesses("public", "products"), []string{"sku = stock.sku"})
 	equal(t, "between foreign tables too", guesses("remote", "tickets"), []string{"Customer_ID = customers.id", "id = replies.ticket_id"})
+	equal(t, "by the singular, and party is not that of part", guesses("remote", "guests"), []string{"country_id = countries.id"})
 	equal(t, "not between local tables, nor by other types", guesses("public", "notes"), []string(nil))
 }
 

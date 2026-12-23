@@ -36,6 +36,12 @@ type Server struct {
 	verified, limitsConnecting, estimates bool
 	mapped, mappedForAll, showsPassword   bool
 	keepsConnections, lacksSchema, writes bool
+	// ownsIt is whether the role has the rights of the owner of the server.
+	ownsIt bool
+	// unmapped is an owner of tables who has no user mapping.
+	unmapped string
+	// uncounted has the names of some tables of which PostgreSQL knows no number of rows, for SQL.
+	uncounted string
 }
 
 // serversSQL reads only the options that it names, because others can hold secrets. It never
@@ -54,16 +60,21 @@ SELECT s.srvname, coalesce(` + query.ServerOption("host") + `, ` + query.ServerO
 	has_server_privilege(s.oid, 'USAGE'),
 	coalesce(lower(` + query.ServerOption("keep_connections") + `) NOT IN ('false', 'off', 'no', '0', 'f', 'n'), true),
 	coalesce(bool_or(NOT f.usable), false),
-	coalesce(bool_or(f.writable), false)
+	coalesce(bool_or(f.writable), false),
+	pg_has_role(s.srvowner, 'USAGE'),
+	coalesce(min(f.owner) FILTER (WHERE NOT f.is_mapped), ''),
+	coalesce(array_to_string((array_agg(f.name ORDER BY f.name) FILTER (WHERE f.reltuples < 0))[1:10], ', '), '')
 FROM pg_foreign_server s
 JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw AND w.fdwname = 'postgres_fdw'
 LEFT JOIN LATERAL (
 	SELECT c.oid, has_any_column_privilege(c.oid, 'SELECT') AS readable, has_schema_privilege(c.relnamespace, 'USAGE') AS usable,
-		has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE') AS writable
-	FROM pg_foreign_table t JOIN pg_class c ON c.oid = t.ftrelid WHERE t.ftserver = s.oid
+		has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE') AS writable,
+		c.reltuples, format('%I.%I', n.nspname, c.relname) AS name, pg_get_userbyid(c.relowner)::text AS owner,
+		EXISTS (SELECT FROM pg_user_mappings m WHERE m.srvid = s.oid AND m.umuser IN (0, c.relowner)) AS is_mapped
+	FROM pg_foreign_table t JOIN pg_class c ON c.oid = t.ftrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE t.ftserver = s.oid
 ) f ON true
 WHERE $1::text = '' OR s.srvname = $1::text
-GROUP BY s.oid, s.srvname, s.srvoptions
+GROUP BY s.oid, s.srvname, s.srvoptions, s.srvowner
 ORDER BY s.srvname
 LIMIT ` + fmt.Sprint(maxServers)
 
@@ -87,7 +98,8 @@ SELECT current_database(), current_user, current_setting('server_version_num'),
 	EXISTS (SELECT FROM pg_extension WHERE extname = 'postgres_fdw'),
 	EXISTS (SELECT FROM pg_available_extensions WHERE name = 'postgres_fdw'),
 	EXISTS (SELECT FROM pg_foreign_server WHERE srvname = $1::text),
-	EXISTS (SELECT FROM pg_namespace WHERE nspname = $2::text)`
+	EXISTS (SELECT FROM pg_namespace WHERE nspname = $2::text),
+	current_setting('is_superuser')`
 
 // session is a borrowed session in a read-only transaction.
 type session struct{ pg *pgconn.PgConn }
@@ -129,6 +141,7 @@ type facts struct {
 	version                  int
 	installed, available     bool
 	serverThere, schemaThere bool
+	superuser                bool
 }
 
 func (s session) facts(ctx context.Context, server, schema string) (f facts, err error) {
@@ -142,6 +155,7 @@ func (s session) facts(ctx context.Context, server, schema string) (f facts, err
 	}
 	f.database, f.role = row[0], row[1]
 	f.installed, f.available, f.serverThere, f.schemaThere = row[3] == "t", row[4] == "t", row[5] == "t", row[6] == "t"
+	f.superuser = row[7] == "on"
 	return f, nil
 }
 
@@ -161,9 +175,10 @@ func (s session) servers(ctx context.Context, only string) ([]Server, error) {
 			return nil, fmt.Errorf("list foreign servers: %w", err)
 		}
 		for at, flag := range []*bool{&found.verified, &found.limitsConnecting, &found.estimates, &found.mapped, &found.mappedForAll,
-			&found.showsPassword, &found.keepsConnections, &found.lacksSchema, &found.writes} {
+			&found.showsPassword, &found.keepsConnections, &found.lacksSchema, &found.writes, &found.ownsIt} {
 			*flag = row[6+at] == "t"
 		}
+		found.unmapped, found.uncounted = row[16], row[17]
 		servers[i] = found
 	}
 	return servers, nil
@@ -220,5 +235,5 @@ func (s session) readTables(ctx context.Context, server string, limit time.Durat
 func (t table) isSlow() bool { return t.failure == "" && t.err != nil && t.err.Code == "57014" }
 
 func aboutOneTable(f query.ForeignFailure) bool {
-	return f == query.ForeignChanged || f == query.ForeignForbidden || f == query.ForeignTimedOut || f == query.ForeignFailed
+	return f == query.ForeignChanged || f == query.ForeignForbidden || f == query.ForeignTimedOut || f == query.ForeignCanceled || f == query.ForeignFailed
 }
