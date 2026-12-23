@@ -229,7 +229,7 @@ Some filters act on cards that a person cannot see:
 The two routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
 
 - `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
-- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone, the rows, and at the end `{"row_count", "truncated", "has_gaps", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
+- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone and with shorter titles for values inside JSON, the rows, and at the end `{"row_count", "truncated", "has_gaps", "limited", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
 - Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_empty` if there is no data yet, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
 ## Built questions
@@ -292,11 +292,12 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 
 1. For a saved question or a card, the first line says what runs: `{"connection_id":"5b1e…","question_version":3}`. It can be newer than what the client loaded. It is sent before the query has its place, so it is also there if the query fails. SQL that is not saved does not have it. If the result was stored, there is also `stored`, see [stored results](#stored-results).
 2. Only if the request has the header `Plotgres-Result-States: 1`: a line with `state` says what the query does now: `waiting_for_own`, `waiting_for_others` or `running`. It is sent at each change and every 15 seconds until the end, also between rows, so that no reverse proxy takes the connection for dead. A query can wait again after `running`, for example after the schema was read again.
-3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. For a question of the builder, a column can also have a `title` for people, such as `Month of ordered at`, and the `period` to which its dates were cut. `time_zone` is that of the connection, in which its days and months begin. A query that fails before it has a row does not have this line.
+3. The next line describes the columns, with types as PostgreSQL names them. Names can repeat. For a question of the builder, a column can also have a `title` for people, such as `Month of ordered at`, and the `period` to which its dates were cut. `newest_first` is there and true if the question certainly sorts by the column before anything else, downwards. `time_zone` is that of the connection, in which its days and months begin. A query that fails before it has a row does not have this line.
 4. An array is a row. Each value is PostgreSQL's text, or `null`.
 5. The last line is an object with `row_count`. If it is missing, the connection was lost and the result is incomplete.
    - `truncated` is true if rows are missing at the end. `truncation_reason` is then `row_limit`, `byte_limit` or `row_too_large`.
    - `has_gaps` is there and true if a built question should show periods without rows, and some are missing because there would be too many.
+   - `limited` is there and true if there are as many rows as the question itself returns at most, by its row limit or a `LIMIT` with a number at the end of its SQL. More can exist then.
    - `error` is there if the query failed, also after some rows. It has a `code` and a `message`. For an error of PostgreSQL, the code is `sql_error`, and `sqlstate` is there too. The code `view_not_filled` means that the query reads a materialized view that was never refreshed. Its `message` says so only to people with the level `sql`. Without the access to change the question, the `message` is a general one, because those of PostgreSQL quote the query. If the server log says more about it, there is a `request_id` to find it. With that access, there can also be `detail`, `hint` and `position`, which counts characters (Unicode code points, not UTF-16 units) of the SQL as it was written, from 1. Built questions have no `position`. Texts of PostgreSQL that are longer than 10,000 bytes are cut and end with `…`.
 
 Problems that are known before the first line, such as a missing parameter, have an HTTP status and the usual error body instead. After it, the status is 200 whatever happens, and `error` in the last line has the same `code`. So look for `sign_in_required` there too.
@@ -421,7 +422,8 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 }
 ```
 
-- `kind` of the condition is `above` with `upper`, `below` with `lower`, `outside` with both, or `rows`, `no_rows` or `failure` without any other field. The first three compare the `column`: in the row with the latest date or time of the column `latest_by`, or in the first row without that field. The numbers are texts, so that they stay exact.
+- `kind` of the condition is `above` with `upper`, `below` with `lower`, `outside` with both, or `rows`, `no_rows` or `failure` without any other field. The first three compare the `column`: in the row with the latest date or time up to now of the column `latest_by`, or in the first row without that field. The numbers are texts, so that they stay exact.
+- `first_row_meant` can be true for an alert without `latest_by`. Then the web app does not say any more that the first row is the oldest.
 - `repeat` is `once`, `every_check` or `after_pause` with `pause_minutes` from 5 to 43200.
 - `schedule` is that of [all schedules](#all-schedules). An interval has at least 5 minutes.
 - `destinations` can be empty, and has at most 10. `channel` is `email`, or `slack` with a `recipient` from `GET /api/slack/channels`.
@@ -432,7 +434,7 @@ The answers have the same fields, and these:
 ```json
 {
   "id": "7c1d…", "question": {"id": "9d2b…", "name": "Stock"}, "owner": {"id": "5b1e…", "name": "Ada", "active": true},
-  "titles": {}, "oldest_by": null,
+  "titles": {}, "oldest_by": null, "first_row_meant": false,
   "state": "triggered", "state_since": "2026-01-31T09:00:01Z",
   "muted_until": null, "paused": null, "next_run_at": "2026-01-31T10:00:00Z",
   "last_check": {"id": "0f3c…", "checked_at": "2026-01-31T09:00:01Z", "state": "triggered", "value": "12", "date": null, "problem": null, "notified": true, "dropped": 0}
@@ -440,10 +442,10 @@ The answers have the same fields, and these:
 ```
 
 - `state` is `normal`, `triggered` or `failed`, and null before the first check of this condition. A check can also be `cancelled`, because somebody ended its query. The alert then keeps its state. `problem` says why a check failed or was cancelled, or why the question failed. `dropped` is how many messages were not made, because the alerts of the owner had made 200 within a day.
-- `date` is that of the row with the value, written for people, such as `Dec 2026`. It is null if the row has none. `titles` has what people read in place of the names of columns, for questions of the builder. `oldest_by` is a column by which the first row was the oldest at the last check, although the alert reads that row, or null.
+- `date` is that of the row with the value, written for people, such as `Dec 2026`, or `Dec 2026 (not over yet)`. It is null if the row has none, or if the result is no time series. `titles` has what people read in place of the names of columns, for questions of the builder. `oldest_by` is a column by which the first row was the oldest at the last check, although the alert reads that row, or null.
 - `question` and every `value` are null for an owner who may not see the question any more. A `value` is also null without access to the connection that the check read, if the question was on another one then.
 - `GET /api/questions/{id}/alerts` has the user's `alerts` on a question, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured. The channels of Slack are in `GET /api/slack/channels`. `may_include_value` is false if messages cannot have the value.
-- `POST /api/questions/{id}/alerts/test` takes `{"condition"}`, runs the question as the user, and answers with `state`, `value`, `date`, `problem`, `oldest_by`, the names of the `columns`, and as `fields` the same columns with `name`, `type`, `title` and `period`. It stores and sends nothing.
+- `POST /api/questions/{id}/alerts/test` takes `{"condition"}`, runs the question as the user, and answers with `state`, `value`, `date`, `problem`, `oldest_by`, `series_by`, the names of the `columns`, and as `fields` the same columns with `name`, `type`, `title` and `period`. `series_by` is the column by which the result is a time series, or null. It stores and sends nothing.
 - `POST /api/alerts/{id}/mute` takes `{"until"}`, a time within the next year, or null to end it. `pause` and `resume` stop the checks and start them again. All three answer with 204. `resume` is 409 `paused_by_administrator` if an administrator did it.
 - Administrators pause and start the alerts of others, and give them to someone else, with the routes of [all schedules](#all-schedules): the identifier is the same, and `kind` is `alert`. Someone else's alert is 403 for them in `PUT`, `mute`, `pause` and `resume`, and 404 for everybody else.
 - `GET /api/alerts/{id}/checks` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each check also has `messages` with `channel`, `recipient`, `status` as in `GET /api/deliveries`, and for administrators the `error`. They are gone after 30 days.

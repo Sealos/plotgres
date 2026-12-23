@@ -89,6 +89,9 @@ test.describe("as an administrator", () => {
     await screenshot(page, "clear-sorted-part");
     await expect(page.getByText("Not saved")).toBeHidden();
     await page.getByRole("button", { name: "Sort all rows in the database" }).click();
+    await expect(page.getByRole("dialog", { name: "Other rows can come" })).toBeVisible();
+    await screenshot(page, "clear-other-rows");
+    await page.getByRole("button", { name: "Sort in the question" }).click();
     await expect(page.getByRole("gridcell", { name: "3", exact: true })).toBeHidden();
     await expect(page.getByText("Not saved")).toBeVisible();
 
@@ -97,6 +100,35 @@ test.describe("as an administrator", () => {
     await page.goto(`/questions/${empty.id}`);
     await expect(page.getByText(/^“Since” has no value, so it is NULL/)).toBeVisible();
     await screenshot(page, "clear-missing-value");
+  });
+
+  test("a filter that loses its value keeps the rows, and the result says so", async ({ page, library }) => {
+    const connection = await library.connection();
+    const paid = await library.built(connection, {
+      source: orders, columns: [{ alias: "orders", column: "id" }, { alias: "orders", column: "status" }],
+      filters: [{ alias: "orders", column: "id", operator: "less", operands: ["4"] }], sorts: [{ column: 0 }],
+    });
+    await page.goto(`/questions/${paid.id}`);
+    await expect(page.getByText(/^3 rows in/)).toBeVisible();
+    await page.getByRole("button", { name: /^id is less than 4/ }).click();
+    await page.getByLabel("Value", { exact: true }).fill("");
+    const note = page.getByRole("note");
+    await expect(note).toContainText("Not applied: the filter on id, which needs a value. These rows are from before.");
+    await expect(page.getByText("Rows of an earlier query")).toBeVisible();
+    await expect(page.getByText(/^3 rows in/)).toBeVisible();
+    await screenshot(page, "clear-unfinished-filter");
+    await page.setViewportSize(phone);
+    await page.getByRole("button", { name: "Answer", exact: true }).click();
+    await expect(note).toBeInViewport();
+    await screenshot(page, "clear-unfinished-filter-phone");
+    await note.getByRole("button", { name: "Go to the filter" }).click();
+    await expect(page.getByLabel("Value", { exact: true })).toBeFocused();
+    await page.setViewportSize(desktop);
+    await page.getByRole("button", { name: "Export as CSV" }).click();
+    await expect(page.getByText("Enter a value for the filter on id, or remove it. Then you can export the rows.").first()).toBeVisible();
+    await page.getByLabel("Value", { exact: true }).fill("3");
+    await expect(page.getByText(/^2 rows in/)).toBeVisible();
+    await expect(note).toBeHidden();
   });
 
   test("a question goes on a dashboard, and who will not see it gets access there", async ({ page, library }) => {

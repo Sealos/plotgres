@@ -67,6 +67,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/connections` | Stored connections, their tests and grants |
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
 | `internal/readable` | Dates of periods in words, for messages |
+| `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
 | `internal/runs` | Running queries over HTTP, CSV export and the history |

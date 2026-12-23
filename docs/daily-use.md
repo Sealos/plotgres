@@ -82,7 +82,7 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
 - **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
-- **Filter** keeps the rows that fit. Without a value it is left out, and says **Not applied**. Give it a value or remove it before you save.
+- **Filter** keeps the rows that fit. Without a value it is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
 - **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
@@ -132,7 +132,7 @@ The values are in the address of the page, for example `?since=2026-01-01&countr
 
 A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.
 
-**Press the heading of a column** to sort the rows by it, once more for the other direction, and a third time for the order of the query. Numbers, dates and durations are sorted by their value and not as text, and `NULL` comes last. This is only on your screen: nothing is saved, and files keep the order of the query. If the result ended at a limit, only its rows are sorted, and the table says so. A question [without SQL](#questions-without-sql) can then sort all rows in the database, or keep the order. In SQL, write `ORDER BY`. Shift and a press select the column, to copy it.
+**Press the heading of a column** to sort the rows by it, once more for the other direction, and a third time for the order of the query. Numbers, dates and durations are sorted by their value and not as text, and `NULL` comes last. This is only on your screen: nothing is saved, and files keep the order of the query. If the result ended at a limit, also at one of the question itself, only its rows are sorted, and the table says so. A question [without SQL](#questions-without-sql) can then sort all rows in the database, or keep the order. With a limit, other rows can come then, so it asks first. In SQL, write `ORDER BY`. Shift and a press select the column, to copy it.
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 
@@ -153,9 +153,9 @@ The table button above a chart shows the rows behind it.
 - **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes.
 - **A period that is not over yet** has a dashed line or a pale bar, and is named: “593 so far in Dec 2026, which is not over yet. Nov 2026: 812”. It begins and ends in the time zone of the connection. Plotgres knows the periods of the builder. In SQL it takes dates for periods if all are the start of a month, for example, and follow each other.
 - **Several rows for one point** make a line run up and down between them. The chart then says so, and offers to group by the column that tells them apart.
-- **More than 2,000 points** can be a solid block. If they are, the line shows averages of neighbours, and a note suggests to summarize them, for example for each week.
+- **More than 2,000 points** can be a solid block. If there are also more than fit on the screen, the line shows averages of neighbours, and a note says so and suggests to summarize them, for example for each week. Other lines in the same chart keep their peaks.
 - **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
-- **A single line over time** has its latest value above it. Pointing at a line or at bars over time also shows the change since the point before.
+- **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
 - **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing.
 
 ### Group by a column
@@ -218,14 +218,21 @@ An alert runs a question at certain times, and tells people when its answer need
 
 ### The row that counts
 
-If the result has a column of dates or times, a new alert reads the row with the **latest** one, wherever it is in the result. You can choose the column, or the **first row** in the order of the question.
+If the result is a time series, a new alert reads the row with the **latest** date, wherever it is in the result. For anything else, such as a list of servers with the time when each was last seen, it reads the **first row** in the order of the question. You can always choose the other one, or another column of dates.
 
-- Rows whose date is `NULL` or infinite do not count.
-- If several rows have the latest date, their numbers must be the same. Otherwise the check has no answer: nobody knows which one you mean. Let the question return one row for each date, or filter it.
-- If the result has more rows than the connection allows, the latest one can be missing. The check then has an answer only if the rows came with the newest first.
-- The latest month or day is usually not over yet. An alert on a number **below** a limit would then be met at the beginning of each month. Filter the present month out in the question if you do not want that.
+A time series is the same as [in a report](#reports): periods of the builder, a chart over dates, or dates in order with nothing but numbers beside them.
 
-Alerts from before this choice, up to version 0.2.0, go on reading the first row. If that was the oldest one at the last check, the list and the form say so, and **Check the latest row** changes it.
+**The latest is the latest date up to now.** Later dates, such as those of a forecast or of a calendar that goes on to the end of the month, do not count. A period that has begun counts, also while it is not over. Charts and reports use the same rule.
+
+- An alert on a number **below** a limit can so be met at the beginning of each month, when little has happened yet. Filter the present month out in the question if you do not want that.
+- Rows whose date is `NULL` do not count. A result with only one row has nothing to choose, so that row is read.
+- In some cases nobody can say which row is the latest. Then the check has no answer, and says why:
+  - Several rows have the latest date, with different numbers. Let the question return one row for each date, or filter it.
+  - A date is `infinity`, which often means “still valid”.
+  - Every date is after now.
+  - Rows are missing, because the result reached the limit of the connection or of the question. It has an answer if the question sorts by that date before anything else, with the newest first. In SQL, name the column of the result, as in `ORDER BY day DESC`.
+
+Alerts from before this choice, up to version 0.2.0, go on reading the first row. If that was the oldest one at the last check, the list and the form say so, and **Check the latest row** changes it. If you do mean the first row, **Keep the first row** ends the notice for this alert.
 
 ### What else to know
 
@@ -262,7 +269,7 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 | Everything else | A table |
 | A text | The text |
 
-- A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers beside it. A result with more rows than the connection allows is shown from its beginning. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
+- A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 with a later date are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
 - Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
