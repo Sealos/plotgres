@@ -62,20 +62,18 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   // of the password loads it again.
   const [shown, setShown] = useState(() => detailsOf(user));
   const [values, setValues] = useState(shown);
-  // The role can also change without this form, for example when a provider is disconnected. A role that
-  // was chosen here and is not saved yet stays.
-  const [role, setRole] = useState(user.role);
-  if (role !== user.role) {
-    setRole(user.role);
-    setShown({ ...shown, role: user.role });
-    if (values.role === shown.role) {
-      setValues({ ...values, role: user.role });
-    }
-  }
   const passwords = useSignInMethods().methods?.password !== false;
   const providerName = useProviderName();
   // A group decides, unless its role is only held: see docs/sign-in.md.
   const fromGroup = (user.role_by_hand ?? null) !== null && (user.role_held ?? null) === null;
+  // When no group decides any more, for example after a provider was disconnected, the field starts with the
+  // role that is left. Until then nobody could change it.
+  const [wasFromGroup, setWasFromGroup] = useState(fromGroup);
+  if (wasFromGroup !== fromGroup) {
+    setWasFromGroup(fromGroup);
+    setShown({ ...shown, role: user.role });
+    setValues({ ...values, role: user.role });
+  }
   const { dialog } = useUnsavedChanges(detailFields.some((field) => values[field] !== shown[field]));
 
   async function save() {
