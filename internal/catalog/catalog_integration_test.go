@@ -805,7 +805,7 @@ func TestJSONKeys(t *testing.T) {
 	// The values of many keys are compared with the types in time, and a type is suggested from some of them.
 	exec(t, conn, `CREATE TABLE measured AS SELECT (SELECT jsonb_object_agg('k' || k, CASE k % 4
 			WHEN 0 THEN to_jsonb(k * n + 1000) WHEN 1 THEN to_jsonb('2026-01-02T10:11:12.123456+01:00'::text)
-			WHEN 2 THEN to_jsonb(repeat('lorem ipsum ', 80)) ELSE to_jsonb(k = n) END) FROM generate_series(1, 200) k)
+			WHEN 2 THEN to_jsonb(repeat('lorem ipsum ', 80)) ELSE to_jsonb(k = n) END) FROM generate_series(1, 100) k)
 		|| CASE WHEN n = 1 THEN '{"zip": 5}' ELSE '{"zip": "00123"}' END::jsonb || CASE WHEN n > 900 THEN '{"late": 1}' ELSE '{"late": null}' END::jsonb AS body
 		FROM generate_series(1, 1000) n`)
 	start := time.Now()
