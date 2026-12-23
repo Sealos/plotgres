@@ -87,7 +87,7 @@ it("makes a link, shows it once with the code for other sites, and withdraws it"
 
 it("asks before a click outside takes a new link away, and keeps it when another one is withdrawn", async () => {
   const older = { ...link, id: "l0", card_id: "a" };
-  let links = [older];
+  let links: ShareLink[] = [older];
   open("/dashboards/d1", "editor", {
     [`GET ${path}`]: () => Response.json({ ...off, enabled: true, links }),
     [`POST ${path}`]: () => {
