@@ -118,7 +118,7 @@ describe("an exact match", () => {
     const countries = [{ value: "JP", label: "Japan" }, { value: "7", label: "an" }];
     const { onChange, names, type } = await open({ source: sourceOf(countries) });
     type("an");
-    await waitFor(() => { expect(names()).toEqual(["an7", "JapanJP", "Use “an”"]); });
+    await waitFor(() => { expect(names()).toEqual(["an7", "Use “an”", "JapanJP"]); });
     fireEvent.click(screen.getByRole("option", { name: "Use “an”" }));
     expect(onChange.mock.calls).toEqual([["an"]]);
   });
@@ -176,6 +176,22 @@ describe("a name in a list of numbers", () => {
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
     }
     expect(onChange.mock.calls).toEqual([['["8"]']]);
+  });
+
+  it("is not taken for a text that only has it inside", async () => {
+    const cities = ["New York", "Yorkshire"].map((value) => ({ value, label: value }));
+    const { onChange, names, type, search } = await open({ source: { ...sourceOf(cities.slice(0, 1)), hasLabels: false } });
+    type("York");
+    await waitFor(() => { expect(names()).toEqual(["Use “York”", "New York"]); });
+    fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
+    await waitFor(() => { expect(onChange.mock.calls).toEqual([["York"]]); });
+  });
+
+  it("comes after a text that begins with it", async () => {
+    const cities = ["New York", "Yorkshire"].map((value) => ({ value, label: value }));
+    const { names, type } = await open({ source: { ...sourceOf(cities), hasLabels: false } });
+    type("York");
+    await waitFor(() => { expect(names()).toEqual(["Yorkshire", "Use “York”", "New York"]); });
   });
 
   it("does not make a longer number of one that is complete", async () => {
