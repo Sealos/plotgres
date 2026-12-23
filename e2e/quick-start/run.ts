@@ -3,6 +3,9 @@
 // read the website. What they do in the browser is done with the API here, because the end-to-end tests do the rest.
 //
 // usage: make quick-start
+import { execFileSync, spawn } from "node:child_process";
+import { setTimeout } from "node:timers/promises";
+
 import { Document, replacing } from "./documents.ts";
 import { Machine, prompt } from "./machine.ts";
 import { expectEqual, Plotgres } from "./plotgres.ts";
@@ -16,12 +19,7 @@ const step = (text: string) => { console.log(`${String(Math.round((Date.now() - 
 
 async function onNewMachine(name: string, follow: (machine: Machine) => void | Promise<void>) {
   step(`A new machine: ${name}`);
-  const machine = new Machine(`${prefix}-quick-start-${name}`);
-  const stop = () => {
-    machine.remove();
-    process.exit(130);
-  };
-  process.on("SIGINT", stop).on("SIGTERM", stop);
+  const machine = await Machine.start(`${prefix}-quick-start-${name}`);
   try {
     await follow(machine);
   } catch (error) {
@@ -30,8 +28,51 @@ async function onNewMachine(name: string, follow: (machine: Machine) => void | P
     } catch { /* The first error says more. */ }
     throw error;
   } finally {
-    process.off("SIGINT", stop).off("SIGTERM", stop);
-    machine.remove();
+    await machine.remove();
+  }
+}
+
+/** Makes a machine as this program does, and ends when this one does. */
+const maker = `
+  process.stdin.on("end", () => { process.exit(); }).resume();
+  const { Machine } = await import(process.argv[1]);
+  await Machine.start(process.argv[2]);`;
+
+/** A machine has all rights on this computer, so none may stay when somebody stops the run, also not half made. */
+async function checkThatNoneStays() {
+  const name = `${prefix}-quick-start-stopped-${String(process.pid)}`;
+  const docker = (...parts: string[]) => execFileSync("docker", parts, { encoding: "utf8" });
+  const machines = () => docker("ps", "--all", "--quiet", "--filter", `name=${name}`).split("\n").filter((id) => id !== "");
+  const until = async (what: string, done: () => boolean) => {
+    const deadline = Date.now() + 2 * 60_000;
+    while (!done()) {
+      if (Date.now() > deadline) {
+        throw new Error(what);
+      }
+      await setTimeout(100);
+    }
+  };
+  for (const signal of ["SIGINT", "SIGHUP"] as const) {
+    step(`Stop while a machine is made: ${signal}`);
+    const { pid } = spawn(process.execPath, ["--input-type=module", "--eval", maker, new URL("machine.ts", import.meta.url).href, name],
+      { detached: true, stdio: ["pipe", "ignore", "inherit"] });
+    if (pid === undefined) {
+      throw new Error("Node did not start");
+    }
+    try {
+      try {
+        await until("No machine appears", () => machines().length > 0);
+      } finally {
+        process.kill(-pid, signal); // To its whole group, as a terminal does.
+      }
+      await until(`The machine stays after ${signal}`, () => machines().length === 0);
+    } catch (error) {
+      const left = machines();
+      if (left.length > 0) {
+        docker("rm", "--force", "--volumes", ...left);
+      }
+      throw error;
+    }
   }
 }
 
@@ -237,6 +278,7 @@ async function withOwnServer(machine: Machine, { version, tools, shared }: Serve
   expectEqual("the roles that are left", asAdministrator("\\pset tuples_only\nSELECT count(*) FROM pg_roles WHERE rolname LIKE 'plotgres%'").replace(/\D/g, ""), "0");
 }
 
+await checkThatNoneStays();
 await onNewMachine("compose", withCompose);
 await onNewMachine("own-server", (machine) => withOwnServer(machine, { version: "18", tools: "18", shared: false }));
 await onNewMachine("shared-server", (machine) => withOwnServer(machine, { version: "14", tools: "16", shared: true }));

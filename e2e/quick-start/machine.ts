@@ -1,4 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { type ChildProcessByStdio, type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import type { Readable, Writable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 
 /** Has Docker with Compose, and nothing that somebody downloaded or created before. */
@@ -6,45 +9,63 @@ const image = "docker:29-dind";
 const user = "ada";
 const patience = 5 * 60_000;
 
-function docker(...parts: string[]) {
-  const { status, stdout, stderr } = spawnSync("docker", parts, { encoding: "utf8", maxBuffer: 64 << 20 });
-  if (status !== 0) {
-    throw new Error(`docker ${parts.join(" ")}\n${stdout}${stderr}`);
-  }
-  return stdout;
-}
+/**
+ * Creates the container $1 of the image $2, says whether that worked, and removes it when the input ends. That
+ * happens however this program ends, also with Ctrl-C, with its terminal or while the container is being created.
+ * Docker gets only its socket: without a command, the image would also listen on TCP and let everybody in.
+ */
+const keeper = `
+  trap '' PIPE # Nobody may listen any more.
+  docker run --detach --privileged --name "$1" "$2" dockerd --host=unix:///var/run/docker.sock >/dev/null
+  echo $? 2>/dev/null
+  read -r _
+  # Its own Docker has many files. If they are busy at first, the next attempt succeeds.
+  for _ in 1 2 3 4 5; do docker rm --force --volumes "$1" >/dev/null && exit; done
+  exit 1`;
 
 /** A new computer: a container with a Docker of its own, in which an ordinary user follows the documents. */
 export class Machine {
   private readonly name: string;
+  private readonly keeper: ChildProcessByStdio<Writable, Readable, null>;
 
-  constructor(name: string) {
-    this.name = name;
-    this.remove(); // One that a run before left behind, because it was killed.
-    docker("run", "--detach", "--privileged", "--name", name, "--env", "DOCKER_TLS_CERTDIR=", image);
+  private constructor(name: string) {
+    // No other run has this name, so none loses its machine.
+    this.name = `${name}-${randomBytes(4).toString("hex")}`;
+    // In a session of its own, where the signals of the terminal do not get.
+    this.keeper = spawn("sh", ["-c", keeper, "sh", this.name, image], { detached: true, stdio: ["pipe", "pipe", "inherit"] });
+  }
+
+  static async start(name: string): Promise<Machine> {
+    const machine = new Machine(name);
     try {
-      this.asRoot(`
+      const [status] = await once(machine.keeper.stdout, "data") as [Buffer];
+      if (status.toString().trim() !== "0") {
+        throw new Error(`${machine.name} could not be created`);
+      }
+      machine.asRoot(`
         for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
         docker info >/dev/null
+        # Whoever reaches its Docker over the network has all rights on the real computer.
+        listening=$(netstat -ltn)
+        if echo "$listening" | grep LISTEN; then echo "The new machine listens on the network"; exit 1; fi
         # What the documents ask for, and what people have. util-linux-misc has "script", which makes a terminal.
         apk add --quiet --no-progress bash curl openssl util-linux-misc
         addgroup docker 2>/dev/null || true
         adduser -D -s /bin/bash -G docker ${user}
         chgrp docker /var/run/docker.sock`);
+      return machine;
     } catch (error) {
-      this.remove();
+      await machine.remove();
       throw error;
     }
   }
 
-  remove() {
-    // Its own Docker has many files. If they are busy at first, the next attempt succeeds.
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      const { status, stderr } = spawnSync("docker", ["rm", "--force", "--volumes", this.name], { encoding: "utf8" });
-      if (status === 0) {
-        return;
-      }
-      console.error(`${this.name} could not be removed: ${stderr.trim()}`);
+  async remove() {
+    const ended = once(this.keeper, "exit");
+    this.keeper.stdin.end();
+    const [status] = await ended as [number | null];
+    if (status !== 0) {
+      console.error(`${this.name} could not be removed`);
     }
   }
 
