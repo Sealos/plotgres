@@ -1,4 +1,4 @@
-package openid
+package signin
 
 import (
 	"context"
@@ -15,14 +15,16 @@ import (
 )
 
 const (
-	requestTimeout  = 10 * time.Second
-	maxResponseSize = 1 << 20
+	requestTimeout = 10 * time.Second
+	// MaxResponseSize is how much of an answer is read.
+	MaxResponseSize = 1 << 20
 )
 
-type dialFunc func(ctx context.Context, host string, port uint16) (net.Conn, error)
+// DialFunc opens a connection, as a pgdial.Dialer does.
+type DialFunc func(ctx context.Context, host string, port uint16) (net.Conn, error)
 
 // forHTTP makes dial fit an http.Transport.
-func (dial dialFunc) forHTTP(ctx context.Context, _, address string) (net.Conn, error) {
+func (dial DialFunc) forHTTP(ctx context.Context, _, address string) (net.Conn, error) {
 	host, service, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, fmt.Errorf("address of the provider: %w", err)
@@ -34,10 +36,10 @@ func (dial dialFunc) forHTTP(ctx context.Context, _, address string) (net.Conn, 
 	return dial(ctx, host, uint16(port))
 }
 
-// newClient returns a client for the servers of one provider. dial applies the policy for
+// NewClient returns a client for the servers of one provider. dial applies the policy for
 // outbound connections, which a proxy would get around. No provider has to redirect
 // requests of a server, and following one could send the secret elsewhere.
-func newClient(dial dialFunc, issuer string) *http.Client {
+func NewClient(dial DialFunc, issuer string) *http.Client {
 	return &http.Client{
 		Timeout: requestTimeout,
 		Transport: &limitedTransport{issuer, &http.Transport{
@@ -58,20 +60,20 @@ type limitedTransport struct {
 }
 
 func (t *limitedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if err := checkAddress(r.URL.String(), t.issuer); err != nil {
+	if err := CheckAddress(r.URL.String(), t.issuer); err != nil {
 		return nil, err
 	}
 	response, err := t.next.RoundTrip(r)
 	if err != nil {
 		return nil, err
 	}
-	response.Body = http.MaxBytesReader(nil, response.Body, maxResponseSize)
+	response.Body = http.MaxBytesReader(nil, response.Body, MaxResponseSize)
 	return response, nil
 }
 
-// checkAddress refuses addresses without TLS, except on the own machine and only if the
+// CheckAddress refuses addresses without TLS, except on the own machine and only if the
 // issuer has none either.
-func checkAddress(address, issuer string) error {
+func CheckAddress(address, issuer string) error {
 	parsed, err := url.Parse(address)
 	if err != nil || parsed.Host == "" || parsed.User != nil {
 		return errors.New("the provider names an address that is not valid")
@@ -82,7 +84,8 @@ func checkAddress(address, issuer string) error {
 	return fmt.Errorf("the provider names an address at %s that does not start with https://", parsed.Host)
 }
 
-func hostOf(address string) string {
+// HostOf returns the host of an address, or nothing if it has none.
+func HostOf(address string) string {
 	parsed, err := url.Parse(address)
 	if err != nil {
 		return ""
