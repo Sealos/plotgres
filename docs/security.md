@@ -346,7 +346,7 @@ Look at these before you update too, because more people can see or send data af
 
 After the update:
 
-- Reload the tabs in which Plotgres is open, also on a screen that always shows a dashboard. Until then they keep the old app. It goes on showing results.
+- Reload the tabs in which Plotgres is open, also on a screen that always shows a dashboard. Until then they keep the old app. It goes on showing results, but whoever saves a question there loses the settings of its chart that are new.
 - **Allow a user that can control the database server** is on for every connection that you had before, so that it keeps working, apart from those in the table. Everyone with the level SQL on it can then do [what its role can do on that server](#roles-that-control-the-server), such as running programs. Turn it off in each connection, and press **Test connection**. If Plotgres then refuses the role, create a better one. For new connections it is off.
 - A query or an export stops when the person loses the access or [their session ends](#when-access-ends). Before, it went on until its end.
 - One person can run about half as many queries at once as the connection allows. Further queries of theirs wait, for up to 5 minutes, and appear in the history once they run. If someone needs more, for example a script, raise the maximum number of connections.
