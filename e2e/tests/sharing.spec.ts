@@ -256,7 +256,7 @@ test.describe("with an editor who explores the database", () => {
 
   test("the tables of the lists of filters are listed once visitors may see these, and then marked", async ({ page, library }) => {
     const { connection } = await joined(library);
-    const question = await library.question(connection, "select id, total from orders [[ where status::text = {{status}} ]] limit 5", {
+    const question = await library.question(connection, "select id, status from orders [[ where status::text = {{status}} ]] limit 5", {
       name: "Orders", parameters: [{ name: "status", label: "", type: "text", default_value: null, required: false }],
     });
     const dashboard = await library.dashboard([{ question, mappings: [{ parameter: "status", filter: "product" }] }], {
