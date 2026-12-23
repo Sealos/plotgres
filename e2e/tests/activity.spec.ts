@@ -103,7 +103,7 @@ test("the audit log says who did what, and from where", async ({ page, library, 
   await choosePerson(page, person);
   const rows = page.getByRole("table", { name: "Audit log" }).getByRole("row");
   await expect(rows).toHaveCount(9);
-  await expect(rows.nth(1)).toContainText(`Deleted the question ${question.name} on ${connection.name}`);
+  await expect(rows.nth(1)).toContainText(`Moved the question ${question.name} to the archive`);
   await expect(rows.nth(2)).toContainText(`Started an export of ${question.name} from ${connection.name}`);
   await expect(rows.nth(3)).toContainText("Signed in");
   await expect(rows.nth(3)).toContainText(address);

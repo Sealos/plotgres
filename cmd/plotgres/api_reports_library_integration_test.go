@@ -151,7 +151,7 @@ func TestAReportHasNoQuestionThatIsPrivateToOthers(t *testing.T) {
 	}
 	a.post()
 	a.awaitMail(mail, "bo Weekly numbers")
-	wantTexts(t, "the email", readable(t, mail.Messages()[0]), []string{"left_over", "A card that cannot be shown"}, []string{"n: 1"})
+	wantTexts(t, "the email", readable(t, mail.Messages()[0]), []string{"left_over", "A card that cannot be shown"}, []string{"\nn: 1"})
 }
 
 // A question in the archive is missing in a report, and what waited with its rows is not sent.
