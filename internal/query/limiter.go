@@ -164,7 +164,8 @@ func (l *limiter) isOwn(demands []demand) bool {
 	for _, d := range demands {
 		if d.limit == LimitPrincipalConnection {
 			own = l.used[d.limitKey]
-		} else if d.limit == LimitConnection {
+		}
+		if d.limit == LimitConnection {
 			all = l.used[d.limitKey]
 		}
 	}
