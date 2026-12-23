@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/catalog"
@@ -213,16 +211,17 @@ func (s *Service) builderRoutes() []server.Route {
 				if !server.ReadJSON(w, r, &in) {
 					return
 				}
-				body, err := func() (any, error) {
-					id, err := ExploreForBuilder(r, s.db)
-					if err != nil {
-						return nil, err
-					}
-					if err := CheckDefinition(in.Definition, in.Parameters); err != nil {
-						return nil, err
-					}
-					return answer(r, id, in)
-				}()
+				var body any
+				id, err := access.PathID(r, "id")
+				if err == nil {
+					err = s.recheck.Read(r, s.db, id, KindBuilder.Editing(), func(r *http.Request, _ access.Level) (err error) {
+						if err := CheckDefinition(in.Definition, in.Parameters); err != nil {
+							return err
+						}
+						body, err = answer(r, id, in)
+						return err
+					})
+				}
 				if err != nil {
 					s.fail(w, r, err)
 					return
@@ -231,15 +230,6 @@ func (s *Service) builderRoutes() []server.Route {
 			})}
 	}
 	return []server.Route{route("compile", s.compile), route("choices", s.choices)}
-}
-
-// ExploreForBuilder returns the connection of the path if the user may build questions on it.
-func ExploreForBuilder(r *http.Request, db *pgxpool.Pool) (string, error) {
-	id, err := access.PathID(r, "id")
-	if err != nil {
-		return "", err
-	}
-	return id, access.Require(r.Context(), db, server.CurrentUser(r.Context()), id, KindBuilder.Editing())
 }
 
 type builderInput struct {

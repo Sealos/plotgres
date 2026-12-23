@@ -241,5 +241,95 @@ it.each([
     "POST /api/password-link/check": Response.json({ error: { code: "invalid_password_link", message: "No." } }, { status: 403 }),
   });
   expect(await screen.findByRole("heading", { name: "This link does not work" })).toBeDefined();
+  // It can also be one that somebody asked for at the sign-in.
+  expect(screen.getByText(/24 hours.*one hour/)).toBeDefined();
   expect(changes).toHaveLength(requests);
+});
+
+const emailOn = {
+  "GET /api/email": { settings: { host: "smtp.example.com", port: 587, tls: "starttls", username: "", from: "p@example.com", allowed_domains: [] } },
+};
+const message = {
+  id: "d1", channel: "email", kind: "invitation", user: { id: "2", name: "Bo" }, recipient: "bo@example.com", status: "failed", attempts: 2,
+  created_at: "2026-01-31T09:00:00Z", next_attempt_at: null, finished_at: "2026-01-31T09:01:00Z", error: "The server refused the recipient: 550 unknown.",
+};
+
+it("sends the link of a new user by email, unless the administrator wants to hand it over", async () => {
+  const answers: Record<string, unknown> = { ...emailOn, "POST /api/users": { ...bo, id: "3", name: "Cy", email: "cy@example.com" } };
+  const changes = openAt("/users", answers);
+  await screen.findByRole("table", { name: "Users" });
+  const add = async () => {
+    press("Add user");
+    const dialog = within(screen.getByRole("dialog", { name: "Add a user" }));
+    type("Name", "Cy");
+    type("Email", "cy@example.com");
+    return { dialog, box: await dialog.findByLabelText<HTMLInputElement>("Send the link by email") };
+  };
+  const first = await add();
+  expect(first.box.checked).toBe(true);
+  fireEvent.click(first.dialog.getByRole("button", { name: "Add user" }));
+  expect((await screen.findAllByText(/on its way to cy@example.com/)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("dialog", { name: "Add a user" })).toBeNull();
+  expect(screen.queryByLabelText("Link")).toBeNull();
+
+  answers["POST /api/users"] = { ...bo, id: "3", name: "Cy", password_link: link };
+  cleanup();
+  const later = openAt("/users", answers);
+  await screen.findByRole("table", { name: "Users" });
+  const second = await add();
+  fireEvent.click(second.box);
+  fireEvent.click(second.dialog.getByRole("button", { name: "Add user" }));
+  await screen.findByLabelText("Link");
+  const body = { name: "Cy", email: "cy@example.com", role: "viewer" };
+  expect(changes).toEqual([["POST /api/users", { ...body, send_email: true }]]);
+  expect(later).toEqual([["POST /api/users", body]]);
+});
+
+it("resets a password by email", async () => {
+  const changes = openAt("/users/2", emailOn);
+  await screen.findByRole("heading", { name: "Bo" });
+  press("Reset password");
+  const dialog = within(screen.getByRole("alertdialog"));
+  await dialog.findByLabelText("Send the link by email");
+  expect(dialog.getByText(/They get a link by email/)).toBeDefined();
+  fireEvent.click(dialog.getByRole("button", { name: "Reset password" }));
+  // Only the server knows the address: someone else can have changed it meanwhile.
+  await screen.findAllByText("A link to choose a password is on its way to Bo.");
+  expect(changes).toEqual([["POST /api/users/2/password-link", { has_password: true, send_email: true }]]);
+  expect(screen.queryByLabelText("Link")).toBeNull();
+});
+
+it("says why the link for a new user was not sent", async () => {
+  openAt("/users/2", {
+    ...emailOn,
+    "GET /api/users": { users: [{ ...bo, has_password: false }] },
+    "GET /api/deliveries?user_id=2": { deliveries: [message], next_before: null },
+  });
+  expect(await screen.findByText(/was not sent. The server refused the recipient: 550 unknown./)).toBeDefined();
+});
+
+it("looks again at the last message when a change can have cancelled it", async () => {
+  const invited = { ...bo, has_password: false };
+  openAt("/users/2", {
+    ...emailOn,
+    "GET /api/users": { users: [invited] },
+    "GET /api/deliveries?user_id=2": { deliveries: [message], next_before: null },
+    "PATCH /api/users/2": { ...invited, email: "bob@example.com" },
+    "POST /api/users/2/password-link": link,
+  });
+  const looks = () => vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/deliveries?user_id=2").length;
+  await screen.findByText(/was not sent/);
+  expect(looks()).toBe(1);
+
+  press("Make a new link");
+  const dialog = within(screen.getByRole("alertdialog"));
+  fireEvent.click(await dialog.findByLabelText("Send the link by email"));
+  fireEvent.click(dialog.getByRole("button", { name: "Make link" }));
+  await screen.findByLabelText("Link");
+  await waitFor(() => { expect(looks()).toBe(2); });
+  press("Done");
+
+  type("Email", "bob@example.com");
+  press("Save");
+  await waitFor(() => { expect(looks()).toBe(3); });
 });

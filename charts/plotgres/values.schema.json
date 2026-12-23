@@ -442,6 +442,62 @@
         }
       }
     },
+    "smtp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "PLOTGRES_SMTP_HOST, only the name. Checked by the templates, because an error of the schema would print the value."
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "PLOTGRES_SMTP_PORT"
+        },
+        "tls": {
+          "type": "string",
+          "enum": [
+            "",
+            "starttls",
+            "tls",
+            "disable"
+          ],
+          "description": "PLOTGRES_SMTP_TLS"
+        },
+        "from": {
+          "type": "string",
+          "description": "PLOTGRES_SMTP_FROM"
+        },
+        "allowedDomains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_-]+\\.)*[A-Za-z0-9_-]*[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "description": "PLOTGRES_SMTP_ALLOWED_DOMAINS"
+        },
+        "username": {
+          "type": "string",
+          "description": "PLOTGRES_SMTP_USERNAME"
+        },
+        "password": {
+          "type": "string",
+          "description": "PLOTGRES_SMTP_PASSWORD"
+        },
+        "passwordSecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "passwordFile": {
+          "type": "string",
+          "description": "PLOTGRES_SMTP_PASSWORD_FILE. Checked by the templates, because an error of the schema would print the value."
+        }
+      }
+    },
     "extraEnv": {
       "type": "array",
       "items": {

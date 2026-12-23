@@ -107,6 +107,36 @@ refuses 'a short grace period' 'at least 10 seconds longer' "${minimal[@]}" --se
 refuses 'an ingress without a host' 'ingress.hosts' "${minimal[@]}" --set ingress.enabled=true
 refuses 'a route without a gateway' 'httpRoute.parentRefs' "${minimal[@]}" --set httpRoute.enabled=true
 
+mail=("${minimal[@]}" --set settings.publicUrl=https://plotgres.example.com,smtp.host=smtp.example.com,smtp.from=plotgres@example.com)
+refuses 'settings of email without a host' 'without smtp.host' "${minimal[@]}" --set smtp.from=plotgres@example.com
+refuses 'an address as the SMTP host' 'only a host name' "${mail[@]}" --set smtp.host=smtp://user:hunter2@host
+refuses 'an SMTP host with a port' 'smtp.port' "${mail[@]}" --set smtp.host=smtp.example.com:587
+contains 'works without the values of email' 'kind: Deployment' "${minimal[@]}" --set smtp=null
+refuses 'email without a sender' 'needs smtp.from' "${mail[@]}" --set smtp.from=
+refuses 'email without a public URL' 'needs settings.publicUrl' "${mail[@]}" --set settings.publicUrl=
+refuses 'an SMTP password without a user' 'belong together' "${mail[@]}" --set smtp.password=hunter2
+refuses 'an SMTP user without a password' 'belong together' "${mail[@]}" --set smtp.username=plotgres
+refuses 'two SMTP passwords' 'only one of smtp.password' "${mail[@]}" --set smtp.username=plotgres,smtp.password=hunter2,smtp.passwordFile=/run/smtp
+refuses 'an SMTP password as the file' 'absolute path' "${mail[@]}" --set smtp.username=plotgres,smtp.passwordFile=hunter2
+refuses 'an SMTP password without encryption' 'without encryption' "${mail[@]}" --set smtp.username=plotgres,smtp.password=hunter2,smtp.tls=disable
+refuses 'an unknown TLS mode of SMTP' 'smtp' "${mail[@]}" --set smtp.tls=prefer
+contains 'puts the SMTP password into the Secret' "PLOTGRES_SMTP_PASSWORD: $(printf hunter2 | base64)" "${mail[@]}" --set smtp.username=plotgres,smtp.password=hunter2
+
+# An upgrade with --reuse-values renders the new templates with the values of the old
+# chart, so what is new is missing. A map that somebody then sets has only what they set.
+old="$work/old"
+cp -R "$chart" "$old"
+cp "$(dirname "$0")/testdata/chart-0.1.0-values.yaml" "$old/values.yaml"
+new=$chart
+chart=$old
+contains 'upgrades from 0.1.0 with --reuse-values' 'kind: Deployment' "${minimal[@]}"
+contains 'then takes an SMTP server without a password' 'name: PLOTGRES_SMTP_FROM' "${mail[@]}"
+contains 'then takes an SMTP password' "PLOTGRES_SMTP_PASSWORD: $(printf hunter2 | base64)" "${mail[@]}" --set smtp.username=plotgres,smtp.password=hunter2
+contains 'then takes a Secret by its name' 'key: "PLOTGRES_SMTP_PASSWORD"' "${mail[@]}" --set smtp.username=plotgres,smtp.passwordSecret.name=mine
+refuses 'then an SMTP user without a password' 'belong together' "${mail[@]}" --set smtp.username=plotgres
+refuses 'then a sender without a host' 'without smtp.host' "${minimal[@]}" --set smtp.from=plotgres@example.com
+chart=$new
+
 contains 'encodes the database user and name' \
   'postgres://plot%20gres%40example@postgres.example.com:5433/plot%2Fgres?sslmode=verify-full&sslrootcert=%2Fetc%2Fplotgres%2Fdatabase-ca%2Fca.crt' "${full[@]}"
 contains 'puts brackets around IPv6 addresses' '@[fd00::1]:5432/' "${minimal[@]}" --set database.url=,database.host=fd00::1

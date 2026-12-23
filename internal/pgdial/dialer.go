@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,6 +96,7 @@ func (d *Dialer) resolve(ctx context.Context, host string) ([]string, error) {
 	return checked, nil
 }
 
+<<<<<<< HEAD
 // Dial connects to host:port under the same policy, for protocols other than that of
 // PostgreSQL.
 func (d *Dialer) Dial(ctx context.Context, network, address string) (net.Conn, error) {
@@ -102,10 +104,16 @@ func (d *Dialer) Dial(ctx context.Context, network, address string) (net.Conn, e
 	if err != nil {
 		return nil, &Error{Category: NotAllowed, err: err}
 	}
+=======
+// Dial connects to something other than PostgreSQL under the same policy. The error is
+// an Error if it has a category.
+func (d *Dialer) Dial(ctx context.Context, host string, port uint16) (net.Conn, error) {
+>>>>>>> origin/email-delivery
 	addresses, err := d.resolve(ctx, host)
 	if err != nil {
 		return nil, err
 	}
+<<<<<<< HEAD
 	var failures []error
 	for _, checked := range addresses {
 		conn, err := func() (net.Conn, error) {
@@ -134,6 +142,19 @@ func (d *Dialer) Allowing(names ...string) *Dialer {
 		wider.names = append(wider.names, normalizeHost(name))
 	}
 	return &wider
+=======
+	for _, address := range addresses {
+		// One that does not answer must not take the time of the others.
+		attempt, cancel := context.WithTimeout(ctx, attemptTimeout)
+		var conn net.Conn
+		conn, err = d.dial(attempt, "tcp", net.JoinHostPort(address, strconv.Itoa(int(port))))
+		cancel()
+		if err == nil {
+			return conn, nil
+		}
+	}
+	return nil, Categorize(err)
+>>>>>>> origin/email-delivery
 }
 
 // Config returns the settings for pgconn. pgconn also uses them to send cancel
@@ -165,6 +186,7 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	parsed.Fallbacks = nil
 	parsed.ConnectTimeout = attemptTimeout
 	parsed.MaxProtocolMessageBodyLen = maxMessageSize
+	parsed.RequireAuth = target.TLSMode.authentication()
 	parsed.KerberosSrvName = ""
 	parsed.KerberosSpn = ""
 	parsed.ValidateConnect = nil

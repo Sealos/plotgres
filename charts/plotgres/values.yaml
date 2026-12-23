@@ -159,6 +159,32 @@ signIn:
       key: PLOTGRES_MICROSOFT_CLIENT_SECRET
     # PLOTGRES_MICROSOFT_CLIENT_SECRET_FILE: path in the container, see extraVolumes.
     clientSecretFile: ""
+# -- Email -----------------------------------------------------------------------
+# For links to choose a password. Optional: without a host, Plotgres sends no email and
+# administrators hand over the links. Also needs settings.publicUrl.
+smtp:
+  # PLOTGRES_SMTP_HOST: only the name, for example smtp.example.com
+  host: ""
+  # PLOTGRES_SMTP_PORT. Default: 587, 465 with tls, 25 with disable.
+  port: null
+  # PLOTGRES_SMTP_TLS: starttls, tls or disable. Default: starttls. Plotgres never goes on
+  # without encryption unless this is disable, which does not allow a password.
+  tls: ""
+  # PLOTGRES_SMTP_FROM, for example Plotgres <plotgres@example.com>. Required with host.
+  from: ""
+  # PLOTGRES_SMTP_ALLOWED_DOMAINS: where email may go. Default: every domain.
+  allowedDomains: []
+  # PLOTGRES_SMTP_USERNAME. Leave it empty if the server needs no password.
+  username: ""
+  # PLOTGRES_SMTP_PASSWORD. Use at most one of the three. The chart stores this one in
+  # a Secret.
+  password: ""
+  # A Secret of yours that contains the password.
+  passwordSecret:
+    name: ""
+    key: PLOTGRES_SMTP_PASSWORD
+  # PLOTGRES_SMTP_PASSWORD_FILE: path in the container, see extraVolumes.
+  passwordFile: ""
 
 # Any other environment variable, as in a pod: value, or valueFrom with a
 # secretKeyRef or configMapKeyRef. Settings listed above are refused here.
@@ -306,7 +332,8 @@ networkPolicy:
   #     matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
   # Where Plotgres can connect to, as egress rules. DNS on port 53 is added. If the
   # DNS pods of your cluster listen on another port, as on OpenShift with 5353, add it
-  # here. Include Plotgres's own database and those you analyse. Empty: everywhere.
+  # here. Include Plotgres's own database, those you analyse, and the SMTP server.
+  # Empty: everywhere.
   egress: []
   # - to: [{ ipBlock: { cidr: 10.0.0.0/8 } }]
   #   ports: [{ port: 5432 }]

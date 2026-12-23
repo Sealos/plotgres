@@ -30,7 +30,7 @@ cleanup() {
   # Removes the image only if it was built here, not one from E2E_IMAGE.
   compose --progress quiet down --volumes --rmi local --timeout 5 &
   wait $!
-  rm -rf "$lock"
+  rm -rf "$lock" ${E2E_CA_DIR:+"$E2E_CA_DIR"}
 }
 
 if [[ ${1:-} == --down ]]; then
@@ -67,9 +67,14 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
 SAMPLE_TLS_PEM=$(openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=postgres \
-  -addext 'subjectAltName=DNS:postgres,DNS:localhost' -keyout /dev/stdout 2>/dev/null) ||
+  -addext 'subjectAltName=DNS:postgres,DNS:mail,DNS:localhost' -keyout /dev/stdout 2>/dev/null) ||
   { echo "openssl could not create a certificate" >&2; exit 1; }
 export SAMPLE_TLS_PEM
+# Plotgres always checks the certificate of the SMTP server, so it has to know this one.
+E2E_CA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/$project.XXXXXX")
+export E2E_CA_DIR
+openssl x509 -out "$E2E_CA_DIR/ca.pem" <<<"$SAMPLE_TLS_PEM"
+chmod -R a+rX "$E2E_CA_DIR"
 
 if [[ -z ${E2E_IMAGE:-} ]]; then compose build server; fi
 compose up --detach --wait --no-build --quiet-pull || fail "The containers did not start:"

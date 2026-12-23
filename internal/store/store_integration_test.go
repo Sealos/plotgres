@@ -365,3 +365,36 @@ func TestBuilderComesToExistingQuestions(t *testing.T) {
 		t.Error("a built question can have SQL")
 	}
 }
+
+// Nobody knows what the roles of older connections can do, so they must go on working.
+func TestExistingConnectionsKeepTheirRoles(t *testing.T) {
+	t.Parallel()
+	migrations, err := loadMigrations(embeddedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := slices.IndexFunc(migrations, func(m migration) bool { return m.name == "allow_server_programs" })
+	pool, logger := newPool(t), slog.New(slog.DiscardHandler)
+	if err := migrate(t.Context(), pool, migrations[:next], logger); err != nil {
+		t.Fatal(err)
+	}
+	const insert = `INSERT INTO plotgres.connections (name, host, port, database, username, tls_mode, max_connections, statement_timeout_seconds,
+		row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity)
+		VALUES ('C', 'db', 5432, 'd', 'u', 'disable', 1, 1, 1, 1, 'UTC', 'none', false)`
+	if _, err := pool.Exec(t.Context(), insert); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+		t.Fatal(err)
+	}
+	if !scalar[bool](t, pool, "SELECT allow_server_programs FROM plotgres.connections") {
+		t.Error("an existing connection could stop working")
+	}
+	// During an update, an instance of the version before does not know the column yet.
+	if _, err := pool.Exec(t.Context(), insert); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar[int](t, pool, "SELECT count(*) FROM plotgres.connections WHERE NOT allow_server_programs"); got != 1 {
+		t.Error("a new connection allows it without being asked")
+	}
+}

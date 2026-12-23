@@ -1,0 +1,225 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/email"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
+)
+
+const (
+	// resetLinkLifetime is shorter than that of an invitation, because the person waits for it.
+	resetLinkLifetime = time.Hour
+	// resetsPerHour keeps strangers from filling the inbox of someone. Each link works for an
+	// hour, so whoever gets no other one has some that work. A longer limit, such as one for
+	// a day, would let strangers keep a person from getting any.
+	// Only messages that arrived count for it.
+	resetsPerHour = 3
+	// attemptsPerHour keeps strangers from using the server to try without end while no
+	// message arrives. The attempts that a waiting message makes by itself go on.
+	attemptsPerHour = 10
+	// waitingRequests is how many requests can wait to be looked at.
+	waitingRequests = 100
+	forgottenTime   = 10 * time.Second
+)
+
+// checkRecipient says whether a link can be sent to this address.
+func (s *Service) checkRecipient(address string) error {
+	switch {
+	case !s.outbox.Has(delivery.Email):
+		return email.ErrNotConfigured
+	case !s.outbox.Accepts(delivery.Email, address):
+		return errRecipientNotAllowed
+	}
+	return nil
+}
+
+// emailLink asks for a message with a link from an administrator. The link is made when
+// the message is sent, so that nothing stored can open the account.
+func (s *Service) emailLink(ctx context.Context, tx pgx.Tx, kind delivery.Kind, userID, name, address string) error {
+	err := s.outbox.Add(ctx, tx, delivery.Request{Channel: delivery.Email, Kind: kind, UserID: userID, Recipient: address, Within: passwordLinkLifetime})
+	if err != nil {
+		return err
+	}
+	return recordOn(ctx, tx, audit.PasswordEmailAsked, userID, name)
+}
+
+func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+	name, link, err := s.linkFor(ctx, tx, linksFromAdministrators, userID, recipient, passwordLinkLifetime)
+	return delivery.Message{
+		Title:      "Choose your password for Plotgres",
+		Paragraphs: []string{"Hello " + name + ",", "You have an account on Plotgres at " + s.publicOrigin + ". Choose a password to sign in. Your email there is " + recipient + "."},
+		Link:       link,
+		Note:       "The link works once and for 24 hours. A newer one replaces it. If you do not know what this is about, ignore this message.",
+	}, err
+}
+
+func (s *Service) composePasswordReset(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+	name, link, err := s.linkFor(ctx, tx, linksFromAdministrators, userID, recipient, passwordLinkLifetime)
+	return delivery.Message{
+		Title:      "Choose a new password for Plotgres",
+		Paragraphs: []string{"Hello " + name + ",", "An administrator reset your password for Plotgres at " + s.publicOrigin + ". The old one does not work any more. Choose a new one to sign in."},
+		Link:       link,
+		Note:       "The link works once and for 24 hours. A newer one replaces it.",
+	}, err
+}
+
+func (s *Service) composePasswordForgotten(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
+	name, link, err := s.linkFor(ctx, tx, linksOnRequest, userID, recipient, resetLinkLifetime)
+	return delivery.Message{
+		Title:      "Choose a new password for Plotgres",
+		Paragraphs: []string{"Hello " + name + ",", "Someone asked for a new password for your account on Plotgres at " + s.publicOrigin + ". If it was you, choose one now."},
+		Link:       link,
+		Note:       "The link works once and for one hour. If it was not you, ignore this message: your password stays as it is.",
+	}, err
+}
+
+// linkFor makes a link and returns the name of the user, unless the reason for it is gone.
+func (s *Service) linkFor(ctx context.Context, tx pgx.Tx, table linkTable, userID, recipient string, lifetime time.Duration) (name string, link *delivery.Link, err error) {
+	var (
+		address             string
+		active, hasPassword bool
+	)
+	// This waits for changes of the user, and Outbox then sees whether they cancelled it.
+	err = tx.QueryRow(ctx, "SELECT name, email, active, password_hash IS NOT NULL FROM plotgres.users WHERE id = $1 FOR UPDATE", userID).
+		Scan(&name, &address, &active, &hasPassword)
+	if err != nil {
+		return name, nil, fmt.Errorf("lock user: %w", err)
+	}
+	if !active || address != recipient || table == linksFromAdministrators && hasPassword {
+		return name, nil, delivery.ErrObsolete
+	}
+	made, err := createPasswordLink(ctx, tx, table, userID, lifetime)
+	if err != nil {
+		return name, nil, err
+	}
+	// After the #, so that it reaches neither the log of a proxy nor another site.
+	return name, &delivery.Link{Label: "Choose a password", URL: s.publicOrigin + "/choose-password#" + made.Token}, nil
+}
+
+// forgottenPassword is a request that was accepted.
+type forgottenPassword struct {
+	// ctx has what the log and the audit events say about the request. It does not end with it.
+	ctx   context.Context //nolint:containedctx // The request is answered before the work starts.
+	email string
+}
+
+// forgotPassword gives the same answer for every address, and before anything looks
+// whether it has an account. So neither the answer nor its time can tell.
+func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Email string `json:"email"`
+	}
+	if !server.ReadJSON(w, r, &input) {
+		return
+	}
+	address := normalizeEmail(input.Email)
+	if !s.outbox.Has(delivery.Email) {
+		s.fail(w, r, email.ErrNotConfigured)
+		return
+	}
+	if !validEmail(address) {
+		s.fail(w, r, errInvalidEmail)
+		return
+	}
+	finish, retryAfter, refusal := s.resets.start(addressKey(server.ClientIP(r.Context())), parallelPerAddress)
+	if refusal != nil {
+		s.warn(r, "request for a new password refused", slog.String("reason", errTooManyResets.Code))
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
+		s.fail(w, r, errTooManyResets)
+		return
+	}
+	finish(true) // Every request counts.
+	select {
+	case s.forgotten <- forgottenPassword{context.WithoutCancel(r.Context()), address}:
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Retry-After", "1")
+		s.fail(w, r, errBusy)
+	}
+}
+
+// SendResetLinks works on requests for a new password until ctx ends.
+func (s *Service) SendResetLinks(ctx context.Context) {
+	for {
+		select {
+		case request := <-s.forgotten:
+			s.sendResetLink(ctx, request)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) {
+	if !s.outbox.Accepts(delivery.Email, request.email) {
+		return
+	}
+	// The values are those of the request, and the end is that of the server.
+	working, cancel := context.WithTimeout(request.ctx, forgottenTime)
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+
+	var userID string
+	added, hurried := false, false
+	err := store.InTx(working, s.db, func(tx pgx.Tx) error {
+		var name string
+		added, hurried = false, false
+		err := tx.QueryRow(working, "SELECT id, name FROM plotgres.users WHERE email = $1 AND active FOR UPDATE", request.email).Scan(&userID, &name)
+		if err != nil {
+			return err
+		}
+		var waiting, sent, attempts int
+		err = tx.QueryRow(working, `
+			SELECT count(*) FILTER (WHERE status = 'waiting'),
+				count(*) FILTER (WHERE status = 'sent' AND finished_at > now() - interval '1 hour'),
+				coalesce(sum(attempts)
+					FILTER (WHERE status = 'waiting' OR status = 'failed' AND finished_at > now() - interval '1 hour'), 0)
+			FROM plotgres.deliveries
+			WHERE user_id = $1 AND kind = 'password_forgotten' AND created_at > now() - interval '1 day'`, userID).Scan(&waiting, &sent, &attempts)
+		if err != nil {
+			return fmt.Errorf("count earlier requests: %w", err)
+		}
+		switch {
+		case sent >= resetsPerHour || attempts >= attemptsPerHour:
+			return nil
+		case waiting > 0:
+			if hurried, err = s.outbox.Hurry(working, tx, delivery.PasswordForgotten, userID); err != nil || !hurried {
+				return err
+			}
+		default:
+			added = true
+			err = s.outbox.Add(working, tx, delivery.Request{
+				Channel: delivery.Email, Kind: delivery.PasswordForgotten, UserID: userID, Recipient: request.email, Within: resetLinkLifetime,
+			})
+			if err != nil {
+				return err
+			}
+		}
+		return audit.Record(working, tx, audit.Event{Action: audit.PasswordForgotten, Target: audit.User(userID, name)})
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		s.logger.LogAttrs(working, slog.LevelError, "request for a new password failed", append(server.RequestAttrs(working), slog.Any("error", err))...)
+		return
+	}
+	attrs := append(server.RequestAttrs(working), slog.Bool("known_account", err == nil), slog.Bool("message_added", added), slog.Bool("message_hurried", hurried))
+	if err == nil {
+		attrs = append(attrs, slog.String("user_id", userID))
+	}
+	s.logger.LogAttrs(working, slog.LevelInfo, "new password requested", attrs...)
+	if added || hurried {
+		s.outbox.Wake(delivery.Email)
+	}
+}

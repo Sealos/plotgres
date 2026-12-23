@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/http"
+	netmail "net/mail"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -20,13 +21,14 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
 // work runs the background jobs of an instance until the test ends.
 func (a *api) work() {
 	ctx, stop := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
-	wg.Go(func() { a.modules.background(ctx) })
+	wg.Go(func() { a.modules.background(ctx, ctx) })
 	a.t.Cleanup(func() {
 		stop()
 		wg.Wait()
@@ -396,9 +398,9 @@ func TestAuditEvents(t *testing.T) {
 	step([]string{"Admin connection_changed connection=Shop row_limit"}, do(admin, "PUT", path, with(a.settings, "row_limit", 7, "password", nil), http.StatusOK))
 	step(nil, do(admin, "PUT", path, with(a.settings, "row_limit", 7, "password", nil), http.StatusOK))
 	step(nil, do(admin, "PUT", path, with(a.settings, "host", "elsewhere", "password", nil), http.StatusUnprocessableEntity))
-	step([]string{"Admin connection_changed connection=Store name host row_limit default_access:none>view password"},
-		do(admin, "PUT", path, with(a.settings, "name", "Store", "host", "elsewhere.example.com", "default_access", "view"), http.StatusOK))
-	step([]string{"Admin connection_changed connection=Shop name host default_access:view>none password"}, do(admin, "PUT", path, a.settings, http.StatusOK))
+	step([]string{"Admin connection_changed connection=Store name host row_limit default_access:none>view allow_server_programs:false>true password"},
+		do(admin, "PUT", path, with(a.settings, "name", "Store", "host", "elsewhere.example.com", "default_access", "view", "allow_server_programs", true), http.StatusOK))
+	step([]string{"Admin connection_changed connection=Shop name host default_access:view>none allow_server_programs:true>false password"}, do(admin, "PUT", path, a.settings, http.StatusOK))
 
 	question := a.question(connection, "SELECT 1", "name", "Orders")
 	dashboard := a.dashboard()["id"].(string)
@@ -555,7 +557,13 @@ func TestEventsOfOneChangeKeepTheirOrder(t *testing.T) {
 // Whatever people send or read, neither the log nor the events may have it.
 func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t)
+	mail := (&testsmtp.Server{Mechanisms: "PLAIN"}).Start(t)
+	a := newAPI(t, func(c *config.Config) {
+		c.PublicOrigin = "https://localhost"
+		// Without TLS, a password is only possible to the same machine, and not with config.Load.
+		c.SMTP = &config.SMTP{Host: "localhost", Port: mail.Port, TLS: config.SMTPDisable, Username: "plotgres", Password: config.NewSecret([]byte("zebra-smtp")),
+			From: netmail.Address{Address: "plotgres@example.com"}}
+	})
 	b := a.another()
 	a.work()
 	b.work()
@@ -587,6 +595,31 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	person, got := a.signIn("zebra@example.com", password, "")
 	got.want(http.StatusOK)
 	secrets = append(secrets, link, person.cookie, a.admin.cookie)
+
+	send(nobody, "POST", "/api/password-reset", object{"email": "zebra@example.com"}).want(http.StatusNoContent)
+	send(nobody, "POST", "/api/password-reset", object{"email": "zebra-nobody@example.com"}).want(http.StatusNoContent)
+	send(nobody, "POST", "/api/password-reset", object{"email": "my zebra password"}).want(http.StatusUnprocessableEntity)
+	send(a.admin, "POST", "/api/users", object{"email": "zebra3@example.com", "name": "Someone", "role": "viewer", "send_email": true}).want(http.StatusCreated)
+	send(a.admin, "POST", "/api/users", object{"email": "zebra 4", "name": "Someone", "role": "viewer", "send_email": true}).want(http.StatusUnprocessableEntity)
+	a.await("two messages", func() bool { return len(mail.Messages()) == 2 })
+	for _, message := range mail.Messages() {
+		if message.User != "plotgres" || message.Password != "zebra-smtp" {
+			t.Errorf("the server got the user %q", message.User)
+		}
+		content := strings.ReplaceAll(message.Content, "=\n", "")
+		_, rest, found := strings.Cut(content, "/choose-password#")
+		if !found {
+			t.Fatalf("no link in %s", content)
+		}
+		secrets = append(secrets, rest[:43])
+	}
+	settings := send(a.admin, "GET", "/api/email", nil).want(http.StatusOK).body
+	list := send(a.admin, "GET", "/api/deliveries", nil).want(http.StatusOK).body
+	for _, secret := range append(secrets[len(secrets)-2:], "zebra-smtp") {
+		if strings.Contains(settings+list, secret) {
+			t.Errorf("a secret is in %s %s", settings, list)
+		}
+	}
 	person.cookie += "zebra"
 	send(person, "GET", "/api/account?session=zebra", nil).want(http.StatusUnauthorized)
 	person.cookie = strings.TrimSuffix(person.cookie, "zebra")
@@ -631,7 +664,13 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	send(person, "POST", "/api/questions/"+saved+"/export", object{"values": values}).want(http.StatusOK)
 	send(person, "POST", "/api/questions", questionOn("zebra", "SELECT 'zebra'")).want(http.StatusNotFound)
 	board := a.dashboard(cardFor(saved), object{"kind": "text", "body": "zebra", "x": 0, "y": 5, "width": 6, "height": 4})
-	send(person, "POST", "/api/dashboards/"+board["id"].(string)+"/cards/"+cardsOf(board)[0]["id"].(string)+"/run", object{"values": values}).want(http.StatusOK)
+	filtered := object{"name": "zebra", "version": 1, "filters": []object{{"name": "zebra", "label": "zebra", "type": "text", "default_value": "zebra"}},
+		"cards": []object{with(keep(cardsOf(board)[0]), "mappings", []object{{"parameter": "zebra", "filter": "zebra"}})}}
+	send(person, "PUT", "/api/dashboards/"+board["id"].(string), with(filtered, "filters", []object{})).want(http.StatusUnprocessableEntity)
+	send(person, "PUT", "/api/dashboards/"+board["id"].(string), filtered).want(http.StatusOK)
+	run := "/api/dashboards/" + board["id"].(string) + "/cards/" + cardsOf(board)[0]["id"].(string) + "/run"
+	send(person, "POST", run, object{"filters": values}).want(http.StatusOK)
+	send(person, "POST", run, object{"filters": object{"zebra_other": "zebra"}}).want(http.StatusUnprocessableEntity)
 	send(person, "GET", "/api/zebra", nil).want(http.StatusNotFound)
 	send(person, "GET", "/api/questions/zebra?values=zebra", nil).want(http.StatusNotFound)
 	send(a.admin, "GET", "/api/audit-events?kind=zebra", nil).want(http.StatusUnprocessableEntity)

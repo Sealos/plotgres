@@ -256,7 +256,9 @@ func refusal(err error) RefusalReason {
 
 // check examines the reader as a connection that was not saved yet.
 func (d *database) check(m *Manager, exposesIdentity bool) (Report, error) {
-	return m.Check(d.t.Context(), Connection{Target: d.conn.Target, ExposeUserIdentity: exposesIdentity})
+	return m.Check(d.t.Context(), Connection{
+		Target: d.conn.Target, ExposeUserIdentity: exposesIdentity, AllowServerPrograms: d.conn.AllowServerPrograms,
+	})
 }
 
 func codes(report Report) []WarningCode {

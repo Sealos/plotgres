@@ -32,6 +32,7 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
   { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },
   { label: "Users", path: "/users", icon: "users", roles: ["administrator"] },
   { label: "Activity", path: "/activity", icon: "history", roles: ["administrator"] },
+  { label: "Settings", path: "/settings", icon: "administration", roles: ["administrator"] },
 ];
 
 /** Only hides what a role cannot use. The server decides what it may do. */

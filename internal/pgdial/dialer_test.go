@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
@@ -548,5 +549,70 @@ func TestHostileServerCannotFillTheMemory(t *testing.T) {
 	_, err = connect(t, NewDialer(nil, nil), destination)
 	if tooLarge := new(pgproto3.ExceededMaxBodyLenErr); !errors.As(err, &tooLarge) {
 		t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
+	}
+}
+
+func TestDialTriesEachAddress(t *testing.T) {
+	r := &recorder{answers: [][]netip.Addr{addresses("192.0.2.1", "192.0.2.2")}}
+	d := r.attach(NewDialer(nil, nil))
+	us, them := net.Pipe()
+	defer func() { _, _ = us.Close(), them.Close() }()
+	d.dial = func(ctx context.Context, _, address string) (net.Conn, error) {
+		deadline, limited := ctx.Deadline()
+		if !limited || time.Until(deadline) > attemptTimeout {
+			t.Errorf("%s has until %v", address, deadline)
+		}
+		if address == "192.0.2.1:25" {
+			return nil, errDialled
+		}
+		return us, nil
+	}
+	if conn, err := d.Dial(t.Context(), "mail.example.com", 25); err != nil || conn != us {
+		t.Errorf("Dial gives %v, %v", conn, err)
+	}
+	r.answers = [][]netip.Addr{addresses("192.0.2.2", "169.254.169.254")}
+	if _, err := d.Dial(t.Context(), "mail.example.com", 25); category(err) != NotAllowed {
+		t.Errorf("a name that also leads to a refused address gives %v", err)
+	}
+}
+
+// Without a verified certificate, anyone can pretend to be the server and ask.
+func TestPasswordIsSentInClearTextOnlyToAVerifiedServer(t *testing.T) {
+	ca := newAuthority(t)
+	certificate := ca.issue(t, "127.0.0.1")
+	clearText := &pgproto3.AuthenticationCleartextPassword{}
+	md5 := &pgproto3.AuthenticationMD5Password{Salt: [4]byte{1, 2, 3, 4}}
+	for name, test := range map[string]struct {
+		mode TLSMode
+		ask  pgproto3.BackendMessage
+		sent bool
+	}{
+		"disable":              {TLSDisable, clearText, false},
+		"require":              {TLSRequire, clearText, false},
+		"verify-ca":            {TLSVerifyCA, clearText, true},
+		"verify-full":          {TLSVerifyFull, clearText, true},
+		"disable, MD5":         {TLSDisable, md5, true},
+		"require, MD5":         {TLSRequire, md5, true},
+		"require, no password": {TLSRequire, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := newFakeServer(t, &certificate)
+			server.ask = test.ask
+			destination := target("127.0.0.1")
+			destination.Port, destination.TLSMode = server.port, test.mode
+			if test.mode == TLSVerifyCA || test.mode == TLSVerifyFull {
+				destination.CACertificate = ca.pem
+			}
+			_, err := connect(t, NewDialer(nil, nil), destination)
+			refused := test.ask != nil && !test.sent
+			if refused != (category(err) == ClearText) || !refused && err != nil {
+				t.Errorf("error = %v (%v)", err, errors.Unwrap(err))
+			}
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			if (len(server.passwords) > 0) != test.sent || test.ask == md5 && slices.Contains(server.passwords, "hunter2") {
+				t.Errorf("the server got %q", server.passwords)
+			}
+		})
 	}
 }

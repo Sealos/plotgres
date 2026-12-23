@@ -54,6 +54,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
 | `internal/openid` | Signing in through Google, Microsoft and other providers with OpenID Connect |
+| `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
+| `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
 | `internal/connections` | Stored connections, their tests and grants |
@@ -71,6 +73,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
+| `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |
@@ -85,6 +88,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
+| `web/src/settings` | What the server is configured with, and the messages that it sent |
 | `web/src/activity` | What everybody does and did, for administrators |
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
@@ -118,14 +122,18 @@ server.Route{
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
 - Read something that is spread over tables with `store.InSnapshot`. Use `store.InTx` for changes. It works the same whatever isolation level the database defaults to.
 - `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body.
+- A body can arrive half a minute after the session was checked. A change therefore calls `access.Recheck` first in its transaction, and goes on with the context that it returns. Changes to users and connections have their own `asAdministrator` and `asOneself`.
+- What reads from a data server for somebody, and is not a query in the history, goes through `Recheck.Read`. It checks the access, and stops the reading when the access ends. Use the request that it gives, also to decide what the person may see.
 - Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
 - During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
 - Request bodies are limited to 1 MiB, or 16 KiB on `Public` routes, and 30 seconds. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
 - To send statements of Plotgres itself to a data server, borrow a session with `query.Manager.Borrow`, which counts within the limits of the connection. If they read rows for a person and not only the system catalogs, call `ApplySettings` in their transaction, so that row-level security knows who asks. SQL that a person wrote always goes through `Execute`.
+- `internal/runs/shared.go` runs identical queries of a person once. What decides that two are identical is `flightKey`: add everything there that can change the rows or who may see them.
 - A request that was cut off is logged as `request aborted`, without a status.
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
+- To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`.
 - A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
@@ -148,8 +156,9 @@ server.Route{
 
 [ADR 7](adr/0007-authentication.md) has the reasons. What it leaves open is set in `internal/auth`:
 
-- A session ends after 7 days without use, and 30 days after signing in. Changing a role applies to the next request.
-- A link to choose a password works for 24 hours.
+- A session ends after 7 days without use, and 30 days after signing in or changing the password. `access.ValidSession` is the only condition for that: use it wherever a session is read. Changing a role applies to the next request, and ends what the person may not run any more.
+- A link to choose a password works for 24 hours, and one that somebody asked for at the sign-in for 1 hour.
+- One address can ask for a forgotten password 10 times, and then has to wait between requests, from half a minute to 10 minutes. One user gets at most 3 of these links in an hour, which all work until one is used. If they do not arrive, requests cause at most 10 attempts in an hour. At most 100 requests wait to be looked at; more get 503, whoever they are about.
 - At most 2 passwords are hashed at once, in each instance. Others wait up to 20 seconds, then get 503.
 - After 20 failed attempts from one address (one /64 network for IPv6), further ones are refused with 429 for a time that doubles from 1 second to 1 minute. One address can have 100 attempts in progress, or one after too many failures. In total, 1,000 can be in progress; more get 503. Many fresh addresses together can still fill that limit, so nobody can sign in until their attempts end. People who are signed in are not affected. After 5 failures on one account, from anywhere, attempts on it are not refused but wait first, from half a second to 8 seconds. Failures are forgotten after 15 minutes without an attempt. Each instance counts separately, in memory. An attacker with very many addresses can still guess in parallel and keep the hashing busy, because stopping that would also lock people out.
 - Behind a reverse proxy, set `PLOTGRES_TRUSTED_PROXIES`. Otherwise everyone shares the proxy's address, and one attacker can block sign-in for all.
@@ -241,6 +250,7 @@ test.describe("as a viewer", () => {
 - Select by role, label or text, and wait with `expect(...)`. Lint refuses CSS selectors and fixed waits.
 - Console errors, uncaught exceptions and violations of the content security policy fail the test. If one is part of the test, use `browserErrors.expect(/status of 401/)`.
 - `screenshot(page, name)` saves a light and a dark version in `e2e/test-results/<DOCKER_PREFIX>/screenshots`, which can be given to `scripts/publish-screenshots.sh`.
+- `mailTo` in `mail.ts` waits for an email and returns it. Everything that Plotgres sends goes to [Mailpit](https://mailpit.axllent.org), a real SMTP server that asks for TLS and a password. Only `example.com` may get email.
 - After 20 failed sign-ins from one address the server refuses more for a while. A test that fails to sign in on purpose sends an `X-Forwarded-For` header with a random address, as in `session.spec.ts`.
 
 ### Sample database
@@ -270,12 +280,15 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Cancelling a query closes its connection, which works with any number of instances. `runs/run.ts` reads every result.
 - Show a long list with `PagedView`, which loads more on request. On the server, `server.Cursor` marks where a page ended.
 - Pages that need the editor, charts or the grid are loaded with `lazy` in `routes.tsx`. The lists and the sign-in are part of the first load.
+- The values of the filters of a dashboard are only in the address, and `dashboards/filters.ts` reads them. A name of a filter has no hyphen, so an address can have other settings whose names have one.
 - Dashboards are drawn with CSS. Only editing them loads react-grid-layout. It cannot move cards with the keyboard, so `dashboards/layout.ts` does, with the same rules.
 - Colours, spacing and type come from the variables in `web/src/styles/tokens.css`. Each colour has a light and a dark value. The browser follows the system setting unless the user chose a theme. `tokens.test.ts` checks contrast and that chart colours can be told apart with colour vision deficiency.
 - `make dev` serves a gallery of all components with test data at `/gallery`. Production builds do not contain it. `/status` shows whether the server is ready, without signing in. To check the compiled and compressed result under the real content security policy, run `pnpm build:gallery` in `web`, then build the binary with `go build -tags webapp ./cmd/plotgres` without another `make build`.
 - `AppShell` has two layouts: `page` for lists and forms, `workspace` for screens made of panes, which get the full height and width. Lists of things to open use `ListTable`, one line each.
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
-- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart.
+- Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.
+- Names decide the colours of a chart, see `charts/colors.ts`. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series. Names that a filter leaves keep theirs all the same.
+- `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.
 - One API client, created with `createApiClient`, reacts to an ended session. Requests outside it would miss that.
 - The content security policy forbids inline scripts and every other origin. Inline styles are allowed because the chart and editor libraries need them.
 - Production files are compressed during the build. The binary contains the web app only when compiled with `-tags webapp`, so Go tests do not need a web build.

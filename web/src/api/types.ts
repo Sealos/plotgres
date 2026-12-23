@@ -1,4 +1,7 @@
 /* What the API sends and accepts. docs/api.md describes it. */
+import type { Combine } from "../charts/decimal";
+import type { DateStyle, NumberStyle } from "../charts/format";
+import type { ChartType } from "../charts/model";
 import type { SentDefinition } from "../builder/definition";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
@@ -75,6 +78,35 @@ export interface PasswordLink {
   expires_at: string;
 }
 
+/** How the server sends email. It has no password here. */
+export interface EmailSettings {
+  host: string;
+  port: number;
+  tls: "starttls" | "tls" | "disable";
+  /** Empty if the server needs none. */
+  username: string;
+  from: string;
+  /** Empty if every domain is allowed. */
+  allowed_domains: readonly string[];
+}
+
+/** A message to a person, which can still be waiting. */
+export interface Delivery {
+  id: string;
+  channel: string;
+  kind: string;
+  user: Named;
+  recipient: string;
+  status: "waiting" | "sent" | "failed" | "cancelled";
+  attempts: number;
+  created_at: string;
+  /** null unless it is waiting, and also while it is being sent. */
+  next_attempt_at: string | null;
+  finished_at: string | null;
+  /** Why the last attempt failed. */
+  error: string | null;
+}
+
 /** What a user may do with a connection, and why. */
 export interface UserConnection extends Named {
   default_access: AccessLevel;
@@ -116,6 +148,8 @@ export interface ConnectionSettings {
   time_zone: string;
   default_access: AccessLevel;
   expose_user_identity: boolean;
+  /** Older servers do not know it. They can still answer during an update. */
+  allow_server_programs?: boolean;
 }
 
 export interface ConnectionInput extends ConnectionSettings {
@@ -148,15 +182,27 @@ export interface Parameter {
   required: boolean;
 }
 
-export type VisualizationType = "table" | "line" | "area" | "bar" | "pie" | "scatter";
+export type VisualizationType = "table" | ChartType;
 
 export interface Visualization {
   type: VisualizationType;
   x_column: string | null;
   group_column: string | null;
+  compare_column: string | null;
+  combine: Combine;
   stacked: boolean;
   show_legend: boolean;
   show_labels: boolean;
+  show_totals: boolean;
+  x_title: string;
+  y_title: string;
+  y_min: number | null;
+  y_max: number | null;
+  number_style: NumberStyle;
+  decimals: number | null;
+  number_prefix: string;
+  number_suffix: string;
+  date_style: DateStyle;
   series: readonly { column: string; label: string; color: number | null }[];
 }
 
@@ -210,6 +256,28 @@ export interface DashboardSummary extends Named {
   updated_at: string;
 }
 
+/** An input for a whole dashboard. Its name is in the address of the page. */
+export interface Filter {
+  /** Absent for one that is not saved yet. */
+  id?: string;
+  name: string;
+  label: string;
+  type: ParameterType;
+  default_value: string | null;
+}
+
+/** Without those that act only on cards which the user cannot see. */
+export interface DashboardFilter extends Filter {
+  /** It also acts on such a card, so this user cannot change it. */
+  locked: boolean;
+}
+
+/** Which filter gives a parameter of a card its value. */
+export interface FilterMapping {
+  parameter: string;
+  filter: string;
+}
+
 /** On a grid of 12 columns. */
 export interface Place {
   x: number;
@@ -226,16 +294,19 @@ export interface Card extends Place {
   title?: string;
   body?: string;
   question?: Question;
+  /** There if the question is. */
+  mappings?: readonly FilterMapping[];
 }
 
 export interface Dashboard extends DashboardSummary {
+  filters: readonly DashboardFilter[];
   cards: readonly Card[];
 }
 
 export type CardInput = Place &
   (
-    | { id: string; title?: string; body?: string }
-    | { kind: "question"; question_id: string; title: string }
+    | { id: string; title?: string; body?: string; mappings?: readonly FilterMapping[] }
+    | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[] }
     | { kind: "text"; body: string; title: string }
   );
 
@@ -243,6 +314,10 @@ export interface DashboardInput {
   name: string;
   description: string;
   refresh_seconds: number | null;
+  /** They stay as they are if this is absent. */
+  filters?: readonly Filter[];
+  /** The ids of those that this person saw. The others stay. */
+  known_filters?: readonly string[];
   cards: readonly CardInput[];
   version?: number;
 }

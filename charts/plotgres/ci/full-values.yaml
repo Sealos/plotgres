@@ -48,6 +48,16 @@ signIn:
     allowedDomains: [example.com]
     defaultRole: viewer
     clientSecret: made-up
+smtp:
+  host: smtp.example.com
+  port: 465
+  tls: tls
+  from: Plotgres <plotgres@example.com>
+  allowedDomains: [example.com, example.org]
+  username: plotgres
+  passwordSecret:
+    name: keys
+    key: smtp
 extraEnv:
   - name: GOMEMLIMIT
     value: 200MiB

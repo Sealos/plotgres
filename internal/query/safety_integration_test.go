@@ -31,7 +31,6 @@ func TestNothingIsWritten(t *testing.T) {
 		"EXPLAIN ANALYZE DELETE FROM visits":                 "25006",
 		"SELECT * FROM visits FOR UPDATE":                    "25006",
 		"SELECT nextval('numbers')":                          "25006",
-		"COPY visits FROM STDIN":                             "25006",
 		"DO $$ BEGIN DELETE FROM visits; END $$":             "25006",
 		// Turning the transaction writable from inside.
 		"SET TRANSACTION READ WRITE":                                                                       "25001",
@@ -67,24 +66,47 @@ func TestNothingIsWritten(t *testing.T) {
 	}
 }
 
-func TestCopyIsRefused(t *testing.T) {
+// COPY can run a program although the answer would be an error, so it must not reach
+// the server at all.
+func TestCopyIsNotSent(t *testing.T) {
 	t.Parallel()
 	d := newDatabase(t)
+	d.exec("GRANT pg_execute_server_program TO " + d.reader)
+	d.conn.AllowServerPrograms = true
 	m := newManager(t, nil)
-	result, _, err := execute(t, m, d.request("COPY (SELECT 1) TO STDOUT"))
-	if !errors.Is(err, ErrCopy) || result.calls != 0 {
-		t.Errorf("error = %v", err)
+	file := "plotgres_test_" + d.reader
+	program := " (SELECT 1) TO PROGRAM 'cat > " + file + "'"
+	exists := "SELECT (pg_stat_file('" + file + "', true)).size IS NOT NULL"
+	for _, sql := range []string{
+		"COPY" + program, "copy" + program, "CoPy" + program, " \t\r\n\f\vCOPY" + program, ";; COPY" + program, "COPY(SELECT 1) TO STDOUT",
+		"-- note\nCOPY" + program, "--\rCOPY" + program, "/* a */COPY" + program, "/* /* a */ b */ -- c\n ; /**/ COPY/**/" + program,
+		"/*/*/ */*/COPY" + program, "/***/COPY" + program, "COPY visits FROM STDIN", "COPY",
+	} {
+		if result, _, err := execute(t, m, d.request(sql)); !errors.Is(err, ErrCopy) || result.calls != 0 {
+			t.Errorf("%q: %v", sql, err)
+		}
+		if d.scalar(exists) != "f" {
+			t.Fatalf("%q ran the program", sql)
+		}
 	}
-	// All of its output would take minutes.
-	started := time.Now()
-	_, _, err = execute(t, m, unlimited(d.request("COPY ("+endless+") TO STDOUT")))
-	if elapsed := time.Since(started); !errors.Is(err, ErrCopy) || elapsed > 10*time.Second {
-		t.Errorf("long COPY: %v after %s", err, elapsed)
+	// PostgreSQL does not take these for COPY either.
+	for _, sql := range []string{
+		"/* /* a */ COPY" + program, "-- COPY" + program, "EXPLAIN COPY" + program, "COPY_" + program, "COPYé" + program, "COPY$" + program, "\u00a0COPY" + program,
+		"\ufeffCOPY" + program, "PREPARE p AS COPY" + program, "SELECT 1; COPY" + program, "\"COPY\"" + program, "WITH a AS (COPY" + program + ") SELECT 1",
+	} {
+		if _, _, err := execute(t, m, d.request(sql)); errors.Is(err, ErrCopy) {
+			t.Errorf("%q was taken for COPY", sql)
+		}
+		if d.scalar(exists) != "f" {
+			t.Fatalf("%q ran the program", sql)
+		}
 	}
-	d.awaitNoneActive()
-	if got := value(t, m, d.request("SELECT 1")); got != "1" {
-		t.Errorf("the next query gives %q", got)
+	// Shows that the program would have run, so that the above proves something. It also
+	// shows why the role has to be refused: a block can contain COPY.
+	if _, _, err := execute(t, m, d.request("DO $$ BEGIN COPY"+program+"; END $$")); err != nil || d.scalar(exists) != "t" {
+		t.Errorf("COPY in a block: %v", err)
 	}
+	d.exec("COPY (SELECT 1) TO PROGRAM 'cat > /dev/null; rm " + file + "'")
 }
 
 func TestRandomNumbersAreNotPredictable(t *testing.T) {

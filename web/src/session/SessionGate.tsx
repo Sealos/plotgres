@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 
-import { createApiClient } from "../api/client";
+import { type ApiClient, createApiClient } from "../api/client";
 import { type ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Account } from "../api/types";
@@ -21,11 +21,18 @@ type Status =
   | { state: "loading" }
   | { state: "unknown"; error: ApiError }
   | { state: "setup" }
-  | { state: "signed-out" }
+  /** `passwordReset` is whether the server can send a link for a new password, if that is known. */
+  | { state: "signed-out"; passwordReset?: boolean | undefined }
   /**
    * `ended` while the user has to sign in again. What they were doing stays behind the form.
    */
   | { state: "signed-in"; user: Account; renewals: number; ended: boolean };
+
+/** What the server says to people who are not signed in. */
+interface SetupState {
+  needed: boolean;
+  password_reset?: boolean;
+}
 
 /** Knows since when the session works, in the time of performance.now(). What failed before is about an earlier one. */
 function createSessionClock() {
@@ -144,8 +151,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
           throw error;
         }
       }
-      const { needed } = await anyone.request<{ needed: boolean }>("/api/setup", options);
-      return { state: needed ? "setup" : "signed-out" };
+      const { needed, password_reset: passwordReset } = await anyone.request<SetupState>("/api/setup", options);
+      return needed ? { state: "setup" } : { state: "signed-out", passwordReset };
     };
     const show = (found: Status) => {
       if (!signal.aborted) {
@@ -278,7 +285,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         />
       );
     case "signed-out":
-      return <SignInPage onSubmit={(values) => authenticate("/api/session", values)} />;
+      return <SignInPage api={anyone} known={status.passwordReset} onSubmit={(values) => authenticate("/api/session", values)} />;
     case "signed-in":
       return (
         <SessionContext value={session}>
@@ -287,7 +294,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           <div key={status.user.id} style={{ display: "contents" }}><ToastProvider>{children}</ToastProvider></div>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
             <p>Sign in again to continue. Nothing on this page was lost.</p>
-            <SignInAgain email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />
+            <SignInAgain api={anyone} email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />
           </Dialog>
         </SessionContext>
       );
@@ -334,6 +341,7 @@ function SetupPage({
 
 type SignIn = (values: SignInValues) => Promise<void>;
 
+<<<<<<< HEAD
 function SignInPage({ onSubmit }: { onSubmit: SignIn }) {
   usePageTitle("Sign in");
   const { pathname, search, hash } = useLocation();
@@ -353,4 +361,38 @@ function SignInAgain({ email, onSubmit }: { email: string; onSubmit: SignIn }) {
       <ProvidersFailed retry={retry} />
     </>
   );
+=======
+/** Whether a link for a new password can be sent. It asks the server unless that is `known`. */
+function usePasswordReset(api: ApiClient, known?: boolean) {
+  const [passwordReset, setPasswordReset] = useState(known);
+  const loads = useLatest();
+  useEffect(() => {
+    if (known !== undefined) {
+      return;
+    }
+    const signal = loads.begin();
+    api.request<SetupState>("/api/setup", { signal }).then(
+      (setup) => {
+        if (!signal.aborted) {
+          setPasswordReset(setup.password_reset);
+        }
+      },
+      () => {
+        // Then the page says to ask an administrator, which always works.
+      },
+    );
+    return loads.stop;
+  }, [api, known, loads]);
+  return passwordReset;
+}
+
+/** `known` is missing for someone who just signed out. */
+function SignInPage({ api, known, onSubmit }: { api: ApiClient; known: boolean | undefined; onSubmit: SignIn }) {
+  usePageTitle("Sign in");
+  return <SignInScreen passwordReset={usePasswordReset(api, known)} {...useAttempt(onSubmit, toFormErrors)} />;
+}
+
+function SignInAgain({ api, email, onSubmit }: { api: ApiClient; email: string; onSubmit: SignIn }) {
+  return <SignInForm email={email} passwordReset={usePasswordReset(api)} {...useAttempt(onSubmit, toFormErrors)} />;
+>>>>>>> origin/email-delivery
 }

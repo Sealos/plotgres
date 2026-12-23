@@ -3,7 +3,7 @@ import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router"
 
 import { Chart } from "../charts/Chart";
 import type { ChartSpec } from "../charts/model";
-import type { ResultSet } from "../results/resultSet";
+import { resultFromColumns, type ResultSet } from "../results/resultSet";
 import { type ConnectionTest, type ConnectionValues, newConnection } from "../screens/connection";
 import { ConnectionForm } from "../screens/ConnectionForm";
 import { SetupScreen } from "../screens/SetupScreen";
@@ -36,7 +36,7 @@ import {
   Tooltip,
   useToast,
 } from "../ui";
-import { daily, eightSeries, orders, points, products, regions, wide } from "./data";
+import { daily, eightSeries, monthlyOrders, orders, points, products, regions, wide } from "./data";
 import styles from "./Gallery.module.css";
 import { EditorPage, ParametersPage, PlanPage, SchemaPage, SqlWorkspacePage } from "./SqlPages";
 
@@ -340,6 +340,12 @@ function TablePage() {
 
 const channels = [{ column: "Online" }, { column: "In store" }, { column: "Partners" }];
 
+const revenue = [{ column: "revenue" }];
+const totals = resultFromColumns(
+  ["revenue", "last_year", "large"].map((name) => ({ name, type: "numeric" })),
+  [["1284310.55"], ["1190200.10"], ["123456789012345678901234567890.12"]],
+);
+
 function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[] {
   const year = daily(180);
   return [
@@ -351,6 +357,18 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "Price and cost by weight", result: points(150), spec: { type: "scatter", x: "weight", series: [{ column: "price" }, { column: "cost" }] } },
     { title: "Eight series", result: eightSeries, spec: { type: "line", x: "month", series: eightSeries.columns.slice(1).map(({ name }) => ({ column: name })) } },
     { title: "Eight series, stacked", result: eightSeries, spec: { type: "bar", x: "month", stacked: true, series: eightSeries.columns.slice(1).map(({ name }) => ({ column: name })) } },
+    { title: "Revenue by channel", result: monthlyOrders(4), spec: { type: "line", x: "month", group: "channel", combine: "sum", series: revenue, xTitle: "Month", yTitle: "Revenue", format: { prefix: "€" } } },
+    { title: "Revenue by channel, stacked, with values", result: monthlyOrders(12), spec: { type: "bar", x: "month", group: "channel", combine: "sum", stacked: true, labels: true, series: revenue, format: { dates: "month", numbers: "compact" } } },
+    { title: "Bars with values", result: regions, spec: { type: "bar", x: "region", series: [{ column: "revenue" }], labels: true, format: { numbers: "compact" } } },
+    { title: "Lines with values", result: monthlyOrders(2), spec: { type: "line", x: "month", group: "channel", combine: "sum", labels: true, series: revenue, format: { dates: "long", decimals: 0 } } },
+    { title: "Slices with values", result: products, spec: { type: "pie", x: "product", labels: true, series: [{ column: "orders" }] } },
+    { title: "Dots by region", result: monthlyOrders(8), spec: { type: "scatter", x: "month", group: "region", series: revenue } },
+    { title: "Several rows for one place", result: monthlyOrders(4), spec: { type: "line", x: "month", group: "channel", series: revenue } },
+    { title: "Fixed ends", result: daily(30), spec: { type: "line", x: "day", series: channels, yMin: 200, yMax: 400 } },
+    { title: "KPI card", result: totals, spec: { type: "kpi", x: "", series: [{ column: "revenue" }], compare: "last_year", format: { prefix: "€", decimals: 0 } } },
+    { title: "KPI card with many digits", result: totals, spec: { type: "kpi", x: "", series: [{ column: "large" }] } },
+    { title: "Pivot table", result: monthlyOrders(8), spec: { type: "pivot", x: "month", group: "channel", series: revenue, format: { dates: "month", decimals: 0 } } },
+    { title: "Pivot table, truncated", result: monthlyOrders(90, true), spec: { type: "pivot", x: "channel", group: "month", series: revenue } },
     { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 dots", result: points(50_000), spec: { type: "scatter", x: "weight", series: [{ column: "price" }] } },

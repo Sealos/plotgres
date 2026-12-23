@@ -34,6 +34,11 @@
   outline: none;
 }
 
+<<<<<<< HEAD
 .setting {
   overflow-wrap: anywhere;
+=======
+.choice {
+  margin-top: var(--space-3);
+>>>>>>> origin/email-delivery
 }

@@ -22,6 +22,7 @@ export interface CardOptions {
   y?: number;
   width?: number;
   height?: number;
+  mappings?: readonly { parameter: string; filter: string }[];
 }
 
 /** Prepares what a test needs through the API, so that it does not depend on other tests. */
@@ -98,18 +99,18 @@ export class Library {
     return response.text();
   }
 
-  dashboard(cards: readonly CardOptions[], changes: object = {}): Promise<Named> {
+  dashboard(cards: readonly CardOptions[], changes: object = {}): Promise<Named & Record<"filters" | "cards", readonly { id: string }[]>> {
     return this.send("POST", "/api/dashboards", {
       name: unique("Dashboard"),
       description: "",
       ...changes,
-      cards: cards.map(({ question, body, title = "", x = 0, y = 0, width = 6, height = 4 }) => ({
+      cards: cards.map(({ question, body, title = "", x = 0, y = 0, width = 6, height = 4, mappings }) => ({
         title,
         x,
         y,
         width,
         height,
-        ...(question === undefined ? { kind: "text", body } : { kind: "question", question_id: question.id }),
+        ...(question === undefined ? { kind: "text", body } : { kind: "question", question_id: question.id, ...(mappings === undefined ? {} : { mappings }) }),
       })),
     });
   }

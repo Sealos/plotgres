@@ -55,7 +55,34 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 
-{{- range $path, $file := dict "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file }}
+{{- $smtp := include "plotgres.smtp" . | fromYaml }}
+{{- with $smtp }}
+{{- if .host }}
+{{- if not (regexMatch "^([A-Za-z0-9._-]+|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*)$" .host) }}
+{{- fail "\n\nsmtp.host must be only a host name or address. The port goes into smtp.port, and the user into smtp.username." }}
+{{- end }}
+{{- if not .from }}
+{{- fail "\n\nsmtp.host also needs smtp.from, the address that the email comes from." }}
+{{- end }}
+{{- if not $.Values.settings.publicUrl }}
+{{- fail "\n\nsmtp.host also needs settings.publicUrl, because the links in the email start with it." }}
+{{- end }}
+{{- else if or .port .tls .from .allowedDomains .username .password .passwordSecret.name .passwordFile }}
+{{- fail "\n\nThe values below smtp do nothing without smtp.host." }}
+{{- end }}
+{{- $given := compact (list .password .passwordSecret.name .passwordFile) | len }}
+{{- if gt $given 1 }}
+{{- fail "\n\nSet only one of smtp.password, smtp.passwordSecret.name and smtp.passwordFile." }}
+{{- end }}
+{{- if ne (empty .username) (eq $given 0) }}
+{{- fail "\n\nsmtp.username and its password belong together: set both, or neither if the server needs no password." }}
+{{- end }}
+{{- if and .username (eq .tls "disable") }}
+{{- fail "\n\nsmtp.tls disable would send the password without encryption. Use starttls or tls." }}
+{{- end }}
+{{- end }}
+
+{{- range $path, $file := dict "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile }}
 {{- /* A key can begin with a slash too, but always ends with an equals sign. */}}
 {{- if and $file (not (regexMatch "^/[^=,\\s]+$" $file)) }}
 {{- fail (printf "\n\n%s must be the absolute path of a file in the container, without = , or spaces, and not the key itself." $path) }}
@@ -107,6 +134,7 @@ What the schema cannot check, or could only report by printing a secret value.
   "signIn.oidc.existingSecret" (list ($signIn.oidc | default dict).existingSecret "PLOTGRES_OIDC_CLIENT_SECRET")
   "signIn.google.existingSecret" (list ($signIn.google | default dict).existingSecret "PLOTGRES_GOOGLE_CLIENT_SECRET")
   "signIn.microsoft.existingSecret" (list ($signIn.microsoft | default dict).existingSecret "PLOTGRES_MICROSOFT_CLIENT_SECRET")
+  "smtp.passwordSecret" (list $smtp.passwordSecret "PLOTGRES_SMTP_PASSWORD")
 }}
 {{- $secret := index $given 0 | default dict }}
 {{- if and (not $secret.name) $secret.key (ne $secret.key (index $given 1)) }}

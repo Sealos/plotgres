@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -219,14 +220,16 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 	}{users})
 }
 
-// createUser returns a link to choose a password, unless the request has one or passwords
-// are turned off.
+// createUser returns a link to choose a password, unless the request has one or wants
+// the link to be sent, or passwords are turned off.
 func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email    string      `json:"email"`
 		Name     string      `json:"name"`
 		Role     server.Role `json:"role"`
 		Password *string     `json:"password"`
+		// SendEmail sends the link to the person instead of returning it.
+		SendEmail bool `json:"send_email"`
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return
@@ -252,6 +255,14 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 			}
 			passwordHash = &hash
 		}
+		if input.SendEmail {
+			if passwordHash != nil {
+				return server.Invalid("invalid_send_email", "Send either a password or send_email, because the email has a link to choose one.")
+			}
+			if err := s.checkRecipient(account.email); err != nil {
+				return err
+			}
+		}
 		return s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
 			if created.userBody, err = insertUser(ctx, tx, account, passwordHash); err != nil {
 				return err
@@ -261,7 +272,10 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 			if err != nil || passwordHash != nil || s.methods.PasswordsOff {
 				return err
 			}
-			link, err := createPasswordLink(ctx, tx, created.ID)
+			if input.SendEmail {
+				return s.emailLink(ctx, tx, delivery.Invitation, created.ID, created.Name, created.Email)
+			}
+			link, err := createPasswordLink(ctx, tx, linksFromAdministrators, created.ID, passwordLinkLifetime)
 			if err != nil {
 				return err
 			}
@@ -272,6 +286,9 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	if input.SendEmail {
+		s.outbox.Wake(delivery.Email)
 	}
 	s.info(r, "user created", actor(r), slog.String("user_id", created.ID), slog.String("role", string(created.Role)))
 	server.WriteJSON(w, http.StatusCreated, created)
@@ -398,7 +415,7 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 		}
 		// Whoever has the link got it for the address and the role of that time.
 		if user.Email != before.Email || user.Role != before.Role {
-			return deletePasswordLink(ctx, tx, id)
+			return deletePasswordLinks(ctx, tx, id)
 		}
 		return nil
 	})
@@ -477,10 +494,10 @@ func (s *Service) replacePassword(r *http.Request, id, password string) error {
 	})
 }
 
-// revokeAccess ends the sessions of a user and the link to choose a password. As
+// revokeAccess ends the sessions of a user and the links to choose a password. As
 // revokeSessions, it must run after the statement that changes the user.
 func revokeAccess(ctx context.Context, tx pgx.Tx, id string) error {
-	if err := deletePasswordLink(ctx, tx, id); err != nil {
+	if err := deletePasswordLinks(ctx, tx, id); err != nil {
 		return err
 	}
 	return revokeSessions(ctx, tx, id)

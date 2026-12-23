@@ -135,18 +135,24 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 
 // serveWhileStarting answers health checks during long migrations, so that an
 // orchestrator does not kill the server halfway. A failed start ends it. After a
-// successful one, background runs until the server stops. close then ends the queries of
+// successful one, background gets two contexts: the first ends when the server begins to
+// stop, and the second when the last request has ended. close then ends the queries of
 // people, before anything waits for the background.
 func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Listener,
-	start func(context.Context) error, background func(context.Context), close func()) error {
+	start func(context.Context) error, background func(stopping, drained context.Context), close func()) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	drained, finish := context.WithCancel(context.WithoutCancel(ctx))
+	defer finish()
 
 	startup := make(chan error, 1)
 	finished, done := context.WithCancel(context.Background())
 	go func() {
 		defer done()
 		err := start(ctx)
+		if err == nil {
+			defer background(ctx, drained)
+		}
 		if ctx.Err() != nil {
 			// The server is stopping anyway, which is not a failure of the start.
 			err = nil
@@ -155,11 +161,11 @@ func serveWhileStarting(ctx context.Context, srv *server.Server, listener net.Li
 			stop()
 		}
 		startup <- err
-		background(ctx)
 	}()
 
 	served := srv.Serve(ctx, listener)
 	stop()
+	finish()
 	close()
 	<-finished.Done()
 	return errors.Join(<-startup, served)
