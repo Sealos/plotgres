@@ -228,7 +228,7 @@ An administrator adds users. With a [default role for a sign-in provider](sign-i
 
 - **A link works once and for 24 hours.** Whoever has it can take the account. An administrator who hands it over sees it once, and should send it in a way that only this person can read. If someone else used it first, it does not work for the right person: then reset the password at once.
 - A newer link, a deactivation, and a change of the email or the role end the link before.
-- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used or arrives. Check that the request really comes from this person. Leave **Also disconnect them** on if someone else may have known the password: that person can have connected a [sign-in provider](sign-in.md) of their own.
+- **Reset password** is for someone who forgot it. The old password stops working and all sessions of the person end at once, not only when the new link is used or arrives. Check that the request really comes from this person. Leave **Also disconnect them** on if someone else may have known the password: that person can have connected a [sign-in provider](sign-in.md) of their own. A script that sets a password [through the API](api.md#users) disconnects them too, unless it says otherwise.
 - **Deactivate** a person who leaves. They are signed out at once, and what they run stops, [as described below](#when-access-ends). What they made stays, and so does their access, for when you activate them again. If their email address is given to someone else, [change the email of the old account](sign-in.md#when-an-email-address-gets-a-new-owner).
 - Everyone can change their own password and end their own sessions, in their account.
 
@@ -242,7 +242,8 @@ With email, everyone can ask for a link for a forgotten password at the sign-in.
 
 - **Whoever can read the email of a person can get their account.** This is so with every service that resets passwords by email. If a mailbox was taken over, change the email of the user in Plotgres, or deactivate the user, before you reset the password.
 - Asking changes nothing. The password and the sessions stay until the link is used, and then all sessions end. The link works once and for one hour. It ends no other link, so a stranger who asks cannot keep the person out. They can only cause up to 3 messages an hour, or 10 attempts if none arrives.
-- Such a link does not disconnect [sign-in providers](sign-in.md). If someone else may have known the old password, look in your account for one that you did not connect.
+- **Such a link also disconnects your [sign-in providers](sign-in.md)**, because someone who knew the old password can have connected one. If you have any, the page says so, but not which. Remove the tick at **Also disconnect my sign-in providers** to keep them. You can connect them again in your account.
+- **Someone who has no password and signs in through a provider gets no link.** A password would be another way in, which the provider does not control. If they need one, an administrator makes a link for them.
 - The answer is always the same, and it is sent before Plotgres looks for the account. So nobody can find out who has one, also not by measuring the time.
 - **No link is stored.** A message that waits says only what it is about and to whom it goes. The link is made when the message is sent, and the database gets only its hash. So neither the database nor a backup has a link that works.
 - Links start with `PLOTGRES_PUBLIC_URL`, never with an address from a request.

@@ -192,19 +192,17 @@ func reasonOf(err error) string {
 // findPerson returns the user of a person, locked, and connects or creates one if that is
 // allowed. The user is returned even with an error if they are known.
 func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (user accountBody, err error) {
-	user, err = findIdentity(ctx, tx, person)
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return user, err
-	}
-	// Emails are compared in lower case, and other letters can become the ones of someone else.
-	if person.Email == "" || !isASCII(person.Email) {
-		return accountBody{}, errNoAccount
-	}
+	// Before findIdentity, which locks the user. It can find that the identity is gone, and
+	// then someone new needs this lock.
 	if err := lockIdentities(ctx, tx); err != nil {
 		return accountBody{}, err
 	}
 	if user, err = findIdentity(ctx, tx, person); !errors.Is(err, pgx.ErrNoRows) {
 		return user, err
+	}
+	// Emails are compared in lower case, and other letters can become the ones of someone else.
+	if person.Email == "" || !isASCII(person.Email) {
+		return accountBody{}, errNoAccount
 	}
 
 	var active, byEmail, other bool
@@ -237,17 +235,19 @@ func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, prov
 	return user, addIdentity(ctx, tx, person, provider, user, audit.IdentityAdded)
 }
 
-// lockIdentities makes additions of identities, which are rare, run one after the other.
-// Otherwise two first sign-ins of the same person could both find nothing. It comes
-// before the lock of a user. The number stands for nothing else.
+// lockIdentities makes sign-ins through providers and additions of identities run one after
+// the other. Otherwise two first sign-ins of the same person could both find nothing. It
+// always comes before the lock of a user, and is held only for a few statements. The number
+// stands for nothing else.
 func lockIdentities(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7203684113)"); err != nil {
-		return fmt.Errorf("wait for other first sign-ins: %w", err)
+		return fmt.Errorf("wait for other sign-ins through providers: %w", err)
 	}
 	return nil
 }
 
-// findIdentity returns pgx.ErrNoRows if the person is new.
+// findIdentity returns pgx.ErrNoRows if the person is new. The transaction must have called
+// lockIdentities.
 func findIdentity(ctx context.Context, tx pgx.Tx, person Person) (user accountBody, err error) {
 	const byIdentity = "SELECT user_id FROM plotgres.user_identities WHERE issuer = $1 AND subject = $2"
 	var userID string
@@ -371,7 +371,10 @@ func (s *Service) AddIdentityFrom(w http.ResponseWriter, r *http.Request, userID
 	defer attempt.end()
 	ctx := r.Context()
 	current, err := s.Authenticate(r)
-	if errors.Is(err, server.ErrNotSignedIn) || err == nil && current.ID != userID {
+	switch {
+	case errors.Is(err, server.ErrNotSignedIn):
+		err = errSignedOut
+	case err == nil && current.ID != userID:
 		err = errNotForThem
 	}
 	var person Person
@@ -391,6 +394,9 @@ func (s *Service) AddIdentityFrom(w http.ResponseWriter, r *http.Request, userID
 			}
 			return connectIdentity(ctx, tx, person, provider, accountOf(current))
 		})
+		if errors.Is(err, server.ErrSignInRequired) {
+			err = errSignedOut
+		}
 	}
 	attempt.outcome(ctx, err)
 	if err != nil {
@@ -553,6 +559,15 @@ func (s *Service) listIdentities(w http.ResponseWriter, r *http.Request) {
 	}{identities})
 }
 
+// hasIdentity reports whether a user, who must be locked, is connected to any provider.
+func hasIdentity(ctx context.Context, tx pgx.Tx, userID string) (connected bool, err error) {
+	err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.user_identities WHERE user_id = $1)", userID).Scan(&connected)
+	if err != nil {
+		return false, fmt.Errorf("find identities: %w", err)
+	}
+	return connected, nil
+}
+
 func deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID string) (issuer string, err error) {
 	err = tx.QueryRow(ctx, "DELETE FROM plotgres.user_identities WHERE id = $1 AND user_id = $2 RETURNING issuer", id, userID).Scan(&issuer)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -576,7 +591,7 @@ func (s *Service) removed(issuer string) []audit.Change {
 
 // disconnectAll removes every identity of a user, who must be locked, and returns the names
 // of the providers. record gets each one.
-func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID string, record func(...audit.Change) error) ([]string, error) {
+func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID string, record func(audit.Action, ...audit.Change) error) ([]string, error) {
 	rows, _ := tx.Query(ctx, "SELECT id::text FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id", userID)
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
@@ -588,7 +603,7 @@ func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID string, r
 		if err != nil {
 			return nil, err
 		}
-		if err := record(s.removed(issuer)...); err != nil {
+		if err := record(audit.IdentityRemoved, s.removed(issuer)...); err != nil {
 			return nil, err
 		}
 		names = append(names, s.methods.label(issuer))
@@ -625,6 +640,19 @@ func (s *Service) removeOwnIdentity(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// checkWayIn refuses a change after which a user could not sign in again.
+func (s *Service) checkWayIn(ctx context.Context, tx pgx.Tx, userID string) error {
+	rows, _ := tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1", userID)
+	user, err := pgx.CollectExactlyOneRow(rows, s.scanUser)
+	if err != nil {
+		return notFoundOr(err, "find user")
+	}
+	if !s.canSignIn(user) {
+		return errOnlyIdentity
+	}
+	return nil
+}
+
 // removeIdentity also ends the sessions of the user, because it is not known which of
 // them started with the identity.
 func (s *Service) removeIdentity(w http.ResponseWriter, r *http.Request) {
@@ -651,6 +679,11 @@ func (s *Service) removeIdentity(w http.ResponseWriter, r *http.Request) {
 				}
 				if len(left) == 0 {
 					return errLastAdministrator
+				}
+			}
+			if userID == server.CurrentUser(ctx).ID {
+				if err := s.checkWayIn(ctx, tx, userID); err != nil {
+					return err
 				}
 			}
 			if err := revokeSessions(ctx, tx, userID); err != nil {

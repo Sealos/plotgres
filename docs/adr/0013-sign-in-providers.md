@@ -23,7 +23,7 @@ An address with other letters than ASCII never connects or creates an account. I
 
 **New people** get an account with the default role if the provider verified their email. For Google and other providers, that needs the list of domains. For Microsoft, the tenant is enough.
 
-**Resetting a password** also disconnects the providers, unless the administrator decides otherwise. Whoever knew the old password can have connected a provider of their own, which would outlast the reset.
+**Resetting a password** also disconnects the providers, unless whoever does it decides otherwise. This holds for an administrator and for a link that the person asked for. Whoever knew the old password can have connected a provider of their own, which would outlast the reset.
 
 **What counts as verified:**
 

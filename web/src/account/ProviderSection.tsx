@@ -103,8 +103,9 @@ function ConnectForm({ provider: { id, name } }: { provider: SignInProvider }) {
       goTo(url);
     } catch (error) {
       setErrors(toFormErrors(error, { wrong_password: "password" }));
-      setPending(false);
     }
+    // Also when it worked: Back can show this page again as it was left.
+    setPending(false);
   }
 
   return (

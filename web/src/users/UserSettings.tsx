@@ -119,7 +119,7 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   );
 }
 
-type Action = "link" | "sessions" | "deactivate" | "connect";
+type Action = "link" | "invite" | "sessions" | "deactivate" | "connect";
 
 function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsProps) {
   const { api } = useSession();
@@ -131,7 +131,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
   const canEmail = useCanEmail();
   const [wantsEmail, setWantsEmail] = useState(true);
   const byEmail = canEmail && wantsEmail;
-  /** Counts the links that were made here: each one brings a message or cancels one. */
+  /** Counts the links and invitations that were made here: each one brings a message or cancels one. */
   const [links, setLinks] = useState(0);
   const [asking, setAsking] = useState<Action>();
   const [pending, setPending] = useState(false);
@@ -185,6 +185,17 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
         onOutdated();
       },
     },
+    invite: {
+      title: `Send an invitation to ${name}?`,
+      confirm: "Send invitation",
+      failed: `${name} was not invited.`,
+      text: `${email} gets an email that says how to sign in through a provider.`,
+      run: async () => {
+        await api.request(`/api/users/${id}/invitation`, { method: "POST" });
+        setLinks((count) => count + 1);
+        toast("success", `An email that says how to sign in is on its way to ${name}.`);
+      },
+    },
     sessions: {
       title: `Sign ${name} out everywhere?`,
       confirm: "End all sessions",
@@ -213,6 +224,8 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
       },
     },
   };
+  // The server decides. Someone who signed in once knows how.
+  const canInvite = !passwords && canEmail && lastSignIn === null && connected.length === 0 && user.connect_by_email;
   const asked = asking && actions[asking];
 
   const close = () => {
@@ -280,11 +293,12 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
           : "This user cannot sign in. What they made is still there."}{" "}
         {lastSignIn === null ? "No sign-in is recorded. Sign-ins from before Plotgres was updated can be missing." : <>Last sign-in: <TimeAgo time={lastSignIn} />.</>}
       </p>
-      {canEmail && active && !hasPassword && <LastMessage key={`${String(links)} ${role} ${email}`} userId={id} />}
+      {canEmail && active && (!hasPassword || canInvite) && <LastMessage key={`${String(links)} ${role} ${email}`} userId={id} />}
       <div className={styles.actions}>
         {active ? (
           <>
             {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Make a password link" : "Make a new link"}</Button>}
+            {canInvite && <Button onClick={ask("invite")}>Send an invitation</Button>}
             {(hasPassword || connected.length > 0) && <Button onClick={ask("sessions")}>End all sessions</Button>}
             {user.can_allow_email && <Button icon="link" onClick={ask("connect")}>Allow connecting by email</Button>}
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>

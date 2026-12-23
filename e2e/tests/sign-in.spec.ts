@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
+import { mailTo } from "../mail.ts";
+import { signInOnPage } from "../people.ts";
 
 // The people of the identity provider are in openid/dex.yaml. They stay the same when the
 // tests run again, so each test accepts what an earlier run left.
@@ -94,6 +96,37 @@ test("a person connects a provider, uses it after their session ended, and disco
 
   await page.goto("/account");
   await connected.getByRole("button", { name: "Disconnect Example Inc." }).click();
+  await expect(connected).toBeHidden();
+});
+
+test("a link for a forgotten password also disconnects the providers", async ({ page, library, browserErrors }) => {
+  browserErrors.expect(/status of 401/);
+  const person = await library.user("viewer");
+  await signIn(page.context().request, person);
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Connect Example Inc." }).click();
+  await page.getByLabel("Your password in Plotgres", { exact: true }).fill(person.password);
+  await page.getByRole("button", { name: "Go to Example Inc." }).click();
+  await signInAtProvider(page, "frida@example.org");
+  const connected = page.getByRole("table", { name: "Connected accounts" });
+  await expect(connected).toContainText("Example Inc.");
+
+  await page.context().clearCookies();
+  await page.goto("/forgot-password");
+  await page.getByLabel("Email").fill(person.email);
+  await page.getByRole("button", { name: "Send link" }).click();
+  await page.goto((await mailTo(person.email)).link);
+  await expect(page.getByLabel("Also disconnect my sign-in providers")).toBeChecked();
+  await expect(page.getByText("Example Inc.")).toHaveCount(0);
+  await screenshot(page, "choose-password-providers");
+  await page.getByLabel("New password", { exact: true }).fill("four made-up words");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByRole("heading", { name: "Your password is saved" })).toBeFocused();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signInOnPage(page, person.email, "four made-up words");
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.goto("/account");
+  await expect(page.getByRole("button", { name: "Connect Example Inc." })).toBeVisible();
   await expect(connected).toBeHidden();
 });
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -140,6 +140,8 @@ it("connects a provider to an account after asking for the password", async () =
   fireEvent.click(screen.getByRole("button", { name: "Go to Google" }));
   await waitFor(() => { expect(goTo).toHaveBeenCalledWith("https://accounts.example/x"); });
   expect(sent("POST /api/account/identities/google")).toEqual([{ password: "secret" }]);
+  // Back from the provider shows this page as it was left.
+  await waitFor(() => { expect(screen.getByRole("button", { name: "Go to Google" }).getAttribute("aria-busy")).toBeNull(); });
 });
 
 it("goes by what the server says can be connected, and not by the name of a provider", async () => {
@@ -276,6 +278,30 @@ it("tells someone new by email how to sign in while passwords are off", async ()
   fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
   expect((await screen.findAllByText("Cy was added. An email that says how to sign in is on its way to cy@example.com.")).length).toBeGreaterThan(0);
   expect(sent("POST /api/users")).toEqual([{ name: "Cy", email: "cy@example.com", role: "viewer", send_email: true }]);
+});
+
+it("sends an invitation again while passwords are off, to someone who never signed in", async () => {
+  const answers = (user: object) => ({
+    "GET /api/account": () => Response.json(ada),
+    "GET /api/sign-in": () => Response.json({ password: false, providers: [google] }),
+    "GET /api/email": () => Response.json({ settings: email }),
+    "GET /api/deliveries?user_id=u2": () => Response.json({ deliveries: [], next_before: null }),
+    "GET /api/users/u2/identities": () => Response.json({ identities: [identity] }),
+    "GET /api/users": () => Response.json({ users: [user] }),
+    "POST /api/users/u2/invitation": () => new Response(null, { status: 204 }),
+  });
+  const invited = { ...cy, connected_providers: [], connect_by_email: true, can_allow_email: false };
+  const { sent } = open("/users/u2", answers(invited));
+  fireEvent.click(await screen.findByRole("button", { name: "Send an invitation" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Send invitation" }));
+  await screen.findAllByText("An email that says how to sign in is on its way to Cy.");
+  expect(sent("POST /api/users/u2/invitation")).toHaveLength(1);
+
+  cleanup();
+  open("/users/u2", answers({ ...invited, last_sign_in_at: "2026-01-01T00:00:00Z" }));
+  // The notice about passwords appears together with the button.
+  await screen.findByText(/This user is not connected to a provider yet/);
+  expect(screen.queryByRole("button", { name: "Send an invitation" })).toBeNull();
 });
 
 it("asks in one place whether to disconnect the providers and to send the link", async () => {

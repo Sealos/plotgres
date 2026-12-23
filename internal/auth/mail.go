@@ -39,8 +39,10 @@ const (
 // checkRecipient says whether a link can be sent to this address.
 func (s *Service) checkRecipient(address string) error {
 	switch {
-	case !s.outbox.Has(delivery.Email):
+	case !s.outbox.Has(delivery.Email) && s.methods.PasswordsOff:
 		return email.ErrNotConfigured
+	case !s.outbox.Has(delivery.Email):
+		return errNoEmail
 	case !s.outbox.Accepts(delivery.Email, address):
 		return errRecipientNotAllowed
 	}
@@ -59,6 +61,47 @@ func (s *Service) addMessage(ctx context.Context, tx pgx.Tx, kind delivery.Kind,
 		action = audit.InvitationAsked
 	}
 	return recordOn(ctx, tx, action, userID, name)
+}
+
+// inviteAgain tells someone once more how to sign in while passwords are turned off.
+// Otherwise resetPassword does this, with a new link.
+func (s *Service) inviteAgain(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, err := pathID(r, errUserNotFound)
+	if err == nil && !s.methods.PasswordsOff {
+		err = errPasswordsOn
+	}
+	if err == nil {
+		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
+			rows, _ := tx.Query(ctx, "SELECT "+userColumns+" FROM plotgres.users WHERE id = $1 FOR UPDATE", id)
+			user, err := pgx.CollectExactlyOneRow(rows, s.scanUser)
+			switch {
+			case err != nil:
+				return notFoundOr(err, "lock user")
+			case !user.Active:
+				return errUserInactive
+			case user.LastSignInAt != nil || len(user.Issuers) > 0:
+				return errSignedInBefore
+			case !user.ConnectByEmail:
+				return errEmailUsed
+			}
+			if err := errors.Join(s.checkRecipient(user.Email), s.checkConnects(user.Email)); err != nil {
+				return err
+			}
+			// One that still waits would say the same.
+			if err := delivery.Cancel(ctx, tx, id); err != nil {
+				return err
+			}
+			return s.addMessage(ctx, tx, delivery.Invitation, id, user.Name, user.Email)
+		})
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.outbox.Wake(delivery.Email)
+	s.info(r, "user invited again", actor(r), slog.String("user_id", id))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Service) composeInvitation(ctx context.Context, tx pgx.Tx, userID, recipient string) (delivery.Message, error) {
@@ -130,6 +173,13 @@ func (s *Service) linkFor(ctx context.Context, tx pgx.Tx, table linkTable, userI
 	if table == linksFromAdministrators && hasPassword {
 		return name, nil, delivery.ErrObsolete
 	}
+	if table == linksOnRequest && !hasPassword {
+		if connected, err := hasIdentity(ctx, tx, userID); err != nil {
+			return name, nil, err
+		} else if connected {
+			return name, nil, delivery.ErrObsolete
+		}
+	}
 	made, err := createPasswordLink(ctx, tx, table, userID, lifetime)
 	if err != nil {
 		return name, nil, err
@@ -178,7 +228,7 @@ func (s *Service) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	address := normalizeEmail(input.Email)
 	if !s.outbox.Has(delivery.Email) {
-		s.fail(w, r, email.ErrNotConfigured)
+		s.fail(w, r, errNoEmail)
 		return
 	}
 	if !validEmail(address) {
@@ -224,13 +274,24 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 	defer context.AfterFunc(ctx, cancel)()
 
 	var userID string
-	added, hurried := false, false
+	added, hurried, onlyProvider := false, false, false
 	err := store.InTx(working, s.db, func(tx pgx.Tx) error {
-		var name string
-		added, hurried = false, false
-		err := tx.QueryRow(working, "SELECT id, name FROM plotgres.users WHERE email = $1 AND active FOR UPDATE", request.email).Scan(&userID, &name)
+		var (
+			name        string
+			hasPassword bool
+		)
+		added, hurried, onlyProvider = false, false, false
+		err := tx.QueryRow(working, "SELECT id, name, password_hash IS NOT NULL FROM plotgres.users WHERE email = $1 AND active FOR UPDATE", request.email).
+			Scan(&userID, &name, &hasPassword)
 		if err != nil {
 			return err
+		}
+		// Whoever signs in only through a provider has no password to forget. One would be
+		// another way in, which the provider does not control.
+		if !hasPassword {
+			if onlyProvider, err = hasIdentity(working, tx, userID); err != nil || onlyProvider {
+				return err
+			}
 		}
 		var waiting, sent, attempts int
 		err = tx.QueryRow(working, `
@@ -265,7 +326,8 @@ func (s *Service) sendResetLink(ctx context.Context, request forgottenPassword) 
 		s.logger.LogAttrs(working, slog.LevelError, "request for a new password failed", append(server.RequestAttrs(working), slog.Any("error", err))...)
 		return
 	}
-	attrs := append(server.RequestAttrs(working), slog.Bool("known_account", err == nil), slog.Bool("message_added", added), slog.Bool("message_hurried", hurried))
+	attrs := append(server.RequestAttrs(working), slog.Bool("known_account", err == nil), slog.Bool("message_added", added), slog.Bool("message_hurried", hurried),
+		slog.Bool("only_provider", onlyProvider))
 	if err == nil {
 		attrs = append(attrs, slog.String("user_id", userID))
 	}

@@ -518,6 +518,12 @@ func TestNoInvitationThatCannotWork(t *testing.T) {
 	if n := a.count("users"); n != 1 {
 		t.Errorf("%d users", n)
 	}
+	// Without a message there would be a user who cannot sign in either.
 	delete(input, "send_email")
+	admin.send("POST", "/api/users", input).wantError(http.StatusUnprocessableEntity, "no_provider_for_email")
+	if n := a.count("users"); n != 1 {
+		t.Errorf("%d users", n)
+	}
+	input["email"] = "bo@example.org"
 	admin.send("POST", "/api/users", input).want(http.StatusCreated)
 }

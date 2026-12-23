@@ -27,6 +27,10 @@ Nobody becomes an administrator in this way. An administrator can change the rol
 
 **Everyone else** connects their account themselves: they sign in with their password, open their account, and choose **Connect**. The same is true after someone chose **Disconnect**. For a person who has no password, or to add a second provider, an administrator opens them under **Users** and chooses **Allow connecting by email**. Then the email connects the account once more. The button is there only if a provider that they are not connected to has the domain of their email in its list.
 
+**A new password disconnects the providers** if it comes from an administrator or from a link for a forgotten one, unless whoever does it decides otherwise. Someone else can have known the old password and connected a provider of their own. A change of the password in one's own account keeps them.
+
+**Nobody can disconnect their own last way in**, not even as an administrator. Another administrator can. Someone who has no password and is connected to a provider cannot get a link for a forgotten password either: an administrator [makes one](security.md#users-and-passwords) if they need it.
+
 ### When an email address gets a new owner
 
 Do not give the account of someone who left to the next person who has the address. If you do nothing and the account was never connected to a provider, it opens for the new owner of the address.
@@ -155,7 +159,9 @@ PLOTGRES_OIDC_DEFAULT_ROLE=viewer
 
 ## Turn off passwords
 
-With `PLOTGRES_PASSWORD_SIGN_IN=false`, people can sign in only through a provider. Passwords stay stored, but do not work, and there are no links to choose one, also not [by email](configuration.md#email). An invitation by email then says how to sign in, if a provider has the domain of the person in its list. It needs a provider that can find people by their email, so one of the `ALLOWED_DOMAINS` settings has to be set.
+With `PLOTGRES_PASSWORD_SIGN_IN=false`, people can sign in only through a provider. Passwords stay stored, but do not work, and there are no links to choose one, also not [by email](configuration.md#email). An invitation by email then says how to sign in. Someone who has not signed in yet can get it again: open them under **Users** and choose **Send an invitation**.
+
+You can add a user only if a provider has the domain of their email in its list, because nothing else would let them in. So one of the `ALLOWED_DOMAINS` settings has to be set.
 
 Do it in this order:
 
@@ -204,6 +210,7 @@ The page says what the person can do. The log of Plotgres says the rest, in the 
 | "No account in Plotgres is connected to you" | There is no `DEFAULT_ROLE` and nobody added this email, the provider did not verify the email, or its domain is not in the list for Google |
 | "This account cannot be used here" | The account is not in the domains or tenants of the settings, or the provider does not say that its email is verified. The log says which |
 | "Your account in Plotgres is connected to someone else" | The person was created again at the provider, or the address belongs to someone else now. If it is the same person, an administrator disconnects the old one, and the person connects again [as described above](#who-can-sign-in). If not, see [When an email address gets a new owner](#when-an-email-address-gets-a-new-owner) |
+| "You are signed out, so nothing was connected" | The session ended while the person was at the provider. They sign in and choose **Connect** again |
 | "There is an account in Plotgres with your email, but it is not connected to you" | The email alone does not open this account: it was connected or deactivated before, or there is no list of domains for Microsoft |
 | `invalid_client` in the log | The client ID or the secret is wrong, the secret expired, or the client is registered for another authentication method than the entry names |
 

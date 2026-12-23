@@ -263,9 +263,9 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 			if err := s.checkRecipient(account.email); err != nil {
 				return err
 			}
-			if s.methods.PasswordsOff && len(s.methods.connecting(account.email, nil)) == 0 {
-				return errNoProvider
-			}
+		}
+		if err := s.checkConnects(account.email); err != nil {
+			return err
 		}
 		return s.asAdministrator(r, func(tx pgx.Tx, _ []string) error {
 			if created.userBody, err = s.insertUser(ctx, tx, account, passwordHash); err != nil {
@@ -299,6 +299,15 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.info(r, "user created", actor(r), slog.String("user_id", created.ID), slog.String("role", string(created.Role)))
 	server.WriteJSON(w, http.StatusCreated, created)
+}
+
+// checkConnects refuses an email that no provider can connect while passwords are turned
+// off: its user would have no way in.
+func (s *Service) checkConnects(email string) error {
+	if s.methods.PasswordsOff && len(s.methods.connecting(email, nil)) == 0 {
+		return errNoProvider
+	}
+	return nil
 }
 
 // userChange holds the fields to change; nil ones stay as they are.
@@ -463,6 +472,8 @@ func recordOn(ctx context.Context, tx pgx.Tx, action audit.Action, id, name stri
 func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Password string `json:"password"`
+		// Disconnect is true by default, for the same reason as in resetPassword.
+		Disconnect *bool `json:"disconnect_providers"`
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return
@@ -472,7 +483,7 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 		err = errors.Join(s.checkPasswordsOn(), checkPassword(input.Password))
 	}
 	if err == nil {
-		err = s.replacePassword(r, id, input.Password)
+		err = s.replacePassword(r, id, input.Password, chosen(input.Disconnect, disconnectProviders))
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -482,7 +493,7 @@ func (s *Service) setUserPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Service) replacePassword(r *http.Request, id, password string) error {
+func (s *Service) replacePassword(r *http.Request, id, password string, providers providerChoice) error {
 	ctx := r.Context()
 	passwordHash, err := s.hasher.hash(ctx, password)
 	if err != nil {
@@ -494,11 +505,44 @@ func (s *Service) replacePassword(r *http.Request, id, password string) error {
 		if err != nil {
 			return notFoundOr(err, "set password")
 		}
-		if err := revokeAccess(ctx, tx, id); err != nil {
+		record := func(action audit.Action, changes ...audit.Change) error {
+			return recordOn(ctx, tx, action, id, name, changes...)
+		}
+		if _, err := s.endAccess(ctx, tx, id, providers, record); err != nil {
 			return err
 		}
-		return recordOn(ctx, tx, audit.PasswordSet, id, name)
+		return record(audit.PasswordSet)
 	})
+}
+
+// providerChoice is what happens to the providers of a user when their password changes.
+type providerChoice bool
+
+const (
+	keepProviders       providerChoice = false
+	disconnectProviders providerChoice = true
+)
+
+// chosen returns what a request says, or byDefault if it says nothing.
+func chosen(disconnect *bool, byDefault providerChoice) providerChoice {
+	if disconnect == nil {
+		return byDefault
+	}
+	return providerChoice(*disconnect)
+}
+
+// endAccess ends what could open the account of a user before their password changed. It
+// returns the names of the providers that it disconnected, and record gets each one. As
+// revokeAccess, it must run after the statement that changes the user.
+func (s *Service) endAccess(
+	ctx context.Context, tx pgx.Tx, userID string, providers providerChoice, record func(audit.Action, ...audit.Change) error,
+) (disconnected []string, err error) {
+	if providers == disconnectProviders {
+		if disconnected, err = s.disconnectAll(ctx, tx, userID, record); err != nil {
+			return nil, err
+		}
+	}
+	return disconnected, revokeAccess(ctx, tx, userID)
 }
 
 // revokeAccess ends the sessions of a user and the links to choose a password. As

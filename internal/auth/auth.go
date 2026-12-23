@@ -99,6 +99,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPatch, Path: "/api/users/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateUser)},
 		{Method: http.MethodPut, Path: "/api/users/{id}/password", Access: server.Administrator, Handler: http.HandlerFunc(s.setUserPassword)},
 		{Method: http.MethodPost, Path: "/api/users/{id}/password-link", Access: server.Administrator, Handler: http.HandlerFunc(s.resetPassword)},
+		{Method: http.MethodPost, Path: "/api/users/{id}/invitation", Access: server.Administrator, Handler: http.HandlerFunc(s.inviteAgain)},
 		{Method: http.MethodDelete, Path: "/api/users/{id}/sessions", Access: server.Administrator, Handler: http.HandlerFunc(s.endUserSessions)},
 		{Method: http.MethodGet, Path: "/api/users/{id}/identities", Access: server.Administrator, Handler: http.HandlerFunc(s.listIdentities)},
 		{Method: http.MethodDelete, Path: "/api/users/{id}/identities/{identity_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.removeIdentity)},

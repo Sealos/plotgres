@@ -606,6 +606,12 @@ func TestAddingAProviderToAnAccount(t *testing.T) {
 	ada.cookies["plotgres_session"], bo.cookies["plotgres_session"] = bo.cookies["plotgres_session"], ada.cookies["plotgres_session"]
 	ada.complete("oidc", code, state).wantError("other_person")
 	ada.cookies["plotgres_session"], bo.cookies["plotgres_session"] = bo.cookies["plotgres_session"], ada.cookies["plotgres_session"]
+	// Or signed them out.
+	code, state = i.approve(begin(ada), i.url, nil)
+	session := ada.cookies["plotgres_session"]
+	delete(ada.cookies, "plotgres_session")
+	ada.complete("oidc", code, state).wantSignedOut()
+	ada.cookies["plotgres_session"] = session
 
 	code, state = i.approve(begin(ada), i.url, nil)
 	if got := ada.complete("oidc", code, state).want(http.StatusOK).body; got["return_to"] != "/account" {
@@ -652,9 +658,7 @@ func TestAnEndedSessionAddsNoProvider(t *testing.T) {
 	i.set(func() {
 		i.answering = func() { a.exec("DELETE FROM plotgres.sessions WHERE user_id = $1", id) }
 	})
-	if got := ada.complete("oidc", code, state); got.status != http.StatusUnauthorized {
-		t.Errorf("status %d, %v", got.status, got.body)
-	}
+	ada.complete("oidc", code, state).wantSignedOut()
 	if n := a.text("SELECT count(*) FROM plotgres.user_identities"); n != "0" {
 		t.Errorf("%s identities", n)
 	}

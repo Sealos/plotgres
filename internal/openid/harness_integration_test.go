@@ -292,6 +292,15 @@ func (r reply) wantError(code string) {
 	}
 }
 
+// wantSignedOut is for someone whose session ended while they were at the provider.
+func (r reply) wantSignedOut() {
+	r.t.Helper()
+	r.want(http.StatusUnauthorized).wantError("sign_in_required")
+	if message := r.body["error"].(object)["message"].(string); !strings.HasPrefix(message, "You are signed out") {
+		r.t.Errorf("the message is %q", message)
+	}
+}
+
 // begin starts a sign-in and returns the address at the provider.
 func (b *browser) begin(provider string) string {
 	b.a.t.Helper()
