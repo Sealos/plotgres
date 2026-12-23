@@ -100,7 +100,7 @@ func nestedQuery(c *catalog.Catalog, nested Nested, margin string) (*Query, Erro
 		return nil, problems
 	}
 	_, err = query.BindAll(nested.Values, parameters.Calendar{}) // The type of a column can be another one by now.
-	if problems, ok := err.(Errors); ok { //nolint:errorlint // As above.
+	if problems, ok := err.(Errors); ok {                        //nolint:errorlint // As above.
 		for i, p := range problems {
 			problems[i] = Error{Part: "parameter", Message: strconv.Quote(strings.TrimPrefix(p.Part, "parameters.")) + " " + p.Message}
 		}
@@ -189,7 +189,7 @@ func (b *compiler) describe(query *Query, list selection) {
 	for i, c := range columns {
 		name := query.Columns[i]
 		column := b.resultColumn(c, list.expressions[i], query.types)
-		column.Name, column.Position, column.Nullable = name, int16(i+1), list.nullable[i] //nolint:gosec // There are at most 50.
+		column.Name, column.Position, column.Nullable = name, int16(i+1), list.nullable[i]
 		query.results = append(query.results, column)
 		if isPlain(c) {
 			if _, exists := shown[[2]string{c.Alias, c.Column}]; !exists {

@@ -68,7 +68,7 @@ func TestRandomDefinitions(t *testing.T) {
 		d, values := randomDefinition(r, c, nil)
 		checkTypes(t, conn, c, d)
 		if r.IntN(3) == 0 { // Another question reads it.
-			d.RowLimit = 0 // Which rows it leaves is open, so two runs can differ.
+			d.RowLimit = 0             // Which rows it leaves is open, so two runs can differ.
 			for i := range d.Columns { // Joins below use the number of a row.
 				if d.Columns[i].Label == "id" {
 					d.Columns[i].Label = "identifier"

@@ -119,6 +119,10 @@ button.text > :last-child {
   min-width: 0;
 }
 
+.kind {
+  flex: none;
+}
+
 .line > button:not(.text) {
   flex: none;
   min-height: 1.75rem;
@@ -243,10 +247,15 @@ button.start {
   border-left: 2px solid var(--color-accent-edge);
 }
 
+.group > div > .items > li + li {
+  position: relative;
+  margin-top: 1.25rem;
+}
+
 .group > div > .items > li + li::before {
-  display: block;
+  position: absolute;
+  bottom: 100%;
   padding: 0 var(--space-2);
-  background: var(--color-frame);
   color: var(--color-text-muted);
   font-size: var(--text-label);
   content: "or";

@@ -14,9 +14,16 @@
 
 .line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+}
+
+.fields {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .operator,
@@ -33,15 +40,15 @@
 
 .operator {
   flex: none;
-  width: 7.5rem;
+  width: 7rem;
 }
 
 .value {
-  flex: 1 1 8rem;
+  flex: 1 1 5rem;
 }
 
 .number {
-  flex: 0 1 5rem;
+  flex: 0 1 4rem;
 }
 
 .order {

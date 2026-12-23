@@ -218,7 +218,9 @@ func TestHiddenSources(t *testing.T) {
 		"change": func(q string) answer {
 			return colleague.send("PUT", "/api/questions/"+mine, builtOn(id, definition(q), "version", version))
 		},
-		"run with a token":    func(q string) answer { return token.send("POST", "/api/v1/connections/"+id+"/run", object{"definition": definition(q)}) },
+		"run with a token": func(q string) answer {
+			return token.send("POST", "/api/v1/connections/"+id+"/run", object{"definition": definition(q)})
+		},
 		"create with a token": func(q string) answer { return token.send("POST", "/api/v1/questions", saved(q)) },
 		"create with that of an administrator": func(q string) answer {
 			return tokenOfAdministrator.send("POST", "/api/v1/questions", saved(q))

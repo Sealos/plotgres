@@ -58,9 +58,10 @@ test.describe("someone who does not write SQL", () => {
       await page.getByRole("button", { name: "Another value" }).press("Enter");
       await page.getByRole("textbox", { name: "Number of value 3" }).fill("1.19");
       await page.getByRole("textbox", { name: "Name", exact: true }).fill("gross");
-      await add(page, "Add a group", "product_id");
       await expect(page.getByRole("columnheader", { name: /^Sum of gross/ })).toBeVisible();
       await screenshot(page, "formula");
+      await add(page, "Add a group", "product_id");
+      await expect(page.getByRole("columnheader", { name: /^product_id/ })).toBeVisible();
     });
 
     await test.step("one filter or another", async () => {
@@ -71,10 +72,11 @@ test.describe("someone who does not write SQL", () => {
       await page.getByRole("combobox", { name: "Condition" }).selectOption("greater");
       await page.getByRole("textbox", { name: "Value", exact: true }).fill("500");
       await add(page, "Add a filter", "line_number");
+      await page.getByRole("combobox", { name: "Condition" }).selectOption("less_or_equal");
       await page.getByRole("textbox", { name: "Value", exact: true }).fill("1");
       await expect(page.getByRole("group", { name: "Filters joined with or" }).getByRole("listitem")).toHaveCount(2);
       await page.getByRole("tab", { name: "SQL" }).click();
-      await expect(page.getByRole("group", { name: "SQL" })).toContainText("(quantity >= 3 OR quantity * unit_price * 1.19 > 500)\n  AND line_number = 1");
+      await expect(page.getByRole("group", { name: "SQL" })).toContainText("(quantity >= 3 OR quantity * unit_price * 1.19 > 500)\n  AND line_number <= 1");
       await screenshot(page, "filters-with-or");
       await page.getByRole("tab", { name: "Table" }).click();
       expect((await exported(page)).toSorted()).toEqual((await written(library, connection, `
@@ -97,6 +99,7 @@ test.describe("someone who does not write SQL", () => {
       await expect(page.getByText(/^\d+ rows in/)).toBeVisible();
       await page.getByRole("tab", { name: "SQL" }).click();
       await expect(page.getByRole("group", { name: "SQL" })).toContainText("FROM (\n    SELECT\n      product_id,");
+      await expect(page.getByRole("group", { name: "SQL" })).toContainText(/GROUP BY 1\nORDER BY/);
       await screenshot(page, "question-as-source");
       await page.getByRole("tab", { name: "Table" }).click();
       expect((await exported(page)).toSorted()).toEqual((await written(library, connection, `
@@ -107,7 +110,7 @@ test.describe("someone who does not write SQL", () => {
 
     await test.step("whoever changes the first one learns of the second", async () => {
       await page.goto("/questions");
-      await page.getByRole("link", { name: first }).click();
+      await page.getByRole("table", { name: "Questions" }).getByRole("link", { name: first }).click();
       await expect(page.getByText(/ rows? in /)).toBeVisible();
       await page.getByRole("button", { name: /^Remove Sum of gross/ }).click();
       await expect(page.getByText(`1 question reads the result of this one, by the names of its columns: ${second}.`)).toBeVisible();
@@ -124,7 +127,7 @@ test.describe("someone who does not write SQL", () => {
     await library.send("POST", "/api/library/archive", { items: [{ kind: "question", id: source.id }] });
     browserErrors.expect(/status of 422/);
     await page.goto(`/questions/${reader.id}`);
-    await expect(panel(page).getByText("The question that is read here does not exist, or you cannot see it.")).toBeVisible();
+    await expect(panel(page).getByText("The question that is read here does not exist, or you cannot see it.").first()).toBeVisible();
     await page.getByRole("button", { name: "Change the table" }).click();
     await page.getByRole("combobox", { name: "Search tables" }).fill("Secret plans");
     await expect(page.getByText(/^Nothing has/)).toBeVisible();
@@ -151,10 +154,10 @@ test.describe("on a phone", () => {
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("button", { name: "Change" }).click();
     await panel(page).getByRole("button", { name: /^gross = / }).click();
-    await expect(page.getByRole("combobox", { name: "Value 2" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Value 2", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await screenshot(page, "formula-phone");
-    await expectAccessible(page, async () => { await expect(page.getByRole("combobox", { name: "Value 2" })).toBeVisible(); });
+    await expectAccessible(page, async () => { await expect(page.getByRole("combobox", { name: "Value 2", exact: true })).toBeVisible(); });
     await panel(page).getByRole("button", { name: /^gross is more than 500/ }).click();
     await screenshot(page, "filters-with-or-phone");
     await expectAccessible(page, async () => { await expect(page.getByRole("combobox", { name: "Condition" })).toBeVisible(); });

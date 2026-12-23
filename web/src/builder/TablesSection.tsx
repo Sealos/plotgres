@@ -36,7 +36,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
       label: suggestion.join.table,
       icon: "link" as const,
       publicStatus: publicTables?.statusOf(suggestion.join.schema, suggestion.join.table),
-      ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
+      ...(source.schema === "" || suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
       description: isGuess
         ? guessWords(suggestion.join, suggestion.multiplies_rows === true)
         : matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
@@ -88,7 +88,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
           <div className={styles.line}>
             <span className={styles.text}>{source.question_id === "" && source.table !== ""
               ? <><Icon name="table" size={14} /><strong>{source.table}</strong></>
-              : <><Icon name="questions" size={14} /><strong>{sourceName ?? "A question that is not there"}</strong><small>question</small></>}<PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && source.table !== "" && <small>{source.alias}</small>}</span>
+              : <><Icon name="questions" size={14} /><strong>{sourceName ?? "A question that is not there"}</strong><small className={styles.kind}>question</small></>}<PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && source.table !== "" && <small>{source.alias}</small>}</span>
             <Picker
               label="Search tables"
               groups={sources}

@@ -131,44 +131,46 @@ function OperandItem({ operand, at, earlier, onChange, onRemove }: OperandItemPr
   return (
     <li className={own.operand}>
       <div className={own.line}>
-        {operator !== "" && (
+        <div className={own.fields}>
+          {operator !== "" && (
+            <select
+              aria-label={`Before value ${String(at + 1)}`}
+              className={own.operator}
+              value={operator}
+              onChange={(event) => { onChange({ operator: event.target.value as Arithmetic }); }}
+            >
+              {Object.entries(operatorWords).map(([value, words]) => <option key={value} value={value}>{`${arithmeticSymbols[value as Arithmetic]} ${words}`}</option>)}
+            </select>
+          )}
           <select
-            aria-label={`Before value ${String(at + 1)}`}
-            className={own.operator}
-            value={operator}
-            onChange={(event) => { onChange({ operator: event.target.value as Arithmetic }); }}
+            aria-label={label}
+            className={own.value}
+            value={key}
+            data-autofocus={at === 0 || undefined}
+            onChange={(event) => {
+              const chosen = event.target.value;
+              onChange(newOperand({ operator, ...(chosen === numberKey ? { number: "1" } : fieldOf(chosen)) }));
+            }}
           >
-            {Object.entries(operatorWords).map(([value, words]) => <option key={value} value={value}>{`${arithmeticSymbols[value as Arithmetic]} ${words}`}</option>)}
+            {!isKnown && <option value={key}>{`${fieldName(operand, definition)} (missing)`}</option>}
+            {groups.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.options.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+              </optgroup>
+            ))}
+            <option value={numberKey}>A number</option>
           </select>
-        )}
-        <select
-          aria-label={label}
-          className={own.value}
-          value={key}
-          data-autofocus={at === 0 || undefined}
-          onChange={(event) => {
-            const chosen = event.target.value;
-            onChange(newOperand({ operator, ...(chosen === numberKey ? { number: "1" } : fieldOf(chosen)) }));
-          }}
-        >
-          {!isKnown && <option value={key}>{`${fieldName(operand, definition)} (missing)`}</option>}
-          {groups.map((group) => (
-            <optgroup key={group.label} label={group.label}>
-              {group.options.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
-            </optgroup>
-          ))}
-          <option value={numberKey}>A fixed number</option>
-        </select>
-        {isNumber && (
-          <input
-            aria-label={`Number of value ${String(at + 1)}`}
-            className={own.number}
-            inputMode="decimal"
-            autoComplete="off"
-            value={number}
-            onChange={(event) => { onChange({ number: event.target.value.trim().replace(",", ".") }); }}
-          />
-        )}
+          {isNumber && (
+            <input
+              aria-label={`Number of value ${String(at + 1)}`}
+              className={own.number}
+              inputMode="decimal"
+              autoComplete="off"
+              value={number}
+              onChange={(event) => { onChange({ number: event.target.value.trim().replace(",", ".") }); }}
+            />
+          )}
+        </div>
         {onRemove !== undefined && <IconButton icon="close" label={`Remove value ${String(at + 1)}`} onClick={onRemove} />}
       </div>
       {inJson && (
