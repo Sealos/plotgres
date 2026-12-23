@@ -337,7 +337,7 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 
 ## Alerts
 
-[ADR 15](adr/0015-alerts.md) describes how they work. `POST /api/questions/{id}/alerts` makes one, and `PUT /api/alerts/{id}` replaces it:
+[ADR 16](adr/0016-alerts.md) describes how they work. `POST /api/questions/{id}/alerts` makes one, and `PUT /api/alerts/{id}` replaces it:
 
 ```json
 {

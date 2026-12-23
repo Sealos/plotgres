@@ -120,7 +120,7 @@ Rules that the schema alone does not express:
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
 - Executions, scheduled runs, checks of alerts and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - A delivery does not have the text of its message, because that can contain a link which opens an account. The text is made when it is sent.
-- An alert has the identifier of its schedule. `state` is what the last check found, and `told_state` what a recipient was told last. A check names the connection that it read, whose rules its value keeps. See [ADR 15](adr/0015-alerts.md).
+- An alert has the identifier of its schedule. `state` is what the last check found, and `told_state` what a recipient was told last. A check names the connection that it read, whose rules its value keeps. See [ADR 16](adr/0016-alerts.md).
 - The results of questions with a schedule are stored, encrypted. No others are: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
 - `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.

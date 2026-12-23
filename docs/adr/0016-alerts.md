@@ -1,4 +1,4 @@
-# 15. Alerts on question results
+# 16. Alerts on question results
 
 Status: accepted
 
@@ -30,7 +30,7 @@ People want to be told when a number is too high, when a list of problems is not
 - A check has the identifier of its scheduled run. If a run is repeated because its outcome was lost, it finds its check and does nothing.
 - If a message was cancelled before it was sent, for example because the alert was muted meanwhile, or failed for good, its recipient was not told. The next check says it again if it is still so. While messages to a recipient fail, an alert makes one a day for them, not more.
 - Somebody who becomes a recipient during an alarm knows nothing yet, so the next check tells them.
-- A check whose query was cancelled by a person is recorded as cancelled, and says nothing: the state stays, and nobody is told.
+- A check whose query was cancelled by a person is recorded as cancelled, and says nothing: the state stays, and nobody is told. It does not matter whether they did it in Plotgres or in PostgreSQL. PostgreSQL has one code for that and for a time limit of its own, so Plotgres looks at the English message. In another language such a check is tried again, and counts as failed if that does not help.
 - A message is sent when the state is another one than what the recipient knows: once, at every check, or again after a pause while it stays so. When it is normal again, they are told once. If there were only failures and no alarm, that message says that the checks have answers again, because no condition was met. What happens while an alert is muted is compared in the same way when that ends.
 - A pause is measured between the regular times of the checks and not between the moments when they ran. Otherwise an hourly check with a pause of one hour would skip every second message. Where checks are at a time of the day, a day may have 23 hours. Everywhere else a pause is a full one.
 - A failed check is told like a triggered one, in other words. If nobody were told, silence would look like "normal".

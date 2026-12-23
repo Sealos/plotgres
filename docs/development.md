@@ -168,7 +168,7 @@ server.Route{
 - A result is about a `Source`: one version of what the question asks, on one version of its connection. Read it in the snapshot from which you read the question, with `SourceOf`. If you add something that changes what a question returns, increase one of the two versions with it, in `sameQuery` or in `source` of a connection.
 - A `Recorder` is a `query.Consumer`, so it can stand beside another one. What it stores is visible only after `Complete`.
 - `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
-- `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0015-alerts.md) use it too, and store no result.
+- `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) use it too, and store no result.
 
 ## Users and sessions
 
