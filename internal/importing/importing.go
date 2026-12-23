@@ -6,6 +6,7 @@ package importing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -138,6 +141,9 @@ func (s *Service) read(r *http.Request, in *input) (*found, error) {
 		return nil, err
 	}
 	in.Address = address
+	if in.FolderID == "" {
+		in.FolderID = library.Top
+	}
 	in.Key = strings.TrimSpace(in.Key)
 	if in.Key == "" || len(in.Key) > 1000 || strings.ContainsFunc(in.Key, func(c rune) bool { return c <= ' ' || c > '~' }) {
 		return nil, errKey
@@ -165,7 +171,33 @@ func (s *Service) read(r *http.Request, in *input) (*found, error) {
 	if f.Instance == "" {
 		f.Instance = address
 	}
-	return f, nil
+	return f, s.checkConnections(r.Context(), f)
+}
+
+// checkConnections looks whether the connections could be created as they are. It asks the metadata database, so it comes
+// before any transaction: that must not need a second connection.
+func (s *Service) checkConnections(ctx context.Context, f *found) error {
+	for _, c := range f.Connections {
+		c.draft = connections.Draft{Name: cut(oneLine(c.Name), 100), Host: c.Host, Port: c.Port, Database: c.Database, Username: c.Username, TLSMode: pgdial.TLSMode(c.TLSMode), TimeZone: c.TimeZone}
+		if slices.Contains([]string{"monday", "saturday", "sunday"}, c.FirstWeekday) {
+			c.draft.FirstWeekday = c.FirstWeekday
+		}
+		problem := new(server.APIError)
+		err := s.connections.CheckDraft(ctx, c.draft)
+		if errors.As(err, &problem) && problem.Code == "invalid_time_zone" {
+			c.draft.TimeZone = ""
+			c.Notes = append(c.Notes, note{"PostgreSQL does not know its time zone, so it is UTC here.", "Choose the time zone in the connection."})
+			err = s.connections.CheckDraft(ctx, c.draft)
+		}
+		switch {
+		case err == nil:
+		case errors.As(err, &problem):
+			c.problem = problem.Message
+		default:
+			return err
+		}
+	}
+	return nil
 }
 
 func readFrom(ctx context.Context, product Product, ask asker) (*found, error) {
@@ -216,7 +248,7 @@ func (s *Service) preview(r *http.Request, in input, f *found) (p *plan, err err
 		if err != nil {
 			return err
 		}
-		p, err = s.decide(ctx, tx, f, in.Address, sourceID, in.choices)
+		p, err = decide(ctx, tx, f, in.Address, sourceID, in.choices)
 		return err
 	})
 	return p, err
@@ -238,7 +270,7 @@ func (s *Service) run(r *http.Request, in input, f *found) (p *plan, err error) 
 		if err != nil {
 			return fmt.Errorf("remember the source of an import: %w", err)
 		}
-		if p, err = s.decide(ctx, tx, f, in.Address, sourceID, in.choices); err != nil {
+		if p, err = decide(ctx, tx, f, in.Address, sourceID, in.choices); err != nil {
 			return err
 		}
 		if p.Plan != in.Plan {

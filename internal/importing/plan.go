@@ -17,7 +17,6 @@ import (
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
-	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -224,7 +223,7 @@ func hashOf(parts ...any) []byte {
 }
 
 // decide makes the plan. It only reads. f stays as it is, so that the plan can be made again.
-func (s *Service) decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, in choices) (*plan, error) {
+func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, in choices) (*plan, error) {
 	p := &plan{in: in, questions: map[string]*foundQuestion{}, dashboards: map[string]*foundDashboard{}, of: map[string]*itemReport{}, Report: Report{
 		Product: f.Product, Version: f.Version, Tested: isTested(f.Product, f.Version), Address: address,
 		Connections: []*connectionReport{}, Questions: []*itemReport{}, Dashboards: []*itemReport{}, Other: append([]string{}, f.Other...),
@@ -239,7 +238,7 @@ func (s *Service) decide(ctx context.Context, tx pgx.Tx, f *found, address, sour
 			return nil, err
 		}
 	}
-	if err := s.decideConnections(ctx, tx, p, f, local); err != nil {
+	if err := decideConnections(ctx, tx, p, f, local); err != nil {
 		return nil, err
 	}
 	for _, q := range f.Questions {
@@ -279,7 +278,7 @@ func (p *plan) fingerprint() string {
 	return hex.EncodeToString(hashOf(parts...))
 }
 
-func (s *Service) decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local localState) error {
+func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local localState) error {
 	rows, _ := tx.Query(ctx, "SELECT id::text, name, host, database, port, default_access FROM plotgres.connections ORDER BY created_at, id")
 	here, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connectionHere])
 	if err != nil {
@@ -288,10 +287,7 @@ func (s *Service) decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *
 	for _, c := range f.Connections {
 		r := &connectionReport{ID: c.ID, Name: cut(oneLine(c.Name), 100), Database: cut(oneLine(c.Database), 100), Notes: append([]note{}, c.Notes...), DefaultAccess: access.None}
 		r.Address = cut(oneLine(fmt.Sprintf("%s:%d", c.Host, c.Port)), 300)
-		r.draft = connections.Draft{Name: r.Name, Host: c.Host, Port: c.Port, Database: c.Database, Username: c.Username, TLSMode: pgdial.TLSMode(c.TLSMode), TimeZone: c.TimeZone}
-		if slices.Contains([]string{"monday", "saturday", "sunday"}, c.FirstWeekday) {
-			r.draft.FirstWeekday = c.FirstWeekday
-		}
+		r.draft = c.draft
 		p.Connections = append(p.Connections, r)
 		choice := connectionChoice{Action: Create}
 		at := slices.IndexFunc(p.in.Connections, func(chosen connectionChoice) bool { return chosen.ID == c.ID })
@@ -307,16 +303,7 @@ func (s *Service) decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *
 		}
 		switch r.Action = choice.Action; choice.Action {
 		case Create:
-			problem := new(server.APIError)
-			err := s.connections.CheckDraft(ctx, r.draft)
-			if errors.As(err, &problem) && problem.Code == "invalid_time_zone" {
-				r.draft.TimeZone = ""
-				r.Notes = append(r.Notes, note{"PostgreSQL does not know its time zone, so it is UTC here.", "Choose the time zone in the connection."})
-				problem, err = new(server.APIError), s.connections.CheckDraft(ctx, r.draft)
-			}
-			if errors.As(err, &problem) {
-				r.Problem = problem.Message
-			}
+			r.Problem = c.problem
 		case Use:
 			id, err := access.ParseID(choice.ConnectionID)
 			i := slices.IndexFunc(here, func(h connectionHere) bool { return h.ID == id })

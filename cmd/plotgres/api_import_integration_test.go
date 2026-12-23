@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/library"
@@ -424,4 +426,20 @@ func TestImportOpensOnlyWhatItMay(t *testing.T) {
 	if !strings.Contains(got.body, "PLOTGRES_ALLOWED_HOSTS") {
 		t.Errorf("it does not say what helps: %s", got.body)
 	}
+}
+
+// TestImportWithOneConnection would wait for ever if something in the transaction asked for another connection.
+func TestImportWithOneConnection(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	held := make([]*pgxpool.Conn, a.pool.Config().MaxConns-1)
+	for i := range held {
+		var err error
+		if held[i], err = a.pool.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer held[i].Release()
+	}
+	report := newOther(t, "metabase-66").run(a.admin, object{"folder_id": ""})
+	wantAction(t, report, "dashboards", "Shop today", "create")
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 )
@@ -105,6 +106,9 @@ type foundConnection struct {
 	TimeZone     string
 	FirstWeekday string
 	Notes        []note
+	// draft is what would be created, and problem why it cannot be.
+	draft   connections.Draft
+	problem string
 }
 
 type foundQuestion struct {
