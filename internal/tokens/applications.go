@@ -213,7 +213,7 @@ func (s *Service) agree(w http.ResponseWriter, r *http.Request) {
 	s.info(r, "application allowed", slog.String("token_id", token.ID), slog.String("client_id", a.client.ID))
 	server.WriteJSON(w, http.StatusOK, struct {
 		URL string `json:"url"`
-	}{a.Answer(s.site, "code", code)})
+	}{a.Answer(s.site, code)})
 }
 
 // deleteAbandoned removes what no application fetched. A minute more keeps it from meeting one that is just doing so.
@@ -292,7 +292,7 @@ func (s *Service) fetchTokens(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusBadRequest, errGrant)
 			return
 		}
-		which, secret, family = "a.code_hash = $1", code, rand.Text()
+		which, secret, family = "a.code_hash = $1", code, rand.Text() //nolint:gosec // A condition in SQL.
 		redirect, repeated := form.Get("redirect_uri"), form.Has("redirect_uri")
 		matches = func(h held) verdict {
 			// A second time, one of the two is not the application. And whoever has the code and not the rest is not either.
@@ -310,11 +310,12 @@ func (s *Service) fetchTokens(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusBadRequest, errGrant)
 			return
 		}
-		which, secret, family = "a.family_hash = $1", parts[1], parts[1]
+		which, secret, family = "a.family_hash = $1", parts[1], parts[1] //nolint:gosec // The same.
 		matches = func(h held) verdict {
 			is := func(hash []byte) bool { return subtle.ConstantTimeCompare(hash, hashToken(refresh)) == 1 }
+			isLast := h.justReplaced && is(h.previous)
 			switch {
-			case !is(h.refresh) && !(h.justReplaced && is(h.previous)):
+			case !is(h.refresh) && !isLast:
 				return stolen // Nobody can know the family who did not have a token of it.
 			case h.clientID != form.Get("client_id"):
 				return refused

@@ -105,7 +105,8 @@ func (c *Clients) HostOf(id string) (string, error) {
 		parsed.String() != id || len(parsed.Path) < 2 || path.Clean(parsed.Path) != strings.TrimSuffix(parsed.Path, "/") {
 		return "", errNoClient
 	}
-	if parsed.Scheme != "https" && !(c.local && parsed.Scheme == "http" && config.IsLocalhost(parsed.Hostname())) {
+	isLocal := c.local && parsed.Scheme == "http" && config.IsLocalhost(parsed.Hostname())
+	if parsed.Scheme != "https" && !isLocal {
 		return "", errNoClient
 	}
 	host, err := config.ApplicationHost(parsed.Host)
@@ -149,7 +150,8 @@ func (c *Clients) read(ctx context.Context, id, host string) (client Client, err
 	}
 	defer func() { _ = response.Body.Close() }()
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if response.StatusCode != http.StatusOK || err != nil || mediaType != "application/json" && !(strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json")) {
+	isJSON := mediaType == "application/json" || strings.HasPrefix(mediaType, "application/") && strings.HasSuffix(mediaType, "+json")
+	if response.StatusCode != http.StatusOK || err != nil || !isJSON {
 		return client, fmt.Errorf("the answer has the status %d and is not a document in JSON", response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxDocument+1))
@@ -198,7 +200,8 @@ func (c Client) CheckRedirect(address string) (onComputer bool, err error) {
 		return false, errRedirect
 	}
 	onComputer = parsed.Scheme == "http" && isLoopback(parsed.Hostname())
-	if !onComputer && !(parsed.Scheme == "https" && parsed.Host == c.Host) {
+	isOwn := parsed.Scheme == "https" && parsed.Host == c.Host
+	if !onComputer && !isOwn {
 		return false, errRedirect
 	}
 	if slices.Contains(c.redirects, address) || onComputer && slices.ContainsFunc(c.redirects, func(known string) bool { return sameWithoutPort(known, parsed) }) {

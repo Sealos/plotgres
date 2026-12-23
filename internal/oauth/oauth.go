@@ -19,7 +19,7 @@ const (
 	// AuthorizePath is the page of the web app where people agree.
 	AuthorizePath = "/connect"
 	// TokenPath is where an application fetches tokens.
-	TokenPath = "/api/oauth/token"
+	TokenPath = "/api/oauth/token" //nolint:gosec // An address, and no token.
 	// ServerPath is where the description of the authorization server is.
 	ServerPath = "/.well-known/oauth-authorization-server"
 	// resourcePrefix is what comes before the path of a resource, for its description.
@@ -163,16 +163,17 @@ func (s Site) isResource(value string) bool {
 // because the code and the refresh token are for nothing else.
 func (s Site) SameResource(value string) bool { return value == "" || s.isResource(value) }
 
-// Answer returns the address with which the browser goes back to the application.
-func (r Request) Answer(site Site, parameters ...string) string {
+// Answer returns the address with which the browser goes back to the application, with a code.
+func (r Request) Answer(site Site, code string) string {
+	return r.answer(site, url.Values{"code": {code}})
+}
+
+func (r Request) answer(site Site, added url.Values) string {
 	target, err := url.Parse(r.RedirectURI)
 	if err != nil {
 		return "" // It was checked before.
 	}
-	added := url.Values{"iss": {site.Origin}}
-	for i := 0; i < len(parameters); i += 2 {
-		added.Set(parameters[i], parameters[i+1])
-	}
+	added.Set("iss", site.Origin)
 	if r.State != "" {
 		added.Set("state", r.State)
 	}
@@ -185,7 +186,7 @@ func (r Request) Answer(site Site, parameters ...string) string {
 
 // Refusal is Answer for an error.
 func (r Request) Refusal(site Site, err *Error) string {
-	return r.Answer(site, "error", err.Code, "error_description", err.Description)
+	return r.answer(site, url.Values{"error": {err.Code}, "error_description": {err.Description}})
 }
 
 var (

@@ -70,7 +70,7 @@ func TestReadRequest(t *testing.T) {
 
 func TestAnswer(t *testing.T) {
 	r := Request{RedirectURI: "https://app.example/callback?a=1", State: "x&code=forged#"}
-	got, err := url.Parse(r.Answer(site, "code", "c"))
+	got, err := url.Parse(r.Answer(site, "c"))
 	if err != nil {
 		t.Fatal(err)
 	}
