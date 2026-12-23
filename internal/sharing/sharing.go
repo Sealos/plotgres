@@ -85,8 +85,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/connections/{id}/public-tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfConnection)},
 
 		{Method: http.MethodGet, Path: "/api/public/dashboard", Access: server.PublicLink, Handler: s.forVisitor(s.show)},
-		{Method: http.MethodPost, Path: "/api/public/cards/{key}/run", Access: server.PublicLink, Handler: s.forVisitor(s.run)},
-		{Method: http.MethodPost, Path: "/api/public/filters/{name}/choices", Access: server.PublicLink, Handler: s.forVisitor(s.list)},
+		{Method: http.MethodPost, Path: "/api/public/cards/{key}/run", Access: server.PublicLink, OnlyReads: true, Handler: s.forVisitor(s.run)},
+		{Method: http.MethodPost, Path: "/api/public/filters/{name}/choices", Access: server.PublicLink, OnlyReads: true, Handler: s.forVisitor(s.list)},
 	}
 }
 

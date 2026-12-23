@@ -52,6 +52,9 @@ type Route struct {
 	// InspectsToken is for a route with Scopes with which a token sees and stops what it runs. It
 	// has limits of its own, so it also works while the token is at those for its other requests.
 	InspectsToken bool
+	// OnlyReads is for a route that takes a body but changes nothing, and answers with nothing secret that was made for
+	// the request. Its answers are then compressed, as those of GET are.
+	OnlyReads bool
 	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
@@ -99,6 +102,9 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 	mux := http.NewServeMux()
 	for _, route := range routes {
 		handler := route.Handler
+		if route.compresses() {
+			handler = withCompression(handler)
+		}
 		if changesState(route.Method) {
 			mediaType := "application/json"
 			if route.FormFromAnySite {

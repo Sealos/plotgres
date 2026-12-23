@@ -152,6 +152,7 @@ func (s *Service) endpoints() []endpoint {
 func (s *Service) Routes() []server.Route {
 	var routes []server.Route
 	for _, e := range s.endpoints() {
+		e.OnlyReads = e.csv // Those that run a query.
 		routes = append(routes, e.Route)
 	}
 	return routes
