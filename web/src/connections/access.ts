@@ -17,6 +17,9 @@ export const levelsFor = (role: Role | undefined, current?: AccessLevel) =>
     .filter((level) => role !== "viewer" || level === "none" || level === "view" || level === current)
     .map((value) => ({ value, label: accessNames[value] }));
 
+/** What is left of a level: viewers never get more than View. */
+export const cappedBy = (role: Role, level: AccessLevel): AccessLevel => (role === "viewer" && level !== "none" ? "view" : level);
+
 /** What is needed to write or build questions, and to change such a question. */
 const editing: Record<QuestionKind, readonly AccessLevel[]> = { sql: ["sql"], builder: ["explore", "sql"] };
 

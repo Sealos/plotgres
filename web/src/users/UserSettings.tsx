@@ -62,6 +62,16 @@ function DetailsForm({ user, own, onChanged, onRefused }: UserSettingsProps & { 
   // of the password loads it again.
   const [shown, setShown] = useState(() => detailsOf(user));
   const [values, setValues] = useState(shown);
+  // The role can also change without this form, for example when a provider is disconnected. A role that
+  // was chosen here and is not saved yet stays.
+  const [role, setRole] = useState(user.role);
+  if (role !== user.role) {
+    setRole(user.role);
+    setShown({ ...shown, role: user.role });
+    if (values.role === shown.role) {
+      setValues({ ...values, role: user.role });
+    }
+  }
   const passwords = useSignInMethods().methods?.password !== false;
   const providerName = useProviderName();
   // A group decides, unless its role is only held: see docs/sign-in.md.
@@ -131,9 +141,9 @@ function WhyRole({ user: { role_by_hand: byHand, role_held: held, role_groups: g
     return `No group makes them administrator any more. The role stays, because nobody else can sign in as one, and ends when they sign in after someone else can.${before}`;
   }
   if (held) {
-    return `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you choose one.${before}`;
+    return `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you choose one, so that nobody gets a higher role by signing in another way.${before}`;
   }
-  return `It comes from the group ${groups.map((group) => describeGroup(group, providerName)).join(", ")}, so it cannot be changed here. It ends when they sign in and are not in the group any more.${before}`;
+  return `It comes from the group ${groups.map((group) => describeGroup(group, providerName)).join(", ")}, so it cannot be changed here. It lasts until they sign in without the group, or in another way, such as with a password.${before}`;
 }
 
 type Action = "link" | "invite" | "sessions" | "deactivate" | "connect";

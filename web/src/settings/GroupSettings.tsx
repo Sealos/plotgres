@@ -26,7 +26,7 @@ export function GroupSettings() {
           <PageSection
             id="groups"
             title="Groups"
-            description="Groups at a sign-in provider can give people a role, and access to connections. They are read each time that somebody signs in."
+            description="Groups at a sign-in provider can give people a role, and access to connections. They are read each time that somebody signs in there. Any other sign-in, such as with a password, ends what they gave."
           >
             {answer.providers.length === 0 && answer.groups.length === 0 ? (
               <p>
@@ -82,7 +82,7 @@ function Groups({ answer, onChanged }: { answer: Answer; onChanged: () => void }
       )}
       {unread.length > 0 && (
         <p className={styles.problem}>
-          The groups of <People people={unread} /> could not be read at the last sign-in, so what they had stays. Their pages say why.
+          The groups of <People people={unread} /> could not be read at the last sign-in, so what they had stays{answer.session_hours === null ? ", without a time limit" : ", until the time below is over"}. Their pages say why.
         </p>
       )}
       {groups.length === 0 ? (
@@ -142,7 +142,7 @@ function Groups({ answer, onChanged }: { answer: Answer; onChanged: () => void }
         open={editing !== undefined}
         mapping={editing === "new" ? undefined : editing}
         providers={providers}
-        connections={connections.data?.connections ?? []}
+        connections={connections}
         onClose={() => { setEditing(undefined); }}
         onSaved={() => {
           setEditing(undefined);
@@ -200,7 +200,7 @@ function SessionTime({ hours, onChanged }: { hours: number | null; onChanged: ()
         label="People with something from a group sign in again"
         defaultValue={hours === null ? "" : String(hours)}
         options={sessionOptions(hours)}
-        hint="Someone who left a group keeps what it gives until they sign in again. A shorter time applies at once, also to you. Alerts and reports go on after it, until that person signs in."
+        hint="Someone who left a group keeps what it gives until they sign in again, in any way. A shorter time applies at once, also to you. Alerts, reports and public links go on after it, until that person signs in or you deactivate them."
       />
       <div><Button type="submit" pending={pending}>Save the time</Button></div>
     </Form>

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, expect, it } from "vitest";
 
 import type { ConnectionDetails } from "../api/types";
@@ -24,11 +25,13 @@ async function open(route: string) {
   });
   const session = testSession({ user: { id: "a", name: "Ada", email: "ada@example.com", role: "administrator" } });
   render(
-    <ToastProvider>
-      <SessionContext value={session}>
-        <AccessEditor connection={{ id: "c1", default_access: "none" } as ConnectionDetails} />
-      </SessionContext>
-    </ToastProvider>,
+    <MemoryRouter>
+      <ToastProvider>
+        <SessionContext value={session}>
+          <AccessEditor connection={{ id: "c1", default_access: "none" } as ConnectionDetails} />
+        </SessionContext>
+      </ToastProvider>
+    </MemoryRouter>,
   );
   await screen.findByRole("option", { name: /^Cy/ });
   return {
@@ -106,4 +109,21 @@ it("keeps a level that was chosen while the list was loaded again", async () => 
   });
   expect(select("Access of Bo").value).toBe("view");
   expect(screen.getByRole("button", { name: "Change the access of Bo" })).toBeDefined();
+});
+
+it("says what people really get through a group", async () => {
+  const { state, arrive } = await open("DELETE /api/connections/c1/grants/u1");
+  const member = (id: string, name: string, role: string, active = true) => ({ id: "g1", provider: "oidc", group: "Data", access: "sql", user_id: id, name, email: `${name}@example.com`, role, active });
+  Object.assign(state, {
+    groups: [{ id: "g1", provider: "oidc", group: "Data", access: "sql" }],
+    members: [member("u2", "Cy", "viewer"), member("u3", "Di", "editor", false), member("u4", "Ed", "administrator")],
+  });
+  press("Remove the access of Bo"); // Then the list is loaded again.
+  await arrive();
+  const row = async (name: RegExp) => (await screen.findByRole("row", { name })).textContent;
+  expect(await row(/^Cy/)).toContain("Data: View");
+  expect(await row(/^Cy/)).not.toContain("Deactivated");
+  expect(await row(/^Di/)).toContain("Data: SQL");
+  expect(await row(/^Di/)).toContain("Deactivated");
+  expect(await row(/^Ed/)).toContain("Their role");
 });

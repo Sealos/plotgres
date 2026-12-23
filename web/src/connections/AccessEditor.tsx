@@ -5,9 +5,9 @@ import type { AccessLevel, ConnectionDetails, Grants, UserAccount } from "../api
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { roleNames } from "../shell/navigation";
-import { Button, EmptyState, FormFields, ListTable, Select, textOf } from "../ui";
+import { Badge, Button, EmptyState, FormFields, ListTable, Select, textOf } from "../ui";
 import { useProviderName } from "../users/groups";
-import { accessNames, levelsFor } from "./access";
+import { accessNames, cappedBy, levelsFor } from "./access";
 import styles from "./AccessEditor.module.css";
 import { LevelField } from "./LevelField";
 import { useGrantChange } from "./useGrantChange";
@@ -133,9 +133,9 @@ export function AccessEditor({ connection }: { connection: ConnectionDetails }) 
                       items={members}
                       keyOf={({ id, user_id, provider }) => `${id} ${user_id} ${provider}`}
                       columns={[
-                        { header: "User", cell: ({ user_id, name, email }) => <><Link to={`/users/${user_id}/access`}>{name}</Link> <span className={styles.email}>{email}</span></> },
+                        { header: "User", cell: ({ user_id, name, email, active }) => <><Link to={`/users/${user_id}/access`}>{name}</Link> <span className={styles.email}>{email}</span>{active === false && <> <Badge tone="warning">Deactivated</Badge></>}</> },
                         { header: "Role", cell: ({ role }) => roleNames[role], wideOnly: true },
-                        { header: "Because of", cell: ({ group, access }) => `${group}: ${accessNames[access]}` },
+                        { header: "Because of", cell: ({ group, role, access }) => (role === "administrator" ? "Their role, whatever the group gives" : `${group}: ${accessNames[cappedBy(role, access)]}`) },
                       ]}
                     />
                   )}

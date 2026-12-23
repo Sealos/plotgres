@@ -8,6 +8,7 @@ import { ResourceView } from "../app/ResourceView";
 import { accessNames, levelsFor } from "../connections/access";
 import { LevelField } from "../connections/LevelField";
 import { useGrantChange } from "../connections/useGrantChange";
+import type { Role } from "../shell/navigation";
 import { Badge, EmptyState, type ListColumn, ListTable } from "../ui";
 import { deciding, describeGroup, useProviderName } from "./groups";
 import styles from "./users.module.css";
@@ -34,7 +35,7 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
     columns.push({ header: "Because of", cell: () => "Their role" });
   } else {
     columns.push(
-      { header: "Because of", cell: (connection) => <Reasons connection={connection} providerName={providerName} /> },
+      { header: "Because of", cell: (connection) => <Reasons connection={connection} role={user.role} providerName={providerName} /> },
       {
         header: "By hand",
         cell: ({ id, name, default_access, grant }) => (
@@ -79,9 +80,9 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
 }
 
 /** What decides the access, and what else there is. */
-function Reasons({ connection: { default_access: byDefault, grant, groups = [] }, providerName }: { connection: UserConnection; providerName: (id: string) => string }) {
+function Reasons({ connection: { default_access: byDefault, grant, groups = [] }, role, providerName }: { connection: UserConnection; role: Role; providerName: (id: string) => string }) {
   const byHand = grant === null ? "Default" : "Exception";
-  const higher = deciding(groups, grant ?? byDefault);
+  const higher = deciding(groups, grant ?? byDefault, role);
   return higher.length === 0 ? byHand : (
     <>
       {higher.length === 1 ? "Group" : "Groups"} {higher.map((group) => describeGroup(group, providerName)).join(", ")}

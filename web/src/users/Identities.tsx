@@ -99,11 +99,14 @@ export function Identities({ user: { id, name }, onRemoved, onRefused }: Identit
   );
 }
 
+/** Microsoft names only the groups in the list here if somebody is in very many. */
+const countOf = (count: number | null | undefined) => (count === null || count === undefined ? "Too many groups to count" : count === 1 ? "1 group" : `${String(count)} groups`);
+
 /** When a provider last said in which groups the person is, or why not. */
 function GroupsOf({ identity: { groups_read_at: read, group_count: count, groups_problem: problem } }: { identity: Identity }) {
   return (
     <>
-      {read ? <>{count === 1 ? "1 group" : `${String(count)} groups`}, <TimeAgo time={read} /></> : "Never read"}
+      {read ? <>{countOf(count)}, <TimeAgo time={read} /></> : "Never read"}
       {problem && <span className={styles.problem}>Not read at the last sign-in: {describeProblem(problem)}. What they had stays.</span>}
     </>
   );

@@ -76,7 +76,7 @@ export interface Identity {
   issuer: string;
   created_at: string;
   last_used_at: string | null;
-  /** When the provider last said in which groups they are, and how many it named. null if it never did. */
+  /** When the provider last said in which groups they are, and how many it named. null if it never did, or if it was asked only about some. */
   groups_read_at?: string | null;
   group_count?: number | null;
   /** Why they could not be read at the last sign-in. */
@@ -247,7 +247,7 @@ export interface Grants {
   grants: readonly Grant[];
   groups?: readonly GroupGrant[];
   /** One for each person and group. */
-  members?: readonly (Grant & ProviderGroup & { id: string })[];
+  members?: readonly (Grant & ProviderGroup & { id: string; active?: boolean })[];
 }
 
 export interface Parameter {

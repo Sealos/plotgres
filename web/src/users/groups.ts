@@ -1,5 +1,7 @@
 import type { AccessLevel, GroupGrant, GroupProblem, ProviderGroup } from "../api/types";
+import { cappedBy } from "../connections/access";
 import { useSignInMethods } from "../session/useSignInMethods";
+import type { Role } from "../shell/navigation";
 
 /** The names of the sign-in providers by their identifier. One that is not configured any more has only that. */
 export function useProviderName(): (id: string) => string {
@@ -24,8 +26,9 @@ export const describeProblem = (problem: string) => (problems as Record<string, 
 
 const order: readonly AccessLevel[] = ["none", "view", "explore", "sql"];
 
-/** The groups that decide the access, because they give more than everything else. */
-export function deciding(groups: readonly GroupGrant[], otherwise: AccessLevel): readonly GroupGrant[] {
-  const highest = Math.max(order.indexOf(otherwise), ...groups.map(({ access }) => order.indexOf(access)));
-  return highest === order.indexOf(otherwise) ? [] : groups.filter(({ access }) => order.indexOf(access) === highest);
+/** The groups that decide the access of someone with this role, because they give more than everything else. */
+export function deciding(groups: readonly GroupGrant[], otherwise: AccessLevel, role: Role): readonly GroupGrant[] {
+  const rank = (level: AccessLevel) => order.indexOf(cappedBy(role, level));
+  const highest = Math.max(rank(otherwise), ...groups.map(({ access }) => rank(access)));
+  return highest === rank(otherwise) ? [] : groups.filter(({ access }) => rank(access) === highest);
 }

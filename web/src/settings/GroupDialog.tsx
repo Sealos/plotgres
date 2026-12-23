@@ -1,7 +1,9 @@
 import { useState } from "react";
 
 import { toFormErrors } from "../api/failures";
-import type { AccessLevel, ConnectionSummary } from "../api/types";
+import type { AccessLevel, ConnectionSummary, Named } from "../api/types";
+import type { Resource } from "../api/useResource";
+import { ResourceView } from "../app/ResourceView";
 import { accessNames } from "../connections/access";
 import { useSession } from "../session/session";
 import type { Role } from "../shell/navigation";
@@ -15,19 +17,28 @@ interface GroupDialogProps {
   /** Undefined for a new one. */
   mapping: GroupMapping | undefined;
   providers: readonly GroupProvider[];
-  connections: readonly ConnectionSummary[];
+  connections: Resource<{ connections: readonly ConnectionSummary[] }>;
   onClose: () => void;
   onSaved: () => void;
 }
 
 /** What a group at a sign-in provider gives. */
-export function GroupDialog({ open, ...props }: GroupDialogProps) {
+export function GroupDialog({ open, connections, ...props }: GroupDialogProps) {
   return (
     <Dialog open={open} title={props.mapping === undefined ? "Add a group" : `What “${props.mapping.group}” gives`} onClose={props.onClose}>
-      <GroupForm {...props} />
+      {/* Saving replaces the whole access, so nobody can do it before all of it is there. */}
+      <ResourceView resource={connections} loading="Loading the connections" failed="The connections could not be loaded, so the group cannot be changed now">
+        {({ connections: items }) => <GroupForm {...props} connections={withMapped(items, props.mapping)} />}
+      </ResourceView>
     </Dialog>
   );
 }
+
+/** Also those with access that are not in the list, because someone added them since. Otherwise saving would take it away. */
+const withMapped = (connections: readonly Named[], mapping: GroupMapping | undefined): readonly Named[] => [
+  ...connections,
+  ...(mapping?.access ?? []).filter(({ connection_id: id }) => !connections.some((one) => one.id === id)).map(({ connection_id: id, name }) => ({ id, name })),
+];
 
 const levels = [{ value: "", label: "Nothing" }, ...(["view", "explore", "sql"] as const).map((value) => ({ value, label: accessNames[value] }))];
 
@@ -35,7 +46,7 @@ const errorFields = {
   invalid_group: "group", group_taken: "group", invalid_provider: "provider", invalid_role: "role", administrators_not_allowed: "role", last_administrator: "role", role_from_environment: "role",
 };
 
-function GroupForm({ mapping, providers, connections, onClose, onSaved }: Omit<GroupDialogProps, "open">) {
+function GroupForm({ mapping, providers, connections, onClose, onSaved }: Omit<GroupDialogProps, "open" | "connections"> & { connections: readonly Named[] }) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);

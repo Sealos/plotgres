@@ -75,6 +75,42 @@ it("changes only the access of a group whose role the server gives", async () =>
   await waitFor(() => { expect(server.sent("PUT /api/groups/g2")).toEqual([{ role: "viewer", access: [{ connection_id: "c1", access: "view" }] }]); });
 });
 
+// Saving replaces the whole access, so an empty list would take all of it away.
+it("does not change a group before the connections are there", async () => {
+  const server = open();
+  let answer: (response: Response) => void = () => undefined;
+  server.routes["GET /api/connections"] = () => new Promise((resolve) => { answer = resolve; });
+  await screen.findByRole("table", { name: "Groups that give something" });
+  press("Change “<b>Writers</b>”");
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText("Loading the connections")).toBeDefined();
+  expect(dialog.queryByRole("button", { name: "Save" })).toBeNull();
+
+  answer(Response.json({ error: { code: "internal", message: "It did not work." } }, { status: 500 }));
+  expect(await dialog.findByText("It did not work.")).toBeDefined();
+  expect(dialog.queryByRole("button", { name: "Save" })).toBeNull();
+
+  server.routes["GET /api/connections"] = () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql" }] });
+  fireEvent.click(dialog.getByRole("button", { name: "Try again" }));
+  expect((await dialog.findByLabelText<HTMLSelectElement>("Shop")).value).toBe("sql");
+  press("Save");
+  await waitFor(() => { expect(server.sent("PUT /api/groups/g1")).toEqual([{ role: "editor", access: [{ connection_id: "c1", access: "sql" }] }]); });
+});
+
+it("keeps the access to a connection that is newer than the list", async () => {
+  const server = open({ groups: [{ ...writers, access: [...writers.access, { connection_id: "c9", name: "New", access: "view" }] }] });
+  await screen.findByRole("table", { name: "Groups that give something" });
+  press("Change “<b>Writers</b>”");
+  expect((await screen.findByLabelText<HTMLSelectElement>("New")).value).toBe("view");
+  press("Save");
+  await waitFor(() => { expect(server.sent("PUT /api/groups/g1")).toEqual([{ role: "editor", access: [{ connection_id: "c1", access: "sql" }, { connection_id: "c9", access: "view" }] }]); });
+});
+
+it.each([[null, /what they had stays, without a time limit/], [8, /what they had stays, until the time below is over/]])("says how long unknown groups stay with a time of %s", async (hours, text) => {
+  open({ session_hours: hours, unread: [{ id: "2", name: "Bo" }] });
+  expect((await screen.findByText(/could not be read at the last sign-in/)).textContent).toMatch(text);
+});
+
 it("says why a group cannot be removed", async () => {
   const server = open();
   await screen.findByRole("table", { name: "Groups that give something" });
