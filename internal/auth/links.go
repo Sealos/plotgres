@@ -72,7 +72,10 @@ func deletePasswordLinks(ctx context.Context, tx pgx.Tx, userID string) error {
 func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		HasPassword *bool `json:"has_password"`
-		SendEmail   bool  `json:"send_email"`
+		// Disconnect is true by default if there is a password to reset: whoever knew it can
+		// have connected a provider of their own.
+		Disconnect *bool `json:"disconnect_providers"`
+		SendEmail  bool  `json:"send_email"`
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return
@@ -80,11 +83,17 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var link passwordLink
 	id, err := otherUserID(r)
+	if err == nil {
+		err = s.checkPasswordsOn()
+	}
 	if err == nil && input.HasPassword == nil {
 		err = server.Invalid("invalid_has_password", "Say in has_password whether the user has a password now.")
 	}
 	if err == nil {
-		err = s.asAdministrator(r, func(tx pgx.Tx, _ []string) (err error) {
+		err = s.asAdministrator(r, func(tx pgx.Tx, administrators []string) (err error) {
+			if len(administrators) == 1 && administrators[0] == id {
+				return errLastAdministrator // The one who asks could not sign in again.
+			}
 			var (
 				name, email         string
 				active, hasPassword bool
@@ -107,11 +116,14 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", id); err != nil {
 				return fmt.Errorf("remove password: %w", err)
 			}
-			if err := revokeAccess(ctx, tx, id); err != nil {
+			record := func(action audit.Action, changes ...audit.Change) error {
+				return recordOn(ctx, tx, action, id, name, changes...)
+			}
+			if _, err := s.endAccess(ctx, tx, id, chosen(input.Disconnect, providerChoice(hasPassword)), record); err != nil {
 				return err
 			}
 			if hasPassword {
-				if err := recordOn(ctx, tx, audit.PasswordReset, id, name); err != nil {
+				if err := record(audit.PasswordReset); err != nil {
 					return err
 				}
 			}
@@ -120,12 +132,12 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 				if hasPassword {
 					kind = delivery.PasswordReset
 				}
-				return s.emailLink(ctx, tx, kind, id, name, email)
+				return s.addMessage(ctx, tx, kind, id, name, email)
 			}
 			if link, err = createPasswordLink(ctx, tx, linksFromAdministrators, id, passwordLinkLifetime); err != nil || hasPassword {
 				return err
 			}
-			return recordOn(ctx, tx, audit.PasswordLinkCreated, id, name)
+			return record(audit.PasswordLinkCreated)
 		})
 	}
 	if err != nil {
@@ -141,22 +153,78 @@ func (s *Service) resetPassword(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusCreated, link)
 }
 
+// Recovery is the path of a link, and which providers do not open the account any more.
+type Recovery struct {
+	Path         string
+	ExpiresAt    time.Time
+	Disconnected []string
+}
+
+// RecoverAdministrator does the same as resetPassword for whoever can run commands on
+// the server. It is the way back in when no administrator can sign in.
+func (s *Service) RecoverAdministrator(ctx context.Context, email string) (recovery Recovery, err error) {
+	if s.methods.PasswordsOff {
+		return Recovery{}, errors.New("signing in with a password is turned off. Remove PLOTGRES_PASSWORD_SIGN_IN, start Plotgres again, and repeat this command")
+	}
+	var link passwordLink
+	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		var id, name string
+		err := tx.QueryRow(ctx, "UPDATE plotgres.users SET password_hash = NULL WHERE email = $1 AND role = 'administrator' AND active RETURNING id, name",
+			normalizeEmail(email)).Scan(&id, &name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errors.New("no active administrator has this email")
+		}
+		if err != nil {
+			return fmt.Errorf("remove password: %w", err)
+		}
+		record := func(action audit.Action, changes ...audit.Change) error {
+			return audit.Record(ctx, tx, audit.Event{Action: action, Target: audit.User(id, name), Changes: changes})
+		}
+		if recovery.Disconnected, err = s.endAccess(ctx, tx, id, disconnectProviders, record); err != nil {
+			return err
+		}
+		if link, err = createPasswordLink(ctx, tx, linksFromAdministrators, id, passwordLinkLifetime); err != nil {
+			return err
+		}
+		return record(audit.PasswordReset)
+	})
+	if err != nil {
+		return Recovery{}, err
+	}
+	recovery.Path, recovery.ExpiresAt = "/choose-password#"+link.Token, link.ExpiresAt
+	return recovery, nil
+}
+
+// linkOwner is the user of a valid link.
+type linkOwner struct {
+	accountBody
+	// onRequest is set if the link was asked for at the sign-in. For one from an
+	// administrator, they have decided about the providers.
+	onRequest bool
+	connected bool
+}
+
+// disconnects is what using the link does to the providers if the person does not choose.
+func (o linkOwner) disconnects() providerChoice { return providerChoice(o.onRequest) }
+
 // findPasswordLink returns the user of a valid link. Every other token gets the
 // same error, whatever is wrong with it.
-func findPasswordLink(ctx context.Context, db querier, token string) (user accountBody, err error) {
+func findPasswordLink(ctx context.Context, db querier, token string) (owner linkOwner, err error) {
 	err = db.QueryRow(ctx, `
-		SELECT u.id, u.email, u.name, u.role
-		FROM (SELECT * FROM plotgres.password_links UNION ALL SELECT * FROM plotgres.password_reset_links) l
+		SELECT u.id, u.email, u.name, u.role, l.on_request, EXISTS (SELECT FROM plotgres.user_identities i WHERE i.user_id = u.id)
+		FROM (
+			SELECT user_id, token_hash, expires_at, false AS on_request FROM plotgres.password_links
+			UNION ALL SELECT user_id, token_hash, expires_at, true FROM plotgres.password_reset_links) l
 		JOIN plotgres.users u ON u.id = l.user_id
 		WHERE l.token_hash = $1 AND l.expires_at > now() AND u.active`, hashToken(token)).
-		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
+		Scan(&owner.ID, &owner.Email, &owner.Name, &owner.Role, &owner.onRequest, &owner.connected)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return accountBody{}, errInvalidPasswordLink
+		return linkOwner{}, errInvalidPasswordLink
 	}
 	if err != nil {
-		return accountBody{}, fmt.Errorf("find password link: %w", err)
+		return linkOwner{}, fmt.Errorf("find password link: %w", err)
 	}
-	return user, nil
+	return owner, nil
 }
 
 // checkPasswordLink tells whose password a link is for. It takes a POST to keep
@@ -168,14 +236,21 @@ func (s *Service) checkPasswordLink(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	user, ok := s.withPasswordLink(w, r, func(ctx context.Context) (accountBody, error) {
+	if err := s.checkPasswordsOn(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	owner, ok := s.withPasswordLink(w, r, func(ctx context.Context) (linkOwner, error) {
 		return findPasswordLink(ctx, s.db, input.Token)
 	})
 	if ok {
 		server.WriteJSON(w, http.StatusOK, struct {
 			Email string `json:"email"`
 			Name  string `json:"name"`
-		}{user.Email, user.Name})
+			// Disconnects tells whether using the link disconnects providers by default. It
+			// does not say which: whoever has the link can be someone else.
+			Disconnects bool `json:"disconnects_providers"`
+		}{owner.Email, owner.Name, owner.connected && bool(owner.disconnects())})
 	}
 }
 
@@ -185,16 +260,19 @@ func (s *Service) choosePassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Token    string `json:"token"`
 		Password string `json:"password"`
+		// Disconnect is true by default if the person asked for the link: whoever knew the
+		// forgotten password can have connected a provider of their own.
+		Disconnect *bool `json:"disconnect_providers"`
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	if err := checkPassword(input.Password); err != nil {
+	if err := errors.Join(s.checkPasswordsOn(), checkPassword(input.Password)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	user, ok := s.withPasswordLink(w, r, func(ctx context.Context) (accountBody, error) {
-		return s.usePasswordLink(ctx, input.Token, input.Password)
+	user, ok := s.withPasswordLink(w, r, func(ctx context.Context) (linkOwner, error) {
+		return s.usePasswordLink(ctx, input.Token, input.Password, input.Disconnect)
 	})
 	if ok {
 		s.info(r, "password chosen with a link", slog.String("user_id", user.ID))
@@ -202,15 +280,15 @@ func (s *Service) choosePassword(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Service) usePasswordLink(ctx context.Context, token, password string) (accountBody, error) {
+func (s *Service) usePasswordLink(ctx context.Context, token, password string, disconnect *bool) (linkOwner, error) {
 	// Checked again below. This one keeps strangers from causing hashing work.
 	user, err := findPasswordLink(ctx, s.db, token)
 	if err != nil {
-		return accountBody{}, err
+		return linkOwner{}, err
 	}
 	passwordHash, err := s.hasher.hash(ctx, password)
 	if err != nil {
-		return accountBody{}, err
+		return linkOwner{}, err
 	}
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		// First, as in every other change of a user. What happened while this waited
@@ -224,30 +302,33 @@ func (s *Service) usePasswordLink(ctx context.Context, token, password string) (
 		if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET password_hash = $2 WHERE id = $1", user.ID, passwordHash); err != nil {
 			return fmt.Errorf("choose password: %w", err)
 		}
+		record := func(action audit.Action, changes ...audit.Change) error {
+			return audit.Record(ctx, tx, audit.Event{Action: action, Actor: &audit.Named{ID: user.ID, Name: user.Name}, Changes: changes})
+		}
 		// Whoever forgot the password can still have sessions, and so can someone else.
-		if err := revokeAccess(ctx, tx, user.ID); err != nil {
+		if _, err := s.endAccess(ctx, tx, user.ID, chosen(disconnect, user.disconnects()), record); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Event{Action: audit.PasswordChosen, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
+		return record(audit.PasswordChosen)
 	})
 	return user, err
 }
 
 // withPasswordLink limits the attempts and answers those that fail.
-func (s *Service) withPasswordLink(w http.ResponseWriter, r *http.Request, use func(context.Context) (accountBody, error)) (accountBody, bool) {
+func (s *Service) withPasswordLink(w http.ResponseWriter, r *http.Request, use func(context.Context) (linkOwner, error)) (linkOwner, bool) {
 	attempt, ok := s.throttleAddress(w, r)
 	if !ok {
-		return accountBody{}, false
+		return linkOwner{}, false
 	}
 	defer attempt.end()
-	user, err := use(r.Context())
+	owner, err := use(r.Context())
 	attempt.outcome(r.Context(), err)
 	if err != nil {
 		if isRejection(err) {
 			s.warn(r, "password link refused")
 		}
 		s.fail(w, r, err)
-		return accountBody{}, false
+		return linkOwner{}, false
 	}
-	return user, true
+	return owner, true
 }

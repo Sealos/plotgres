@@ -279,6 +279,45 @@ func TestLastSignInComesFromExistingSessions(t *testing.T) {
 	}
 }
 
+// The email address of someone who was deactivated can belong to someone else by now.
+func TestEmailDoesNotConnectWhoWasDeactivatedBefore(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	logger := slog.New(slog.DiscardHandler)
+	migrations, err := loadMigrations(embeddedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := slices.IndexFunc(migrations, func(m migration) bool { return strings.Contains(m.name, "create_user_identities") })
+	if err := migrate(t.Context(), pool, migrations[:before], logger); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `
+		WITH u AS (
+			INSERT INTO plotgres.users (email, name, role, active) VALUES
+				('a@example.com', 'always active', 'editor', true), ('b@example.com', 'inactive', 'editor', false),
+				('c@example.com', 'active again', 'editor', true), ('d@example.com', 'by themselves', 'administrator', true),
+				('e@example.com', 'did it to someone', 'administrator', true)
+			RETURNING id, name),
+		e AS (
+			INSERT INTO plotgres.audit_events (action, actor_id, actor_name, target_kind, target_id, target_name)
+			SELECT 'user_changed', a.id, a.name, CASE WHEN a.id <> u.id THEN 'user' END, nullif(u.id, a.id), CASE WHEN a.id <> u.id THEN u.name END
+			FROM u JOIN u a ON a.name = CASE u.name WHEN 'by themselves' THEN u.name ELSE 'did it to someone' END
+			WHERE u.name IN ('always active', 'active again', 'by themselves')
+			RETURNING id, coalesce(target_name, actor_name) AS name)
+		INSERT INTO plotgres.audit_event_changes (event_id, position, field, old_value, new_value)
+		SELECT id, 1, CASE name WHEN 'always active' THEN 'role' ELSE 'active' END, 'true', 'false' FROM e`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), pool, migrations, logger); err != nil {
+		t.Fatal(err)
+	}
+	const all = "SELECT string_agg(name, ', ' ORDER BY name) FROM plotgres.users WHERE connect_by_email"
+	if got := scalar[string](t, pool, all); got != "always active, did it to someone" {
+		t.Errorf("the email connects %s", got)
+	}
+}
+
 // An installation that has questions and a history gets the builder without losing them.
 func TestBuilderComesToExistingQuestions(t *testing.T) {
 	t.Parallel()

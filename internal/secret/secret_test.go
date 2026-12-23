@@ -186,3 +186,30 @@ func TestNothingPrintsSecrets(t *testing.T) {
 		t.Error("output contains the key schedule")
 	}
 }
+
+func TestSealedValues(t *testing.T) {
+	old := keyring(t, key(1))
+	sealed := old.Seal("cookie", []byte("hunter2"))
+	if bytes.Contains(sealed, []byte("hunter2")) {
+		t.Error("the value can be read")
+	}
+	if opened, ok := keyring(t, key(2), key(1)).Open("cookie", sealed); !ok || string(opened) != "hunter2" {
+		t.Errorf("after the key was replaced: %q, %v", opened, ok)
+	}
+	if _, ok := old.Open("other", sealed); ok {
+		t.Error("it opens for another purpose")
+	}
+	if _, ok := keyring(t, key(2)).Open("cookie", sealed); ok {
+		t.Error("it opens with another key")
+	}
+	for i := range sealed {
+		changed := bytes.Clone(sealed)
+		changed[i] ^= 1
+		if _, ok := old.Open("cookie", changed); ok {
+			t.Errorf("it opens although byte %d changed", i)
+		}
+		if _, ok := old.Open("cookie", sealed[:i]); ok {
+			t.Errorf("it opens with only %d bytes", i)
+		}
+	}
+}

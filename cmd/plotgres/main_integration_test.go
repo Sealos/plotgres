@@ -78,7 +78,7 @@ func startLogging(ctx context.Context, t *testing.T, databaseURL string, sink io
 	result := make(chan error, 1)
 	getenv := environment(t, databaseURL)
 	go func() {
-		err := run(ctx, nil, getenv, io.MultiWriter(sink, logWriter))
+		err := run(ctx, nil, getenv, io.Discard, io.MultiWriter(sink, logWriter))
 		_ = logWriter.Close()
 		result <- err
 	}()
@@ -260,18 +260,52 @@ func TestFailedMigrationStopsTheServer(t *testing.T) {
 	if _, err := conn.Exec(t.Context(), "CREATE SCHEMA plotgres CREATE TABLE schema_migrations (id integer)"); err != nil {
 		t.Fatal(err)
 	}
-	err = run(t.Context(), nil, environment(t, databaseURL), io.Discard)
+	err = run(t.Context(), nil, environment(t, databaseURL), io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "migrate the metadata database") {
 		t.Errorf("error = %v", err)
 	}
 }
 
 func TestUnreachableDatabaseStopsStartup(t *testing.T) {
-	err := run(t.Context(), nil, environment(t, "postgres://plotgres:hunter2@127.0.0.1:1/plotgres"), io.Discard)
+	err := run(t.Context(), nil, environment(t, "postgres://plotgres:hunter2@127.0.0.1:1/plotgres"), io.Discard, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "connect to the metadata database") {
 		t.Errorf("error = %v", err)
 	}
 	if err != nil && strings.Contains(err.Error(), "hunter2") {
 		t.Error("the error reveals the password")
+	}
+}
+
+func TestPasswordLinkCommand(t *testing.T) {
+	databaseURL := testdb.New(t)
+	ctx, stop := context.WithCancel(t.Context())
+	status, stopped := start(ctx, t, databaseURL)
+	awaitReady(t, status)
+	stop()
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(t.Context(), `INSERT INTO plotgres.users (email, name, role, password_hash) VALUES ('ada@example.com', 'Ada', 'administrator', '$argon2id$none')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(t.Context(), `INSERT INTO plotgres.user_identities (user_id, issuer, subject) SELECT id, 'https://login.example', 'ada' FROM plotgres.users`); err != nil {
+		t.Fatal(err)
+	}
+	var output strings.Builder
+	if err := run(t.Context(), []string{"password-link", "nobody@example.com"}, environment(t, databaseURL), &output, io.Discard); err == nil || output.Len() > 0 {
+		t.Errorf("for nobody: %q, %v", output.String(), err)
+	}
+	if err := run(t.Context(), []string{"password-link", "Ada@example.com"}, environment(t, databaseURL), &output, io.Discard); err != nil || !strings.Contains(output.String(), "/choose-password#") ||
+		!strings.Contains(output.String(), "Disconnected from the account: https://login.example.") {
+		t.Errorf("for Ada: %q, %v", output.String(), err)
+	}
+	var identities int
+	if err := conn.QueryRow(t.Context(), "SELECT count(*) FROM plotgres.user_identities").Scan(&identities); err != nil || identities != 0 {
+		t.Errorf("%d identities are left, %v", identities, err)
 	}
 }

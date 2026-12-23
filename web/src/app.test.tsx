@@ -75,8 +75,8 @@ describe("the session", () => {
       return Promise.resolve(answer());
     }));
   }
-  const signIn = () => {
-    fireEvent.input(screen.getByLabelText("Email"), { target: { value: "ada@example.com" } });
+  const signIn = async () => {
+    fireEvent.input(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
     fireEvent.input(screen.getByLabelText("Password"), { target: { value: "secret" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   };
@@ -91,7 +91,7 @@ describe("the session", () => {
     serve({ signedIn: false });
     renderAt("/questions");
     await screen.findByRole("heading", { name: "Sign in" });
-    signIn();
+    await signIn();
     expect(await screen.findByRole("heading", { name: "Questions" })).toBeDefined();
     // Effects can run a moment after what they belong to appears.
     await waitFor(() => { expect(document.title).toBe("Questions - Plotgres"); });
@@ -99,7 +99,7 @@ describe("the session", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Account/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     await screen.findByRole("heading", { name: "Sign in" });
-    signIn();
+    await signIn();
     expect(await screen.findByRole("heading", { name: "Dashboards" })).toBeDefined();
   });
 

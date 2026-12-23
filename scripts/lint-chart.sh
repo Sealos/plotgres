@@ -96,6 +96,13 @@ refuses 'a history of no days' 'historyDays' "${minimal[@]}" --set settings.hist
 refuses 'an unknown log level' 'logLevel' "${minimal[@]}" --set settings.logLevel=verbose
 refuses 'a setting in extraEnv' 'Use the value settings.logLevel instead' "${minimal[@]}" --set 'extraEnv[0].name=PLOTGRES_LOG_LEVEL,extraEnv[0].value=debug'
 refuses 'a variable twice in extraEnv' 'contains A twice' "${minimal[@]}" --set 'extraEnv[0].name=A,extraEnv[1].name=A'
+refuses 'a client secret as the file' 'not the secret itself' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.clientSecretFile=hunter2
+refuses 'two client secrets' 'only one of signIn.google.clientSecret' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.clientSecret=hunter2,signIn.google.existingSecret.name=a
+refuses 'a provider without a client' 'signIn.google also needs clientId' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientSecret=hunter2
+refuses 'a provider without a secret' 'signIn.google needs one of clientSecret' "${minimal[@]}" --set settings.publicUrl=https://host,signIn.google.clientId=a
+refuses 'a provider without the public URL' 'signIn.google also needs settings.publicUrl' "${minimal[@]}" --set signIn.google.clientId=a,signIn.google.clientSecret=hunter2
+refuses 'administrators by default' 'defaultRole' "${minimal[@]}" --set signIn.google.defaultRole=administrator
+refuses 'every tenant' 'tenants' "${minimal[@]}" --set 'signIn.microsoft.tenants={common}'
 refuses 'a short grace period' 'at least 10 seconds longer' "${minimal[@]}" --set preStopSleepSeconds=25
 refuses 'an ingress without a host' 'ingress.hosts' "${minimal[@]}" --set ingress.enabled=true
 refuses 'a route without a gateway' 'httpRoute.parentRefs' "${minimal[@]}" --set httpRoute.enabled=true
@@ -138,6 +145,23 @@ contains 'writes large numbers in full' '"2000000"' "${full[@]}"
 contains 'writes a large history in full' '"3000000"' "${full[@]}"
 contains 'the port follows the listen address' 'containerPort: 9000' "${full[@]}"
 contains 'pins the image by digest' 'plotgres:1.2.3@sha256:0123' "${full[@]}"
+
+# helm upgrade --reuse-values takes the defaults of the old chart, and not the new ones.
+for values in "$chart"/ci/reused/*.yaml; do
+  version=$(basename "$values" .yaml)
+  cp -R "$chart" "$work/reused"
+  cp "$values" "$work/reused/values.yaml"
+  current=$chart
+  chart=$work/reused
+  render "${minimal[@]}" >"$work/output"
+  printf 'ok    renders with the values of %s\n' "$version"
+  contains "sets a provider on top of the values of $version" 'name: PLOTGRES_GOOGLE_CLIENT_SECRET' "${minimal[@]}" \
+    --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.clientSecret=b
+  contains "names a Secret on top of the values of $version" 'key: "PLOTGRES_GOOGLE_CLIENT_SECRET"' "${minimal[@]}" \
+    --set settings.publicUrl=https://host,signIn.google.clientId=a,signIn.google.existingSecret.name=b
+  chart=$current
+  rm -r "$work/reused"
+done
 
 # Kubernetes refuses the limits of a rolling update with another strategy.
 render "${minimal[@]}" --set strategy.type=Recreate,enabled=true >"$work/output"

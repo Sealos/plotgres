@@ -30,6 +30,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
 | `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
 | `make test-terraform` | Checks the Terraform module and its examples without a cluster. Needs Terraform, or OpenTofu with `TERRAFORM=tofu` |
+| `make oidc-up` | Starts an identity provider for `make test-integration`, or to [try one](#sign-in-providers) |
 | `make db-down` | Stops the development PostgreSQL and keeps its data |
 | `make clean` | Removes build output and every development container, volume and cache |
 
@@ -42,7 +43,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `PLOTGRES_DEV_PORT` | 8080 | Host port of the server |
 | `PLOTGRES_DEV_WEB_PORT` | 5173 | Port of the web app |
 | `PLOTGRES_DEV_DB_PORT` | 54329 | Host port of PostgreSQL |
-| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the three ports, to run two checkouts side by side |
+| `PLOTGRES_DEV_OIDC_PORT` | 5556 | Host port of the identity provider |
+| `DOCKER_PREFIX` | `plotgres-dev` | Prefix of containers and volumes: lower-case letters, digits, hyphens and underscores, but not `_e2e` at the end. Change it, and the four ports, to run two checkouts side by side |
 | `JOBS` | 4 | Parallel jobs of `make check` |
 
 ## Layout
@@ -51,6 +53,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 |---|---|
 | `cmd/plotgres` | The program: reads the configuration, connects the packages, runs the server or the health check |
 | `internal/auth` | Setup, sign-in, sessions and users |
+| `internal/openid` | Signing in through Google, Microsoft and other providers with OpenID Connect |
 | `internal/delivery` | Messages to people: the table, retries and the list. Independent of email |
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/config` | Environment variables and their validation |
@@ -94,7 +97,7 @@ Each product area gets its own package under `internal`, for example `internal/c
 
 ## Server configuration
 
-[Configuration](configuration.md) describes every variable. When you add one to `internal/config/config.go`, add it there too: `make site-check` compares the two.
+[Configuration](configuration.md) describes every variable. When you add one to `internal/config`, add it there too: `make site-check` compares it with the chart, which has all of them.
 
 Hold secrets in `config.Secret`, which prints as `[redacted]`.
 
@@ -168,6 +171,26 @@ curl -c cookies -H 'Content-Type: application/json' -d '{"email": "...", "passwo
 curl -b cookies localhost:8080/api/account
 ```
 
+### Sign-in providers
+
+[ADR 13](adr/0013-sign-in-providers.md) has the reasons.
+
+- `internal/openid` finds out who someone is, and hands an `auth.Person` to `internal/auth`, which decides which account they get. Another protocol does the same from a package of its own.
+- `Email` of a person is empty unless the provider verified it, and `MayConnect` is set only if the operator listed its domain. Keep it so: together they connect people to accounts.
+- Names of providers are only shown. Look for a provider by its ID or its issuer.
+- The tests use two providers. A real one, [Dex](https://dexidp.io), runs in a container, configured by `e2e/openid/dex.yaml`, for the integration and end-to-end tests. For what no real one does, such as wrong tokens and the claims of Google and Microsoft, `internal/openid` has a server that signs whatever a test wants.
+
+To try it with `make dev`, start Dex and pass the settings. Sign in as `nele@example.org` with `made-up password`:
+
+```sh
+make oidc-up
+PLOTGRES_OIDC_ISSUER=http://oidc.localhost:5556/dex PLOTGRES_OIDC_CLIENT_ID=plotgres \
+  PLOTGRES_OIDC_CLIENT_SECRET=made-up-client-secret PLOTGRES_OIDC_ALLOWED_DOMAINS=example.org \
+  PLOTGRES_OIDC_DEFAULT_ROLE=viewer make dev
+```
+
+If Go is installed on your computer, write `localhost` in place of `oidc.localhost`.
+
 ## Add a migration
 
 Add the next numbered file to `internal/store/migrations`, for example `0003_create_connections.sql`.
@@ -199,7 +222,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 
 `ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
 
-To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339), `E2E_OIDC_PORT` (5566) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
 
 ### Results
 
@@ -244,6 +267,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 ## Web app
 
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
+- `/sign-in/<provider>` has the button that goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.
 - `/choose-password` is outside of `SessionGate`, because a link to choose a password must work whoever is signed in at that browser. Its requests name no user.
 - Load something with `useResource` and show it with `ResourceView`, which has the loading and error states. There is no cache and no state library: what the server says is loaded again when a page opens. It is also loaded again when the role changes, and after a change to a lower one the old answer is not shown meanwhile. An answer of 403 or 404 also removes it. If a change is refused like that, pass the error to `fail`, so that nothing about a person stays on the screen of someone who may not see it any more.
 - People go on working while a request runs. What an answer does when it arrives goes through `app/late.ts`: `useLatest` tells whether it still counts, `settle` keeps the fields that were changed meanwhile, `holdFocus` does not take the focus from someone who went on, and `usePageNavigate` does not move someone who already left. A form that is left after saving puts its fields in `FormFields`, which cannot be edited while it saves.
