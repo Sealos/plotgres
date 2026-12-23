@@ -13,3 +13,11 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/* In a table on a phone, a long choice gives way instead of making the page wider. */
+@media (width < 48rem) {
+  .level {
+    width: 100%;
+    min-width: 5rem;
+  }
+}

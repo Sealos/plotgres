@@ -57,7 +57,6 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
 
   await test.step("save it", async () => {
     await page.keyboard.press("ControlOrMeta+s");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("textbox", { name: "Name" }).fill(question);
     await expect(page.getByLabel("Show it as")).toHaveValue("chart");
     await page.getByRole("button", { name: "Save question" }).click();

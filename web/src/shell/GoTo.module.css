@@ -59,6 +59,7 @@
 }
 
 .option > svg {
+  flex: none;
   color: var(--color-text-muted);
 }
 
@@ -73,10 +74,16 @@
   white-space: nowrap;
 }
 
+/* It gives way before the name does. */
 .detail {
+  flex-shrink: 1000;
+  min-width: 4.5rem;
   margin-left: auto;
+  overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--text-label);
+  text-align: right;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

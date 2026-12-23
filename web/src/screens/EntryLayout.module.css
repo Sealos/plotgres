@@ -61,6 +61,16 @@
   font-size: 1.75rem;
 }
 
+/* It has the focus only so that it is read, and cannot be used. */
+.main > h1:focus {
+  outline: none;
+}
+
+/* A button in place of a form. */
+.main > p:not(.description) {
+  margin-top: var(--space-5);
+}
+
 .description {
   margin-top: var(--space-2);
   color: var(--color-text-muted);

@@ -56,7 +56,7 @@ export function QuestionsPage() {
     // The preview has these too.
     ...(hasPreview ? [] : [{ header: "Shown as", cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type], wideOnly: true }]),
     // What is the same for all of them tells nothing.
-    ...(differs(({ connection }) => connection.id) ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name }] : []),
+    ...(differs(({ connection }) => connection.id) ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }] : []),
     ...(!hasPreview && differs(({ created_by }) => created_by.id) ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];

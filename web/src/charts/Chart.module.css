@@ -233,7 +233,8 @@
   .chart[data-pie] .legend {
     display: grid;
     grid-area: 2 / 1;
-    grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+    /* A column has room for a name and its share, so that neither is cut. */
+    grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
     gap: 0 var(--space-3);
     margin: 0;
   }
@@ -242,6 +243,7 @@
     gap: var(--space-1);
     min-height: 1.25rem;
     padding: 0;
+    font-size: var(--text-label);
   }
 
   .chart[data-pie] .caption {

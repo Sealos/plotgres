@@ -170,10 +170,12 @@ test.describe("as a viewer", () => {
     const change = (version: number, name: string, sql: string) => library.send("PUT", `/api/questions/${question.id}`, {
       connection_id: after.id, name, description: "", kind: "sql", sql, parameters: [], visualization: { type: "table" }, version,
     });
+    // Every run waits for it: in development React starts the cards twice, and stops the first run.
+    let changed: Promise<unknown> | undefined;
     await page.route(`**/api/dashboards/${dashboard.id}/cards/*/run`, async (route) => {
-      await change(1, february, "select 2 as february");
+      await (changed ??= change(1, february, "select 2 as february"));
       await route.continue();
-    }, { times: 1 });
+    });
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(card(page, february).getByText("2", { exact: true })).toBeVisible();
 

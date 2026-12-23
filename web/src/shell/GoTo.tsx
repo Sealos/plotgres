@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 
 import { type Library, visualizationIcons } from "../app/library";
 import { readRecent, recentKey } from "../app/recent";
-import { matches } from "../app/search";
+import { begins, matches } from "../app/search";
 import { Dialog, Icon, type IconName } from "../ui";
 import type { CreateAction } from "./AppShell";
 import styles from "./GoTo.module.css";
@@ -64,7 +64,8 @@ function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "op
   ].filter(({ name, detail }) => matches(text, name, detail));
   /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
   const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : 60);
-  const choices = [...opened, ...found.filter((choice) => !opened.includes(choice))].slice(0, 60);
+  const others = found.filter((choice) => !opened.includes(choice)).sort((a, b) => Number(begins(text, b.name)) - Number(begins(text, a.name)));
+  const choices = [...opened, ...others].slice(0, 60);
   const at = Math.min(active, choices.length - 1);
 
   const choose = (choice: Choice | undefined) => {

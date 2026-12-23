@@ -30,6 +30,11 @@
   background: var(--sheet, var(--color-surface));
 }
 
+/* The mark of a failure keeps away from the tab. */
+.content > [role="alert"]:first-child {
+  margin-top: var(--space-4);
+}
+
 .content:focus,
 .end:focus {
   outline: none;

@@ -30,6 +30,9 @@ test.describe("as an editor", () => {
   test("the list of questions says more about the one that is pointed at", async ({ page, library }) => {
     const question = await library.question(await library.connection({ default_access: "sql" }), "select 2 as two", { name: unique("Preview") });
     await page.goto("/questions");
+    // The tab is the title of the page, so its name is not cut where there is room.
+    const name = page.getByRole("navigation", { name: "Open" }).getByText("Questions", { exact: true });
+    await expect.poll(() => name.evaluate((text) => text.scrollWidth - text.clientWidth)).toBe(0);
     const preview = page.getByRole("complementary", { name: "Preview" });
     await page.getByRole("link", { name: question.name }).hover();
     await expect(preview.getByLabel("SQL")).toHaveText("select 2 as two");

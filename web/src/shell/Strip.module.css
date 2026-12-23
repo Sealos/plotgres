@@ -1,4 +1,5 @@
 .strip {
+  container-type: inline-size;
   display: flex;
   flex: 1;
   gap: var(--space-1);
@@ -77,7 +78,8 @@
 /* It grows out of the sheet below it, whose title it is. */
 .tab[data-current="true"] {
   flex-shrink: 0;
-  max-width: min(17rem, calc(100% - var(--space-3)));
+  /* Of the whole line, without the buttons at both of its ends. The list is only as wide as its tabs. */
+  max-width: min(24rem, calc(100cqi - 5.5rem));
   background: var(--sheet, var(--color-surface));
   color: var(--color-text);
   font-size: var(--text-heading);

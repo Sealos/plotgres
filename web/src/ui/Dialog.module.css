@@ -59,6 +59,8 @@
 }
 
 .bare .body {
+  /* Long names are cut inside instead of making it wider than the dialog. */
+  grid-template-columns: minmax(0, 1fr);
   padding: 0;
 }
 

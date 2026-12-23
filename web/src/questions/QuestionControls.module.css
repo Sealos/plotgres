@@ -13,6 +13,8 @@
 }
 
 .connection {
+  /* As wide as the name that is chosen, not as the longest one. */
+  field-sizing: content;
   max-width: 12rem;
   min-height: var(--control-height);
   padding: 0 1.625rem 0 0.625rem;

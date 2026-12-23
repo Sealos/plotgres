@@ -1,12 +1,13 @@
 .catalog {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(20rem, 34vw, 32rem);
-  margin-right: calc(-1 * var(--page-x));
+  /* Down to the end of the page too, or the preview would leave with the last lines. */
+  margin: 0 calc(-1 * var(--page-x)) calc(-1 * var(--page-x)) 0;
 }
 
 .found {
   min-width: 0;
-  padding-right: var(--page-x);
+  padding: 0 var(--page-x) var(--page-x) 0;
 }
 
 /* It stays while the list scrolls. */

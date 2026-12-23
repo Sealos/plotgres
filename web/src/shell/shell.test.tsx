@@ -217,6 +217,10 @@ describe("the search for everything", () => {
     const search = (value: string) => { fireEvent.input(field, { target: { value } }); };
     search("reven");
     expect(options()).toEqual(["Revenue"]);
+    // "Visits" has it too, but does not begin with it.
+    search("s");
+    expect(options().indexOf("Stock")).toBeLessThan(options().indexOf("Visits"));
+    expect(options().indexOf("New question in SQL")).toBeLessThan(options().indexOf("Visits"));
     search("new conn");
     expect(options()).toEqual(["New connection"]);
     search("nothing like this");
