@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,6 +71,22 @@ type Question struct {
 	CreatedBy     Named                  `json:"created_by"`
 	CreatedAt     time.Time              `json:"created_at"`
 	UpdatedAt     time.Time              `json:"updated_at"`
+}
+
+// UsedParameters leaves out the parameters that nothing uses, such as those in a part of the
+// SQL that is commented out. The question must come from Open.
+func (q Question) UsedParameters() ([]parameters.Parameter, error) {
+	if q.Kind != KindBuilder {
+		template, err := parameters.Parse(*q.SQL)
+		return template.Used(q.Parameters), err
+	}
+	used := []parameters.Parameter{}
+	for _, p := range q.Parameters {
+		if slices.ContainsFunc(q.Definition.Filters, func(f builder.Filter) bool { return f.Parameter == p.Name }) {
+			used = append(used, p)
+		}
+	}
+	return used, nil
 }
 
 // For adds the user's level, and removes what it does not allow to see.

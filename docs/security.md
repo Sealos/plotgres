@@ -174,6 +174,7 @@ Only an administrator can add users. Plotgres sends no email, so it gives the ad
 
 - The names, descriptions and authors of **all dashboards**, and the texts and titles that were written on them. There are no private dashboards. Do not write anything secret there.
 - For a card whose data they may not see, only that it exists. It shows "No access", without its title.
+- The filters of a dashboard with their labels and defaults, if they act on at least one card that the person may see. Do not make a secret the default of a filter. An editor can also find out that a filter which they cannot see has a certain name, because they get an error when they use the same one.
 
 With the level View on a connection, a person also sees its name, and its saved questions with their results, and can export them. The SQL stays hidden, but the names of parameters and columns do not.
 
@@ -184,6 +185,8 @@ Every editor can change and delete every dashboard. With the level Explore, an e
 ## What is recorded
 
 Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run.
+
+The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
 The audit log, also under **Activity**, says who signed in or failed to, who changed users, connections and access, and who started an export or deleted something, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 

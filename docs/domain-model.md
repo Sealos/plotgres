@@ -70,8 +70,8 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `visualization_series` | question_id, position, column_name, label, color |
 | `dashboards` | name, description, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
-| `dashboard_filters` | dashboard_id, position, name, label, type, default_value |
-| `filter_mappings` | filter_id, card_id, parameter_name |
+| `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
+| `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
 | `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, paused_at |
@@ -95,6 +95,7 @@ Rules that the schema alone does not express:
 - Audit events refer to nothing with foreign keys, because they outlive it. They are stored in the transaction of the change.
 - Executions, scheduled runs and audit events are deleted after a time that is [configured](configuration.md#history-and-audit-log).
 - Query results are never stored. Every view runs the query, so there is no saved result to protect.
+- A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.
 

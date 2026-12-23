@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState } from "react";
+
+import type { Filter } from "../api/types";
+import { typeOptions, ValueField } from "../editor/Parameters";
+import { type ParameterType, problemWithValue } from "../sql/parameters";
+import { Button, Checkbox, Dialog, Form, Icon, Select, TextField, textOf } from "../ui";
+import { nameOf } from "./CardFrame";
+import { type FilterState, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, titleOfFilter } from "./filters";
+import styles from "./FiltersDialog.module.css";
+
+const maxFilters = 20;
+
+interface FiltersDialogProps extends FilterState {
+  open: boolean;
+  onClose: () => void;
+  onChange: (next: FilterState) => void;
+}
+
+/** Lists the filters of a dashboard, and says which parameters each one gives its value. */
+export function FiltersDialog({ open, onClose, ...props }: FiltersDialogProps) {
+  return (
+    <Dialog open={open} title="Filters" wide onClose={onClose}>
+      <Filters {...props} onClose={onClose} />
+    </Dialog>
+  );
+}
+
+function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps, "open">) {
+  /** The filter in the form. */
+  const [editing, setEditing] = useState<{ filter: Filter; chosen: readonly string[]; before?: string }>();
+  const content = useRef<HTMLDivElement>(null);
+  const [changes, setChanges] = useState(0);
+  // The button that was pressed is gone. The dialog itself takes care of the first time.
+  useEffect(() => {
+    if (changes > 0) {
+      content.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }
+  }, [changes]);
+  const show = (next: typeof editing) => {
+    setEditing(next);
+    setChanges((count) => count + 1);
+  };
+  const targets = targetsOn(cards);
+  const canAdd = filters.length < maxFilters && targets.length > 0;
+
+  if (editing !== undefined) {
+    return (
+      <div ref={content}>
+        <FilterForm
+          {...editing}
+          state={{ filters, cards }}
+          onCancel={() => { show(undefined); }}
+          onSubmit={(filter, chosen) => {
+            onChange(putFilter({ filters, cards }, filter, chosen, editing.before));
+            show(undefined);
+          }}
+        />
+      </div>
+    );
+  }
+  return (
+    <div ref={content} className={styles.filters}>
+      <p className={styles.help}>
+        {targets.length === 0
+          ? "A filter gives a value to parameters of the questions on this dashboard. None of them has a parameter yet, so add one to a question first."
+          : "A filter gives its value to parameters of the questions on this dashboard. Everyone who opens the dashboard can change the value."}
+      </p>
+      {filters.length > 0 && (
+        <ul className={styles.list}>
+          {filters.map((filter) => {
+            const title = titleOfFilter(filter);
+            const outdated = outdatedCards(filter, cards);
+            const count = targets.filter((target) => target.filter === filter.name).length;
+            return (
+              <li key={filter.name} aria-label={title}>
+                <div>
+                  <strong>{title}</strong>
+                  <span className={styles.note}>
+                    {typeOptions.find(({ value }) => value === filter.type)?.label},{" "}
+                    {count === 1 ? "1 parameter" : `${String(count)} parameters`}
+                  </span>
+                  {filter.locked && <p className={styles.note}>It also acts on cards that you cannot see, so you cannot change it.</p>}
+                  {outdated.length > 0 && (
+                    <p className={styles.warning}>
+                      <Icon name="warning" />
+                      It does not fit {outdated.join(", ")} any more, because the question changed. Edit it to choose again.
+                    </p>
+                  )}
+                </div>
+                {!filter.locked && (
+                  <div className={styles.actions}>
+                    <Button
+                      aria-label={`Edit ${title}`}
+                      onClick={() => {
+                        const chosen = targets.filter((target) => target.filter === filter.name && target.parameter.type === filter.type);
+                        show({ filter, chosen: chosen.map(({ key }) => key), before: filter.name });
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      aria-label={`Remove ${title}`}
+                      onClick={() => {
+                        onChange(removeFilter({ filters, cards }, filter.name));
+                        setChanges((before) => before + 1);
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className={styles.actions}>
+        {canAdd && (
+          <Button icon="plus" data-autofocus onClick={() => { show(suggestFilter(filters, cards)); }}>Add filter</Button>
+        )}
+        <Button variant="quiet" {...(!canAdd ? { "data-autofocus": true } : {})} onClick={onClose}>Done</Button>
+      </div>
+    </div>
+  );
+}
+
+interface FilterFormProps {
+  filter: Filter;
+  chosen: readonly string[];
+  /** The name that a saved filter has so far. */
+  before?: string;
+  state: FilterState;
+  onCancel: () => void;
+  onSubmit: (filter: Filter, chosen: ReadonlySet<string>) => void;
+}
+
+function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, cards }, onCancel, onSubmit }: FilterFormProps) {
+  const [type, setType] = useState(filter.type);
+  const [fallback, setFallback] = useState(filter.default_value ?? "");
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(chosenBefore));
+  const targets = targetsOn(cards);
+  const fitting = targets.filter(({ parameter }) => parameter.type === type);
+  const others = targets.length - fitting.length;
+  const title = (name: string) => titleOfFilter(filters.find((other) => other.name === name) ?? { name, label: "" });
+
+  const validate = (values: FormData): Record<string, string> => {
+    const name = textOf(values, "name").trim();
+    const problem = problemWithValue(type, fallback);
+    return {
+      ...(!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(name)
+        ? { name: "Use letters without accents, digits and underscores. It cannot start with a digit." }
+        : name !== before && filters.some((other) => other.name === name) ? { name: "Another filter has this name." } : {}),
+      ...(problem === undefined ? {} : { default: problem }),
+    };
+  };
+
+  return (
+    <Form
+      validate={validate}
+      onSubmit={(values) => {
+        const fits = new Set(fitting.map(({ key }) => key));
+        onSubmit(
+          { name: textOf(values, "name").trim(), label: textOf(values, "label").trim(), type, default_value: fallback === "" ? null : fallback },
+          new Set([...chosen].filter((key) => fits.has(key))),
+        );
+      }}
+    >
+      <div className={styles.fields}>
+        <TextField name="label" label="Label" optional maxLength={200} autoComplete="off" defaultValue={filter.label} data-autofocus />
+        <TextField
+          name="name"
+          label="Name in the address"
+          autoComplete="off"
+          spellCheck={false}
+          code
+          defaultValue={filter.name}
+          {...(before === undefined ? {} : { hint: "Links with the old name lose their value." })}
+        />
+        <Select
+          name="type"
+          label="Type"
+          options={typeOptions}
+          value={type}
+          onChange={(event) => {
+            const next = event.target.value as ParameterType;
+            setType(next);
+            if (problemWithValue(next, fallback) !== undefined) {
+              setFallback("");
+            }
+          }}
+        />
+        <ValueField key={type} name="default" label="Default" optional type={type} value={fallback} onChange={setFallback} />
+      </div>
+      <fieldset className={styles.targets}>
+        <legend>Parameters that get the value</legend>
+        {fitting.map(({ key, card, parameter, filter: current }) => {
+          const other = current === undefined || current === before ? undefined : filters.find(({ name }) => name === current);
+          return (
+            <Checkbox
+              key={key}
+              name={`target ${key}`}
+              label={`${parameter.label.trim() === "" ? parameter.name : parameter.label} in ${nameOf(card)}`}
+              checked={chosen.has(key)}
+              disabled={other?.locked === true}
+              {...(current === undefined || other === undefined ? {} : { hint: `Has the filter ${title(current)} now.` })}
+              onChange={(event) => {
+                const next = new Set(chosen);
+                if (event.target.checked) {
+                  next.add(key);
+                } else {
+                  next.delete(key);
+                }
+                setChosen(next);
+              }}
+            />
+          );
+        })}
+        {fitting.length === 0 && <p className={styles.note}>No question here has a parameter of this type.</p>}
+        {others > 0 && (
+          <p className={styles.note}>
+            {others === 1 ? "1 parameter has" : `${String(others)} parameters have`} another type. A filter and its parameters have the same type.
+          </p>
+        )}
+      </fieldset>
+      <div>
+        <Button type="submit" variant="primary">{before === undefined ? "Add filter" : "Apply"}</Button>{" "}
+        <Button variant="quiet" onClick={onCancel}>Back</Button>
+      </div>
+    </Form>
+  );
+}

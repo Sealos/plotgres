@@ -27,7 +27,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
 | `GET /api/dashboards`, `GET /api/dashboards/{id}` | any | |
-| `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added |
+| `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
@@ -86,6 +86,36 @@ The `visualization` of a question names columns of its result. Whether the resul
 
 The `status` of a card is `ready`, `no_access` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
 
+### Filters
+
+A filter gives its value to parameters of the questions on the cards. `filters` has them in the order in which they are shown, at most 20:
+
+```json
+{"id": "0f3c…", "name": "since", "label": "From", "type": "date", "default_value": "2026-01-01", "locked": false}
+```
+
+- `id` identifies the filter. `name` is what mappings, runs and the address of the page call it, and no two filters of a dashboard have the same. Types and values are those of [parameters](#parameters). An empty text is no value.
+- A question card has `mappings`, such as `[{"parameter": "ordered_since", "filter": "since"}]`. A parameter has one filter at most, and a filter can have many parameters, all of its own type. Otherwise the answer is 422 `invalid_filter`. A parameter that is declared but not used, in the SQL or in the definition, counts as missing.
+
+To save a dashboard:
+
+- A filter with an `id` changes that one, also its name. A filter without one, or whose `id` is gone because somebody removed it, is new. Leave out `locked`. The names in `mappings` are those of the same request.
+- `known_filters` has the `id` of every filter that the client had loaded. One that is in it but not in `filters` is removed. Every other filter that is missing from `filters` stays, because access can change while somebody edits. So without `known_filters` no filter is removed.
+- If `filters` is absent, they stay as they are, and so do the `mappings` of a card that leaves them out. The `mappings` of a card whose question is hidden or deleted are ignored.
+
+To run a card, send `{"version": 3, "filters": {"since": "2026-02-01"}}`:
+
+- `version` is that of the dashboard which the client shows. If it is not the current one, the answer is 409 `version_conflict`, because the filters, their defaults and their mappings can be others. Load the dashboard again. Without `version`, the card runs with what the dashboard has now.
+- A filter that is absent has its default. Without a default it changes nothing, so the parameter has its own default. The parameters themselves cannot be set.
+- The server checks the values. It answers 422 `unknown_filter` for one that the card does not have, `filter_required` if a required parameter gets no value, and `invalid_parameter_value`.
+- A question can change after a filter was mapped to it. If the question does not use the parameter any more, or the parameter has another type, the card answers 422 `filter_outdated` as long as the filter has a value or the parameter needs one, because its rows would not be filtered.
+
+Some filters act on cards that a person cannot see:
+
+- If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send, and mappings to it are ignored. It goes with the last card that it acts on.
+- An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
+- If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+
 ## Built questions
 
 A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definition` from which the server makes the SQL. The kind never changes. `internal/builder/definition.go` describes the definition and what it means:
@@ -122,7 +152,7 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 
 - Types: `text`, `integer`, `number`, `boolean` (`true` or `false`), `date` (`2026-01-31`), `timestamp` (`2026-01-31 09:30`, optionally with seconds and an offset) and `uuid`. The type validates the value. PostgreSQL infers the type it uses from the SQL, so an ambiguous place needs a cast, such as `{{n}}::int`. It does so for each place separately. Only if it then refuses the query because two expressions with the same parameter are not equal, as in `SELECT` and `GROUP BY`, the name gets one type everywhere.
 - Values are sent as text by name: `{"values": {"since": "2026-02-01"}}`. A parameter that is absent has its default. `null` is NULL, which a required parameter refuses.
-- The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question or a card it is `{"values"}`, or `{}`.
+- The body of `/api/connections/{id}/run` is `{"sql", "parameters", "values"}`. For a saved question it is `{"values"}`, or `{}`. A card has [filters](#filters) instead.
 
 - A value is sent to PostgreSQL once for each place that uses it, so there are limits, also when a question is saved:
   - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
@@ -150,6 +180,11 @@ The `run` routes answer with `application/x-ndjson`: one JSON value in each line
 Problems that are known before the query starts, such as a missing parameter, have an HTTP status and the usual error body instead. Once the query is accepted, the status is 200 whatever happens.
 
 The header `Plotgres-Execution-Id` arrives before the first row, so a slow query can be cancelled with `POST /api/executions/{id}/cancel`. Closing the connection cancels it too. Everyone can cancel their own queries, and administrators those of everyone. Any other query gets 404, as if it did not run. The answer is 204. If another instance runs the query, that one stops it about a second later, unless it ends by itself before.
+
+If a person runs a saved question, or a card with it, while the same version of it with the same values still waits for its first row, it runs only once. This is never so for two people, two questions or two dashboards, for SQL that is not saved, or for an export. Each instance does it for the requests that it gets.
+
+- Both requests get the same execution. The second one gets its answer, with the header, once the query has ended. Cancelling the execution is for both. Closing one connection does not stop it for the other.
+- The rows are kept until the query ends, so a client that reads slowly does not hold up the other. If they need more than about 512 KB of memory, the second request runs the query again, by itself. A client has 30 seconds to read what was kept.
 
 The first row is sent at once, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
 
