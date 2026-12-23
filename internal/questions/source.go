@@ -106,38 +106,53 @@ func above(questionID string) []string {
 
 // checkNested makes sure, in the transaction that saves a question, that the one it reads may be read, and that they make no
 // circle. Changes of what reads what wait for each other, because two together could make one. id is empty for a new
-// question. It locks before the question itself is locked.
-func checkNested(ctx context.Context, tx pgx.Tx, id string, in input) error {
+// question. It locks before the question itself is locked. isNew is whether the question did not read that one before.
+func checkNested(ctx context.Context, tx pgx.Tx, id string, in input) (isNew bool, err error) {
 	if in.Definition == nil || in.Definition.Source.QuestionID == "" {
-		return nil
+		return false, nil
 	}
+	before := above(id)
 	if id != "" {
 		var same bool
 		err := tx.QueryRow(ctx, `
 			SELECT EXISTS (SELECT FROM plotgres.builder_sources b JOIN plotgres.questions q ON q.id = b.question_id
 				WHERE q.id = $1 AND q.connection_id = $2 AND b.source_question_id = $3)`, id, in.ConnectionID, in.Definition.Source.QuestionID).Scan(&same)
 		if err != nil {
-			return fmt.Errorf("find what a question reads: %w", err)
+			return false, fmt.Errorf("find what a question reads: %w", err)
 		}
 		if same { // It can be renamed also while what it reads is away.
-			return nil
+			return false, nil
 		}
 	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres questions that read others', 0))"); err != nil {
-		return fmt.Errorf("lock what questions read: %w", err)
+		return false, fmt.Errorf("lock what questions read: %w", err)
+	}
+	if id != "" {
+		// Those that read this one stand on it, and count too.
+		var readers int
+		err := tx.QueryRow(ctx, `
+			WITH RECURSIVE reader (id, height) AS (
+				SELECT question_id, 1 FROM plotgres.builder_sources WHERE source_question_id = $1
+				UNION
+				SELECT b.question_id, height + 1 FROM reader JOIN plotgres.builder_sources b ON b.source_question_id = reader.id)
+			SELECT coalesce(max(height), 0) FROM reader`, id).Scan(&readers)
+		if err != nil {
+			return false, fmt.Errorf("count the questions that read another one: %w", err)
+		}
+		before = append(make([]string, readers), before...)
 	}
 	// So that it does not become private, or go to the archive, at the same time.
 	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.questions WHERE id = $1 FOR SHARE", in.Definition.Source.QuestionID); err != nil {
-		return fmt.Errorf("lock the question that another one reads: %w", err)
+		return false, fmt.Errorf("lock the question that another one reads: %w", err)
 	}
 	checked := *in.Definition
-	if err := findNested(ctx, tx, server.CurrentUser(ctx), in.ConnectionID, &checked, above(id)...); err != nil {
-		return err
+	if err := findNested(ctx, tx, server.CurrentUser(ctx), in.ConnectionID, &checked, before...); err != nil {
+		return false, err
 	}
 	if problems := builder.CheckSources(checked); problems != nil {
-		return Problems{problems}.APIError(KindBuilder.Editing())
+		return false, Problems{problems}.APIError(KindBuilder.Editing())
 	}
-	return nil
+	return true, nil
 }
 
 // settleReaders is called after a question asks something else: whatever reads it does too, so what is stored for

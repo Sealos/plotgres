@@ -116,7 +116,7 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 	suggestions := []JoinSuggestion{}
 	suggest := func(left use, key, schema, table string, leftColumns, rightColumns []string) {
 		from, to := findTable(c, left.schema, left.table), findTable(c, schema, table)
-		if from == nil || to == nil || isJoined(d, left.alias, schema, table, leftColumns, rightColumns) {
+		if schema == "" || from == nil || to == nil || isJoined(d, left.alias, schema, table, leftColumns, rightColumns) {
 			return
 		}
 		for i := range leftColumns {

@@ -1,8 +1,10 @@
+import { useState } from "react";
+
 import { Button, Checkbox, IconButton, TextField } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { noticesAt } from "./choices";
 import { useBuilding } from "./context";
-import { addFormula, type Arithmetic, changeFormula, type Formula, type FormulaOperand, maxFormulas, maxOperands, newOperand, removeFormula } from "./definition";
+import { addFormula, type Arithmetic, changeFormula, cutName, type Formula, type FormulaOperand, maxFormulas, maxOperands, newOperand, removeFormula } from "./definition";
 import { fieldKey, fieldOf, formulaGroups, tableColumns } from "./fields";
 import own from "./FormulaSection.module.css";
 import { Item } from "./Item";
@@ -48,6 +50,9 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
   const { name, operands } = formula;
   const part = `formulas[${String(index)}]`;
   const change = (changes: Partial<Formula>) => { onChange(changeFormula(definition, index, changes)); };
+  // What uses the formula knows it by its name. So one that is empty or taken stays in the field until it is another one.
+  const [typed, setTyped] = useState<string>();
+  const isFree = (text: string) => text.trim() !== "" && cutName(text) === text && !definition.formulas.some((each, at) => at !== index && each.name === text);
   const words = formulaWords(formula, definition);
   const uses = [...definition.columns, ...definition.filters, ...definition.formulas.flatMap((each) => each.operands)].filter((field) => field.formula === name).length;
   return (
@@ -89,9 +94,18 @@ function FormulaItem({ formula, index }: { formula: Formula; index: number }) {
         name="formula-name"
         label="Name"
         autoComplete="off"
-        value={name}
-        error={noticesAt(problems, `${part}.name`)[0]?.message}
-        onChange={(event) => { change({ name: event.target.value }); }}
+        value={typed ?? name}
+        error={typed === undefined ? noticesAt(problems, `${part}.name`)[0]?.message : `Enter a name that no other formula has. Until then it is ${name}.`}
+        onChange={(event) => {
+          const text = event.target.value;
+          if (isFree(text)) {
+            setTyped(undefined);
+            change({ name: text });
+          } else {
+            setTyped(text);
+          }
+        }}
+        onBlur={() => { setTyped(undefined); }}
       />
     </Item>
   );

@@ -59,7 +59,7 @@ To run a question, a person needs to see all that it reads. It is looked up as t
 
 - **A source that is hidden and one that does not exist give the same answer**, wherever one can be named. `TestHiddenSources` tries every way.
 - **A shared question never reads a private one.** Saving, sharing, moving and giving away are refused if they would lead there, as for the cards of a dashboard. So nothing of a private question gets out through another one, neither its rows nor the names of its columns.
-- One that somebody keeps private and that reads a shared question does not stop its owner from making that one private. The owner is not told, and that question stops.
+- One that somebody keeps private and that reads a shared question does not stop its owner from making that one private. The owner is not told, and that question stops. It can then still be renamed and shared, as if the source was deleted, because a refusal would say that it is not. Nobody gets rows from it who cannot see the source.
 - While a query runs, it ends within about a second when one of the sources goes to the archive or becomes private.
 - **What leaves Plotgres by itself**, such as a public link or an alert, also leaves through a source. So a token cannot change it, and the audit log has its changes for each public dashboard.
 

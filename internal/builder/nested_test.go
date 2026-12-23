@@ -83,6 +83,16 @@ func TestResultAsTable(t *testing.T) {
 		t.Errorf("suggestions = %+v", suggestions)
 	}
 	d.Joins = []Join{suggestions[0].Join}
+	for _, suggestion := range SuggestJoins(c, d) {
+		if suggestion.Join.Schema == "" {
+			t.Errorf("the question is suggested as a table: %+v", suggestion)
+		}
+	}
+	itself := d
+	itself.Joins = []Join{{JoinInner, "source", "again", "", "q1", []string{"customer_id"}, []string{"customer_id"}}}
+	if _, err := Compile(shop(), itself); err == nil {
+		t.Error("a question was joined")
+	}
 	d.Columns = []Column{{Field: field("customers", "country")}, {Field: field("source", "sum_total"), Aggregate: Sum}, {Field: field("customers", "credit"), Aggregate: Sum}}
 	query := mustCompile(t, shop(), d)
 	equal(t, "warnings", len(query.Warnings), 1) // Only the credit of a customer is there for each month.
@@ -113,7 +123,7 @@ func TestSourceProblems(t *testing.T) {
 		missing bool
 	}{
 		"hidden":  {Source{Alias: "source", QuestionID: "q1"}, "The question that is read here does not exist, or you cannot see it.", false},
-		"gone":    {Source{Alias: "source"}, "The question that is read here does not exist any more. Choose another source.", false},
+		"gone":    {Source{Alias: "source"}, "The question that is read here does not exist, or you cannot see it.", false},
 		"both":    {Source{Alias: "source", QuestionID: "q1", Schema: "shop", Table: "orders"}, "The question cannot be combined with a table.", false},
 		"useless": {Source{Alias: "source", QuestionID: "q1", Nested: &Nested{Name: "X", Problem: "is written in SQL"}}, `The question "X" is written in SQL.`, false},
 		"broken":  {reading(broken, nil), `The question "By customer" does not work any more. The column "orders.gone" does not exist, or the connection cannot read it.`, true},

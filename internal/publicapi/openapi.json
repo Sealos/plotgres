@@ -2014,7 +2014,11 @@
       "source": {
         "properties": {
           "alias": {
-            "description": "What the columns call it. Without one, it is the name of the table.",
+            "description": "What the columns call it. Without one, it is the name of the table, or source for a question.",
+            "type": "string"
+          },
+          "question_id": {
+            "description": "Another question of the kind builder on the same connection, in place of schema and table. Its columns have the names that its result has. Its parameters have their defaults, and its row_limit counts.",
             "type": "string"
           },
           "schema": {
@@ -2024,10 +2028,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "schema",
-          "table"
-        ],
         "type": "object"
       },
       "sqlRun": {

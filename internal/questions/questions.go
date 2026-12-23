@@ -694,7 +694,8 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
 				return err
 			}
-			if err := checkNested(ctx, tx, id, in); err != nil {
+			readsAnother, err := checkNested(ctx, tx, id, in)
+			if err != nil {
 				return err
 			}
 			savedID, err := write(ctx, tx, in)
@@ -709,7 +710,7 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 					return err
 				}
 			}
-			if in.Definition != nil && in.Definition.Source.QuestionID != "" {
+			if readsAnother {
 				if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
 					return err
 				}

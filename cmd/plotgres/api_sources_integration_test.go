@@ -128,7 +128,7 @@ func TestAQuestionReadsAnother(t *testing.T) {
 		t.Errorf("after it came back:\n%s", got)
 	}
 	editor.destroy("question", source)
-	if got := message(editor, run); !strings.Contains(got, "does not exist any more") {
+	if got := message(editor, run); !strings.Contains(got, "does not exist, or you cannot see it") {
 		t.Errorf("without the source, the editor reads %q", got)
 	}
 	gone := editor.send("GET", "/api/questions/"+reader, nil).want(http.StatusOK).decode()["definition"].(object)
@@ -166,6 +166,8 @@ func TestWhatCannotBeASource(t *testing.T) {
 		chain = append(chain, editor.build(id, with(countItems, "source", readingFrom(chain[len(chain)-1]))))
 	}
 	refused("too many", create(id, chain[5]), "at most 5 questions")
+	refused("too many with those above", editor.send("PUT", "/api/questions/"+chain[0],
+		builtOn(id, with(countItems, "source", readingFrom(editor.build(id, countItems))), "version", 1)), "at most 5 questions")
 	for _, question := range []string{chain[0], chain[2]} {
 		circle := with(countItems, "source", readingFrom(question))
 		refused("a circle", editor.send("PUT", "/api/questions/"+chain[0], builtOn(id, circle, "version", 1)), "")
@@ -296,7 +298,30 @@ func TestSourcesStayPrivate(t *testing.T) {
 	if ended() != 1 {
 		t.Error("the query of a colleague goes on after the source became private")
 	}
-	colleague.send("POST", "/api/questions/"+theirs+"/run", object{}).wantError(http.StatusUnprocessableEntity, "invalid_definition")
+	run := "/api/questions/" + theirs + "/run"
+	colleague.send("POST", run, object{}).wantError(http.StatusUnprocessableEntity, "invalid_definition")
+	// They can still rename and share it, as if the source was deleted: a refusal would say that it is not.
+	colleague.send("PUT", "/api/questions/"+theirs, builtOn(id, on(shared), "name", "Renamed", "version", 1)).want(http.StatusOK)
+	colleague.send("POST", "/api/library/move", moveTo(library.Top, ref("question", theirs))).want(http.StatusNoContent)
+	if got := colleague.send("POST", run, object{}).failure(); !strings.Contains(got, "does not exist, or you cannot see it") {
+		t.Errorf("the colleague reads %q", got)
+	}
+}
+
+// The new owner of a dashboard gets a copy of a question that something else of the old one reads.
+func TestSourcesOfTheOldOwnerStay(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	owner, colleague := a.sql(id, "Owner"), a.sql(id, "Colleague")
+	source := owner.build(id, countItems, "folder_id", library.Personal)
+	reader := owner.build(id, with(countItems, "source", readingFrom(source)), "folder_id", library.Personal)
+	board := owner.dashboardIn(library.Personal, cardFor(source))
+	owner.send("POST", "/api/library/transfer", with(these(ref("dashboard", board)), "owner_id", colleague.id, "with_questions", true)).want(http.StatusNoContent)
+	owner.runAt("/api/questions/"+reader+"/run", object{})
+	card := cardsOf(colleague.send("GET", "/api/dashboards/"+board, nil).want(http.StatusOK).decode())[0]
+	colleague.runAt("/api/dashboards/"+board+"/cards/"+card["id"].(string)+"/run", object{})
 }
 
 func TestSourcesOfWhatIsPublic(t *testing.T) {

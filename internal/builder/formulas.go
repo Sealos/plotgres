@@ -138,7 +138,7 @@ func (b *compiler) term(part string, o FormulaOperand) *term {
 			b.fail(part+".number", "must be a number, such as 12.5")
 			return nil
 		}
-		if o.Alias != "" || o.Column != "" || o.Formula != "" || len(o.JSONPath) > 0 {
+		if o.Alias != "" || o.Column != "" || o.Formula != "" || len(o.JSONPath) > 0 || o.JSONType != "" || o.JSONLenient {
 			b.fail(part+".number", "cannot be combined with a column")
 			return nil
 		}

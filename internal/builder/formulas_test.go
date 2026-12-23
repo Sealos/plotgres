@@ -104,6 +104,7 @@ func TestFormulaProblems(t *testing.T) {
 		"an operator first": {[]Formula{{"f", []FormulaOperand{other, other}}}, "Formula 1: The operator must be empty for the first value."},
 		"by zero":           {[]Formula{{"f", []FormulaOperand{price, constant("-0.00", Divide)}}}, "Formula 1: The number must not be zero, because nothing can be divided by it."},
 		"SQL":               {[]Formula{{"f", []FormulaOperand{price, constant("1); DROP TABLE x; --", Times)}}}, "Formula 1: The number must be a number, such as 12.5."},
+		"a type":            {[]Formula{{"f", []FormulaOperand{price, {Operator: Times, Number: "1", Field: Field{JSONType: JSONNumber}}}}}, "Formula 1: The number cannot be combined with a column."},
 		"an exponent":       {[]Formula{{"f", []FormulaOperand{price, constant("1e9", Times)}}}, "Formula 1: The number must be a number, such as 12.5."},
 		"a line break":      {[]Formula{{"f", []FormulaOperand{price, constant("1\n", Times)}}}, "Formula 1: The number must be a number, such as 12.5."},
 		"a missing column":  {[]Formula{{"f", []FormulaOperand{price, value("items", "gone", Times)}}}, `The column "items.gone" does not exist, or the connection cannot read it.`},

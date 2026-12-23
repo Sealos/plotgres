@@ -1073,7 +1073,12 @@ it("calculates between columns once somebody asks for it", async () => {
       columns: [{ aggregate: "count" }, { formula: "id_times_1_19", aggregate: "sum" }],
     });
   });
-  press("Remove the formula id_times_1_19");
+  const name = screen.getByRole("textbox", { name: "Name" });
+  fireEvent.change(name, { target: { value: "" } });
+  expect(screen.getByText("Enter a name that no other formula has. Until then it is id_times_1_19.")).toBeDefined();
+  fireEvent.change(name, { target: { value: "gross" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ formulas: [{ name: "gross", operands: [{ column: "id", formula: "" }, {}] }], columns: [{ formula: "" }, { formula: "gross" }] }); });
+  press("Remove the formula gross");
   await waitFor(() => { expect(ran().at(-1)).toMatchObject({ formulas: [], columns: [{ aggregate: "count" }] }); });
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a filter" }));
 });

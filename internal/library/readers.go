@@ -38,18 +38,20 @@ func withReaders(ctx context.Context, db access.DB, ids []string) ([]string, err
 
 // CheckReaders refuses a change after which a question would read a private one that not everybody can see who sees it. A
 // private question of somebody else that reads a changed one is no reason: nobody may learn that it exists, and it only
-// stops working. It does not matter whether one of them is in the archive, because both can come back.
+// stops working. Neither is a source that the user cannot see: the question that reads it stopped already, and whoever
+// may not see something must not learn that it is private and not deleted. It does not matter whether one of them is in the archive, because both can come back.
 func CheckReaders(ctx context.Context, tx pgx.Tx, user server.User, changed ...string) error {
 	var (
-		sourceID, source, sourceOwner, reader string
-		found                                 bool
+		sourceID, source, reader string
+		found                    bool
 	)
 	rows, _ := tx.Query(ctx, `
-		SELECT s.id::text, s.name, `+OwnerOf("s")+`::text, r.name
+		SELECT s.id::text, s.name, r.name
 		FROM plotgres.builder_sources b JOIN plotgres.questions s ON s.id = b.source_question_id JOIN plotgres.questions r ON r.id = b.question_id
 		WHERE s.folder_id IS NULL AND (r.id = ANY ($1) AND `+OwnerOf("r")+` <> `+OwnerOf("s")+` OR r.folder_id IS NOT NULL AND (s.id = ANY ($1) OR r.id = ANY ($1)))
-		ORDER BY lower(s.name), lower(r.name), r.id LIMIT 1`, changed)
-	_, err := pgx.ForEachRow(rows, []any{&sourceID, &source, &sourceOwner, &reader}, func() error { found = true; return nil })
+			AND ($2 OR `+OwnerOf("s")+` = $3)
+		ORDER BY lower(s.name), lower(r.name), r.id LIMIT 1`, changed, user.Role == server.RoleAdministrator && user.Link == nil, user.PersonID())
+	_, err := pgx.ForEachRow(rows, []any{&sourceID, &source, &reader}, func() error { found = true; return nil })
 	if err != nil {
 		return fmt.Errorf("look for questions that read private ones: %w", err)
 	}
@@ -57,10 +59,7 @@ func CheckReaders(ctx context.Context, tx pgx.Tx, user server.User, changed ...s
 		return nil
 	}
 	message := fmt.Sprintf("%s reads the private question %s. Move both together, or choose another source.", reader, source)
-	switch {
-	case !MaySee(user, Personal, sourceOwner): // Its name is hidden.
-		message = fmt.Sprintf("%s reads a question that is private to somebody else. Choose another source there first.", reader)
-	case slices.Contains(changed, sourceID):
+	if slices.Contains(changed, sourceID) {
 		message = fmt.Sprintf("%s reads %s, which would be private. Move both together, or choose another source there.", reader, source)
 	}
 	return &server.APIError{Status: http.StatusConflict, Code: "reads_private", Message: message}

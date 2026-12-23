@@ -12,6 +12,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -119,7 +120,8 @@ func (s *Service) describe(ctx context.Context, tx pgx.Tx, id string) (*body, er
 	if b.LastRun != nil && !mayEdit && user.ID != state.Owner.ID {
 		b.LastRun.Error = nil
 	}
-	if allowed {
+	// Whoever may not see what the question reads does not get its rows, and not their number either.
+	if allowed && (q.Definition == nil || builder.CheckSources(*q.Definition) == nil) {
 		if periods := q.Periods(); len(periods) > 0 {
 			now, err := s.calendars.Of(ctx, tx, q.Connection.ID)
 			if err != nil {

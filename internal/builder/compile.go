@@ -459,6 +459,8 @@ func (b *compiler) relation(part, alias, schema, table string, r relation) strin
 	// schemas of Plotgres that have another name, but the catalog recognises them.
 	if strings.HasPrefix(schema, "pg_") || schema == "information_schema" || schema == "plotgres" {
 		b.fail(part+".schema", "is not available in the query builder")
+	} else if schema == "" && part != "source" { // Only the source can be a question.
+		b.failMissing(part+".table", table)
 	} else if r.table = findTable(b.catalog, schema, table); r.table == nil && (part != "source" || !b.lacksSource()) {
 		b.failMissing(part+".table", schema+"."+table)
 	}

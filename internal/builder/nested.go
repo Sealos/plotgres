@@ -37,13 +37,11 @@ const sourceQuestion = "source.question_id"
 func CheckSource(source Source) Errors {
 	message := ""
 	switch {
-	case source.QuestionID == "" && source.Table == "": // What was read was deleted for good.
-		message = "that is read here does not exist any more. Choose another source"
+	case source.QuestionID == "" && source.Table == "", source.QuestionID != "" && source.Table == "" && source.Schema == "" && source.Nested == nil:
+		message = "that is read here does not exist, or you cannot see it" // The same for one that was deleted for good.
 	case source.QuestionID == "":
 	case source.Table != "" || source.Schema != "":
 		message = "cannot be combined with a table"
-	case source.Nested == nil:
-		message = "that is read here does not exist, or you cannot see it"
 	case source.Nested.Problem != "":
 		message = strconv.Quote(source.Nested.Name) + " " + source.Nested.Problem
 	}
@@ -262,7 +260,14 @@ func (b *compiler) resultColumn(c Column, e expression, types map[uint32]catalog
 	if c.EachElement {
 		// The catalog does not have the OID of what an array contains. As a domain, it can do only what any type of its
 		// category can, because it can be one.
-		id := uint32(firstMadeUp + len(types)) //nolint:gosec // There are few.
+		id := uint32(firstMadeUp)
+		for { // The question below, and the columns before this one, can have some too.
+			_, isBelow := b.catalog.Types[id]
+			if _, isHere := types[id]; !isBelow && !isHere {
+				break
+			}
+			id++
+		}
 		result.TypeOID, types[id] = id, catalog.Type{Category: e.t.element, Values: e.t.values, Base: name, Innermost: name}
 		return result
 	}

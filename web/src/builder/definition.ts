@@ -694,7 +694,7 @@ export function changeFormula(definition: Definition, at: number, changes: Parti
   if (changes.name === undefined && formula.name === formulaName(formula.operands, others)) {
     next.name = formulaName(next.operands, others);
   }
-  const renamed = <T extends Field>(field: T): T => (field.formula === formula.name ? { ...field, formula: next.name } : field);
+  const renamed = <T extends Field>(field: T): T => (field.formula !== "" && field.formula === formula.name ? { ...field, formula: next.name } : field);
   return {
     ...definition,
     formulas: definition.formulas.map((each, index) => (index === at ? next : { ...each, operands: each.operands.map(renamed) })),
