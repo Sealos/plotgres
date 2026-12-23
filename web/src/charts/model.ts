@@ -124,6 +124,8 @@ export interface SeriesChart {
   summarizeFor: Period | undefined;
   labels: boolean;
   goals: readonly Goal[];
+  /** Whether a legend names the series, as far as there are several. */
+  legend: boolean;
   /** That of `right` is empty without an axis there. */
   titles: { x: string; y: string; right: string };
   limits: { min: number | undefined; max: number | undefined };
@@ -1016,6 +1018,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       rows,
       labels: spec.labels === true,
       goals: goals.goals,
+      legend: spec.legend !== false,
       titles: { x: spec.xTitle ?? "", ...axisTitles(series, spec.yTitle ?? "", spec.right?.title ?? "") },
       limits: limitsOf(spec, type, goals.goals),
       format,

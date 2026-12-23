@@ -165,7 +165,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
               >
                 <span className={styles.key} data-mark={mark} style={{ color: `var(--chart-${String(color)})` }} />
                 <span className={styles.entry}>{name}</span>
-                {detail !== undefined && <span className={styles.detail}>({detail})</span>}
+                {detail !== undefined && <span className={styles.detail}>({width > 0 && width < 260 ? "right" : detail})</span>}
                 {pie?.labels === true && <span className={styles.amount}>{pie.format.number(pie.slices[index]?.text ?? "")}</span>}
                 {pie !== undefined && <span className={styles.share}>{shareOf(key)}</span>}
               </button>

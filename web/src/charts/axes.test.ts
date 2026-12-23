@@ -60,6 +60,12 @@ describe("two axes", () => {
     expect(drawn(sales, { ...both, yTitle: "Euros", right: { title: "Share" } }).axes).toMatchObject([{ name: "Euros" }, { name: "Share" }]);
   });
 
+  it("leave their names to the legend where there is little room", () => {
+    const names = (spec: ChartSpec) => [seriesOption(ready(sales, spec).chart, new Set(), colors, 200, false, 80).yAxis].flat().map((axis) => axis?.name);
+    expect(names(both)).toEqual([undefined, undefined]);
+    expect(names({ ...both, legend: false })).toEqual(["revenue", "rate"]);
+  });
+
   it("tell lines apart without colours", () => {
     const { series } = drawn(sales, { ...both, type: "line" });
     expect(series.map(({ lineStyle }) => lineStyle?.type)).toEqual([undefined, "dotted"]);

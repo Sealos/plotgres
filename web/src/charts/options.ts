@@ -207,7 +207,7 @@ export function seriesOption(
     useUTC: true,
     grid: { top: chart.goals.length > 0 ? 18 : 12, right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
     xAxis: horizontalAxis(chart, colors, width),
-    yAxis: verticalAxes(chart, series, colors, splitNumber, height),
+    yAxis: verticalAxes(chart, series, colors, splitNumber, width, height),
     tooltip: {
       ...tooltipBox,
       trigger: type === "scatter" ? "item" : "axis",
@@ -256,7 +256,7 @@ export function seriesOption(
 }
 
 /** The axis on the left, and the one on the right if there is one. `series` are those that are visible. */
-function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: ChartColors, splitNumber: number, height: number): NonNullable<ChartOption["yAxis"]> {
+function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: ChartColors, splitNumber: number, width: number, height: number): NonNullable<ChartOption["yAxis"]> {
   // Lengths and areas must start at zero to be compared. Positions need not.
   const { fromZero } = kindOf(chart.type);
   const shownOn = (right: boolean) => [
@@ -273,7 +273,9 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
     axisTick: { show: false },
     splitLine: { lineStyle: { color: colors.line } },
   });
-  const { format, limits, titles } = chart;
+  const { format, limits } = chart;
+  // Two names beside a small chart take the room of its marks. The legend has them too.
+  const titles = chart.titles.right !== "" && chart.legend && width < smallWidth ? { y: "", right: "" } : chart.titles;
   const single = () => {
     const { numbers, ends } = verticalAxis(shownOn(false), fromZero, limits);
     const { label, ...interval } = numberAxis(numbers, fromZero, format);
@@ -298,6 +300,9 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
   ];
 }
 
+/** Below this many pixels, a chart with two axes or a goal says only what is needed. */
+export const smallWidth = 280;
+
 /** Beside each other as long as possible: at the start and the end, above and below the line. */
 const goalPlaces = ["insideStartTop", "insideEndTop", "insideStartBottom", "insideEndBottom"] as const;
 
@@ -314,7 +319,8 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
     // Readable also over the marks.
     textBorderColor: colors.surface,
     textBorderWidth: 3,
-    width: Math.max(width * 0.42, 60),
+    // Two of them share the width between the axes.
+    width: Math.max((width - 110) * 0.45, 36),
     overflow: "truncate" as const,
   };
   const base = { silent: true, animation: false, z: 4, tooltip: { show: false }, ...(right ? { yAxisIndex: 1 } : {}) };
@@ -328,7 +334,7 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
         // A line across the chart does not count for the ends of an axis, and a point does.
         data: [[at(0), numbers[0] ?? null]],
         showSymbol: false,
-        markLine: { silent: true, animation: false, symbol: "none", data: [{ yAxis: numbers[0] ?? 0 }], lineStyle, label: { ...label, position: place, formatter: () => `${goal.label}: ${goal.format.number(constant)}` } },
+        markLine: { silent: true, animation: false, symbol: "none", data: [{ yAxis: numbers[0] ?? 0 }], lineStyle, label: { ...label, position: place, formatter: () => (width < smallWidth ? goal.label : `${goal.label}: ${goal.format.number(constant)}`) } },
       },
     ];
   }
