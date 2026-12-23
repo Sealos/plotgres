@@ -343,7 +343,7 @@ Keep the encryption key for as long as you keep a backup.
 
 ## Without Docker
 
-From version 0.3.0 on, each [release](https://github.com/Sealos/plotgres/releases) also has Plotgres as a single program, for Linux and macOS, on amd64 and arm64. It is the same program as in the image, with the web app inside. It needs [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), so first create the role and the database as described there.
+From version 0.3.0 on, each [release](https://github.com/Sealos/plotgres/releases) also has Plotgres as a single program, for Linux on amd64 and arm64, and for Macs with Apple silicon. It is the same program as in the image, with the web app inside. It needs [a PostgreSQL that you already have](#with-a-postgresql-you-already-have), so first create the role and the database as described there.
 
 This part is for a Linux with systemd, such as Debian, Ubuntu or Fedora, and asks for `curl`, `openssl` and `sudo`. For a Mac, see [macOS](#macos).
 
@@ -532,10 +532,10 @@ This keeps the data in your PostgreSQL, which you can [delete as well](#remove),
 
 ### macOS
 
-This is for trying Plotgres on a Mac, in a terminal. `plotgres_darwin_arm64` is for Macs with Apple silicon, `plotgres_darwin_amd64` for those with Intel. Use an empty folder:
+This is for trying Plotgres on a Mac, in a terminal. It needs a Mac with Apple silicon. For one with Intel, use [Docker](#with-a-new-postgresql). Use an empty folder:
 
 ```sh
-name=plotgres_darwin_$(uname -m | sed 's/x86_64/amd64/')
+name=plotgres_darwin_arm64
 from=https://github.com/Sealos/plotgres/releases/latest/download
 curl --fail --location --remote-name-all "$from/$name.tar.gz" "$from/SHA256SUMS" &&
   shasum -a 256 --check --ignore-missing SHA256SUMS && tar -xzf "$name.tar.gz"

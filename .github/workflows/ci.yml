@@ -381,7 +381,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: darwin_amd64, runner: macos-15-intel }
           - { platform: darwin_arm64, runner: macos-15 }
     steps: *try-program
 

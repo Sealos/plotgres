@@ -523,7 +523,7 @@ Each image comes with a list of its contents and a record of how it was built. I
 
 ## Programs without Docker
 
-`scripts/build-programs.sh` builds an archive for each of Linux and macOS, on amd64 and arm64, with the program, the licences and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. `push-image` compares them. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
+`scripts/build-programs.sh` builds an archive for Linux on amd64 and arm64 and for macOS on arm64, with the program, the licences and `cmd/plotgres/README.txt`, and the file `SHA256SUMS`. It uses the `Dockerfile` of the image, so the program for Linux is the same file as in the image, byte for byte. `push-image` compares them. Everything is made in images with a fixed digest, and the times in the archive are that of the commit, so everybody who builds the same commit with the same version gets the same archive.
 
 `plotgres version` prints the version. It comes from the build argument `VERSION`, the tag. Everything that is not a release says `development`.
 

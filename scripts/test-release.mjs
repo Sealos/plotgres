@@ -86,7 +86,7 @@ const server = createServer((request, response) => {
 });
 
 const folder = mkdtempSync(join(tmpdir(), "plotgres-release-"));
-const archives = ["darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64"].map((platform) => `plotgres_${platform}.tar.gz`);
+const archives = ["darwin_arm64", "linux_amd64", "linux_arm64"].map((platform) => `plotgres_${platform}.tar.gz`);
 const build = (text) => {
   const sums = archives.map((name) => {
     const content = `${text} ${name}`;

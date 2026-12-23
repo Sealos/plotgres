@@ -18,7 +18,7 @@ version=$1
 folder=$2
 shift 2
 if [[ $# -eq 0 ]]; then
-	set -- linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+	set -- linux/amd64 linux/arm64 darwin/arm64
 fi
 if [[ -n $(ls -A "$folder" 2>/dev/null) ]]; then
 	echo "$folder is not empty." >&2

@@ -19,7 +19,7 @@ if [[ "${1:-} $#" != "find 2" && "${1:-} $#" != "attach 3" && "${1:-} $#" != "pu
 fi
 tag=$2
 export GH_REPO=Sealos/plotgres
-expected=(SHA256SUMS plotgres_darwin_amd64.tar.gz plotgres_darwin_arm64.tar.gz plotgres_linux_amd64.tar.gz plotgres_linux_arm64.tar.gz)
+expected=(SHA256SUMS plotgres_darwin_arm64.tar.gz plotgres_linux_amd64.tar.gz plotgres_linux_arm64.tar.gz)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
