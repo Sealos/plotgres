@@ -33,8 +33,14 @@ type lateRequest struct {
 	make func(l *lateScene, who *person) request
 	// private is whether it is about a question or a dashboard of someone else, who can make that private.
 	private bool
-	// needs is whether it needs the access to the connection, if policies does not say so.
-	needs bool
+	// needs is the level on the connection that it needs, if policies does not say so.
+	needs access.Level
+	// role is that of the sender, if it is not the lowest one that may use the route.
+	role server.Role
+	// more are losses, besides those that follow from the rest.
+	more []loss
+	// password is whether it checks a password first, which nobody has who is not active.
+	password bool
 	// change is for a route that works only with another configuration.
 	change func(*config.Config)
 }
@@ -44,6 +50,8 @@ type lateScene struct {
 	connection string // of everyone who sends a request
 	other      *person
 	second     *pgx.Conn // to the metadata
+	mail       *testsmtp.Server
+	slack      *testslack.Server
 }
 
 // ask is a request that needs only what exists already.
@@ -60,6 +68,27 @@ func onQuestion(path string, body any) func(*lateScene, *person) request {
 		l.admin.schedule(id, daily)
 		return request{"/api/questions/" + id + path, body}
 	}
+}
+
+// onStored is about the stored result of a question.
+func onStored(path string) func(*lateScene, *person) request {
+	return func(l *lateScene, who *person) request {
+		r := onQuestion(path, object{"stored": true})(l, who)
+		l.admin.see(strings.Split(r.path, "/")[3])
+		return r
+	}
+}
+
+func (l *lateScene) built() string {
+	l.t.Helper()
+	return l.admin.send("POST", "/api/questions", builtOn(l.connection, countItems)).want(http.StatusCreated).id()
+}
+
+// running returns the identifier of a query of someone.
+func (l *lateScene) running(who *person) string {
+	l.t.Helper()
+	return scan[string](l.t, l.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, status)
+		VALUES (gen_random_uuid(), $1, $2, 'sql', 'SELECT 1', 'running') RETURNING id::text`, who.id, l.connection)
 }
 
 func onDashboard(path string, body any) func(*lateScene, *person) request {
@@ -126,8 +155,20 @@ func withSlack(method string, body any) func(*lateScene, *person) request {
 	}
 }
 
+const (
+	demote   = "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1"
+	noGrant  = "UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1"
+	lowGrant = "UPDATE plotgres.connection_grants SET access = 'view' WHERE user_id = $1"
+)
+
+// noCards is for what sends a dashboard to others. Whoever may see none of its cards has nothing to send.
+var noCards = []loss{{"no access to the cards", noGrant, []int{http.StatusUnprocessableEntity}}}
+
 const nobodySignedIn = "Nobody is signed in there, so there is no access to lose."
 
+// lateRequests has every route that changes something. If one does different things, there is another request
+// with a colon after the route. Whoever loses the access to a question or a dashboard can still stop, pause and
+// delete their own alerts, reports and links, so these lose only the session and the role.
 var lateRequests = map[string]lateRequest{
 	"POST /api/setup":                         {not: nobodySignedIn},
 	"POST /api/session":                       {not: nobodySignedIn},
@@ -145,7 +186,7 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/public/cards/{key}/run":        {not: "A link takes the place of the session: see TestVisitorsStopWithTheLink."},
 
 	"PATCH /api/account": {make: ask("/api/account", object{"name": "Changed"})},
-	"PUT /api/account/password": {make: func(l *lateScene, who *person) request {
+	"PUT /api/account/password": {password: true, make: func(l *lateScene, who *person) request {
 		const password = "a long enough password"
 		l.admin.send("PUT", "/api/users/"+who.id+"/password", object{"password": password}).want(http.StatusNoContent)
 		*who = *who.again(rand.Text()) // That ended the first session.
@@ -207,9 +248,20 @@ var lateRequests = map[string]lateRequest{
 	"PUT /api/questions/{id}": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/questions/" + l.question(l.connection, "SELECT 1"), questionOn(l.connection, "SELECT 2", "version", 1)}
 	}},
-	"DELETE /api/questions/{id}":           {private: true, make: onQuestion("", nil)},
-	"POST /api/questions/{id}/run":         {private: true, make: onQuestion("/run", object{})},
-	"POST /api/questions/{id}/export":      {private: true, make: onQuestion("/export", object{})},
+	"DELETE /api/questions/{id}":                       {private: true, make: onQuestion("", nil)},
+	"POST /api/questions/{id}/run":                     {private: true, make: onQuestion("/run", object{})},
+	"POST /api/questions/{id}/export":                  {private: true, make: onQuestion("/export", object{})},
+	"POST /api/questions/{id}/run: a stored result":    {private: true, make: onStored("/run")},
+	"POST /api/questions/{id}/export: a stored result": {private: true, make: onStored("/export")},
+	"POST /api/questions: a built one": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/questions", builtOn(l.connection, countItems)}
+	}},
+	"PUT /api/questions/{id}: a built one": {private: true, make: func(l *lateScene, _ *person) request {
+		return request{"/api/questions/" + l.built(), builtOn(l.connection, countItems, "name", "New", "version", 1)}
+	}},
+	"POST /api/questions/{id}/run: a built one": {private: true, make: func(l *lateScene, _ *person) request {
+		return request{"/api/questions/" + l.built() + "/run", object{}}
+	}},
 	"PUT /api/questions/{id}/schedule":     {private: true, make: onQuestion("/schedule", weekly()["schedule"])},
 	"DELETE /api/questions/{id}/schedule":  {private: true, make: onQuestion("/schedule", nil)},
 	"POST /api/questions/{id}/alerts":      {private: true, make: onQuestion("/alerts", returnsRows)},
@@ -223,17 +275,17 @@ var lateRequests = map[string]lateRequest{
 	}},
 	"DELETE /api/dashboards/{id}":                   {private: true, make: onDashboard("", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {private: true, make: onDashboard("/cards/{card}/run", object{})},
-	"POST /api/dashboards/{id}/share-links":         {private: true, make: onDashboard("/share-links", object{})},
-	"POST /api/dashboards/{id}/reports":             {private: true, make: onDashboard("/reports", weekly())},
-	"POST /api/dashboards/{id}/reports/test":        {private: true, make: onDashboard("/reports/test", weekly())},
-	"POST /api/dashboards/{id}/reports/preview":     {private: true, make: onDashboard("/reports/preview", weekly())},
+	"POST /api/dashboards/{id}/share-links":         {private: true, more: noCards, make: onDashboard("/share-links", object{})},
+	"POST /api/dashboards/{id}/reports":             {private: true, more: noCards, make: onDashboard("/reports", weekly())},
+	"POST /api/dashboards/{id}/reports/test":        {private: true, more: noCards, make: onDashboard("/reports/test", weekly())},
+	"POST /api/dashboards/{id}/reports/preview":     {private: true, more: noCards, make: onDashboard("/reports/preview", weekly())},
 
-	"PUT /api/alerts/{id}":          {private: true, needs: true, make: onAlert("", with(returnsRows, "name", "Changed"))},
+	"PUT /api/alerts/{id}":          {private: true, needs: access.View, make: onAlert("", with(returnsRows, "name", "Changed"))},
 	"DELETE /api/alerts/{id}":       {make: onAlert("", nil)},
 	"POST /api/alerts/{id}/mute":    {make: onAlert("/mute", object{"until": time.Now().Add(time.Hour)})},
 	"POST /api/alerts/{id}/pause":   {make: onAlert("/pause", nil)},
 	"POST /api/alerts/{id}/resume":  {make: onAlert("/resume", nil)},
-	"PUT /api/reports/{id}":         {private: true, make: onReport("", weekly("name", "Changed"))},
+	"PUT /api/reports/{id}":         {private: true, more: noCards, make: onReport("", weekly("name", "Changed"))},
 	"DELETE /api/reports/{id}":      {make: onReport("", nil)},
 	"POST /api/reports/{id}/pause":  {make: onReport("/pause", nil)},
 	"POST /api/reports/{id}/resume": {make: onReport("/resume", nil)},
@@ -243,20 +295,20 @@ var lateRequests = map[string]lateRequest{
 	"DELETE /api/folders/{id}":  {make: onFolder(nil)},
 	"POST /api/library/move":    {private: true, make: onItem("/api/library/move", object{"folder_id": library.Top})},
 	"POST /api/library/archive": {private: true, make: onItem("/api/library/archive", object{})},
-	"POST /api/library/restore": {private: true, needs: true, make: func(l *lateScene, _ *person) request {
+	"POST /api/library/restore": {private: true, needs: access.SQL, make: func(l *lateScene, _ *person) request {
 		id := l.question(l.connection, "SELECT 1")
 		l.admin.send("DELETE", "/api/questions/"+id, nil).want(http.StatusNoContent)
 		return request{"/api/library/restore", these(ref("question", id))}
 	}},
-	"POST /api/library/delete": {needs: true, make: func(l *lateScene, who *person) request {
+	"POST /api/library/delete": {needs: access.SQL, make: func(l *lateScene, who *person) request {
 		id := who.questionIn("", l.connection)
 		who.send("DELETE", "/api/questions/"+id, nil).want(http.StatusNoContent)
 		return request{"/api/library/delete", these(ref("question", id))}
 	}},
-	"POST /api/library/transfer": {needs: true, make: func(l *lateScene, who *person) request {
+	"POST /api/library/transfer": {needs: access.SQL, make: func(l *lateScene, who *person) request {
 		return request{"/api/library/transfer", with(these(ref("question", who.questionIn("", l.connection))), "owner_id", l.other.id)}
 	}},
-	"POST /api/library/transfer/preview": {needs: true, make: func(l *lateScene, who *person) request {
+	"POST /api/library/transfer/preview": {needs: access.SQL, make: func(l *lateScene, who *person) request {
 		return request{"/api/library/transfer/preview", these(ref("question", who.questionIn("", l.connection)))}
 	}},
 	"POST /api/library/favourite": {private: true, make: func(l *lateScene, _ *person) request {
@@ -272,9 +324,12 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/schedules/{id}/resume": {make: onSchedule("/resume", func(*lateScene) any { return nil })},
 	"PUT /api/schedules/{id}/owner":   {make: onSchedule("/owner", func(l *lateScene) any { return object{"owner_id": l.other.id} })},
 	"POST /api/executions/{id}/cancel": {make: func(l *lateScene, who *person) request {
-		return request{"/api/executions/" + scan[string](l.t, l.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, kind, sql, status)
-			VALUES (gen_random_uuid(), $1, $2, 'sql', 'SELECT 1', 'running') RETURNING id::text`, who.id, l.connection) + "/cancel", nil}
+		return request{"/api/executions/" + l.running(who) + "/cancel", nil}
 	}},
+	"POST /api/executions/{id}/cancel: of someone else": {role: server.RoleAdministrator, more: []loss{{"lower role", demote, []int{http.StatusNotFound}}},
+		make: func(l *lateScene, _ *person) request {
+			return request{"/api/executions/" + l.running(l.other) + "/cancel", nil}
+		}},
 	"DELETE /api/share-links/{id}": {make: func(l *lateScene, who *person) request {
 		_, id := who.share(l.dashboard(cardFor(l.question(l.connection, "SELECT 1")))["id"].(string), object{})
 		return request{"/api/share-links/" + id, nil}
@@ -298,25 +353,41 @@ type loss struct {
 // losses returns those that matter for a request.
 func (request lateRequest) losses(p policy) []loss {
 	const refused, hidden = http.StatusForbidden, http.StatusNotFound
+	deactivated := []int{http.StatusUnauthorized}
+	if p.role == server.Administrator || request.password {
+		deactivated = append(deactivated, refused) // Some check the role, or the password, before the session.
+	}
+	level := p.level
+	if request.needs != "" {
+		level = request.needs
+	}
 	all := []loss{
-		// Where only administrators may do something, their role is checked before the session.
-		{"deactivated", "UPDATE plotgres.users SET active = false WHERE id = $1", []int{http.StatusUnauthorized, refused}},
+		{"deactivated", "UPDATE plotgres.users SET active = false WHERE id = $1", deactivated},
 		{"signed out", "DELETE FROM plotgres.sessions WHERE user_id = $1", []int{http.StatusUnauthorized}},
 		{"expired", expire, []int{http.StatusUnauthorized}},
 		{"not used", neglect, []int{http.StatusUnauthorized}},
 	}
 	if p.role != server.SignedIn {
-		all = append(all, loss{"lower role", "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1", []int{refused}})
+		all = append(all, loss{"lower role", demote, []int{refused}})
 	}
-	if p.level != "" || request.needs {
-		all = append(all, loss{"no access", "UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1", []int{hidden}})
+	if level != "" {
+		all = append(all, loss{"no access", noGrant, []int{hidden}})
+	}
+	if level != "" && level != access.View {
+		all = append(all, loss{"lower level", lowGrant, []int{refused}})
 	}
 	if request.private {
 		all = append(all, loss{"private to others", `
 			WITH questions AS (UPDATE plotgres.questions SET folder_id = NULL, owner_id = created_by WHERE created_by <> $1)
 			UPDATE plotgres.dashboards SET folder_id = NULL, owner_id = created_by WHERE created_by <> $1`, []int{hidden}})
 	}
-	return all
+	return append(all, request.more...)
+}
+
+// routeOf returns the route of a request, without what comes after the colon.
+func routeOf(name string) string {
+	route, _, _ := strings.Cut(name, ": ")
+	return route
 }
 
 // Whoever loses what a request needs while it is on its way changes nothing any more. Every route
@@ -339,7 +410,7 @@ func TestLateRequestsDoNothing(t *testing.T) {
 	}
 	groups := make([][]string, 6)
 	for i, name := range slices.Sorted(maps.Keys(lateRequests)) {
-		if !known[name] {
+		if !known[routeOf(name)] {
 			t.Errorf("%s does not exist, or changes nothing", name)
 		} else if lateRequests[name].make != nil {
 			groups[i%len(groups)] = append(groups[i%len(groups)], name)
@@ -362,12 +433,13 @@ func TestLateRequestsDoNothing(t *testing.T) {
 
 func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	t.Helper()
-	changes := []func(*config.Config){withMail((&testsmtp.Server{}).Start(t)), func(c *config.Config) { c.SchedulesPerUser = 1000 }}
+	mail, slack := (&testsmtp.Server{}).Start(t), new(testslack.Server).Start(t)
+	changes := []func(*config.Config){withMail(mail), func(c *config.Config) { c.SchedulesPerUser = 1000 }}
 	if change != nil {
 		changes = append(changes, change)
 	}
-	l := &lateScene{api: newAPI(t, changes...)}
-	l.useSlack(new(testslack.Server).Start(t))
+	l := &lateScene{api: newAPI(t, changes...), mail: mail, slack: slack}
+	l.useSlack(slack)
 	l.createItems()
 	l.allowLinks()
 	l.connection = l.api.connection()
@@ -376,10 +448,13 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	return l
 }
 
-// sender returns someone who may use a route.
-func (l *lateScene) sender(p policy) *person {
+// messages is how many were sent, by email and to Slack.
+func (l *lateScene) messages() int { return len(l.mail.Messages()) + len(l.slack.Requests()) }
+
+// sender returns someone who may send a request.
+func (l *lateScene) sender(late lateRequest, p policy) *person {
 	l.t.Helper()
-	if p.role == server.Administrator {
+	if p.role == server.Administrator || late.role == server.RoleAdministrator {
 		return l.person("Person", server.RoleAdministrator)
 	}
 	return l.sql(l.connection, "Person")
@@ -387,8 +462,9 @@ func (l *lateScene) sender(p policy) *person {
 
 func (l *lateScene) try(name string) {
 	l.t.Helper()
-	late, p := lateRequests[name], policies[name]
+	late, p := lateRequests[name], policies[routeOf(name)]
 	method, _, _ := strings.Cut(name, " ")
+	messages := l.messages()
 	check := func(how string, end loss, got answer, before string) {
 		l.t.Helper()
 		if !slices.Contains(end.statuses, got.status) {
@@ -397,9 +473,12 @@ func (l *lateScene) try(name string) {
 		if after := l.everything(l.metadata); after != before {
 			l.t.Errorf("%s, %s %s: it changed something", name, end.name, how)
 		}
+		if l.messages() != messages {
+			l.t.Errorf("%s, %s %s: it sent a message", name, end.name, how)
+		}
 	}
 	for i, end := range late.losses(p) {
-		who := l.sender(p)
+		who := l.sender(late, p)
 		r := late.make(l, who)
 		if r.body != nil {
 			// The body arrives after the end.
@@ -416,7 +495,7 @@ func (l *lateScene) try(name string) {
 			if i > 0 {
 				continue
 			}
-			who = l.sender(p)
+			who = l.sender(late, p)
 			r = late.make(l, who)
 		}
 		// The end is not visible yet when the request arrives, so the request has to wait for it.
@@ -424,7 +503,7 @@ func (l *lateScene) try(name string) {
 		check("in a transaction", end, got, before)
 	}
 	// Otherwise the refusals say nothing.
-	who := l.sender(p)
+	who := l.sender(late, p)
 	r := late.make(l, who)
 	if got := who.send(method, r.path, r.body); got.status >= 300 || strings.Contains(got.body, `"error":{`) {
 		l.t.Errorf("%s: nobody lost anything, and it answers %d: %s", name, got.status, got.body)

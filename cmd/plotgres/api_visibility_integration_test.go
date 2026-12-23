@@ -48,6 +48,8 @@ type observed struct {
 	// frame is a dashboard of the team that has only this question, and link a public link that the observer made for
 	// it, or for this dashboard.
 	frame, link string
+	// home is a dashboard in the personal folder of the owner of a question, which has it too.
+	home string
 }
 
 func (o observed) String() string {
@@ -131,7 +133,7 @@ func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 	if questions != 3*5*3*2 || dashboards != questions {
 		t.Errorf("%d questions and %d dashboards", questions, dashboards)
 	}
-	if len(c.asked) < 39 {
+	if len(c.asked) < 43 {
 		t.Errorf("only %d parts were asked", len(c.asked))
 	}
 	for part, n := range c.asked {
@@ -172,6 +174,10 @@ func (c *comparison) build() {
 							owner = p.id
 						}
 						c.exec("UPDATE plotgres."+kind+"s SET created_by = $2, owner_id = $3, folder_id = CASE WHEN $4 THEN folder_id END WHERE id = $1", o.id, stranger.id, owner, where == inTeam)
+						if kind == "question" && where != inTeam {
+							o.home = insert("INSERT INTO plotgres.dashboards (name, created_by, owner_id, folder_id) VALUES ('Home', $1::uuid, $1::uuid, NULL) RETURNING id::text", owner)
+							c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, x, y, width, height) VALUES ($1, 'question', $2, '', 0, 0, 6, 4)", o.home, o.id)
+						}
 						if archived {
 							c.exec("UPDATE plotgres."+kind+"s SET archived_at = now(), archived_by = owner_id WHERE id = $1", o.id)
 						}
@@ -224,13 +230,24 @@ func (c *comparison) askOpen() {
 	c.t.Helper()
 	for _, o := range c.things {
 		path := "/api/" + o.kind + "s/" + o.id
-		c.say("GET a "+o.kind, o, c.found(o, o.of.send("GET", path, nil)), o.seen())
+		opened := o.of.send("GET", path, nil)
+		c.say("GET a "+o.kind, o, c.found(o, opened), o.seen())
+		if o.kind == "question" && opened.status < 300 {
+			c.say("the SQL of a question", o, opened.decode()["sql"] != nil, o.reaches(access.SQL))
+		}
 		c.say("the usage of a "+o.kind, o, c.found(o, o.of.send("GET", path+"/usage", nil)), o.seen())
 		mark := o.of.send("POST", "/api/library/favourite", with(ref(o.kind, o.id), "favourite", true))
 		c.say("the favourite "+o.kind, o, c.found(o, mark), o.seen())
 		if o.of.role != server.RoleViewer { // Whether they may give it away is another matter.
 			chosen := o.of.send("POST", "/api/library/transfer/preview", these(ref(o.kind, o.id)))
 			c.say("what is done with several items", o, chosen.status != http.StatusNotFound, o.seen())
+			if o.home != "" {
+				along := o.of.send("POST", "/api/library/transfer/preview", these(ref("dashboard", o.home)))
+				// What is in the archive stays there, and does not keep the rest from going.
+				allowed := (o.place == own || o.of.role == server.RoleAdministrator) && (o.archived || o.reaches(access.SQL))
+				c.say("giving a dashboard away", o, along.status < 300, allowed)
+				c.say("what goes along with a dashboard", o, along.status < 300 && strings.Contains(along.body, o.id), o.seen() && o.reaches(access.SQL))
+			}
 		}
 		about := "/alerts"
 		if o.kind == "dashboard" {
@@ -247,6 +264,7 @@ func (c *comparison) askOpen() {
 			c.say("a card about the archive", o, card["status"] == "question_archived", o.archived && o.mayKnow())
 			run := o.of.send("POST", "/api/dashboards/"+o.frame+"/cards/"+card["id"].(string)+"/run", object{})
 			c.say("running a card", o, c.found(o, run), o.seen())
+			c.say("running a question", o, c.found(o, o.of.send("POST", path+"/run", object{})), o.seen())
 		}
 	}
 }

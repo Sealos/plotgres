@@ -152,6 +152,9 @@ var quietRoutes = map[string]quiet{
 	"POST /api/executions/{id}/cancel": {hidden: one("execution", "/api/executions/ID/cancel", nil)},
 }
 
+// The alerts, reports, links and queries of others are hidden because of whose they are. What somebody made about
+// something that became private later is in whatBecomesPrivateIsQuiet.
+
 // secrets is what the owner has in private, by its kind. All of it has zebra in its name, and nothing else has.
 type secrets map[string][]string
 
@@ -319,6 +322,23 @@ func (a *api) whatBecomesPrivateIsQuiet(mail *testsmtp.Server, connection string
 			path = strings.NewReplacer("{connection}", connection).Replace(fill.Replace(path))
 			if got := colleague.send("GET", path, nil).want(http.StatusOK).body; private.named(got) {
 				t.Errorf("%s names what became private: %s", path, got)
+			}
+		}
+	}
+	// Whoever made an alert or a report can still change it, as far as that says nothing.
+	for name, q := range quietRoutes {
+		method, _, _ := strings.Cut(name, " ")
+		for _, r := range q.hidden {
+			own := map[string]string{"alert": fill.Replace("{alert}"), "report": fill.Replace("{report}")}[r.kind]
+			if own == "" || method == http.MethodGet || method == http.MethodDelete {
+				continue
+			}
+			got := colleague.send(method, strings.Replace(r.path, "ID", own, 1), r.body)
+			if private.named(got.body) {
+				t.Errorf("%s names what became private: %s", name, got.body)
+			}
+			if method == http.MethodPut && got.status != http.StatusNotFound {
+				t.Errorf("%s: %d %s", name, got.status, got.body)
 			}
 		}
 	}
