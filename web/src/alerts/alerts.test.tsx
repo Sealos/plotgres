@@ -192,6 +192,11 @@ describe("leaving the form", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(asks()).toBeNull();
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Stock");
+    // A browser may close it without asking first when Escape is pressed again.
+    screen.getByRole<HTMLDialogElement>("dialog", { name: "Alerts" }).close();
+    await waitFor(() => { expect(asks()).not.toBeNull(); });
+    expect(screen.getByRole<HTMLDialogElement>("dialog", { name: "Alerts" }).open).toBe(true);
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     press("Cancel");
     press("Discard changes");
     expect(await screen.findByRole("button", { name: "New alert" })).toBeDefined(); // Back in the list.

@@ -244,15 +244,25 @@ func refusedJob(err error) error {
 func failedJob(f *failure, err error) error {
 	message := f.Message
 	switch {
+	case f.Code == "query_canceled", isCanceledByPerson(err):
+		return &results.RunError{Message: "Someone cancelled the query.", Canceled: true}
 	case f.Code == "sql_error":
 		message = fmt.Sprintf("The query failed with the error %s. Open the question and run it to see why.", f.SQLState)
-	case f.Code == "query_canceled":
-		return &results.RunError{Message: "Someone cancelled the query.", Canceled: true}
 	case f.status >= http.StatusInternalServerError:
 		return err // Only the log says more.
 	}
 	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState),
 		Database: f.Code == "sql_error" || f.Code == "query_timed_out" || isUnreachable(f.Code)}
+}
+
+// isCanceledByPerson reports whether someone at the database ended a query. A time limit of the
+// database user has the same code, and must not pass for that: a question that always reaches it
+// would fail without a word. Only the message tells them apart, so in another language than
+// English this is false, and the query is tried again.
+func isCanceledByPerson(err error) bool {
+	sql := new(query.SQLError)
+	return errors.As(err, &sql) && sql.SQLState == "57014" && !errors.Is(err, query.ErrTimedOut) &&
+		sql.Message == "canceling statement due to user request"
 }
 
 // isUnreachable reports whether a query could not run because of the data server or the way to

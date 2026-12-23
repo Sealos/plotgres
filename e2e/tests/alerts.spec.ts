@@ -39,7 +39,8 @@ test.describe("as a viewer", () => {
     await dialog.getByRole("button", { name: "Try it" }).click();
     await expect(dialog.getByText("The result has no column “sales”.")).toBeVisible();
     // The columns of the result are offered.
-    await expect(dialog.getByRole("option", { name: "orders", includeHidden: true })).toHaveCount(1);
+    await expect.poll(() => dialog.getByLabel("Column", { exact: true }).evaluate((field) =>
+      [...(field as HTMLInputElement).list?.options ?? []].map(({ value }) => value))).toEqual(["orders"]);
     // What was entered is not lost by accident.
     await page.keyboard.press("Escape");
     const leaving = page.getByRole("alertdialog", { name: "Leave without saving?" });
@@ -110,6 +111,7 @@ test.describe("as an administrator", () => {
       include: { question: false, condition: false, value: false }, destinations: [],
     });
     await page.goto("/questions");
+    await expect(page.getByRole("link", { name: question.name })).toBeVisible(); // Keys do nothing before the page is there.
     // Two keys lead there, and the first letter belongs to the activity.
     await page.keyboard.press("g");
     await page.keyboard.press("l");

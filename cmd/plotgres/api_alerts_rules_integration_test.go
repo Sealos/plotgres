@@ -277,15 +277,23 @@ func TestCancelledCheck(t *testing.T) {
 	id := a.admin.alert(question, alertWhen(above10, "repeat", object{"kind": "every_check"}, "destinations", to("bo@example.com")))
 	a.check(id)
 	since := a.admin.alertOf(id)["state_since"]
-	last := a.during(id, func() {
+	inPlotgres := func() {
 		running := scan[string](t, a.metadata, "SELECT id::text FROM plotgres.executions WHERE status = 'running'")
 		a.admin.send("POST", "/api/executions/"+running+"/cancel", nil).want(http.StatusNoContent)
-		a.await("the end of the query", func() bool {
-			return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE status = 'running'") == 0
+	}
+	inPostgreSQL := func() {
+		a.execData("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE usename = '" + a.reader + "' AND wait_event_type = 'Lock'")
+	}
+	for how, cancel := range map[string]func(){"in Plotgres": inPlotgres, "in PostgreSQL": inPostgreSQL} {
+		last := a.during(id, func() {
+			cancel()
+			a.await("the end of the query", func() bool {
+				return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE status = 'running'") == 0
+			})
 		})
-	})
-	if last["state"] != "cancelled" || last["problem"] != "Someone cancelled the query." || last["notified"] != false {
-		t.Errorf("the check is %v", last)
+		if last["state"] != "cancelled" || last["problem"] != "Someone cancelled the query." || last["notified"] != false {
+			t.Errorf("%s: the check is %v", how, last)
+		}
 	}
 	if got := a.admin.alertOf(id); got["state"] != "normal" || got["state_since"] != since {
 		t.Errorf("the alert is %v since %v", got["state"], got["state_since"])
@@ -344,4 +352,28 @@ func TestMessagesOfAPersonADay(t *testing.T) {
 	if got := scan[int](t, a.metadata, "SELECT sum(dropped)::int FROM plotgres.alert_checks"); got != 5 {
 		t.Errorf("%d messages were dropped", got)
 	}
+}
+
+// What a message calls the end of a failure depends on what its recipient heard before.
+func TestAnswersAgainForEachRecipient(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail))
+	sql, _ := a.counter()
+	id := a.admin.alert(a.question(a.connection(), sql), alertWhen(above10, "destinations", to("ada@example.com", "bo@example.com")))
+	for _, n := range []string{"11", "1", "NULL", "1"} {
+		a.stock(n)
+		a.check(id)
+		if n == "11" || n == "NULL" {
+			a.exec("UPDATE plotgres.deliveries SET status = 'sent', finished_at = now() WHERE status = 'waiting'")
+			continue
+		}
+		// Only Ada heard that all was normal after the alarm.
+		if scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.alert_checks") == 2 {
+			a.exec("UPDATE plotgres.deliveries SET status = 'sent', finished_at = now() WHERE status = 'waiting' AND recipient LIKE 'ada%'")
+			a.exec("UPDATE plotgres.deliveries SET status = 'cancelled', finished_at = now() WHERE status = 'waiting'")
+		}
+	}
+	a.post()
+	a.awaitMail(mail, "ada Alert has answers again: Stock", "bo Back to normal: Stock")
 }

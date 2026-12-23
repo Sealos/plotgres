@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -29,6 +30,15 @@ func TestWhetherTheDatabaseFailed(t *testing.T) {
 			if !errors.As(err, &known) || known.Database != want {
 				t.Errorf("%s %s: %+v, want %t", code, name, err, want)
 			}
+		}
+	}
+	for message, canceled := range map[string]bool{
+		"canceling statement due to user request": true, "canceling statement due to statement timeout": false, "storniere Anfrage wegen Benutzeraufforderung": false,
+	} {
+		known := new(results.RunError)
+		err := failedJob(&failure{status: http.StatusUnprocessableEntity, Code: "sql_error", SQLState: "57014"}, &query.SQLError{SQLState: "57014", Message: message})
+		if !errors.As(err, &known) || known.Canceled != canceled || known.Database == canceled {
+			t.Errorf("%s: %+v", message, known)
 		}
 	}
 	if err := failedJob(&failure{status: http.StatusInternalServerError, Code: "internal_error"}, errors.New("cause")); errors.As(err, new(*results.RunError)) {

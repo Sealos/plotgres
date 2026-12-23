@@ -90,13 +90,18 @@ func lockForMessage(ctx context.Context, tx pgx.Tx, checkID string) (alertID str
 	return alertID, err
 }
 
-// answersAgain is whether the checks before k failed, and none was triggered since recipients
-// were last told that all is normal. Then nobody had an alarm that could be over.
+// answersAgain is whether the checks before k failed, and none was triggered since the recipient
+// $2, $3 was last told that all is normal. Then they had no alarm that could be over. Messages are
+// deleted before checks, so one that is not there counts as sent, unless it was dropped.
 const answersAgain = `(
 	SELECT coalesce(bool_or(b.state = 'failed') AND NOT bool_or(b.state = 'triggered'), false) FROM plotgres.alert_checks b
 	WHERE b.alert_id = k.alert_id AND b.checked_at >= a.condition_since AND b.checked_at < k.checked_at AND b.checked_at > coalesce((
 		SELECT max(n.checked_at) FROM plotgres.alert_checks n
-		WHERE n.alert_id = k.alert_id AND n.state = 'normal' AND n.notified AND n.checked_at < k.checked_at), '-infinity'))`
+		WHERE n.alert_id = k.alert_id AND n.state = 'normal' AND n.notified AND n.checked_at < k.checked_at
+			AND NOT EXISTS (SELECT FROM plotgres.deliveries m WHERE m.kind = 'alert' AND m.subject_id = n.id
+				AND m.channel = $2 AND m.recipient = $3 AND m.status IN ('cancelled', 'failed'))
+			AND (n.dropped = 0 OR EXISTS (SELECT FROM plotgres.deliveries m WHERE m.kind = 'alert' AND m.subject_id = n.id
+				AND m.channel = $2 AND m.recipient = $3))), '-infinity'))`
 
 // told is a check as a message has it.
 type told struct {
