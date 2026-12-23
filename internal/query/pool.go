@@ -63,6 +63,7 @@ func (p *pool) serves(c Connection) bool {
 type pools struct {
 	dialer         *pgdial.Dialer
 	metadataSystem func(context.Context) (string, error)
+	metadata       Metadata
 	max            int
 	idleTimeout    time.Duration
 	// maxLifetime makes the access check happen again, because privileges change.
@@ -335,7 +336,7 @@ func (p *pools) connect(ctx context.Context, c Connection) (*conn, error) {
 			closeSession(pg)
 		}
 	}()
-	err = inspect(ctx, pg, func(ctx context.Context, in inspector) error {
+	err = inspect(ctx, pg, p.metadata, func(ctx context.Context, in inspector) error {
 		return in.refusal(ctx, c, p.metadataSystem)
 	})
 	if err == nil && canceled.Load() {

@@ -718,6 +718,8 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 	switch {
 	case errors.As(err, &known):
 		return &failure{status: known.Status, Code: known.Code, Message: known.Message}
+	case errors.As(err, &sql) && sql.Foreign != "":
+		return explainForeign(server.CurrentUser(r.Context()), j, sql)
 	case errors.Is(err, query.ErrTimedOut):
 		return simple("query_timed_out", "The query took longer than this connection allows.")
 	case errors.As(err, &sql):
@@ -745,6 +747,30 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 
 func simple(code, message string) *failure {
 	return &failure{status: http.StatusUnprocessableEntity, Code: code, Message: message}
+}
+
+// foreignCode is the beginning of the codes for failures of another database, which the
+// query reads through foreign tables.
+const foreignCode = "foreign_server_"
+
+// explainForeign says what is wrong with another database. Its address and its user are
+// details of a connection, so only administrators get them.
+func explainForeign(user server.User, j job, sql *query.SQLError) *failure {
+	f := simple(foreignCode+string(sql.Foreign), sql.Foreign.Message())
+	f.SQLState = sql.SQLState
+	if user.Role == server.RoleAdministrator && j.showSQL {
+		f.Detail = strings.TrimSpace(sql.Message + "\n" + sql.Detail)
+		f.Hint = "Check the other databases on the page of the connection."
+		return f
+	}
+	f.Message += " An administrator can check it on the page of the connection."
+	switch sql.Foreign { //nolint:exhaustive // The texts of the others name a server or a user.
+	case query.ForeignChanged, query.ForeignForbidden, query.ForeignTimedOut, query.ForeignFailed:
+		if j.showSQL {
+			f.Detail = sql.Message
+		}
+	}
+	return f
 }
 
 func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *failure {

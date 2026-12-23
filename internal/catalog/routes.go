@@ -59,6 +59,9 @@ func (s *Service) read(r *http.Request, read func(*Cache, context.Context, strin
 	}
 	err = s.recheck.Read(r, s.db, access.Need{ConnectionID: id, Level: access.Explore}, func(r *http.Request, _ access.Level) (err error) {
 		catalog, err = s.load(r, id, read)
+		if err == nil && server.CurrentUser(r.Context()).Role != server.RoleAdministrator {
+			catalog = catalog.ForEveryone()
+		}
 		return err
 	})
 	return catalog, err

@@ -226,6 +226,9 @@ func (l *loader) run(ctx context.Context) error {
 	if err := l.relations(ctx); err != nil {
 		return err
 	}
+	if err := l.foreign(ctx); err != nil {
+		return err
+	}
 	if err := l.constraints(ctx); err != nil {
 		return err
 	}

@@ -287,8 +287,9 @@ func failedJob(f *failure, err error) error {
 	case f.status >= http.StatusInternalServerError:
 		return err // Only the log says more.
 	}
-	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState),
-		Database: f.Code == "sql_error" || f.Code == "query_timed_out" || isUnreachable(f.Code)}
+	foreign, isForeign := strings.CutPrefix(f.Code, foreignCode)
+	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState) || isForeign && query.ForeignFailure(foreign).IsPassing(),
+		Database: isForeign || f.Code == "sql_error" || f.Code == "query_timed_out" || isUnreachable(f.Code)}
 }
 
 // isCanceledByPerson reports whether someone at the database ended a query. A time limit of the

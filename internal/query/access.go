@@ -35,6 +35,9 @@ const (
 	// WarnMetadataFunctions means that the role can call a function that runs as someone
 	// who can read the Plotgres metadata. Whether it shows them is unknown.
 	WarnMetadataFunctions WarningCode = "metadata_functions"
+	// WarnMetadataServer means that a foreign table leads to the database that stores the
+	// metadata, or to a schema with the same name. What it shows there is unknown.
+	WarnMetadataServer WarningCode = "metadata_server"
 	// WarnRLSOwner is reported only for connections that expose the user's
 	// identity: a table's owner is exempt from its policies unless forced.
 	WarnRLSOwner WarningCode = "row_security_owner"
@@ -111,17 +114,18 @@ WITH RECURSIVE session AS (
 )`
 
 // exposedRelations are those that give the content of a Plotgres metadata schema, that of
-// this installation or of any other: its own, the views on them in any schema, the views on those, and tables
-// related by inheritance. Without such a schema it ends at once.
+// this installation or of any other: its own, foreign tables that lead to one, the views on them in any
+// schema, the views on those, and tables related by inheritance. Without such a schema it ends at once.
 //
 // Reading a table reads its children, so every ancestor of an exposed table is
 // exposed. In the other direction, the children of a metadata table hold part of
 // its rows, and so do their children. But the children of a mere ancestor, such
 // as a parent that the metadata shares with other tables, hold only their own.
-const exposedRelations = `, exposed (oid, holds_rows) AS (
+var exposedRelations = foreignTables + `, exposed (oid, holds_rows) AS (
 	SELECT c.oid, true FROM (` + schema.Installations + `) metadata (schema)
 		JOIN pg_class c ON c.relnamespace = metadata.schema
 	WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+	UNION` + exposedForeignTables + `
 	UNION
 	SELECT next.oid, next.holds_rows FROM exposed e CROSS JOIN LATERAL (
 		SELECT w.ev_class, false FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid
@@ -202,30 +206,32 @@ var (
 		firstRole("r.rolsuper OR r.rolreplication") + ", " +
 		firstRole("NOT r.rolsuper AND "+memberOf("pg_read_all_stats")) + ", " +
 		firstRole(runsMetadataFunctions) + ", " +
+		firstRole(readsMetadataServer) + ", " +
 		firstRole(ownsUnforcedTables)
 
 	// In the order of the columns of warningSQL.
 	warningCodes = []WarningCode{WarnSuperuser, WarnExecuteProgram, WarnReadFiles, WarnWriteFiles, WarnWrite, WarnReadAll,
-		WarnReplication, WarnReadStatements, WarnMetadataFunctions, WarnRLSOwner}
+		WarnReplication, WarnReadStatements, WarnMetadataFunctions, WarnMetadataServer, WarnRLSOwner}
 )
 
 // inspector examines one open connection inside a read-only transaction.
 type inspector struct {
-	pg      *pgconn.PgConn
-	version int
+	pg       *pgconn.PgConn
+	version  int
+	metadata Metadata
 }
 
 // inspect runs examine with a search path that no schema of the database can
 // influence. Otherwise anyone who may create objects in a schema of the role's
 // search path could define operators and functions that PostgreSQL prefers to its
 // own, and that lie or act with the rights of the connection.
-func inspect(ctx context.Context, pg *pgconn.PgConn, examine func(context.Context, inspector) error) error {
+func inspect(ctx context.Context, pg *pgconn.PgConn, metadata Metadata, examine func(context.Context, inspector) error) error {
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
 	if err := pg.Exec(ctx, "BEGIN READ ONLY; SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL statement_timeout = '10s'").Close(); err != nil {
 		return err
 	}
-	in := inspector{pg: pg}
+	in := inspector{pg: pg, metadata: metadata}
 	version, err := in.row(ctx, "SELECT current_setting('server_version_num')", 1)
 	if err != nil {
 		return err
@@ -243,8 +249,8 @@ func inspect(ctx context.Context, pg *pgconn.PgConn, examine func(context.Contex
 }
 
 // row returns the only row of a query.
-func (in inspector) row(ctx context.Context, sql string, columns int) ([]string, error) {
-	rows, err := ownQuery(ctx, in.pg, sql, columns, 1)
+func (in inspector) row(ctx context.Context, sql string, columns int, parameters ...string) ([]string, error) {
+	rows, err := ownQuery(ctx, in.pg, sql, columns, 1, parameters...)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +265,7 @@ func (in inspector) aboutRoles(ctx context.Context, sql string, columns int) ([]
 	if in.version >= 160000 {
 		privilege = "SET"
 	}
-	return in.row(ctx, fmt.Sprintf(sql, privilege), columns)
+	return in.row(ctx, fmt.Sprintf(sql, privilege), columns, in.metadata.parameters()...)
 }
 
 // refusal returns a *RefusedError if the connection must not be used.
