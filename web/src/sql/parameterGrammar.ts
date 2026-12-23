@@ -36,7 +36,8 @@
  *    after the word ARRAY, where space and comments do not count, or inside of other
  *    brackets. Inside of a part, brackets that are open are closed first:
  *    "[[ AND a[b[{{i}}]]]]" ends with its last two. A "]]" that closes nothing is left to
- *    PostgreSQL.
+ *    PostgreSQL. Inside of brackets, PostgreSQL has "[[" only right after ARRAY, "[" or ",".
+ *    Anywhere else it is malformed there, because it was meant to be a part.
  * 8. A part cannot be inside of another one. What is not closed is malformed at its start.
  * 9. A bracket pair of a part that is there becomes two spaces, and a part that is left
  *    out becomes one, so that the words around it stay apart.

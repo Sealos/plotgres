@@ -55,16 +55,26 @@ func declared(filters []filter) []parameters.Parameter {
 	return all
 }
 
-func (f filter) equal(other filter) bool {
+// equal reports whether what somebody sent changes nothing about a stored filter. named has the names that the filters
+// had before this request, by those that they have in it.
+func (f filter) equal(other filter, named map[string]string) bool {
 	return f.Name == other.Name && f.Label == other.Label && f.Type == other.Type &&
-		f.Multiple == other.Multiple && slices.Equal(f.parameter().Default(), other.parameter().Default()) && f.hasList(other.Choices)
+		f.Multiple == other.Multiple && slices.Equal(f.parameter().Default(), other.parameter().Default()) && f.hasList(other.Choices, named)
 }
 
 // hasList reports whether what somebody sent is the list of the filter, as far as they know it.
-func (f filter) hasList(sent *parameters.Choices) bool {
+func (f filter) hasList(sent *parameters.Choices, named map[string]string) bool {
 	if f.Choices == nil || sent == nil {
 		return f.Choices == sent
 	}
+	before := *sent
+	before.DependsOn = slices.Clone(sent.DependsOn)
+	for i, d := range before.DependsOn {
+		if name, ok := named[d.On]; ok {
+			before.DependsOn[i].On = name
+		}
+	}
+	sent = &before
 	return sent.Hidden || reflect.DeepEqual(sent, f.Choices.Without(func(d parameters.Dependency) bool { return !slices.Contains(sent.DependsOn, d) }))
 }
 
@@ -186,9 +196,7 @@ func (change *filterChange) renamed(c *parameters.Choices) *parameters.Choices {
 // checkSource also puts the list of a filter in its canonical form.
 func (change *filterChange) checkSource(ctx context.Context, tx pgx.Tx, f *filter) error {
 	c := f.Choices
-	if c.From != parameters.FromColumn {
-		c.ConnectionID = ""
-	}
+	c.Clean()
 	switch {
 	case c.From == parameters.FromColumn:
 		id, err := access.ParseID(c.ConnectionID)
@@ -493,7 +501,12 @@ func (change *filterChange) keepAll() {
 // whatever the request says about them. One whose ID is gone is made again, because somebody
 // else removed it meanwhile.
 func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter, known []string) error {
-	sent := map[string]bool{}
+	sent, named := map[string]bool{}, map[string]string{}
+	for _, f := range given {
+		if stored, ok := withID(change.filters, f.ID); ok {
+			named[f.Name] = stored.Name
+		}
+	}
 	for _, f := range given {
 		stored, ok := withID(change.filters, f.ID)
 		if !ok {
@@ -509,7 +522,7 @@ func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter
 		}
 		sent[f.ID], change.named[f.Name] = true, f
 		if r := change.reaches[f.ID]; r.hidden {
-			if r.visible && !stored.equal(f) {
+			if r.visible && !stored.equal(f, named) {
 				return errLockedFilter(stored)
 			}
 			f = stored
@@ -854,6 +867,15 @@ func (c CardQuery) Values(given FilterValues, declared []parameters.Parameter) (
 		}
 	}
 	return values, nil
+}
+
+// Defaults are those of the filters, by the parameters of the card that get them.
+func (c CardQuery) Defaults() parameters.Values {
+	defaults := parameters.Values{}
+	for parameter, f := range c.fed {
+		defaults[parameter] = f.parameter().Default()
+	}
+	return defaults
 }
 
 const errCodeOutdatedFilter = "filter_outdated"

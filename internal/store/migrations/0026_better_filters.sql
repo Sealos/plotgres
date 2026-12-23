@@ -87,3 +87,8 @@ ALTER TABLE plotgres.builder_filters
     ADD CONSTRAINT builder_filters_operator_check
         CHECK (operator IN ('equals', 'not_equals', 'in', 'not_in', 'less', 'less_or_equal', 'greater', 'greater_or_equal', 'between', 'in_period',
             'contains', 'not_contains', 'starts_with', 'ends_with', 'includes', 'not_includes', 'is_empty', 'is_not_empty'));
+
+-- The queries that read lists of values. People do not look for them in their own history, and they must not push
+-- the others out of it.
+ALTER TABLE plotgres.executions ADD COLUMN for_list boolean NOT NULL DEFAULT false;
+CREATE INDEX executions_for_list_idx ON plotgres.executions (started_at) WHERE for_list;

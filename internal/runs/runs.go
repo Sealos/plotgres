@@ -127,6 +127,8 @@ type job struct {
 	// connection can read now. It is nil for SQL that a person wrote. The error can be
 	// questions.Problems, which not everybody may read.
 	rebuild func(context.Context) (questions.Built, error)
+	// forList is whether it reads the values that people can choose from. The history has it apart.
+	forList bool
 	// export is whether the result becomes a file.
 	export bool
 	// scheduled is whether nobody waits for it, see RunForJob.
@@ -384,7 +386,7 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 // questionWith finds a question for these values.
 func questionWith(id string, values parameters.Values) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (parameters.Values, error) { return values, nil }, nil
+		return id, func([]parameters.Parameter) (given, error) { return given{chosen: values}, nil }, nil
 	}
 }
 
@@ -418,9 +420,17 @@ func (s *Service) cardWith(r *http.Request, card Card, version *int) func(pgx.Tx
 	return func(tx pgx.Tx) (string, valuesFor, error) { return s.cardToRun(r, tx, card, version) }
 }
 
+// given are the values for a question.
+type given struct {
+	chosen parameters.Values
+	// written are the defaults that somebody wrote for a dashboard. As those of the question, they need not be in a
+	// list.
+	written parameters.Values
+}
+
 // valuesFor gives the parameters that a question uses their values. It is called only after the
 // access to the question was checked.
-type valuesFor func(declared []parameters.Parameter) (parameters.Values, error)
+type valuesFor func(declared []parameters.Parameter) (given, error)
 
 // cardToRun finds the question of a card, and gives it the values of the filters once their lists
 // allow them.
@@ -431,15 +441,15 @@ func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int)
 		return "", nil, err
 	}
 	filters, err := found.Listed(r.Context(), tx, user, card.DashboardID)
-	return found.QuestionID, func(declared []parameters.Parameter) (parameters.Values, error) {
+	return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
 		values, err := found.ValuesForVisitor(card.Filters, declared)
 		if err != nil {
-			return nil, err
+			return given{}, err
 		}
-		if err := s.checkListed(r, listOwner{}, filters, card.Filters.Given()); err != nil {
-			return nil, dashboards.AboutFilters(err)
+		if err := s.checkListed(r, listOwner{}, filters, given{chosen: card.Filters.Given()}); err != nil {
+			return given{}, dashboards.AboutFilters(err)
 		}
-		return values, nil
+		return given{values, found.Defaults()}, nil
 	}, err
 }
 
@@ -453,8 +463,8 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		resolve valuesFor
 	)
 	err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
-		id, given, err := find(tx)
-		resolve = given
+		id, values, err := find(tx)
+		resolve = values
 		if err != nil {
 			return err
 		}
@@ -475,12 +485,13 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if err != nil {
 		return job{}, false, err
 	}
-	values, err := resolve(used)
+	from, err := resolve(used)
 	if err != nil {
 		return job{}, false, err
 	}
+	values := from.chosen
 	if checked {
-		if err := s.checkListed(r, listOwner{connectionID: q.Connection.ID, questionID: q.ID}, q.Parameters, values); err != nil {
+		if err := s.checkListed(r, listOwner{connectionID: q.Connection.ID, questionID: q.ID}, q.Parameters, from); err != nil {
 			return job{}, false, err
 		}
 	}

@@ -39,6 +39,8 @@ type place struct {
 	name       string
 	// side is start or end for a bound of a period, or empty for a whole value.
 	side string
+	// isListed is whether it is one of the values in the parentheses of IN.
+	isListed bool
 }
 
 // key names what comes there. A period has two of them.
@@ -65,6 +67,7 @@ type mistake struct {
 const (
 	malformedPlaceholder = "a parameter is written {{name}}, or {{name.start}} and {{name.end}} for a period, with a name of at most 63 letters, digits and underscores, and stands apart from words and numbers"
 	nestedPart           = "an optional part [[ … ]] cannot be inside of another one"
+	partInBrackets       = "an optional part [[ … ]] cannot be inside of other brackets, such as those of an array"
 	unclosedPart         = "this optional part is not closed, it is written [[ … ]]"
 	partWithoutParameter = "an optional part [[ … ]] needs a parameter that decides whether it is there"
 )
@@ -110,11 +113,17 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 		afterArray bool          // whether ARRAY comes right before
 		part       *optionalPart // the one that is open
 		used       bool          // whether it has a placeholder, also a malformed one
+		before     string        // what comes right before: a word in lower case, or one sign
+		inList     []bool        // for each open parenthesis, whether it has the values of IN
 	)
 	for at := 0; at < len(sql); {
 		if end := skipQuoted(sql, at); end > at {
 			if !isComment(sql[at:]) {
-				afterArray = strings.EqualFold(sql[at:end], "array")
+				word := strings.ToLower(sql[at:min(end, at+maxNameLength)])
+				if before == "(" && slices.Contains([]string{"select", "with", "values", "table"}, word) {
+					inList[len(inList)-1] = false // It has a query.
+				}
+				afterArray, before = word == "array", word
 			}
 			at = end
 			continue
@@ -124,8 +133,8 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 			at++
 			continue
 		}
-		followsArray := afterArray
-		afterArray = false
+		followsArray, follows := afterArray, before
+		afterArray, before = false, rest[:1]
 		if numbered < 0 && len(rest) > 1 && rest[0] == '$' && isDigit(rest[1]) {
 			numbered = at
 		}
@@ -139,7 +148,14 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 			at += len("[[")
 			continue
 		case rest[0] == '[':
+			if strings.HasPrefix(rest, "[[") && !followsArray && follows != "[" && follows != "," {
+				mistakes = append(mistakes, mistake{at, partInBrackets})
+			}
 			brackets++
+		case rest[0] == '(':
+			inList = append(inList, follows == "in")
+		case rest[0] == ')' && len(inList) > 0:
+			inList = inList[:len(inList)-1]
 		case rest[0] == ']' && brackets > 0:
 			brackets--
 		case part != nil && strings.HasPrefix(rest, "]]"):
@@ -168,7 +184,7 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 			// $1 would become part of the word.
 			mistakes = append(mistakes, mistake{at, malformedPlaceholder})
 		} else {
-			t.places = append(t.places, place{at, end, match[1], match[2]})
+			t.places = append(t.places, place{at, end, match[1], match[2], len(inList) > 0 && inList[len(inList)-1]})
 			if !slices.Contains(t.Names, match[1]) {
 				t.Names = append(t.Names, match[1])
 			}

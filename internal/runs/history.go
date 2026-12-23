@@ -192,9 +192,9 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name)
-			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11)`,
-			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs)
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list)
+			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13)`,
+			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList)
 		if err != nil || !j.export {
 			return err
 		}
@@ -390,6 +390,9 @@ func (h *history) runningIDs() []string {
 // queries reach the limit of rows first.
 const storedSQLPerRow = 2000
 
+// listsInHistory is the part of the history that the lists of values can fill, for the same reason.
+const listsInHistory = 5
+
 // visitorsInHistory is the part of the history that visitors with public links can fill, as one
 // in so many. So nobody can push the queries of people out of it by opening a link again and again.
 const visitorsInHistory = 5
@@ -402,7 +405,9 @@ func Retention(days, rows int) []retention.Rule {
 	bytes := rule
 	rule.Days, rule.Rows = days, rows
 	bytes.Name, bytes.Bytes, bytes.Size = "long executions", int64(rows)*storedSQLPerRow, "pg_column_size(sql)"
-	return []retention.Rule{visitorRetention(rows), rule, bytes}
+	lists := rule
+	lists.Name, lists.Where, lists.Days, lists.Rows = "executions of lists", "for_list", 0, max(1, rows/listsInHistory)
+	return []retention.Rule{visitorRetention(rows), lists, rule, bytes}
 }
 
 // visitorRetention is about the executions of visitors, which have no SQL.

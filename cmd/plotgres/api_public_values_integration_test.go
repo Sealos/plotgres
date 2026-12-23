@@ -125,7 +125,7 @@ func TestStrictListsFollowTheAccessOfTokens(t *testing.T) {
 	token, narrow, wide := viewer.issue("Program", "library:read"), a.service("Narrow", "viewer", []string{"library:read"}, open, "view"),
 		a.service("Wide", "viewer", []string{"library:read"}, open, "view", secret, "view")
 	for of, who := range map[string]*person{"a person": token, "a service": narrow} {
-		if got := who.send("POST", run, values); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "choices_failed") {
+		if got := who.send("POST", run, values); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "choices_failed") || !strings.Contains(got.body, "only the default works for you") {
 			t.Errorf("%s without the access gets %d %s", of, got.status, got.body)
 		}
 	}

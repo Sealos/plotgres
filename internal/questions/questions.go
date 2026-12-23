@@ -718,6 +718,7 @@ func checkLists(ctx context.Context, tx pgx.Tx, id string, declared []parameters
 			p.Choices = old
 			continue
 		}
+		p.Choices.Clean()
 		p.Choices.ConnectionID = "" // It is that of the question.
 		if p.Choices.From != parameters.FromQuestion || p.Choices.QuestionID == "" || old != nil && old.QuestionID == p.Choices.QuestionID {
 			continue
@@ -773,6 +774,9 @@ func writeParts(ctx context.Context, tx pgx.Tx, id string, in input) error {
 	queueRemoval(batch, id)
 	batch.Queue("DELETE FROM plotgres.question_parameters WHERE question_id = $1", id)
 	for i, p := range in.Parameters {
+		if len(p.DefaultValues) == 0 {
+			p.DefaultValues = nil // An empty list is no default.
+		}
 		batch.Queue(`INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, default_value, required, multiple, default_values)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, i+1, p.Name, p.Label, p.Type, p.DefaultValue, p.Required, p.Multiple, p.DefaultValues)
 		choices.Queue(batch, choices.Key{QuestionID: id, Parameter: p.Name}, p.Choices)

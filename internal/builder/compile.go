@@ -609,6 +609,12 @@ func (b *compiler) filters() []condition {
 		if !ok {
 			continue
 		}
+		if f.Match != "" {
+			if b.checkTexts(part, f) {
+				conditions = append(conditions, condition{parts: matchingSQL(e.sql, e.t, f), valueType: e.t})
+			}
+			continue
+		}
 		options := e.t.operators()
 		at := slices.IndexFunc(options, func(o OperatorOption) bool { return o.Operator == f.Operator })
 		if at < 0 {
@@ -631,6 +637,20 @@ func (b *compiler) filters() []condition {
 		}
 	}
 	return conditions
+}
+
+// checkTexts is checkOperands for a filter with a Match.
+func (b *compiler) checkTexts(part string, f Filter) bool {
+	if len(f.Operands) == 0 || b.tooMany(part+".operands", len(f.Operands), maxOperands) {
+		return false
+	}
+	for i, value := range f.Operands {
+		if err := checkText(value); err != nil {
+			b.fail(fmt.Sprintf("%s.operands[%d]", part, i), "%s", err)
+			return false
+		}
+	}
+	return true
 }
 
 func (b *compiler) checkFilterParameter(part string, f Filter, option OperatorOption) bool {

@@ -77,6 +77,21 @@ func (c *Choices) ForUse() *Choices {
 	return used
 }
 
+// Clean leaves out what does not belong to where the list comes from, so that nothing is stored that nobody checked.
+func (c *Choices) Clean() {
+	if c.From != FromValues {
+		c.Values = nil
+	} else {
+		c.ValueColumn, c.LabelColumn = "", ""
+	}
+	if c.From != FromColumn {
+		c.ConnectionID, c.Schema, c.Table = "", "", ""
+	}
+	if c.From != FromQuestion {
+		c.QuestionID = ""
+	}
+}
+
 // Without returns the list without some of what it depends on.
 func (c *Choices) Without(left func(Dependency) bool) *Choices {
 	next := *c

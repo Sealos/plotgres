@@ -234,7 +234,19 @@ type Filter struct {
 	Operator  Operator `json:"operator"`
 	Operands  []string `json:"operands,omitempty"`
 	Parameter string   `json:"parameter,omitempty"`
+	// Match is only for lists of values, which this server makes itself. A definition from outside cannot have it.
+	Match Match `json:"-"`
 }
+
+// Match is another way to compare, which takes every text for a column of every type.
+type Match string
+
+const (
+	// MatchText is for In and Contains. They compare the text that PostgreSQL returns for a value.
+	MatchText Match = "text"
+	// MatchLoosely is for In. A text that the type can hold is compared as Equals does, and any other one as a text.
+	MatchLoosely Match = "loosely"
+)
 
 // Sort orders the result by one of its columns. Column is an index of
 // Definition.Columns.

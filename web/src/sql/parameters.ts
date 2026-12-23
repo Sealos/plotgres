@@ -66,12 +66,16 @@ export function optionalPartsIn(tokens: readonly Token[]) {
   /** Those that are open, without the ones of a part. */
   let open = 0;
   let afterArray = false;
+  /** The last one before that is no comment. */
+  let previous: Token | undefined;
   let part: { from: number; names: Set<string>; isUsed: boolean } | undefined;
   for (const [at, token] of tokens.entries()) {
     const { kind, text, from } = token;
     if (kind === "comment" || brackets.has(token)) {
       continue;
     }
+    const before = previous;
+    previous = token;
     const followsArray = afterArray;
     afterArray = kind === "word" && text.toLowerCase() === "array";
     if (kind === "parameter" || kind === "malformed-parameter") {
@@ -95,6 +99,9 @@ export function optionalPartsIn(tokens: readonly Token[]) {
         malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside of another one." });
       }
     } else if (text === "[") {
+      if (isDouble && !followsArray && before?.text !== "[" && before?.text !== ",") {
+        malformed.push({ from, to: from + 2, message: "An optional part [[ … ]] cannot be inside of other brackets, such as those of an array." });
+      }
       open++;
       continue;
     } else if (open > 0) {

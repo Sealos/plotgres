@@ -834,6 +834,23 @@
       ]
     },
     {
+      "name": "an optional part inside of an array or a subscript",
+      "sql": "select array[1 [[, {{x}}]]], a[b [[ {{x}} ]]]",
+      "malformed": [
+        15,
+        33
+      ]
+    },
+    {
+      "name": "arrays inside of an array after a comment",
+      "sql": "select array[ /* 1 */ [[{{a}}]], -- 2\n [[1]]]",
+      "bound": "select array[ /* 1 */ [[$1]], -- 2\n [[1]]]",
+      "parameters": [
+        "a"
+      ],
+      "optional": []
+    },
+    {
       "name": "a malformed parameter in an optional part",
       "sql": "select 1 [[ , {{a.b.c}} ]]",
       "malformed": [

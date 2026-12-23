@@ -463,3 +463,226 @@ func TestPassingFailuresOfListsStayPassing(t *testing.T) {
 		t.Errorf("afterwards: %v", r.last)
 	}
 }
+
+// A value with several labels fills the rows that are read. The list knows that others are missing, and finds them.
+func TestListsWithManyLabelsLoseNothing(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	// The first 600 of 800 have more than 5,000 labels, which come first in the alphabet.
+	a.execData(`CREATE TABLE places AS SELECT n AS code, 'A ' || to_char(n, 'FM000') || ' ' || l AS name FROM generate_series(1, 600) n, generate_series(1, 10) l
+		UNION ALL SELECT n, 'B ' || n FROM generate_series(601, 800) n UNION ALL SELECT n, 'Some ' || n FROM generate_series(10001, 10200) n
+		UNION ALL SELECT 20000, 'Some'; GRANT SELECT ON places TO ` + a.reader)
+	question := a.question(a.connection("default_access", "view", "row_limit", 100_000), "SELECT {{code}}::int", "parameters",
+		[]object{parameter("code", "integer", "choices", fromColumn("code", "label_column", "name", "only", true))})
+	send := func(body object) answer { return a.admin.send("POST", listPath(question, "code"), body) }
+	if got := send(object{}).decode()["more"]; got != true {
+		t.Error("the list says that it is complete")
+	}
+	if got := send(object{"search": "b 777"}).listed("choices"); got != "777=B 777" {
+		t.Errorf("a search finds %q", got)
+	}
+	if got := send(object{"selected": []string{"777", "801", "1"}}).listed("selected"); got != "777=B 777 1=A 001 1" {
+		t.Errorf("looked up: %q", got)
+	}
+	// Exactly this comes first, also if a hundred others have it in their names.
+	if got := send(object{"search": "Some"}).listed("choices"); !strings.HasPrefix(got, "20000=Some 10001=Some 10001 ") {
+		t.Errorf("a search for a name finds %.100q", got)
+	}
+	run := "/api/questions/" + question + "/run"
+	if r := a.admin.runAt(run, object{"values": object{"code": "777"}}); r.failure() != nil {
+		t.Errorf("a value of the list: %v", r.last)
+	}
+	a.admin.send("POST", run, object{"values": object{"code": "801"}}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+}
+
+// A value is looked up in all of a long list, whatever the type of its column is.
+func TestValuesAreLookedUpInTheWholeSource(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData(`CREATE TABLE places AS SELECT timestamp '2026-01-01' + n * interval '1 minute' AS at, n AS number, interval '1 second' * n AS took, 'g' || n % 2 AS half, timestamp '2026-01-01' + n % 3 * interval '1 hour' AS slot
+		FROM generate_series(1, 6000) n; GRANT SELECT ON places TO ` + a.reader)
+	id := a.connection("default_access", "view", "row_limit", 6000)
+	source := a.question(id, "SELECT number FROM places ORDER BY number")
+	long := a.question(id, "SELECT n FROM generate_series(1, 7000) n ORDER BY n")
+	question := a.question(id, "SELECT coalesce({{at}}::text, {{number}}::text, {{took}}::text, {{asked}}::text, {{long}}::text, {{slots}}::text)", "parameters", []object{
+		parameter("at", "timestamp", "choices", fromColumn("at", "only", true)), parameter("number", "text", "choices", fromColumn("number", "only", true)),
+		parameter("took", "text", "choices", fromColumn("took", "only", true)),
+		parameter("asked", "integer", "choices", object{"from": "question", "question_id": source, "only": true}),
+		parameter("long", "integer", "choices", object{"from": "question", "question_id": long, "only": true}),
+		several("slots", "timestamp"), several("halves", "text"),
+		parameter("half", "text", "choices", fromColumn("half", "only", true, "depends_on", on("slots", "slot"))),
+		parameter("later", "integer", "choices", fromColumn("number", "only", true, "depends_on", on("halves", "number"))),
+	})
+	run := func(values object) answer {
+		return a.admin.send("POST", "/api/questions/"+question+"/run", object{"values": values})
+	}
+	for _, test := range []struct{ name, there, missing string }{
+		{"at", "2026-01-05 03:59:00", "2026-02-05 03:59:00"}, {"number", "5999", "6001"}, {"number", "5998", "five"}, {"took", "01:39:58", "09:00:00"}, {"asked", "5999", "6001"},
+	} {
+		if got := run(object{test.name: test.there}); parse(t, got.want(http.StatusOK).body).failure() != nil {
+			t.Errorf("%s of %s: %s", test.there, test.name, got.body)
+		}
+		run(object{test.name: test.missing}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+		if got := a.admin.send("POST", listPath(question, test.name), object{"selected": []string{test.there, test.missing}}); got.listed("selected") != test.there || got.decode()["unchecked"] != nil {
+			t.Errorf("%s: %s", test.name, got.body[len(got.body)-200:])
+		}
+	}
+	// Every type can be searched.
+	if got := a.admin.send("POST", listPath(question, "took"), object{"search": "01:39:58"}).listed("choices"); got != "01:39:58" {
+		t.Errorf("a search for a duration finds %q", got)
+	}
+
+	// The answer of this question is longer than its connection allows, so nobody can know.
+	got := a.admin.send("POST", listPath(question, "long"), object{"selected": []string{"5999", "6500"}})
+	if got.listed("selected") != "5999" || fmt.Sprint(got.decode()["unchecked"]) != "[6500]" {
+		t.Errorf("a list that is too long: %s", got.body[len(got.body)-200:])
+	}
+	if got := run(object{"long": "6500"}); parse(t, got.want(http.StatusOK).body).failure() != nil {
+		t.Errorf("a value that cannot be checked: %s", got.body)
+	}
+
+	// Several times narrow a list, and so does what the column cannot have.
+	narrowed := func(name string, values object) string {
+		return a.admin.send("POST", listPath(question, name), object{"values": values}).listed("choices")
+	}
+	if got := narrowed("half", object{"slots": []string{"2026-01-01 01:00", "2026-01-01 02:00"}}); got != "g0 g1" {
+		t.Errorf("two times give %q", got)
+	}
+	if got := narrowed("later", object{"halves": []string{"7", "x", "9"}}); got != "7 9" {
+		t.Errorf("a text for a number gives %q", got)
+	}
+	if got := narrowed("later", object{"halves": "x"}); got != "" {
+		t.Errorf("only a text for a number gives %q", got)
+	}
+}
+
+// What cannot be stored is refused or left out, and is no failure of the server.
+func TestOddListsAreNoFailure(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection()
+	byHand := object{"from": "values", "values": []object{{"value": "x"}}, "question_id": "nothing", "value_column": "city"}
+	question := a.question(id, "SELECT {{a}}::text, {{b}}::text, {{c}}::text", "parameters", []object{several("a", "text", "default_values", []string{}), parameter("b", "text", "default_values", []string{}),
+		parameter("c", "text", "choices", byHand), parameter("d", "text", "choices", with(fromColumn("city"), "question_id", missingID, "values", []object{{"value": "x"}}))})
+	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.choice_lists WHERE question_id = $1 AND list_question_id IS NULL", question); got != 2 {
+		t.Errorf("%d lists were saved", got)
+	}
+	a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{with(filter("a", "text"), "multiple", true, "default_values", []string{}), with(filter("c", "text"), "choices", byHand),
+		with(filter("d", "text"), "choices", with(fromColumn("city", "connection_id", id), "question_id", "nothing"))}, "cards": []object{cardFor(question)}}).want(http.StatusCreated)
+	for name, list := range map[string]object{"no such question": {"from": "question", "question_id": "nothing"}, "no such connection": fromColumn("city", "connection_id", "nothing")} {
+		if got := a.admin.send("POST", "/api/choices", object{"parameter": "a", "parameters": []object{parameter("a", "text", "choices", list)}}); got.status >= 500 {
+			t.Errorf("%s: %d %s", name, got.status, got.body)
+		}
+	}
+}
+
+// A filter can get another name although the list of one that is locked depends on it.
+func TestAFilterOfALockedListIsRenamed(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	open, secret := a.connection("name", "Open", "default_access", "explore"), a.connection("name", "Secret")
+	question := func(connection string) string {
+		return a.question(connection, "SELECT {{city}}::text, {{country}}::text", "parameters", []object{parameter("city", "text"), parameter("country", "text")})
+	}
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{
+		with(filter("city", "text"), "choices", fromColumn("city", "connection_id", open, "depends_on", on("country", "country"))), filter("country", "text"),
+	}, "cards": []object{with(cardFor(question(open)), "mappings", feeds("city", "city", "country", "country")), with(cardFor(question(secret)), "y", 5, "mappings", feeds("city", "city"))}}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + board["id"].(string)
+	editor := a.person("Editor", server.RoleEditor)
+	save := func(version int, name, target string) answer {
+		t.Helper()
+		shown := editor.send("GET", path, nil).want(http.StatusOK).decode()
+		filters := filtersOf(shown)
+		if filters[0]["locked"] != true || filters[1]["locked"] == true {
+			t.Fatalf("the filters are %v", filters)
+		}
+		list := with(filters[0]["choices"].(object), "depends_on", on(name, target))
+		cards := []object{with(keep(cardsOf(shown)[0]), "mappings", feeds("city", "city", "country", name)), keep(cardsOf(shown)[1])}
+		return editor.send("PUT", path, object{"name": "Board", "version": version, "filters": []object{sent(filters[0], "choices", list), sent(filters[1], "name", name)}, "known_filters": known(shown), "cards": cards})
+	}
+	save(1, "land", "country").want(http.StatusOK)
+	if got := fmt.Sprint(filtersOf(a.admin.send("GET", path, nil).decode())[0]["choices"].(object)["depends_on"]); got != "[map[on:land target:country]]" {
+		t.Errorf("the list depends on %s", got)
+	}
+	// Anything else about it stays locked.
+	save(2, "country", "name").wantError(http.StatusForbidden, "filter_locked")
+}
+
+// The default of a filter is what the author of a dashboard wrote, so it needs no list and no query.
+func TestTheDefaultOfAFilterIsNotLookedUp(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection()
+	question := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "choices", fromColumn("city", "only", true))})
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{with(cardFor(question), "mappings", feeds("city", "town"))},
+		"filters": []object{with(filter("town", "text"), "default_value", "Anywhere")}}).want(http.StatusCreated).decode()
+	card := runPath(board, cardsOf(board)[0])
+	if got := a.admin.rowOf(card, object{}); got != "Anywhere" {
+		t.Errorf("the default gives %s", got)
+	}
+	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE for_list"); got != 0 {
+		t.Errorf("%d lists were read", got)
+	}
+	a.admin.send("POST", card, object{"filters": object{"town": "Elsewhere"}}).wantError(http.StatusUnprocessableEntity, "value_not_listed")
+}
+
+// Many cards ask for one list at once. It is read once, is not in the history of the person, and one that takes too
+// long is not tried again at once.
+func TestCardsShareTheListOfAFilter(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	a.execData("CREATE VIEW slow AS SELECT city, pg_sleep(30)::text AS slept FROM places; GRANT SELECT ON slow TO " + a.reader)
+	id, impatient := a.connection(), a.connection("name", "Impatient", "statement_timeout_seconds", 1)
+	open := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	var cards []object
+	for i := range 6 {
+		cards = append(cards, with(cardFor(open), "y", 5*i, "mappings", feeds("city", "city")))
+	}
+	board := func(list object) object {
+		return a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": cards,
+			"filters": []object{with(filter("city", "text"), "choices", list)}}).want(http.StatusCreated).decode()
+	}
+	run := func(b object) (answers []answer) {
+		waiting := make(chan answer)
+		for _, card := range cardsOf(b) {
+			go func() { waiting <- a.admin.send("POST", runPath(b, card), object{"filters": object{"city": "Rome"}}) }()
+		}
+		for range cards {
+			answers = append(answers, <-waiting)
+		}
+		return answers
+	}
+	reads := func() int {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE for_list")
+	}
+	for _, got := range run(board(fromColumn("city", "only", true, "connection_id", id))) {
+		if parse(t, got.want(http.StatusOK).body).failure() != nil {
+			t.Error(got.body)
+		}
+	}
+	if got := reads(); got != 1 {
+		t.Errorf("the list was read %d times", got)
+	}
+	for _, e := range a.admin.history("/api/executions") {
+		if strings.Contains(e["sql"].(string), "places") {
+			t.Errorf("the history of the person has the list: %v", e)
+		}
+	}
+	if all := fmt.Sprint(a.admin.history("/api/executions/all")); !strings.Contains(all, "places") {
+		t.Error("administrators do not see the query of the list")
+	}
+
+	slow := board(fromColumn("city", "only", true, "connection_id", impatient, "table", "slow", "label_column", "slept"))
+	for range 2 {
+		for _, got := range run(slow) {
+			got.wantError(http.StatusUnprocessableEntity, "choices_failed")
+		}
+	}
+	if got := reads(); got != 2 {
+		t.Errorf("the slow list was tried %d times", got-1)
+	}
+}

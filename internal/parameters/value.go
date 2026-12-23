@@ -133,17 +133,35 @@ func bind(declared []Parameter, values Values, calendar Calendar) bound {
 // checkMultiple refuses SQL that compares several values as if they were one. PostgreSQL would take
 // the list for a single text, and find nothing without an error.
 func (t Template) checkMultiple(p place) error {
-	before := strings.TrimRight(t.sql[:p.start], " \t\r\n")
-	after := strings.TrimLeft(t.sql[p.end:], " \t\r\n")
-	if strings.HasPrefix(after, "::") {
+	const space = " \t\r\n"
+	before, after := strings.TrimRight(t.sql[:p.start], space), strings.TrimLeft(t.sql[p.end:], space)
+	isTyped := strings.HasPrefix(after, "::")
+	// Parentheses around it alone change nothing.
+	for !isTyped && !p.isListed && strings.HasSuffix(before, "(") && strings.HasPrefix(after, ")") && !endsWithWord(strings.TrimRight(before[:len(before)-1], space)) {
+		before, after = strings.TrimRight(before[:len(before)-1], space), strings.TrimLeft(after[1:], space)
+		isTyped = strings.HasPrefix(after, "::")
+	}
+	if isTyped {
 		return nil // Whoever writes the type knows that it is an array.
 	}
-	list, inParentheses := strings.CutSuffix(before, "(")
-	list = strings.TrimRight(list, " \t\r\n")
-	isIn := inParentheses && len(list) > 2 && strings.EqualFold(list[len(list)-2:], "in") && !isWord(list[len(list)-3])
-	if !isIn && !strings.HasSuffix(before, "=") && !strings.HasSuffix(before, "<>") {
+	compared := slices.ContainsFunc([]string{"=", "<>", "!=", "<=", ">=", "<", ">"}, func(sign string) bool {
+		// Operators such as => and <@ are others.
+		rest, isBefore := strings.CutSuffix(before, sign)
+		next, isAfter := strings.CutPrefix(after, sign)
+		return isBefore && !endsWithSign(rest) || isAfter && (next == "" || !strings.ContainsRune(operatorSigns, rune(next[0])))
+	})
+	if !p.isListed && !compared {
 		return nil
 	}
 	return server.Invalid("invalid_parameters", fmt.Sprintf(
 		"%[1]s can have several values. Write column = ANY({{%[1]s}}), or column <> ALL({{%[1]s}}) for all others.", p.name))
 }
+
+// operatorSigns are those of which PostgreSQL makes operators.
+const operatorSigns = "+-*/<>=~!@#%^&|`?"
+
+func endsWithSign(sql string) bool {
+	return sql != "" && strings.ContainsRune(operatorSigns, rune(sql[len(sql)-1]))
+}
+
+func endsWithWord(sql string) bool { return sql != "" && isWord(sql[len(sql)-1]) }

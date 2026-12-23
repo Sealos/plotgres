@@ -166,7 +166,7 @@ func AsOwner(ctx context.Context, owner server.User) *http.Request {
 // wholeQuestion finds a question for its default values.
 func wholeQuestion(id string) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (parameters.Values, error) { return nil, nil }, nil
+		return id, func([]parameters.Parameter) (given, error) { return given{}, nil }, nil
 	}
 }
 
@@ -296,7 +296,7 @@ func failedJob(f *failure, err error) error {
 		// Such as a lock there. The code of a wrong password is that of any lost connection.
 		passing = failure.IsPassing() || failure == query.ForeignFailed && isPassing(f.status, "sql_error", f.SQLState)
 	}
-	return &results.RunError{Message: message, Passing: passing,
+	return &results.RunError{Message: message, Passing: passing, TimedOut: f.Code == "query_timed_out",
 		Database: isForeign || f.Code == "sql_error" || f.Code == notFilled || f.Code == "query_timed_out" || isUnreachable(f.Code)}
 }
 
