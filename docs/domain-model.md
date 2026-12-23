@@ -96,7 +96,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | dashboard_id, token_hash, created_by, expires_at, revoked_at |
 | `executions` | user_id or share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
-| `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, paused_at, paused_by_owner |
+| `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
 | `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation |
@@ -107,7 +107,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `reports` | schedule_id, dashboard_id, name, include_files |
 | `report_filters` | report_id, filter_id (not a foreign key), value |
 | `report_destinations` | report_id, position, channel, recipient |
-| `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, parts, dropped |
+| `report_runs` | id (that of the scheduled run), report_id, owner_id, scheduled_for, ran_at, problem, missed, parts, files, dropped |
 | `report_omissions` | run_id, card_id, reason |
 | `report_contents` | run_id, position, connection_id, only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address |

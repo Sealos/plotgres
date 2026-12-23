@@ -35,7 +35,8 @@ export type Timing = ReturnType<typeof useTiming>;
 export function useTiming(saved: ScheduleTimes | null, initial: Choice = "daily") {
   const [choice, setChoice] = useState<Choice>(saved === null ? initial : choiceOf(saved));
   const [fields, setFields] = useState<Fields>({
-    interval_minutes: saved?.interval_minutes ?? 15,
+    // An hour has a choice of its own.
+    interval_minutes: saved?.interval_minutes === undefined || saved.interval_minutes === 60 ? 15 : saved.interval_minutes,
     time: saved?.time ?? "07:00",
     weekdays: saved?.weekdays ?? [1, 2, 3, 4, 5],
     month_day: saved?.month_day ?? 1,

@@ -19,6 +19,7 @@ import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuI
 import { usePageTitle } from "../ui/usePageTitle";
 import { DashboardDialog } from "./DashboardDialog";
 import { dashboardDraftName } from "./draft";
+import { LostWithDashboard } from "./LostWithDashboard";
 
 // Few people have some, and it needs all that a dashboard can be.
 const UnlistedDashboards = lazy(async () => ({ default: (await import("./UnsavedDashboard")).UnlistedDashboards }));
@@ -120,7 +121,7 @@ export function DashboardsPage() {
           dashboards.reload();
         }}
       >
-        <p>Its questions stay. The arrangement and its texts are lost, which cannot be undone.</p>
+        {deleting !== undefined && <LostWithDashboard id={deleting.id} />}
       </DeleteDialog>
     </>
   );

@@ -404,16 +404,17 @@ The answers have the same fields, and these:
 {
   "id": "7c1d…", "dashboard": {"id": "4a8e…", "name": "Sales"}, "owner": {"id": "5b1e…", "name": "Ada", "active": true},
   "paused": null, "next_run_at": "2026-02-02T06:00:00Z",
-  "last_run": {"id": "0f3c…", "ran_at": "2026-01-26T06:00:02Z", "problem": null, "missing": 1, "dropped": 0}
+  "last_run": {"id": "0f3c…", "ran_at": "2026-01-26T06:00:02Z", "problem": null, "missing": 1, "missed": false, "dropped": 0}
 }
 ```
 
 - `problem` is why nothing was sent, `missing` how many cards could not be included, and `dropped` how many messages were not made, because the reports of the owner had made 200 within a day.
+- `missed` is true if the next time came before the report was done. `ran_at` is then when it should have run, and `problem` says why, and how many times it stands for if there were several in a row.
 - `lost_filters` is how many values the report has for filters that the user cannot see on the dashboard. Nothing is sent until the report is saved again. The lists of all reports have neither this nor `filters`.
 - `GET /api/dashboards/{id}/reports` has the user's `reports` of a dashboard, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured, and `may_test` is whether the user can get a test.
 - `POST /api/dashboards/{id}/reports/preview` takes the same body, runs the cards as the user, and answers with `title`, `html`, `text`, the `files` with their `name` and `bytes`, and `omitted` with the `title` and `reason` of each missing card. `POST .../test` sends the same as an email to the user, and answers with 204. Both ignore the recipients and store nothing. The answer can take minutes. Another request of the same user meanwhile gets 429 `too_many_previews`.
 - `pause` and `resume` answer with 204, as those of alerts. Administrators use the routes of [all schedules](#all-schedules), where `kind` is `report`.
-- `GET /api/reports/{id}/runs` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each run also has `omitted`, where a `title` is null if the user may not know it, and `messages` as the checks of an alert.
+- `GET /api/reports/{id}/runs` has the history, newest first and 50 at a time, with `next_before` as the history of queries. Each run also has `omitted`, where a `title` is null if the user may not see the card, and `messages` as the checks of an alert.
 
 ## Audit events
 

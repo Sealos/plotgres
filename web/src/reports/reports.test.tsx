@@ -9,7 +9,7 @@ import type { DashboardReports, ReportOnDashboard, ReportPreview, ReportRun, Rep
 import { describeRun, describeSize, outcomeOf } from "./words";
 
 const ada = { id: "u1", name: "Ada", active: true };
-const lastRun: ReportRun = { id: "k1", ran_at: "2026-01-26T06:00:00Z", problem: null, missing: 1, dropped: 0 };
+const lastRun: ReportRun = { id: "k1", ran_at: "2026-01-26T06:00:00Z", problem: null, missing: 1, missed: false, dropped: 0 };
 const report: ReportOnDashboard = {
   id: "r1", name: "Weekly sales", dashboard: { id: "d1", name: "Sales" }, owner: ada,
   schedule: { frequency: "weekly", weekdays: [1], time: "07:00", time_zone: "Europe/Rome" }, filters: { city: "Rome" }, include_files: true,
@@ -131,11 +131,62 @@ describe("the form of a report", () => {
   });
 });
 
+it("offers only the intervals that the server accepts, also for a report that was made through the API", async () => {
+  const every = (minutes: number) => ({ ...report, schedule: { frequency: "interval" as const, interval_minutes: minutes } });
+  let made = every(90);
+  const { sent } = open("/reports", {
+    "GET /api/reports": () => Response.json({ reports: [made] }),
+    "GET /api/dashboards/d1/reports": () => Response.json({ ...settings, reports: [made] }),
+    "PUT /api/reports/r1": () => {
+      made = every(60);
+      return Response.json(made);
+    },
+  });
+  const edit = async () => {
+    fireEvent.click(within(await row()).getByRole("button", { name: "Actions for Weekly sales" }));
+    press("Edit", "menuitem");
+  };
+  const optionsOf = (label: string) => within(screen.getByLabelText(label)).getAllByRole("option").map(({ textContent }) => textContent);
+  await edit();
+  await screen.findByLabelText("Send it");
+  expect(optionsOf("Minutes between two runs")).toEqual(["90"]);
+  // The way back stays open.
+  fill("Send it", "daily");
+  expect(optionsOf("Send it")).toContain("At another interval");
+  fill("Send it", "interval");
+  expect(optionsOf("Minutes between two runs")).toEqual(["90"]);
+  fill("Send it", "hourly");
+  press("Save report");
+  await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Edit report" })).toBeNull(); });
+  expect(sent("PUT /api/reports/r1")).toMatchObject([{ schedule: { frequency: "interval", interval_minutes: 60 } }]);
+  await within(await row()).findByText("Every hour");
+  await edit();
+  await screen.findByLabelText("Send it");
+  expect(optionsOf("Send it")).toEqual(["Every hour", "Every day", "On chosen days", "Every month"]);
+});
+
+it.each([
+  ["administrator", [report, { ...report, id: "r2" }], "The arrangement, its texts and its 2 reports are lost"],
+  ["administrator", [report], "The arrangement, its texts and its 1 report are lost"],
+  ["administrator", [], "The arrangement and its texts are lost"],
+  // Others can have reports that an editor does not see.
+  ["editor", [report], "The arrangement, its texts and its reports are lost"],
+])("says to an %s what is deleted with a dashboard", async (role, reports, words) => {
+  open("/dashboards", {
+    "GET /api/dashboards": () => Response.json({ dashboards: [dashboard] }),
+    "GET /api/dashboards/d1/reports": () => Response.json({ ...settings, reports }),
+  }, role);
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for Sales" }));
+  press("Delete", "menuitem");
+  expect(await screen.findByText(`Its questions stay. ${words}, which cannot be undone.`)).toBeDefined();
+});
+
 describe("the list of reports", () => {
   it("has the history with what is missing, and what administrators can do", async () => {
     const runs: ReportRunDetails[] = [
       { ...lastRun, omitted: [{ title: null, reason: "The owner has no access." }], messages: [{ channel: "email", recipient: "bo@example.com", status: "sent" }] },
-      { id: "k0", ran_at: "2026-01-19T06:00:00Z", problem: "The dashboard is empty.", missing: 0, dropped: 0, omitted: [], messages: [] },
+      { id: "k0", ran_at: "2026-01-19T06:00:00Z", problem: "The dashboard is empty.", missing: 0, missed: false, dropped: 0, omitted: [], messages: [] },
+      { id: "k2", ran_at: "2026-01-12T06:00:00Z", problem: "The next time came before it could start.", missing: 0, missed: true, dropped: 0, omitted: [], messages: [] },
     ];
     const other = { ...report, owner: { id: "u2", name: "Cy", active: true }, paused: { at: "2026-01-27T00:00:00Z", by: "owner", reason: "The owner paused it." } };
     const server = open("/reports", {
@@ -153,6 +204,7 @@ describe("the list of reports", () => {
     expect(history.textContent).toContain("A card that you cannot see: The owner has no access.");
     expect(history.textContent).toContain("bo@example.com: sent");
     expect(history.textContent).toContain("Nobody got it");
+    expect(history.textContent).toContain("MissedThe next time came before it could start.");
     press("Close");
     fireEvent.click(within(await row()).getByRole("button", { name: "Actions for Weekly sales" }));
     press("Start again", "menuitem");
@@ -161,9 +213,9 @@ describe("the list of reports", () => {
 });
 
 it("says what became of a run", () => {
-  expect(outcomeOf({ problem: null, missing: 0, dropped: 0 }).name).toBe("Complete");
-  expect(describeRun({ problem: null, missing: 2, dropped: 1 })).toEqual(["2 cards are missing",
+  expect(outcomeOf({ problem: null, missing: 0, missed: false, dropped: 0 }).name).toBe("Complete");
+  expect(describeRun({ problem: null, missing: 2, missed: false, dropped: 1 })).toEqual(["2 cards are missing",
     "1 message was not sent, because all reports of a person together send at most 200 a day"]);
-  expect(describeRun({ problem: "Why.", missing: 0, dropped: 3 })).toEqual(["Why."]);
+  expect(describeRun({ problem: "Why.", missing: 0, missed: false, dropped: 3 })).toEqual(["Why."]);
   expect([describeSize(12), describeSize(12_400), describeSize(2_000_000)]).toEqual(["1 KB", "12 KB", "2.0 MB"]);
 });

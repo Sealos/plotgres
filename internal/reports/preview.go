@@ -104,7 +104,7 @@ func (s *Service) trial(w http.ResponseWriter, r *http.Request, sends bool,
 		if err != nil {
 			return nil, err
 		}
-		found, err := s.collect(r, false, what, previewTime)
+		found, err := s.collect(r, false, what)
 		if err != nil {
 			return nil, asRequested(err)
 		}

@@ -208,7 +208,7 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 | Card | In the email |
 |---|---|
 | A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
-| A bar or pie chart with one series | A table with a bar beside each row |
+| A bar or pie chart with one series | A table with a bar beside each row. A pie begins with its largest slice |
 | A line or area chart with one series | A small line of the whole chart, and a table |
 | Everything else | A table |
 | A text | The text |
@@ -217,12 +217,13 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
 - Slack gets the numbers, the first 10 rows and 5 columns of tables, and a link, but no files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
-- A report runs at most 30 questions, for 15 minutes together.
+- A report runs at most 30 questions, for 5 minutes together.
+- Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, the history has it as **Missed**, with the reason.
 
 **What ends or changes a report:**
 
 - **It runs with your access**, as it is at that time. Cards that you may not see any more are missing. If none is left, nothing is sent. If you are deactivated, the report stands still until an administrator gives it to someone else.
-- **Pause** stops it, and drops what waits to be sent.
+- **Pause** stops it, and drops what waits to be sent. So do other values of the filters. Other changes drop only the messages that they concern, such as those to a recipient whom you remove.
 - Connections that tell the database who runs a query, and those where an administrator does not allow stored results, cannot be in a report.
 - All reports of a person together send at most 200 messages a day.
 

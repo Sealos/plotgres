@@ -80,13 +80,17 @@ type runBody struct {
 	Problem *string `json:"problem"`
 	// Missing is how many cards could not be included.
 	Missing int `json:"missing"`
+	// Missed is whether the next time came before it was done. RanAt is then when it should have run.
+	Missed bool `json:"missed"`
 	// Dropped is how many messages were not made, because the owner had as many as allowed.
 	Dropped int `json:"dropped"`
 }
 
-const runColumns = "k.id::text, k.ran_at, k.problem, (SELECT count(*) FROM plotgres.report_omissions o WHERE o.run_id = k.id), k.dropped"
+const runColumns = "k.id::text, k.ran_at, k.problem, (SELECT count(*) FROM plotgres.report_omissions o WHERE o.run_id = k.id), k.missed, k.dropped"
 
-func (b *runBody) fields() []any { return []any{&b.ID, &b.RanAt, &b.Problem, &b.Missing, &b.Dropped} }
+func (b *runBody) fields() []any {
+	return []any{&b.ID, &b.RanAt, &b.Problem, &b.Missing, &b.Missed, &b.Dropped}
+}
 
 // describe adds the schedules and the last runs to reports. seen is their dashboard, if all are
 // on the same one.
@@ -293,10 +297,18 @@ func valuesOf(ctx context.Context, tx pgx.Tx, dashboard dashboards.Shown, in *in
 // see returns the dashboard of a report as the user sees it, and keeps it from being deleted
 // until the transaction ends.
 func see(ctx context.Context, tx pgx.Tx, id string) (dashboards.Shown, error) {
-	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR SHARE", id); err != nil {
-		return dashboards.Shown{}, fmt.Errorf("lock a dashboard: %w", err)
+	if err := lockDashboard(ctx, tx, id); err != nil {
+		return dashboards.Shown{}, err
 	}
 	return dashboards.Show(ctx, tx, server.CurrentUser(ctx), id)
+}
+
+// lockDashboard keeps a dashboard from being changed or deleted until the transaction ends.
+func lockDashboard(ctx context.Context, tx pgx.Tx, id string) error {
+	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.dashboards WHERE id = $1 FOR SHARE", id); err != nil {
+		return fmt.Errorf("lock a dashboard: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) create(r *http.Request, in *input) (any, error) {
@@ -415,10 +427,16 @@ func (s *Service) change(r *http.Request, event string, ownerOnly bool, f func(c
 		if err != nil {
 			return err
 		}
-		if _, _, err := own(ctx, tx, id); err != nil {
+		seen, _, err := own(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		// First the schedule, in the order of a run that is recorded.
+		// First the dashboard, as whoever deletes it with its reports, and so that its filters and
+		// cards stay as they are read. A report never moves to another one.
+		if err := lockDashboard(ctx, tx, seen.dashboardID); err != nil {
+			return err
+		}
+		// Then the schedule, in the order of a run that is recorded.
 		if _, err := tx.Exec(ctx, "SELECT FROM plotgres.schedules WHERE id = $1 FOR UPDATE", id); err != nil {
 			return fmt.Errorf("lock a schedule: %w", err)
 		}
@@ -470,7 +488,9 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		if err != nil {
 			return err
 		}
-		if !before.content().same(after.content()) {
+		// A change that does not concern a message leaves it alone. Those that are not wanted any
+		// more, such as one to a recipient who was removed, are cancelled by compose.
+		if !before.content().sameValues(after.content()) {
 			if err := forget(ctx, tx, before.id); err != nil {
 				return err
 			}
@@ -499,7 +519,7 @@ func changesOf(before, after *report, schedule bool) []audit.Change {
 		changed bool
 	}{
 		{"name", before.name != after.name}, {"schedule", schedule}, {"include_files", before.files != after.files},
-		{"filters", !content{values: before.values}.same(content{values: after.values})},
+		{"filters", !before.content().sameValues(after.content())},
 	} {
 		if field.changed {
 			changes = append(changes, audit.Change{Field: field.name})
@@ -547,7 +567,7 @@ func (s *Service) resume(r *http.Request) (any, error) {
 
 // omissionBody is a card that a run could not include.
 type omissionBody struct {
-	// Title is nil if the card is gone, or the user may not see it.
+	// Title is nil if the user may not see the card.
 	Title  *string `json:"title"`
 	Reason string  `json:"reason"`
 }
@@ -618,9 +638,13 @@ func (s *Service) addDetails(ctx context.Context, tx pgx.Tx, dashboardID string,
 	var runID, cardID, reason string
 	rows, _ := tx.Query(ctx, "SELECT run_id::text, card_id::text, reason FROM plotgres.report_omissions WHERE run_id = ANY ($1::uuid[]) ORDER BY run_id, card_id", ids)
 	_, err = pgx.ForEachRow(rows, []any{&runID, &cardID, &reason}, func() error {
-		o := omissionBody{Reason: reason}
-		if i := slices.IndexFunc(dashboard.Cards, func(c dashboards.ShownCard) bool { return c.ID == cardID }); i >= 0 && dashboard.Cards[i].Title != "" {
-			o.Title = &dashboard.Cards[i].Title
+		o, title := omissionBody{Reason: reason}, deletedTitle
+		i := slices.IndexFunc(dashboard.Cards, func(c dashboards.ShownCard) bool { return c.ID == cardID })
+		if i >= 0 {
+			title = titleOf(dashboard.Cards[i])
+		}
+		if i < 0 || !dashboard.Cards[i].Hidden {
+			o.Title = &title
 		}
 		byID[runID].Omitted = append(byID[runID].Omitted, o)
 		return nil

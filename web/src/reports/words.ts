@@ -4,7 +4,10 @@ import type { Omission, ReportRun, ReportRunDetails } from "./types";
 type Tone = "success" | "danger" | "warning";
 
 /** What became of a run, in a word. */
-export function outcomeOf({ problem, missing, dropped }: Omit<ReportRun, "id" | "ran_at">): { name: string; tone: Tone } {
+export function outcomeOf({ problem, missing, missed, dropped }: Omit<ReportRun, "id" | "ran_at">): { name: string; tone: Tone } {
+  if (missed) {
+    return { name: "Missed", tone: "danger" };
+  }
   if (problem !== null) {
     return { name: "Not sent", tone: "danger" };
   }

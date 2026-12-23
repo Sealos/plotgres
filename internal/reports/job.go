@@ -57,7 +57,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	if err != nil {
 		return err
 	}
-	found, err := s.collect(runs.AsOwner(ctx, run.Owner), true, r.content(), maxTime)
+	found, err := s.collect(runs.AsOwner(ctx, run.Owner), true, r.content())
 	if ctx.Err() != nil {
 		return context.Cause(ctx) // It says nothing about the report.
 	}
@@ -68,6 +68,9 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	case err != nil && !errors.As(err, &failure):
 		failure = &jobs.Failure{Message: "Something went wrong. The server log has the details.", Err: err}
 	}
+	if found == nil {
+		return failure // Ended records the last one.
+	}
 	var channels []string
 	err = run.Save(ctx, func(tx pgx.Tx) (err error) {
 		if failure != nil && !failure.Final {
@@ -76,9 +79,6 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 			} else if retried {
 				return errRetried
 			}
-		}
-		if found == nil {
-			return s.recordFailure(ctx, tx, run, failure.Message, 0)
 		}
 		var problem string
 		if channels, problem, err = s.record(ctx, tx, run, r, found); err == nil {
@@ -96,8 +96,6 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	switch {
 	case errors.Is(err, errRetried):
 		return failure
-	case errors.Is(err, errChanged):
-		return errors.Join(err, s.recordLast(ctx, run, errChanged.Message))
 	case err != nil:
 		return err
 	case failure == nil:
@@ -107,14 +105,9 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 	return &jobs.Failure{Message: failure.Message, Final: true, Err: failure.Err}
 }
 
-// recordLast records why a run failed, unless there is another attempt.
-func (s *Service) recordLast(ctx context.Context, run *jobs.Run, problem string) error {
-	return run.Save(ctx, func(tx pgx.Tx) error {
-		if retried, err := run.WillRetry(ctx, tx); err != nil || retried {
-			return err
-		}
-		return s.recordFailure(ctx, tx, run, problem, 0)
-	})
+// Ended implements jobs.Recorder.
+func (*Service) Ended(ctx context.Context, tx pgx.Tx, run *jobs.Run, reason string, missed bool) error {
+	return recordFailure(ctx, tx, run, reason, 0, missed)
 }
 
 // record stores what a run found together with the messages, so that there is never one without
@@ -148,7 +141,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 	to := slices.DeleteFunc(slices.Clone(r.destinations), func(to recipients.Recipient) bool { return !s.outbox.Has(to.Channel) })
 	if len(to) == 0 {
 		problem = "This Plotgres cannot send messages to any of the recipients any more."
-		return nil, problem, s.recordFailure(ctx, tx, run, problem, 0)
+		return nil, problem, recordFailure(ctx, tx, run, problem, 0, false)
 	}
 	left, err := delivery.Room(ctx, tx, delivery.Report, run.Owner.ID)
 	if err != nil {
@@ -157,9 +150,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 	dropped := max(0, len(to)-left)
 	if to = to[:len(to)-dropped]; len(to) == 0 {
 		problem = "Nothing was sent, because all reports of a person together send at most 200 messages a day."
-		return nil, problem, s.recordFailure(ctx, tx, run, problem, dropped)
+		return nil, problem, recordFailure(ctx, tx, run, problem, dropped, false)
 	}
-	if err := s.store(ctx, tx, run, found, dropped); err != nil {
+	if err := s.store(ctx, tx, run, found, before.content().files, dropped); err != nil {
 		return nil, "", err
 	}
 	for _, d := range to {
@@ -179,10 +172,10 @@ func isRecorded(ctx context.Context, tx pgx.Tx, runID string) (recorded bool, er
 	return recorded, nil
 }
 
-func (s *Service) store(ctx context.Context, tx pgx.Tx, run *jobs.Run, found *collected, dropped int) error {
+func (s *Service) store(ctx context.Context, tx pgx.Tx, run *jobs.Run, found *collected, files bool, dropped int) error {
 	batch := &pgx.Batch{}
-	batch.Queue("INSERT INTO plotgres.report_runs (id, report_id, owner_id, scheduled_for, parts, dropped) VALUES ($1, $2, $3, $4, $5, $6)",
-		run.ID, run.ScheduleID, run.Owner.ID, run.ScheduledFor, len(found.parts), dropped)
+	batch.Queue("INSERT INTO plotgres.report_runs (id, report_id, owner_id, scheduled_for, parts, files, dropped) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+		run.ID, run.ScheduleID, run.Owner.ID, run.ScheduledFor, len(found.parts), files, dropped)
 	for _, o := range found.omissions {
 		batch.Queue("INSERT INTO plotgres.report_omissions (run_id, card_id, reason) VALUES ($1, $2, $3)", run.ID, o.cardID, delivery.Shorten(o.detail, 1000))
 	}
@@ -200,10 +193,14 @@ func (s *Service) store(ctx context.Context, tx pgx.Tx, run *jobs.Run, found *co
 	return nil
 }
 
-func (s *Service) recordFailure(ctx context.Context, tx pgx.Tx, run *jobs.Run, problem string, dropped int) error {
+// recordFailure records why nothing was sent, unless the run has recorded its end before.
+func recordFailure(ctx context.Context, tx pgx.Tx, run *jobs.Run, problem string, dropped int, missed bool) error {
+	// An older version of Plotgres can have deleted the report, but not its schedule.
 	_, err := tx.Exec(ctx, `
-		INSERT INTO plotgres.report_runs (id, report_id, owner_id, scheduled_for, problem, parts, dropped) VALUES ($1, $2, $3, $4, $5, 0, $6)
-		ON CONFLICT (id) DO NOTHING`, run.ID, run.ScheduleID, run.Owner.ID, run.ScheduledFor, delivery.Shorten(problem, 1000), dropped)
+		INSERT INTO plotgres.report_runs (id, report_id, owner_id, scheduled_for, ran_at, problem, parts, dropped, missed)
+		SELECT coalesce(nullif($1, '')::uuid, gen_random_uuid()), schedule_id, $3, $4, CASE WHEN $7 THEN $4 ELSE now() END, $5, 0, $6, $7
+		FROM plotgres.reports WHERE schedule_id = $2
+		ON CONFLICT (id) DO NOTHING`, run.ID, run.ScheduleID, run.Owner.ID, run.ScheduledFor, delivery.Shorten(problem, 1000), dropped, missed)
 	if err != nil {
 		return fmt.Errorf("record why a report was not sent: %w", err)
 	}

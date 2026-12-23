@@ -29,7 +29,8 @@ CREATE TABLE plotgres.report_destinations (
 );
 
 CREATE TABLE plotgres.report_runs (
-    -- That of the scheduled run, so that one which is repeated counts once.
+    -- That of the scheduled run, so that one which is repeated counts once. One that was missed
+    -- before it began has its own.
     id            uuid        PRIMARY KEY,
     report_id     uuid        NOT NULL REFERENCES plotgres.reports ON DELETE CASCADE,
     -- Whose access it had. If the report has another owner by now, its messages are not sent.
@@ -38,11 +39,17 @@ CREATE TABLE plotgres.report_runs (
     ran_at        timestamptz NOT NULL DEFAULT now(),
     -- Why nothing was sent, for people.
     problem       text        CHECK (char_length(problem) BETWEEN 1 AND 1000),
+    -- Whether the next regular time came before it was done. Then ran_at is when it should have
+    -- run, and one row can stand for several times in a row that nobody began.
+    missed        boolean     NOT NULL DEFAULT false,
+    -- Whether an email about it has files.
+    files         boolean     NOT NULL DEFAULT false,
     -- How many rows of report_contents belong to it. If some are gone, nothing is sent any more.
     parts         integer     NOT NULL CHECK (parts >= 0),
     -- How many messages were not made, because the owner had as many as allowed.
     dropped       integer     NOT NULL DEFAULT 0 CHECK (dropped >= 0),
-    CHECK ((problem IS NULL) = (parts > 0))
+    CHECK ((problem IS NULL) = (parts > 0)),
+    CHECK (NOT missed OR problem IS NOT NULL)
 );
 
 CREATE INDEX report_runs_report_id_idx ON plotgres.report_runs (report_id, ran_at, id);
@@ -86,3 +93,6 @@ ALTER TABLE plotgres.deliveries
     ADD CHECK (kind <> 'report' OR subject_id IS NOT NULL);
 
 CREATE INDEX deliveries_reports_idx ON plotgres.deliveries (subject_id) WHERE kind = 'report';
+
+-- When an instance last took it, for the kinds of jobs whose owners take turns.
+ALTER TABLE plotgres.schedules ADD COLUMN claimed_at timestamptz;

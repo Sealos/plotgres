@@ -23,6 +23,7 @@ import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
 import { givenTo, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { LostWithDashboard } from "./LostWithDashboard";
 import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, type CardJob, sameValues, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
@@ -276,7 +277,7 @@ function OpenDashboard({
           }
         }}
       >
-        <p>Its questions stay. The arrangement, its texts and its reports are lost, which cannot be undone.</p>
+        <LostWithDashboard id={dashboard.id} />
       </DeleteDialog>
     </>
   );

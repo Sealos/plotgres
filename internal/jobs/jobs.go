@@ -40,6 +40,15 @@ type Kind interface {
 	Run(ctx context.Context, run *Run) error
 }
 
+// Recorder is a Kind with a history of its own. It hears of every run that ended without success,
+// and of the times for which there was no run, so that none of them vanishes.
+type Recorder interface {
+	// Ended belongs to the transaction in which the run ends. The run can have recorded its end
+	// itself. missed means that the next regular time came before it was done. A run without an ID
+	// never started. reason is for people.
+	Ended(ctx context.Context, tx pgx.Tx, run *Run, reason string, missed bool) error
+}
+
 // Failure is an error that people may see.
 type Failure struct {
 	// Message must not contain secrets or anything that an administrator may not see.
@@ -177,14 +186,16 @@ type Service struct {
 	names        []string
 	// bounded are the kinds that leave workers to the others.
 	bounded map[string]*bound
-	limits  limits
+	// inTurn are the kinds whose owners take turns.
+	inTurn []string
+	limits limits
 	// ended wakes the loop, because the schedule of the job can be due again.
 	ended chan struct{}
 }
 
 // New returns a Service for these kinds of jobs. Every instance can run it.
 func New(db *pgxpool.Pool, logger *slog.Logger, checkSession func(pgx.Tx, *http.Request) error, kinds ...Kind) *Service {
-	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, bounded: map[string]*bound{}, limits: defaults, ended: make(chan struct{}, 1)}
+	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, bounded: map[string]*bound{}, inTurn: []string{}, limits: defaults, ended: make(chan struct{}, 1)}
 	for _, kind := range kinds {
 		s.kinds[kind.Name()] = kind
 		s.names = append(s.names, kind.Name())
@@ -204,10 +215,12 @@ func (s *Service) KeepToHalf(kind string) {
 	s.bounded[kind] = &bound{most: func(workers int) int { return max(1, workers/2) }}
 }
 
-// KeepToOne lets only one job of a kind run on an instance, because each takes long. It must be
-// called before Work.
+// KeepToOne lets only one job of a kind run on an instance, because each takes long. Their owners
+// take turns: whoever had one least recently is next, so nobody waits for all the jobs of someone
+// else. It must be called before Work.
 func (s *Service) KeepToOne(kind string) {
 	s.bounded[kind] = &bound{most: func(int) int { return 1 }}
+	s.inTurn = append(s.inTurn, kind)
 }
 
 // free returns the kinds of which another job may start.
@@ -304,8 +317,9 @@ const waiting = `
 	FROM plotgres.schedules s JOIN plotgres.users u ON u.id = s.owner_id
 	WHERE s.kind = ANY ($1) AND s.paused_at IS NULL AND (u.active OR EXISTS (SELECT FROM plotgres.schedule_runs r WHERE r.schedule_id = s.id AND r.ended_at IS NULL))`
 
-// claim takes the run that has been due longest. Without one, it returns how long to
-// wait. Every time comes from the database, because the clocks of instances differ.
+// claim takes the run that has been due longest, or that of the owner whose turn it is. Without
+// one, it returns how long to wait. Every time comes from the database, because the clocks of
+// instances differ.
 func (s *Service) claim(ctx context.Context) (run *Run, wait time.Duration, err error) {
 	ctx, cancel := context.WithTimeout(ctx, recordTimeout)
 	defer cancel()
@@ -335,14 +349,20 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 		kind      string
 		active    bool
 		next, now time.Time
+		stood     bool // still, when it should have run
 	)
 	// Whoever gets a schedule changes due_at. An instance that saw the old one skips the
 	// row while it is locked, and sees that it is not due any more afterwards.
+	//
+	// Kinds whose owners take turns come first. They have one worker at most, so the others wait
+	// for them no longer than otherwise.
 	err := tx.QueryRow(ctx, `
-		SELECT s.id::text, s.kind, s.next_run_at, now(), u.id::text, u.email, u.name, u.role, u.active, `+scheduleColumns+waiting+`
+		SELECT s.id::text, s.kind, s.next_run_at, now(), s.updated_at > s.next_run_at, u.id::text, u.email, u.name, u.role, u.active, `+scheduleColumns+waiting+`
 			AND s.due_at <= now()
-		ORDER BY s.due_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, kinds).
-		Scan(append([]any{&run.ScheduleID, &kind, &next, &now, &run.Owner.ID, &run.Owner.Email, &run.Owner.Name, &run.Owner.Role, &active},
+		ORDER BY s.kind = ANY ($2) DESC,
+			CASE WHEN s.kind = ANY ($2) THEN (SELECT max(o.claimed_at) FROM plotgres.schedules o WHERE o.owner_id = s.owner_id AND o.kind = s.kind) END NULLS FIRST,
+			s.due_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, kinds, s.inTurn).
+		Scan(append([]any{&run.ScheduleID, &kind, &next, &now, &stood, &run.Owner.ID, &run.Owner.Email, &run.Owner.Name, &run.Owner.Role, &active},
 			schedule.fields()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		wait, err := s.untilDue(ctx, tx, kinds)
@@ -362,7 +382,7 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 		SELECT id::text, status, failures, scheduled_for, error FROM plotgres.schedule_runs WHERE schedule_id = $1 AND ended_at IS NULL`,
 		run.ScheduleID).Scan(&run.ID, &status, &failures, &run.ScheduledFor, &problem)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if next, err = s.begin(ctx, tx, run, &schedule, next, now); err == nil {
+		if next, err = s.begin(ctx, tx, run, &schedule, next, now, stood); err == nil {
 			err = s.lease(ctx, tx, run, next)
 		}
 		return run, 0, err
@@ -389,8 +409,14 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 	}
 	run.Attempt = failures + 1
 	end := func(status, reason string) (*Run, time.Duration, error) {
+		whole := reason
 		if problem == nil {
 			problem = &reason
+		} else {
+			whole += " " + *problem
+		}
+		if err := run.ended(ctx, tx, whole, status == "replaced"); err != nil {
+			return nil, 0, err
 		}
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "a run was ended", append(run.attrs(kind), slog.String("status", status), slog.String("reason", reason))...)
 		return nil, 0, record(ctx, tx, run, outcome{status, failures, problem, false}, next)
@@ -413,17 +439,42 @@ func (s *Service) claimNext(ctx context.Context, tx pgx.Tx) (*Run, time.Duration
 	return run, 0, s.lease(ctx, tx, run, next)
 }
 
+// ended tells a kind with a history of its own about the end of a run.
+func (r *Run) ended(ctx context.Context, tx pgx.Tx, reason string, missed bool) error {
+	recorder, ok := r.kind.(Recorder)
+	if !ok {
+		return nil
+	}
+	if err := recorder.Ended(ctx, tx, r, reason, missed); err != nil {
+		return fmt.Errorf("record the end of a run: %w", err)
+	}
+	return nil
+}
+
 // begin starts a new run, for the latest regular time that has come. Those before it are
-// missed. It returns the next one.
-func (s *Service) begin(ctx context.Context, tx pgx.Tx, run *Run, schedule *Schedule, planned, now time.Time) (next time.Time, err error) {
-	latest, next, err := schedule.around(ctx, tx, planned, now)
+// missed. stood is whether the schedule was paused or changed after the first of them. It returns
+// the next one.
+func (s *Service) begin(ctx context.Context, tx pgx.Tx, run *Run, schedule *Schedule, planned, now time.Time, stood bool) (next time.Time, err error) {
+	latest, next, missed, err := schedule.around(ctx, tx, planned, now)
 	if errors.Is(err, errInvalidTimeZone) {
 		// It was valid when it was saved. The others must not wait for this one.
 		s.logger.LogAttrs(ctx, slog.LevelError, "the time zone of a schedule is unknown, so its next run is in 24 hours",
 			slog.String("schedule_id", run.ScheduleID), slog.String("time_zone", schedule.TimeZone))
-		latest, next = planned, now.Add(24*time.Hour)
+		latest, next, missed = planned, now.Add(24*time.Hour), 0
 	} else if err != nil {
 		return time.Time{}, err
+	}
+	if missed > 0 {
+		reason := "The next time came before it could start. Plotgres was busy or had stopped, or the owner was deactivated."
+		if stood {
+			reason = "It was paused at that time, or had another owner."
+		}
+		if missed > 1 {
+			reason = fmt.Sprintf("%d times in a row were missed. ", missed) + reason
+		}
+		if err := (&Run{ScheduleID: run.ScheduleID, Owner: run.Owner, ScheduledFor: planned, kind: run.kind}).ended(ctx, tx, reason, true); err != nil {
+			return time.Time{}, err
+		}
 	}
 	run.ScheduledFor, run.Attempt, run.claim = latest, 1, 1
 	err = tx.QueryRow(ctx, `
@@ -437,7 +488,7 @@ func (s *Service) begin(ctx context.Context, tx pgx.Tx, run *Run, schedule *Sche
 
 // lease keeps the other instances away from the schedule for a while.
 func (s *Service) lease(ctx context.Context, tx pgx.Tx, run *Run, next time.Time) error {
-	_, err := tx.Exec(ctx, "UPDATE plotgres.schedules SET next_run_at = $2, due_at = now() + $3::interval WHERE id = $1",
+	_, err := tx.Exec(ctx, "UPDATE plotgres.schedules SET next_run_at = $2, due_at = now() + $3::interval, claimed_at = now() WHERE id = $1",
 		run.ScheduleID, next, s.limits.lease)
 	if err != nil {
 		return fmt.Errorf("lease a schedule: %w", err)
@@ -601,6 +652,11 @@ func (s *Service) finish(ctx context.Context, run *Run, failure error, interrupt
 		} else if !next.After(now) {
 			// The job takes longer than its interval. It fails with pauses all the same.
 			due = now.Add(s.limits.delay)
+		}
+		if status == "failed" {
+			if err := run.ended(ctx, tx, text, false); err != nil {
+				return err
+			}
 		}
 		return record(ctx, tx, run, outcome{status, run.Attempt, &text, true}, due)
 	})

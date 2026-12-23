@@ -101,7 +101,7 @@ function History({ id }: { id: string }) {
           items={runs}
           keyOf={({ id: run }) => run}
           columns={[
-            { header: "Ran", cell: ({ ran_at: at }) => describeTime(at) },
+            { header: "Time", cell: ({ ran_at: at }) => describeTime(at) },
             {
               header: "Result",
               cell: (run) => <><Outcome run={run} />{run.omitted.map((omission, index) => <span key={index} className={styles.detail}>{describeOmission(omission)}</span>)}</>,

@@ -39,16 +39,15 @@ const (
 	maxCell                     = 200 // characters
 )
 
-// maxTime is how long the queries of a scheduled report can take together, and previewTime
-// those of one for which a person waits.
-const (
-	maxTime     = 15 * time.Minute
-	previewTime = 5 * time.Minute
-)
+// maxTime is how long the queries of a report can take together. Other reports wait for a
+// scheduled one, and a person for a preview.
+const maxTime = 5 * time.Minute
 
 // These are for people who may have no access to Plotgres.
 const (
-	hiddenTitle = "A card that cannot be shown"
+	hiddenTitle  = "A card that cannot be shown"
+	deletedTitle = "A card that was deleted"
+	textTitle    = "A text"
 
 	whyNoAccess  = "The owner of this report has no access to it."
 	whyDeleted   = "Its question was deleted."
@@ -255,8 +254,8 @@ func choose(dashboard dashboards.Shown, values map[string]string) ([]chosen, err
 
 // collect runs the cards for whoever sent the request, one after the other. A *jobs.Failure
 // says why nothing can be sent.
-func (s *Service) collect(r *http.Request, scheduled bool, what content, most time.Duration) (*collected, error) {
-	ctx, cancel := context.WithTimeout(r.Context(), most)
+func (s *Service) collect(r *http.Request, scheduled bool, what content) (*collected, error) {
+	ctx, cancel := context.WithTimeout(r.Context(), maxTime)
 	defer cancel()
 	var (
 		dashboard dashboards.Shown
@@ -404,7 +403,7 @@ func (c *collection) explain(card dashboards.ShownCard, err error) error {
 	case c.r.Context().Err() != nil:
 		return c.late(card)
 	case errors.Is(err, access.ErrNotFound):
-		card.Title, card.Question = "", nil // It is hidden now, so nobody may learn its name.
+		card = dashboards.ShownCard{ID: card.ID, Hidden: true} // It is hidden now, so nobody may learn its name.
 		c.omit(card, whyNoAccess, whyNoAccess)
 	case errors.As(err, &known):
 		why := whyUnfit
@@ -424,11 +423,21 @@ func (c *collection) explain(card dashboards.ShownCard, err error) error {
 	return nil
 }
 
-func (c *collection) omit(card dashboards.ShownCard, why, detail string) {
-	title, from := card.Title, origin{}
-	if title == "" {
-		title = hiddenTitle
+// titleOf names a card for people, also one without a title.
+func titleOf(card dashboards.ShownCard) string {
+	switch {
+	case card.Title != "":
+		return card.Title
+	case card.Hidden:
+		return hiddenTitle
+	case card.Deleted:
+		return deletedTitle
 	}
+	return textTitle // Any other card has the name of its question.
+}
+
+func (c *collection) omit(card dashboards.ShownCard, why, detail string) {
+	title, from := titleOf(card), origin{}
 	if card.Question != nil {
 		from = origin{card.Question.Connection.ID, true}
 	}
