@@ -240,6 +240,16 @@ func TestMissedReportsAreInTheHistory(t *testing.T) {
 	if runs[0]["problem"] != nil || runs[0]["missed"] != false || runs[1]["missed"] != true || !strings.HasPrefix(fmt.Sprint(runs[1]["problem"]), "3 times in a row were missed. ") {
 		t.Errorf("the runs are %v", runs)
 	}
+	// A change of the schedule takes the time that is overdue away.
+	other := a.admin.report(board["id"], weekly())
+	a.exec("UPDATE plotgres.schedules SET next_run_at = now() - interval '1 day' WHERE id = $1", other)
+	for range 2 {
+		a.admin.send("PUT", "/api/reports/"+other, weekly("schedule", object{"frequency": "daily", "time": "08:00", "time_zone": "UTC"})).want(http.StatusOK)
+	}
+	if got := a.admin.reportRuns(other); len(got) != 1 || got[0]["missed"] != true || !strings.Contains(fmt.Sprint(got[0]["problem"]), "was changed before it could begin") {
+		t.Errorf("the runs after a change are %v", got)
+	}
+	a.admin.send("DELETE", "/api/reports/"+other, nil).want(http.StatusNoContent)
 	// One that waits for another attempt.
 	a.admin.send("PUT", "/api/connections/"+connection, with(a.settings, "port", 1)).want(http.StatusOK)
 	a.runDue(func() bool {

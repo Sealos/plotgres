@@ -198,7 +198,8 @@ func (t *table) isDrawn(column int) bool {
 // single returns the columns of a chart with one series, or -1.
 func (t *table) single(types ...questions.ChartType) (series, at int) {
 	v := t.question.Visualization
-	if !slices.Contains(types, v.Type) || len(v.Series) != 1 || v.GroupColumn != nil {
+	// A pie shows its first series, and has no groups.
+	if !slices.Contains(types, v.Type) || len(v.Series) == 0 || v.Type != questions.Pie && (len(v.Series) > 1 || v.GroupColumn != nil) {
 		return -1, -1
 	}
 	series, at = t.numbersOf(&v.Series[0].Column), t.indexOf(v.XColumn)
@@ -343,9 +344,10 @@ var marks = []rune(delivery.TrendMarks)
 // web/src/charts/model.ts has them.
 func (t *table) inOrder() []point {
 	points := slices.Clone(t.points)
+	_, at := t.trendOf()
 	slices.SortStableFunc(points, func(a, b point) int { return cmp.Compare(a.order, b.order) })
 	for i := range points {
-		if !t.hasTimes {
+		if isTemporal(t.columns[at].Type) && !t.hasTimes {
 			points[i].at = withoutMidnight(points[i].at)
 		}
 	}

@@ -66,7 +66,9 @@ func TestChartsAreThoseOfTheApp(t *testing.T) {
 		}
 	}
 	for _, test := range c.Pies {
-		table := tableOf(t, drawn(questions.Pie, "x", "y"), columns("text"), test.Rows...)
+		pie, group := drawn(questions.Pie, "x", "y"), "x"
+		pie.GroupColumn, pie.Series = &group, append(pie.Series, questions.Series{Column: "x"}) // It has no use for them.
+		table := tableOf(t, pie, columns("text"), test.Rows...)
 		got := table.section("", query.Summary{}).Table.Rows
 		if want := test.Slices[:min(len(test.Slices), table.most)]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %v, want %v", test.Name, got, want)

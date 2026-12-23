@@ -480,6 +480,9 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		// An interval counts from when it is saved, so the same one goes on, unless it stands
 		// still because the job crashed.
 		if !old.Schedule.Same(&in.Schedule) || old.Paused != nil {
+			if err := recordOverdue(ctx, tx, &old); err != nil {
+				return err
+			}
 			if err := jobs.Change(ctx, tx, before.id, in.Schedule); err != nil {
 				return err
 			}
@@ -508,6 +511,19 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		return nil, err
 	}
 	return b, nil
+}
+
+// recordOverdue keeps the time in the history that a change of the schedule takes from it.
+func recordOverdue(ctx context.Context, tx pgx.Tx, old *jobs.State) error {
+	var overdue bool
+	if err := tx.QueryRow(ctx, "SELECT $1::timestamptz <= now()", old.NextRunAt).Scan(&overdue); err != nil {
+		return fmt.Errorf("compare the next time: %w", err)
+	}
+	if !overdue {
+		return nil
+	}
+	run := &jobs.Run{ScheduleID: old.ID, Owner: server.User{ID: old.Owner.ID}, ScheduledFor: old.NextRunAt}
+	return recordFailure(ctx, tx, run, "The report was changed before it could begin. If there were more times until then, they were missed too.", 0, true)
 }
 
 // changesOf names what changed. The recipients are there with their values, because

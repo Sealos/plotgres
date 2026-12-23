@@ -218,7 +218,7 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 - Slack gets the numbers, the first 10 rows and 5 columns of tables, and a link, but no files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
 - A report runs at most 30 questions, for 5 minutes together.
-- Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, the history has it as **Missed**, with the reason.
+- Each instance of Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, or you change its schedule before, the history has it as **Missed**, with the reason.
 
 **What ends or changes a report:**
 

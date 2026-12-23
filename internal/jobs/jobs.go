@@ -471,6 +471,9 @@ func (s *Service) begin(ctx context.Context, tx pgx.Tx, run *Run, schedule *Sche
 		}
 		if missed > 1 {
 			reason = fmt.Sprintf("%d times in a row were missed. ", missed) + reason
+			if schedule.IsByDay() && now.Sub(planned) > 60*24*time.Hour { // See around.
+				reason = "At least " + reason
+			}
 		}
 		if err := (&Run{ScheduleID: run.ScheduleID, Owner: run.Owner, ScheduledFor: planned, kind: run.kind}).ended(ctx, tx, reason, true); err != nil {
 			return time.Time{}, err

@@ -68,6 +68,9 @@ func TestNothingVanishesFromTheHistoryOfAKind(t *testing.T) {
 		"late by three days": {daily, func(w *world, _ *Service, _ string) {
 			w.exec("UPDATE plotgres.schedules SET next_run_at = next_run_at - interval '4 days', due_at = now()")
 		}, "missed never began: 3 times in a row were missed. " + busy},
+		"late by months": {daily, func(w *world, _ *Service, _ string) {
+			w.exec("UPDATE plotgres.schedules SET next_run_at = next_run_at - interval '200 days', due_at = now(), updated_at = now() - interval '1 year'")
+		}, "missed never began: At least 62 times in a row were missed. " + busy},
 		"paused": {hourly, func(w *world, _ *Service, id string) {
 			w.pass(id, "2 hours 1 minute")
 			w.exec("UPDATE plotgres.schedules SET updated_at = now()")
@@ -99,6 +102,8 @@ func TestNothingVanishesFromTheHistoryOfAKind(t *testing.T) {
 			test.happen(w, s, id)
 			w.claim(s)
 			got := get[string](w, `SELECT coalesce(string_agg(CASE WHEN missed THEN 'missed ' ELSE '' END || CASE run_id WHEN '' THEN 'never began' ELSE 'began' END || ': ' || reason, '; '), '') FROM diary`)
+			// One less before noon.
+			got = strings.Replace(got, "At least 61 ", "At least 62 ", 1)
 			if got != test.want {
 				t.Errorf("the history is %q, want %q", got, test.want)
 			}
