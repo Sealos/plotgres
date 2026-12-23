@@ -93,6 +93,24 @@ it("names everybody before all of them get access, and asks once", async () => {
   await waitFor(() => { expect(granted()).toHaveLength(8); });
 });
 
+it("says how many got access if it fails in between", async () => {
+  const people = ["Ada", "Ben", "Cleo"].map((name) => ({ id: name, name }));
+  open("/dashboards/d1", "administrator", {
+    [`GET ${path}`]: () => Response.json(off),
+    "GET /api/dashboards/d1/audience": () => Response.json({ connections: [{ connection: { id: "c1", name: "Shop" }, cards: ["a"], count: 3, people }] }),
+    "PUT /api/connections/c1/grants/Ada": () => new Response(null, { status: 204 }),
+    "PUT /api/connections/c1/grants/Ben": () => new Response(null, { status: 204 }),
+    "PUT /api/connections/c1/grants/Cleo": () => Response.json({ error: { code: "not_found", message: "This person is gone." } }, { status: 404 }),
+  });
+  await share();
+  await screen.findByRole("list", { name: "Who does not see all cards" });
+  press("Give all 3 access");
+  fireEvent.click(within(screen.getByRole("dialog", { name: /^Give 3 people/ })).getByRole("button", { name: "Give access" }));
+  expect(await screen.findByText("Only 2 of 3 people got access. This person is gone.", { selector: "div:not(.visually-hidden) > p" })).toBeDefined();
+  press("Give Cleo access to Shop");
+  expect(await screen.findByText("The access was not changed. This person is gone.", { selector: "div:not(.visually-hidden) > p" })).toBeDefined();
+});
+
 it("tells an editor how many people do not see a card, and who can help", async () => {
   open("/dashboards/d1", "editor", {
     [`GET ${path}`]: () => Response.json(off),

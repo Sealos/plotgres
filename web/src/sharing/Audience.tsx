@@ -37,13 +37,15 @@ export function Audience({ dashboard }: { dashboard: Dashboard }) {
 
   async function give(connection: Named, people: readonly Named[]) {
     setPending(`${connection.id} ${people.length === 1 ? (people[0]?.id ?? "") : ""}`);
+    let given = 0;
     try {
       for (const { id } of people) {
         await api.request(`/api/connections/${connection.id}/grants/${id}`, { method: "PUT", body: { access: "view" } });
+        given++;
       }
       toast("success", `${people.length === 1 ? (people[0]?.name ?? "") : `${String(people.length)} people`} can see the data of ${connection.name} now.`);
     } catch (error) {
-      toast("error", `The access was not changed. ${describeError(error)}`);
+      toast("error", `${given === 0 ? "The access was not changed." : `Only ${String(given)} of ${String(people.length)} people got access.`} ${describeError(error)}`);
     }
     setPending(undefined);
     audience.reload();
