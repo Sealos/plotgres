@@ -222,6 +222,20 @@ func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (*atte
 	return &attempt{service: s, finishAddress: finish}, true
 }
 
+// ReadPublic is server.ReadJSON for a route that needs no session. The limits for the address
+// apply before anything is read, and while it is. A body that is slow or wrong counts as a failed
+// attempt, so nobody can keep places with one after the other. What the request asks for is
+// another attempt, with places of its own.
+func (s *Service) ReadPublic(w http.ResponseWriter, r *http.Request, target any) bool {
+	attempt, ok := s.throttleAddress(w, r)
+	if !ok {
+		return false
+	}
+	defer attempt.end()
+	attempt.succeeded = server.ReadJSON(w, r, target)
+	return attempt.succeeded
+}
+
 // countsAsFailure includes abandoned attempts, because otherwise disconnecting
 // early would avoid the limits.
 func countsAsFailure(ctx context.Context, err error) bool {

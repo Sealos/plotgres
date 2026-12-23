@@ -177,15 +177,15 @@ Some filters act on cards that a person cannot see:
 
 [ADR 18](adr/0018-public-links.md) has the reasons.
 
-- `GET /api/sharing` answers with `enabled` and `embed_origins`, the sites that may show links in a frame. `enabled_source` and `embed_origins_source` are `environment` or `app`. `PUT` takes one or both of the first two. It is 409 `set_by_environment` for what the environment decides, and 422 `invalid_embed_origins` for what is not the origin of a site.
-- `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it.
+- `GET /api/sharing` answers with `enabled` and `embed_origins`, the sites that may show links in a frame. `enabled_source` and `embed_origins_source` are `environment` or `app`. `PUT` takes one or both of the first two. It is 409 `set_by_environment` for what the environment decides, and 422 `invalid_embed_origins` for what is not the origin of a site, or has a host that a content security policy cannot name: an IPv6 address, or one with an underscore.
+- `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it. It is 422 `too_many_links` if the dashboard has 50 that did not end. The message says if other people made them.
 - `GET` of the same address answers with `enabled`, `embed_origins`, `public`, which is whether some link works, and `links`: those of the user, or all for an administrator. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
 - `works` of a link is false if it is too old or its maker may not share any more.
 
 The two routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
 
 - `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
-- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}`, the rows, and at the end `{"row_count", "truncated", "error"}`.
+- `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}`, the rows, and at the end `{"row_count", "truncated", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws. If the result does not have them, there are none, and the error is `card_failed`.
 - Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 
 ## Built questions
@@ -300,7 +300,7 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
-`scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves these out.
+`public` is true if a visitor ran the query through a public link of the user. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `scheduled` is true if a schedule of the user ran the query. `GET /api/executions` leaves both out.
 
 Old entries are deleted, see [Configuration](configuration.md#history-and-audit-log).
 

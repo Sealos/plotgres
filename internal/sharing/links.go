@@ -14,6 +14,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -21,11 +22,18 @@ import (
 const (
 	// tokenBytes makes guessing hopeless, however many links there are.
 	tokenBytes = 32
-	// maxLinks is how many links a dashboard can have.
+	// maxLinks is how many links a dashboard can have that did not end yet.
 	maxLinks      = 50
 	maxExpiryDays = 3650
 	pageSize      = 50
+	// keptDays is how long a link that has ended stays in the lists.
+	keptDays = 7
 )
+
+// Retention returns how long links are kept after their end.
+func Retention() retention.Rule {
+	return retention.Rule{Name: "ended public links", Table: "plotgres.share_links", Time: "expires_at", Days: keptDays}
+}
 
 func newToken() string {
 	token := make([]byte, tokenBytes)
@@ -156,6 +164,11 @@ var (
 		"There is nothing that this link could show. The connections of these cards do not allow public links.")
 	errUnknownCard = server.Invalid("invalid_card", "Choose a card of this dashboard.")
 	errTooMany     = server.Invalid("too_many_links", fmt.Sprintf("A dashboard can have at most %d public links. Withdraw one first.", maxLinks))
+	// The other two are for people who do not see all of the links.
+	errTooManyOfAll = server.Invalid("too_many_links",
+		fmt.Sprintf("A dashboard can have at most %d public links, and other people made some of those of this one. Withdraw one of yours, or ask an administrator to withdraw one.", maxLinks))
+	errTooManyOfOthers = server.Invalid("too_many_links",
+		fmt.Sprintf("A dashboard can have at most %d public links, and other people made all of those of this one. Ask an administrator to withdraw one.", maxLinks))
 )
 
 type linkInput struct {
@@ -230,12 +243,8 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, dashboardID string, in 
 	if err := checkCards(ctx, tx, dashboardID, in.CardID); err != nil {
 		return link{}, err
 	}
-	var count int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.share_links WHERE dashboard_id = $1", dashboardID).Scan(&count); err != nil {
+	if err := checkCount(ctx, tx, dashboardID); err != nil {
 		return link{}, err
-	}
-	if count >= maxLinks {
-		return link{}, errTooMany
 	}
 	var id string
 	err = tx.QueryRow(ctx, `
@@ -251,6 +260,27 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, dashboardID string, in 
 		return link{}, err
 	}
 	return made, record(ctx, tx, audit.ShareLinkCreated, made)
+}
+
+// checkCount refuses another link if there are too many that did not end yet. The caller has
+// locked the dashboard.
+func checkCount(ctx context.Context, tx pgx.Tx, dashboardID string) error {
+	user := server.CurrentUser(ctx)
+	var count, own int
+	err := tx.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE created_by = $2)
+		FROM plotgres.share_links WHERE dashboard_id = $1 AND (expires_at IS NULL OR expires_at > now())`, dashboardID, user.ID).Scan(&count, &own)
+	switch {
+	case err != nil:
+		return err
+	case count < maxLinks:
+		return nil
+	case own == count || user.Role == server.RoleAdministrator:
+		return errTooMany
+	case own > 0:
+		return errTooManyOfAll
+	}
+	return errTooManyOfOthers
 }
 
 // checkCards makes sure that whoever makes a link can see all that it would show. Cards whose

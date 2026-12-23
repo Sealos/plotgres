@@ -47,6 +47,9 @@ type Options struct {
 	EmbedOrigins func(context.Context) []string
 	// Routes are the endpoints of the other modules.
 	Routes []Route
+
+	// publicBodyTime is the constant of this name if it is not set. Tests need a shorter one.
+	publicBodyTime time.Duration
 }
 
 // Server serves the API and the web app.
@@ -64,6 +67,7 @@ func New(options Options) (*Server, error) {
 }
 
 func newServer(options Options, readTimeout, writeTimeout time.Duration) (*Server, error) {
+	options.publicBodyTime = min(publicBodyTime, readTimeout)
 	handler, err := newHandler(options, writeTimeout)
 	if err != nil {
 		return nil, err

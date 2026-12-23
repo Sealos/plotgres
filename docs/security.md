@@ -81,6 +81,7 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **Every editor can then make data public** that they have access to. To keep a connection out of it, turn on **Never show it in public links** in that connection.
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
+- **Of a table, all columns can be read.** Of a chart, a key figure or a pivot table only those that it draws, but with all of their rows.
 - Filters are not a protection. A visitor can enter any value.
 
 What Plotgres does:
@@ -91,7 +92,8 @@ What Plotgres does:
 - Visitors get [a small part](sharing.md#limits) of what a connection allows, after everybody who is signed in.
 - Only the page `/embed` can be shown inside of other sites, and only by those in the list. The session of someone who is signed in at the same browser is not used there.
 - Search engines are asked not to list the pages. That is a request, not a protection.
-- The history has the queries of visitors, marked and with the maker of the link. The audit log has every link that was made or withdrawn, and by whom.
+- Someone who asks and does not read, or sends slowly, keeps nothing from others for long: neither your database, nor that of Plotgres, nor much memory.
+- The history has the queries of visitors, marked, with the maker of the link and the version of the question in place of the SQL. The audit log has every link that was made or withdrawn, and by whom.
 
 [ADR 18](adr/0018-public-links.md) has the reasons.
 

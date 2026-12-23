@@ -111,7 +111,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if !server.ReadJSON(w, r, &input) {
+	if !s.ReadPublic(w, r, &input) {
 		return
 	}
 	if err := errors.Join(s.checkPasswordsOn(), checkPasswordSize(input.Password)); err != nil {

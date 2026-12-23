@@ -111,7 +111,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays),
-				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention()})...),
+				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), sharing.Retention()})...),
 		email:  email.New(sender, cfg.PublicOrigin, logger),
 		slack:  workspace,
 		outbox: outbox,
@@ -120,7 +120,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored})
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), stored, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
-	})
+	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, cfg.Sharing)
 	// The kinds of jobs go here.

@@ -28,7 +28,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `PLOTGRES_ALERTS_PER_USER` | 20 | [Alerts](daily-use.md#alerts) that one person can have |
 | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, for people without an account. `false` forbids them, and stops those that exist |
-| `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path and no `*`. `none` forbids it |
+| `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |

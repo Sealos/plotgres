@@ -149,7 +149,7 @@ func (s *Service) EmbedOrigins(ctx context.Context) []string {
 		return s.embed.origins
 	}
 	// The answer is for others too, so it does not matter whether this client leaves.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), embedTimeout)
+	ctx, cancel := context.WithTimeout(store.ForVisitor(context.WithoutCancel(ctx)), embedTimeout)
 	defer cancel()
 	now, err := s.current(ctx, s.db)
 	if err != nil {
@@ -196,9 +196,10 @@ func (in *settingsInput) validate(fixed config.Sharing) error {
 	}
 	origins := []string{}
 	for _, value := range *in.EmbedOrigins {
-		origin, ok := config.Origin(value)
-		if !ok {
-			return server.Invalid("invalid_embed_origins", "Each site must be an address such as https://intranet.example.com, without a path or a *.")
+		origin, err := config.Origin(value)
+		if err != nil {
+			reason := err.Error()
+			return server.Invalid("invalid_embed_origins", strings.ToUpper(reason[:1])+reason[1:]+".")
 		}
 		if !slices.Contains(origins, origin) {
 			origins = append(origins, origin)

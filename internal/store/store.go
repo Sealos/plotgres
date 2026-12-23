@@ -36,6 +36,8 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 		cfg.ConnConfig.RuntimeParams["application_name"] = "plotgres"
 	}
 
+	cfg.ConnConfig.Tracer = newVisitorShare(cfg.MaxConns)
+
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open the metadata database: %w", err)

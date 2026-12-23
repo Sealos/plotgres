@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -79,6 +80,11 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	body, err := io.ReadAll(r.Body)
 	if errors.As(err, new(*http.MaxBytesError)) || err == nil && tooManyTokens(body) {
 		writeBodyTooLarge(w, r)
+		return false
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		closeAfter(w)
+		WriteError(w, r, http.StatusRequestTimeout, "body_too_slow", "The request took too long to arrive.")
 		return false
 	}
 	if err == nil {

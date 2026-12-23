@@ -130,6 +130,10 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
         Everybody who has the link sees the texts and the data of these cards, also what changes later. They need no account, and can
         change the filters. The link runs with your access and stops when you lose it.
       </p>
+      <p>
+        <strong>All columns of a table can be read</strong>, so leave out of its question what is not for everybody. Of a chart, a key figure or
+        a pivot table, only the columns that it draws can be read.
+      </p>
       <FormFields saving={pending}>
         <div className={styles.choices}>
           <Select name="card" label="Show" options={[{ value: "", label: "The whole dashboard" }, ...cards.map((card) => ({ value: card.id, label: `Only ${nameOf(card)}` }))]} />

@@ -125,6 +125,9 @@ type Stored struct {
 	db     *pgxpool.Pool
 }
 
+// ID names this result, and no other one of the same question.
+func (r *Stored) ID() string { return r.id }
+
 // MaySeeProblem reports whether someone may learn why a result is old: the owner of the
 // schedule, administrators, and whoever may edit the question.
 func (r *Stored) MaySeeProblem(user server.User, mayEdit bool) bool {

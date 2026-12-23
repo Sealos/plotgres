@@ -21,14 +21,35 @@ type Sharing struct {
 // MaxEmbedOrigins keeps the header that lists them short enough for every proxy.
 const MaxEmbedOrigins = 50
 
-// webOrigin has nothing that could end the directive of a policy or add another one.
-var webOrigin = regexp.MustCompile(`^https?://([a-z0-9_-]+(\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$`)
+// Why Origin does not accept a site. They do not have the value, which could contain a password.
+var (
+	ErrNoOrigin = errors.New("each site must be an address such as https://intranet.example.com, without a path or a *")
+	// ErrUnnamedHost is for hosts that websites can have, but that the grammar of a content
+	// security policy does not know. Browsers would ignore the site without a word.
+	ErrUnnamedHost = errors.New("a site cannot have an IPv6 address or a host with an underscore: browsers do not accept them in the list of sites that may show a page. Give it another name")
+)
 
-// Origin returns the origin of a website as browsers write it, such as https://example.com.
-// It accepts no path and no wildcard.
-func Origin(value string) (origin string, ok bool) {
+var (
+	// webOrigin has nothing that could end the directive of a policy or add another one.
+	webOrigin = regexp.MustCompile(`^https?://[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?$`)
+	// unnamedHost would be one if policies could name every host.
+	unnamedHost = regexp.MustCompile(`^https?://([a-z0-9_-]+(\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$`)
+)
+
+// Origin returns the origin of a website as browsers write it, such as https://example.com, if
+// a content security policy can name it. It accepts no path and no wildcard. The error is
+// ErrNoOrigin or ErrUnnamedHost.
+func Origin(value string) (string, error) {
 	origin, err := publicOrigin(func(string) string { return strings.TrimSpace(value) })
-	return origin, err == nil && len(origin) <= 300 && webOrigin.MatchString(origin)
+	switch {
+	case err != nil || len(origin) > 300:
+		return "", ErrNoOrigin
+	case webOrigin.MatchString(origin):
+		return origin, nil
+	case unnamedHost.MatchString(origin):
+		return "", ErrUnnamedHost
+	}
+	return "", ErrNoOrigin
 }
 
 func sharing(getenv func(string) string) (s Sharing, err error) {
@@ -48,10 +69,9 @@ func sharing(getenv func(string) string) (s Sharing, err error) {
 		return s, nil
 	default:
 		for item := range strings.SplitSeq(value, ",") {
-			origin, ok := Origin(item)
-			if !ok {
-				// The value is left out because it could contain a password.
-				return s, errors.New("PLOTGRES_EMBED_ORIGINS must be none, or a comma-separated list of sites such as https://intranet.example.com, without a path or a *")
+			origin, err := Origin(item)
+			if err != nil {
+				return s, fmt.Errorf("PLOTGRES_EMBED_ORIGINS must be none, or a comma-separated list of sites: %w", err)
 			}
 			if !slices.Contains(s.EmbedOrigins, origin) {
 				s.EmbedOrigins = append(s.EmbedOrigins, origin)

@@ -100,7 +100,7 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ReturnTo string `json:"return_to"`
 	}
-	if !server.ReadJSON(w, r, &input) {
+	if !s.auth.ReadPublic(w, r, &input) {
 		return
 	}
 	s.begin(w, r, flow{ReturnTo: safePath(input.ReturnTo)})
@@ -155,7 +155,7 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request, f flow) {
 
 func (s *Service) complete(w http.ResponseWriter, r *http.Request) {
 	var input answer
-	if !server.ReadJSON(w, r, &input) {
+	if !s.auth.ReadPublic(w, r, &input) {
 		return
 	}
 	p := s.providers[r.PathValue("provider")]

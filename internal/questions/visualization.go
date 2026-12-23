@@ -75,6 +75,32 @@ type Visualization struct {
 	Series       []Series `json:"series"`
 }
 
+// drawnSeries is how many series a chart draws at most. A pivot table has all of them.
+const drawnSeries = 8
+
+// Drawn returns the visualization with only those of its columns that a chart of its type draws.
+// prepareChart in web/src/charts/model.ts decides that, so both have to change together.
+func (v Visualization) Drawn() Visualization {
+	most := drawnSeries
+	switch v.Type {
+	case KPI:
+		v.XColumn, v.GroupColumn, most = nil, nil, 1
+	case Pie:
+		v.GroupColumn, most = nil, 1
+	case Pivot:
+		most = len(v.Series)
+	case Table, Line, Area, Bar, Scatter:
+		if v.GroupColumn != nil {
+			most = 1
+		}
+	}
+	if v.Type != KPI {
+		v.CompareColumn = nil
+	}
+	v.Series = v.Series[:min(most, len(v.Series))]
+	return v
+}
+
 // Series is a result column with values to draw.
 type Series struct {
 	Column string `json:"column"`

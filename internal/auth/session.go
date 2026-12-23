@@ -158,6 +158,9 @@ func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
 
 // checkSession is the same for a public route, which finds the user itself.
 func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
+	if user.SessionID == "" { // For example a visitor with a public link.
+		return server.ErrSignInRequired
+	}
 	// Not by the token: it changes with the password, see renewSession.
 	tag, err := tx.Exec(ctx, "SELECT FROM plotgres.sessions s WHERE s.id = $1 AND s.user_id = $2 AND "+access.ValidSession, user.SessionID, user.ID)
 	if err != nil {

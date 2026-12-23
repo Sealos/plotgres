@@ -120,7 +120,7 @@ func (b *batches) sendRepeated() {
 func (b *batches) flush() {
 	b.stopTimer()
 	if b.err == nil && len(b.pending) > 0 {
-		if _, b.err = b.w.Write(b.pending); b.err == nil {
+		if _, b.err = b.w.Write(b.pending); b.err == nil { //nolint:gosec // The type of the content is NDJSON or CSV, which no browser takes for a page.
 			b.err = b.controller.Flush()
 		}
 	}

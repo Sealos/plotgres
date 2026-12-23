@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +14,8 @@ import (
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -24,13 +25,6 @@ const (
 	visitorRows    = 10_000
 	visitorBytes   = 5_000_000
 	visitorTimeout = 30 * time.Second
-)
-
-const (
-	// recentTime is how long the answer for one visitor is good for the next ones with the
-	// same link, and recentBytes how much of all answers is kept in memory.
-	recentTime  = time.Minute
-	recentBytes = 16 << 20
 )
 
 // Visit is what a visitor asks for.
@@ -60,12 +54,76 @@ func (s *Service) RunForVisitor(w http.ResponseWriter, r *http.Request, visit Vi
 	}
 	b := newBatches(w)
 	defer b.end()
-	out := func() output {
-		return &forVisitor{ndjson: ndjson{w: w, r: r, batches: b, job: j}, stored: j.stored != nil}
+	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b}, visualization: j.visualization.Drawn()}
+	if !s.storedForVisitor(w, r, j, out) {
+		s.run(w, r, j, b, out)
 	}
-	if !s.deliverStored(w, r, &j, out) {
-		s.run(w, r, j, b, out())
+	if out.unfit {
+		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card of a public link does not fit its result", append(server.RequestAttrs(r.Context()),
+			slog.String("share_link_id", server.CurrentUser(r.Context()).Link.ID), slog.String("question_id", *j.questionID))...)
 	}
+}
+
+// storedForVisitor is deliverStored for a visitor. The whole result is in memory before the first
+// row is sent, and all visitors who ask for it at the same time share it.
+func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j job, out *forVisitor) bool {
+	if j.source == nil {
+		return false
+	}
+	var found *answer // nil until there is something to deliver
+	defer func() {
+		if found != nil {
+			found.leave()
+		}
+	}()
+	err := s.recheck.Read(asked, s.db, j.connectionID, j.needed(), func(r *http.Request, _ access.Level) error {
+		ctx := r.Context()
+		stored, err := s.results.Find(ctx, *j.source)
+		if err != nil || stored == nil {
+			return err
+		}
+		if found, err = s.loadStored(ctx, server.CurrentUser(ctx).Link.ID, stored); err != nil {
+			return err
+		}
+		out.storedAt = &stored.At
+		out.begin("")
+		return found.sendTo(ctx, out)
+	})
+	switch {
+	case found != nil:
+		if !errors.As(err, new(*server.APIError)) {
+			err = nil // The client is gone, or was too slow, and gets nothing more anyway.
+		}
+		out.end(found.summary, s.explainStored(asked, err))
+	case errors.Is(err, results.ErrReplaced): // The next attempt finds the new one.
+		s.refuse(w, asked, j, ErrBusy)
+	case err != nil:
+		s.refuse(w, asked, j, err)
+	default:
+		return false
+	}
+	return true
+}
+
+// loadStored reads a stored result into memory, unless it is there. The caller has to leave the
+// answer.
+func (s *Service) loadStored(ctx context.Context, linkID string, stored *results.Stored) (*answer, error) {
+	key := "stored " + linkID + " " + stored.ID() // No key of a flight looks like this.
+	if known := s.answers.find(key); known != nil {
+		return known, nil
+	}
+	a := s.answers.start(linkID)
+	a.summary = stored.Summary
+	err := stored.Read(ctx, a)
+	if errors.Is(err, errEnough) {
+		a.summary.Truncation, err = query.TruncatedRows, nil
+	}
+	if err != nil {
+		a.leave()
+		return nil, err
+	}
+	s.answers.keep(key, a)
+	return a, nil
 }
 
 // limitForVisitor makes the limits of a connection those of a visitor.
@@ -114,7 +172,7 @@ func toVisitor(code string) *server.APIError {
 		return access.ErrLinkGone
 	case "version_conflict":
 		return errChanged
-	case "too_many_queries", "shutting_down":
+	case "too_many_queries", "shutting_down", ErrBusy.Code:
 		return ErrBusy
 	case "query_timed_out":
 		return errCardSlow
@@ -122,12 +180,19 @@ func toVisitor(code string) *server.APIError {
 	return errCardFailed
 }
 
-// forVisitor writes the lines for a visitor. They have no identifiers, no times of the database
-// and only the errors above.
+// forVisitor writes the lines for a visitor. They have no identifiers, no times of the database,
+// only the errors above and, of a chart, only the columns that it draws. The result that it gets
+// is always complete and in memory, so its delivery has a limit in total.
 type forVisitor struct {
 	ndjson
-	stored      bool
-	rows, bytes int64
+	storedAt      *time.Time // of a stored result
+	visualization questions.Visualization
+	// drawn are the positions of the columns that are sent, or nil for all of them.
+	drawn []int
+	cut   [][]byte // the values of one row at drawn, used again for the next one
+	// unfit is whether the result does not have what the chart needs. Then nothing of it is sent.
+	unfit bool
+	rows  int64
 }
 
 func (o *forVisitor) begin(string) {
@@ -140,10 +205,10 @@ func (o *forVisitor) begin(string) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	o.w.WriteHeader(http.StatusOK)
-	if o.stored {
+	if o.storedAt != nil {
 		_ = o.line(struct {
 			At time.Time `json:"stored_at"`
-		}{o.job.stored.At})
+		}{*o.storedAt})
 	}
 }
 
@@ -158,7 +223,11 @@ func (o *forVisitor) tell(now state) {
 // firstOwnType is where the identifiers of types begin that PostgreSQL does not bring itself.
 const firstOwnType = 16384
 
+// errUnfit ends a result that a chart cannot draw.
+var errUnfit = errors.New("the chart does not fit the result")
+
 func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error {
+	server.FinishBy(o.w, time.Now().Add(replayTime))
 	o.executionID = "" // So that it is left out.
 	columns = slices.Clone(columns)
 	for i := range columns {
@@ -166,25 +235,70 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 			columns[i].Type = "text" // The name can have that of a schema. The page shows them all as texts.
 		}
 	}
+	if o.visualization.Type != questions.Table {
+		drawn, fits := drawnColumns(o.visualization, columns)
+		if !fits {
+			o.unfit = true
+			return errUnfit
+		}
+		o.drawn = drawn
+		sent := make([]query.Column, len(drawn))
+		for i, position := range drawn {
+			sent[i] = columns[position]
+		}
+		columns = sent
+	}
 	return o.ndjson.Columns(ctx, columns)
 }
 
-// errEnough ends a stored result that has more than a visitor gets.
-var errEnough = errors.New("a visitor gets no more rows")
-
 func (o *forVisitor) Row(ctx context.Context, values [][]byte) error {
-	for _, value := range values {
-		o.bytes += int64(len(value))
-	}
-	if o.rows == visitorRows || o.stored && o.bytes > visitorBytes {
-		return errEnough
-	}
 	o.rows++
+	if o.drawn != nil {
+		o.cut = o.cut[:0]
+		for _, position := range o.drawn {
+			o.cut = append(o.cut, values[position])
+		}
+		values = o.cut
+	}
 	return o.ndjson.Row(ctx, values)
+}
+
+// numericTypes are those that a chart can draw, as in web/src/results/resultSet.ts.
+var numericTypes = []string{"smallint", "integer", "bigint", "numeric", "real", "double precision"}
+
+// drawnColumns returns the positions of the columns that a chart draws, in the order of the
+// result. It returns false if one is missing, if several have its name or if it has no numbers
+// where they are needed: then the page could not draw the chart either. v is only what is drawn.
+func drawnColumns(v questions.Visualization, columns []query.Column) (positions []int, fits bool) {
+	add := func(name string, numbers bool) bool {
+		has := func(c query.Column) bool { return c.Name == name }
+		position := slices.IndexFunc(columns, has)
+		if position < 0 || slices.ContainsFunc(columns[position+1:], has) || numbers && !slices.Contains(numericTypes, columns[position].Type) {
+			return false
+		}
+		if !slices.Contains(positions, position) {
+			positions = append(positions, position)
+		}
+		return true
+	}
+	if len(v.Series) == 0 || v.XColumn == nil && v.Type != questions.KPI ||
+		v.XColumn != nil && !add(*v.XColumn, false) || v.GroupColumn != nil && !add(*v.GroupColumn, false) || v.CompareColumn != nil && !add(*v.CompareColumn, true) {
+		return nil, false
+	}
+	for _, series := range v.Series {
+		if !add(series.Column, true) {
+			return nil, false
+		}
+	}
+	slices.Sort(positions)
+	return positions, true
 }
 
 func (o *forVisitor) end(summary query.Summary, failed *failure) {
 	o.batches.end()
+	if o.unfit && failed == nil {
+		summary, failed = query.Summary{}, simple(errCardFailed.Code, errCardFailed.Message)
+	}
 	type problem struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
@@ -204,62 +318,4 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 	}
 	_ = o.line(last)
 	o.batches.finish()
-}
-
-// recent has the last answers for visitors, by flightKey. That names the link, the version of
-// the question, the values and all settings of the connection. Whoever gets one was checked
-// just before, as for a run. So a page that many people open asks the database once a minute.
-type recent struct {
-	mu      sync.Mutex
-	answers map[string]*recentAnswer
-	bytes   int
-}
-
-type recentAnswer struct {
-	result  result
-	summary query.Summary
-	expiry  *time.Timer
-}
-
-func (r *recent) find(key string) *recentAnswer {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.answers[key]
-}
-
-// add keeps an answer for a while. If there is no room, others make some, whichever they are.
-func (r *recent) add(key string, a *recentAnswer) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.remove(key, r.answers[key])
-	for other, answer := range r.answers {
-		if r.bytes+a.size() <= recentBytes {
-			break
-		}
-		r.remove(other, answer)
-	}
-	r.answers[key] = a
-	r.bytes += a.size()
-	a.expiry = time.AfterFunc(recentTime, func() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.remove(key, a)
-	})
-}
-
-// remove needs the mutex. It does nothing if another answer is there by now.
-func (r *recent) remove(key string, a *recentAnswer) {
-	if a != nil && r.answers[key] == a {
-		delete(r.answers, key)
-		r.bytes -= a.size()
-		a.expiry.Stop() // Until it fires, it would keep the answer in memory.
-	}
-}
-
-func (a *recentAnswer) size() int {
-	size := 1000 + a.result.bytes // The key, the columns and the rest.
-	for _, column := range a.result.columns {
-		size += len(column.Name) + len(column.Type) + valueOverhead
-	}
-	return size
 }

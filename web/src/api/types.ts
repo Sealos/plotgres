@@ -423,7 +423,9 @@ export interface HistoryEntry {
   kind: QuestionKind | null;
   connection: Named | null;
   question: Named | null;
+  /** Also null if a visitor ran it. Then it is the SQL of `question_version` of the question. */
   sql: string | null;
+  question_version?: number | null;
   /** Whether `sql` is only the beginning, which only happens in the list of running queries. */
   sql_cut: boolean;
   /** Whether a schedule of the person ran it. */

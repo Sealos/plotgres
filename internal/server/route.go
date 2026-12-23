@@ -71,16 +71,17 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 	mux := http.NewServeMux()
 	for _, route := range routes {
 		handler := route.Handler
-		if changesState(route.Method) {
+		takesBody := changesState(route.Method)
+		if takesBody {
 			handler = requireJSON(handler)
-			if route.Access == Public || route.Access == PublicLink {
-				handler = withBodyLimit(maxPublicBodySize, handler)
-			}
+		}
+		if route.Access == Public || route.Access == PublicLink {
+			handler = options.limitPublicBody(takesBody, handler)
 		}
 		mux.Handle(route.pattern(), options.authorize(route.Access, handler))
 	}
 	for _, route := range fallbacks {
-		mux.Handle(route.pattern(), options.authorize(route.Access, route.Handler))
+		mux.Handle(route.pattern(), options.authorize(route.Access, options.limitPublicBody(true, route.Handler)))
 	}
 	return mux, nil
 }

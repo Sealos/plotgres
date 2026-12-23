@@ -6,18 +6,24 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // visitor has a public link and nothing else.
@@ -47,6 +53,9 @@ func (v *visitor) start(ctx context.Context, method, path string, body any) inco
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		v.a.t.Fatal(err)
+	}
+	if method == http.MethodGet {
+		encoded = nil // Routes without a session refuse one.
 	}
 	r, err := http.NewRequestWithContext(ctx, method, v.a.url+path, bytes.NewReader(encoded))
 	if err != nil {
@@ -846,6 +855,16 @@ func TestSitesThatMayShowLinks(t *testing.T) {
 	if got := a.modules.sharing.EmbedOrigins(t.Context()); !slices.Equal(got, []string{"https://b.example", "https://a.example"}) {
 		t.Errorf("sites = %v", got)
 	}
+	for _, origin := range []string{"http://[::1]:3000", "https://my_app.example"} {
+		got := put(origin)
+		got.wantError(http.StatusUnprocessableEntity, "invalid_embed_origins")
+		if !strings.Contains(got.body, "underscore") {
+			t.Errorf("%s: %s", origin, got.body)
+		}
+		if _, err := a.metadata.Exec(t.Context(), "INSERT INTO plotgres.embed_origins (origin, position) VALUES ($1, 1)", origin); err == nil {
+			t.Errorf("the database accepts %s", origin)
+		}
+	}
 	for _, origin := range []string{"*", "https://*.example", "https://a.example/path", "https://a.example; script-src *", "'self'", ""} {
 		put("https://a.example", origin).wantError(http.StatusUnprocessableEntity, "invalid_embed_origins")
 	}
@@ -857,5 +876,304 @@ func TestSitesThatMayShowLinks(t *testing.T) {
 	put().want(http.StatusOK)
 	if got := a.modules.sharing.EmbedOrigins(t.Context()); len(got) != 0 {
 		t.Errorf("sites = %v", got)
+	}
+}
+
+// unread counts how much is read of a body without an end.
+type unread struct{ bytes int }
+
+func (b *unread) Read(p []byte) (int, error) {
+	b.bytes += len(p)
+	return copy(p, strings.Repeat("x", len(p))), nil
+}
+
+// Whoever sends something without a session is within the limits before the server reads it.
+func TestNothingIsReadBeforeTheLimits(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	send := func(route server.Route) (status, read int) {
+		body := &unread{}
+		r := httptest.NewRequestWithContext(t.Context(), route.Method, strings.NewReplacer("{provider}", "x", "{key}", "x").Replace(route.Path), body)
+		r.ContentLength = -1
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		a.handler.ServeHTTP(w, r)
+		return w.Code, body.bytes
+	}
+	routes := 0
+	for _, route := range a.modules.routes() {
+		if route.Access != server.Public && route.Access != server.PublicLink {
+			continue
+		}
+		routes++
+		// The limit is reached after some attempts, and then holds for a moment.
+		status, read := send(route)
+		for attempts := 0; read > 0 && attempts < 500; attempts++ {
+			if status, read = send(route); read > 32<<10 {
+				t.Fatalf("%s %s reads %d bytes", route.Method, route.Path, read)
+			}
+		}
+		if read > 0 || route.Method == "GET" && status != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s %s: %d after %d bytes", route.Method, route.Path, status, read)
+		}
+	}
+	if routes < 10 {
+		t.Errorf("only %d routes need no session", routes)
+	}
+}
+
+func chartOf(kind, x string, series ...string) object {
+	drawn := []object{}
+	for _, column := range series {
+		drawn = append(drawn, object{"column": column, "label": ""})
+	}
+	v := object{"type": kind, "series": drawn}
+	if x != "" {
+		v["x_column"] = x
+	}
+	return v
+}
+
+// A chart does not show every column of its question, and nobody would think that others can
+// read the rest.
+func TestVisitorsGetOnlyWhatTheChartDraws(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection()
+	const sql = "SELECT 'hidden note' AS zebra_note, 'Jan' AS month, 'Italy' AS country, 5 AS total, 777001 AS zebra_cost"
+	columns := func(body string) string {
+		var line struct{ Columns []struct{ Name string } }
+		for _, text := range strings.Split(body, "\n") {
+			if strings.HasPrefix(text, `{"columns"`) {
+				if err := json.Unmarshal([]byte(text), &line); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		var names []string
+		for _, column := range line.Columns {
+			names = append(names, column.Name)
+		}
+		return strings.Join(names, " ")
+	}
+	for name, test := range map[string]struct {
+		visualization object
+		want          string
+	}{
+		"line":       {chartOf("line", "month", "total"), "month total"},
+		"groups":     {with(chartOf("bar", "month", "total", "zebra_cost"), "group_column", "country"), "month country total"},
+		"pie":        {with(chartOf("pie", "month", "total", "zebra_cost"), "group_column", "zebra_note"), "month total"},
+		"key figure": {chartOf("kpi", "", "total", "zebra_cost"), "total"},
+		"pivot":      {with(chartOf("pivot", "month", "total"), "group_column", "country"), "month country total"},
+	} {
+		question := a.question(connection, sql, "visualization", test.visualization)
+		link, _ := a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
+		answers := map[string]string{"new": link.only().want(http.StatusOK).body, "recent": link.only().want(http.StatusOK).body}
+		a.admin.schedule(question, daily)
+		a.admin.runAt("/api/questions/"+question+"/run", object{})
+		answers["stored"] = link.only().want(http.StatusOK).body
+		if !strings.HasPrefix(answers["stored"], `{"stored_at"`) {
+			t.Errorf("%s: the stored result is not used: %s", name, answers["stored"])
+		}
+		for kind, body := range answers {
+			if got := columns(body); got != test.want || !strings.Contains(body, `"5"`) || !strings.Contains(body, `"row_count":1,"truncated":false}`) {
+				t.Errorf("%s, %s: %s", name, kind, body)
+			}
+			for _, secret := range []string{"zebra", "hidden note", "777001"} {
+				if strings.Contains(body, secret) {
+					t.Errorf("%s, %s: a visitor can read %q in %s", name, kind, secret, body)
+				}
+			}
+		}
+		if page := link.open().want(http.StatusOK).body; strings.Contains(page, "zebra") {
+			t.Errorf("%s: the page names a column that is not drawn: %s", name, page)
+		}
+	}
+	table, _ := a.admin.share(a.dashboard(cardFor(a.question(connection, sql)))["id"].(string), object{})
+	if got := table.only().want(http.StatusOK).body; columns(got) != "zebra_note month country total zebra_cost" {
+		t.Errorf("a table has %s", got)
+	}
+
+	// If the chart does not fit the result, nobody can tell what it would draw.
+	for name, visualization := range map[string]object{
+		"a missing column": chartOf("line", "month", "gone"), "a missing axis": chartOf("line", "gone", "total"), "a text": chartOf("bar", "month", "zebra_note"),
+	} {
+		link, _ := a.admin.share(a.dashboard(cardFor(a.question(connection, sql, "visualization", visualization)))["id"].(string), object{})
+		for range 2 { // The second one is a recent answer.
+			body := link.only().want(http.StatusOK).body
+			if !strings.HasSuffix(body, `{"row_count":0,"truncated":false,"error":{"code":"card_failed","message":"This card cannot be shown now."}}`+"\n") ||
+				strings.Contains(body, "[") || strings.Contains(body, "zebra") {
+				t.Errorf("%s: %s", name, body)
+			}
+		}
+	}
+}
+
+// Someone who asks and does not read keeps nothing of the database from others.
+func TestVisitorsWhoDoNotReadHoldNoPlace(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection("max_connections", 4, "row_limit", 10_000) // One place for all visitors.
+	large := a.dashboard(cardFor(a.question(connection, "SELECT repeat('x', 1000) FROM generate_series(1, 4800)")))["id"].(string)
+	slow, _ := a.admin.share(large, object{})
+	dashboard, cards := slow.cards()
+	conn, err := new(net.Dialer).DialContext(t.Context(), "tcp", strings.TrimPrefix(a.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.(*net.TCPConn).SetReadBuffer(4096); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"version":%v}`, dashboard["version"])
+	_, err = fmt.Fprintf(conn, "POST /api/public/cards/%s/run HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nPlotgres-Link: %s\r\nContent-Length: %d\r\n\r\n%s",
+		cards[0]["key"], slow.token, len(body), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.await("the end of the query", func() bool {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE status = 'succeeded' AND share_link_id IS NOT NULL") == 1
+	})
+	other, _ := a.admin.share(a.dashboard(cardFor(a.question(connection, "SELECT 'mine'")))["id"].(string), object{})
+	if got := other.only().want(http.StatusOK).body; !strings.Contains(got, `["mine"]`) {
+		t.Errorf("another visitor gets %s", got)
+	}
+	// The same answer is there for those who read it.
+	if got := slow.only().want(http.StatusOK).body; !strings.HasSuffix(got, `{"row_count":4800,"truncated":false}`+"\n") {
+		t.Errorf("the large answer ends with %s", got[max(0, len(got)-200):])
+	}
+}
+
+// What visitors cause stays small, however often they come.
+func TestVisitorsAddLittleToTheHistory(t *testing.T) {
+	t.Parallel()
+	s := newShop(t, func(c *config.Config) { c.HistoryRows = 50 }) // 10 of them for visitors.
+	s.allowLinks()
+	link, _ := s.editor.share(s.dashboardID, object{})
+	dashboard, cards := link.cards()
+	s.admin.run(s.orders, "SELECT 'by a person'")
+	for i := range 40 {
+		link.run(dashboard, cards[0], object{"city": fmt.Sprint(i)}).want(http.StatusOK)
+	}
+	s.await("the deletion of the oldest ones", func() bool {
+		return scan[int](t, s.metadata, "SELECT count(*) FROM plotgres.executions WHERE share_link_id IS NOT NULL") <= 11
+	})
+	if got := scan[int](t, s.metadata, "SELECT count(*) FROM plotgres.executions WHERE share_link_id IS NOT NULL AND sql IS NOT NULL"); got != 0 {
+		t.Errorf("%d queries of visitors have their SQL", got)
+	}
+	entries := s.admin.history("/api/executions/all")
+	first, last := entries[0], entries[len(entries)-1]
+	if first["sql"] != nil || first["question_version"] != 1.0 || first["question"].(object)["id"] != s.question {
+		t.Errorf("a query of a visitor is %v", first)
+	}
+	if last["sql"] != "SELECT 'by a person'" || last["question_version"] != nil {
+		t.Errorf("the query of a person is %v", last)
+	}
+}
+
+// Links that ended do not keep anyone from making new ones.
+func TestTheLimitOfLinks(t *testing.T) {
+	t.Parallel()
+	s := newShop(t)
+	s.allowLinks()
+	path := "/api/dashboards/" + s.dashboardID + "/share-links"
+	refused := func(p *person, want string) {
+		t.Helper()
+		got := p.send("POST", path, object{})
+		got.wantError(http.StatusUnprocessableEntity, "too_many_links")
+		if !strings.Contains(got.body, want) {
+			t.Errorf("the message is %s", got.body)
+		}
+	}
+	other := s.person("Other", server.RoleEditor)
+	s.grant(s.orders, other, access.View)
+	s.grant(s.people, other, access.View)
+	for range 49 {
+		s.editor.share(s.dashboardID, object{"expires_in_days": 1})
+	}
+	_, last := s.editor.share(s.dashboardID, object{})
+	refused(s.editor, "Withdraw one first")
+	refused(s.admin, "Withdraw one first")
+	refused(other, "other people made all")
+	s.editor.send("DELETE", "/api/share-links/"+last, nil).want(http.StatusNoContent)
+	other.share(s.dashboardID, object{})
+	refused(other, "other people made some")
+	refused(s.editor, "other people made some")
+
+	expire := func(ago string) {
+		s.exec("UPDATE plotgres.share_links SET created_at = now() - interval '30 days', expires_at = now() - $1::text::interval WHERE expires_at IS NOT NULL", ago)
+	}
+	count := func() int { return scan[int](t, s.metadata, "SELECT count(*) FROM plotgres.share_links") }
+	expire("1 day")
+	s.editor.share(s.dashboardID, object{})
+	s.modules.retention.Once(t.Context())
+	if got := count(); got != 51 {
+		t.Errorf("%d links are left soon after most of them ended", got)
+	}
+	expire("8 days")
+	s.modules.retention.Once(t.Context())
+	if got := count(); got != 2 {
+		t.Errorf("%d links are left later", got)
+	}
+}
+
+// Whoever has a link of an administrator is no administrator, whatever asks for the role.
+func TestVisitorsAreNobody(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection() // Nobody has a grant, so only the role of the maker opens it.
+	_, id := a.admin.share(a.dashboard(cardFor(a.question(connection, "SELECT 1")))["id"].(string), object{})
+	maker := server.User{ID: a.admin.id, Role: server.RoleAdministrator}
+	link := server.Link{ID: id, AlwaysOn: true}
+	r := (&http.Request{}).WithContext(server.WithVisitor(t.Context(), maker, link))
+	err := store.InTx(t.Context(), a.pool, func(tx pgx.Tx) error {
+		now, err := a.modules.authentication.Recheck(tx, r)
+		if err != nil {
+			return err
+		}
+		for name, ctx := range map[string]context.Context{"at first": r.Context(), "after a check": now} {
+			user := server.CurrentUser(ctx)
+			if user.Role != server.RoleViewer {
+				t.Errorf("%s: a visitor is %s", name, user.Role)
+			}
+			if level, err := access.On(ctx, tx, user, connection); err != nil || level != access.View {
+				t.Errorf("%s: a visitor has %s, %v", name, level, err)
+			}
+			for as, user := range map[string]server.User{"as they are": user, "with the role of the maker": {ID: maker.ID, Role: maker.Role, Link: &link}} {
+				if err := access.RequireAdministrator(ctx, tx, user); !errors.Is(err, server.ErrRoleTooLow) {
+					t.Errorf("%s, %s: RequireAdministrator says %v", name, as, err)
+				}
+			}
+		}
+		if err := a.modules.authentication.CheckOwnSession(tx, r); !errors.Is(err, server.ErrSignInRequired) {
+			t.Errorf("the session of a visitor: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The administration of users and connections has checks of its own.
+	routes := map[string]object{"PATCH /api/users/" + a.admin.id: {"name": "Visitor"}, "PUT /api/connections/" + connection: a.settings, "PATCH /api/account": {"name": "Visitor"}}
+	for _, route := range a.modules.routes() {
+		for request, body := range routes {
+			method, path, _ := strings.Cut(request, " ")
+			mux := http.NewServeMux()
+			mux.Handle(route.Method+" "+route.Path, route.Handler)
+			encoded, _ := json.Marshal(body)
+			r := httptest.NewRequestWithContext(server.WithVisitor(t.Context(), maker, link), method, path, bytes.NewReader(encoded))
+			if _, pattern := mux.Handler(r); pattern == "" {
+				continue
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
+				t.Errorf("%s as a visitor: %d %s", request, w.Code, w.Body)
+			}
+			delete(routes, request)
+		}
+	}
+	if len(routes) != 0 {
+		t.Errorf("not tried: %v", routes)
 	}
 }
