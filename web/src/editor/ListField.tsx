@@ -202,12 +202,11 @@ function optionsFor(typed: string, type: ParameterType, only: boolean, found: Fo
     return all;
   }
   const other = { value: typed, label: typed, isNew: true };
-  if (type === "text") {
-    return [...all, other];
-  }
-  // A whole number or a date is complete, and hardly the beginning of another one. But it can be that of a name.
-  const isNamed = ({ value, label }: Choice) => label !== value && label.toLowerCase().startsWith(typed.toLowerCase());
-  return [...all.filter(isNamed), other, ...all.filter((choice) => !isNamed(choice))];
+  const begins = (text: string) => text.toLowerCase().startsWith(typed.toLowerCase());
+  // What only has it inside is something else: whoever types York does not mean New York. A whole number or a date is
+  // complete, and hardly the beginning of another one, but it can be that of a name.
+  const isMeant = ({ value, label }: Choice) => (label !== value || type === "text") && (begins(label) || type === "text" && begins(value));
+  return [...all.filter(isMeant), other, ...all.filter((choice) => !isMeant(choice))];
 }
 
 /** How long the keys that run wait for the list, in milliseconds. */
