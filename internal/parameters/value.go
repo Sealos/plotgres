@@ -164,4 +164,7 @@ func endsWithSign(sql string) bool {
 	return sql != "" && strings.ContainsRune(operatorSigns, rune(sql[len(sql)-1]))
 }
 
-func endsWithWord(sql string) bool { return sql != "" && isWord(sql[len(sql)-1]) }
+// endsWithWord also takes a quoted name and the end of a comment for a word, because a function can be there.
+func endsWithWord(sql string) bool {
+	return sql != "" && (isWord(sql[len(sql)-1]) || strings.HasSuffix(sql, `"`) || strings.HasSuffix(sql, "*/"))
+}

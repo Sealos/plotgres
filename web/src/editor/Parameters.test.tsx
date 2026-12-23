@@ -112,6 +112,31 @@ describe("a list that depends on another value", () => {
     expect(onCount).toHaveBeenCalledTimes(1);
   });
 
+  it("is not asked if a field has its old text again", async () => {
+    const { loadList, onCount } = open({ country: "DE", cities: '["Oslo"]' }, [typedCountry, cities]);
+    const field = screen.getByLabelText(/^Country/);
+    fireEvent.change(field, { target: { value: "D" } });
+    fireEvent.change(field, { target: { value: "DE" } });
+    fireEvent.blur(field);
+    await act(async () => { await Promise.resolve(); });
+    expect(loadList).not.toHaveBeenCalled();
+    expect(onCount.mock.calls.filter(([values]) => (values as ParameterInput).cities !== '["Oslo"]')).toEqual([]);
+  });
+
+  it("leaves alone what somebody chooses while it is asked", async () => {
+    let waits = true;
+    const { onCount, loadList } = open({ country: "IT", cities: '["Rome"]' }, [country, cities], (_, { selected }) =>
+      (selected.length > 0 && waits ? new Promise(() => undefined) : Promise.resolve({ choices: [{ value: "Bonn", label: "Bonn" }], selected: [], more: false })));
+    await choose(/DE/);
+    fireEvent.click(screen.getByRole("button", { name: "Cities: Rome" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Bonn" }));
+    waits = false;
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    // What they had before is still checked.
+    await waitFor(() => { expect(onCount.mock.calls).toEqual([[{ country: "DE", cities: '["Bonn"]' }]]); });
+    expect(loadList.mock.lastCall?.[1].selected).toEqual(["Rome"]);
+  });
+
   it("is asked after the lists on which it depends itself", async () => {
     const district: ParameterDeclaration = { ...city, name: "district", label: "District", choices: { from: "", hidden: true, depends_on: [{ on: "country" }, { on: "city" }] } };
     const { loadList, onCount } = open({ country: "IT", city: "Rome", district: "Centro" }, [district, { ...city, name: "city", label: "City" }, country]);

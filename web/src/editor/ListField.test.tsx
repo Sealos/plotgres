@@ -106,6 +106,14 @@ describe("an exact match", () => {
     await waitFor(() => { expect(onChange.mock.calls).toEqual([["5"]]); });
   });
 
+  it("is no number that only has it inside", async () => {
+    const { onChange, names, type, press } = await open({ source: { ...sourceOf(numbers.slice(0, 2)), hasLabels: false }, type: "integer" });
+    type("5");
+    await waitFor(() => { expect(names()).toEqual(["Use “5”", "15", "25"]); });
+    press("Enter");
+    expect(onChange.mock.calls).toEqual([["5"]]);
+  });
+
   it("comes first by its label, and what was typed can be used all the same", async () => {
     const countries = [{ value: "JP", label: "Japan" }, { value: "7", label: "an" }];
     const { onChange, names, type } = await open({ source: sourceOf(countries) });
@@ -137,7 +145,7 @@ describe("an exact match", () => {
     const source = sourceOf([], { only: true });
     source.load.mockImplementation(({ selected }) => Promise.resolve({ choices: [], selected: [], unchecked: selected, more: true }));
     const { onChange, names, type, press } = await open({ source, value: "9" });
-    expect(await screen.findByText("The list is too long to check whether it has 9.")).toBeDefined();
+    expect(await screen.findByText("It could not be checked whether the list has 9.")).toBeDefined();
     type("5");
     await waitFor(() => { expect(names()).toEqual(["Use “5”"]); });
     expect(screen.getByText("The list is too long to search all of it.")).toBeDefined();

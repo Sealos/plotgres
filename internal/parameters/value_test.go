@@ -82,7 +82,7 @@ func TestSeveralValuesAreNotComparedAsOne(t *testing.T) {
 	declared := []Parameter{{Name: "a", Type: Text, Multiple: true}}
 	for sql, valid := range map[string]bool{
 		"x = ANY({{a}})": true, "x <> ALL ( {{a}} )": true, "unnest({{a}}::text[])": true, "x = {{a}}::text[]": true, "within({{a}})": true, "x && {{a}}": true,
-		"f(b => {{a}})": true, "x = ({{a}})::text[]": true, "x IN (SELECT id FROM t WHERE y && {{a}})": true, "x IN (cardinality({{a}}))": true, "'x = (' || cardinality({{a}})": true,
+		"f(b => {{a}})": true, `"countThem"({{a}}) > 0`: true, "f /* c */ ({{a}}) = 1": true, "x = ({{a}})::text[]": true, "x IN (SELECT id FROM t WHERE y && {{a}})": true, "x IN (cardinality({{a}}))": true, "'x = (' || cardinality({{a}})": true,
 		"{{a}} = x": false, "({{a}}) <> x": false, "{{a}} != x": false, "x = ({{a}})": false, "x = ( ({{a}} ) )": false, "x IN ('(', {{a}}, 'b')": false, "x IN /* some */ (lower('b'), {{a}})": false,
 		"x <= {{a}}": false, "x > {{a}}": false, "x <@ {{a}}": true, "x = {{a}}": false, "x IN ({{a}})": false, "x not in (\n{{a}} )": false, "x <> {{a}}": false, "x != {{a}}": false,
 	} {

@@ -43,7 +43,7 @@ export function useDependents(props: Dependents) {
   const [typing, setTyping] = useState<ParameterInput>({});
   const latest = useRef({ ...props, typing });
   useLayoutEffect(() => { latest.current = { ...props, typing }; });
-  const check = useRef<{ controller: AbortController; changed: readonly string[]; submits: boolean }>(undefined);
+  const check = useRef<{ controller: AbortController; changed: readonly string[]; chosen: ParameterInput; submits: boolean }>(undefined);
 
   const stop = useCallback(() => {
     check.current?.controller.abort();
@@ -81,7 +81,8 @@ export function useDependents(props: Dependents) {
     (submits ? latest.current.onSubmit : latest.current.onCount)?.(counted());
   };
 
-  const count = (names: readonly string[], submits: boolean) => {
+  /** `chosen` has the value that one had before somebody chose another one. */
+  const count = (names: readonly string[], submits: boolean, chosen: ParameterInput = {}) => {
     const { parameters, loadList } = latest.current;
     const before = check.current;
     stop();
@@ -93,6 +94,10 @@ export function useDependents(props: Dependents) {
     });
     const changed = [...new Set([...(before?.changed ?? []), ...usable])];
     const willSubmit = submits || before?.submits === true;
+    // Who chooses a city after the country knows what they do, also if the list did not answer yet.
+    const later = dependentsInOrder(usable, parameters).map(({ name }) => name);
+    // So only what they had before is checked.
+    const chosenSince = { ...chosen, ...without(before?.chosen ?? {}, later) };
     const dependents = dependentsInOrder(changed, parameters);
     const valueOf = (all: ParameterInput, { name }: ParameterDeclaration) => (Object.hasOwn(all, name) ? (all[name] ?? "") : "");
     if (loadList === undefined || !dependents.some((each) => valueOf(counted(), each) !== "" || each.defaultValue !== null)) {
@@ -102,7 +107,7 @@ export function useDependents(props: Dependents) {
 
     const controller = new AbortController();
     const { signal } = controller;
-    check.current = { controller, changed, submits: willSubmit };
+    check.current = { controller, changed, chosen: chosenSince, submits: willSubmit };
     const settle = async () => {
       let next = counted();
       const gone: Record<string, string> = {};
@@ -114,19 +119,21 @@ export function useDependents(props: Dependents) {
         const text = valueOf(next, dependent);
         const read = (value: string | null) => (value === null || value === "" ? [] : multiple ? readList(value) : [value]);
         const [chosen, usual] = [read(text), read(defaultValue)];
-        if (source === undefined || chosen.length + usual.length === 0 || dependent.choices?.depends_on?.some(({ on }) => moved.has(on)) !== true) {
+        const old = Object.hasOwn(chosenSince, name) ? chosen.filter((value) => read(chosenSince[name] ?? "").includes(value)) : chosen;
+        const asked = [...new Set([...old, ...usual])];
+        if (source === undefined || asked.length === 0 || dependent.choices?.depends_on?.some(({ on }) => moved.has(on)) !== true) {
           continue;
         }
         const waiting = setTimeout(() => { setNotes((all) => ({ ...all, [name]: "Checking whether the list still has it." })); }, noticeable);
         const slow = new AbortController();
         const limit = setTimeout(() => { slow.abort(); }, patience);
         try {
-          const found = await stillOffered(source, [...new Set([...chosen, ...usual])], AbortSignal.any([signal, slow.signal]));
+          const found = await stillOffered(source, asked, AbortSignal.any([signal, slow.signal]));
           if (signal.aborted) {
             return;
           }
-          const missing = chosen.filter((value) => found.gone.includes(value));
-          const unknown = chosen.filter((value) => found.unchecked.includes(value));
+          const missing = old.filter((value) => found.gone.includes(value));
+          const unknown = old.filter((value) => found.unchecked.includes(value));
           const kept = chosen.filter((value) => !missing.includes(value));
           // Without a value of its own, it has its default.
           const lost = kept.length === 0 ? usual.filter((value) => found.gone.includes(value)) : [];
@@ -149,8 +156,8 @@ export function useDependents(props: Dependents) {
           if (signal.aborted) {
             return;
           }
-          if (chosen.length > 0) {
-            said[name] = `It could not be checked whether the list still has ${listed(chosen)}.`;
+          if (old.length > 0) {
+            said[name] = `It could not be checked whether the list still has ${listed(old)}.`;
           }
         } finally {
           clearTimeout(waiting);
@@ -169,6 +176,14 @@ export function useDependents(props: Dependents) {
     void settle();
   };
 
+  /** Ends the typing. A field that has its old text again did not change. */
+  const typed = () => {
+    const { typing: before, values: now } = latest.current;
+    const names = Object.keys(before).filter((name) => before[name] !== (now[name] ?? ""));
+    type(Object.fromEntries(names.map((name) => [name, before[name] ?? ""])));
+    return names;
+  };
+
   return {
     notes,
     /** The values that count, for the lists that depend on them. */
@@ -179,18 +194,18 @@ export function useDependents(props: Dependents) {
       setNotes((all) => without(all, [name]));
       tell({ ...latest.current.values, [name]: value });
       if (isChosen(parameter)) {
-        count([name], false);
+        count([name], false, { [name]: before });
       } else if (!Object.hasOwn(latest.current.typing, name)) {
         type({ ...latest.current.typing, [name]: before });
       }
     },
     /** Somebody left a field. */
     leave: () => {
-      const names = Object.keys(latest.current.typing);
+      const names = typed();
       if (names.length > 0) {
         count(names, false);
       }
     },
-    submit: () => { count(Object.keys(latest.current.typing), true); },
+    submit: () => { count(typed(), true); },
   };
 }

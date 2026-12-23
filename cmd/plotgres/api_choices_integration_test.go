@@ -496,6 +496,12 @@ func TestListsWithManyLabelsLoseNothing(t *testing.T) {
 	if got := send(object{"selected": []string{"777", "801", "1"}}).listed("selected"); got != "777=B 777 1=A 001 1" {
 		t.Errorf("looked up: %q", got)
 	}
+	if got := send(object{"search": "777"}).listed("choices"); got != "777=B 777" {
+		t.Errorf("a search for a value finds %q", got)
+	}
+	if got := send(object{"search": "20000"}).listed("choices"); got != "20000=Some" {
+		t.Errorf("a search for a value finds %q", got)
+	}
 	// Exactly this comes first, also if a hundred others have it in their names.
 	if got := send(object{"search": "Some"}).listed("choices"); !strings.HasPrefix(got, "20000=Some 10001=Some 10001 ") {
 		t.Errorf("a search for a name finds %.100q", got)
@@ -691,9 +697,13 @@ func TestCardsShareTheListOfAFilter(t *testing.T) {
 	slow := board(fromColumn("city", "only", true, "connection_id", impatient, "table", "slow", "label_column", "slept"))
 	for range 2 {
 		for _, got := range run(slow) {
-			got.wantError(http.StatusUnprocessableEntity, "choices_failed")
+			// Nobody knows whether the value is there, so it is not refused.
+			if parse(t, got.want(http.StatusOK).body).failure() != nil {
+				t.Error(got.body)
+			}
 		}
 	}
+	a.admin.send("POST", "/api/dashboards/"+slow["id"].(string)+"/filters/"+filtersOf(slow)[0]["id"].(string)+"/choices", object{"refresh": true}).wantError(http.StatusUnprocessableEntity, "choices_failed")
 	if got := reads(); got != 2 {
 		t.Errorf("the slow list was tried %d times", got-1)
 	}

@@ -53,7 +53,7 @@ export function ListField({ name, label, type, value, multiple, source, fallback
   };
   const close = () => { popover.current?.togglePopover(false); };
   return (
-    <Field name={name} label={label} optional={optional} error={error} hint={hint ?? (unchecked.length === 0 ? undefined : `The list is too long to check whether it has ${unchecked.slice(0, 3).join(", ")}${unchecked.length > 3 ? " and others" : ""}.`)}>
+    <Field name={name} label={label} optional={optional} error={error} hint={hint ?? (unchecked.length === 0 ? undefined : `It could not be checked whether the list has ${unchecked.slice(0, 3).join(", ")}${unchecked.length > 3 ? " and others" : ""}.`)}>
       {({ className, "aria-invalid": isInvalid, ...control }) => (
         <>
           <button
@@ -139,6 +139,9 @@ function useLabels(source: ChoiceSource | undefined, values: readonly string[]):
       setFound({ about: key, labels: new Map(selected.map((choice) => [choice.value, choice.label])), unchecked });
     }, () => {
       // Then the values are shown themselves.
+      if (!controller.signal.aborted) {
+        setFound({ about: key, labels: new Map(), unchecked: readList(wanted) });
+      }
     });
     return () => { controller.abort(); };
   }, [key, wanted]);
@@ -187,10 +190,13 @@ function Panel({ label, type, chosen: chosenBefore, multiple, source, labels, cl
   const isInFound = (value: string) => choices.some((choice) => choice.value === value);
   // Also those that the shown part of the list does not have, so that each of them can be taken away.
   const kept = typed === "" && multiple ? [...new Set([...first, ...chosen.filter((value) => !isInFound(value))])] : [];
+  const other = isOther && !loading ? [{ value: typed, label: typed, isNew: true }] : [];
   const options: (Choice & { isNew?: boolean })[] = [
+    // A whole number or a date is complete, and hardly the beginning of another one.
+    ...(type === "text" ? [] : other),
     ...kept.map((value) => ({ value, label: nameOf(value) })),
     ...choices.filter(({ value }) => !kept.includes(value)),
-    ...(isOther && !loading ? [{ value: typed, label: typed, isNew: true }] : []),
+    ...(type === "text" ? other : []),
   ];
   const moved = options.findIndex(({ value }) => value === activeKey);
   const activeIndex = moved < 0 ? 0 : moved;
@@ -352,7 +358,7 @@ function useFound(source: ChoiceSource | undefined, search: string, isValue: boo
     const timer = setTimeout(() => {
       asked.current = round;
       setState(({ found }) => (found === undefined ? {} : { found }));
-      current.current?.load({ search, selected: isValue ? [search] : [], refresh }, controller.signal).then(
+      current.current?.load({ search, selected: isValue && current.current.only ? [search] : [], refresh }, controller.signal).then(
         (found) => { setState({ found, about }); },
         (error: unknown) => {
           if (!isAborted(error, controller.signal)) {

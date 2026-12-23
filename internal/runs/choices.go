@@ -223,6 +223,9 @@ func (s *Service) search(r *http.Request, owner listOwner, p parameters.Paramete
 	answer.Choices, answer.More = append(answer.Choices, found...), more
 	if len(in.Selected) > 0 {
 		selected, unchecked, err := l.lookUp(in.Selected)
+		if errors.As(err, new(*results.RunError)) {
+			unchecked, err = in.Selected, nil // What the search found is there all the same.
+		}
 		if err != nil {
 			return listAnswer{}, listError(err)
 		}
@@ -252,6 +255,9 @@ func (s *Service) checkListed(r *http.Request, owner listOwner, all []parameters
 		if err == nil {
 			found, unchecked, err = l.lookUp(value)
 		}
+		if tookTooLong(err) {
+			continue // As for what is not found in a list that is too long.
+		}
 		if errors.Is(err, errListHidden) {
 			return server.Invalid(errListHidden.Code, fmt.Sprintf("You have no access to where the list of %s comes from, and only values of that list are accepted. So only the default works for you.", p.Name))
 		}
@@ -266,6 +272,11 @@ func (s *Service) checkListed(r *http.Request, owner listOwner, all []parameters
 		}
 	}
 	return nil
+}
+
+func tookTooLong(err error) bool {
+	failed := new(results.RunError)
+	return errors.As(err, &failed) && failed.TimedOut
 }
 
 // listError keeps what the person can do something about, and hides what a question or the
@@ -301,21 +312,26 @@ type asked struct {
 type list struct {
 	*loadedList
 	rest func(asked) (*loadedList, error)
+	// isSearched is whether rest also takes a search and labels.
+	isSearched bool
 }
 
 // find returns the first values that fit a search. What is exactly that comes first, so that nobody takes 15 for 5.
 func (l *list) find(search string) (found []parameters.Choice, more bool, err error) {
 	from, exact := l.loadedList, []parameters.Choice(nil)
-	if l.cut && search != "" && l.rest != nil {
+	if l.cut && search != "" && l.isSearched {
 		if from, err = l.rest(asked{search: search}); err != nil {
 			return nil, false, err
 		}
+		lookUp := []asked{{values: []string{search}}} // The search can be about the labels.
 		if from.cut {
-			named, err := l.rest(asked{labels: []string{search}})
-			if err != nil {
-				return nil, false, err
+			lookUp = append(lookUp, asked{labels: []string{search}})
+		}
+		for _, in := range lookUp {
+			// Without it, there still is what the search found.
+			if same, err := l.rest(in); err == nil {
+				exact = append(exact, same.choices...)
 			}
-			exact = named.choices
 		}
 	}
 	wanted := strings.ToLower(search)
@@ -358,10 +374,12 @@ func (l *list) lookUp(values []string) (found []parameters.Choice, unchecked []s
 	missing := slices.DeleteFunc(slices.Clone(values), func(value string) bool { return known(l.choices, value) })
 	if len(missing) > 0 && l.cut && l.rest != nil {
 		rest, err := l.rest(asked{values: missing})
-		if err != nil {
+		switch {
+		case err == nil:
+			all, isWhole = append(slices.Clone(all), rest.choices...), !rest.cut
+		case !tookTooLong(err):
 			return nil, nil, err
 		}
-		all, isWhole = append(slices.Clone(all), rest.choices...), !rest.cut
 	}
 	for _, value := range values {
 		if i := slices.IndexFunc(all, func(c parameters.Choice) bool { return c.Value == value }); i >= 0 {
@@ -406,18 +424,19 @@ func (s *Service) openList(r *http.Request, owner listOwner, p parameters.Parame
 				return open(in, 0) // A value can have many labels, and each of them is a row.
 			}
 			return open(in, shownChoices)
-		}}, nil
+		}, true}, nil
 	case parameters.FromQuestion:
 		loaded, err := s.questionList(r, p, given, nil, refresh)
 		if err != nil {
 			return nil, err
 		}
+		// A search ends with what was loaded, see ADR 26.
 		return &list{loaded, func(in asked) (*loadedList, error) {
-			if in.values == nil {
-				return loaded, nil // A search ends with what was loaded, see ADR 26.
+			if loaded.isAllThereIs {
+				return &loadedList{cut: true}, nil // It would only read the same again.
 			}
 			return s.questionList(r, p, given, in.values, refresh)
-		}}, nil
+		}, false}, nil
 	case parameters.FromValues:
 		loaded := &loadedList{choices: slices.Clone(c.Values)}
 		for i, choice := range loaded.choices {
@@ -425,7 +444,7 @@ func (s *Service) openList(r *http.Request, owner listOwner, p parameters.Parame
 				loaded.choices[i].Label = choice.Value
 			}
 		}
-		return &list{loaded, nil}, nil
+		return &list{loadedList: loaded}, nil
 	}
 	return nil, errNoList
 }
@@ -607,6 +626,7 @@ func (s *Service) load(r *http.Request, j job, into *loadedList, p parameters.Pa
 		}
 		j.source = nil
 		summary, err := s.runJob(r, j, into)
+		into.isAllThereIs = !into.cut
 		into.cut = into.cut || summary.Truncation != query.Complete
 		return into, err
 	})
@@ -626,6 +646,7 @@ func (s *Service) loadStoredList(r *http.Request, j job, into *loadedList) (foun
 		case err != nil && !errors.Is(err, errEnough):
 			return err
 		}
+		into.isAllThereIs = !into.cut
 		into.cut = into.cut || stored.Summary.Truncation != query.Complete
 		found = true
 		return nil
@@ -639,6 +660,8 @@ type loadedList struct {
 	choices []parameters.Choice
 	// cut is whether there are more.
 	cut bool
+	// isAllThereIs is whether the query ended by itself, or at the limits of its connection.
+	isAllThereIs bool
 
 	// limit is how many values it can have, or 0 for all. The query of a column has the same limit for its rows, and
 	// one more shows that there are others: a value with several labels has several rows.

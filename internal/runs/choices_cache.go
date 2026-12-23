@@ -42,6 +42,8 @@ type listRead struct {
 	done chan struct{}
 	list *loadedList
 	err  error
+	// isFresh is whether it uses nothing that is stored.
+	isFresh bool
 }
 
 type failedList struct {
@@ -98,7 +100,7 @@ func (c *listCache) load(ctx context.Context, key string, refresh bool, read fun
 		}
 		other := c.reading[key]
 		if other == nil {
-			mine := &listRead{done: make(chan struct{}), err: errReaderGone}
+			mine := &listRead{done: make(chan struct{}), err: errReaderGone, isFresh: refresh}
 			c.reading[key] = mine
 			c.mu.Unlock()
 			return c.lead(key, mine, read)
@@ -109,8 +111,11 @@ func (c *listCache) load(ctx context.Context, key string, refresh bool, read fun
 		case <-ctx.Done():
 			return nil, context.Cause(ctx)
 		}
+		if refresh && !other.isFresh {
+			continue
+		}
 		// Any other error is about whoever asked first: they left, or their access ended.
-		if failed := new(results.RunError); other.err == nil || errors.As(other.err, &failed) && !failed.Canceled {
+		if failed := new(results.RunError); other.err == nil || errors.As(other.err, &failed) && !failed.Canceled || errors.Is(other.err, errListBroken) {
 			return other.list, other.err
 		}
 	}
