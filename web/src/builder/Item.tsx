@@ -43,7 +43,7 @@ export function Item({ section, part, text, name, note, waitsFor, remedy, onRemo
   const wrong = waitsFor === undefined ? [...new Set(noticesAt(problems, part).map(({ message }) => message))] : [];
   const doubtful = noticesAt(warnings, part);
   return (
-    <li className={cx(styles.item, isOpen && styles.openItem, wrong.length > 0 && styles.wrong)}>
+    <li className={cx(styles.item, isOpen && styles.openItem, waitsFor !== undefined && styles.waiting, wrong.length > 0 && styles.wrong)}>
       <div className={styles.line}>
         {children === undefined ? (
           <span className={styles.text}>{text}</span>

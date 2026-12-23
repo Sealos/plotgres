@@ -102,6 +102,8 @@ async function pick(button: string, option: RegExp) {
   fireEvent.click(await screen.findByRole("option", { name: option }));
 }
 const ran = () => server.sent(run).map(definitionOf);
+/** What a toast says, not its announcement. */
+const toast = (text: RegExp | string) => screen.findByText(text, { selector: "div:not(.visually-hidden) > p" });
 
 it("shows the rows of a table as soon as it is chosen, with the keyboard", async () => {
   open();
@@ -124,23 +126,61 @@ it("shows the answer of a saved question at once, and once", async () => {
   expect(screen.queryByText("Not saved")).toBeNull();
 });
 
-it("waits for a value before it asks, and then follows what is chosen", async () => {
-  server.routes[compile] = (body) =>
-    definitionOf(body).filters?.[0]?.operands?.length === 0 ? wrong("filters[0].operands", "The filter needs at least one value.") : works();
+it("leaves out a filter without a value, and then follows what is chosen", async () => {
   open(built());
   await settled();
   await pick("Add a filter", /^state/);
-  // Nothing is wrong yet: the person has just begun.
-  expect(await screen.findByText("Enter a value to apply this filter.")).toBeDefined();
-  await waitFor(() => { expect(server.sent(compile)).toHaveLength(2); });
-  expect(screen.queryByText(/needs at least one value/)).toBeNull();
-  expect(ran()).toHaveLength(1);
-  expect(screen.getByText("Rows of an earlier query")).toBeDefined();
-
-  const paid = screen.getByRole("checkbox", { name: "paid" });
-  fireEvent.click(paid);
+  // The rows are those of the question without it.
+  expect(await screen.findByText("Not applied: enter a value.")).toBeDefined();
+  expect(screen.queryByText("Rows of an earlier query")).toBeNull();
+  // Everything else goes on.
+  await pick("Add a group", /^city/);
   await waitFor(() => { expect(ran()).toHaveLength(2); });
-  expect(ran()[1]?.filters).toMatchObject([{ column: "state", operator: "in", operands: ["paid"] }]);
+  expect(ran()[1]).toMatchObject({ filters: [], columns: [{ column: "city" }, { aggregate: "count" }] });
+  expect(definitionOf(server.sent(compile).at(-1)).filters).toEqual([]);
+  press("Run");
+  await waitFor(() => { expect(ran()).toHaveLength(3); });
+
+  // It is not saved without a word.
+  press("Save");
+  expect(await toast("Enter a value for the filter on state, or remove it. Then you can save the question.")).toBeDefined();
+  expect(server.sent("PUT /api/questions/q1")).toEqual([]);
+  const paid = screen.getByRole("checkbox", { name: "paid" });
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "new" }));
+  fireEvent.click(paid);
+  await waitFor(() => { expect(ran()).toHaveLength(4); });
+  expect(ran()[3]?.filters).toMatchObject([{ column: "state", operator: "in", operands: ["paid"] }]);
+  expect(screen.queryByText(/Not applied/)).toBeNull();
+});
+
+it("names what keeps a question from running, and leads to it", async () => {
+  server.routes[compile] = (body) => works(definitionOf(body).filters?.length === 1 ? { problems: [{ part: "filters[0].operands[0]", message: "The value must be a number." }], columns: [], sql: null } : {});
+  open(built({ filters: [{ alias: "orders", column: "id", operator: "equals", operands: ["1"] }] }));
+  await screen.findByText(/^1 row in/);
+  await pick("Add a filter", /^state/); // It waits, so the server knows of one filter only.
+  // The first one is at the second place now.
+  press(/^Remove id is 1/);
+  await pick("Add a filter", /^id/);
+  fireEvent.change(screen.getByLabelText("Value"), { target: { value: "x" } });
+  const problem = await screen.findByText("The value must be a number.", { selector: "li p" });
+  expect(problem.closest("li")?.textContent).toContain("id is x");
+  press(/^id is x/); // It closes.
+  expect(screen.queryByLabelText("Value")).toBeNull();
+  press("Run");
+  expect(await toast("The question does not work yet. The filter on id: the value must be a number.")).toBeDefined();
+  await waitFor(() => { expect(document.activeElement).toBe(screen.getByLabelText("Value")); });
+});
+
+it("says in place of an answer what is wrong, and goes there", async () => {
+  sessionStorage.clear();
+  server.routes[compile] = () => wrong("columns[0].aggregate", "The calculation does not fit the type of the column.");
+  open(undefined);
+  const search = await screen.findByRole("combobox", { name: "Search tables" });
+  fireEvent.change(search, { target: { value: "ORD" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(await screen.findByText(/^“id”: the calculation does not fit/)).toBeDefined();
+  press("Go to it");
+  await waitFor(() => { expect(screen.getByRole("group", { name: /^Settings of id/ }).contains(document.activeElement)).toBe(true); });
 });
 
 it("shows a problem at the part it is about, and does not ask", async () => {
@@ -185,10 +225,10 @@ it("keeps the condition, the value and the parameter of a filter whose column is
 
 it("says that a join repeats rows also while something else is wrong, and nothing while it does not know", async () => {
   const join = { alias: "customers", schema: "public", table: "customers", type: "left", left_alias: "orders", left_columns: ["id"], right_columns: ["id"] } as const;
-  server.routes[compile] = () => wrong("filters[0].operands", "The filter needs one value.");
+  server.routes[compile] = () => wrong("filters[0].operands[0]", "The value must be valid text without null characters.");
   let answer: (response: Response) => void = () => undefined;
   server.routes["POST /api/connections/c1/builder/choices"] = () => new Promise((resolve) => { answer = resolve; });
-  open(built({ joins: [join], filters: [{ alias: "orders", column: "city", operator: "equals" }] }));
+  open(built({ joins: [join], filters: [{ alias: "orders", column: "city", operator: "equals", operands: ["x"] }] }));
   await waitFor(() => { expect(server.sent(compile)).toHaveLength(1); });
   expect(screen.queryByText(/one for each row|Several rows/)).toBeNull();
   answer(Response.json({ joins: [], multiplying_joins: [0], types, json_types: {}, rows: [] }));
@@ -331,9 +371,6 @@ it("saves with Ctrl+S, and tells what the server refuses", async () => {
   expect(server.sent("PUT /api/questions/q1")).toMatchObject([{ kind: "builder", version: 3, definition: { columns: [{ column: "city" }, { aggregate: "count" }] } }]);
 });
 
-/** What a toast says, not its announcement. */
-const toast = (text: RegExp | string) => screen.findByText(text, { selector: "div:not(.visually-hidden) > p" });
-
 it("does not ask another connection than the one that unsaved work was made on, also after a reload", async () => {
   const props = { connections: [{ id: "c1", name: "Shop", access: "explore" as const }, { id: "c2", name: "Staging", access: "explore" as const }], connectionId: "c1" };
   const made = toBuilderDraft(built({ filters: [{ alias: "orders", column: "city", operator: "equals", operands: ["Rome"] }] }));
@@ -406,8 +443,8 @@ it("saves nothing later because of an earlier key, after the changes were given 
   fireEvent.keyDown(await screen.findByRole("combobox", { name: "Search tables" }), { key: "Enter" });
   await screen.findByText("1 row in 0.01 s");
   server.routes[compile] = never;
-  await pick("Add a filter", /^city/);
-  fireEvent.keyDown(screen.getByRole("button", { name: "Add a filter" }), { key: "s", ctrlKey: true });
+  await pick("Add a group", /^city/);
+  fireEvent.keyDown(screen.getByRole("button", { name: "Add a group" }), { key: "s", ctrlKey: true });
   // It asks for a name at once.
   expect(await screen.findByRole("dialog", { name: "Save as a new question" })).toBeDefined();
   press("Cancel");
@@ -608,6 +645,7 @@ it("goes further into JSON where something can be inside, also if no key is know
   // Nothing is known about this one, so it can have values inside too.
   fireEvent.change(await screen.findByLabelText("Value inside"), { target: { value: "sku" } });
   press("Use");
+  fireEvent.change(screen.getByLabelText("Value"), { target: { value: "a" } });
   await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: ["lines", "0", "sku"] }]); });
 });
 
@@ -618,6 +656,7 @@ it("goes into a key without a name", async () => {
   press(/^details has no value/);
   fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
   fireEvent.click(await screen.findByRole("option", { name: /^\(empty\)/ }));
+  fireEvent.change(await screen.findByLabelText("Value"), { target: { value: "a" } });
   await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: [""] }]); });
   expect(screen.getByText("details › (empty)", { selector: "p span" })).toBeDefined();
   expect(screen.getByRole("button", { name: "Remove (empty)" })).toBeDefined();

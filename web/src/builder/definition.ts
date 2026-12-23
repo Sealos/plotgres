@@ -129,6 +129,29 @@ export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">):
 export const parametersOf = ({ filters }: Pick<Definition, "filters">): ReadonlySet<string> =>
   new Set(filters.map(({ parameter }) => parameter).filter((name) => name !== ""));
 
+/**
+ * Whether a filter still waits for a value. Only the person who builds the question has such
+ * ones: they are left out of what is asked.
+ */
+export const isUnfinished = ({ operator, operands, parameter }: Filter) =>
+  operator !== "is_empty" && operator !== "is_not_empty" && parameter === "" &&
+  (operands.length < (operator === "between" ? 2 : 1) || operands.includes(""));
+
+/** The question without the filters that wait for a value. It is the same one if there are none. */
+export function asAsked(definition: Definition): Definition {
+  const filters = definition.filters.filter((filter) => !isUnfinished(filter));
+  return filters.length === definition.filters.length ? definition : { ...definition, filters };
+}
+
+/** What the server says about asAsked, at the places of the definition itself. */
+export function placedIn<T extends { part: string }>(notices: readonly T[], { filters }: Pick<Definition, "filters">): readonly T[] {
+  const places = [...filters.keys()].filter((index) => !isUnfinished(filters[index] ?? emptyFilter));
+  return notices.map((notice) => ({
+    ...notice,
+    part: notice.part.replace(/^filters\[(\d+)\]/, (_, index: string) => `filters[${String(places[Number(index)] ?? index)}]`),
+  }));
+}
+
 /** What the schema says about the tables of a definition. */
 export interface Tables {
   /** Undefined if the database does not have it, or the connection cannot read it. */

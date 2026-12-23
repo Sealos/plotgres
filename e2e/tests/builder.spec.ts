@@ -69,7 +69,7 @@ test.describe("someone who may explore but not write SQL", () => {
     await test.step("filter", async () => {
       await add(page, "Add a filter", "status");
       await expect(page.getByRole("checkbox", { name: "pending" })).toBeFocused();
-      await expect(panel(page).getByText("Enter a value to apply this filter.")).toBeVisible();
+      await expect(panel(page).getByText("Not applied: enter a value.")).toBeVisible();
       await page.getByRole("checkbox", { name: "delivered" }).check();
       await page.getByRole("checkbox", { name: "shipped" }).check();
       await screenshot(page, "builder-filter");

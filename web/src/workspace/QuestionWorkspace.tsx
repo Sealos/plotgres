@@ -35,6 +35,8 @@ export interface QuestionWorkspaceProps {
   browser?: (done: () => void) => ReactNode;
   /** What that pane is, which has its own size. */
   browserKind?: keyof typeof sidePanes;
+  /** Each new object opens that pane. */
+  browserWanted?: object | undefined;
   /** Whether a phone shows that pane first, because there is no answer without it. */
   browserFirst?: boolean;
   /** The SQL editor. Absent for people who only see the answer, and for questions that are built. */
@@ -100,6 +102,7 @@ export function QuestionWorkspace({
   browser,
   browserKind = "browser",
   browserFirst = false,
+  browserWanted,
   editor,
   editorFirst = false,
   text,
@@ -160,6 +163,19 @@ export function QuestionWorkspace({
     setLastCalls(calls);
     setCoversOnPhone(false);
   }
+  const [lastWanted, setLastWanted] = useState(browserWanted);
+  if (lastWanted !== browserWanted) {
+    setLastWanted(browserWanted);
+    if (browserWanted !== undefined) {
+      setSide("own");
+      setCoversOnPhone(true);
+    }
+  }
+  useEffect(() => {
+    if (browserWanted !== undefined && !sizes[pane.open]) {
+      setSizes({ [pane.open]: true });
+    }
+  });
   // Whatever asked: Run, Explain, or a key in the editor or in the field of a parameter.
   const running = execution.state === "running";
   const [wasRunning, setWasRunning] = useState(running);

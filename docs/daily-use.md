@@ -75,7 +75,7 @@ Questions and changes to a dashboard that you did not save stay in the browser t
 **Create**, then **Question**, asks for a table and shows its first 1,000 rows. The panel on the left changes the question, from top to bottom, and the answer follows:
 
 - **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
-- **Filter** keeps the rows that fit. Without a value it does nothing yet.
+- **Filter** keeps the rows that fit. Without a value it is left out, and says **Not applied**. Give it a value or remove it before you save.
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. A sum can also be shown as a running total, as the change since the period before, or as a percentage. The first calculation replaces the list of rows.
 - **Ask for this value each time**, in a filter, makes a field of it. If the field is empty and has no default, the filter is left out.
 
