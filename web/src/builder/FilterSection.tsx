@@ -10,7 +10,7 @@ import { Checkbox, Select } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import { type OperatorOption, optionsOf, parameterTypes } from "./choices";
 import { useBuilding } from "./context";
-import { changeFilter, type Field, type Filter, isUnfinished, missingIn, newFilter, type Operator, parameterName, usesOf } from "./definition";
+import { changeFilter, type Field, type Filter, isUnfinished, missingIn, newFilter, type Operator, parameterName, type Tables, usesOf } from "./definition";
 import { columnGroups, fieldOf } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
@@ -24,9 +24,9 @@ const firstOperators: Partial<Record<TypeCategory, Operator>> = {
   timestamp: "in_period",
 };
 
-/** What is asked first about a type, if the server offers it. */
-function firstOperator(category: TypeCategory, options: readonly OperatorOption[]): Operator {
-  const wanted = firstOperators[category];
+/** What is asked first about a field, if the server offers it. */
+function firstOperator(tables: Tables, field: Field, options: readonly OperatorOption[]): Operator {
+  const wanted = tables.values(field).length > 0 ? "in" : firstOperators[tables.category(field)];
   return options.find(({ operator }) => operator === wanted)?.operator ?? options[0]?.operator ?? "is_not_empty";
 }
 
@@ -51,7 +51,7 @@ export function FilterSection() {
       onAdd={(key) => {
         const field = fieldOf(key);
         const category = tables.category(field);
-        const operator = firstOperator(category, optionsOf(choices, tables, field)?.operators ?? []);
+        const operator = firstOperator(tables, field, optionsOf(choices, tables, field)?.operators ?? []);
         onChange({ ...definition, filters: [...filters, newFilter({ ...field, operator, operands: category === "boolean" ? ["true"] : [] })] });
         setOpen(`filters[${String(filters.length)}]`, true);
       }}
@@ -86,7 +86,7 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
     if (same !== undefined && (isRepair ? takes : tables.category(next) === category)) {
       change(changes);
     } else {
-      change({ ...changes, operator: firstOperator(tables.category(next), possible), operands: [], parameter: "" });
+      change({ ...changes, operator: firstOperator(tables, next, possible), operands: [], parameter: "" });
     }
   };
   /** Whether another condition takes the same parameter. */
@@ -94,7 +94,8 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
     const known = declarations.find(({ name }) => name === filter.parameter);
     return known !== undefined && (known.multiple === true) === (next.several === true) && parameterTypes(next, tables.column(filter)?.type ?? "").includes(known.type);
   };
-  const source = useColumnValues(filter, category);
+  const values = comparesWhole.has(filter.operator) ? tables.values(filter) : [];
+  const source = useColumnValues(filter, category, values.length > 0);
   const isWaiting = isUnfinished(filter);
   const isNullable = tables.column(filter)?.nullable === true;
   return (
@@ -143,7 +144,7 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
           name={fieldName(filter, definition)}
           category={tables.element(filter)}
           exactTime={category === "range"}
-          values={tables.values(filter)}
+          values={values}
           isPeriod={filter.operator === "in_period"}
           source={source}
           count={option.operands}
@@ -156,17 +157,17 @@ function FilterItem({ filter, index }: { filter: Filter; index: number }) {
   );
 }
 
-/** Types with values that people know by their look, so that a list of them helps. The values of an enum are known already. */
+/** Types with values that people know by their look, so that a list of them helps. */
 const listed = new Set<TypeCategory>(["text", "number", "uuid"]);
 /** The conditions that need a whole value. The others look for a part of one, or for more and less. */
-const comparesWhole = new Set<Operator>(["equals", "not_equals", "in", "not_in"]);
+const comparesWhole = new Set<Operator>(["equals", "not_equals", "in", "not_in", "includes", "not_includes"]);
 
-/** The values that a column has now, for its own filter. */
-function useColumnValues(filter: Filter, category: TypeCategory): ChoiceSource | undefined {
+/** The values that a column has now, for its own filter. Those that the schema allows are known already. */
+function useColumnValues(filter: Filter, category: TypeCategory, isKnown: boolean): ChoiceSource | undefined {
   const { api } = useSession();
   const { connectionId, definition } = useBuilding();
   const use = usesOf(definition).find(({ alias }) => alias === filter.alias);
-  if (use === undefined || filter.json_type !== "" || !listed.has(category) || !comparesWhole.has(filter.operator)) {
+  if (use === undefined || filter.json_type !== "" || isKnown || !listed.has(category) || !comparesWhole.has(filter.operator)) {
     return undefined;
   }
   const choices: Choices = { from: "column", schema: use.schema, table: use.table, value_column: filter.column };
