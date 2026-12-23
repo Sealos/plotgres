@@ -9,6 +9,7 @@ database:
   passwordSecret:
     name: database
     key: password
+  schema: My "BI" data
 encryptionKey:
   existingSecret:
     name: keys

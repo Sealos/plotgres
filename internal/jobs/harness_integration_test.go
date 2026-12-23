@@ -19,6 +19,7 @@ import (
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/schema"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
 
@@ -62,7 +63,7 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{t: t, url: testdb.New(t)}
-	metadata, err := store.Open(t.Context(), w.url)
+	metadata, err := store.Open(t.Context(), w.url, testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +130,7 @@ func (w *world) instance(run func(context.Context, *Run) error) *Service {
 		w.t.Fatal(err)
 	}
 	config.ConnConfig.Tracer = counter{&w.statements}
+	schema.Use(config.ConnConfig, testdb.Schema())
 	db, err := pgxpool.NewWithConfig(w.t.Context(), config)
 	if err != nil {
 		w.t.Fatal(err)

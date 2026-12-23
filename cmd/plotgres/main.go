@@ -36,7 +36,7 @@ func main() {
 	// After the first signal, a second one ends the process at once.
 	context.AfterFunc(ctx, stop)
 
-	if err := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr); err != nil {
+	if err := run(ctx, os.Args[1:], config.Getenv, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "plotgres:", err)
 		os.Exit(1)
 	}
@@ -62,7 +62,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()))
+	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema)
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 	if err != nil {
 		return fmt.Errorf("invalid configuration:\n%w", err)
 	}
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()))
+	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema)
 	if err != nil {
 		return err
 	}

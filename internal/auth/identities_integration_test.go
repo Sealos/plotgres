@@ -11,6 +11,8 @@ import (
 
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/schema"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 const (
@@ -294,7 +296,12 @@ func TestIdentitiesAreLockedBeforeTheUser(t *testing.T) {
 		eventually(t, "the sign-in waits for the user", func() bool {
 			return countLocks("pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 1
 		})
-		if n := countLocks("pg_locks WHERE locktype = 'advisory' AND granted AND "+here+" AND (classid::bigint << 32) + objid::bigint = $1", 7203684113); n != 1 {
+		// The number must stay as it is: version 0.2.0 has it, and can run at the same time.
+		key := "7203684113"
+		if testdb.Schema() != schema.Default {
+			key = "hashtextextended('plotgres lock 7203684113', 0)"
+		}
+		if n := countLocks("pg_locks WHERE locktype = 'advisory' AND granted AND " + here + " AND (classid::bigint << 32) + objid::bigint = " + key); n != 1 {
 			t.Errorf("%d locks for identities are held", n)
 		}
 		return nil

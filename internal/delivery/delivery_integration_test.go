@@ -60,7 +60,7 @@ type box struct {
 
 func newBox(t *testing.T) *box {
 	t.Helper()
-	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, testdb.New(t), url.Values{"connect_timeout": {"60"}}))
+	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, testdb.New(t), url.Values{"connect_timeout": {"60"}}), testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,14 +56,15 @@ type api struct {
 func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 	t.Helper()
 	metadataURL, dataURL := testdb.New(t), testdb.New(t)
-	a := &api{t: t, logs: &lockedBuffer{}, metadata: connect(t, metadataURL), data: connect(t, dataURL)}
+	a := &api{t: t, logs: &lockedBuffer{}, data: connect(t, dataURL)}
 
 	cfg := config.Config{EncryptionKey: config.NewSecret(make([]byte, 32)), ExportRows: 1000, ExportMegabytes: 10, HistoryDays: 90, HistoryRows: 1000, AuditDays: 365,
-		ResultMegabytes: 1, ResultTotalMegabytes: 10, ResultDays: 30, SchedulesPerUser: 5, AlertsPerUser: 5}
+		ResultMegabytes: 1, ResultTotalMegabytes: 10, ResultDays: 30, SchedulesPerUser: 5, AlertsPerUser: 5, DatabaseSchema: testdb.Schema()}
 	for _, f := range change {
 		f(&cfg)
 	}
 	a.config, a.metadataURL = cfg, metadataURL
+	a.metadata = testdb.Connect(t, metadataURL, cfg.DatabaseSchema)
 	a.serve()
 
 	a.reader = "test_reader_" + strings.ToLower(rand.Text())
@@ -91,7 +92,7 @@ func newAPI(t *testing.T, change ...func(*config.Config)) *api {
 func (a *api) serve() {
 	t := a.t
 	t.Helper()
-	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, a.metadataURL, url.Values{"connect_timeout": {"60"}}))
+	metadata, err := store.Open(t.Context(), testdb.WithParameters(t, a.metadataURL, url.Values{"connect_timeout": {"60"}}), a.config.DatabaseSchema)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -62,7 +62,7 @@ func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...deliver
 	// These tests create many databases at once, which can keep a busy machine
 	// from answering within the default time.
 	databaseURL = testdb.WithParameters(t, databaseURL, url.Values{"connect_timeout": {"60"}})
-	metadata, err := store.Open(t.Context(), databaseURL)
+	metadata, err := store.Open(t.Context(), databaseURL, testdb.Schema())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -173,6 +173,10 @@
         },
         "passwordSecret": {
           "$ref": "#/definitions/secretKey"
+        },
+        "schema": {
+          "type": "string",
+          "description": "PLOTGRES_DATABASE_SCHEMA"
         }
       }
     },

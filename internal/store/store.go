@@ -8,7 +8,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/store/schema"
 )
 
 const (
@@ -18,12 +21,16 @@ const (
 
 // Store gives access to the metadata database.
 type Store struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	schema string
 }
 
 // Open prepares the connection pool. It does not connect yet: call Migrate
 // before using the store.
-func Open(ctx context.Context, databaseURL string) (*Store, error) {
+//
+// The metadata is in the schema with the given name. SQL on the pool calls it plotgres
+// all the same, see [schema.Use].
+func Open(ctx context.Context, databaseURL, schemaName string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// The parser's own message can quote the URL.
@@ -35,12 +42,13 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	if cfg.ConnConfig.RuntimeParams["application_name"] == "" {
 		cfg.ConnConfig.RuntimeParams["application_name"] = "plotgres"
 	}
+	schema.Use(cfg.ConnConfig, schemaName)
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open the metadata database: %w", err)
 	}
-	return &Store{pool: pool}, nil
+	return &Store{pool, schemaName}, nil
 }
 
 // Migrate brings the schema up to date, waiting for other instances that are
@@ -58,7 +66,28 @@ func (s *Store) Migrate(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return migrate(ctx, s.pool, migrations, logger)
+	if err := migrate(ctx, s.pool, s.schema, migrations, logger); err != nil {
+		return err
+	}
+	return s.warnAboutOthers(ctx, logger)
+}
+
+// warnAboutOthers logs that nobody uses this installation yet although the database has
+// another one. Perhaps the setting was changed, and the data is still in the old schema.
+func (s *Store) warnAboutOthers(ctx context.Context, logger *slog.Logger) error {
+	const others = "SELECT nspname::text FROM pg_namespace WHERE nspname <> $1 AND oid IN (" + schema.Installations + `)
+		AND NOT EXISTS (SELECT FROM plotgres.users) ORDER BY 1`
+	rows, _ := s.pool.Query(ctx, others, s.schema)
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("look for other installations: %w", err)
+	}
+	if len(names) > 0 {
+		logger.WarnContext(ctx, "this installation has no users yet, but the database has the data of another Plotgres. "+
+			"If you expected that data here, stop Plotgres and set PLOTGRES_DATABASE_SCHEMA to the name of its schema",
+			"schema", s.schema, "other_schemas", names)
+	}
+	return nil
 }
 
 // Pool gives the packages that own tables access to them.

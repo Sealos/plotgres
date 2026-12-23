@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 func (d *database) createMetadata() {
@@ -125,6 +127,66 @@ func TestMetadataIsOutOfReach(t *testing.T) {
 			if test.refused {
 				want = RefusedMetadata
 			}
+			if refusal(checkErr) != want || refusal(executeErr) != want || !test.refused && errors.Join(checkErr, executeErr) != nil {
+				t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
+			}
+		})
+	}
+}
+
+// The data of a Plotgres is recognised by what the schema contains. Real migrations make it
+// here, so this fails if a new one takes away what it is recognised by.
+func TestMetadataWithAnotherName(t *testing.T) {
+	t.Parallel()
+	const name, quoted = `My "BI" data`, `"My ""BI"" data"`
+	for what, test := range map[string]struct {
+		setup   func(d *database)
+		refused bool
+	}{
+		"no access":   {func(*database) {}, false},
+		"schema only": {func(d *database) { d.exec("GRANT USAGE ON SCHEMA " + quoted + " TO " + d.reader) }, false},
+		"table":       {func(d *database) { d.exec("GRANT SELECT ON " + quoted + ".users TO " + d.reader) }, true},
+		"column":      {func(d *database) { d.exec("GRANT SELECT (password_hash) ON " + quoted + ".users TO " + d.reader) }, true},
+		"view": {func(d *database) {
+			d.exec("CREATE VIEW public.v AS SELECT * FROM "+quoted+".users", "GRANT SELECT ON public.v TO "+d.reader)
+		}, true},
+		"renamed": {func(d *database) {
+			d.exec("GRANT SELECT ON "+quoted+".users TO "+d.reader, "ALTER SCHEMA "+quoted+" RENAME TO plotgres_before_restore")
+		}, true},
+		"beside the default": {func(d *database) {
+			d.createMetadata()
+			d.exec("GRANT SELECT ON " + quoted + ".users TO " + d.reader)
+		}, true},
+		// Another program, which only has some of the names.
+		"history of another program": {func(d *database) {
+			d.exec("CREATE SCHEMA shop", "CREATE TABLE shop.schema_migrations (version text, name text, checksum text)",
+				"CREATE TABLE shop.instance_settings (id integer)", "CREATE TABLE shop.users (password_hash text)",
+				"GRANT USAGE ON SCHEMA shop TO "+d.reader, "GRANT SELECT ON ALL TABLES IN SCHEMA shop TO "+d.reader)
+		}, false},
+		"parts in two schemas": {func(d *database) {
+			d.exec("CREATE SCHEMA shop", "CREATE TABLE shop.schema_migrations (checksum text)",
+				"CREATE SCHEMA other", "CREATE TABLE other.instance_settings (setup_token_hash bytea)",
+				"GRANT SELECT ON shop.schema_migrations, other.instance_settings TO "+d.reader)
+		}, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			d := newDatabase(t)
+			metadata, err := store.Open(t.Context(), d.url, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer metadata.Close()
+			if err := metadata.Migrate(t.Context(), slog.New(slog.DiscardHandler)); err != nil {
+				t.Fatal(err)
+			}
+			test.setup(d)
+			want := RefusalReason("")
+			if test.refused {
+				want = RefusedMetadata
+			}
+			m := newManager(t, nil)
+			_, checkErr := d.check(m, false)
+			_, _, executeErr := execute(t, m, d.request("SELECT 1"))
 			if refusal(checkErr) != want || refusal(executeErr) != want || !test.refused && errors.Join(checkErr, executeErr) != nil {
 				t.Errorf("Check: %v, Execute: %v", checkErr, executeErr)
 			}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -501,5 +502,11 @@ func TestConnectionChangesOfAFormerAdministrator(t *testing.T) {
 
 func connectLike(t *testing.T, conn *pgx.Conn) *pgx.Conn {
 	t.Helper()
-	return connect(t, conn.Config().ConnString())
+	// With the name of the schema, unlike the address alone.
+	another, err := pgx.ConnectConfig(t.Context(), conn.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = another.Close(context.Background()) })
+	return another
 }

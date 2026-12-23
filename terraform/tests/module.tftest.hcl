@@ -31,6 +31,79 @@ run "creates_the_secrets" {
   }
 }
 
+run "passes_the_schema" {
+  variables {
+    database_schema = "My \"BI\" data"
+  }
+  assert {
+    condition     = yamldecode(helm_release.plotgres.values[1]).database == { existingSecret = { name = "plotgres-database-url", key = "DATABASE_URL" }, schema = "My \"BI\" data" }
+    error_message = "The chart does not get the name of the schema."
+  }
+}
+
+run "refuses_a_reserved_schema" {
+  command = plan
+  variables {
+    database_schema = "pg_plotgres"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_schema_that_others_use" {
+  command = plan
+  variables {
+    database_schema = "public"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_an_empty_schema" {
+  command = plan
+  variables {
+    database_schema = ""
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_long_schema" {
+  command = plan
+  variables {
+    database_schema = "öööööööööööööööööööööööööööööööö"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_schema_with_a_space_at_the_end" {
+  command = plan
+  variables {
+    database_schema = "reports "
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_schema_with_a_line_break" {
+  command = plan
+  variables {
+    database_schema = "a\nb"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "refuses_a_schema_with_two_dollar_signs" {
+  command = plan
+  variables {
+    database_schema = "a$$b"
+  }
+  expect_failures = [var.database_schema]
+}
+
+run "accepts_a_schema_of_63_bytes" {
+  command = plan
+  variables {
+    database_schema = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}
+
 run "installs_the_version_of_this_repository" {
   assert {
     condition     = helm_release.plotgres.version == yamldecode(file("../charts/plotgres/Chart.yaml")).version

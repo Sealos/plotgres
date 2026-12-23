@@ -24,6 +24,7 @@ import (
 type database struct {
 	t      *testing.T
 	admin  *pgx.Conn // a superuser
+	url    string
 	name   string
 	reader string
 	conn   Connection
@@ -46,7 +47,7 @@ func newDatabase(t *testing.T) *database {
 	}
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 
-	d := &database{t: t, admin: admin, name: parsed.Path[1:]}
+	d := &database{t: t, admin: admin, url: databaseURL, name: parsed.Path[1:]}
 	d.reader = d.role("reader", "LOGIN PASSWORD 'hunter2'")
 	d.conn = Connection{
 		ID: rand.Text(),

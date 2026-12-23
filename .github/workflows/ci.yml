@@ -50,7 +50,7 @@ jobs:
       - run: make test-unit GOTESTFLAGS=-race
 
   integration:
-    name: integration (PostgreSQL ${{ matrix.postgres }})
+    name: integration (PostgreSQL ${{ matrix.postgres }}${{ matrix.schema && ', another schema' }})
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -58,6 +58,8 @@ jobs:
       matrix:
         # The oldest supported version and the one used in development.
         postgres: [14, 18]
+        # The second is a name of the metadata schema that needs quotes.
+        schema: ["", 'My "BI" data']
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}-alpine
@@ -89,7 +91,11 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         run: make oidc-up
       - if: steps.changes.outputs.code == 'true'
-        run: go test -race -count=1 -tags integration ./...
+        run: go test -race -count=1 -tags integration $PACKAGES
+        env:
+          PLOTGRES_TEST_DATABASE_SCHEMA: ${{ matrix.schema }}
+          # The other packages do not depend on the name, or test several themselves.
+          PACKAGES: ${{ matrix.schema && './cmd/plotgres ./internal/store ./internal/auth ./internal/openid ./internal/jobs ./internal/delivery' || './...' }}
 
   web:
     runs-on: ubuntu-24.04

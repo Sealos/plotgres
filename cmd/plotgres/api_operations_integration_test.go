@@ -250,7 +250,7 @@ func TestListsFindWhatIsRareWithAnIndex(t *testing.T) {
 		// So that only the statement of this request is left.
 		a.pool.Reset()
 		a.admin.send("GET", test.path, nil).want(http.StatusOK)
-		plans := a.plans("FROM plotgres." + test.table + " e")
+		plans := a.plans("." + test.table + " e")
 		if len(plans) != 1 {
 			t.Fatalf("%s: %d statements", test.path, len(plans))
 		}

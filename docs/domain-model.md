@@ -60,7 +60,7 @@ erDiagram
 
 ## Metadata schema
 
-All tables live in the `plotgres` schema of the metadata database. Primary keys are `uuid`, except in the single row of `instance_settings`. Times are `timestamptz`. There are no JSON columns: every definition has a known shape, so it is stored in typed columns and child tables.
+All tables live in one schema of the metadata database, called `plotgres` unless [the configuration](configuration.md#the-schema) names another. Primary keys are `uuid`, except in the single row of `instance_settings`. Times are `timestamptz`. There are no JSON columns: every definition has a known shape, so it is stored in typed columns and child tables.
 
 | Table | Main columns |
 |---|---|
