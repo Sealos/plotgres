@@ -174,7 +174,7 @@ func toVisitor(code string) *server.APIError {
 }
 
 // forVisitor writes the lines for a visitor. They have no identifiers, no times of the database,
-// only the errors above and, of a chart, only the columns that it draws. The result that it gets
+// only the errors above and, of a chart, only the columns and rows that it draws. The result that it gets
 // is always complete and in memory, so its delivery has a limit in total.
 type forVisitor struct {
 	ndjson
@@ -245,6 +245,9 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 }
 
 func (o *forVisitor) Row(ctx context.Context, values [][]byte) error {
+	if most := o.visualization.DrawnRows(); most > 0 && o.rows == int64(most) {
+		return nil // Nobody is told that there are more.
+	}
 	o.rows++
 	if o.drawn != nil {
 		o.cut = o.cut[:0]
@@ -300,7 +303,7 @@ func (o *forVisitor) end(summary query.Summary, failed *failure) {
 		RowCount  int64    `json:"row_count"`
 		Truncated bool     `json:"truncated"`
 		Error     *problem `json:"error,omitempty"`
-	}{o.rows, summary.Truncation != query.Complete, nil}
+	}{o.rows, summary.Truncation != query.Complete && (o.rows == 0 || o.visualization.DrawnRows() == 0), nil}
 	if failed != nil {
 		known := toVisitor(failed.Code)
 		if !o.begun {

@@ -2,9 +2,11 @@ package runs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -78,6 +80,81 @@ func TestVisitorsGetOnlyTheColumnsThatAreDrawn(t *testing.T) {
 		if got, fits := drawnColumns(test.v, columns); fits != (test.want != nil) || fits && !slices.Equal(got, test.want) {
 			t.Errorf("%s: %v, %t", name, got, fits)
 		}
+	}
+}
+
+// The page draws a chart of a visitor from what it gets. web/src/charts/drawnCases.test.tsx has the same
+// cases, and tests that prepareChart needs all of it, and nothing else.
+func TestVisitorsGetWhatThePageDraws(t *testing.T) {
+	content, err := os.ReadFile("../../web/src/charts/drawnCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name          string `json:"name"`
+		Visualization struct {
+			Type    questions.ChartType `json:"type"`
+			X       string              `json:"x_column"`
+			Group   string              `json:"group_column"`
+			Compare string              `json:"compare_column"`
+			Series  []string            `json:"series"`
+		} `json:"visualization"`
+		Columns []string `json:"columns"` // nil if the chart cannot be drawn
+		Rows    int      `json:"rows"`
+	}
+	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases: %v", len(cases), err)
+	}
+	var columns []query.Column
+	var row [][]byte
+	for _, name := range strings.Fields("secret day city orders returns m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice") {
+		kind := map[string]string{"secret": "text", "day": "date", "city": "text"}[name]
+		if kind == "" {
+			kind = "integer"
+		}
+		columns, row = append(columns, query.Column{Name: name, Type: kind}), append(row, []byte("of "+name))
+	}
+	for _, test := range cases {
+		w := httptest.NewRecorder()
+		v := test.Visualization
+		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: drawn(v.Type, v.X, v.Group, v.Compare, v.Series...)}
+		out.begin("")
+		err := (&result{described: true, columns: columns, rows: [][][]byte{row, row, row, row}}).sendTo(t.Context(), out)
+		out.end(query.Summary{Truncation: query.TruncatedRows}, nil)
+		var names []string
+		rows, values, last := 0, 0, map[string]any{}
+		for line := range strings.Lines(w.Body.String()) {
+			var parsed any
+			if err := json.Unmarshal([]byte(line), &parsed); err != nil {
+				t.Fatalf("%s: %q: %v", test.Name, line, err)
+			}
+			switch parsed := parsed.(type) {
+			case []any:
+				rows, values = rows+1, values+len(parsed)
+			case map[string]any:
+				if described, ok := parsed["columns"].([]any); ok {
+					for _, column := range described {
+						names = append(names, column.(map[string]any)["name"].(string))
+					}
+				}
+				last = parsed
+			}
+		}
+		if !slices.Equal(names, test.Columns) || rows != test.Rows || values != len(names)*rows || (err == nil) != (test.Columns != nil) {
+			t.Errorf("%s: the page gets %v with %d rows and %d values: %v", test.Name, names, rows, values, err)
+		}
+		// Of a key figure, nobody learns that there are other rows.
+		if fits := test.Columns != nil; last["row_count"] != float64(test.Rows) || last["truncated"] != (fits && v.Type != questions.KPI) {
+			t.Errorf("%s: the last line is %v", test.Name, last)
+		}
+	}
+	// If not even the first row could be loaded, the page says so.
+	w := httptest.NewRecorder()
+	out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: drawn(questions.KPI, "", "", "", "orders")}
+	out.begin("")
+	out.end(query.Summary{Truncation: query.TruncatedBytes}, nil)
+	if !strings.Contains(w.Body.String(), `"row_count":0,"truncated":true`) {
+		t.Errorf("without a row: %s", w.Body)
 	}
 }
 

@@ -1,0 +1,22 @@
+[
+  {"name": "a line without the columns that it does not name", "visualization": {"type": "line", "x_column": "day", "series": ["orders", "returns"]}, "columns": ["day", "orders", "returns"], "rows": 4},
+  {"name": "groups with only the first series", "visualization": {"type": "bar", "x_column": "day", "group_column": "city", "series": ["orders", "returns"]}, "columns": ["day", "city", "orders"], "rows": 4},
+  {"name": "groups whose second series is gone", "visualization": {"type": "bar", "x_column": "day", "group_column": "city", "series": ["orders", "gone"]}, "columns": ["day", "city", "orders"], "rows": 4},
+  {"name": "the first eight series", "visualization": {"type": "area", "x_column": "day", "series": ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "orders"]}, "columns": ["day", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"], "rows": 4},
+  {"name": "eight series before one that is gone", "visualization": {"type": "line", "x_column": "day", "series": ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "gone"]}, "columns": ["day", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"], "rows": 4},
+  {"name": "a line that still has a comparison", "visualization": {"type": "line", "x_column": "day", "compare_column": "returns", "series": ["orders"]}, "columns": ["day", "orders"], "rows": 4},
+  {"name": "dots", "visualization": {"type": "scatter", "x_column": "returns", "series": ["orders"]}, "columns": ["orders", "returns"], "rows": 4},
+  {"name": "a pie without its groups", "visualization": {"type": "pie", "x_column": "city", "group_column": "day", "series": ["orders", "returns"]}, "columns": ["city", "orders"], "rows": 4},
+  {"name": "a pivot table with all of its values", "visualization": {"type": "pivot", "x_column": "day", "group_column": "city", "series": ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"]}, "columns": ["day", "city", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"], "rows": 4},
+  {"name": "a key figure", "visualization": {"type": "kpi", "x_column": "day", "group_column": "city", "series": ["orders", "m1"]}, "columns": ["orders"], "rows": 1},
+  {"name": "a key figure with a comparison", "visualization": {"type": "kpi", "compare_column": "returns", "series": ["orders"]}, "columns": ["orders", "returns"], "rows": 1},
+  {"name": "a key figure whose axis is gone", "visualization": {"type": "kpi", "x_column": "gone", "group_column": "gone", "series": ["orders"]}, "columns": ["orders"], "rows": 1},
+  {"name": "no axis", "visualization": {"type": "line", "series": ["orders"]}, "columns": null},
+  {"name": "no series", "visualization": {"type": "line", "x_column": "day", "series": []}, "columns": null},
+  {"name": "an axis that is gone", "visualization": {"type": "bar", "x_column": "gone", "series": ["orders"]}, "columns": null},
+  {"name": "groups that are gone", "visualization": {"type": "pivot", "x_column": "day", "group_column": "gone", "series": ["orders"]}, "columns": null},
+  {"name": "a series that is gone", "visualization": {"type": "line", "x_column": "day", "series": ["orders", "gone"]}, "columns": null},
+  {"name": "a series of texts", "visualization": {"type": "line", "x_column": "day", "series": ["city"]}, "columns": null},
+  {"name": "a comparison with a text", "visualization": {"type": "kpi", "compare_column": "city", "series": ["orders"]}, "columns": null},
+  {"name": "a name that two columns have", "visualization": {"type": "line", "x_column": "day", "series": ["twice"]}, "columns": null}
+]

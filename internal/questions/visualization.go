@@ -79,7 +79,8 @@ type Visualization struct {
 const drawnSeries = 8
 
 // Drawn returns the visualization with only those of its columns that a chart of its type draws.
-// prepareChart in web/src/charts/model.ts decides that, so both have to change together.
+// prepareChart in web/src/charts/model.ts decides that, so both have to change
+// together. web/src/charts/drawnCases.json has examples that the tests of both check.
 func (v Visualization) Drawn() Visualization {
 	most := drawnSeries
 	switch v.Type {
@@ -99,6 +100,15 @@ func (v Visualization) Drawn() Visualization {
 	}
 	v.Series = v.Series[:min(most, len(v.Series))]
 	return v
+}
+
+// DrawnRows returns how many rows of a result are drawn at most, or 0 for all of them. A key figure is
+// from the first row, and so is the number that it is compared with.
+func (v Visualization) DrawnRows() int {
+	if v.Type == KPI {
+		return 1
+	}
+	return 0
 }
 
 // Series is a result column with values to draw.

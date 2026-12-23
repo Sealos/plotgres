@@ -32,7 +32,7 @@ People want to show a dashboard to others who have no account, and inside of oth
 **What a visitor gets**
 
 - `dashboards.VisitorView` and the lines of `runs/visitor.go` have only what the page draws. They are types of their own, so a new field of a question does not get there by itself. A test lists every field.
-- Of a chart, a key figure or a pivot table, a visitor gets only the columns that it draws. The server decides that by the visualization, for each delivery, and names no other column. A table has all of its columns, and the dialog says so. If the settings do not fit the result, nothing of it is sent.
+- Of a chart, a key figure or a pivot table, a visitor gets only the columns that it draws. The server decides that by the visualization, for each delivery, and names no other column. Of a key figure it sends only the first row, which also has the number that it is compared with, and does not say that there are more. A table has all of its columns, and the dialog says so. If the settings do not fit the result, nothing of it is sent.
 - The cards move up where one is left out, so that no gap tells of it. Types that the database defines are called `text`, because their names can have that of a schema.
 - There are no identifiers of dashboards, cards, questions or connections. A card has a key, which is a hash of the link and the card.
 - Errors are a short list. Everything that is not on it is "This card cannot be shown now". The server log has the reason. What is wrong with the value of a filter is said, because the visitor entered it.
@@ -78,7 +78,7 @@ People want to show a dashboard to others who have no account, and inside of oth
 - An editor who can change a question or a dashboard that is public changes what everybody sees.
 - On connections with two or three places, visitors and schedules share the one that background work has. A schedule there can fail while many people look, and is tried again.
 - The links of someone who was deactivated work again after they are activated. After an account was taken over, withdraw them.
-- Whoever changes what a chart draws has to change `questions.Visualization.Drawn` too, or visitors get too little.
+- Whoever changes what a chart draws has to change `questions.Visualization.Drawn` and `DrawnRows` too, or visitors get too little. `web/src/charts/drawnCases.json` has cases that the tests of both sides check.
 - All rows of a chart are sent, also those that it adds up or leaves out.
 - When a dashboard gets another rule for who may see it, `access.ValidLink` or `dashboards.OpenForVisitor` has to know it, as they know personal folders and the archive.
 - During an update, an instance of an older version does not know the setting for a connection. It has no public links either.

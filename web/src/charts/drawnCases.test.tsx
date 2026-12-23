@@ -1,0 +1,72 @@
+import { expect, it } from "vitest";
+
+import type { Visualization } from "../api/types";
+import { toChartSpec } from "../questions/chartSpec";
+import { resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
+import saved from "./drawnCases.json";
+import { prepareChart, type PreparedChart } from "./model";
+
+// Visitors with a public link get only what a chart draws. The server decides that with
+// questions.Visualization.Drawn, whose test has the same cases: a chart needs all of it, and nothing else.
+interface Case {
+  name: string;
+  visualization: Pick<Visualization, "type"> & Partial<Pick<Visualization, "x_column" | "group_column" | "compare_column">> & { series: readonly string[] };
+  /** null if the chart cannot be drawn. */
+  columns: readonly string[] | null;
+  rows?: number;
+}
+const cases = saved as unknown as readonly Case[];
+
+/** The result has these columns, with whole numbers in those that have no type here. */
+const whole = ["secret", "day", "city", "orders", "returns", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice"];
+const types: Record<string, string> = { secret: "text", day: "date", city: "text" };
+const texts: Record<string, readonly Value[]> = {
+  secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
+};
+
+function resultOf(names: readonly string[], rows: number): ResultSet {
+  return resultFromColumns(
+    names.map((name) => ({ name, type: types[name] ?? "integer" })),
+    names.map((name) => (texts[name] ?? [1, 2, 3, 4].map((row) => String(row * 100 + whole.indexOf(name)))).slice(0, rows)),
+  );
+}
+
+/** What a person sees of a chart. */
+function seen(prepared: PreparedChart): unknown {
+  if (prepared.state !== "ready") {
+    return prepared.state;
+  }
+  const { chart } = prepared;
+  switch (chart.type) {
+    case "kpi":
+      return [chart.label, chart.value, chart.compare];
+    case "pie":
+      return chart.slices;
+    case "pivot":
+      return chart.rows.map((row) => chart.columns.map((column) => chart.values.map((name, value) => [row.label, column.label, name, chart.cell(row, column, value)])));
+    default:
+      return chart.series.map(({ label, valueAt }) => [label, chart.x.map((_, index) => [chart.xText(index), valueAt(index)])]);
+  }
+}
+
+it.each(cases)("knows what is drawn of $name", ({ visualization: { series, ...chosen }, columns, rows = 0 }) => {
+  const spec = toChartSpec({
+    x_column: null, group_column: null, compare_column: null, combine: "sum", stacked: false, show_legend: true, show_labels: false, show_totals: true, x_title: "", y_title: "",
+    y_min: null, y_max: null, number_style: "plain", decimals: null, number_prefix: "", number_suffix: "", date_style: "iso", ...chosen,
+    series: series.map((column) => ({ column, label: "", color: null })),
+  });
+  if (spec === undefined) {
+    throw new Error("A table is not a chart");
+  }
+  const all = prepareChart(resultOf(whole, 4), spec);
+  if (columns === null) {
+    expect(all.state).toBe("incompatible");
+    return;
+  }
+  expect(all.state).toBe("ready");
+  expect(seen(prepareChart(resultOf(columns, rows), spec))).toEqual(seen(all));
+  for (const left of columns) {
+    expect(prepareChart(resultOf(columns.filter((name) => name !== left), rows), spec).state).toBe("incompatible");
+  }
+  expect(seen(prepareChart(resultOf(columns, rows - 1), spec))).not.toEqual(seen(all));
+});
