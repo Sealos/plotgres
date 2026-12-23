@@ -57,7 +57,6 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
 
   await test.step("save it", async () => {
     await page.keyboard.press("ControlOrMeta+s");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("textbox", { name: "Name" }).fill(question);
     await expect(page.getByLabel("Show it as")).toHaveValue("chart");
     await page.getByRole("button", { name: "Save question" }).click();
@@ -72,7 +71,7 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
     await page.getByRole("button", { name: "Create dashboard" }).click();
     await page.getByRole("button", { name: "Add question" }).click();
     await page.getByLabel("Search questions").fill(question);
-    await page.getByRole("button", { name: question }).click();
+    await page.getByRole("dialog").getByRole("button", { name: question }).click();
     await expect(page.getByRole("region", { name: question }).getByRole("img", { name: /with 24 points/ })).toBeVisible();
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();

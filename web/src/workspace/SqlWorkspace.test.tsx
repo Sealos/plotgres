@@ -253,14 +253,29 @@ describe("SqlWorkspace", () => {
     expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ sql: "public" }));
   });
 
+  it("runs with Ctrl and Enter, but not from a link, which opens in a new tab then", async () => {
+    const onRun = vi.fn();
+    await open({ onRun, subtitle: <a href="/questions/q1">Orders</a> });
+    const link = screen.getByRole("link", { name: "Orders" });
+    expect(fireEvent.keyDown(link, { key: "Enter", ctrlKey: true })).toBe(true);
+    expect(onRun).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Enter", ctrlKey: true });
+    expect(onRun).toHaveBeenCalledOnce();
+  });
+
+  it("offers what acts on the rows also before it has run", async () => {
+    await open({ resultActions: <button>Export as CSV</button> });
+    expect(screen.getByRole("button", { name: "Export as CSV" })).toBeDefined();
+  });
+
   it("remembers the sizes of its parts", async () => {
     const { unmount } = await open();
     const height = () => screen.getByRole("separator", { name: "Height of the editor" });
     fireEvent.keyDown(height(), { key: "ArrowDown" });
-    expect(height().getAttribute("aria-valuenow")).toBe("47");
+    expect(height().getAttribute("aria-valuenow")).toBe("45");
     unmount();
     await open();
-    expect(height().getAttribute("aria-valuenow")).toBe("47");
+    expect(height().getAttribute("aria-valuenow")).toBe("45");
   });
 });
 

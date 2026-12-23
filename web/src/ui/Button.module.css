@@ -5,14 +5,24 @@
   gap: var(--space-2);
   min-height: var(--control-height);
   padding: 0 var(--space-3);
-  border: 1px solid transparent;
+  border: 0;
   border-radius: var(--radius-control);
   font-size: var(--text-body);
   font-weight: 550;
   line-height: 1.2;
+  white-space: nowrap;
   text-align: center;
   text-decoration: none;
   cursor: pointer;
+  transition:
+    background-color var(--quick),
+    color var(--quick),
+    opacity var(--quick),
+    scale var(--quick);
+}
+
+.button:active:not(:disabled, [aria-disabled="true"]) {
+  scale: 0.97;
 }
 
 .button:disabled,
@@ -22,7 +32,7 @@
 }
 
 .primary {
-  border-color: var(--color-accent-edge);
+  font-weight: 650;
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
@@ -32,19 +42,29 @@
 }
 
 .secondary {
-  border-color: var(--color-control-border);
-  background: var(--color-surface);
+  background: var(--color-control);
   color: var(--color-text);
 }
 
 .quiet {
+  font-weight: 500;
   background: transparent;
+  color: var(--color-text-muted);
+}
+
+.secondary:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-control-hover);
+}
+
+.quiet:hover:not(:disabled, [aria-disabled="true"]),
+.quiet[aria-expanded="true"] {
+  background: var(--color-hover);
   color: var(--color-text);
 }
 
-.secondary:hover:not(:disabled, [aria-disabled="true"]),
-.quiet:hover:not(:disabled, [aria-disabled="true"]) {
-  background: var(--color-hover);
+/* Pressed is darker than pointed at. */
+.quiet:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-control-hover);
 }
 
 .danger {

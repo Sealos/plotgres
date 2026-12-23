@@ -455,7 +455,7 @@ it("goes on drawing the rows of an earlier query after a heading changed", async
   await pick("Add a group", /^state/);
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" }).checked).toBe(true);
   // What is chosen for these rows is meant for the columns of now.
-  fireEvent.change(screen.getByRole("combobox", { name: "Chart" }), { target: { value: "line" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Line chart" }));
   press("Save");
   await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { ...chartOf("Orders"), type: "line" } }]); });
 });

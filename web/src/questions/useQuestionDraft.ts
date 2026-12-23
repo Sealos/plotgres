@@ -2,9 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { describeError, toApiError } from "../api/failures";
+import { alertsPath } from "../alerts/AlertsDialog";
+import type { QuestionAlerts } from "../alerts/types";
 import type { ConnectionSummary, Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { settle, useLatest, usePageNavigate } from "../app/late";
+import { useLibrary, withoutQuestion } from "../app/library";
 import { newQuestionNames } from "../connections/access";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { dropDraft, readDraft, writeDraft } from "../session/drafts";
@@ -56,6 +59,7 @@ export function useQuestionDraft<D extends Draft>(
   const { api, user } = useSession();
   const navigate = usePageNavigate();
   const toast = useToast();
+  const library = useLibrary();
   const { kind } = empty;
   const newName = continues ?? newQuestionNames[kind];
   const [saved, setSaved] = useState(question);
@@ -100,6 +104,7 @@ export function useQuestionDraft<D extends Draft>(
 
   const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
   const schedule = useResource<QuestionSchedule>(saved?.scheduled === true ? schedulePath(saved.id) : undefined);
+  const alerts = useResource<QuestionAlerts>(saved === undefined ? undefined : alertsPath(saved.id));
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {
@@ -141,6 +146,8 @@ export function useQuestionDraft<D extends Draft>(
     } finally {
       setSaving(false);
     }
+    // Its name and its kind of chart are also in the lists.
+    library?.questions.reload();
     toast("success", `${stored.name} was saved.`);
     if (signal.aborted) {
       // The person left. What they wrote after this was sent is still unsaved.
@@ -203,6 +210,9 @@ export function useQuestionDraft<D extends Draft>(
     changed,
     /** Loaded only if the saved question has one. */
     schedule: saved?.scheduled === true ? schedule.data : undefined,
+    /** Those that the person sees, on the saved question. */
+    alerts: alerts.data?.alerts ?? [],
+    reloadAlerts: alerts.reload,
     changeSchedule: (next: QuestionSchedule) => {
       setSaved((current) => current && { ...current, scheduled: next.schedule !== null });
       schedule.replace(next);
@@ -233,6 +243,9 @@ export function useQuestionDraft<D extends Draft>(
     /** After the question was deleted. The draft is that of the moment when the person confirmed. */
     leaveDeleted: () => {
       dropDraft(user.id, draftName, draft);
+      if (saved !== undefined) {
+        withoutQuestion(library?.questions, saved.id);
+      }
       if (readDraft(user.id, draftName) === null) {
         void navigate("/questions", { replace: true });
       } else {

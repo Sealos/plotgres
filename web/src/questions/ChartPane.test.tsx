@@ -27,6 +27,7 @@ function show(rows = orders) {
   return () => toVisualization(latest, tableVisualization);
 }
 const set = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const choose = (type: string) => fireEvent.click(screen.getByRole("radio", { name: type }));
 const optionsOf = (label: string) => [...(screen.getByLabelText<HTMLSelectElement>(label)).options].map(({ text }) => text);
 
 it("asks how to combine rows only when they can meet", async () => {
@@ -45,7 +46,7 @@ it("asks how to combine rows only when they can meet", async () => {
 
 it("changes to a pivot table that adds up, with totals", async () => {
   const saved = show();
-  set("Chart", "pivot");
+  choose("Pivot table");
   set("Columns", "channel");
   expect(await screen.findByRole("rowheader", { name: "Total" })).toBeDefined();
   expect(saved()).toMatchObject({ type: "pivot", x_column: "day", group_column: "channel", combine: "sum", show_totals: true });
@@ -57,9 +58,9 @@ it("starts with a card for a number alone, and asks for an axis after it", () =>
   const saved = show(result({ count: "bigint" }, ["12"]));
   expect(screen.getByText("12")).toBeDefined();
   expect(screen.queryByLabelText("Horizontal axis")).toBeNull();
-  set("Chart", "bar");
+  choose("Bar chart");
   expect(screen.getByText("Choose a column for the horizontal axis.")).toBeDefined();
-  set("Chart", "kpi");
+  choose("KPI card");
   expect(saved()).toMatchObject({ type: "kpi", x_column: null });
 });
 
@@ -94,14 +95,14 @@ it("offers formats for dates only if there are any", () => {
 
 it("drops the values that another type does not show", () => {
   const saved = show();
-  set("Chart", "kpi");
-  set("Chart", "line");
+  choose("KPI card");
+  choose("Line chart");
   expect(saved().series).toEqual([{ column: "orders", label: "", color: null }]);
 });
 
 it("never compares the number of a card with itself", () => {
   const saved = show();
-  set("Chart", "kpi");
+  choose("KPI card");
   set("Compare with", "costs");
   expect(saved()).toMatchObject({ series: [{ column: "orders" }], compare_column: "costs" });
   set("Value", "costs");

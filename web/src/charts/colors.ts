@@ -3,13 +3,13 @@ export type ColorSlot = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export const colorSlots: readonly ColorSlot[] = [1, 2, 3, 4, 5, 6, 7, 8];
 
 export const colorNames: Record<ColorSlot, string> = {
-  1: "Amber",
+  1: "Blue",
   2: "Teal",
-  3: "Violet",
-  4: "Green",
+  3: "Gold",
+  4: "Violet",
   5: "Pink",
-  6: "Olive",
-  7: "Blue",
+  6: "Green",
+  7: "Lime",
   8: "Red",
 };
 
@@ -17,7 +17,7 @@ export const colorNames: Record<ColorSlot, string> = {
  * Colours that look alike to people with a colour vision deficiency, in one theme at least.
  * tokens.test.ts compares this with the palette. Colours that follow each other are never here.
  */
-export const alike: readonly (readonly [ColorSlot, ColorSlot])[] = [[2, 5], [3, 6], [3, 7], [4, 6], [4, 7], [4, 8], [5, 8], [6, 8]];
+export const alike: readonly (readonly [ColorSlot, ColorSlot])[] = [[3, 7], [6, 8]];
 const lookAlike = (a: ColorSlot, b: ColorSlot) => alike.some(([one, other]) => (a === one && b === other) || (a === other && b === one));
 
 /** This many colours can all be told apart. With more of them, only neighbours can. */
@@ -38,15 +38,13 @@ function hash(name: string): number {
  * look alike, does one of them get another.
  *
  * `names` are different from each other, at most eight, and in the order in which they are
- * drawn. `fixed` has the colours that a person chose, by name. `known` remembers what was given
- * before, so that the names that stay after filtering keep their colours, and is added to.
+ * drawn. `known` remembers what was given before, so that the names that stay after filtering keep their colours, and is added to.
  */
 export function assignColors(
   names: readonly string[],
-  fixed: ReadonlyMap<string, ColorSlot> = new Map(),
   known = new Map<string, ColorSlot>(),
 ): ColorSlot[] {
-  const given = names.map((name) => fixed.get(name));
+  const given: (ColorSlot | undefined)[] = names.map(() => undefined);
   const taken = new Set(given);
   for (const [index, name] of names.entries()) {
     const before = known.get(name);
@@ -80,7 +78,7 @@ export function assignColors(
     }
     return false;
   };
-  // Colours that were chosen can make both impossible.
+  // Those that were known can make both impossible.
   if (!assign(0, true) && !assign(0, false)) {
     for (const index of open) {
       given[index] = colorSlots[hash(names[index] ?? "") % colorSlots.length];
@@ -88,9 +86,16 @@ export function assignColors(
   }
   return names.map((name, index) => {
     const slot = given[index] ?? 1;
-    if (!fixed.has(name)) {
-      known.set(name, slot);
-    }
+    known.set(name, slot);
     return slot;
   });
+}
+
+/**
+ * A colour for each column, in the order of the palette: blue first. `chosen` has the colours that
+ * a person chose, by the place of the column. The others leave them out.
+ */
+export function colorsInOrder(chosen: readonly (ColorSlot | undefined)[]): ColorSlot[] {
+  const free = colorSlots.filter((slot) => !chosen.includes(slot)).values();
+  return chosen.map((slot) => slot ?? free.next().value ?? 1);
 }

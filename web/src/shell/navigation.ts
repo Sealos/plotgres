@@ -23,12 +23,14 @@ export interface NavigationItem {
   label: string;
   path: string;
   icon: IconName;
+  /** The key that leads there after G, if another page has the first letter of the name. */
+  letter?: string;
 }
 
 const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
   { label: "Dashboards", path: "/dashboards", icon: "dashboards", roles: ["administrator", "editor", "viewer"] },
   { label: "Questions", path: "/questions", icon: "questions", roles: ["administrator", "editor", "viewer"] },
-  { label: "Alerts", path: "/alerts", icon: "bell", roles: ["administrator", "editor", "viewer"] },
+  { label: "Alerts", path: "/alerts", icon: "bell", letter: "L", roles: ["administrator", "editor", "viewer"] },
   // Editors browse the schema of the connections they may explore.
   { label: "Connections", path: "/connections", icon: "connections", roles: ["administrator", "editor"] },
   { label: "Users", path: "/users", icon: "users", roles: ["administrator"] },
@@ -40,3 +42,6 @@ const items: readonly (NavigationItem & { roles: readonly Role[] })[] = [
 export function navigationFor(role: Role): readonly NavigationItem[] {
   return items.filter((item) => item.roles.includes(role));
 }
+
+/** The key that leads to a page after G, which no other page has: the first letter of its name, if that is free. */
+export const letterOf = ({ label, letter }: NavigationItem) => letter ?? label.charAt(0);

@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 
 import { AlertsDialog } from "../alerts/AlertsDialog";
+import { AlertStrip } from "../alerts/AlertStrip";
 import type { Question } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { usePageNavigate } from "../app/late";
+import type { StoredInfo } from "../runs/run";
 import { ScheduleDialog } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
-import { Badge, IconButton, Menu, MenuItem } from "../ui";
-import type { StoredInfo } from "../runs/run";
+import { Icon, IconButton, Menu, MenuItem } from "../ui";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { ConflictDialog } from "./ConflictDialog";
 import type { Draft } from "./draft";
@@ -16,9 +17,9 @@ import styles from "./QuestionControls.module.css";
 import type { QuestionDraft } from "./useQuestionDraft";
 import type { NamedChartSpec } from "./visualization";
 
-/** Which database is asked, and whether something is not saved. */
+/** Which database is asked. */
 export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editing: QuestionDraft<D>; onChange: (id: string) => void }) {
-  const { connection, connections, changed } = editing;
+  const { connection, connections } = editing;
   return (
     <span className={styles.subtitle}>
       <select
@@ -31,16 +32,20 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
         {connection === undefined && <option value="" disabled>Choose a connection</option>}
         {connections.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select>
-      {changed && <Badge tone="accent">Not saved</Badge>}
+      <Icon name="chevron-down" size={12} />
     </span>
   );
 }
 
-/** What a scheduled question says about its answer, or undefined for another one. */
-export function noticeOf<D extends Draft>({ saved, schedule, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
-  return saved?.scheduled === true
-    ? <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />
-    : undefined;
+/** What stands above the answer about its schedule and its alerts, or undefined without any. */
+export function noticeOf<D extends Draft>({ saved, schedule, alerts, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
+  const isScheduled = saved?.scheduled === true;
+  return isScheduled || alerts.length > 0 ? (
+    <>
+      {isScheduled && <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />}
+      {alerts.length > 0 && <AlertStrip alerts={alerts} onOpen={() => { setDialog("alerts"); }} />}
+    </>
+  ) : undefined;
 }
 
 /** What is done rarely with a question as a whole. */
@@ -124,7 +129,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, on
           }}
         />
       )}
-      {saved !== undefined && <AlertsDialog open={dialog === "alerts"} questionId={saved.id} onClose={close} />}
+      {saved !== undefined && <AlertsDialog open={dialog === "alerts"} questionId={saved.id} onClose={() => { close(); editing.reloadAlerts(); }} />}
       <DeleteDialog
         kind="question"
         item={dialog === "delete" && saved !== undefined ? { path: `/api/questions/${saved.id}`, name: saved.name } : undefined}

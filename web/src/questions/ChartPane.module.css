@@ -1,7 +1,6 @@
 .pane {
   display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) 15rem;
   height: 100%;
   min-height: 0;
 }
@@ -11,8 +10,8 @@
   align-content: start;
   gap: var(--space-3);
   min-height: 0;
-  padding: 2px var(--space-3) 2px 2px;
-  border-right: 1px solid var(--color-border);
+  padding: var(--space-3);
+  border-left: 1px solid var(--color-border);
   overflow: auto;
 }
 
@@ -20,6 +19,48 @@
   display: grid;
   gap: var(--space-1);
   overflow-wrap: anywhere;
+}
+
+.types {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.types legend {
+  padding: 0 0 var(--space-1);
+}
+
+.types label {
+  position: relative;
+  display: grid;
+  gap: 0.1875rem;
+  justify-items: center;
+  padding: var(--space-2) 0 0.375rem;
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background-color var(--quick),
+    color var(--quick);
+}
+
+.types label:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.types label:has(:checked) {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+.types label:has(:focus-visible) {
+  outline: 2px solid var(--color-emphasis);
+  outline-offset: 1px;
 }
 
 .heading {
@@ -73,34 +114,35 @@
 }
 
 .chart {
+  container-type: inline-size;
+  grid-row: 1;
   min-width: 0;
   min-height: 0;
+  padding: var(--space-2) var(--space-4);
 }
 
-/* Phones: the settings above, in one line that scrolls. What is open makes it higher, up to a limit. */
+/* Phones: the chart and its settings take turns. */
 @media (width < 48rem) {
   .pane {
-    grid-template: auto minmax(14rem, 1fr) / minmax(0, 1fr);
-    gap: var(--space-2);
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .turn {
+    justify-self: start;
+    margin: var(--space-2) var(--space-3) 0;
   }
 
   .settings {
-    grid-auto-columns: minmax(8rem, max-content);
-    grid-auto-flow: column;
-    max-height: 14rem;
-    padding: 2px 2px var(--space-2);
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
+    grid-row: 2;
+    border-left: 0;
   }
 
-  .series {
-    align-content: start;
-    max-height: 7rem;
-    overflow: auto;
+  .chart {
+    grid-row: 2;
   }
 
-  .fold {
-    padding-top: 0;
-    border-top: 0;
+  .pane[data-settings] .chart,
+  .pane:not([data-settings]) .settings {
+    display: none;
   }
 }

@@ -7,6 +7,8 @@ import { AlertForm } from "./AlertForm";
 import { AlertList, NewAlert } from "./AlertList";
 import type { Alert, QuestionAlerts } from "./types";
 
+export const alertsPath = (questionId: string) => `/api/questions/${questionId}/alerts`;
+
 interface AlertsDialogProps {
   open: boolean;
   questionId: string;
@@ -26,7 +28,7 @@ export function AlertsDialog({ open, onClose, ...props }: AlertsDialogProps) {
 }
 
 function Content({ questionId, alert, onClose, onSaved }: Omit<AlertsDialogProps, "open">) {
-  const alerts = useResource<QuestionAlerts>(`/api/questions/${questionId}/alerts`);
+  const alerts = useResource<QuestionAlerts>(alertsPath(questionId));
   const [editing, setEditing] = useState<Alert | "new" | undefined>(alert);
   const leave = () => {
     if (alert === undefined) {

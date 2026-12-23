@@ -61,7 +61,7 @@ export function SchemaBrowser({ catalog, loading = false, error, onRefresh, onIn
           <span className="visually-hidden">Search tables and columns</span>
           <input
             type="search"
-            placeholder="Search tables, columns"
+            placeholder="Search tables"
             autoComplete="off"
             spellCheck={false}
             value={query}

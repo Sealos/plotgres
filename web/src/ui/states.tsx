@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { cx } from "./cx";
 import styles from "./states.module.css";
@@ -37,13 +37,26 @@ export function ErrorState({ title, children, action, requestId }: StateProps & 
   );
 }
 
-export function LoadingState({ children }: { children: string }) {
+const sizes = {
+  rows: ["38%", "62%", "47%", "71%", "54%", "33%", "58%", "44%"],
+  bars: ["42%", "58%", "50%", "71%", "64%", "83%", "76%", "92%"],
+};
+
+/** The outline of a list or of a chart, at the place where it will be. */
+export function Skeleton({ shape }: { shape: keyof typeof sizes }) {
   return (
-    <div role="status" className={cx(styles.state, styles.loading)}>
-      <div className={styles.track} aria-hidden="true">
-        <span />
-      </div>
-      <p>{children}</p>
+    <div aria-hidden="true" className={cx(styles.skeleton, styles[shape])}>
+      {sizes[shape].map((size) => <span key={size} style={{ "--size": size } as CSSProperties} />)}
+    </div>
+  );
+}
+
+/** Says what is awaited to screen readers, and shows its outline. With `visible`, everyone reads why it takes long. */
+export function LoadingState({ children, shape = "rows", visible = false }: { children: string; shape?: keyof typeof sizes; visible?: boolean }) {
+  return (
+    <div role="status" className={styles.loading}>
+      <span className={visible ? styles.reason : "visually-hidden"}>{children}</span>
+      <Skeleton shape={shape} />
     </div>
   );
 }

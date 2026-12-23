@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 
 import { Chart } from "../charts/Chart";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
@@ -6,7 +6,8 @@ import { combineOf, type Combine } from "../charts/decimal";
 import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from "../charts/format";
 import { canCombine, type ChartType, hasOneSeries } from "../charts/model";
 import { isNumeric, isTemporal, type ResultSet } from "../results/resultSet";
-import { Checkbox, EmptyState, Select, type SelectOption, TextField } from "../ui";
+import { visualizationIcons, visualizationNames } from "../app/library";
+import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
 import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, suggestChart, withoutHidden } from "./visualization";
 
@@ -16,8 +17,8 @@ const chartTypes: readonly { value: ChartType; label: string }[] = [
   { value: "bar", label: "Bar" },
   { value: "pie", label: "Pie" },
   { value: "scatter", label: "Scatter" },
-  { value: "kpi", label: "KPI card" },
-  { value: "pivot", label: "Pivot table" },
+  { value: "kpi", label: "KPI" },
+  { value: "pivot", label: "Pivot" },
 ];
 
 const combinations: readonly { value: Combine; label: string }[] = [
@@ -58,6 +59,8 @@ interface ChartPaneProps {
 /** A chart with its settings beside it. */
 export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
   const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
+  const wide = useWide();
+  const [open, setOpen] = useState(false);
   if (spec === undefined) {
     return (
       <EmptyState title="Nothing to draw">
@@ -66,7 +69,13 @@ export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
     );
   }
   return (
-    <div className={styles.pane}>
+    <div className={styles.pane} data-settings={open || undefined}>
+      {/* A phone has room for one of them. */}
+      {!wide && (
+        <Button icon={open ? "chart" : "administration"} className={styles.turn ?? ""} onClick={() => { setOpen(!open); }}>
+          {open ? "Show the chart" : "Chart settings"}
+        </Button>
+      )}
       <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
         <Data result={result} spec={spec} onChange={onChange} />
         <Details result={result} spec={spec} onChange={onChange} />
@@ -109,18 +118,27 @@ function Data({ result, spec, onChange }: SettingsProps) {
 
   return (
     <>
-      <Select
-        name="chart-type"
-        label="Chart"
-        value={type}
-        options={chartTypes}
-        onChange={(event) => {
-          const next = event.target.value as ChartType;
-          // A card has no axis, so what comes after it needs one.
-          const x = next !== "kpi" && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
-          change({ type: next, x, stacked: spec.stacked === true && canStack(next) });
-        }}
-      />
+      <fieldset className={styles.types}>
+        <legend className={styles.heading}>Chart</legend>
+        {chartTypes.map(({ value: next, label }) => (
+          <label key={next} title={visualizationNames[next]}>
+            <input
+              type="radio"
+              name={`${id}-type`}
+              className="visually-hidden"
+              aria-label={visualizationNames[next]}
+              checked={type === next}
+              onChange={() => {
+                // A card has no axis, so what comes after it needs one.
+                const x = next !== "kpi" && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
+                change({ type: next, x, stacked: spec.stacked === true && canStack(next) });
+              }}
+            />
+            <Icon name={visualizationIcons[next]} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>
       {type !== "kpi" && (
         <Select
           name="chart-x"
@@ -218,12 +236,13 @@ function Details({ result: { columns }, spec, onChange }: SettingsProps) {
   return (
     <>
       {isDrawn && (
-        <Fold title="Legend and labels">
-          <Checkbox name="chart-legend" label="Legend" checked={spec.legend !== false} onChange={(event) => { change({ legend: event.target.checked }); }} />
+        <Fold title={type === "pie" ? "Labels" : "Legend and labels"}>
+          {/* Only the list beside a pie names its slices. */}
+          {type !== "pie" && <Checkbox name="chart-legend" label="Legend" checked={spec.legend !== false} onChange={(event) => { change({ legend: event.target.checked }); }} />}
           <Checkbox
             name="chart-labels"
-            label="Values in the chart"
-            hint={type === "pie" ? "If they fit beside it." : "Those that would overlap are left out."}
+            label={type === "pie" ? "Values beside the shares" : "Values in the chart"}
+            {...(type === "pie" ? {} : { hint: "Those that would overlap are left out." })}
             checked={spec.labels === true}
             onChange={(event) => { change({ labels: event.target.checked }); }}
           />

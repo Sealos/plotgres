@@ -7,13 +7,11 @@ import { DeleteDialog } from "../app/DeleteDialog";
 import { type Page, PagedView } from "../app/PagedView";
 import { describeSchedule, describeTime } from "../schedules/words";
 import { useSession } from "../session/session";
-import { Badge, Button, Dialog, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useToast } from "../ui";
+import { Badge, Button, cx, Dialog, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useToast } from "../ui";
 import styles from "./alerts.module.css";
-import type { Alert, AlertState, CheckWithMessages } from "./types";
-import { describeCondition, describeMessages, describeState, stateNames, stateTones } from "./words";
-
-const StateBadge = ({ state }: { state: AlertState | null }) =>
-  state === null ? <Badge>Not checked yet</Badge> : <Badge tone={stateTones[state]}>{stateNames[state]}</Badge>;
+import { StateBadge } from "./StateBadge";
+import type { Alert, CheckWithMessages } from "./types";
+import { describeCondition, describeMessages, describeState } from "./words";
 
 const mutes = [{ hours: 1, label: "Mute for an hour" }, { hours: 24, label: "Mute for a day" }, { hours: 168, label: "Mute for a week" }];
 
@@ -32,6 +30,7 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ kind: "history" | "delete" | "owner"; alert: Alert }>();
   const close = () => { setDialog(undefined); };
+  const isAdministrator = user.role === "administrator";
 
   const change = async ({ id, name }: Alert, path: string, done: string, body?: object) => {
     setAsked((ids) => new Set(ids).add(id));
@@ -49,7 +48,7 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
     const isOwner = alert.owner.id === user.id;
     const path = `/api/alerts/${alert.id}`;
     // What an administrator paused, only an administrator starts again.
-    const pausePath = user.role === "administrator" ? `/api/schedules/${alert.id}` : path;
+    const pausePath = isAdministrator ? `/api/schedules/${alert.id}` : path;
     return (
       <Menu label={`Actions for ${alert.name}`} trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${alert.name}`} pending={asked.has(alert.id)} />}>
         {isOwner && alert.question !== null && <MenuItem onSelect={() => { onEdit(alert); }}>Edit</MenuItem>}
@@ -62,7 +61,7 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
         {alert.paused === null
           ? <MenuItem onSelect={() => { void change(alert, `${isOwner ? path : pausePath}/pause`, "is paused."); }}>Pause</MenuItem>
           : <MenuItem onSelect={() => { void change(alert, `${pausePath}/resume`, "is checked again."); }}>Start again</MenuItem>}
-        {user.role === "administrator" && <MenuItem onSelect={() => { setDialog({ kind: "owner", alert }); }}>Give to someone else</MenuItem>}
+        {isAdministrator && <MenuItem onSelect={() => { setDialog({ kind: "owner", alert }); }}>Give to someone else</MenuItem>}
         <MenuItem danger onSelect={() => { setDialog({ kind: "delete", alert }); }}>Delete</MenuItem>
       </Menu>
     );
@@ -71,17 +70,24 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   const columns: ListColumn<Alert>[] = [
     {
       header: "Name",
-      cell: ({ name, condition, schedule, question }) => (
+      cell: ({ name, condition, schedule, question, owner }) => (
         <>
-          {name}
+          {isWhole && question !== null ? <Link to={`/questions/${question.id}`}>{name}</Link> : name}
+          {isWhole && <span className={styles.detail}>{question === null ? "You have no access to its question any more" : `On ${question.name}`}</span>}
           <span className={styles.detail}>{describeCondition(condition)}</span>
           <span className={styles.detail}>{describeSchedule(schedule)}</span>
-          {isWhole && <span className={styles.detail}>{question === null ? "You have no access to its question any more" : <Link to={`/questions/${question.id}`}>{question.name}</Link>}</span>}
+          {isWhole && isAdministrator && <span className={cx(styles.detail, styles.phoneOnly)}>{owner.name}</span>}
         </>
       ),
     },
-    { header: "State", cell: (alert) => <><StateBadge state={alert.state} /><span className={styles.detail}>{describeState(alert)}</span></> },
-    ...(isWhole && user.role === "administrator" ? [{
+    { header: "State", cell: (alert) => (
+      <>
+        <StateBadge state={alert.state} />
+        <span className={styles.detail}>{describeState(alert)}</span>
+        {alert.paused !== null && <span className={cx(styles.detail, styles.phoneOnly)}>{`Paused. ${alert.paused.reason}`}</span>}
+      </>
+    ) },
+    ...(isWhole && isAdministrator ? [{
       header: "Owner",
       cell: ({ owner }: Alert) => <>{owner.name}{!owner.active && <> <Badge tone="warning">Deactivated</Badge></>}</>,
       wideOnly: true,
@@ -90,9 +96,9 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
       header: "Next check",
       cell: ({ paused, owner, next_run_at: next }) =>
         paused !== null ? <><Badge tone="warning">Paused</Badge><span className={styles.detail}>{paused.reason}</span></> : owner.active ? describeTime(next) : "Stands still",
-      wideOnly: !isWhole,
+      wideOnly: true,
     },
-    { header: "Actions", cell: menu },
+    { header: "Actions", headerHidden: true, cell: menu },
   ];
 
   return (
