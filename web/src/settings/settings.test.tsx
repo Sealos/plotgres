@@ -19,6 +19,7 @@ function openAt(path: string, routesOfServer: Record<string, Handler>, role = "a
   const server = serve({
     "GET /api/account": () => Response.json({ id: "1", name: "Ada", email: "ada@example.com", role }),
     "GET /api/email": () => Response.json({ settings }),
+    "GET /api/slack": () => Response.json({ settings: null }),
     "GET /api/sign-in/settings": () => Response.json({ password: true, providers: [] }),
     "GET /api/deliveries": () => Response.json({ deliveries: [], next_before: null }),
     ...routesOfServer,

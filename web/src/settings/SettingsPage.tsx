@@ -13,10 +13,11 @@ import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, Button, EmptyState, Form, type FormErrors, ListTable, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { type DeliveryPage, describeKind, statusNames } from "./deliveries";
+import { type DeliveryPage, describeKind, describeRecipient, statusNames } from "./deliveries";
 import { type EmailAnswer, emailPath } from "./email";
 import styles from "./settings.module.css";
 import { SignInSettings } from "./SignInSettings";
+import { SlackSettings } from "./SlackSettings";
 
 /** What whoever runs the server configured, for administrators. */
 export function SettingsPage() {
@@ -29,7 +30,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="Set by the server. To change them, change its environment variables and start it again." />
+      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. Only Slack can also be connected here." />
       <SignInSettings />
       <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
         {({ settings }) => (
@@ -47,6 +48,7 @@ function Settings() {
           </div>
         )}
       </ResourceView>
+      <SlackSettings />
       <h2 className={styles.heading}>Messages</h2>
       <Messages />
     </>
@@ -130,7 +132,7 @@ function Messages() {
               cell: (delivery) => (
                 <>
                   {describeKind(delivery)}
-                  <span className={styles.detail}>To <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {delivery.recipient}</span>
+                  <span className={styles.detail}>To <Link to={`/users/${delivery.user.id}`}>{delivery.user.name}</Link>, {describeRecipient(delivery)}</span>
                   {delivery.error !== null && <span className={styles.detail}>{delivery.error}</span>}
                 </>
               ),
