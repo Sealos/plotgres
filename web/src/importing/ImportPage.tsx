@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { isAborted } from "../api/errors";
@@ -276,10 +276,13 @@ function ConnectionChoice({ connection, choices, onChange }: { connection: Impor
 }
 
 function Finished({ report }: { report: ImportReport }) {
+  // The person was at the end of the report when they pressed Import.
+  const top = useRef<HTMLElement>(null);
+  useEffect(() => { top.current?.focus(); }, []);
   const without = report.connections.filter(({ action, connection_id: id }) => action === "create" && id !== undefined);
   return (
     <div className={styles.page}>
-      <PageSection title="Imported" description={`From ${productNames[report.product]} at ${report.address}`}>
+      <PageSection ref={top} title="Imported" description={`From ${productNames[report.product]} at ${report.address}`}>
         <ul role="status" className={styles.facts}>{summarize(report).map((line) => <li key={line}>{line}</li>)}</ul>
         <div className={styles.buttons}>
           <LinkButton to="/library" variant="primary">Open the library</LinkButton>

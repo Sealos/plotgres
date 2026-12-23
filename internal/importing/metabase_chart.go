@@ -125,7 +125,7 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 	case "combo":
 		q.approximate("It has lines and bars together. Plotgres draws all of them as bars.", "")
 	case "row":
-		q.approximate("Its bars lie. In Plotgres, they do so only if their names are long.", "")
+		q.approximate("Its bars are horizontal. In Plotgres, they are so only if their names are long.", "")
 	case "waterfall":
 		q.approximate("It is a waterfall chart in Metabase, and one with bars here.", "")
 	}
@@ -186,10 +186,10 @@ func (c *mbCard) convertNumbers(q *foundQuestion, column string) {
 		v.Decimals = &places
 	}
 	if prefix := s.text("prefix"); prefix != "" {
-		v.NumberPrefix = cut(oneLine(prefix), 20)
+		v.NumberPrefix = unit(prefix)
 	}
 	if suffix := s.text("suffix"); suffix != "" {
-		v.NumberSuffix = cut(oneLine(suffix), 20)
+		v.NumberSuffix = unit(suffix)
 	}
 	if scale := s.number("scale"); scale != nil && *scale != 1 {
 		q.approximate(fmt.Sprintf("Metabase multiplies the numbers by %g when it shows them. Plotgres shows them as they are.", *scale), "Multiply them in the SQL.")

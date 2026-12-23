@@ -517,7 +517,7 @@ func (p *plan) decideDashboard(d *foundDashboard, l localItem, here map[string][
 		case q.Private && sharedHere:
 			d.approximate(fmt.Sprintf("The card %q is left out, because its question is private and others see this dashboard.", q.Name), "Share the question and import again.")
 			return true
-		case q.Private:
+		case q.Private && p.in.FolderID != library.Personal: // Otherwise everything is private.
 			private = "It has a question that stays private."
 		}
 		return false
@@ -554,7 +554,7 @@ func (p *plan) decideDashboard(d *foundDashboard, l localItem, here map[string][
 			list.From == parameters.FromColumn && (connection == nil || connection.Action == LeftOut):
 			d.Filters[i].Choices = nil
 			d.approximate(fmt.Sprintf("The list of values of the filter %s is left out, because its question is not imported.", labelOf(f)), "Add another list, or type the values.")
-		case list.From == parameters.FromQuestion && giver.Private:
+		case list.From == parameters.FromQuestion && giver.Private && p.in.FolderID != library.Personal:
 			private = "It has a question that stays private."
 		}
 	}

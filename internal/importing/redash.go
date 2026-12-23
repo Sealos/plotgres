@@ -168,7 +168,7 @@ func readRedash(ctx context.Context, ask asker) (*found, error) {
 		f.Connections = append(f.Connections, rdConnection(sources[i]))
 	}
 	for _, kind := range slices.Sorted(maps.Keys(others)) {
-		f.Other = append(f.Other, fmt.Sprintf("%s of the kind %s: Plotgres reads only PostgreSQL.", count(others[kind], "data source"), cut(kind, 40)))
+		f.Other = append(f.Other, fmt.Sprintf("Data sources of the kind %s: %d. Plotgres reads only PostgreSQL.", cut(kind, 40), others[kind]))
 	}
 
 	queries, err := readAll[*rdQuery](ctx, ask, "/api/queries", func(s rdSummary) string { return "/api/queries/" + strconv.Itoa(s.ID) }, "queries", maxQuestions)
@@ -204,14 +204,11 @@ func readRedash(ctx context.Context, ask asker) (*found, error) {
 		f.Dashboards = append(f.Dashboards, r.dashboard(d))
 	}
 	if scheduled > 0 {
-		f.Other = append(f.Other, count(scheduled, "query with a schedule")+": add the schedules in Plotgres where they are still needed.")
-		if scheduled > 1 {
-			f.Other[len(f.Other)-1] = strconv.Itoa(scheduled) + " queries with a schedule: add the schedules in Plotgres where they are still needed."
-		}
+		f.Other = append(f.Other, fmt.Sprintf("Schedules of queries: %d. Add them in Plotgres where they are still needed.", scheduled))
 	}
 	var alerts []rdSummary
 	if ask.get(ctx, "/api/alerts", &alerts) == nil && len(alerts) > 0 {
-		f.Other = append(f.Other, count(len(alerts), "alert")+": make them again in Plotgres, so that no message is sent twice.")
+		f.Other = append(f.Other, fmt.Sprintf("Alerts: %d. Make them again in Plotgres, and turn them off there, so that no message is sent twice.", len(alerts)))
 	}
 	return f, nil
 }

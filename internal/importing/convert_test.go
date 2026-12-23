@@ -185,7 +185,7 @@ func TestRedash(t *testing.T) {
 				t.Errorf("the second chart is %+v", bars.Visualization)
 			}
 			contains(t, f.question(t, "Customers with a name").SQL, "ILIKE ('%' || {{part_of_name}} || '%') AND country = {{country}} AND created_at < {{until}}")
-			if v := f.question(t, "Total").Visualization; v.Type != questions.KPI || *v.CompareColumn != "goal" || v.NumberPrefix != "EUR" {
+			if v := f.question(t, "Total").Visualization; v.Type != questions.KPI || *v.CompareColumn != "goal" || v.NumberPrefix != "EUR " {
 				t.Errorf("the key figure is %+v", v)
 			}
 			if v := f.question(t, "Pivot").Visualization; v.Type != questions.Pivot || v.Combine != "sum" || !v.ShowTotals {

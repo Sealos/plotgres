@@ -97,3 +97,10 @@
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
 }
+
+/* Above the bar of the shell, which is there on phones. */
+@media (width < 48rem) {
+  .end {
+    bottom: calc(var(--phone-bar) + env(safe-area-inset-bottom));
+  }
+}

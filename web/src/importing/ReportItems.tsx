@@ -74,7 +74,7 @@ function Item({ row: { kind, item }, choices, onChange }: { row: Row; choices: C
         <Badge tone={tones[item.result]}>{resultNames[item.result]}</Badge>
       </div>
       <p className={styles.detail}>
-        {[kind === "question" ? "Question" : "Dashboard", item.folder.join(" / "), describePlan(item), item.private && item.action !== "none" ? `Private. ${item.private_reason ?? ""}`.trim() : ""]
+        {[kind === "question" ? "Question" : "Dashboard", item.folder.join(" / "), describePlan(item), item.private && item.action !== "none" ? item.private_reason === undefined ? "Private" : `Private. ${item.private_reason}` : ""]
           .filter((text) => text !== "").join(" · ")}
       </p>
       <Notes notes={item.notes} />

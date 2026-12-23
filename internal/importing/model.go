@@ -3,6 +3,7 @@ package importing
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -152,6 +153,18 @@ func cut(text string, most int) string {
 
 // oneLine is for names, which can have line breaks elsewhere.
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+// unit is a text beside a number. A space at its start or its end belongs to it.
+func unit(text string) string {
+	text = strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) {
+			return ' '
+		}
+		return c
+	}, text)
+	runes := []rune(text)
+	return string(runes[:min(len(runes), 20)])
+}
 
 // clean makes names and descriptions fit into Plotgres.
 func (i *item) clean() {

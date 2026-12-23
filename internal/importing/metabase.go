@@ -215,7 +215,7 @@ func readMetabase(ctx context.Context, ask asker) (*found, error) {
 		}
 	}
 	for _, engine := range slices.Sorted(maps.Keys(others)) {
-		f.Other = append(f.Other, fmt.Sprintf("%s of the kind %s: Plotgres reads only PostgreSQL.", count(others[engine], "database"), engine))
+		f.Other = append(f.Other, fmt.Sprintf("Databases of the kind %s: %d. Plotgres reads only PostgreSQL.", cut(engine, 40), others[engine]))
 	}
 	cards = slices.DeleteFunc(cards, func(c *mbCard) bool { return c == nil || c.Archived })
 	list = slices.DeleteFunc(list, func(d mbSummary) bool { return d.Archived })
@@ -277,19 +277,12 @@ func (r *mbReader) countOthers(ctx context.Context, f *found) {
 	}
 	if r.ask.get(ctx, "/api/alert", &alerts) == nil || r.ask.get(ctx, "/api/notification?payload_type=notification/card", &alerts) == nil {
 		if len(alerts) > 0 {
-			f.Other = append(f.Other, count(len(alerts), "alert")+": make them again in Plotgres, so that no message is sent twice.")
+			f.Other = append(f.Other, fmt.Sprintf("Alerts: %d. Make them again in Plotgres, and turn them off there, so that no message is sent twice.", len(alerts)))
 		}
 	}
 	if r.ask.get(ctx, "/api/pulse", &subscriptions) == nil && len(subscriptions) > 0 {
-		f.Other = append(f.Other, count(len(subscriptions), "dashboard subscription")+": Plotgres calls them reports. Make them again there.")
+		f.Other = append(f.Other, fmt.Sprintf("Subscriptions to dashboards: %d. Plotgres calls them reports. Make them again there.", len(subscriptions)))
 	}
-}
-
-func count(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return strconv.Itoa(n) + " " + word + "s"
 }
 
 func mbConnection(d mbDatabase) *foundConnection {

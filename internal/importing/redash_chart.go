@@ -103,7 +103,7 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 		q.approximate("It shows percentages. Plotgres shows the numbers themselves.", "")
 	}
 	if o.flag("swappedAxes") {
-		q.approximate("Its bars lie. In Plotgres, they do so only if their names are long.", "")
+		q.approximate("Its bars are horizontal. In Plotgres, they are so only if their names are long.", "")
 	}
 	if name == "bubble" {
 		q.approximate("The sizes of its points are left out.", "")
@@ -143,7 +143,7 @@ func (v rdVisualization) convertCounter(q *foundQuestion) {
 			q.approximate("The number that it is compared with is not in the first row, and is left out.", "")
 		}
 	}
-	c.NumberPrefix, c.NumberSuffix = cut(oneLine(o.text("stringPrefix")), 20), cut(oneLine(o.text("stringSuffix")), 20)
+	c.NumberPrefix, c.NumberSuffix = unit(o.text("stringPrefix")), unit(o.text("stringSuffix"))
 	if decimals := o.number("stringDecimal"); decimals != nil && *decimals >= 0 && *decimals <= 10 {
 		places := int(*decimals)
 		c.Decimals = &places
