@@ -2,17 +2,20 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { Question } from "../api/types";
 import { useSchema } from "../connections/useSchema";
+import { ListSettings } from "../lists/ListSettings";
+import { listsOfDraft } from "../lists/load";
 import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
+import { useSession } from "../session/session";
 import { declarationsFor, type ParameterInput, resolveParameters } from "../sql/parameters";
 import { Button, useToast } from "../ui";
 import { resultOf } from "../workspace/execution";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
-import { declarationsForPast, emptyDraft, toParameters, toSqlDraft } from "./draft";
+import { declarationsForPast, emptyDraft, toParameters, toSqlDraft, withoutLists } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
@@ -23,6 +26,7 @@ import { hasColumnsOf, suggestChart } from "./visualization";
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion(props: QuestionEditorProps) {
   const { question } = props;
+  const { api } = useSession();
   const toast = useToast();
   const editing = useQuestionDraft(props, emptyDraft, toSqlDraft);
   const { saved, draft, change, changeConnection, changed, connection, connections, title, onConnection, dialog, setDialog, saving } = editing;
@@ -36,7 +40,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
 
   const requestFor = (action: "run" | "export", { sql, values }: SqlRequest, sent = sql): RunRequest => ({
     path: `/api/connections/${draft.connectionId}/${action}`,
-    body: { sql: sent, parameters: toParameters(sql, draft.declarations), values },
+    body: { sql: sent, parameters: withoutLists(toParameters(sql, draft.declarations)), values },
   });
 
   // A saved question shows its answer at once. Unsaved SQL waits for its author.
@@ -57,7 +61,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
       return { request: { ...savedRun(answering, values, { stored: true }), questionVersion: answering.version }, about };
     }
     return {
-      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: toParameters(sql, declarations), values } },
+      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: withoutLists(toParameters(sql, declarations)), values } },
       about,
     };
   }, [answering]);
@@ -123,6 +127,15 @@ export function SqlQuestion(props: QuestionEditorProps) {
         onDeclarationsChange={(declarations) => { change({ declarations }); }}
         values={values}
         onValuesChange={setValues}
+        loadList={listsOfDraft(api, draft.connectionId, toParameters(draft.sql, draft.declarations))}
+        list={(parameter, all, onChange) => (
+          <ListSettings
+            parameter={parameter}
+            others={all.filter(({ name }) => name !== parameter.name)}
+            connectionId={draft.connectionId}
+            onChange={(choices) => { onChange({ ...parameter, choices }); }}
+          />
+        )}
         execution={execution}
         stored={stored}
         outdated={outdated}

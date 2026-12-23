@@ -8,6 +8,7 @@ import type { Outdated } from "../runs/answer";
 import type { StoredInfo } from "../runs/run";
 import { SchemaBrowser, type SchemaBrowserProps } from "../schema/SchemaBrowser";
 import { indexCatalog } from "../sql/catalog";
+import type { LoadList } from "../sql/choices";
 import {
   declarationsFor,
   findParameters,
@@ -44,6 +45,10 @@ export interface SqlWorkspaceProps {
   onDeclarationsChange: (declarations: readonly ParameterDeclaration[]) => void;
   values: ParameterInput;
   onValuesChange: (values: ParameterInput) => void;
+  /** Asks for the lists of the parameters that have one. */
+  loadList?: LoadList;
+  /** The settings of the list of a parameter. The parameters are those in use. */
+  list?: (parameter: ParameterDeclaration, all: readonly ParameterDeclaration[], onChange: (changed: ParameterDeclaration) => void) => ReactNode;
 
   /** An error is marked when its object is new, in the SQL that was sent last unless it has its own. */
   execution: Execution;
@@ -165,6 +170,10 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
     }
   }
 
+  const declare = (changed: ParameterDeclaration) => {
+    setProblems(undefined);
+    onDeclarationsChange([...declarations.filter(({ name }) => name !== changed.name), changed]);
+  };
   const run = (what: SqlRun) => { check(what, props.onRun); };
   const runCurrent = () => { run(editor.current?.current() ?? { sql, from: 0 }); };
   const explain = (analyze: boolean) => {
@@ -289,6 +298,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
               parameters={parameters}
               values={values}
               problems={problems}
+              loadList={props.loadList}
               onChange={(next) => {
                 setProblems(undefined);
                 onValuesChange(next);
@@ -308,10 +318,8 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
       >
         <ParameterPanel
           parameters={parameters}
-          onChange={(changed) => {
-            setProblems(undefined);
-            onDeclarationsChange([...declarations.filter(({ name }) => name !== changed.name), changed]);
-          }}
+          list={(parameter) => props.list?.(parameter, parameters, declare)}
+          onChange={declare}
         />
       </Dialog>
     </>

@@ -9,6 +9,7 @@ import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { listsOfDashboard } from "../lists/load";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { ReportsDialog } from "../reports/ReportsDialog";
 import { hasNewerDraft, readDraft } from "../session/drafts";
@@ -115,7 +116,7 @@ function OpenDashboard({
   resource: Resource<Dashboard>;
   editing: boolean;
 }) {
-  const { user } = useSession();
+  const { api, user } = useSession();
   const navigate = usePageNavigate();
   const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
@@ -138,6 +139,8 @@ function OpenDashboard({
   const [address, setAddress] = useSearchParams();
   const values = useMemo(() => valuesIn(new URLSearchParams(search), dashboard.filters), [search, dashboard]);
   const fields = useMemo(() => toFields(dashboard.filters, dashboard.cards), [dashboard]);
+
+  const loadList = useMemo(() => listsOfDashboard(api, dashboard.id, dashboard.filters), [api, dashboard]);
 
   const jobs = useMemo(() => jobsOf(dashboard, values), [dashboard, values]);
   /** What ran last. */
@@ -284,6 +287,7 @@ function OpenDashboard({
               filters={fields}
               values={values}
               expensive={isExpensive}
+              loadList={loadList}
               hints={hintsFor(fields, values, periodsOf(dashboard.cards, (index) => {
                 const run = runs.get(dashboard.cards[index]?.id ?? "");
                 return run?.outdated === true ? undefined : run?.periods;

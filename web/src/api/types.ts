@@ -3,6 +3,7 @@ import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
 import type { ChartType } from "../charts/model";
 import type { SentDefinition } from "../builder/definition";
+import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
 
@@ -224,6 +225,8 @@ export interface Parameter {
   /** Whether it can have several values. Its default is then in default_values. */
   multiple?: boolean;
   default_values?: readonly string[];
+  /** The list from which people choose. */
+  choices?: Choices | undefined;
   required: boolean;
 }
 
@@ -388,6 +391,8 @@ export interface Filter {
   default_value: string | null;
   multiple?: boolean;
   default_values?: readonly string[];
+  /** The list from which people choose. */
+  choices?: Choices | undefined;
 }
 
 /** Without those that act only on cards which the user cannot see. */

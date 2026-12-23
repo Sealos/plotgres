@@ -8,7 +8,7 @@ import { ResourceView } from "../app/ResourceView";
 import { nameOf } from "../dashboards/CardFrame";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
+import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
 import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
 import { LinkTable } from "./LinkTable";
@@ -117,7 +117,7 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
     try {
       onCreated(await api.request<CreatedLink>(dashboardLinksPath(dashboard.id), {
         method: "POST",
-        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days) },
+        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days), ...(values.has("showLists") ? { show_lists: true } : {}) },
       }));
     } catch (error) {
       setErrors(toFormErrors(error, { invalid_card: "card" }));
@@ -140,6 +140,13 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
           <Select name="card" label="Show" options={[{ value: "", label: "The whole dashboard" }, ...cards.map((card) => ({ value: card.id, label: `Only ${nameOf(card)}` }))]} />
           <Select name="expires" label="The link ends" defaultValue="30" options={ends} />
         </div>
+        {dashboard.filters.some(({ choices }) => choices !== undefined) && (
+          <Checkbox
+            name="showLists"
+            label="Visitors may see the lists of the filters"
+            hint="A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value."
+          />
+        )}
       </FormFields>
       <div><Button type="submit" variant="primary" icon="link" pending={pending}>Make public link</Button></div>
     </Form>

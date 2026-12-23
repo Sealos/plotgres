@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { type Choice, type ChoiceSource, type FoundChoices, ListField } from "./ListField";
+import type { Choice, ChoiceSource, FoundChoices } from "../sql/choices";
+import { ListField } from "./ListField";
 
 const countries: readonly Choice[] = [{ value: "DE", label: "Germany" }, { value: "FR", label: "France" }, { value: "IT", label: "Italy" }];
 

@@ -5,12 +5,14 @@ import type { Dashboard } from "../api/types";
 import { useLatest } from "../app/late";
 import { toFields } from "../dashboards/filters";
 import { ValueField } from "../editor/Parameters";
+import { listsOfDashboard } from "../lists/load";
 import { RecipientFields } from "../recipients/RecipientFields";
 import { type SlackChannels, useRecipients } from "../recipients/recipients";
 import styles from "../schedules/owned.module.css";
 import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
 import { useSession } from "../session/session";
+import { sourceFor } from "../sql/choices";
 import { labelOf, type ParameterInput, resolveParameters } from "../sql/parameters";
 import { fromSentValue, type SentValue, toSentValue } from "../sql/several";
 import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, TextField, useToast } from "../ui";
@@ -47,6 +49,7 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   const filters = toFields(dashboard.filters, dashboard.cards);
+  const loadList = listsOfDashboard(api, dashboard.id, dashboard.filters);
 
   const entered = JSON.stringify([name, values, includeFiles, recipients.addresses, recipients.chosen, timing.times]);
   const [initial] = useState(entered);
@@ -106,7 +109,7 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
           <fieldset className={styles.choices}>
             <legend>Filters</legend>
             {filters.map((filter) => (
-              <ValueField key={`${filter.name} ${filter.type}`} name={fieldOf(filter.name)} label={labelOf(filter)} type={filter.type} multiple={filter.multiple} value={valueOf(filter.name)}
+              <ValueField key={`${filter.name} ${filter.type}`} name={fieldOf(filter.name)} label={labelOf(filter)} type={filter.type} multiple={filter.multiple} source={sourceFor(filter, filters, values, loadList)} value={valueOf(filter.name)}
                 fallback={filter.defaultValue} optional={!filter.required && filter.defaultValue === null} onChange={(value) => { setValues({ ...values, [filter.name]: value }); }} />
             ))}
           </fieldset>

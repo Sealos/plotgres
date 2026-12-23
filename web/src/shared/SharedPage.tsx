@@ -10,11 +10,12 @@ import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { useRepeat } from "../dashboards/useRepeat";
 import { toChartSpec } from "../questions/chartSpec";
 import { describeAge } from "../schedules/words";
+import type { LoadList } from "../sql/choices";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
 import { readList, toSeveral, writeList } from "../sql/several";
 import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, writeAddress } from "./address";
-import { isGone, loadShared, type SharedCard, type SharedDashboard } from "./api";
+import { isGone, listShared, loadShared, type SharedCard, type SharedDashboard } from "./api";
 import { useReportedHeight } from "./height";
 import styles from "./shared.module.css";
 import { type CardState, useSharedCards } from "./useSharedCards";
@@ -117,16 +118,18 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
   onOutdated: () => void;
 }) {
   const filters = useMemo<readonly ParameterDeclaration[]>(
-    () => dashboard.filters.map(({ name, label, type, required, ...rest }) => ({ name, label, type, required, ...toSeveral(rest) })), [dashboard]);
+    () => dashboard.filters.map(({ name, label, type, required, choices, ...rest }) =>
+      ({ name, label, type, required, ...toSeveral(rest), ...(choices === undefined ? {} : { choices }) })), [dashboard]);
   // One that is no list yet has only one value in the address.
   const known = useMemo(() => Object.fromEntries(filters.flatMap(({ name, multiple }) =>
     (Object.hasOwn(values, name) ? [[name, multiple === true ? writeList(readList(values[name] ?? "")) : (values[name] ?? "")]] : []))), [values, filters]);
+  const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(token, name, { ...search, filters: others }, signal), [token]);
   const states = useSharedCards({ token, dashboard, values: known, onOutdated });
   return (
     <>
       {filters.length > 0 && (
         // The queries run in the database of somebody else, and what visitors may ask for is limited.
-        <FilterBar filters={filters} values={known} expensive onApply={onChange} />
+        <FilterBar filters={filters} values={known} expensive loadList={loadList} onApply={onChange} />
       )}
       {dashboard.cards.length === 0 ? <EmptyState title="There is nothing here yet" /> : (
         <div className={viewStyles.grid} style={gridStyle}>

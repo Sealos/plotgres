@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { ParameterInputs } from "../editor/Parameters";
+import type { LoadList } from "../sql/choices";
 import { isChosen, labelOf, type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
 import { describeValue } from "../sql/values";
 import { Button, Icon, useWide } from "../ui";
@@ -18,6 +19,8 @@ interface FilterBarProps {
   expensive: boolean;
   /** Such as the days that a period means, by the name of the filter. */
   hints?: Readonly<Record<string, string>>;
+  /** Asks for the lists of the filters that have one. */
+  loadList?: LoadList;
   onApply: (values: ParameterInput) => void;
 }
 
@@ -33,7 +36,7 @@ const of = (input: ParameterInput, name: string) => (Object.hasOwn(input, name) 
  * The filters above the cards. What is chosen counts at once. What is typed counts with Enter or
  * when the field is left, because half a word is no value.
  */
-export function FilterBar({ filters, values, expensive, hints, onApply }: FilterBarProps) {
+export function FilterBar({ filters, values, expensive, hints, loadList, onApply }: FilterBarProps) {
   const id = useId();
   const wide = useWide();
   const [open, setOpen] = useState(false);
@@ -97,6 +100,7 @@ export function FilterBar({ filters, values, expensive, hints, onApply }: Filter
           parameters={filters}
           values={fields}
           hints={hints}
+          loadList={loadList}
           onChange={(next, name) => {
             setFields(next);
             const filter = filters.find((other) => other.name === name);

@@ -6,6 +6,8 @@ import type { QuestionAlerts } from "../alerts/types";
 import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ParameterInputs } from "../editor/Parameters";
+import { listsOfQuestion } from "../lists/load";
+import { useSession } from "../session/session";
 import { answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
@@ -39,6 +41,7 @@ export function QuestionView({
   notice?: ReactNode;
 }) {
   usePageTitle(question.name);
+  const { api } = useSession();
   const { answer, start, cancel } = useRun();
   const { exporting, start: startExport } = useExport();
   const declarations = useMemo(() => question.parameters.map(toDeclaration), [question]);
@@ -153,7 +156,7 @@ export function QuestionView({
           <>
             {notice}
             {declarations.length > 0 && (
-              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} hints={outdated === undefined ? hintsFor(declarations, values, answer.periods) : undefined} onSubmit={run} />
+              <ParameterInputs parameters={declarations} values={values} onChange={setValues} problems={problems} loadList={listsOfQuestion(api, id)} hints={outdated === undefined ? hintsFor(declarations, values, answer.periods) : undefined} onSubmit={run} />
             )}
           </>
         }

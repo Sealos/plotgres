@@ -3,6 +3,7 @@ import { toApiError } from "../api/failures";
 import { readLines } from "../api/ndjson";
 import type { Place, Visualization } from "../api/types";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
+import type { Choices, FoundChoices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { SentValue } from "../sql/several";
 
@@ -13,6 +14,8 @@ export interface SharedFilter {
   default_value: string | null;
   multiple?: boolean;
   default_values?: readonly string[];
+  /** There if the link shows lists. */
+  choices?: Choices;
   required: boolean;
 }
 
@@ -133,3 +136,7 @@ export const runShared = (token: string, key: string, body: { version: number; f
     }
     throw new ApiError("connection_lost", "The connection was lost. Try again.");
   }, signal);
+
+/** Searches the list of a filter. */
+export const listShared = (token: string, filter: string, body: object, signal: AbortSignal): Promise<FoundChoices> =>
+  whileBusy(async () => (await (await send(token, `/api/public/filters/${encodeURIComponent(filter)}/choices`, body, signal)).json()) as FoundChoices, signal);

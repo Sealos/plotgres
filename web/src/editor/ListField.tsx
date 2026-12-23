@@ -2,37 +2,13 @@ import { type ClipboardEvent, type KeyboardEvent, useCallback, useEffect, useId,
 
 import { isAborted } from "../api/errors";
 import { describeError } from "../api/failures";
+import type { Choice, ChoiceSource, FoundChoices } from "../sql/choices";
 import { type ParameterType, problemWithValue } from "../sql/parameters";
 import { fromSentValue, readList } from "../sql/several";
 import { Button, cx, Icon } from "../ui";
 import { Field } from "../ui/fields";
 import styles from "./ListField.module.css";
 import popoverStyles from "./PeriodField.module.css";
-
-/** A value to choose, with what people read instead of it. */
-export interface Choice {
-  value: string;
-  label: string;
-}
-
-export interface FoundChoices {
-  choices: readonly Choice[];
-  /** Those of the asked values that are in the list, with their labels. */
-  selected: readonly Choice[];
-  /** Whether there are more than these. */
-  more: boolean;
-}
-
-/** Where the values to choose from come from. */
-export interface ChoiceSource {
-  /** Changes when the list becomes another one. */
-  key: string;
-  /** Whether labels can differ from values, so that chosen ones have to be looked up. */
-  hasLabels: boolean;
-  /** Whether nothing else can be entered. */
-  only: boolean;
-  load: (request: { search: string; selected: readonly string[]; refresh: boolean }, signal: AbortSignal) => Promise<FoundChoices>;
-}
 
 interface ListFieldProps {
   name: string;

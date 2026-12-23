@@ -24,13 +24,13 @@ const parameterOf = ({ parameter, filter }: FilterMapping, question: Card["quest
 
 /** The filters that do something for this person, as fields. */
 export function toFields(filters: readonly Filter[], cards: readonly Mapped[]): readonly ParameterDeclaration[] {
-  return filters.flatMap(({ name, label, type, ...rest }) => {
+  return filters.flatMap(({ name, label, type, choices, ...rest }) => {
     const { defaultValue, ...several } = toSeveral(rest);
     const fed = cards.flatMap(({ question, mappings = [] }) =>
       mappings.filter(({ filter }) => filter === name).map((mapping) => parameterOf(mapping, question, filters)));
     // The server says it too, for each card.
     const required = defaultValue === null && fed.some((parameter) => parameter?.required === true && toSeveral(parameter).defaultValue === null);
-    return fed.length === 0 ? [] : [{ name, label, type, defaultValue, required, ...several }];
+    return fed.length === 0 ? [] : [{ name, label, type, defaultValue, required, ...several, ...(choices === undefined ? {} : { choices }) }];
   });
 }
 
@@ -142,9 +142,9 @@ export function suggestFilter(filters: readonly Filter[], cards: readonly Edited
   if (first === undefined) {
     return { filter: { name: "", label: "", type: free[0]?.parameter.type ?? "text", default_value: null }, chosen: [] };
   }
-  const { name, label, type, multiple } = first;
+  const { name, label, type, multiple, choices } = first;
   const alike = free.filter(({ parameter }) => parameter.name === name && parameter.type === type && parameter.multiple === multiple);
-  return { filter: { name, label, type, ...fromSeveral(toSeveral(first)) }, chosen: alike.map(({ key }) => key) };
+  return { filter: { name, label, type, ...fromSeveral(toSeveral(first)), ...(choices === undefined ? {} : { choices }) }, chosen: alike.map(({ key }) => key) };
 }
 
 export interface FilterState {
@@ -160,12 +160,21 @@ const remap = (cards: readonly EditedCard[], next: (card: EditedCard, mappings: 
     return changed.length === mappings.length && changed.every((mapping, index) => mapping === mappings[index]) ? card : { ...card, mappings: changed };
   });
 
+/** A filter whose list follows another one that gets a new name, or is removed. */
+function dependingOn(filter: DashboardFilter, name: string, next: string | undefined): DashboardFilter {
+  const { choices } = filter;
+  if (name === next || choices?.depends_on?.some(({ on }) => on === name) !== true) {
+    return filter;
+  }
+  return { ...filter, choices: { ...choices, depends_on: choices.depends_on.flatMap((each) => (each.on !== name ? [each] : next === undefined ? [] : [{ ...each, on: next }])) } };
+}
+
 /** Adds a filter, or replaces the one named `before`. It then acts on the chosen parameters only. */
 export function putFilter({ filters, cards }: FilterState, filter: Filter, chosen: ReadonlySet<string>, before?: string): FilterState {
   const id = filters.find(({ name }) => name === before)?.id;
   const next = { ...filter, ...(id === undefined ? {} : { id }), locked: false };
   return {
-    filters: before === undefined ? [...filters, next] : filters.map((other) => (other.name === before ? next : other)),
+    filters: before === undefined ? [...filters, next] : filters.map((other) => (other.name === before ? next : dependingOn(other, before, filter.name))),
     cards: remap(cards, (card, mappings) => {
       const isChosen = (parameter: string) => chosen.has(targetKey(card.key, parameter));
       const names = (card.question?.parameters ?? []).map(({ name }) => name);
@@ -178,6 +187,6 @@ export function putFilter({ filters, cards }: FilterState, filter: Filter, chose
 }
 
 export const removeFilter = ({ filters, cards }: FilterState, name: string): FilterState => ({
-  filters: filters.filter((filter) => filter.name !== name),
+  filters: filters.filter((filter) => filter.name !== name).map((filter) => dependingOn(filter, name, undefined)),
   cards: remap(cards, (_, mappings) => mappings.filter(({ filter }) => filter !== name)),
 });

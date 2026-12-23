@@ -1,7 +1,9 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { type ChoiceSource, dependentsOf, type LoadList, sourceFor, stillOffered } from "../sql/choices";
 import {
   canBeSeveral,
+  canHaveList,
   labelOf,
   type ParameterDeclaration,
   type ParameterInput,
@@ -24,6 +26,8 @@ interface ParameterInputsProps {
   problems?: Readonly<Record<string, string>> | undefined;
   /** Notes below the fields, such as the days that a period means, by name. */
   hints?: Readonly<Record<string, string>> | undefined;
+  /** Asks for the lists of the parameters that have one. */
+  loadList?: LoadList | undefined;
   /** Enter in a field. */
   onSubmit: () => void;
   /** What the fields are, for people who cannot see them. */
@@ -57,13 +61,15 @@ interface ValueFieldProps {
   /** Such as the days that a period means. */
   hint?: string | undefined;
   multiple?: boolean | undefined;
+  /** The list to choose from. */
+  source?: ChoiceSource | undefined;
   onChange: (value: string) => void;
 }
 
 /** One value in the form that suits its type. */
-export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, multiple = false, onChange }: ValueFieldProps) {
-  if (multiple) {
-    return <ListField {...{ name, label, type, value, multiple, fallback, optional, error, hint, onChange }} />;
+export function ValueField({ name, label, type, value, fallback = null, optional = false, error, hint, multiple = false, source, onChange }: ValueFieldProps) {
+  if (multiple || source !== undefined) {
+    return <ListField {...{ name, label, type, value, multiple, source, fallback, optional, error, hint, onChange }} />;
   }
   if (type === "period") {
     return <PeriodField {...{ name, label, value, fallback, optional, error, hint, onChange }} />;
@@ -98,8 +104,52 @@ export function ValueField({ name, label, type, value, fallback = null, optional
   );
 }
 
+/**
+ * Changes a value, and then takes away what the lists that depend on it do not offer any more: a
+ * city of another country would find nothing. A note below the field says so.
+ */
+function useDependents(parameters: readonly ParameterDeclaration[], values: ParameterInput, onChange: ParameterInputsProps["onChange"], loadList: LoadList | undefined) {
+  const [notes, setNotes] = useState<Readonly<Record<string, string>>>({});
+  const latest = useRef({ parameters, values, onChange, loadList });
+  useEffect(() => { latest.current = { parameters, values, onChange, loadList }; });
+  const checks = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const running = checks.current;
+    return () => { running.forEach((check) => { check.abort(); }); };
+  }, []);
+
+  const change = (name: string, value: string) => {
+    const next = { ...latest.current.values, [name]: value };
+    latest.current.values = next;
+    checks.current.get(name)?.abort();
+    setNotes((before) => Object.fromEntries(Object.entries(before).filter(([other]) => other !== name)));
+    latest.current.onChange(next, name);
+    for (const dependent of dependentsOf(name, parameters, next)) {
+      const source = sourceFor(dependent, parameters, next, loadList);
+      const text = next[dependent.name] ?? "";
+      if (source === undefined) {
+        continue;
+      }
+      checks.current.get(dependent.name)?.abort();
+      const controller = new AbortController();
+      checks.current.set(dependent.name, controller);
+      stillOffered(source, text, dependent.multiple === true, controller.signal).then(({ kept, gone }) => {
+        if (controller.signal.aborted || gone.length === 0) {
+          return;
+        }
+        change(dependent.name, dependent.multiple === true ? writeList(kept) : "");
+        setNotes((before) => ({ ...before, [dependent.name]: `Not in the list any more: ${gone.slice(0, 3).join(", ")}${gone.length > 3 ? ` and ${String(gone.length - 3)} more` : ""}` }));
+      }, () => {
+        // Then the values stay, and the answer shows what they find.
+      });
+    }
+  };
+  return { notes, change };
+}
+
 /** One field for the value of each parameter, in a line. Enter submits. */
-export function ParameterInputs({ parameters, values, onChange, problems, hints = {}, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
+export function ParameterInputs({ parameters, values, onChange, problems, hints = {}, loadList, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
+  const { notes, change } = useDependents(parameters, values, onChange, loadList);
   return (
     <form
       noValidate
@@ -121,12 +171,13 @@ export function ParameterInputs({ parameters, values, onChange, problems, hints 
             label={labelOf(parameter)}
             type={type}
             multiple={multiple}
+            source={sourceFor(parameter, parameters, values, loadList)}
             value={Object.hasOwn(values, name) ? (values[name] ?? "") : ""}
             fallback={defaultValue}
             optional={!required && defaultValue === null}
             error={problems !== undefined && Object.hasOwn(problems, name) ? problems[name] : undefined}
-            hint={Object.hasOwn(hints, name) ? hints[name] : undefined}
-            onChange={(value) => { onChange({ ...values, [name]: value }, name); }}
+            hint={(Object.hasOwn(notes, name) ? notes[name] : undefined) ?? (Object.hasOwn(hints, name) ? hints[name] : undefined)}
+            onChange={(value) => { change(name, value); }}
           />
         );
       })}
@@ -142,13 +193,15 @@ interface DeclarationFieldsProps {
   types?: readonly ParameterType[] | undefined;
   /** Whether it fits where the parameter is used if it has several values. */
   maySeveral?: boolean;
+  /** The settings of the list to choose from. */
+  list?: ReactNode;
   /** What happens without a value. */
   withoutValue: string;
   onChange: (changed: ParameterDeclaration) => void;
 }
 
 /** The label, type, default and necessity of a parameter. The type is not asked if there is only one. */
-export function DeclarationFields({ parameter, types, maySeveral = true, withoutValue, onChange }: DeclarationFieldsProps) {
+export function DeclarationFields({ parameter, types, maySeveral = true, list, withoutValue, onChange }: DeclarationFieldsProps) {
   const { name, label, type, multiple = false, defaultValue, required } = parameter;
   const change = (changes: Partial<ParameterDeclaration>) => {
     onChange({ ...parameter, ...changes });
@@ -175,7 +228,7 @@ export function DeclarationFields({ parameter, types, maySeveral = true, without
             // A default that another type cannot read would stop every run.
             const several = multiple && canBeSeveral(next);
             const keeps = defaultValue === null || (several === multiple && problemWith({ type: next, multiple }, defaultValue) === undefined);
-            change({ type: next, ...(several === multiple ? {} : { multiple: several }), defaultValue: keeps ? defaultValue : null });
+            change({ type: next, ...(canHaveList(next) || parameter.choices === undefined ? {} : { choices: undefined }), ...(several === multiple ? {} : { multiple: several }), defaultValue: keeps ? defaultValue : null });
           }}
         />
       )}
@@ -209,6 +262,7 @@ export function DeclarationFields({ parameter, types, maySeveral = true, without
         checked={required}
         onChange={(event) => { change({ required: event.target.checked }); }}
       />
+      {canHaveList(type) && list}
     </>
   );
 }
@@ -227,11 +281,13 @@ export const typeOptions: readonly { value: ParameterType; label: string }[] = [
 interface ParameterPanelProps {
   /** From declarationsFor, so that there is one for each parameter in the SQL. */
   parameters: readonly ParameterDeclaration[];
+  /** The settings of the list of a parameter. */
+  list?: (parameter: ParameterDeclaration) => ReactNode;
   onChange: (changed: ParameterDeclaration) => void;
 }
 
 /** Declares the label, type, default and necessity of each parameter. */
-export function ParameterPanel({ parameters, onChange }: ParameterPanelProps) {
+export function ParameterPanel({ parameters, list, onChange }: ParameterPanelProps) {
   const id = useId();
   if (parameters.length === 0) {
     return (
@@ -255,7 +311,7 @@ export function ParameterPanel({ parameters, onChange }: ParameterPanelProps) {
             {parameter.multiple === true && (
               <p>Several values are one list: <code>{`column = ANY({{${name}}})`}</code></p>
             )}
-            <DeclarationFields parameter={parameter} withoutValue="Without a value it is NULL." onChange={onChange} />
+            <DeclarationFields parameter={parameter} list={list?.(parameter)} withoutValue="Without a value it is NULL." onChange={onChange} />
           </section>
         );
       })}

@@ -65,7 +65,8 @@ export function toDashboardInput(
   cards: readonly EditedCard[],
   version: number,
 ): DashboardInput {
-  const sent = filters?.map(({ id, name, label, type, ...rest }) => ({ ...(id === undefined ? {} : { id }), name, label, type, ...fromSeveral(toSeveral(rest)) }));
+  const sent = filters?.map(({ id, name, label, type, choices, ...rest }) =>
+    ({ ...(id === undefined ? {} : { id }), name, label, type, ...fromSeveral(toSeveral(rest)), ...(choices === undefined ? {} : { choices }) }));
   return { ...details, ...(knownTags === undefined ? {} : { known_tags: knownTags }), ...(sent === undefined ? {} : { filters: sent, known_filters: known }), version, cards: cards.map(toCardInput).filter((card) => card !== undefined) };
 }
 

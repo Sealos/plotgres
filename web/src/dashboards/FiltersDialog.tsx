@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Filter } from "../api/types";
 import { typeOptions, ValueField } from "../editor/Parameters";
-import { canBeSeveral, type ParameterType, problemWith } from "../sql/parameters";
+import { ListSettings, problemWithList } from "../lists/ListSettings";
+import { canBeSeveral, canHaveList, type ParameterType, problemWith } from "../sql/parameters";
 import { fromSeveral, readList, toSeveral, writeList } from "../sql/several";
 import { Button, Checkbox, Dialog, Form, Icon, Select, TextField, textOf } from "../ui";
 import { nameOf } from "./CardFrame";
@@ -140,6 +141,7 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
   const [type, setType] = useState(filter.type);
   const [fallback, setFallback] = useState(toSeveral(filter).defaultValue ?? "");
   const [multiple, setMultiple] = useState(filter.multiple === true);
+  const [choices, setChoices] = useState(filter.choices);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set(chosenBefore));
   const targets = targetsOn(cards);
   const fitting = targets.filter(({ parameter }) => feedsInto({ type, multiple }, parameter));
@@ -149,11 +151,13 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
   const validate = (values: FormData): Record<string, string> => {
     const name = textOf(values, "name").trim();
     const problem = problemWith({ type, multiple }, fallback);
+    const missing = canHaveList(type) ? problemWithList(choices) : undefined;
     return {
       ...(!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(name)
         ? { name: "Use letters without accents, digits and underscores. It cannot start with a digit." }
         : name !== before && filters.some((other) => other.name === name) ? { name: "Another filter has this name." } : {}),
       ...(problem === undefined ? {} : { default: problem }),
+      ...(missing === undefined ? {} : { "filter-list": missing }),
     };
   };
 
@@ -163,7 +167,7 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
       onSubmit={(values) => {
         const fits = new Set(fitting.map(({ key }) => key));
         onSubmit(
-          { name: textOf(values, "name").trim(), label: textOf(values, "label").trim(), type, ...fromSeveral({ defaultValue: fallback === "" ? null : fallback, multiple }) },
+          { name: textOf(values, "name").trim(), label: textOf(values, "label").trim(), type, ...fromSeveral({ defaultValue: fallback === "" ? null : fallback, multiple }), ...(choices === undefined || !canHaveList(type) ? {} : { choices }) },
           new Set([...chosen].filter((key) => fits.has(key))),
         );
       }}
@@ -208,6 +212,13 @@ function FilterForm({ filter, chosen: chosenBefore, before, state: { filters, ca
           />
         )}
       </div>
+      {canHaveList(type) && (
+        <ListSettings
+          parameter={{ name: "filter", ...(choices === undefined ? {} : { choices }) }}
+          others={filters.filter(({ name }) => name !== before).map((other) => ({ name: other.name, label: other.label, type: other.type, defaultValue: null, required: false }))}
+          onChange={setChoices}
+        />
+      )}
       <fieldset className={styles.targets}>
         <legend>Parameters that get the value</legend>
         {fitting.map(({ key, card, parameter, filter: current }) => {

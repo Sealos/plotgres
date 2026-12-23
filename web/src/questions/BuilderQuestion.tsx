@@ -9,6 +9,7 @@ import { useChoices, useCompiled } from "../builder/useBuilder";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { useSchema } from "../connections/useSchema";
 import { ParameterInputs } from "../editor/Parameters";
+import { listsOfDraft } from "../lists/load";
 import { answerFor, type Asked } from "../runs/answer";
 import { type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
@@ -29,6 +30,7 @@ import {
   emptyBuilderDraft,
   emptyDraft,
   parametersToSend,
+  withoutLists,
   redefine,
   type SqlDraft,
   toBuilderDraft,
@@ -52,7 +54,7 @@ const columnsIn = (text: string) => (text === "" ? noColumns : (JSON.parse(text)
 
 /** The workspace of a question that this person may build. Its answer follows what they change. */
 export function BuilderQuestion(props: QuestionEditorProps) {
-  const { user } = useSession();
+  const { api, user } = useSession();
   const toast = useToast();
   const navigate = usePageNavigate();
   const editing = useQuestionDraft<BuilderDraft>(props, emptyBuilderDraft, toBuilderDraft);
@@ -69,7 +71,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const schema = useSchema(connection?.id);
   const loadedAt = schema.catalog?.loaded_at;
   const used = useMemo(() => declarationsOf(draft), [draft]);
-  const parameters = useMemo(() => parametersToSend(draft), [draft]);
+  const parameters = useMemo(() => withoutLists(parametersToSend(draft)), [draft]);
   const compiling = useCompiled(connection?.id, definition, parameters, loadedAt);
   const choices = useChoices(connection?.id, definition, loadedAt);
   const compiled = compiling.data;
@@ -321,6 +323,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
               parameters={used}
               values={values}
               problems={problems}
+              loadList={listsOfDraft(api, connectionId, parametersToSend(draft))}
               onChange={(next) => {
                 setProblems(undefined);
                 setValues(next);

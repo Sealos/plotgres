@@ -113,6 +113,7 @@ const fieldNames: Record<string, string> = {
   share_link: "Link",
   share_link_maker: "Made by",
   share_card: "Only the card",
+  share_lists: "Lists of the filters",
   allow_server_programs: "Allowing a user that can control the database server",
   include_files: "CSV files",
   slack_method: "Connected with",
@@ -136,7 +137,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "public_links"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "public_links", "share_lists"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

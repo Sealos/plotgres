@@ -1,3 +1,4 @@
+import type { Choices } from "./choices";
 import { isDate, readPeriod } from "./periods";
 import { readList, sameSentValue, type SentValue, toSentValue } from "./several";
 import { type Token, tokenize } from "./tokens";
@@ -17,6 +18,8 @@ export interface ParameterDeclaration {
   defaultValue: string | null;
   /** The query does not run without a value. Otherwise it gets NULL. */
   required: boolean;
+  /** The list from which people choose. Without one, they type. */
+  choices?: Choices | undefined;
 }
 
 export interface ParameterUse {
@@ -221,9 +224,12 @@ export function problemWith({ type, multiple }: Pick<ParameterDeclaration, "type
 /** Types whose parameters can have several values. */
 export const canBeSeveral = (type: ParameterType): boolean => type !== "period" && type !== "boolean";
 
+/** Types whose values can be chosen from a list. The others have a field of their own. */
+export const canHaveList = canBeSeveral;
+
 /** Whether a value is chosen and not typed, so that it is complete at once. */
-export const isChosen = ({ type, multiple }: Pick<ParameterDeclaration, "type" | "multiple">): boolean =>
-  multiple === true || type === "period" || type === "boolean";
+export const isChosen = ({ type, multiple, choices }: Pick<ParameterDeclaration, "type" | "multiple" | "choices">): boolean =>
+  multiple === true || choices !== undefined || type === "period" || type === "boolean";
 
 /** What people entered, by the name of the parameter. An empty text is no value. */
 export type ParameterInput = Readonly<Record<string, string>>;
