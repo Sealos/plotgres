@@ -10,7 +10,7 @@ import { useSession } from "../session/session";
 import { Badge, Button, Dialog, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useToast } from "../ui";
 import styles from "./alerts.module.css";
 import type { Alert, AlertState, CheckWithMessages } from "./types";
-import { describeCondition, describeMessages, describeState, describeValue, stateNames, stateTones } from "./words";
+import { describeCondition, describeMessages, describeState, stateNames, stateTones } from "./words";
 
 const StateBadge = ({ state }: { state: AlertState | null }) =>
   state === null ? <Badge>Not checked yet</Badge> : <Badge tone={stateTones[state]}>{stateNames[state]}</Badge>;
@@ -118,7 +118,8 @@ export function AlertList({ alerts, isWhole = false, onEdit, onChanged }: AlertL
   );
 }
 
-function History({ alert: { id, condition } }: { alert: Alert }) {
+/** The condition can have been another one at the time of a check, so its value stands alone. */
+function History({ alert: { id } }: { alert: Alert }) {
   return (
     <PagedView<Page & { checks: readonly CheckWithMessages[] }, CheckWithMessages>
       path={`/api/alerts/${id}/checks`}
@@ -139,7 +140,7 @@ function History({ alert: { id, condition } }: { alert: Alert }) {
             {
               header: "Result",
               cell: ({ state, value, problem }) => (
-                <><StateBadge state={state} /><span className={styles.detail}>{[describeValue(condition, value), problem ?? ""].filter((part) => part !== "").join(". ")}</span></>
+                <><StateBadge state={state} /><span className={styles.detail}>{[value ?? "", problem ?? ""].filter((part) => part !== "").join(". ")}</span></>
               ),
             },
             { header: "Messages", cell: (check) => describeMessages(check).map((text) => <span key={text} className={styles.detail}>{text}</span>) },

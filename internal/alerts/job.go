@@ -28,7 +28,7 @@ const (
 )
 
 var (
-	errChanged = &jobs.Failure{Message: "The alert changed while it was checked."}
+	errChanged = &jobs.Failure{Message: "The alert or its question changed while it was checked."}
 	// errRetried leaves a failure to the next attempt.
 	errRetried = errors.New("there will be another attempt")
 )
@@ -131,14 +131,22 @@ func (c *Condition) judgeFailure(problem string) finding {
 // record stores what a check found together with the messages about it, so that there is never
 // one without the other. It returns the channels that have a new message.
 func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *alert, found *finding) ([]string, error) {
-	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.alerts WHERE schedule_id = $1 FOR UPDATE", run.ScheduleID); err != nil {
-		return nil, fmt.Errorf("lock an alert: %w", err)
+	// Whoever forbids stored results deletes the values afterwards, and so either sees this one
+	// or has changed the setting. The order is that of saving a question.
+	for _, lock := range []struct{ sql, id string }{
+		{"SELECT FROM plotgres.connections WHERE id = $1 FOR SHARE", before.connectionID},
+		{"SELECT FROM plotgres.questions WHERE id = $1 FOR SHARE", before.questionID},
+		{"SELECT FROM plotgres.alerts WHERE schedule_id = $1 FOR UPDATE", run.ScheduleID},
+	} {
+		if _, err := tx.Exec(ctx, lock.sql, lock.id); err != nil {
+			return nil, fmt.Errorf("lock what a check is about: %w", err)
+		}
 	}
 	a, err := find(ctx, tx, run.ScheduleID)
 	if err != nil {
 		return nil, err
 	}
-	if !a.conditionSince.Equal(before.conditionSince) {
+	if !a.conditionSince.Equal(before.conditionSince) || a.connectionID != before.connectionID {
 		return nil, errChanged
 	}
 	var repeated bool
@@ -159,6 +167,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 		found.value = ""
 	}
 
+	if err := a.forgetUntold(ctx, tx); err != nil {
+		return nil, err
+	}
 	notify := mayTell && a.telling().due(found.state, run.ScheduledFor)
 	var to []destination
 	if notify {
@@ -168,14 +179,17 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 			}
 		}
 	}
+	if len(to) > 0 {
+		a.told, a.toldFor = &found.state, &run.ScheduledFor
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO plotgres.alert_checks (id, alert_id, scheduled_for, state, value, problem, notified) VALUES ($1, $2, $3, $4, $5, nullif($6, ''), $7)`,
 		run.ID, run.ScheduleID, run.ScheduledFor, found.state, s.sealValue(run.ID, found.value), found.problem, len(to) > 0)
 	if err == nil {
 		_, err = tx.Exec(ctx, `
 			UPDATE plotgres.alerts SET state_since = CASE WHEN state = $2 THEN state_since ELSE now() END, state = $2,
-				told_state = CASE WHEN $3 THEN $2 ELSE told_state END, told_for = CASE WHEN $3 THEN $4 ELSE told_for END
-			WHERE schedule_id = $1`, run.ScheduleID, found.state, len(to) > 0, run.ScheduledFor)
+				told_state = $3, told_for = $4
+			WHERE schedule_id = $1`, run.ScheduleID, found.state, a.told, a.toldFor)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("record a check: %w", err)
@@ -193,4 +207,34 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, run *jobs.Run, before *
 		}
 	}
 	return channels, nil
+}
+
+// forgetUntold corrects what recipients know, if every message about it was cancelled before it
+// was sent, for example because the alert was muted or paused meanwhile. They then know what
+// the messages before it said.
+func (a *alert) forgetUntold(ctx context.Context, tx pgx.Tx) error {
+	const cancelled = `EXISTS (SELECT FROM plotgres.deliveries d WHERE d.kind = 'alert' AND d.subject_id = k.id)
+		AND NOT EXISTS (SELECT FROM plotgres.deliveries d WHERE d.kind = 'alert' AND d.subject_id = k.id AND d.status <> 'cancelled')`
+	if a.told == nil {
+		return nil
+	}
+	var untold bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM plotgres.alert_checks k WHERE k.alert_id = $1 AND k.scheduled_for = $2 AND k.notified AND `+cancelled+`)`,
+		a.id, a.toldFor).Scan(&untold)
+	if err != nil {
+		return fmt.Errorf("find cancelled messages: %w", err)
+	}
+	if !untold {
+		return nil // Also if the check is so old that it was deleted.
+	}
+	a.told, a.toldFor = nil, nil
+	err = tx.QueryRow(ctx, `
+		SELECT k.state, k.scheduled_for FROM plotgres.alert_checks k
+		WHERE k.alert_id = $1 AND k.notified AND k.checked_at >= $2 AND NOT (`+cancelled+`)
+		ORDER BY k.checked_at DESC, k.id DESC LIMIT 1`, a.id, a.conditionSince).Scan(&a.told, &a.toldFor)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("find what recipients know: %w", err)
+	}
+	return nil
 }

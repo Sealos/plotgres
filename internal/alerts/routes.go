@@ -97,6 +97,7 @@ type body struct {
 	MutedUntil *time.Time  `json:"muted_until"`
 	Paused     *jobs.Pause `json:"paused"`
 	NextRunAt  time.Time   `json:"next_run_at"`
+	// LastCheck is that of this condition, or nil.
 	LastCheck  *checkBody  `json:"last_check"`
 }
 
@@ -127,8 +128,8 @@ func (s *Service) describe(ctx context.Context, db access.DB, alerts []*alert) (
 	}
 	rows, _ := db.Query(ctx, `
 		SELECT a.id, k.id::text, k.checked_at, k.state, k.value, k.problem, k.notified
-		FROM unnest($1::text[]) AS a (id), LATERAL (
-			SELECT * FROM plotgres.alert_checks k WHERE k.alert_id = a.id::uuid ORDER BY checked_at DESC, id DESC LIMIT 1) k`, ids)
+		FROM (SELECT schedule_id::text AS id, condition_since FROM plotgres.alerts WHERE schedule_id = ANY ($1::uuid[])) a, LATERAL (
+			SELECT * FROM plotgres.alert_checks k WHERE k.alert_id = a.id::uuid AND k.checked_at >= a.condition_since ORDER BY checked_at DESC, id DESC LIMIT 1) k`, ids)
 	var (
 		id     string
 		last   checkBody

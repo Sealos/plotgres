@@ -445,6 +445,51 @@ func TestWaitingMessagesOfAlerts(t *testing.T) {
 	}
 }
 
+// Who was never told is told when the mute or the pause ends, and does not hear that all is
+// normal again without it.
+func TestMessagesThatWereCancelledAreToldLater(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{Answers: map[string]string{"MAIL": "451 later"}}).Start(t)
+	a := newAPI(t, withMail(mail))
+	a.post()
+	sql, _ := a.counter()
+	question := a.question(a.connection(), sql)
+	for how, end := range map[string][2]func(path, id string){
+		"mute": {
+			func(path, _ string) { a.admin.send("POST", path+"/mute", object{"until": time.Now().Add(time.Hour)}).want(204) },
+			func(path, _ string) { a.admin.send("POST", path+"/mute", object{"until": nil}).want(204) },
+		},
+		"pause": {
+			func(_, id string) { a.admin.send("POST", "/api/schedules/"+id+"/pause", nil).want(204) },
+			func(_, id string) { a.admin.send("POST", "/api/schedules/"+id+"/resume", nil).want(204) },
+		},
+	} {
+		for n, want := range map[string]string{"11": "triggered 11 told", "1": "normal 1"} {
+			a.stock("11")
+			id := a.admin.alert(question, alertWhen(above10, "destinations", to("bo@example.com")))
+			a.check(id)
+			cancelled := func() bool {
+				return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE status = 'cancelled'") == 1
+			}
+			a.await("a failed attempt", func() bool {
+				return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.deliveries WHERE attempts > 0 AND NOT sending") == 1
+			})
+			end[0]("/api/alerts/"+id, id)
+			a.exec("UPDATE plotgres.deliveries SET next_attempt_at = now()")
+			a.modules.outbox.Wake(delivery.Email)
+			a.await("the end of the message", cancelled)
+			end[1]("/api/alerts/"+id, id)
+			a.stock(n)
+			a.check(id)
+			if got := a.admin.checks(id); !slices.Equal(got, []string{"triggered 11 told", want}) {
+				t.Errorf("%s, then %s: %q", how, n, got)
+			}
+			a.exec("DELETE FROM plotgres.schedules")
+			a.exec("DELETE FROM plotgres.deliveries")
+		}
+	}
+}
+
 func TestAlertWhenAQuestionFails(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
@@ -517,6 +562,7 @@ func TestTryACondition(t *testing.T) {
 	a.work() // Which ends queries whose access ended.
 	connection := a.connection()
 	question := a.question(connection, "SELECT 5 AS n, 'five' AS word")
+	a.admin.schedule(question, daily) // What is tried does not become its stored result.
 	broken := a.question(connection, "SELECT 1/0 AS n")
 	viewer := a.person("Viewer", server.RoleViewer)
 	a.grant(connection, viewer, access.View)
@@ -546,7 +592,7 @@ func TestTryACondition(t *testing.T) {
 	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.executions WHERE user_id = $1 AND NOT scheduled", viewer.id); got != 8 {
 		t.Errorf("%d queries are in the history", got)
 	}
-	if got := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.alert_checks) + (SELECT count(*) FROM plotgres.schedules)"); got != 0 {
+	if got := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.alert_checks) + (SELECT count(*) FROM plotgres.alerts) + (SELECT count(*) FROM plotgres.question_results)"); got != 0 {
 		t.Errorf("%d rows were stored", got)
 	}
 
@@ -641,7 +687,7 @@ func TestChangeAnAlert(t *testing.T) {
 		t.Errorf("another name: %v", changed)
 	}
 	changed = a.admin.send("PUT", "/api/alerts/"+id, alertWhen(object{"kind": "above", "column": "n", "upper": "30"}, "schedule", daily)).want(http.StatusOK).decode()
-	if changed["state"] != nil || changed["next_run_at"] == next || changed["schedule"].(object)["time"] != "07:00" {
+	if changed["state"] != nil || changed["last_check"] != nil || changed["next_run_at"] == next || changed["schedule"].(object)["time"] != "07:00" {
 		t.Errorf("another condition: %v", changed)
 	}
 	var fields []string

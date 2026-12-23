@@ -180,6 +180,7 @@ func (s *Service) runWhole(asked *http.Request, questionID string, scheduled boo
 	if err != nil {
 		return query.Summary{}, err
 	}
+	j.source = nil // What is stored of the result is up to record.
 	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
 		return query.Summary{}, err
