@@ -13,6 +13,7 @@ import { useSession } from "../session/session";
 import { TokenSection } from "../tokens/TokenSection";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
+import styles from "./AccountPage.module.css";
 import { identityName } from "./identityName";
 import { ProviderSection } from "./ProviderSection";
 import { Badge, Button, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, TextField, useToast } from "../ui";
@@ -50,7 +51,7 @@ export function AccountPage() {
 function GroupsEnded({ identities }: { identities: readonly Identity[] }) {
   const names = identities.filter((identity) => identity.groups_ended_by_password).map((identity) => identityName(identity, identities)).join(" or ");
   return names !== "" && (
-    <p>
+    <p className={styles.notice}>
       <strong>What your groups at {names} gave you has ended,</strong> because you signed in with your password: sign out, and sign in through {names} to get back what they still give.
     </p>
   );
