@@ -474,5 +474,5 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
 
 const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput(details, cards, 0));
 
-const detailsOf = ({ name, description, refresh_seconds, filters }: Dashboard): EditedDetails =>
-  ({ name, description, refresh_seconds, filters, known: idsOf(filters) });
+const detailsOf = ({ name, description, refresh_seconds, tags, filters }: Dashboard): EditedDetails =>
+  ({ name, description, refresh_seconds, tags, filters, known: idsOf(filters) });

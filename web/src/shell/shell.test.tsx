@@ -9,9 +9,9 @@ import { setSingleKeys } from "./shortcuts";
 
 const person = { id: "u1", name: "Ada", email: "ada@example.com", role: "administrator" };
 const author = { id: "u1", name: "Ada" };
-const dashboard = (id: string, name: string): DashboardSummary => ({ id, name, description: "", created_by: author, updated_at: "2026-01-31T12:00:00Z", refresh_seconds: null, version: 1 });
+const dashboard = (id: string, name: string): DashboardSummary => ({ id, name, description: "", created_by: author, folder_id: "00000000-0000-4000-8000-000000000001", tags: [], updated_at: "2026-01-31T12:00:00Z", refresh_seconds: null, version: 1 });
 const question = (id: string, name: string, changes: Partial<QuestionSummary> = {}): QuestionSummary => ({
-  id, name, description: "", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql", visualization_type: "table", created_by: author, updated_at: "2026-01-31T12:00:00Z", ...changes,
+  id, name, description: "", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql", visualization_type: "table", created_by: author, folder_id: "00000000-0000-4000-8000-000000000001", tags: [], updated_at: "2026-01-31T12:00:00Z", ...changes,
 });
 const dashboards = [dashboard("d1", "Sales"), dashboard("d2", "Stock"), dashboard("d3", "Team")];
 const questions = [question("q1", "Orders"), question("q2", "Revenue", { visualization_type: "bar", description: "Without tax" }), question("q3", "Visits")];

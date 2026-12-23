@@ -9,7 +9,7 @@ import { QuestionPreview } from "./QuestionPreview";
 
 const summary: QuestionSummary = {
   id: "q1", name: "Orders", description: "Without tax", connection: { id: "c1", name: "Shop" }, access: "sql", kind: "sql",
-  visualization_type: "bar", created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z",
+  visualization_type: "bar", created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", tags: [], updated_at: "2026-01-31T12:00:00Z",
 };
 
 async function show(question: Question) {

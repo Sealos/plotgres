@@ -98,6 +98,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         open={dialog === "save" || dialog === "copy"}
         title={saved === undefined || dialog === "copy" ? "Save as a new question" : "Name and description"}
         draft={dialog === "copy" ? { ...draft, name: `${draft.name} (copy)` } : draft}
+        isNew={saved === undefined || dialog === "copy"}
         shownAs={saved === undefined && view === "chart" && suggestion !== undefined ? "chart" : draft.showAs}
         chart={draft.chart ?? suggestion}
         saving={saving}

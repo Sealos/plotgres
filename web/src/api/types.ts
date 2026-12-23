@@ -139,6 +139,19 @@ export interface Named {
   name: string;
 }
 
+/** Holds questions and dashboards, and other folders. */
+export interface Folder extends Named {
+  /** null only for the one at the top. */
+  parent_id: string | null;
+}
+
+/** How the library organises something. */
+export interface Filed {
+  folder_id: string;
+  /** In lower case, and sorted. */
+  tags: readonly string[];
+}
+
 /** What everyone who may use a connection sees. */
 export interface ConnectionSummary extends Named {
   access: AccessLevel;
@@ -221,7 +234,7 @@ export interface Visualization {
 /** Written in SQL, or built visually. */
 export type QuestionKind = "sql" | "builder";
 
-export interface QuestionSummary extends Named {
+export interface QuestionSummary extends Named, Filed {
   connection: Named;
   access: AccessLevel;
   description: string;
@@ -231,7 +244,7 @@ export interface QuestionSummary extends Named {
   updated_at: string;
 }
 
-export interface Question extends Named {
+export interface Question extends Named, Filed {
   connection: Named;
   access: AccessLevel;
   description: string;
@@ -328,11 +341,14 @@ export interface QuestionInput {
   definition?: SentDefinition;
   parameters: readonly Parameter[];
   visualization: Visualization;
+  /** Only for a new question. Without it, the question goes to the top. */
+  folder_id?: string;
+  tags?: readonly string[];
   /** The one that was edited. A new question has none. */
   version?: number;
 }
 
-export interface DashboardSummary extends Named {
+export interface DashboardSummary extends Named, Filed {
   description: string;
   refresh_seconds: number | null;
   version: number;
@@ -403,6 +419,9 @@ export interface DashboardInput {
   /** The ids of those that this person saw. The others stay. */
   known_filters?: readonly string[];
   cards: readonly CardInput[];
+  /** Only for a new dashboard. */
+  folder_id?: string;
+  tags?: readonly string[];
   version?: number;
 }
 

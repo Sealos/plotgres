@@ -1,7 +1,8 @@
 import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
-import { type Library, visualizationIcons } from "../app/library";
+import { nameOfFolder, topFolder } from "../app/folders";
+import { type Library, type LibraryItem, visualizationIcons } from "../app/library";
 import { readRecent, recentKey } from "../app/recent";
 import { begins, matches } from "../app/search";
 import { Dialog, Icon, type IconName } from "../ui";
@@ -32,6 +33,7 @@ interface Choice {
   icon: IconName;
   name: string;
   detail: string;
+  tags?: readonly string[];
   onChoose: () => void;
 }
 
@@ -46,22 +48,32 @@ function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "op
   const to = (path: string) => () => { void navigate(path); };
 
   const place = ({ key }: Choice) => recent.indexOf(key);
+  const folders = library.folders.data?.folders ?? [];
+  /** With its folder, unless that is the one at the top. */
+  const placed = (detail: string, { folder_id }: LibraryItem) => {
+    const folder = folder_id === topFolder ? "" : nameOfFolder(folders, folder_id);
+    return folder === "" ? detail : `${detail} in ${folder}`;
+  };
   const found: readonly Choice[] = [
     ...(library.dashboards.data?.dashboards ?? []).map((item): Choice => ({
-      key: recentKey("dashboards", item.id), icon: "dashboards", name: item.name, detail: "Dashboard", onChoose: to(`/dashboards/${item.id}`),
+      key: recentKey("dashboards", item.id), icon: "dashboards", name: item.name, detail: placed("Dashboard", item), tags: item.tags, onChoose: to(`/dashboards/${item.id}`),
     })),
     ...(library.questions.data?.questions ?? []).map((item): Choice => ({
       key: recentKey("questions", item.id),
       icon: visualizationIcons[item.visualization_type],
       name: item.name,
-      detail: `Question on ${item.connection.name}`,
+      detail: placed(`Question on ${item.connection.name}`, item),
+      tags: item.tags,
       onChoose: to(`/questions/${item.id}`),
+    })),
+    ...folders.filter(({ id }) => id !== topFolder).map(({ id }): Choice => ({
+      key: `folder ${id}`, icon: "folder", name: nameOfFolder(folders, id), detail: "Folder", onChoose: to(`/library?folder=${id}`),
     })),
     ...create.map(({ label, onSelect }): Choice => ({
       key: `create ${label}`, icon: "plus", name: `New ${label.charAt(0).toLowerCase()}${label.slice(1)}`, detail: "Create", onChoose: onSelect,
     })),
     ...pages.map(({ label, path, icon }): Choice => ({ key: path, icon, name: label, detail: "Page", onChoose: to(path) })),
-  ].filter(({ name, detail }) => matches(text, name, detail));
+  ].filter(({ name, detail, tags = [] }) => matches(text, name, detail, ...tags));
   /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
   const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : 60);
   const others = found.filter((choice) => !opened.includes(choice)).sort((a, b) => Number(begins(text, b.name)) - Number(begins(text, a.name)));

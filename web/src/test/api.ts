@@ -1,6 +1,7 @@
 import type { ApiClient } from "../api/client";
 import { createApiClient } from "../api/client";
 import type { Question } from "../api/types";
+import { topFolder } from "../app/folders";
 import { tableVisualization } from "../questions/visualization";
 import type { Session } from "../session/session";
 
@@ -53,6 +54,8 @@ export const testQuestion = (changes: Partial<Question> = {}): Question => ({
   visualization: tableVisualization,
   version: 3,
   created_by: { id: "u1", name: "Ada" },
+  folder_id: topFolder,
+  tags: [],
   updated_at: "2026-01-31T12:00:00Z",
   ...changes,
 });

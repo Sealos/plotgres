@@ -107,7 +107,7 @@ const placesRun = "POST /api/dashboards/d1/cards/Places/run";
 function start(path: string, more: Record<string, Handler> = {}) {
   const dashboard: Dashboard = {
     id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1,
-    created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z", filters, cards: [orders, places],
+    created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", tags: [], updated_at: "2026-01-31T12:00:00Z", filters, cards: [orders, places],
   };
   const server = serve({
     "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" }),

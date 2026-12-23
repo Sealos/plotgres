@@ -6,6 +6,7 @@ import { alertsPath } from "../alerts/AlertsDialog";
 import type { QuestionAlerts } from "../alerts/types";
 import type { ConnectionSummary, Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
+import { noteFolder } from "../app/folders";
 import { settle, useLatest, usePageNavigate } from "../app/late";
 import { useLibrary, withoutQuestion } from "../app/library";
 import { newQuestionNames } from "../connections/access";
@@ -34,10 +35,10 @@ export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "sched
 
 /** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
-  const { name, description, showAs } = stored;
+  const { name, description, tags, showAs } = stored;
   // Its columns can have other names by now.
   const { chart } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
-  return settle(current, sent, { name, description, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+  return settle(current, sent, { name, description, tags, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
 }
 
 /** What changes do to a question need, in the words of its kind. */
@@ -141,13 +142,17 @@ export function useQuestionDraft<D extends Draft>(
     try {
       stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, {
         method: id === undefined ? "POST" : "PUT",
-        body: toQuestionInput(next, saved?.visualization),
+        // A copy that nobody was asked about goes where the question is.
+        body: toQuestionInput(id === undefined ? { folderId: saved?.folder_id, ...next } : { ...next, folderId: undefined }, saved?.visualization),
       });
     } finally {
       setSaving(false);
     }
     // Its name and its kind of chart are also in the lists.
     library?.questions.reload();
+    if (id === undefined && next.folderId !== undefined) {
+      noteFolder(user.id, next.folderId);
+    }
     toast("success", `${stored.name} was saved.`);
     if (signal.aborted) {
       // The person left. What they wrote after this was sent is still unsaved.
@@ -157,7 +162,7 @@ export function useQuestionDraft<D extends Draft>(
     setSaved(stored);
     // What was changed meanwhile stays, as a change of the new version.
     setDraft((current) => ({
-      ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description }),
+      ...settleDraft(current, draft, { ...next, name: stored.name, description: stored.description, tags: stored.tags }),
       version: stored.version,
     }));
     setConflict(undefined);

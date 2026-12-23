@@ -10,7 +10,7 @@ import { setSingleKeys } from "./shortcuts";
 // A phone, or a window at 200 %, which can have a keyboard.
 vi.mock("../ui/useWide", () => ({ useWide: () => false, useVeryWide: () => false }));
 
-const dashboard = (id: string) => ({ id, name: id === "d1" ? "Sales" : "Stock", description: "", refresh_seconds: null, filters: [], version: 1, cards: [], created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z" });
+const dashboard = (id: string) => ({ id, name: id === "d1" ? "Sales" : "Stock", description: "", refresh_seconds: null, filters: [], version: 1, cards: [], created_by: { id: "u1", name: "Ada" }, folder_id: "00000000-0000-4000-8000-000000000001", tags: [], updated_at: "2026-01-31T12:00:00Z" });
 const served: Parameters<typeof serve>[0] = {
   "GET /api/account": () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" }),
   "GET /api/connections": () => Response.json({ connections: [] }),

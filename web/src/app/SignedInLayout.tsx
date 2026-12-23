@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate, useSearchParams } from "react-router";
 
 import { toApiError } from "../api/failures";
-import type { ConnectionSummary, DashboardSummary, QuestionSummary } from "../api/types";
+import type { ConnectionSummary, DashboardSummary, Folder, QuestionSummary } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
@@ -39,6 +39,8 @@ const readSide = () => {
 
 const failureOf = ({ error, reload }: Pick<Resource<unknown>, "error" | "reload">) => error && { message: error.message, onRetry: reload };
 
+const noFolders: readonly Folder[] = [];
+
 /** The shell around every screen of a signed-in person. */
 export function SignedInLayout() {
   const { user, signOut } = useSession();
@@ -50,7 +52,9 @@ export function SignedInLayout() {
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
   const dashboards = useResource<{ dashboards: readonly DashboardSummary[] }>("/api/dashboards");
   const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
-  const library = { dashboards, questions } satisfies Library;
+  const folders = useResource<{ folders: readonly Folder[] }>("/api/folders");
+  const library = { dashboards, questions, folders } satisfies Library;
+  const tree = folders.data?.folders ?? noFolders;
   const [search] = useSearchParams();
   const [sideShown, setSideShown] = useState(readSide);
   const [dialog, setDialog] = useState<"dashboard" | "sign-out" | "go-to" | "shortcuts">();
@@ -62,14 +66,16 @@ export function SignedInLayout() {
   // The names and what exists can have changed since the last page.
   const { reload: reloadDashboards } = dashboards;
   const { reload: reloadQuestions, error: questionsError } = questions;
+  const { reload: reloadFolders } = folders;
   const listed = useRef(pathname);
   useEffect(() => {
     if (listed.current !== pathname) {
       listed.current = pathname;
       reloadDashboards();
       reloadQuestions();
+      reloadFolders();
     }
-  }, [pathname, reloadDashboards, reloadQuestions]);
+  }, [pathname, reloadDashboards, reloadQuestions, reloadFolders]);
 
   const toggleSide = useCallback(() => {
     const next = !sideShown;
@@ -114,24 +120,28 @@ export function SignedInLayout() {
     }
   }, [user.id, openPath]);
   const canCreate = user.role !== "viewer";
-  const isList = pathname === "/dashboards" || pathname === "/questions";
+  const isList = pathname === "/dashboards" || pathname === "/questions" || pathname === "/library";
   const newDashboard = canCreate && <IconButton icon="plus" label="New dashboard" onClick={() => { setDialog("dashboard"); }} />;
   let side: ReactNode;
   if (isList) {
-    const kind = pathname === "/dashboards" ? "dashboards" : "questions";
-    const items = kind === "dashboards" ? dashboards.data?.dashboards : questions.data?.questions;
+    const kind = pathname === "/dashboards" ? "dashboards" : pathname === "/questions" ? "questions" : "library";
+    const items = {
+      dashboards: dashboards.data?.dashboards,
+      questions: questions.data?.questions,
+      library: dashboards.data && questions.data && [...dashboards.data.dashboards, ...questions.data.questions],
+    }[kind];
     const facets = readFacets(search);
-    if (items !== undefined && (hasChoice(items) || Object.keys(facets).length > 0)) {
-      side = <SideFilters kind={kind} items={items} facets={facets} />;
+    if (items !== undefined && (kind === "library" || hasChoice(items) || Object.keys(facets).length > 0)) {
+      side = <SideFilters kind={kind} items={items} folders={tree} facets={facets} address={search} canDrop={canCreate} />;
     }
   } else if (open?.kind === "dashboards") {
-    side = <SideList kind="dashboards" items={dashboards.data?.dashboards} failure={failureOf(dashboards)} current={open.id} action={newDashboard} />;
+    side = <SideList kind="dashboards" items={dashboards.data?.dashboards} folders={tree} failure={failureOf(dashboards)} current={open.id} action={newDashboard} />;
   }
   // A question has its own pane, which holds the list too.
   const [listSearch, setListSearch] = useState("");
   const workspaceList = useMemo(
-    () => <SideList kind="questions" heading={false} items={questions.data?.questions} failure={failureOf({ error: questionsError, reload: reloadQuestions })} current={open?.id} search={[listSearch, setListSearch]} />,
-    [questions.data, questionsError, reloadQuestions, open?.id, listSearch],
+    () => <SideList kind="questions" heading={false} items={questions.data?.questions} folders={tree} failure={failureOf({ error: questionsError, reload: reloadQuestions })} current={open?.id} search={[listSearch, setListSearch]} />,
+    [questions.data, tree, questionsError, reloadQuestions, open?.id, listSearch],
   );
 
   useHints();

@@ -1,0 +1,84 @@
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.label {
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.label span,
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  font-weight: 400;
+}
+
+.hint[data-error] {
+  color: var(--color-danger);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-height);
+  padding: 0.125rem var(--space-1);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.tags:focus-within {
+  outline: 2px solid var(--color-emphasis);
+}
+
+.tags > input {
+  flex: 1;
+  min-width: 6rem;
+  height: 1.375rem;
+  padding: 0 var(--space-1);
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: var(--text-control);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 0 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.tag button {
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.375rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.tag button:hover {
+  background: var(--color-control-hover);
+  color: var(--color-text);
+}
+
+@media (pointer: coarse) {
+  .tag button {
+    width: 2rem;
+    height: 2rem;
+  }
+}

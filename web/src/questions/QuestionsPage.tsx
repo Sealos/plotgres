@@ -2,21 +2,24 @@ import { lazy, Suspense, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { QuestionKind, QuestionSummary } from "../api/types";
+import { ActiveFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
-import { DeleteDialog } from "../app/DeleteDialog";
-import { fits, readFacets, useQuestions, visualizationIcons, visualizationNames, withoutQuestion } from "../app/library";
+import { ItemMenu, mayChange, useItemActions } from "../app/ItemActions";
+import { fits, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
+import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
+import { useListSearch } from "../app/useListSearch";
 import { canEdit, newQuestionPath } from "../connections/access";
-import { hasDrafts, writeDraft } from "../session/drafts";
+import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { EmptyState, IconButton, type ListColumn, ListTable, LoadingState, Menu, MenuItem, useVeryWide, useWide } from "../ui";
+import { EmptyState, type ListColumn, ListTable, LoadingState, useVeryWide, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import styles from "./QuestionsPage.module.css";
 
@@ -31,8 +34,9 @@ export function QuestionsPage() {
   const [params] = useSearchParams();
   const facets = readFacets(params);
   const { data: connections } = useConnections();
-  const [search, setSearch] = useState("");
-  const [deleting, setDeleting] = useState<QuestionSummary>();
+  const { folders } = useFolders();
+  const [search, setSearch] = useListSearch();
+  const { act, dialogs } = useItemActions();
   const can = (kind: QuestionKind) => connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
   // Who may write SQL may also build.
   const canCreate = can("builder");
@@ -46,6 +50,8 @@ export function QuestionsPage() {
   const all = questions.data?.questions ?? [];
   const differs = (idOf: (question: QuestionSummary) => string) => new Set(all.map(idOf)).size > 1;
 
+  const hasTags = all.some(({ tags }) => tags.length > 0);
+
   const columns: ListColumn<QuestionSummary>[] = [
     {
       header: "Name",
@@ -58,21 +64,14 @@ export function QuestionsPage() {
     // What is the same for all of them tells nothing.
     ...(differs(({ connection }) => connection.id) ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }] : []),
     ...(!hasPreview && differs(({ created_by }) => created_by.id) ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true }] : []),
+    ...(hasTags ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
   if (canCreate) {
     columns.push({
       header: "Actions",
       headerHidden: true,
-      cell: (question) =>
-        canEdit(question.kind, question.access) && (
-          <Menu
-            label={`Actions for ${question.name}`}
-            trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${question.name}`} />}
-          >
-            <MenuItem danger onSelect={() => { setDeleting(question); }}>Delete</MenuItem>
-          </Menu>
-        ),
+      cell: (item) => mayChange(item, user.role) && <ItemMenu item={item} onAct={act} />,
     });
   }
 
@@ -95,6 +94,7 @@ export function QuestionsPage() {
         )}
       </PageHeader>
       {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions listed={questions.data.questions} /></Suspense>}
+      <ActiveFilters facets={facets} folders={folders} address={params} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
           if (items.length === 0) {
@@ -109,7 +109,7 @@ export function QuestionsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter((item) => fits(item, facets) && matches(search, item.name, item.description, item.connection.name));
+          const found = items.filter((item) => fits(item, facets, folders) && matches(search, item.name, item.description, ...item.tags, item.connection.name));
           if (found.length === 0) {
             return <EmptyState title="Nothing found">No question fits the search and the filters.</EmptyState>;
           }
@@ -138,20 +138,7 @@ export function QuestionsPage() {
           ) : list;
         }}
       </ResourceView>
-      <DeleteDialog
-        kind="question"
-        item={deleting && { path: `/api/questions/${deleting.id}`, name: deleting.name }}
-        onClose={() => { setDeleting(undefined); }}
-        onDeleted={() => {
-          if (deleting !== undefined) {
-            writeDraft(user.id, deleting.id, undefined);
-            withoutQuestion(questions, deleting.id);
-          }
-          questions.reload();
-        }}
-      >
-        <p>Its cards on dashboards will say that the question is gone. This cannot be undone.</p>
-      </DeleteDialog>
+      {dialogs}
     </>
   );
 }

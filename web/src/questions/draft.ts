@@ -8,6 +8,9 @@ interface DraftOfAnyKind {
   connectionId: string;
   name: string;
   description: string;
+  tags: readonly string[];
+  /** Where it goes when it is saved as a new question. */
+  folderId?: string | undefined;
   /** All that were ever declared, also for parameters that are not in use now. */
   declarations: readonly ParameterDeclaration[];
   /** How dashboards and the page of the question show it. */
@@ -59,7 +62,7 @@ export const isNewDraft = (name: string) => Object.values(newQuestionNames).incl
 export const newKindOf = (id: string): QuestionKind | undefined =>
   (Object.keys(newQuestionNames) as QuestionKind[]).find((kind) => newQuestionNames[kind] === id);
 
-const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", declarations: [], showAs: "table" };
+const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tags: [], declarations: [], showAs: "table" };
 export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
 export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
 
@@ -104,6 +107,7 @@ function sharedOf(question: Question): DraftOfAnyKind {
     connectionId: question.connection.id,
     name: question.name,
     description: question.description,
+    tags: question.tags,
     declarations: question.parameters.map(toDeclaration),
     showAs: chart === undefined ? "table" : "chart",
     chart,
@@ -131,7 +135,9 @@ export function toQuestionInput(draft: Draft, before: Visualization = tableVisua
     ...(draft.kind === "sql" ? { sql: draft.sql } : draft.definition === undefined ? {} : { definition: fromSent(draft.definition) }),
     parameters: parametersToSend(draft),
     visualization: toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before),
+    tags: draft.tags,
     ...(draft.version === undefined ? {} : { version: draft.version }),
+    ...(draft.folderId === undefined ? {} : { folder_id: draft.folderId }),
   };
 }
 
@@ -156,7 +162,7 @@ export function parseDraft(stored: unknown): Draft | undefined {
   const draft: Draft = isBuilder ? { ...emptyBuilderDraft, ...stored } : { ...emptyDraft, ...stored };
   const texts = [draft.connectionId, draft.name, draft.description, draft.kind === "sql" ? draft.sql : ""];
   const valid = draft.kind === "sql" || draft.definition === undefined || isDefinition(draft.definition);
-  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations)) {
+  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations) || !Array.isArray(draft.tags)) {
     return undefined;
   }
   // An older version may not have had every part.

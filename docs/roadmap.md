@@ -14,7 +14,7 @@ These are the limits that you will notice first.
 
 - Reports on a schedule
 - Sign-in with SAML
-- Folders and tags for questions and dashboards
+- Personal folders, an archive and favourites
 - Dashboards inside other websites
 - Another name for the schema where Plotgres keeps its data
 

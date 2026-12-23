@@ -42,6 +42,10 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
+| `GET /api/folders` | any | |
+| `POST /api/folders`, `PATCH` and `DELETE /api/folders/{id}` | editor | |
+| `POST /api/library/move` | editor | the level to edit each question |
+| `POST /api/tags/rename` | administrator | |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
 | `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
@@ -167,6 +171,16 @@ Some filters act on cards that a person cannot see:
 - If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send, and mappings to it are ignored. It goes with the last card that it acts on.
 - An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
 - If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+
+## Folders and tags
+
+[ADR 17](adr/0017-library.md) has the reasons. `GET /api/folders` answers with all `folders`: `{"id", "name", "parent_id"}`. The first one is at the top, with `parent_id` null. It cannot be changed.
+
+- `POST /api/folders` takes `name` and `parent_id`, which is the top if it is left out. `PATCH` takes one of them or both. Names are unique in a folder, whatever their case is: 409 `folder_name_taken`. Folders are at most 4 levels deep: 422 `folder_too_deep`.
+- `DELETE /api/folders/{id}` answers 409 `folder_not_empty` if something is in it, which can be a question that you may not see. With `?contents=move`, everything in it moves to the folder above.
+- Questions and dashboards have a `folder_id` and `tags`, also in the lists. `POST` accepts both. A `PUT` accepts `tags`, which stay as they are if they are left out, and ignores `folder_id`.
+- `POST /api/library/move` puts up to 500 items into a folder, all of them or none: `{"folder_id": "…", "items": [{"kind": "question", "id": "…"}, {"kind": "dashboard", "id": "…"}]}`.
+- An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
 
 ## Built questions
 
@@ -390,9 +404,9 @@ The answers have the same fields, and these:
 }
 ```
 
-- `actor` is null if nobody was signed in. `target` is null if it is the actor, and also after a failed sign-in with an unknown email. The email itself is not recorded.
+- `actor` is null if nobody was signed in. `target` is null if it is the actor, and also for a renamed tag and after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert, and the method and channels for Slack.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert, a renamed `tag`, and the method and channels for Slack.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `connection`, `slack`, `export` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `connection`, `slack`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

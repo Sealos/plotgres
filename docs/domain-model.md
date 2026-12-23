@@ -18,6 +18,9 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
 | **Dashboard** | An arrangement of cards. |
+| **Library** | All questions and dashboards, in folders. |
+| **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
+| **Tag** | A word on questions and dashboards, across folders. |
 | **Card** | A question or a text block placed on a dashboard. |
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
 | **Share link** | A revocable secret URL that shows one dashboard without signing in. |
@@ -47,6 +50,9 @@ erDiagram
     QUESTION ||--o{ PARAMETER : declares
     QUESTION ||--|| VISUALIZATION : "drawn as"
     DASHBOARD ||--o{ CARD : contains
+    FOLDER |o--o{ FOLDER : contains
+    FOLDER ||--o{ QUESTION : holds
+    FOLDER ||--o{ DASHBOARD : holds
     QUESTION |o--o{ CARD : "shown in"
     DASHBOARD ||--o{ FILTER : declares
     FILTER ||--o{ FILTER_MAPPING : feeds
@@ -75,7 +81,9 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at. One for each user and issuer |
 | `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, source_version |
 | `connection_grants` | connection_id, user_id, access |
-| `questions` | connection_id, name, description, kind (`sql` or `builder`), sql, version, query_version, created_by |
+| `folders` | parent_id (null only for the one at the top), name |
+| `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
+| `questions` | connection_id, folder_id, name, description, kind (`sql` or `builder`), sql, version, query_version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
 | `builder_sources` | question_id, alias, schema_name, table_name, row_limit |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
@@ -86,7 +94,7 @@ All tables live in the `plotgres` schema of the metadata database. Primary keys 
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
 | `visualization_series` | question_id, position, column_name, label, color |
-| `dashboards` | name, description, refresh_seconds, version, created_by |
+| `dashboards` | folder_id, name, description, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
@@ -124,6 +132,7 @@ Rules that the schema alone does not express:
 - The results of questions with a schedule are stored, encrypted. No others are: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
 - `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
+- Folders make a tree of at most 4 levels below the one at the top. Everyone who changes it waits for the others. See [ADR 17](adr/0017-library.md).
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. Deleting a question that is on a dashboard leaves a card that says so, without its title.
 
@@ -150,6 +159,10 @@ The effective access level of a user on a connection is the grant if there is on
 | Make an alert on a question, try and change one's own | `view` on the connection. Every check needs it too |
 | Mute, pause and delete one's own alerts | any user |
 | Create, rename and delete dashboards; arrange, retitle and remove cards; edit text cards | editor |
+| See the folders | any user |
+| Create, rename, move and delete folders | editor |
+| Move something to another folder, change its tags | whoever may edit it |
+| Rename and merge tags | administrator |
 | Add a question to a dashboard | editor with `view` on the question's connection |
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user |

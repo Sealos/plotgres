@@ -2,23 +2,25 @@ import { lazy, Suspense, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { DashboardSummary } from "../api/types";
+import { ActiveFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
-import { DeleteDialog } from "../app/DeleteDialog";
-import { fits, readFacets, useDashboards } from "../app/library";
+import { ItemMenu, useItemActions } from "../app/ItemActions";
+import { fits, readFacets, useDashboards, useFolders } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { groupByRecent, readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
+import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
-import { hasDrafts, writeDraft } from "../session/drafts";
+import { useListSearch } from "../app/useListSearch";
+import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Button, EmptyState, IconButton, type ListColumn, ListTable, Menu, MenuItem, useWide } from "../ui";
+import { Button, EmptyState, type ListColumn, ListTable, useWide } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { DashboardDialog } from "./DashboardDialog";
-import { dashboardDraftName } from "./draft";
 
 // Few people have some, and it needs all that a dashboard can be.
 const UnlistedDashboards = lazy(async () => ({ default: (await import("./UnsavedDashboard")).UnlistedDashboards }));
@@ -30,15 +32,18 @@ export function DashboardsPage() {
   const dashboards = useDashboards();
   const [params] = useSearchParams();
   const facets = readFacets(params);
-  const [search, setSearch] = useState("");
+  const { folders } = useFolders();
+  const [search, setSearch] = useListSearch();
   const wide = useWide();
   const [creating, setCreating] = useState(false);
-  const [deleting, setDeleting] = useState<DashboardSummary>();
+  const { act, dialogs } = useItemActions();
   const canEdit = user.role !== "viewer";
   const needsConnection = user.role === "administrator" && connections?.connections.length === 0;
 
   const [recent] = useState(() => readRecent(user.id));
   const hasAuthors = new Set(dashboards.data?.dashboards.map(({ created_by }) => created_by.id)).size > 1;
+
+  const hasTags = dashboards.data?.dashboards.some(({ tags }) => tags.length > 0) === true;
 
   const columns: ListColumn<DashboardSummary>[] = [
     {
@@ -47,20 +52,14 @@ export function DashboardsPage() {
     },
     // What is the same for all of them tells nothing.
     ...(hasAuthors ? [{ header: "Author", cell: ({ created_by }: DashboardSummary) => created_by.name, wideOnly: true }] : []),
+    ...(hasTags ? [{ header: "Tags", cell: ({ tags }: DashboardSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
   if (canEdit) {
     columns.push({
       header: "Actions",
       headerHidden: true,
-      cell: (dashboard) => (
-        <Menu
-          label={`Actions for ${dashboard.name}`}
-          trigger={(props) => <IconButton {...props} icon="more" label={`Actions for ${dashboard.name}`} />}
-        >
-          <MenuItem danger onSelect={() => { setDeleting(dashboard); }}>Delete</MenuItem>
-        </Menu>
-      ),
+      cell: (item) => <ItemMenu item={item} onAct={act} />,
     });
   }
 
@@ -78,6 +77,7 @@ export function DashboardsPage() {
         )}
       </PageHeader>
       {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards listed={dashboards.data.dashboards} /></Suspense>}
+      <ActiveFilters facets={facets} folders={folders} address={params} />
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {
           if (items.length === 0) {
@@ -96,7 +96,7 @@ export function DashboardsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter((item) => fits(item, facets) && matches(search, item.name, item.description));
+          const found = items.filter((item) => fits(item, facets, folders) && matches(search, item.name, item.description, ...item.tags));
           return (
             <>
               {found.length === 0 ? (
@@ -109,19 +109,7 @@ export function DashboardsPage() {
         }}
       </ResourceView>
       <DashboardDialog open={creating} onClose={() => { setCreating(false); }} />
-      <DeleteDialog
-        kind="dashboard"
-        item={deleting && { path: `/api/dashboards/${deleting.id}`, name: deleting.name }}
-        onClose={() => { setDeleting(undefined); }}
-        onDeleted={() => {
-          if (deleting !== undefined) {
-            writeDraft(user.id, dashboardDraftName(deleting.id), undefined);
-          }
-          dashboards.reload();
-        }}
-      >
-        <p>Its questions stay. The arrangement and its texts are lost, which cannot be undone.</p>
-      </DeleteDialog>
+      {dialogs}
     </>
   );
 }

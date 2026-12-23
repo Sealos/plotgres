@@ -1,0 +1,165 @@
+import { useState } from "react";
+
+import { describeError, toFormErrors } from "../api/failures";
+import { toApiError } from "../api/failures";
+import type { Folder } from "../api/types";
+import { deepest, folderOptions, isWithin, nameOfFolder, pathTo, topFolder } from "../app/folders";
+import { useFolders, useKnownTags } from "../app/library";
+import { useReloadLibrary } from "../app/moving";
+import { useSession } from "../session/session";
+import { Button, ConfirmDialog, Dialog, Form, type FormErrors, requireFields, Select, TextField, textOf, useToast } from "../ui";
+
+export type FolderAction = "create" | "rename" | "move" | "delete" | "tags";
+
+interface FolderDialogsProps {
+  action: FolderAction;
+  /** The one that is open. A new one goes into it. */
+  folder: Folder;
+  open: boolean;
+  onClose: () => void;
+  /** Called with the folder to show next. */
+  onLeave: (id: string) => void;
+}
+
+const titles: Record<Exclude<FolderAction, "delete">, (name: string) => string> = {
+  create: () => "New folder",
+  rename: (name) => `Rename ${name}`,
+  move: (name) => `Move ${name}`,
+  tags: () => "Rename or merge a tag",
+};
+
+export function FolderDialogs({ action, folder, open, onClose, onLeave }: FolderDialogsProps) {
+  return (
+    <>
+      <DeleteFolder folder={folder} open={open && action === "delete"} onClose={onClose} onLeave={onLeave} />
+      <Dialog open={open && action !== "delete"} title={action === "delete" ? "" : titles[action](folder.name)} onClose={onClose}>
+        {action === "tags" ? <TagForm onClose={onClose} /> : <FolderForm action={action} folder={folder} onClose={onClose} />}
+      </Dialog>
+    </>
+  );
+}
+
+function FolderForm({ action, folder, onClose }: Omit<FolderDialogsProps, "onLeave" | "open">) {
+  const { api } = useSession();
+  const { folders } = useFolders();
+  const reload = useReloadLibrary();
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+  // Those that could take it. The server knows how much is inside of it.
+  const places = folders.filter(({ id }) => pathTo(folders, id).length <= deepest && (action === "create" || !isWithin(folders, folder.id, id)));
+
+  async function submit(values: FormData) {
+    const name = textOf(values, "name").trim();
+    const parent = textOf(values, "folder");
+    setPending(true);
+    try {
+      if (action === "create") {
+        await api.request("/api/folders", { method: "POST", body: { name, parent_id: parent } });
+      } else {
+        await api.request(`/api/folders/${folder.id}`, { method: "PATCH", body: action === "rename" ? { name } : { parent_id: parent } });
+      }
+      reload();
+      onClose();
+    } catch (error) {
+      const field = action === "move" ? "folder" : "name";
+      setErrors(toFormErrors(error, { invalid_name: "name", folder_name_taken: field, folder_too_deep: "folder", unknown_folder: "folder", folder_in_itself: "folder" }));
+      setPending(false);
+    }
+  }
+
+  return (
+    <Form
+      pending={pending}
+      errors={errors}
+      validate={(values) => (action === "move" ? {} : requireFields(values, { name: "Give the folder a name, for example Sales." }))}
+      onSubmit={(values) => { void submit(values); }}
+    >
+      {action !== "move" && <TextField name="name" label="Name" autoComplete="off" defaultValue={action === "create" ? "" : folder.name} data-autofocus />}
+      {action !== "rename" && (
+        <Select
+          name="folder"
+          label="Inside of"
+          defaultValue={action === "create" ? (places.some(({ id }) => id === folder.id) ? folder.id : topFolder) : (folder.parent_id ?? topFolder)}
+          options={folderOptions(places)}
+          hint={`Folders can be ${String(deepest)} levels deep.`}
+        />
+      )}
+      <div>
+        <Button type="submit" variant="primary" pending={pending}>{action === "create" ? "Create folder" : action === "rename" ? "Rename" : "Move"}</Button>{" "}
+        <Button variant="quiet" onClick={onClose}>Cancel</Button>
+      </div>
+    </Form>
+  );
+}
+
+function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProps, "action">) {
+  const { api } = useSession();
+  const { folders } = useFolders();
+  const reload = useReloadLibrary();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  const parent = folder.parent_id ?? topFolder;
+
+  async function remove() {
+    setPending(true);
+    try {
+      await api.request(`/api/folders/${folder.id}?contents=move`, { method: "DELETE" });
+      toast("success", `The folder ${folder.name} was deleted.`);
+      setPending(false);
+      onLeave(parent);
+      onClose();
+      reload();
+    } catch (failure) {
+      setError(describeError(failure));
+      setPending(false);
+    }
+  }
+
+  return (
+    <ConfirmDialog open={open} danger title={`Delete the folder ${folder.name}?`} confirmLabel="Delete folder" pending={pending} error={error} onCancel={() => { setError(undefined); onClose(); }} onConfirm={() => { void remove(); }}>
+      <p>Everything in it moves to {nameOfFolder(folders, parent)}, also questions that you may not see.</p>
+    </ConfirmDialog>
+  );
+}
+
+/** For administrators: a tag gets another name everywhere, or becomes one with another tag. */
+function TagForm({ onClose }: { onClose: () => void }) {
+  const { api } = useSession();
+  const known = useKnownTags();
+  const reload = useReloadLibrary();
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<FormErrors>();
+  /** The name that another tag has, for which the person has to press again. */
+  const [taken, setTaken] = useState<string>();
+
+  async function submit(values: FormData) {
+    const [from, to] = [textOf(values, "from"), textOf(values, "to").trim().toLowerCase()];
+    setPending(true);
+    try {
+      await api.request("/api/tags/rename", { method: "POST", body: { from, to, merge: taken === to } });
+      toast("success", taken === to ? `${from} is a part of ${to} now.` : `${from} is called ${to} now.`);
+      reload();
+      onClose();
+    } catch (error) {
+      setTaken(toApiError(error).code === "tag_exists" ? to : undefined);
+      setErrors(toFormErrors(error, { tag_exists: "to", invalid_tags: "to", not_found: "from" }));
+      setPending(false);
+    }
+  }
+
+  if (known.length === 0) {
+    return <p>Nothing has a tag yet.</p>;
+  }
+  return (
+    <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { to: "Enter the new name." })} onSubmit={(values) => { void submit(values); }}>
+      <Select name="from" label="Tag" options={known.map((tag) => ({ value: tag, label: tag }))} />
+      <TextField name="to" label="New name" autoComplete="off" suggestions={known} hint="With the name of another tag, the two become one." onChange={() => { setTaken(undefined); }} />
+      <div>
+        <Button type="submit" variant="primary" pending={pending}>{taken === undefined ? "Rename" : "Merge the two tags"}</Button>{" "}
+        <Button variant="quiet" onClick={onClose}>Cancel</Button>
+      </div>
+    </Form>
+  );
+}

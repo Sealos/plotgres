@@ -1,8 +1,10 @@
 import { useState } from "react";
 
 import { toFormErrors } from "../api/failures";
+import { FolderField } from "../app/FolderField";
 import { useLatest } from "../app/late";
 import { visualizationNames } from "../app/library";
+import { TagsField, tagsOf } from "../app/TagsField";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf } from "../ui";
 import type { Draft } from "./draft";
 import type { NamedChartSpec } from "./visualization";
@@ -11,6 +13,8 @@ interface QuestionDialogProps<D extends Draft> {
   open: boolean;
   title: string;
   draft: D;
+  /** Whether it becomes a new question, which needs a place. */
+  isNew: boolean;
   /** What is chosen at first. */
   shownAs: D["showAs"];
   /** The chart that would be saved. Without one it can only be a table. */
@@ -31,7 +35,7 @@ export function QuestionDialog<D extends Draft>({ open, title, onClose, ...props
   );
 }
 
-function QuestionForm<D extends Draft>({ draft, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps<D>, "open" | "title">) {
+function QuestionForm<D extends Draft>({ draft, isNew, shownAs, chart, saving, onSave, onClose }: Omit<QuestionDialogProps<D>, "open" | "title">) {
   const [submitted, setSubmitted] = useState(false);
   const pending = submitted || saving;
   const [errors, setErrors] = useState<FormErrors>();
@@ -49,6 +53,8 @@ function QuestionForm<D extends Draft>({ draft, shownAs, chart, saving, onSave, 
           ...draft,
           name: textOf(values, "name").trim(),
           description: textOf(values, "description").trim(),
+          tags: tagsOf(values),
+          ...(isNew ? { folderId: textOf(values, "folder") } : {}),
           showAs,
           chart,
         })
@@ -59,7 +65,7 @@ function QuestionForm<D extends Draft>({ draft, shownAs, chart, saving, onSave, 
             }
           })
           .catch((error: unknown) => {
-            setErrors(toFormErrors(error, { invalid_name: "name", invalid_description: "description" }));
+            setErrors(toFormErrors(error, { invalid_name: "name", invalid_description: "description", unknown_folder: "folder", invalid_tags: "tags" }));
           })
           .finally(() => { setSubmitted(false); });
       }}
@@ -67,6 +73,8 @@ function QuestionForm<D extends Draft>({ draft, shownAs, chart, saving, onSave, 
       <FormFields saving={pending}>
         <TextField name="name" label="Name" autoComplete="off" defaultValue={draft.name} data-autofocus />
         <TextArea name="description" label="Description" optional rows={2} defaultValue={draft.description} />
+        {isNew && <FolderField />}
+        <TagsField defaultValue={draft.tags} />
         <Select
           name="showAs"
           label="Show it as"
