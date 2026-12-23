@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useId } from "react";
 
-import { type ChoiceSource, dependentsOf, type LoadList, sourceFor, stillOffered } from "../sql/choices";
+import { type ChoiceSource, type LoadList, sourceFor } from "../sql/choices";
 import {
   canBeSeveral,
   canHaveList,
@@ -15,21 +15,26 @@ import { Checkbox, Select, TextField } from "../ui";
 import { ListField } from "./ListField";
 import styles from "./Parameters.module.css";
 import { PeriodField } from "./PeriodField";
+import { useDependents } from "./useDependents";
 
 interface ParameterInputsProps {
   parameters: readonly ParameterDeclaration[];
   /** What was entered so far, by name. */
   values: ParameterInput;
-  /** Also gets the name of the parameter that changed. */
-  onChange: (values: ParameterInput, name: string) => void;
+  /** Gets every letter. */
+  onChange: (values: ParameterInput) => void;
+  /** Gets the values once one was chosen, or typed and then left. Those that are only half typed are as they were before. */
+  onCount?: ((values: ParameterInput) => void) | undefined;
+  /** Changes when the values were put back from outside, also if they look the same. */
+  round?: number;
   /** Messages by name, from resolveParameters. */
   problems?: Readonly<Record<string, string>> | undefined;
   /** Notes below the fields, such as the days that a period means, by name. */
   hints?: Readonly<Record<string, string>> | undefined;
   /** Asks for the lists of the parameters that have one. */
   loadList?: LoadList | undefined;
-  /** Enter in a field. */
-  onSubmit: () => void;
+  /** Enter in a field. The values are already those of the last onChange. */
+  onSubmit: (values: ParameterInput) => void;
   /** What the fields are, for people who cannot see them. */
   label?: string;
   /** Buttons after the fields, one of which submits. The fields then take several lines on a phone. */
@@ -104,55 +109,9 @@ export function ValueField({ name, label, type, value, fallback = null, optional
   );
 }
 
-/**
- * Changes a value, and then takes away what the lists that depend on it do not offer any more: a
- * city of another country would find nothing. A note below the field says so.
- */
-function useDependents(parameters: readonly ParameterDeclaration[], values: ParameterInput, onChange: ParameterInputsProps["onChange"], loadList: LoadList | undefined) {
-  const [notes, setNotes] = useState<Readonly<Record<string, string>>>({});
-  const latest = useRef({ parameters, values, onChange, loadList });
-  useEffect(() => { latest.current = { parameters, values, onChange, loadList }; });
-  const checks = useRef(new Map<string, AbortController>());
-  useEffect(() => {
-    const running = checks.current;
-    return () => { running.forEach((check) => { check.abort(); }); };
-  }, []);
-
-  const change = (name: string, value: string) => {
-    const next = { ...latest.current.values, [name]: value };
-    latest.current.values = next;
-    checks.current.get(name)?.abort();
-    setNotes((before) => Object.fromEntries(Object.entries(before).filter(([other]) => other !== name)));
-    latest.current.onChange(next, name);
-    for (const dependent of dependentsOf(name, parameters, next)) {
-      const source = sourceFor(dependent, parameters, next, loadList);
-      const text = next[dependent.name] ?? "";
-      if (source === undefined) {
-        continue;
-      }
-      checks.current.get(dependent.name)?.abort();
-      const controller = new AbortController();
-      checks.current.set(dependent.name, controller);
-      stillOffered(source, text, dependent.multiple === true, controller.signal).then(({ kept, gone }) => {
-        if (controller.signal.aborted || gone.length === 0) {
-          return;
-        }
-        change(dependent.name, dependent.multiple === true ? writeList(kept) : "");
-        const names = gone.slice(0, 3).join(", ") + (gone.length > 3 ? ` and ${String(gone.length - 3)} more` : "");
-        // Without a value, the answer can be about much more than before.
-        const left = kept.length > 0 ? "" : dependent.defaultValue === null ? " It has no value now." : " It has its default now.";
-        setNotes((before) => ({ ...before, [dependent.name]: `Taken away, because the list does not have it any more: ${names}.${left}` }));
-      }, () => {
-        // Then the values stay, and the answer shows what they find.
-      });
-    }
-  };
-  return { notes, change };
-}
-
 /** One field for the value of each parameter, in a line. Enter submits. */
-export function ParameterInputs({ parameters, values, onChange, problems, hints = {}, loadList, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
-  const { notes, change } = useDependents(parameters, values, onChange, loadList);
+export function ParameterInputs({ parameters, values, onChange, onCount, round, problems, hints = {}, loadList, onSubmit, label = "Parameters", actions }: ParameterInputsProps) {
+  const { notes, counting, change, leave, submit } = useDependents({ parameters, values, onChange, onCount, onSubmit, loadList, round });
   return (
     <form
       noValidate
@@ -161,7 +120,12 @@ export function ParameterInputs({ parameters, values, onChange, problems, hints 
       data-wrap={actions !== undefined || undefined}
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit();
+        submit();
+      }}
+      onBlur={({ target }) => {
+        if (target instanceof HTMLInputElement) {
+          leave();
+        }
       }}
     >
       {parameters.map((parameter) => {
@@ -174,13 +138,13 @@ export function ParameterInputs({ parameters, values, onChange, problems, hints 
             label={labelOf(parameter)}
             type={type}
             multiple={multiple}
-            source={sourceFor(parameter, parameters, values, loadList)}
+            source={sourceFor(parameter, parameters, counting, loadList)}
             value={Object.hasOwn(values, name) ? (values[name] ?? "") : ""}
             fallback={defaultValue}
             optional={!required && defaultValue === null}
             error={problems !== undefined && Object.hasOwn(problems, name) ? problems[name] : undefined}
             hint={(Object.hasOwn(notes, name) ? notes[name] : undefined) ?? (Object.hasOwn(hints, name) ? hints[name] : undefined)}
-            onChange={(value) => { change(name, value); }}
+            onChange={(value) => { change(parameter, value); }}
           />
         );
       })}

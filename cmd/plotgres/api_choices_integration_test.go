@@ -230,6 +230,18 @@ func TestListsNeedTheAccessOfWhoAsks(t *testing.T) {
 		}
 	}
 	refused("without access")
+	// The rest of the dashboard works for them, and says what is wrong with the filter.
+	for index := range 2 {
+		viewer.send("POST", filterPath(index), object{}).wantError(http.StatusUnprocessableEntity, "choices_failed")
+	}
+	strict := a.admin.send("POST", "/api/dashboards", object{"name": "Strict", "cards": []object{with(cardFor(a.question(open, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})), "mappings", feeds("city", "column"))},
+		"filters": []object{with(filter("column", "text"), "default_value", "Rome", "choices", fromColumn("city", "connection_id", secret, "only", true))}}).want(http.StatusCreated).decode()
+	if got := viewer.rowOf(runPath(strict, cardsOf(strict)[0]), object{}); got != "Rome" {
+		t.Errorf("the default gives %s", got)
+	}
+	if got := viewer.send("POST", runPath(strict, cardsOf(strict)[0]), object{"filters": object{"column": "Bonn"}}); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "only the default works for you") {
+		t.Errorf("without the list: %d %s", got.status, got.body)
+	}
 	a.grant(secret, viewer, access.View)
 	for _, path := range paths {
 		if got := viewer.send("POST", path, object{}).listed("choices"); got != "Berlin Bonn Milan Paris Rome" {

@@ -1,5 +1,5 @@
 import type { ParameterDeclaration, ParameterInput } from "./parameters";
-import { readList, type SentValue, toSentValue } from "./several";
+import { type SentValue, toSentValue } from "./several";
 
 /** A value to choose, with what people read instead of it. */
 export interface Choice {
@@ -31,6 +31,8 @@ export interface FoundChoices {
   choices: readonly Choice[];
   /** Those of the asked values that are in the list, with their labels. */
   selected: readonly Choice[];
+  /** Those of which nobody knows, because the list is too long. */
+  unchecked?: readonly string[];
   /** Whether there are more than these. */
   more: boolean;
 }
@@ -61,7 +63,8 @@ function findIn(all: readonly Choice[], { search, selected }: ListSearch): Found
   const named = all.map(({ value, label }) => ({ value, label: label === "" ? value : label }));
   const wanted = search.toLowerCase();
   return {
-    choices: named.filter(({ value, label }) => value.toLowerCase().includes(wanted) || label.toLowerCase().includes(wanted)),
+    choices: named.filter(({ value, label }) => value.toLowerCase().includes(wanted) || label.toLowerCase().includes(wanted))
+      .sort((a, b) => (search === "" ? 0 : distance(a, search) - distance(b, search))),
     selected: named.filter(({ value }) => selected.includes(value)),
     more: false,
   };
@@ -102,14 +105,42 @@ export function sourceFor(
   };
 }
 
-/** The parameters that have a value and whose lists depend on another one. */
-export const dependentsOf = (name: string, all: readonly ParameterDeclaration[], values: ParameterInput): readonly ParameterDeclaration[] =>
-  all.filter((other) => other.choices?.depends_on?.some(({ on }) => on === name) === true && Object.hasOwn(values, other.name) && values[other.name] !== "");
+/** The parameters whose lists depend on these, directly or through others. Each one comes after those that it depends on. */
+export function dependentsInOrder(names: readonly string[], all: readonly ParameterDeclaration[]): readonly ParameterDeclaration[] {
+  const found: ParameterDeclaration[] = [];
+  const seen = new Set<ParameterDeclaration>();
+  const visit = (name: string) => {
+    for (const other of all) {
+      if (!seen.has(other) && other.choices?.depends_on?.some(({ on }) => on === name) === true) {
+        seen.add(other);
+        visit(other.name);
+        found.unshift(other);
+      }
+    }
+  };
+  // From the last one, because each of them puts what it finds before the rest.
+  [...names].reverse().forEach(visit);
+  return found;
+}
 
-/** What is left of the values of a parameter in its list, and what is not in it any more. */
-export async function stillOffered(source: ChoiceSource, text: string, multiple: boolean, signal: AbortSignal): Promise<{ kept: readonly string[]; gone: readonly string[] }> {
-  const chosen = multiple ? readList(text) : [text];
-  const { selected } = await source.load({ search: "", selected: chosen, refresh: false }, signal);
+/** Which of these values a list has, which it does not have, and of which that cannot be known. */
+export async function stillOffered(source: ChoiceSource, values: readonly string[], signal: AbortSignal) {
+  const { selected, unchecked = [] } = await source.load({ search: "", selected: values, refresh: false }, signal);
   const isThere = (value: string) => selected.some((choice) => choice.value === value);
-  return { kept: chosen.filter(isThere), gone: chosen.filter((value) => !isThere(value)) };
+  return { gone: values.filter((value) => !isThere(value) && !unchecked.includes(value)), unchecked };
+}
+
+/**
+ * How far a choice is from what somebody typed: 0 for the value itself, 1 for its label, 2 for either of them in
+ * another case, and otherwise 3. The server sorts in the same way.
+ */
+export function distance({ value, label }: Choice, typed: string): number {
+  if (value === typed) {
+    return 0;
+  }
+  if (label === typed) {
+    return 1;
+  }
+  const wanted = typed.toLowerCase();
+  return value.toLowerCase() === wanted || label.toLowerCase() === wanted ? 2 : 3;
 }

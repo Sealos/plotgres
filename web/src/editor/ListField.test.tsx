@@ -95,6 +95,57 @@ describe("one value from a list", () => {
   });
 });
 
+describe("an exact match", () => {
+  const numbers = ["15", "25", "5"].map((value) => ({ value, label: value }));
+
+  it("comes first, so that Enter chooses it", async () => {
+    const { onChange, names, type, press } = await open({ source: { ...sourceOf(numbers), hasLabels: false }, type: "integer" });
+    type("5");
+    await waitFor(() => { expect(names()).toEqual(["5", "15", "25"]); });
+    press("Enter");
+    await waitFor(() => { expect(onChange.mock.calls).toEqual([["5"]]); });
+  });
+
+  it("comes first by its label, and what was typed can be used all the same", async () => {
+    const countries = [{ value: "JP", label: "Japan" }, { value: "7", label: "an" }];
+    const { onChange, names, type } = await open({ source: sourceOf(countries) });
+    type("an");
+    await waitFor(() => { expect(names()).toEqual(["an7", "JapanJP", "Use “an”"]); });
+    fireEvent.click(screen.getByRole("option", { name: "Use “an”" }));
+    expect(onChange.mock.calls).toEqual([["an"]]);
+  });
+
+  it("is found although a long list does not show it", async () => {
+    const source = sourceOf(numbers, { only: true });
+    source.load.mockImplementation(({ search, selected }) => Promise.resolve({ choices: numbers.slice(0, search === "" ? 3 : 2), selected: numbers.filter(({ value }) => selected.includes(value)), more: true }));
+    const { onChange, names, type, press } = await open({ source });
+    type("5");
+    await waitFor(() => { expect(names()).toEqual(["5", "15", "25"]); });
+    press("Enter");
+    await waitFor(() => { expect(onChange.mock.calls).toEqual([["5"]]); });
+  });
+
+  it("counts for the keys that run too", async () => {
+    const { onChange, names, type, search } = await open({ source: sourceOf(countries) });
+    type("Italy");
+    await waitFor(() => { expect(names()[0]).toBe("ItalyIT"); });
+    fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
+    expect(onChange.mock.calls).toEqual([["IT"]]);
+  });
+
+  it("can be used if a list that allows nothing else is too long to know it", async () => {
+    const source = sourceOf([], { only: true });
+    source.load.mockImplementation(({ selected }) => Promise.resolve({ choices: [], selected: [], unchecked: selected, more: true }));
+    const { onChange, names, type, press } = await open({ source, value: "9" });
+    expect(await screen.findByText("The list is too long to check whether it has 9.")).toBeDefined();
+    type("5");
+    await waitFor(() => { expect(names()).toEqual(["Use “5”"]); });
+    expect(screen.getByText("The list is too long to search all of it.")).toBeDefined();
+    press("Enter");
+    await waitFor(() => { expect(onChange.mock.calls).toEqual([["5"]]); });
+  });
+});
+
 describe("several values", () => {
   it("count together when the list closes", async () => {
     const { button, names, press, onChange, type, active } = await open({ source: sourceOf(countries), multiple: true, value: '["IT"]' });

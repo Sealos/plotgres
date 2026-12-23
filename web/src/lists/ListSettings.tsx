@@ -60,7 +60,7 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
           <Checkbox
             name={`${name}-only`}
             label="Only values of this list"
-            hint="Every other value is refused. Without it, people can also type one."
+            hint={hintFor(choices, connectionId === undefined)}
             checked={choices.only === true}
             onChange={(event) => { change({ only: event.target.checked }); }}
           />
@@ -68,6 +68,19 @@ export function ListSettings({ parameter: { name, choices }, others, connectionI
       )}
     </fieldset>
   );
+}
+
+/** What it means that only the values of the list count, also for people who cannot see where they come from. */
+function hintFor({ from }: Choices, isFilter: boolean): string {
+  const other = "Every other value is refused. Without it, people can also type one.";
+  switch (from) {
+    case "question":
+      return `${other} People who cannot see that question then have only the default.`;
+    case "column":
+      return isFilter ? `${other} People without access to that connection then have only the default.` : other;
+    default:
+      return other;
+  }
 }
 
 const separator = " = ";

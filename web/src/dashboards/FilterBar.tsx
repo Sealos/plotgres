@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 
 import { ParameterInputs } from "../editor/Parameters";
 import type { LoadList } from "../sql/choices";
-import { isChosen, labelOf, type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
+import { labelOf, type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
 import { describeValue } from "../sql/values";
 import { Button, Icon, useWide } from "../ui";
 import styles from "./FilterBar.module.css";
@@ -42,12 +42,19 @@ export function FilterBar({ filters, values, expensive, hints, loadList, onApply
   const [open, setOpen] = useState(false);
   const [fields, setFields] = useState(values);
   const [applied, setApplied] = useState(values);
+  /** What this bar asked for last, which is then in the address. */
+  const [sent, setSent] = useState<ParameterInput>();
+  const [round, setRound] = useState(0);
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   if (!sameValues(applied, values)) {
-    // The address changed, for example with the Back button.
     setApplied(values);
-    setFields(values);
-    setProblems(undefined);
+    setSent(undefined);
+    if (sent === undefined || !sameValues(sent, values)) {
+      // The address changed, for example with the Back button. What it has is shown as it is.
+      setFields(values);
+      setProblems(undefined);
+      setRound(round + 1);
+    }
   }
   const inAddress = Object.fromEntries(
     filters.flatMap((filter) => {
@@ -62,12 +69,14 @@ export function FilterBar({ filters, values, expensive, hints, loadList, onApply
     const resolved = resolveParameters(filters, next);
     setProblems(resolved.ok ? undefined : resolved.problems);
     if (resolved.ok && !sameValues(entered(next), entered(values))) {
+      setSent(entered(next));
       onApply(entered(next));
     }
   };
   const reset = () => {
     setFields({});
     setProblems(undefined);
+    setRound(round + 1);
     if (Object.keys(values).length > 0) {
       onApply({});
     }
@@ -79,14 +88,7 @@ export function FilterBar({ filters, values, expensive, hints, loadList, onApply
     return value === "" ? [] : [`${labelOf(filter)}: ${describeValue(filter, value)}`];
   }).join(" · ");
   return (
-    <div
-      className={styles.bar}
-      onBlur={({ target }) => {
-        if (!expensive && changed && target instanceof HTMLInputElement) {
-          apply(fields);
-        }
-      }}
-    >
+    <div className={styles.bar}>
       {collapses && (
         <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={id} onClick={() => { setOpen(!open); }}>
           <Icon name="filter" />
@@ -101,17 +103,14 @@ export function FilterBar({ filters, values, expensive, hints, loadList, onApply
           values={fields}
           hints={hints}
           loadList={loadList}
-          onChange={(next, name) => {
+          round={round}
+          onChange={(next) => {
             setFields(next);
-            const filter = filters.find((other) => other.name === name);
-            if (!expensive && filter !== undefined && isChosen(filter)) {
-              apply(next);
-            } else if (problems !== undefined) {
-              setProblems(undefined);
-            }
+            setProblems(undefined);
           }}
+          onCount={expensive ? undefined : apply}
           problems={problems ?? inAddress}
-          onSubmit={() => { apply(fields); }}
+          onSubmit={apply}
           actions={
             <>
               {expensive ? <Button type="submit" variant={changed ? "primary" : "secondary"}>Apply</Button> : <button type="submit" hidden />}

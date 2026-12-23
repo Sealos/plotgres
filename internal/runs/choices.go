@@ -70,7 +70,7 @@ const listBusy = "choices_unavailable"
 
 var (
 	errNoList     = server.Invalid("choices_failed", "This list does not exist any more. Someone who can edit it can choose another one.")
-	errListHidden = server.Invalid("choices_failed", "You cannot see the question that gives this list.")
+	errListHidden = server.Invalid("choices_failed", "You have no access to where this list comes from, so you do not get its values.")
 	errListBroken = server.Invalid("choices_failed", "This list does not work any more, because the database or the question behind it changed. Someone who can edit it can repair it.")
 )
 
@@ -253,7 +253,7 @@ func (s *Service) checkListed(r *http.Request, owner listOwner, all []parameters
 			found, unchecked, err = l.lookUp(value)
 		}
 		if errors.Is(err, errListHidden) {
-			return server.Invalid(errListHidden.Code, fmt.Sprintf("You cannot see the question that gives the list of %s, and only values of that list are accepted. So only the default works for you.", p.Name))
+			return server.Invalid(errListHidden.Code, fmt.Sprintf("You have no access to where the list of %s comes from, and only values of that list are accepted. So only the default works for you.", p.Name))
 		}
 		if err != nil {
 			return listError(err)
@@ -395,6 +395,9 @@ func (s *Service) openList(r *http.Request, owner listOwner, p parameters.Parame
 			return s.columnList(r, owner, p, given, in, limit, refresh)
 		}
 		loaded, err := open(asked{}, loadedChoices)
+		if owner.questionID == "" && owner.level == access.View && errors.Is(err, access.ErrNotFound) {
+			return nil, errListHidden // The dashboard is there all the same.
+		}
 		if err != nil {
 			return nil, err
 		}
