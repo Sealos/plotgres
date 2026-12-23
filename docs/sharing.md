@@ -22,6 +22,7 @@ Read [what a public link means for your data](security.md#public-links) first.
 Editors and administrators can make one, if they have access to every card that it would show. Under **Share**, choose the whole dashboard or one card, and when the link ends. Then copy the link. **It is shown only once**, because Plotgres keeps only a hash of it. If you lose it, make a new one.
 
 - Everybody who has the link sees the texts, the charts and the tables, and can change the filters. They see later changes of the dashboard too, so it is marked as **Public** for everyone who can edit it.
+- **Of a table they can read all columns.** Of a chart, a key figure and a pivot table they get only the columns that it draws, but all rows of them. So leave out of the question of a table what is not for everybody. A chart that names a column which its result does not have shows nothing.
 - They do not see the SQL, the names of your databases or who made what, and cannot export. Descriptions of questions are left out too.
 - **The link runs with your access**, as it is at that time. Cards that you lose access to disappear. The link stops if nothing is left, if you are deactivated, or if you are not an editor any more. If that is given back to you, it works again, unless somebody withdrew it.
 - **A private dashboard has no public link.** If the dashboard is moved to a personal folder or to the archive, its links stop at once, and work again when it is shared or restored. A question in the archive disappears from it without a word.
@@ -35,6 +36,8 @@ Many people can look at the same time, so their queries have [small limits](#lim
 
 1. An administrator adds the address of the site to **Sites that may show them in a frame**, for example `https://intranet.example.com`. It has no path, and a `*` is not possible. Each host counts by itself, also a subdomain. `PLOTGRES_EMBED_ORIGINS` does the same outside of the app.
 2. Make a public link. Below it is the **Code for another site**. Put it into the page.
+
+The host can have no underscore and be no IPv6 address, because browsers do not accept these in such a list.
 
 The code shows `/embed` in place of `/shared`. That page has no title and no navigation. Choose its colours in the dialog, or in the address:
 
@@ -67,7 +70,10 @@ These protect your database, and people who work with Plotgres, from many visito
 - All visitors together get at most a quarter of the places of a connection, at least one, and wait behind everybody who is signed in. One link gets at most half of that, and at least one. If a connection has only one place, a visitor can still keep others waiting for up to 30 seconds, so give it at least two.
 - A query for a visitor ends after 30 seconds, 10,000 rows or 5 MB, or earlier if the connection says so.
 - An answer that was just given is given again for one minute. It is kept in memory only. With a schedule, visitors get the stored result.
+- An answer is complete before it is sent, so a slow visitor does not keep the database busy. Then they have 30 seconds to receive it. All answers together can take 32 MB of memory, and those of one link half of it. If there is no room, visitors are asked to wait, and the page tries again by itself. A table with very many columns can end before 10,000 rows, at about 10 MB of memory.
+- Visitors use at most half of the connections to the database of Plotgres, or the only one.
+- The history keeps the queries of visitors without their SQL, and at most a fifth of it is theirs.
 - One address can send 300 requests at once and then 5 each second, with 30 at the same time. Opening a dashboard needs one request, and one for each card. People behind one router share this. One link gets 3,000 requests at once and then 50 each second, with 60 at the same time. The page waits by itself when there are too many.
 - Set [`PLOTGRES_TRUSTED_PROXIES`](reverse-proxy.md) behind a proxy. Otherwise all visitors seem to have its address and share one limit.
 - A dashboard that refreshes by itself does so at most once a minute for visitors.
-- A dashboard can have 50 links.
+- A dashboard can have 50 links. Those that ended do not count. They are deleted a week later.

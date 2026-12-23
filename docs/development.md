@@ -148,7 +148,7 @@ server.Route{
 - Read the body with `server.ReadJSON`, and answer errors with `server.WriteFailure`. Return a `server.APIError` for expected ones. For any other, it logs the cause and hides it from the client. Start other log entries with `server.RequestAttrs`.
 - Answer with `server.WriteJSON` and `server.WriteError`, so that all errors look the same: `{"error": {"code", "message", "request_id"}}`.
 - During startup, routes under `/api` answer 503 until the migrations finish, so handlers can rely on the schema. Known paths called with another method answer 405.
-- Request bodies are limited to 1 MiB, or 16 KiB on `Public` routes, and 30 seconds. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. Flush streams with `http.NewResponseController`.
+- Request bodies are limited to 1 MiB and 30 seconds. Routes that need no session, which are `Public` and `PublicLink`, accept 16 KiB within 10 seconds, and with `GET` none at all. Such a handler has to check its limits before it reads the body: use `auth.Service.ReadPublic` in place of `server.ReadJSON`, or a limit of its own. `TestNothingIsReadBeforeTheLimits` tries every route. The server keeps at most 2,000 connections open. To accept another, it closes the one that has been idle longest. If all have a request in progress, new ones wait. A response can last as long as it needs, but each write must finish within 30 seconds. `server.FinishBy` adds a limit for all of it. Flush streams with `http.NewResponseController`.
 - To send statements of Plotgres itself to a data server, borrow a session with `query.Manager.Borrow`, which counts within the limits of the connection. If they read rows for a person and not only the system catalogs, call `ApplySettings` in their transaction, so that row-level security knows who asks. SQL that a person wrote always goes through `Execute`.
 - `internal/runs/shared.go` runs identical queries of a person once. What decides that two are identical is `flightKey`: add everything there that can change the rows or who may see them.
 - A request that was cut off is logged as `request aborted`, without a status.
@@ -193,6 +193,9 @@ server.Route{
 
 [ADR 18](adr/0018-public-links.md) has the reasons. A visitor is `server.WithVisitor`: the person who made the link, with `User.Link` in the place of a session.
 
+- They have the role `viewer`. `internal/access` looks up the role of the person who made the link, because the levels depend on it.
+- What is done for a visitor has a context of `store.ForVisitor`, which keeps it to half of the connections of the metadata database. Requests with a link have it already.
+- A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws. Change it together with `prepareChart` in `web/src/charts/model.ts`.
 - `internal/access` decides what that means. If you check access in the usual ways, with `access.Recheck`, `Recheck.Read` or the levels, it holds for visitors too.
 - Everything that a visitor gets is a field of `dashboards.VisitorView` or a line of `runs/visitor.go`. Before you add one, think of a stranger who reads it. `TestPublicAnswersContainNothingElse` lists all of them.
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.

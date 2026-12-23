@@ -92,14 +92,14 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 				mediaType = "application/x-www-form-urlencoded"
 			}
 			handler = requireType(mediaType, handler)
-			if route.Access == Public || route.Access == PublicLink {
-				handler = withBodyLimit(cmp.Or(route.MaxBody, maxPublicBodySize), handler)
-			}
+		}
+		if route.Access == Public || route.Access == PublicLink {
+			handler = options.limitPublicBody(cmp.Or(route.MaxBody, maxPublicBodySize), handler)
 		}
 		mux.Handle(route.pattern(), options.authorize(route.Access, handler))
 	}
 	for _, route := range fallbacks {
-		mux.Handle(route.pattern(), options.authorize(route.Access, route.Handler))
+		mux.Handle(route.pattern(), options.authorize(route.Access, options.limitPublicBody(maxPublicBodySize, route.Handler)))
 	}
 	return mux, nil
 }

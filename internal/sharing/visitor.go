@@ -1,14 +1,13 @@
 package sharing
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,6 +21,9 @@ import (
 // linkHeader has the token. It is never in an address, because servers, proxies and browsers
 // write those down.
 const linkHeader = "Plotgres-Link"
+
+// showTime is how long a visitor can take to receive the dashboard without its rows.
+const showTime = 30 * time.Second
 
 // visitedLink is what a visitor's link is for.
 type visitedLink struct {
@@ -37,15 +39,15 @@ func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visit
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		// It is small. While somebody sends it slowly, they must not have a place that others need.
-		body, err := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(body), failing{err}))
+		// Nothing of the body is read before the link is known to work. Then its own limit keeps
+		// those who send it slowly from having all places.
 		leave, retryAfter := s.limits.enter(server.ClientIP(r.Context()))
 		if leave == nil {
 			s.refuseBusy(w, r, retryAfter)
 			return
 		}
 		defer leave()
+		r = r.WithContext(store.ForVisitor(r.Context()))
 		visited, err := s.find(r.Context(), r.Header.Get(linkHeader))
 		if err != nil {
 			s.fail(w, r, err)
@@ -59,16 +61,6 @@ func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visit
 		defer leaveLink()
 		next(w, r.WithContext(server.WithVisitor(r.Context(), visited.maker, visited.Link)), visited)
 	})
-}
-
-// failing gives the error of a body that was read before to whoever reads it now.
-type failing struct{ err error }
-
-func (f failing) Read([]byte) (int, error) {
-	if f.err == nil {
-		return 0, io.EOF
-	}
-	return 0, f.err
 }
 
 func (s *Service) refuseBusy(w http.ResponseWriter, r *http.Request, retryAfter float64) {
@@ -118,6 +110,7 @@ func (s *Service) show(w http.ResponseWriter, r *http.Request, visited visitedLi
 		s.failVisitor(w, r, err)
 		return
 	}
+	server.FinishBy(w, time.Now().Add(showTime))
 	server.WriteJSON(w, http.StatusOK, answer)
 }
 

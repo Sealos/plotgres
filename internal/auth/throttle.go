@@ -4,6 +4,8 @@ import (
 	"container/list"
 	"context"
 	"crypto/sha256"
+	"errors"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
@@ -159,7 +161,7 @@ func (l *limiter) remaining(a *attempts) time.Duration {
 // attempt is one check of a secret. It holds places in the limits until end,
 // which must be deferred so that a panic cannot keep them.
 type attempt struct {
-	service       *Service
+	places        chan struct{} // of all addresses together
 	finishAddress func(failed bool)
 	account       reservation // Its limiter is nil if there is no account.
 	succeeded     bool
@@ -169,7 +171,7 @@ type attempt struct {
 func (a *attempt) outcome(ctx context.Context, err error) { a.succeeded = !countsAsFailure(ctx, err) }
 
 func (a *attempt) end() {
-	<-a.service.attempts
+	<-a.places
 	a.finishAddress(!a.succeeded)
 	if a.succeeded && a.account.limiter != nil {
 		a.account.refund()
@@ -203,8 +205,12 @@ func (s *Service) throttle(w http.ResponseWriter, r *http.Request, email string)
 // bounds the attempts in progress in total, because each keeps its request in
 // memory while it waits.
 func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (*attempt, bool) {
+	return s.throttleWithin(w, r, s.attempts)
+}
+
+func (s *Service) throttleWithin(w http.ResponseWriter, r *http.Request, places chan struct{}) (*attempt, bool) {
 	select {
-	case s.attempts <- struct{}{}:
+	case places <- struct{}{}:
 	default:
 		s.warn(r, "attempt refused", slog.String("reason", errBusy.Code))
 		w.Header().Set("Retry-After", "1")
@@ -213,13 +219,42 @@ func (s *Service) throttleAddress(w http.ResponseWriter, r *http.Request) (*atte
 	}
 	finish, retryAfter, refusal := s.addresses.start(AddressKey(server.ClientIP(r.Context())), parallelPerAddress)
 	if refusal != nil {
-		<-s.attempts
+		<-places
 		s.warn(r, "attempt refused", slog.String("reason", refusal.Code))
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
 		s.fail(w, r, refusal)
 		return nil, false
 	}
-	return &attempt{service: s, finishAddress: finish}, true
+	return &attempt{places: places, finishAddress: finish}, true
+}
+
+// ReadPublic is server.ReadJSON for a route that needs no session. The limits for the address
+// apply before anything is read, and while it is. A body that does not arrive in time, or is too
+// large, counts as a failed attempt, so nobody can keep places with one after the other. What the request asks for is
+// another attempt. Its places are others, so slow bodies do not keep out those who sent theirs.
+func (s *Service) ReadPublic(w http.ResponseWriter, r *http.Request, target any) bool {
+	attempt, ok := s.throttleWithin(w, r, s.bodies)
+	if !ok {
+		return false
+	}
+	defer attempt.end()
+	body := &watchedBody{ReadCloser: r.Body}
+	r.Body = body
+	ok = server.ReadJSON(w, r, target)
+	attempt.succeeded = !body.failed
+	return ok
+}
+
+// watchedBody remembers whether a body could not be read to its end.
+type watchedBody struct {
+	io.ReadCloser
+	failed bool
+}
+
+func (b *watchedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.failed = b.failed || err != nil && !errors.Is(err, io.EOF)
+	return n, err
 }
 
 // countsAsFailure includes abandoned attempts, because otherwise disconnecting

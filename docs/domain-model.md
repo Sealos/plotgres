@@ -111,7 +111,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at |
 | `embed_origins` | origin, position. The sites that may show public links |
-| `executions` | user_id, share_link_id, connection_id, question_id, kind, sql, status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
+| `executions` | user_id, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
@@ -136,8 +136,8 @@ Rules that the schema alone does not express:
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
 - A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
-- An execution with a `share_link_id` was run by a visitor, with the access of `user_id`, who made the link. The link can be gone by now.
-- A public link that is withdrawn is deleted. It is also deleted with its card, its maker and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
+- An execution with a `share_link_id` was run by a visitor, with the access of `user_id`, who made the link. The link can be gone by now. It has the version of the question in place of the SQL.
+- A public link that ended is deleted a week later, and one that is withdrawn at once. It is also deleted with its card, its maker and its dashboard, if that is deleted for good. While the dashboard is private or in the archive, the link only stops.
 - Parameter values are not stored in `executions`, because they may be personal data.
 - The instance that runs an execution renews its `last_seen_at`. An execution that nobody renews ends as `interrupted`, so a crash leaves none running.
 - An execution is cancelled by the instance that runs it. Others ask it with `cancel_requested_at`.
@@ -212,7 +212,7 @@ Further rules:
 - An error of PostgreSQL can quote the query, so someone who may not see the SQL of a question gets only a general message and the SQLSTATE.
 - History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome.
 - Every request through a public link checks that public links are enabled, the link has not ended, its dashboard is neither private nor in the archive, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
-- A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
+- A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
 - Cards on a connection that exposes the user's identity are never shown through a public link, because there is no user whose rows they could show. Neither are those of a connection that forbids it.

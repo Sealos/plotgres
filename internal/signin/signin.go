@@ -69,12 +69,17 @@ func NewFlows(authentication *auth.Service, logger *slog.Logger, keys *secret.Ke
 	return &Flows{authentication, logger, keys, publicOrigin}
 }
 
+// ReadPublic is that of the package auth, for a request without a session.
+func (s *Flows) ReadPublic(w http.ResponseWriter, r *http.Request, target any) bool {
+	return s.auth.ReadPublic(w, r, target)
+}
+
 // ReadStart reads a request to sign in. If it cannot, it answers and returns false.
 func (s *Flows) ReadStart(w http.ResponseWriter, r *http.Request) (Flow, bool) {
 	var input struct {
 		ReturnTo string `json:"return_to"`
 	}
-	if !server.ReadJSON(w, r, &input) {
+	if !s.ReadPublic(w, r, &input) {
 		return Flow{}, false
 	}
 	return Flow{ReturnTo: SafePath(input.ReturnTo)}, true

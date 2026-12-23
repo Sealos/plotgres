@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ func TestOriginsCannotChangeThePolicy(t *testing.T) {
 		"https://example.com\r\nSet-Cookie: a=b", "https://ex\nample.com", "https://example.com:99999999", "https://exämple.com",
 		"https://" + strings.Repeat("a", 400) + ".com",
 	} {
-		if origin, ok := Origin(value); ok {
+		if origin, err := Origin(value); !errors.Is(err, ErrNoOrigin) {
 			t.Errorf("%q was accepted as %q", value, origin)
 		}
 		if strings.TrimSpace(value) != "" {
@@ -48,9 +49,22 @@ func TestOriginsCannotChangeThePolicy(t *testing.T) {
 			}
 		}
 	}
-	for value, want := range map[string]string{"https://10.0.0.5:8443": "https://10.0.0.5:8443", "http://[::1]:80": "http://[::1]", " https://a.example ": "https://a.example"} {
-		if got, ok := Origin(value); !ok || got != want {
-			t.Errorf("Origin(%q) = %q, %t", value, got, ok)
+	for value, want := range map[string]string{"https://10.0.0.5:8443": "https://10.0.0.5:8443", " https://a.example ": "https://a.example"} {
+		if got, err := Origin(value); err != nil || got != want {
+			t.Errorf("Origin(%q) = %q, %v", value, got, err)
+		}
+	}
+}
+
+// The grammar of a content security policy has no IPv6 addresses and no underscores, so a
+// browser would ignore the site, and nobody would know why.
+func TestOriginsThatNoPolicyCanName(t *testing.T) {
+	for _, value := range []string{"http://[::1]:80", "https://[2001:db8::1]:8443", "https://my_app.example.com", "https://a.b_c", "https://_"} {
+		if origin, err := Origin(value); !errors.Is(err, ErrUnnamedHost) {
+			t.Errorf("Origin(%q) = %q, %v", value, origin, err)
+		}
+		if _, err := Load(env(map[string]string{"PLOTGRES_EMBED_ORIGINS": value})); err == nil || !strings.Contains(err.Error(), "underscore") {
+			t.Errorf("the environment with %q: %v", value, err)
 		}
 	}
 }

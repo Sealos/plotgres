@@ -81,9 +81,6 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 		out.begin("")
 		return stored.Read(ctx, out)
 	})
-	if errors.Is(err, errEnough) {
-		j.stored.Summary.Truncation, err = query.TruncatedRows, nil
-	}
 	switch {
 	case out != nil:
 		out.end(j.stored.Summary, s.explainStored(asked, err))

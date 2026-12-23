@@ -3,12 +3,13 @@ package server
 import (
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
 // responseWriter records what was sent and gives each write its own deadline.
 // A deadline for the whole response would cut long streams; this one only
-// drops clients that stop reading.
+// drops clients that stop reading. FinishBy adds the other one where it is wanted.
 type responseWriter struct {
 	http.ResponseWriter
 	status int
@@ -16,6 +17,8 @@ type responseWriter struct {
 	head    bool
 	bytes   int64
 	timeout time.Duration
+	// until is when all of the response ends, or nil.
+	until atomic.Pointer[time.Time]
 }
 
 func (w *responseWriter) WriteHeader(status int) {
@@ -48,8 +51,34 @@ func (w *responseWriter) FlushError() error {
 }
 
 func (w *responseWriter) extendDeadline() {
+	deadline := time.Now().Add(w.timeout)
+	if until := w.until.Load(); until != nil && until.Before(deadline) {
+		deadline = *until
+	}
 	// Test recorders do not support deadlines.
-	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(w.timeout))
+	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(deadline)
+}
+
+// FinishBy is what the function of this name calls.
+func (w *responseWriter) FinishBy(at time.Time) {
+	w.until.Store(&at)
+	w.extendDeadline()
+}
+
+// FinishBy gives the whole rest of a response a deadline. After it, nothing more can be written,
+// however fast the client was until then. It is for responses that keep something from others.
+func FinishBy(w http.ResponseWriter, at time.Time) {
+	for {
+		switch current := w.(type) {
+		case interface{ FinishBy(at time.Time) }:
+			current.FinishBy(at)
+			return
+		case interface{ Unwrap() http.ResponseWriter }:
+			w = current.Unwrap()
+		default:
+			return
+		}
+	}
 }
 
 // complete reports whether everything the handler announced was written. Without

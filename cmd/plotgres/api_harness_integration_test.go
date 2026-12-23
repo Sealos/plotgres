@@ -220,6 +220,9 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 	if err != nil {
 		p.a.t.Fatal(err)
 	}
+	if method == http.MethodGet {
+		encoded = nil // Routes without a session refuse one.
+	}
 	r, err := http.NewRequestWithContext(ctx, method, p.a.url+path, bytes.NewReader(encoded))
 	if err != nil {
 		p.a.t.Fatal(err)

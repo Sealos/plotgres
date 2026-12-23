@@ -33,6 +33,7 @@ type Service struct {
 	accounts  *limiter
 	// attempts holds one element for each attempt in progress.
 	attempts chan struct{}
+	bodies   chan struct{} // those that ReadPublic reads
 	// publicOrigin is what links in messages start with. Nothing of a request is, because
 	// whoever sends it can choose it.
 	publicOrigin string
@@ -55,6 +56,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string, outbox *del
 		addresses: newLimiter(20, time.Second, time.Minute),
 		accounts:  newLimiter(5, 500*time.Millisecond, 8*time.Second),
 		attempts:  make(chan struct{}, parallelAttempts),
+		bodies:    make(chan struct{}, parallelAttempts),
 
 		publicOrigin: publicOrigin,
 		outbox:       outbox,
@@ -111,7 +113,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if !server.ReadJSON(w, r, &input) {
+	if !s.ReadPublic(w, r, &input) {
 		return
 	}
 	if err := errors.Join(s.checkPasswordsOn(), checkPasswordSize(input.Password)); err != nil {

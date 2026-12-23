@@ -56,11 +56,14 @@ type flight struct {
 	now    state         // empty until it is known
 	news   chan struct{} // closed when now changes
 
+	// answer is where a result for visitors is kept, also if nobody else waits. So a client that
+	// is slow or does not read holds no place. It is nil for everybody else.
+	answer *answer
+
 	// Only for the goroutine that runs the query, until settled is closed.
-	keepsAll bool // even if nobody else waits, see recent. Also, a slow client then holds no place.
-	keeping  bool
-	kept     result
-	placed   bool // whether it had a place, and so is in the history
+	keeping bool
+	kept    result // unless there is an answer
+	placed  bool   // whether it had a place, and so is in the history
 
 	// settled is closed once the others can go on. The rest is how it ended, which they
 	// can read then.
@@ -107,14 +110,26 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 // join returns the flight with this key, or a new one, which the caller must run. Nobody
 // can join one without a key.
 func (all *flights) join(ctx context.Context, key string, out output, b *batches) (f *flight, first bool) {
+	return all.joinWith(ctx, key, out, b, nil)
+}
+
+// joinWith is join for visitors. start makes the answer of a new flight. Whoever joins uses it
+// too, and has to leave it at the end.
+func (all *flights) joinWith(ctx context.Context, key string, out output, b *batches, start func() *answer) (f *flight, first bool) {
 	all.mu.Lock()
 	defer all.mu.Unlock()
 	if f := all.byKey[key]; f != nil {
 		f.others++
+		if f.answer != nil {
+			f.answer.use()
+		}
 		return f, false
 	}
 	f = &flight{flights: all, id: newID(), key: key, out: out, batches: b, first: true, news: make(chan struct{}), settled: make(chan struct{})}
 	f.ctx, f.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	if start != nil {
+		f.answer = start()
+	}
 	if key != "" {
 		all.byKey[key] = f
 	}
@@ -195,9 +210,14 @@ func (f *flight) wait(ctx context.Context, out output) bool {
 
 // Columns implements query.Consumer.
 func (f *flight) Columns(ctx context.Context, columns []query.Column) error {
+	if f.answer != nil {
+		// All of it is kept, so others can still join, until the end.
+		f.keeping = true
+		return f.answer.Columns(ctx, columns)
+	}
 	f.flights.mu.Lock()
 	f.landLocked()
-	f.keeping = f.others > 0 || f.keepsAll
+	f.keeping = f.others > 0
 	f.flights.mu.Unlock()
 	if !f.keeping {
 		return f.out.Columns(ctx, columns)
@@ -208,19 +228,14 @@ func (f *flight) Columns(ctx context.Context, columns []query.Column) error {
 
 // Row implements query.Consumer.
 func (f *flight) Row(ctx context.Context, values [][]byte) error {
+	if f.answer != nil {
+		return f.answer.Row(ctx, values)
+	}
 	if !f.keeping {
 		return f.out.Row(ctx, values)
 	}
-	size := valueOverhead
-	for _, value := range values {
-		size += valueOverhead + len(value)
-	}
-	if f.kept.bytes+size <= maxSharedBytes {
-		row := make([][]byte, len(values))
-		for i, value := range values {
-			row[i] = bytes.Clone(value) // nil stays nil.
-		}
-		f.kept.rows, f.kept.bytes = append(f.kept.rows, row), f.kept.bytes+size
+	if size := sizeOf(values); f.kept.bytes+size <= maxSharedBytes {
+		f.kept.add(values, size)
 		return nil
 	}
 
@@ -266,11 +281,33 @@ func (f *flight) deliver(r *http.Request, out output) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), replayTime)
 	defer cancel()
+	kept := &f.kept
+	if f.answer != nil {
+		kept = &f.answer.result
+	}
 	// An error means that the client is gone, and then the last line fails too.
-	_ = f.kept.sendTo(ctx, out)
+	_ = kept.sendTo(ctx, out)
 }
 
-func (r result) sendTo(ctx context.Context, out output) error {
+// sizeOf is about what a row takes in memory.
+func sizeOf(values [][]byte) int {
+	size := valueOverhead
+	for _, value := range values {
+		size += valueOverhead + len(value)
+	}
+	return size
+}
+
+// add keeps a copy of a row, because the values are only there during the call.
+func (r *result) add(values [][]byte, size int) {
+	row := make([][]byte, len(values))
+	for i, value := range values {
+		row[i] = bytes.Clone(value) // nil stays nil.
+	}
+	r.rows, r.bytes = append(r.rows, row), r.bytes+size
+}
+
+func (r *result) sendTo(ctx context.Context, out output) error {
 	if !r.described {
 		return nil
 	}

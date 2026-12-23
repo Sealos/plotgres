@@ -153,7 +153,8 @@ func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCa
 	if c.Question == nil {
 		return v
 	}
-	v.Visualization = &c.Question.Visualization
+	drawn := c.Question.Visualization.Drawn() // The names of other columns are nobody's business.
+	v.Visualization = &drawn
 	if v.Title == "" {
 		v.Title = c.Question.Name
 	}

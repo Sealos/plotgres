@@ -3,9 +3,10 @@
 ALTER TABLE plotgres.instance_settings ADD COLUMN public_links_enabled boolean NOT NULL DEFAULT false;
 
 -- The sites that may show a public link in a frame, as browsers write them. They become a part
--- of a header, so nothing that has a meaning there is possible.
+-- of a header, so nothing that has a meaning there is possible, and no host that a content
+-- security policy cannot name: an IPv6 address, or one with an underscore.
 CREATE TABLE plotgres.embed_origins (
-    origin   text    PRIMARY KEY CHECK (origin ~ '^https?://[a-z0-9._:\[\]-]+$' AND char_length(origin) <= 300),
+    origin   text    PRIMARY KEY CHECK (origin ~ '^https?://[a-z0-9.-]+(:[0-9]{1,5})?$' AND char_length(origin) <= 300),
     position integer NOT NULL CHECK (position > 0)
 );
 
@@ -30,10 +31,18 @@ CREATE INDEX share_links_dashboard_id_idx ON plotgres.share_links (dashboard_id)
 CREATE INDEX share_links_card_idx ON plotgres.share_links (card_id, dashboard_id);
 CREATE INDEX share_links_created_by_idx ON plotgres.share_links (created_by);
 CREATE INDEX share_links_created_at_idx ON plotgres.share_links (created_at, id);
+-- To delete those that ended.
+CREATE INDEX share_links_expires_at_idx ON plotgres.share_links (expires_at) WHERE expires_at IS NOT NULL;
 
 -- The public link through which a visitor ran it, with the access of user_id. It has no
 -- foreign key: otherwise it would look like a query of that person once the link is gone.
-ALTER TABLE plotgres.executions ADD COLUMN share_link_id uuid;
+--
+-- Visitors can cause very many, so theirs have no SQL: it is that of this version of the question.
+ALTER TABLE plotgres.executions
+    ADD COLUMN share_link_id uuid,
+    ADD COLUMN question_version integer CHECK (question_version > 0),
+    ALTER COLUMN sql DROP NOT NULL,
+    ADD CONSTRAINT executions_sql_check CHECK (sql IS NOT NULL OR share_link_id IS NOT NULL);
 
 -- For the limit of how many of them are kept.
 CREATE INDEX executions_share_link_idx ON plotgres.executions (started_at) WHERE share_link_id IS NOT NULL;

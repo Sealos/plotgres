@@ -167,6 +167,9 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 // administrators are the identifiers of those who can sign in.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
 	ctx := r.Context()
+	if server.CurrentUser(ctx).Link != nil { // A visitor is not the maker of their link.
+		return server.ErrRoleTooLow
+	}
 	actor := server.CurrentUser(ctx).ID
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		rows, _ := tx.Query(ctx, "SELECT id FROM plotgres.users WHERE role = 'administrator' AND active ORDER BY id FOR UPDATE")

@@ -35,7 +35,8 @@ type User struct {
 	// Only WithOwner sets it.
 	Scheduled bool
 	// Link is the public link through which a visitor uses what this user may see. There is
-	// no session then, and nothing beyond looking. Only WithVisitor sets it.
+	// no session then, and nothing beyond looking: Role is that of a viewer, whatever the user
+	// has. Package access finds the real one where it matters. Only WithVisitor sets it.
 	Link *Link
 }
 
@@ -78,6 +79,9 @@ func CurrentUser(ctx context.Context) User {
 // WithCurrentUser replaces the user who sent the request by what is known about them now.
 // It returns ErrRoleTooLow if the route does not accept their role any more.
 func WithCurrentUser(ctx context.Context, user User) (context.Context, error) {
+	if user.Link != nil {
+		user.Role = RoleViewer
+	}
 	policy, _ := ctx.Value(policyKey).(Access)
 	if !policy.permits(user.Role) {
 		return nil, ErrRoleTooLow
@@ -94,9 +98,10 @@ func WithOwner(ctx context.Context, owner User) context.Context {
 
 // WithVisitor makes CurrentUser return the person who made a public link, for a request that
 // came through it. The link is in the place of a session: package access checks it wherever it
-// would check that, and allows no more than looking.
+// would check that, and allows no more than looking. Nobody takes the visitor for the maker: they
+// have the role of a viewer.
 func WithVisitor(ctx context.Context, maker User, link Link) context.Context {
-	maker.Link = &link
+	maker.Link, maker.Role = &link, RoleViewer
 	return WithOwner(ctx, maker)
 }
 

@@ -95,7 +95,7 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request, f signin.Flow) {
 
 func (s *Service) complete(w http.ResponseWriter, r *http.Request) {
 	var input answer
-	if !server.ReadJSON(w, r, &input) {
+	if !s.flows.ReadPublic(w, r, &input) {
 		return
 	}
 	p := s.providers[r.PathValue("provider")]

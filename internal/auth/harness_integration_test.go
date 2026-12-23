@@ -127,6 +127,9 @@ func (c *client) send(method, path string, body any, headers ...string) response
 	if err != nil {
 		c.app.t.Fatal(err)
 	}
+	if method == http.MethodGet {
+		encoded = nil // Routes without a session refuse one.
+	}
 	r := httptest.NewRequest(method, path, bytes.NewReader(encoded))
 	r.RemoteAddr = c.address + ":1234"
 	r.Header.Set("Content-Type", "application/json")

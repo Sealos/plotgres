@@ -152,8 +152,9 @@ func On(ctx context.Context, db DB, user server.User, connectionID string) (Leve
 }
 
 func levels(ctx context.Context, db DB, user server.User, only *string) (Levels, error) {
+	// A visitor has no role of their own. What they see depends on that of the maker of the link.
 	rows, _ := db.Query(ctx, `
-		SELECT c.id, c.default_access, g.access, `+closedToVisitors+`
+		SELECT c.id, c.default_access, g.access, `+closedToVisitors+`, coalesce((SELECT role FROM plotgres.users WHERE id = $1), '')
 		FROM plotgres.connections c
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1
 		WHERE $2::uuid IS NULL OR c.id = $2`, user.ID, only)
@@ -163,11 +164,13 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 		byDefault Level
 		grant     *Level
 		closed    bool
+		maker     server.Role
 	)
-	_, err := pgx.ForEachRow(rows, []any{&id, &byDefault, &grant, &closed}, func() error {
-		found[id] = Effective(user.Role, byDefault, grant)
+	_, err := pgx.ForEachRow(rows, []any{&id, &byDefault, &grant, &closed, &maker}, func() error {
 		if user.Link != nil {
-			found[id] = found[id].forVisitor(closed)
+			found[id] = Effective(maker, byDefault, grant).forVisitor(closed)
+		} else {
+			found[id] = Effective(user.Role, byDefault, grant)
 		}
 		return nil
 	})
@@ -179,8 +182,12 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 
 // RequireAdministrator checks, in the transaction of a change, that the user still
 // is an active administrator. How they signed in does not matter: whoever takes that away
-// ends their session, which the caller checks. The lock makes a change of that wait.
+// ends their session, which the caller checks. The lock makes a change of that wait. A visitor
+// is never one, also not with a link of an administrator.
 func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) error {
+	if user.Link != nil {
+		return server.ErrRoleTooLow
+	}
 	tag, err := tx.Exec(ctx, `
 		SELECT FROM plotgres.users
 		WHERE id = $1 AND role = 'administrator' AND active

@@ -67,6 +67,7 @@ it("makes a link, shows it once with the code for other sites, and withdraws it"
     },
   });
   await share();
+  expect(await screen.findByText("All columns of a table can be read")).toBeDefined();
   fireEvent.change(await screen.findByLabelText("Show"), { target: { value: "a" } });
   fireEvent.change(screen.getByLabelText("The link ends"), { target: { value: "" } });
   press("Make public link");

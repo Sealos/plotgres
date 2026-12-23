@@ -44,6 +44,8 @@ func Open(ctx context.Context, databaseURL, schemaName string) (*Store, error) {
 	}
 	schema.Use(cfg.ConnConfig, schemaName)
 
+	cfg.ConnConfig.Tracer = newVisitorShare(cfg.MaxConns)
+
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open the metadata database: %w", err)

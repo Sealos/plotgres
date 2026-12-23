@@ -24,6 +24,7 @@ People want to show a dashboard to others who have no account, and inside of oth
 
 - A link runs with the access that its maker has at that moment, as [a schedule does](0011-scheduled-jobs.md). The maker has to be active, and an editor or administrator. `server.WithVisitor` makes them the current user, with the link in the place of a session.
 - `internal/access` is the only place that knows what a visitor may do. Everywhere it would check a session, it checks the link. Every level above `view` counts as `view`, and a closed connection as `none`. So everything that already asks it, such as the check of a card, the reading of a stored result and the watcher that ends queries each second, holds for visitors without code of its own.
+- The role of a visitor is viewer, whoever made the link, and the checks for administrators refuse them. Only `internal/access` looks up the role of the maker, because the levels depend on it.
 - Whoever makes a link needs `view` on every connection of the cards. Later, cards that the maker may not see are left out, without a word. If no question is left, the link does not work.
 - While the dashboard is in a personal folder or in the archive ([ADR 17](0017-library.md)), `access.ValidLink` is false, also if the maker can open it. The link is not deleted, because restoring the dashboard should bring back what belongs to it. `library.MaySee` shows a visitor nothing that is private, so a question that is private or in the archive is left out like one without access.
 - Every editor sees that a dashboard is public, and each change to it, or to a question on it, is in the audit log.
@@ -31,6 +32,7 @@ People want to show a dashboard to others who have no account, and inside of oth
 **What a visitor gets**
 
 - `dashboards.VisitorView` and the lines of `runs/visitor.go` have only what the page draws. They are types of their own, so a new field of a question does not get there by itself. A test lists every field.
+- Of a chart, a key figure or a pivot table, a visitor gets only the columns that it draws. The server decides that by the visualization, for each delivery, and names no other column. A table has all of its columns, and the dialog says so. If the settings do not fit the result, nothing of it is sent.
 - The cards move up where one is left out, so that no gap tells of it. Types that the database defines are called `text`, because their names can have that of a schema.
 - There are no identifiers of dashboards, cards, questions or connections. A card has a key, which is a hash of the link and the card.
 - Errors are a short list. Everything that is not on it is "This card cannot be shown now". The server log has the reason. What is wrong with the value of a filter is said, because the visitor entered it.
@@ -40,14 +42,17 @@ People want to show a dashboard to others who have no account, and inside of oth
 
 - Visitors have a limit of their own in `internal/query`: together a quarter of the places of a connection and of the server, and each link half of that. They count as background work, so people always go first and at least half of the places stay theirs.
 - Visitors get stored results if there are some. They never store one, because they get fewer rows than others. Otherwise an answer is kept in memory for a minute, by link, version of the question, values and settings of the connection. The access is checked before it is given.
-- The result of a visitor is collected before it is sent, up to 512 KB. So a slow client does not hold a place of the database.
+- The result of a visitor is collected in memory before it is sent, also a stored one. So a client that is slow, or does not read, does not hold a place of the database. All results for visitors together can take 32 MB, with the recent ones, and one link half of it. Above that they are asked to come again. The delivery has 30 seconds in total.
+- Nothing of a request is read before the limits let it in and the link was found. What follows has to arrive within 10 seconds. The same holds for the other routes without a session.
+- They use at most half of the connections of the pool for the metadata database, so people who are signed in do not wait behind them there, unless the pool has only one.
 - Requests are limited by address and by link, in memory.
-- Queries of visitors are in the history, marked, and can fill at most a fifth of it.
+- Queries of visitors are in the history, marked, and can fill at most a fifth of it. They have the version of the question in place of the SQL. After every 1,000 of them, or earlier if few are kept, the instance deletes the oldest ones, without waiting for the hourly clean-up.
+- A dashboard has at most 50 links that did not end. Others are deleted a week after their end.
 
 **The page**
 
 - `shared.html` is a second, small app in the same build. It uses the charts, the table and the filters of the web app, but not the router, the session or the editor. The build fails if one of them gets in.
-- `/embed` is the only address with `frame-ancestors` other than `'none'`, and only with the listed sites. `/shared` is the same page for a window of its own. Everything else keeps its headers. Browsers never keep them, because the list can change. The server remembers the list for one second, so that strangers who ask for the page do not reach the database each time.
+- `/embed` is the only address with `frame-ancestors` other than `'none'`, and only with the listed sites. A host that the grammar of such a policy does not have, an IPv6 address or one with an underscore, is refused with the reason. `/shared` is the same page for a window of its own. Everything else keeps its headers. Browsers never keep them, because the list can change. The server remembers the list for one second, so that strangers who ask for the page do not reach the database each time.
 - Routes with the policy `server.PublicLink` never look at the session, and the page sends no cookies. So it makes no difference who is signed in at the browser, and there is nothing that a page around it could make them do.
 - The API has no CORS headers. Other sites show the page, and cannot ask for the data with a script.
 - Search engines are told with a header and in the page not to list it.
@@ -73,6 +78,7 @@ People want to show a dashboard to others who have no account, and inside of oth
 - An editor who can change a question or a dashboard that is public changes what everybody sees.
 - On connections with two or three places, visitors and schedules share the one that background work has. A schedule there can fail while many people look, and is tried again.
 - The links of someone who was deactivated work again after they are activated. After an account was taken over, withdraw them.
-- The history is cleaned up once an hour, so between two times visitors can fill more than their part.
+- Whoever changes what a chart draws has to change `questions.Visualization.Drawn` too, or visitors get too little.
+- All rows of a chart are sent, also those that it adds up or leaves out.
 - When a dashboard gets another rule for who may see it, `access.ValidLink` or `dashboards.OpenForVisitor` has to know it, as they know personal folders and the archive.
 - During an update, an instance of an older version does not know the setting for a connection. It has no public links either.

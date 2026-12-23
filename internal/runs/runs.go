@@ -43,14 +43,15 @@ type Service struct {
 	history     *history
 	results     *results.Service
 	flights     *flights
-	recent      *recent
+	answers     *answers
 	export      ExportLimits
 }
 
-// New returns a Service that must be closed before queries and db.
+// New returns a Service that must be closed before queries and db. historyRows is the same as for
+// Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	recheck access.Recheck, compiler *questions.Compiler, results *results.Service, export ExportLimits) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger), results, &flights{byKey: map[string]*flight{}}, &recent{answers: map[string]*recentAnswer{}}, export}
+	recheck access.Recheck, compiler *questions.Compiler, results *results.Service, export ExportLimits, historyRows int) *Service {
+	return &Service{db, logger, connections, queries, recheck, compiler, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), export}
 }
 
 // Routes returns the endpoints of this package.
@@ -110,6 +111,8 @@ type job struct {
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
 	visitor bool
+	// visualization is how the question is drawn.
+	visualization questions.Visualization
 	// source is what a stored result of this job would be about. It is nil if none is stored,
 	// for example because the values are not the default ones.
 	source *results.Source
@@ -309,7 +312,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		return job{}, false, err
 	}
 	j := job{
-		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind,
+		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind, visualization: q.Visualization,
 		showSQL: level.Allows(q.Kind.Editing()),
 	}
 	used, err := q.UsedParameters()
@@ -409,10 +412,13 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 
 	principal := user.Principal()
 	key := flightKey(principal, user.Email, connection, j)
+	var start func() *answer // nil unless the result has to be in memory
 	if j.visitor {
-		if known := s.recent.find(key); known != nil {
+		start = func() *answer { return s.answers.start(user.Link.ID) }
+		if known := s.answers.find(key); known != nil {
+			defer known.leave()
 			out.begin("")
-			_ = known.result.sendTo(ctx, out) // An error means that the client is gone, or may not see it any more.
+			_ = known.sendTo(ctx, out) // An error means that the client is gone, or may not see it any more.
 			if ctx.Err() != nil {
 				err = s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed())
 			}
@@ -420,7 +426,10 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 			return
 		}
 	}
-	f, first := s.flights.join(ctx, key, out, b)
+	f, first := s.flights.joinWith(ctx, key, out, b, start)
+	if f.answer != nil {
+		defer f.answer.leave() // After it was delivered.
+	}
 	if !first {
 		s.logger.LogAttrs(ctx, slog.LevelDebug, "waiting for the same query", append(server.RequestAttrs(ctx), slog.String("connection_id", j.connectionID))...)
 		leave, err := s.queries.Join(principal)
@@ -437,10 +446,10 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 	}
 	if first {
 		defer context.AfterFunc(ctx, func() { f.leave(true) })()
-		f.keepsAll = j.visitor
 		s.execute(f, user, j, connection)
-		if j.visitor && f.keeping && f.err == nil {
-			s.recent.add(key, &recentAnswer{result: f.kept, summary: f.summary})
+		if f.answer != nil && f.keeping && f.err == nil {
+			f.answer.summary = f.summary
+			s.answers.keep(key, f.answer)
 		}
 	}
 	if ctx.Err() != nil && (!first || !f.placed) {
@@ -488,7 +497,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	// Unless they are replaced below, these are what a panic leaves behind.
 	result := outcome{status: statusCanceled}
 	f.err = query.ErrCanceled
-	defer func() { s.history.finish(id, result) }()
+	defer func() { s.history.finish(f.ctx, id, result) }()
 
 	ctx, execution, err := s.queries.Begin(f.ctx, id, user.Principal())
 	if err != nil {
@@ -563,6 +572,9 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 			s.compiler.NotRebuilt(j.connectionID, failedCast)
 		}
 	}
+	if errors.Is(err, errEnough) { // For visitors only.
+		summary.Truncation, err = query.TruncatedBytes, nil
+	}
 	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		err = nil // End says how it was cancelled.
 	}
@@ -577,7 +589,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	result = outcomeOf(summary, err)
 	// Recorded first, so that whoever sees the end also finds it in the history. It does
 	// nothing for what never had a place.
-	s.history.finish(id, result)
+	s.history.finish(f.ctx, id, result)
 	if recorder != nil && err == nil {
 		recorder.Save(summary) // Also before anyone sees the end.
 	}

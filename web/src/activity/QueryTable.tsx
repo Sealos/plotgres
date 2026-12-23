@@ -12,6 +12,11 @@ import styles from "./activity.module.css";
 
 /** Why there is no SQL. Whoever may see it depends on the access, also for administrators whose role just changed. */
 const hidden = "The SQL is hidden, because your access does not allow you to see it.";
+/** Visitors can run very many queries, so the history does not repeat their SQL. */
+const ofVisitor = ({ question, question_version }: HistoryEntry) =>
+  question === null || typeof question_version !== "number"
+    ? "A visitor with a public link ran it. The history does not keep the SQL of visitors."
+    : `A visitor with a public link ran it. The history does not keep the SQL of visitors: it is that of version ${String(question_version)} of the question.`;
 
 interface QueryTableProps {
   label: string;
@@ -59,7 +64,7 @@ function QueryCell({ entry: { sql, user, connection, question, started_at, sched
   return (
     <>
       <button type="button" className={styles.query} aria-haspopup="dialog" onClick={onOpen}>
-        {query === undefined ? "SQL hidden" : <code>{query.sql}</code>}
+        {query === undefined ? (isPublic === true ? "Query of a visitor" : "SQL hidden") : <code>{query.sql}</code>}
       </button>
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
@@ -90,7 +95,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
       <dl className={styles.facts}>
         {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>
-      {sql === null ? <p>{hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL">{withoutExplain(sql).sql}</pre>}
+      {sql === null ? <p>{entry.public === true ? ofVisitor(entry) : hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL">{withoutExplain(sql).sql}</pre>}
       {sql_cut && <p>This is only the beginning of the SQL.</p>}
     </>
   );
