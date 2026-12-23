@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,9 @@ const (
 	loadedChoices = 5000
 	loadedBytes   = 1_000_000
 	maxSearch     = 200
+	// extraTime is how long a search can take longer to put first what is exactly what somebody typed. No index helps
+	// with that in many tables, and what the search found waits for it.
+	extraTime = 2 * time.Second
 )
 
 // ListSearch is what somebody looks for in a list.
@@ -305,6 +309,9 @@ type asked struct {
 	search string
 	// values and labels have to be exactly these.
 	values, labels []string
+	// until is when it is given up, for what is only looked for besides. A text that does not fit the type of the
+	// column is then not looked for at all. It is zero for everything else.
+	until time.Time
 }
 
 // list is one that was opened for a person. rest reads the whole source for what is asked, and is nil if there
@@ -323,9 +330,10 @@ func (l *list) find(search string) (found []parameters.Choice, more bool, err er
 		if from, err = l.rest(asked{search: search}); err != nil {
 			return nil, false, err
 		}
-		lookUp := []asked{{values: []string{search}}} // The search can be about the labels.
+		until := time.Now().Add(extraTime)                          // for both together
+		lookUp := []asked{{values: []string{search}, until: until}} // The search can be about the labels.
 		if from.cut {
-			lookUp = append(lookUp, asked{labels: []string{search}})
+			lookUp = append(lookUp, asked{labels: []string{search}, until: until})
 		}
 		for _, in := range lookUp {
 			// Without it, there still is what the search found.
@@ -367,23 +375,30 @@ func distance(c parameters.Choice, search string) int {
 // lookUp returns those of the values that are in the list. unchecked are the others of which that is not
 // known, because even all that could be read is not the whole list.
 func (l *list) lookUp(values []string) (found []parameters.Choice, unchecked []string, err error) {
-	known := func(from []parameters.Choice, value string) bool {
-		return slices.ContainsFunc(from, func(c parameters.Choice) bool { return c.Value == value })
+	byValue := make(map[string]*parameters.Choice, len(l.choices))
+	add := func(choices []parameters.Choice) {
+		for i := range choices {
+			if c := &choices[i]; byValue[c.Value] == nil {
+				byValue[c.Value] = c
+			}
+		}
 	}
-	all, isWhole := l.choices, !l.cut
-	missing := slices.DeleteFunc(slices.Clone(values), func(value string) bool { return known(l.choices, value) })
+	add(l.choices)
+	isWhole := !l.cut
+	missing := slices.DeleteFunc(slices.Clone(values), func(value string) bool { return byValue[value] != nil })
 	if len(missing) > 0 && l.cut && l.rest != nil {
 		rest, err := l.rest(asked{values: missing})
 		switch {
 		case err == nil:
-			all, isWhole = append(slices.Clone(all), rest.choices...), !rest.cut
+			add(rest.choices)
+			isWhole = !rest.cut
 		case !tookTooLong(err):
 			return nil, nil, err
 		}
 	}
 	for _, value := range values {
-		if i := slices.IndexFunc(all, func(c parameters.Choice) bool { return c.Value == value }); i >= 0 {
-			found = append(found, all[i])
+		if c := byValue[value]; c != nil {
+			found = append(found, *c)
 		} else if !isWhole {
 			unchecked = append(unchecked, value)
 		}
@@ -409,10 +424,10 @@ func (s *Service) openList(r *http.Request, owner listOwner, p parameters.Parame
 		if owner.connectionID, err = access.ParseID(owner.connectionID); err != nil {
 			return nil, err
 		}
-		open := func(in asked, limit int) (*loadedList, error) {
+		open := func(r *http.Request, in asked, limit int) (*loadedList, error) {
 			return s.columnList(r, owner, p, given, in, limit, refresh)
 		}
-		loaded, err := open(asked{}, loadedChoices)
+		loaded, err := open(r, asked{}, loadedChoices)
 		if owner.questionID == "" && owner.level == access.View && errors.Is(err, access.ErrNotFound) {
 			return nil, errListHidden // The dashboard is there all the same.
 		}
@@ -420,10 +435,19 @@ func (s *Service) openList(r *http.Request, owner listOwner, p parameters.Parame
 			return nil, err
 		}
 		return &list{loaded, func(in asked) (*loadedList, error) {
-			if in.values != nil {
-				return open(in, 0) // A value can have many labels, and each of them is a row.
+			within := r
+			if !in.until.IsZero() {
+				if in.values != nil && p.CheckValue(in.values) != nil {
+					return &loadedList{}, nil // Nobody could choose it.
+				}
+				ctx, cancel := context.WithDeadline(r.Context(), in.until)
+				defer cancel()
+				within = r.WithContext(ctx)
 			}
-			return open(in, shownChoices)
+			if in.values != nil {
+				return open(within, in, 0) // A value can have many labels, and each of them is a row.
+			}
+			return open(within, in, shownChoices)
 		}, true}, nil
 	case parameters.FromQuestion:
 		loaded, err := s.questionList(r, p, given, nil, refresh)
@@ -515,6 +539,9 @@ func (s *Service) columnList(r *http.Request, owner listOwner, p parameters.Para
 			{{Field: field(label), Operator: builder.Contains, Operands: []string{in.search}, Match: builder.MatchText}}}
 	default:
 		attempts = [][]builder.Filter{nil}
+	}
+	if !in.until.IsZero() {
+		attempts = attempts[:1]
 	}
 	need := access.Need{ConnectionID: owner.connectionID, Level: owner.level, QuestionID: owner.questionID}
 	j := job{connectionID: owner.connectionID, kind: questions.KindBuilder, needed: &need, visitor: server.CurrentUser(r.Context()).Link != nil}
@@ -679,6 +706,8 @@ type loadedList struct {
 	bytes   int
 	rows    int
 	seen    map[string]bool
+	// missing has what is still wanted, or is nil for all.
+	missing map[string]bool
 }
 
 // Columns implements query.Consumer.
@@ -698,6 +727,12 @@ func (l *loadedList) Columns(_ context.Context, columns []query.Column) error {
 		l.labelAt = l.valueAt // Only one of them was chosen.
 	}
 	l.choices, l.seen, l.bytes, l.rows, l.cut = nil, map[string]bool{}, 0, 0, false
+	if l.missing = nil; l.wanted != nil {
+		l.missing = make(map[string]bool, len(l.wanted))
+		for _, value := range l.wanted {
+			l.missing[value] = true
+		}
+	}
 	if l.valueAt < 0 || l.labelAt < 0 {
 		return errListBroken
 	}
@@ -711,7 +746,7 @@ func (l *loadedList) Row(_ context.Context, values [][]byte) error {
 		return errEnough
 	}
 	value := values[l.valueAt]
-	if l.wanted != nil && !slices.Contains(l.wanted, string(value)) {
+	if l.missing != nil && !l.missing[string(value)] {
 		return nil
 	}
 	if value == nil || !utf8.Valid(value) || l.seen[string(value)] || !l.fits(string(value)) {
@@ -728,8 +763,10 @@ func (l *loadedList) Row(_ context.Context, values [][]byte) error {
 	l.seen[choice.Value] = true
 	l.choices = append(l.choices, choice)
 	l.bytes += len(choice.Value) + len(choice.Label) + valueOverhead
-	if l.wanted != nil && len(l.choices) == len(l.wanted) {
-		return errEnough // There is nothing else to look for.
+	if l.missing != nil {
+		if delete(l.missing, choice.Value); len(l.missing) == 0 {
+			return errEnough // There is nothing else to look for.
+		}
 	}
 	return nil
 }

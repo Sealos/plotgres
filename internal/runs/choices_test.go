@@ -205,3 +205,24 @@ func TestWhatASearchFindsFirst(t *testing.T) {
 		}
 	}
 }
+
+// Looking up many values takes no longer for each row, and ends with the last one, also if one of them is there twice.
+func TestWantedValues(t *testing.T) {
+	l := &loadedList{byPlace: true, wanted: []string{"2", "2", "4"}, fits: func(string) bool { return true }}
+	if err := l.Columns(t.Context(), []query.Column{{Name: "id"}}); err != nil {
+		t.Fatal(err)
+	}
+	ended := 0
+	for i := 1; i <= 9 && ended == 0; i++ {
+		if err := l.Row(t.Context(), [][]byte{[]byte(strconv.Itoa(i))}); err != nil {
+			ended = i
+		}
+	}
+	if ended != 4 || len(l.choices) != 2 || l.cut {
+		t.Errorf("it ended at row %d with %v", ended, l.choices)
+	}
+	found, unchecked, err := (&list{loadedList: l}).lookUp([]string{"4", "5", "2"})
+	if err != nil || len(unchecked) != 0 || len(found) != 2 || found[0].Value != "4" || found[1].Value != "2" {
+		t.Errorf("found %v, %v, %v", found, unchecked, err)
+	}
+}
