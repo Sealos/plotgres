@@ -167,7 +167,10 @@ const (
 )
 
 // noCards is for what sends a dashboard to others. Whoever may see none of its cards has nothing to send.
-var noCards = []loss{{"no access to the cards", noGrant, []int{http.StatusUnprocessableEntity}}}
+var noCards = []loss{
+	{name: "no access to the cards", sql: noGrant, statuses: []int{http.StatusUnprocessableEntity}},
+	{name: "no group for the cards", sql: leaveGroups, statuses: []int{http.StatusUnprocessableEntity}, throughGroup: true},
+}
 
 // newToken makes a token without a password, because the person has none.
 func newToken(path string, body object) func(*lateScene, *person) request {
@@ -369,13 +372,24 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/executions/{id}/cancel": {make: func(l *lateScene, who *person) request {
 		return request{"/api/executions/" + l.running(who) + "/cancel", nil}
 	}},
-	"POST /api/executions/{id}/cancel: of someone else": {role: server.RoleAdministrator, more: []loss{{"lower role", demote, []int{http.StatusNotFound}}},
+	"POST /api/executions/{id}/cancel: of someone else": {role: server.RoleAdministrator, more: []loss{{name: "lower role", sql: demote, statuses: []int{http.StatusNotFound}}},
 		make: func(l *lateScene, _ *person) request {
 			return request{"/api/executions/" + l.running(l.other) + "/cancel", nil}
 		}},
 	"DELETE /api/share-links/{id}": {make: func(l *lateScene, who *person) request {
 		_, id := who.share(l.dashboard(cardFor(l.question(l.connection, "SELECT 1")))["id"].(string), object{})
 		return request{"/api/share-links/" + id, nil}
+	}},
+	"POST /api/groups": {change: withGroups, make: ask("/api/groups", object{"provider": "oidc", "group": "New", "role": "viewer"})},
+	"PUT /api/groups/{id}": {change: withGroups, make: func(l *lateScene, _ *person) request {
+		return request{l.inGroup(l.connection, l.person("Bo", server.RoleEditor), access.View), object{"role": "viewer", "access": []object{}}}
+	}},
+	"DELETE /api/groups/{id}": {change: withGroups, make: func(l *lateScene, _ *person) request {
+		return request{l.inGroup(l.connection, l.person("Bo", server.RoleEditor), access.View), nil}
+	}},
+	"PUT /api/group-settings": {change: withGroups, make: func(l *lateScene, _ *person) request {
+		l.exec("UPDATE plotgres.instance_settings SET group_session_hours = NULL")
+		return request{"/api/group-settings", object{"session_hours": 700}}
 	}},
 	"PUT /api/sharing": {make: func(l *lateScene, _ *person) request {
 		l.admin.send("PUT", "/api/sharing", object{"embed_origins": []string{}}).want(http.StatusOK)
@@ -433,13 +447,16 @@ var lateRequests = map[string]lateRequest{
 type loss struct {
 	name, sql string
 	statuses  []int
+	// throughGroup is whether the access comes from a group in place of a grant.
+	throughGroup bool
 }
 
 // losesToken is what ends a token, in the place of a session.
 var losesToken = []loss{
-	{"revoked", "DELETE FROM plotgres.api_tokens WHERE user_id = $1", []int{http.StatusUnauthorized}},
-	{"expired", "UPDATE plotgres.api_tokens SET created_at = now() - interval '2 days', expires_at = now() WHERE user_id = $1", []int{http.StatusUnauthorized}},
-	{"paused", pause, []int{http.StatusUnauthorized}},
+	{name: "revoked", sql: "DELETE FROM plotgres.api_tokens WHERE user_id = $1", statuses: []int{http.StatusUnauthorized}},
+	{name: "expired", sql: "UPDATE plotgres.api_tokens SET created_at = now() - interval '2 days', expires_at = now() WHERE user_id = $1", statuses: []int{http.StatusUnauthorized}},
+	{name: "paused", sql: pause, statuses: []int{http.StatusUnauthorized}},
+	{name: "paused with a group", sql: pauseWithGroups, statuses: []int{http.StatusUnauthorized}, throughGroup: true},
 }
 
 // policyOf also says whether the route is for tokens.
@@ -461,29 +478,28 @@ func (request lateRequest) losses(p policy, isForTokens bool) []loss {
 	if request.needs != "" {
 		level = request.needs
 	}
-	all := []loss{{"deactivated", "UPDATE plotgres.users SET active = false WHERE id = $1", deactivated}}
+	all := []loss{{name: "deactivated", sql: "UPDATE plotgres.users SET active = false WHERE id = $1", statuses: deactivated}}
 	if isForTokens {
 		all = append(all, losesToken...)
 	} else {
-		all = append(all, []loss{
-			{"signed out", "DELETE FROM plotgres.sessions WHERE user_id = $1", []int{http.StatusUnauthorized}},
-			{"expired", expire, []int{http.StatusUnauthorized}},
-			{"not used", neglect, []int{http.StatusUnauthorized}},
-		}...)
+		all = append(all,
+			loss{name: "signed out", sql: "DELETE FROM plotgres.sessions WHERE user_id = $1", statuses: []int{http.StatusUnauthorized}},
+			loss{name: "expired", sql: expire, statuses: []int{http.StatusUnauthorized}},
+			loss{name: "not used", sql: neglect, statuses: []int{http.StatusUnauthorized}})
 	}
 	if p.role != server.SignedIn {
-		all = append(all, loss{"lower role", demote, []int{refused}})
+		all = append(all, loss{name: "lower role", sql: demote, statuses: []int{refused}})
 	}
 	if level != "" {
-		all = append(all, loss{"no access", noGrant, []int{hidden}})
+		all = append(all, loss{name: "no access", sql: noGrant, statuses: []int{hidden}}, loss{name: "no group", sql: leaveGroups, statuses: []int{hidden}, throughGroup: true})
 	}
 	if level != "" && level != access.View {
-		all = append(all, loss{"lower level", lowGrant, []int{refused}})
+		all = append(all, loss{name: "lower level", sql: lowGrant, statuses: []int{refused}})
 	}
 	if request.private {
-		all = append(all, loss{"private to others", `
+		all = append(all, loss{name: "private to others", sql: `
 			WITH questions AS (UPDATE plotgres.questions SET folder_id = NULL, owner_id = created_by WHERE created_by <> $1)
-			UPDATE plotgres.dashboards SET folder_id = NULL, owner_id = created_by WHERE created_by <> $1`, []int{hidden}})
+			UPDATE plotgres.dashboards SET folder_id = NULL, owner_id = created_by WHERE created_by <> $1`, statuses: []int{hidden}})
 	}
 	return append(all, request.more...)
 }
@@ -557,14 +573,22 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 func (l *lateScene) messages() int { return len(l.mail.Messages()) + len(l.slack.Requests()) }
 
 // sender returns someone who may send a request.
-func (l *lateScene) sender(late lateRequest, p policy, isForTokens bool) *person {
+func (l *lateScene) sender(late lateRequest, p policy, isForTokens, throughGroup bool) *person {
 	l.t.Helper()
-	if isForTokens {
-		owner := l.sql(l.connection, "Person")
-		token := owner.issue("Program", allScopes...)
+	if isForTokens || throughGroup {
+		who := l.person("Person", server.RoleEditor)
+		if throughGroup {
+			l.inGroup(l.connection, who, access.SQL)
+		} else {
+			l.grant(l.connection, who, access.SQL)
+		}
+		if !isForTokens {
+			return who
+		}
+		token := who.issue("Program", allScopes...)
 		// Otherwise the first request notes the use of the token, which is a change.
 		l.exec("UPDATE plotgres.api_tokens SET last_used_at = now() + interval '1 day' WHERE id = $1", token.id)
-		token.id = owner.id
+		token.id = who.id
 		return token
 	}
 	if p.role == server.Administrator || late.role == server.RoleAdministrator {
@@ -595,7 +619,7 @@ func (l *lateScene) try(name string) {
 		}
 	}
 	for i, end := range late.losses(p, isForTokens) {
-		who := l.sender(late, p, isForTokens)
+		who := l.sender(late, p, isForTokens, end.throughGroup)
 		r := late.make(l, who)
 		if r.body != nil {
 			// The body arrives after the end.
@@ -612,7 +636,7 @@ func (l *lateScene) try(name string) {
 			if i > 0 {
 				continue
 			}
-			who = l.sender(late, p, isForTokens)
+			who = l.sender(late, p, isForTokens, end.throughGroup)
 			r = late.make(l, who)
 		}
 		// The end is not visible yet when the request arrives, so the request has to wait for it.
@@ -620,7 +644,7 @@ func (l *lateScene) try(name string) {
 		check("in a transaction", end, got, before)
 	}
 	// Otherwise the refusals say nothing.
-	who := l.sender(late, p, isForTokens)
+	who := l.sender(late, p, isForTokens, false)
 	r := late.make(l, who)
 	if got := who.send(method, r.path, r.body); got.status >= 300 || strings.Contains(got.body, `"error":{`) || strings.Contains(got.body, `"isError":true`) {
 		l.t.Errorf("%s: nobody lost anything, and it answers %d: %s", name, got.status, got.body)

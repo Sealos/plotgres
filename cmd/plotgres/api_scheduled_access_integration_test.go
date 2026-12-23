@@ -240,11 +240,16 @@ func TestReadingAStoredResultEndsWithTheAccess(t *testing.T) {
 			"deactivated": "UPDATE plotgres.users SET active = false WHERE id = $1",
 			"signed out":  "DELETE FROM plotgres.sessions WHERE user_id = $1",
 			"no access":   "UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1",
+			"no group":    leaveGroups,
 			"private":     "UPDATE plotgres.questions SET folder_id = NULL WHERE $1::uuid IS NOT NULL",
 			"archived":    "UPDATE plotgres.questions SET archived_at = now(), archived_by = created_by WHERE $1::uuid IS NOT NULL",
 		} {
 			viewer := a.person("Viewer", server.RoleViewer)
-			a.grant(connection, viewer, access.View)
+			if end == leaveGroups {
+				a.inGroup(connection, viewer, access.View)
+			} else {
+				a.grant(connection, viewer, access.View)
+			}
 			response := viewer.start(t.Context(), "POST", "/api/questions/"+question+"/"+route, object{"stored": true})
 			reader := bufio.NewReader(response.Body)
 			if first, err := reader.ReadString('\n'); err != nil || route == "run" && !strings.Contains(first, `"stored"`) {

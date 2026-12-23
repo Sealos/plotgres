@@ -110,13 +110,16 @@ func createSessionWithoutPassword(ctx context.Context, tx pgx.Tx, userID string)
 
 // renewSession gives the session of the request a new token and a new start, and ends all
 // others of the user. It stays the same session, so what the tabs of this browser run
-// goes on. The transaction must have locked the user, see revokeSessions.
+// goes on. The transaction must have locked the user, see revokeSessions. It does not last longer
+// for someone with something from groups: that lasts only as long as sign-ins confirm it, and
+// otherwise somebody could go on for ever with new passwords.
 func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err error) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	token = newToken()
 	tag, err := tx.Exec(ctx, `
-		UPDATE plotgres.sessions SET token_hash = $2, created_at = now(), last_seen_at = now(), expires_at = now() + $3::interval
-		WHERE id = $1`, user.SessionID, hashToken(token), sessionLifetime)
+		UPDATE plotgres.sessions s SET token_hash = $2, created_at = now(), last_seen_at = now(),
+			expires_at = CASE WHEN (SELECT `+access.HasGroups+` FROM plotgres.users u WHERE u.id = s.user_id) THEN s.expires_at ELSE now() + $3::interval END
+		WHERE s.id = $1`, user.SessionID, hashToken(token), sessionLifetime)
 	if err != nil {
 		return "", fmt.Errorf("renew session: %w", err)
 	}
@@ -218,6 +221,23 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 func (s *Service) asOneself(r *http.Request, change func(tx pgx.Tx) error) error {
 	ctx := r.Context()
 	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockUser(ctx, tx, server.CurrentUser(ctx).ID); err != nil {
+			return err
+		}
+		if err := s.CheckOwnSession(tx, r); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
+// asOneselfWithRole is asOneself for a change that can also change the role.
+func (s *Service) asOneselfWithRole(r *http.Request, change func(tx pgx.Tx) error) error {
+	ctx := r.Context()
+	return store.InTx(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := lockAdministrators(ctx, tx); err != nil {
+			return err
+		}
 		if err := lockUser(ctx, tx, server.CurrentUser(ctx).ID); err != nil {
 			return err
 		}

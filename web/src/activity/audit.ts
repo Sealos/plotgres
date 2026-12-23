@@ -42,6 +42,16 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   password_chosen: () => "Chose a password with a link",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
+  group_mapping_created: (target) => `Added the group ${target ?? ""} of a sign-in provider`,
+  group_mapping_changed: (target, connection) => (connection === undefined ? `Changed the role that the group ${target ?? ""} gives` : `Changed the access that the group ${target ?? ""} gives to ${connection}`),
+  group_mapping_deleted: (target) => `Removed the group ${target ?? ""} of a sign-in provider`,
+  group_settings_changed: () => "Changed after how long people with something from a group sign in again",
+  group_joined: () => "Got what a group gives, by signing in",
+  group_left: (target) => (target === undefined ? "Lost what a group gave" : `${target} lost what a group gave`),
+  group_role_changed: (target) => (target === undefined ? "Got another role because of their groups" : `${target} got another role because of their groups`),
+  group_role_kept: (target) => (target === undefined ? "Kept a role that no group gives any more" : `${target} kept a role that no group gives any more`),
+  group_account_ended: (target) => (target === undefined ? "Lost their account, because they are in no group any more" : `${target} lost their account, because no group gives it any more`),
+  group_account_returned: (target) => (target === undefined ? "Got their account back with a group" : `${target} got their account back with a group`),
   schedule_created: (target, connection) => `Scheduled ${target ?? ""} on ${connection ?? ""}, so its results are stored`,
   schedule_changed: (target) => `Changed the schedule of ${target ?? ""}`,
   schedule_deleted: (target) => `Removed the schedule of ${target ?? ""} and its stored result`,
@@ -119,6 +129,7 @@ const fieldNames: Record<string, string> = {
   share_link_maker: "Made by",
   share_card: "Only the card",
   share_lists: "Lists of the filters",
+  group_session_hours: "Hours until they sign in again",
   api_tokens: "Access tokens",
   token_max_days: "Longest time of a token in days",
   token_sign_in_days: "Days without a sign-in until tokens pause",
@@ -142,7 +153,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
+  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {

@@ -41,6 +41,8 @@ type Provider struct {
 	// or nothing. It is nil for a provider that does not know.
 	Problem  func() string
 	Settings []config.Setting
+	// Groups is empty if the groups of its people are not read.
+	Groups config.Groups
 }
 
 // Issuer is whose people a provider can sign in.
@@ -142,6 +144,10 @@ type Person struct {
 	Name   string
 	// NewRole is for someone who has no account yet. If it is empty, they get none.
 	NewRole server.Role
+	// ProviderID is Provider.ID, whose groups these are.
+	ProviderID string
+	// Groups is nil if they are not read.
+	Groups *Groups
 }
 
 // Identify asks a provider who someone is.
@@ -161,13 +167,30 @@ func (s *Service) SignInFrom(w http.ResponseWriter, r *http.Request, provider st
 	var (
 		user    accountBody
 		session string
+		ended   bool
 	)
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
-			if user, err = s.findPerson(ctx, tx, person, provider); err != nil {
+			groups, err := s.groupsMatter(ctx, tx)
+			if err != nil {
 				return err
 			}
+			if user, err = s.findPerson(ctx, tx, person, provider, groups); err != nil {
+				return err
+			}
+			if groups {
+				active, err := s.applyGroups(ctx, tx, &user, person, signsIn)
+				if err != nil {
+					return err
+				}
+				if ended = !active; ended {
+					return nil // What the groups gave has to end, although nobody signs in.
+				}
+			}
 			if session, err = createSessionWithoutPassword(ctx, tx, user.ID); err != nil {
+				return err
+			}
+			if err := limitSessions(ctx, tx, &user.ID); err != nil {
 				return err
 			}
 			if err := s.endReplacedSession(tx, r); err != nil {
@@ -175,6 +198,9 @@ func (s *Service) SignInFrom(w http.ResponseWriter, r *http.Request, provider st
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedIn, Actor: &audit.Named{ID: user.ID, Name: user.Name}, Changes: through(provider)})
 		})
+	}
+	if err == nil && ended {
+		err = errNoGroup
 	}
 	attempt.outcome(ctx, err)
 	if err != nil {
@@ -206,12 +232,18 @@ func reasonOf(err error) string {
 }
 
 // findPerson returns the user of a person, locked, and connects or creates one if that is
-// allowed. The user is returned even with an error if they are known.
-func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (user accountBody, err error) {
+// allowed. The user is returned even with an error if they are known. groups is whether their role
+// can change right after this.
+func (s *Service) findPerson(ctx context.Context, tx pgx.Tx, person Person, provider string, groups bool) (user accountBody, err error) {
 	// Before findIdentity, which locks the user. It can find that the identity is gone, and
 	// then someone new needs this lock.
 	if err := lockIdentities(ctx, tx); err != nil {
 		return accountBody{}, err
+	}
+	if groups { // They can take the role away from one.
+		if _, err := lockAdministrators(ctx, tx); err != nil {
+			return accountBody{}, err
+		}
 	}
 	if user, err = findIdentity(ctx, tx, person); !errors.Is(err, pgx.ErrNoRows) {
 		return user, err
@@ -271,16 +303,17 @@ func findIdentity(ctx context.Context, tx pgx.Tx, person Person) (user accountBo
 		return accountBody{}, err
 	}
 	// Whoever removes an identity or deactivates a user locks the user first.
-	var active bool
-	err = tx.QueryRow(ctx, "SELECT id, email, name, role, active FROM plotgres.users WHERE id = $1 FOR UPDATE", userID).
-		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active)
+	var active, byGroups bool
+	err = tx.QueryRow(ctx, "SELECT id, email, name, role, active, coalesce(group_account = 'ended', false) FROM plotgres.users WHERE id = $1 FOR UPDATE", userID).
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &active, &byGroups)
 	if err != nil {
 		return accountBody{}, err
 	}
-	if !active {
+	// Someone whose account ended with their last group gets it back with the next one.
+	if !active && (!byGroups || person.Groups == nil) {
 		return user, errDeactivated
 	}
-	tag, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET last_used_at = now(), domain = nullif($4, '') WHERE issuer = $1 AND subject = $2 AND user_id = $3",
+	tag, err := tx.Exec(ctx, "UPDATE plotgres.user_identities SET last_used_at = now(), domain = nullif($4, ''), groups_ended_by_password = false WHERE issuer = $1 AND subject = $2 AND user_id = $3",
 		person.Issuer, person.Subject, userID, person.Domain)
 	if err != nil {
 		return user, fmt.Errorf("use identity: %w", err)
@@ -292,10 +325,19 @@ func findIdentity(ctx context.Context, tx pgx.Tx, person Person) (user accountBo
 }
 
 func (s *Service) createPerson(ctx context.Context, tx pgx.Tx, person Person, provider string) (accountBody, error) {
-	if person.NewRole == "" {
-		return accountBody{}, errNoAccount
+	role := person.NewRole
+	if role == "" {
+		// The groups give the role right after this. Without any, the account ends.
+		given, err := s.groupsGiveRole(ctx, tx, person)
+		if err != nil {
+			return accountBody{}, err
+		}
+		if !given {
+			return accountBody{}, errNoAccount
+		}
+		role = server.RoleViewer
 	}
-	if person.NewRole == server.RoleAdministrator {
+	if role == server.RoleAdministrator {
 		return accountBody{}, errors.New("a provider cannot create administrators")
 	}
 	// The first user is the administrator, whom only the token from the log creates.
@@ -304,7 +346,7 @@ func (s *Service) createPerson(ctx context.Context, tx pgx.Tx, person Person, pr
 	} else if needed {
 		return accountBody{}, errAdministratorFirst
 	}
-	a, err := newAccount(person.Email, nameFor(person), person.NewRole)
+	a, err := newAccount(person.Email, nameFor(person), role)
 	if err != nil {
 		return accountBody{}, err
 	}
@@ -312,9 +354,14 @@ func (s *Service) createPerson(ctx context.Context, tx pgx.Tx, person Person, pr
 	if err != nil {
 		return accountBody{}, err
 	}
+	if person.NewRole == "" {
+		if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = 'active' WHERE id = $1", created.ID); err != nil {
+			return accountBody{}, fmt.Errorf("note that groups give the account: %w", err)
+		}
+	}
 	user := accountBody{created.ID, created.Email, created.Name, created.Role}
-	role := string(user.Role)
-	return user, addIdentity(ctx, tx, person, provider, user, audit.AccountStarted, audit.Change{Field: "role", New: &role})
+	first := string(user.Role)
+	return user, addIdentity(ctx, tx, person, provider, user, audit.AccountStarted, audit.Change{Field: "role", New: &first})
 }
 
 // nameFor makes a name that users can have from what the provider says.
@@ -402,13 +449,26 @@ func (s *Service) AddIdentityFrom(w http.ResponseWriter, r *http.Request, userID
 			if err := lockIdentities(ctx, tx); err != nil {
 				return err
 			}
+			if s.methods.readGroups() {
+				if _, err := lockAdministrators(ctx, tx); err != nil {
+					return err
+				}
+			}
 			if err := lockUser(ctx, tx, userID); err != nil {
 				return err
 			}
 			if err := checkSession(ctx, tx, current); err != nil {
 				return err
 			}
-			return connectIdentity(ctx, tx, person, provider, accountOf(current))
+			user := accountOf(current)
+			if err := connectIdentity(ctx, tx, person, provider, user); err != nil || person.Groups == nil {
+				return err
+			}
+			// Now, and not only at the next sign-in, which would do the same.
+			if _, err := s.applyGroups(ctx, tx, &user, person, connects); err != nil {
+				return err
+			}
+			return limitSessions(ctx, tx, &userID)
 		})
 		if errors.Is(err, server.ErrSignInRequired) {
 			err = errSignedOut
@@ -453,17 +513,31 @@ type identityBody struct {
 	Issuer     string     `json:"issuer"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
+	// GroupsReadAt is when the provider last said in which groups the person is, and GroupCount how
+	// many it named. GroupsProblem is a GroupProblem of the last sign-in. All are null if there
+	// is nothing to say.
+	GroupsReadAt  *time.Time `json:"groups_read_at"`
+	GroupCount    *int       `json:"group_count"`
+	GroupsProblem *string    `json:"groups_problem"`
+	// GroupsEnded is whether a sign-in with a password ended what the groups gave, and one through this
+	// provider can bring it back.
+	GroupsEnded bool `json:"groups_ended_by_password"`
 }
 
 func (s *Service) identitiesOf(ctx context.Context, userID string) ([]identityBody, error) {
 	rows, _ := s.db.Query(ctx, `
-		SELECT id, NULL::text, issuer, created_at, last_used_at FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id`, userID)
+		SELECT id, NULL::text, issuer, created_at, last_used_at, groups_read_at, group_count, groups_problem, groups_ended_by_password
+		FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id`, userID)
 	identities, err := pgx.CollectRows(rows, pgx.RowToStructByPos[identityBody])
 	if err != nil {
 		return nil, fmt.Errorf("list identities: %w", err)
 	}
 	for i := range identities {
-		identities[i].Provider = s.methods.nameOf(identities[i].Issuer)
+		provider, _ := s.methods.find(identities[i].Issuer)
+		if provider != nil {
+			identities[i].Provider = &provider.Name
+		}
+		identities[i].GroupsEnded = identities[i].GroupsEnded && provider != nil && provider.Groups.Source != ""
 	}
 	return identities, nil
 }
@@ -591,7 +665,12 @@ func hasIdentity(ctx context.Context, tx pgx.Tx, userID string) (connected bool,
 	return connected, nil
 }
 
-func deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID string) (issuer string, err error) {
+// deleteIdentity also ends what the groups there gave. The caller settles the role. A lower one
+// stays, whoever disconnects the provider: that says nothing about the role.
+func (s *Service) deleteIdentity(ctx context.Context, tx pgx.Tx, id, userID, name string, record recorder) (issuer string, err error) {
+	if err := s.endUnconfirmed(ctx, tx, userID, name, id, nil, record); err != nil {
+		return "", err
+	}
 	err = tx.QueryRow(ctx, "DELETE FROM plotgres.user_identities WHERE id = $1 AND user_id = $2 RETURNING issuer", id, userID).Scan(&issuer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errIdentityNotFound
@@ -613,8 +692,9 @@ func (s *Service) removed(issuer string) []audit.Change {
 }
 
 // disconnectAll removes every identity of a user, who must be locked, and returns the names
-// of the providers. record gets each one.
-func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID string, record func(audit.Action, ...audit.Change) error) ([]string, error) {
+// of the providers. record gets each one. The transaction has called lockAdministrators, because
+// the role can change with it.
+func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID, name string, record recorder) ([]string, error) {
 	rows, _ := tx.Query(ctx, "SELECT id::text FROM plotgres.user_identities WHERE user_id = $1 ORDER BY created_at, id", userID)
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
@@ -622,16 +702,16 @@ func (s *Service) disconnectAll(ctx context.Context, tx pgx.Tx, userID string, r
 	}
 	var names []string
 	for _, id := range ids {
-		issuer, err := deleteIdentity(ctx, tx, id, userID)
+		issuer, err := s.deleteIdentity(ctx, tx, id, userID, name, record)
 		if err != nil {
 			return nil, err
 		}
-		if err := record(audit.IdentityRemoved, s.removed(issuer)...); err != nil {
+		if err := record(userID, name, audit.IdentityRemoved, s.removed(issuer)...); err != nil {
 			return nil, err
 		}
 		names = append(names, s.methods.label(issuer))
 	}
-	return names, nil
+	return names, s.settleRoles(ctx, tx, []string{userID}, false, record)
 }
 
 // removeOwnIdentity keeps the sessions: whoever removes it is signed in, and can end the
@@ -640,8 +720,9 @@ func (s *Service) removeOwnIdentity(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	id, err := pathID(r, errIdentityNotFound)
 	if err == nil {
-		err = s.asOneself(r, func(tx pgx.Tx) error {
-			issuer, err := deleteIdentity(ctx, tx, id, user.ID)
+		err = s.asOneselfWithRole(r, func(tx pgx.Tx) error {
+			record := recordBy(ctx, tx)
+			issuer, err := s.deleteIdentity(ctx, tx, id, user.ID, user.Name, record)
 			if err != nil {
 				return err
 			}
@@ -652,7 +733,10 @@ func (s *Service) removeOwnIdentity(w http.ResponseWriter, r *http.Request) {
 			if !hasPassword || s.methods.PasswordsOff {
 				return errOnlyIdentity
 			}
-			return recordOn(ctx, tx, audit.IdentityRemoved, user.ID, user.Name, s.removed(issuer)...)
+			if err := recordOn(ctx, tx, audit.IdentityRemoved, user.ID, user.Name, s.removed(issuer)...); err != nil {
+				return err
+			}
+			return s.settleRoles(ctx, tx, []string{user.ID}, false, record)
 		})
 	}
 	if err != nil {
@@ -691,8 +775,12 @@ func (s *Service) removeIdentity(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(ctx, "SELECT name FROM plotgres.users WHERE id = $1 FOR UPDATE", userID).Scan(&name); err != nil {
 				return notFoundOr(err, "lock user")
 			}
-			issuer, err := deleteIdentity(ctx, tx, id.String(), userID)
+			record := recordBy(ctx, tx)
+			issuer, err := s.deleteIdentity(ctx, tx, id.String(), userID, name, record)
 			if err != nil {
+				return err
+			}
+			if err := s.settleRoles(ctx, tx, []string{userID}, true, record); err != nil {
 				return err
 			}
 			if len(administrators) > 0 {

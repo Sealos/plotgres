@@ -35,6 +35,7 @@ type SAMLProvider struct {
 	// AllowedDomains, DefaultRole and Settings are the same as for OpenIDProvider.
 	AllowedDomains []string
 	DefaultRole    string
+	Groups         Groups
 	Settings       []Setting
 }
 
@@ -48,12 +49,15 @@ func samlProvider(getenv func(string) string) (*SAMLProvider, error) {
 		IDAttribute:    v.text("ID_ATTRIBUTE"),
 		AllowedDomains: v.list("ALLOWED_DOMAINS"), DefaultRole: v.text("DEFAULT_ROLE"),
 	}
+	var errs []error
+	p.Groups, errs = v.groups("GROUPS_ATTRIBUTE", false)
 	if len(v.found) == 0 {
 		return nil, nil
 	}
 	p.Settings = v.found
 
-	errs := v.checkCommon(p.Name, p.AllowedDomains, p.DefaultRole)
+	errs = append(errs, v.checkCommon(p.Name, p.AllowedDomains, p.DefaultRole)...)
+	errs = append(errs, v.checkSource("GROUPS_ATTRIBUTE", p.Groups.Source))
 	switch {
 	case p.MetadataURL == "" && p.MetadataFile == "":
 		errs = append(errs, v.required("METADATA_URL or PLOTGRES_SAML_METADATA_FILE", ". It is where the provider describes itself"))

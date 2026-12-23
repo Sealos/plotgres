@@ -28,3 +28,5 @@ staticPasswords:
   - { <<: *person, email: oskar@example.net, name: Oskar Outsider, username: oskar, userID: "4" }
   - { <<: *person, email: dora@example.org, name: Dora Disconnected, username: dora, userID: "5" }
   - { <<: *person, email: frida@example.org, name: Frida Forgetful, username: frida, userID: "6" }
+  # Dex sends groups only to who asks for the scope groups.
+  - { <<: *person, email: greta@example.org, name: Greta Grouped, username: greta, userID: "7", groups: ["Data Team", "Everyone"] }

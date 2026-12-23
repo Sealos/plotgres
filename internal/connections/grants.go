@@ -22,33 +22,71 @@ type grantBody struct {
 	Access access.Level `json:"access"`
 }
 
+// groupGrant is what a group at a sign-in provider gives on a connection.
+type groupGrant struct {
+	ID       string       `json:"id"`
+	Provider string       `json:"provider"`
+	Group    string       `json:"group"`
+	Access   access.Level `json:"access"`
+}
+
+// groupMember is a person who was in such a group at their last sign-in.
+type groupMember struct {
+	groupGrant
+	UserID string      `json:"user_id"`
+	Name   string      `json:"name"`
+	Email  string      `json:"email"`
+	Role   server.Role `json:"role"`
+	Active bool        `json:"active"`
+}
+
+// membersOfGroups has each person once for a group, also if two accounts of theirs at the provider
+// are in it.
+const membersOfGroups = `FROM plotgres.group_mapping_access a JOIN plotgres.group_mappings m ON m.id = a.mapping_id
+	JOIN (SELECT DISTINCT g.mapping_id, i.user_id FROM plotgres.identity_groups g JOIN plotgres.user_identities i ON i.id = g.identity_id) p ON p.mapping_id = m.id`
+
 func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	grants, err := func() ([]grantBody, error) {
+	var body struct {
+		Grants []grantBody `json:"grants"`
+		// Groups give access too, and Members are the people in them. Both are apart from the grants,
+		// which administrators made.
+		Groups  []groupGrant  `json:"groups"`
+		Members []groupMember `json:"members"`
+	}
+	err := func() error {
 		id, err := access.PathID(r, "id")
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if _, err := find(ctx, s.db, id, ""); err != nil {
-			return nil, err
+			return err
 		}
 		rows, _ := s.db.Query(ctx, `
 			SELECT u.id, u.name, u.email, u.role, g.access
 			FROM plotgres.connection_grants g JOIN plotgres.users u ON u.id = g.user_id
 			WHERE g.connection_id = $1 ORDER BY lower(u.name), u.email`, id)
-		grants, err := pgx.CollectRows(rows, pgx.RowToStructByPos[grantBody])
-		if err != nil {
-			return nil, fmt.Errorf("list grants: %w", err)
+		if body.Grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[grantBody]); err != nil {
+			return fmt.Errorf("list grants: %w", err)
 		}
-		return grants, nil
+		rows, _ = s.db.Query(ctx, `
+			SELECT m.id::text, m.provider, m.group_name, a.access FROM plotgres.group_mapping_access a JOIN plotgres.group_mappings m ON m.id = a.mapping_id
+			WHERE a.connection_id = $1 ORDER BY lower(m.group_name), m.group_name, m.provider`, id)
+		if body.Groups, err = pgx.CollectRows(rows, pgx.RowToStructByPos[groupGrant]); err != nil {
+			return fmt.Errorf("list the groups with access: %w", err)
+		}
+		rows, _ = s.db.Query(ctx, "SELECT m.id::text, m.provider, m.group_name, a.access, u.id::text, u.name, u.email, u.role, u.active "+membersOfGroups+`
+			JOIN plotgres.users u ON u.id = p.user_id WHERE a.connection_id = $1 ORDER BY lower(u.name), u.email, lower(m.group_name), m.id`, id)
+		if body.Members, err = pgx.CollectRows(rows, pgx.RowToStructByPos[groupMember]); err != nil {
+			return fmt.Errorf("list who has access from a group: %w", err)
+		}
+		return nil
 	}()
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, struct {
-		Grants []grantBody `json:"grants"`
-	}{grants})
+	server.WriteJSON(w, http.StatusOK, body)
 }
 
 // userConnection is what a user may do with a connection, and why.
@@ -57,8 +95,10 @@ type userConnection struct {
 	Name    string       `json:"name"`
 	Default access.Level `json:"default_access"`
 	// Grant is null if the default applies.
-	Grant  *access.Level `json:"grant"`
-	Access access.Level  `json:"access"`
+	Grant *access.Level `json:"grant"`
+	// Groups are those of the user at sign-in providers that give something here.
+	Groups []groupGrant `json:"groups"`
+	Access access.Level `json:"access"`
 }
 
 func (s *Service) listOfUser(w http.ResponseWriter, r *http.Request) {
@@ -70,14 +110,32 @@ func (s *Service) listOfUser(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(ctx, "SELECT role FROM plotgres.users WHERE id = $1", id).Scan(&role); err != nil {
 				return notFoundOr(err, "find user")
 			}
-			rows, _ := tx.Query(ctx, `
+			rows, _ := tx.Query(ctx, "SELECT a.connection_id::text, m.id::text, m.provider, m.group_name, a.access "+membersOfGroups+" WHERE p.user_id = $1 ORDER BY lower(m.group_name), m.id", id)
+			groups := map[string][]groupGrant{}
+			var (
+				connection string
+				group      groupGrant
+			)
+			_, err := pgx.ForEachRow(rows, []any{&connection, &group.ID, &group.Provider, &group.Group, &group.Access}, func() error {
+				groups[connection] = append(groups[connection], group)
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			rows, _ = tx.Query(ctx, `
 				SELECT c.id, c.name, c.default_access, g.access
 				FROM plotgres.connections c
 				LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = $1
 				ORDER BY lower(c.name), c.id`, id)
 			var c userConnection
-			_, err := pgx.ForEachRow(rows, []any{&c.ID, &c.Name, &c.Default, &c.Grant}, func() error {
-				c.Access = access.Effective(role, c.Default, c.Grant)
+			_, err = pgx.ForEachRow(rows, []any{&c.ID, &c.Name, &c.Default, &c.Grant}, func() error {
+				c.Groups = append([]groupGrant{}, groups[c.ID]...)
+				levels := make([]access.Level, len(c.Groups))
+				for i, group := range c.Groups {
+					levels[i] = group.Access
+				}
+				c.Access = access.Effective(role, c.Default, c.Grant, levels...)
 				found = append(found, c)
 				return nil
 			})
