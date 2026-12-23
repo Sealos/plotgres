@@ -1,0 +1,94 @@
+import type { Named, ScheduleOwner, SchedulePause, ScheduleTimes } from "../api/types";
+
+export type ConditionKind = "above" | "below" | "outside" | "rows" | "no_rows" | "failure";
+export type AlertState = "normal" | "triggered" | "failed";
+
+/** When an alert is triggered. The numbers are texts, so that they stay exact. */
+export interface Condition {
+  kind: ConditionKind;
+  column?: string;
+  lower?: string;
+  upper?: string;
+}
+
+export interface Repetition {
+  kind: "once" | "every_check" | "after_pause";
+  pause_minutes?: number;
+}
+
+/** What messages have besides the name of the alert. */
+export interface Inclusion {
+  question: boolean;
+  condition: boolean;
+  value: boolean;
+}
+
+export interface Destination {
+  channel: string;
+  recipient: string;
+}
+
+/** What somebody chooses for an alert. */
+export interface AlertInput {
+  name: string;
+  condition: Condition;
+  schedule: ScheduleTimes;
+  repeat: Repetition;
+  include: Inclusion;
+  destinations: readonly Destination[];
+}
+
+export interface Outcome {
+  state: AlertState;
+  value: string | null;
+  /** Why there is no answer, or why the question failed. */
+  problem: string | null;
+}
+
+/** What a try found, and the columns that the result has. */
+export interface Finding extends Outcome {
+  columns: readonly string[];
+}
+
+/** A cancelled one says nothing, and the alert keeps its state. */
+export interface Check extends Omit<Outcome, "state"> {
+  id: string;
+  checked_at: string;
+  state: AlertState | "cancelled";
+  notified: boolean;
+  /** How many messages were left out, because the owner had as many as allowed. */
+  dropped: number;
+}
+
+export interface CheckWithMessages extends Check {
+  messages: readonly (Destination & { status: "waiting" | "sent" | "failed" | "cancelled"; error?: string })[];
+}
+
+export interface Alert extends AlertInput {
+  id: string;
+  /** null if its owner may not see it any more. */
+  question: Named | null;
+  owner: ScheduleOwner;
+  /** null before the first check. */
+  state: AlertState | null;
+  state_since: string | null;
+  muted_until: string | null;
+  paused: SchedulePause | null;
+  next_run_at: string;
+  last_check: Check | null;
+}
+
+/** The channels of Slack that may be used. */
+export interface SlackChannels {
+  channels: readonly string[];
+  /** null if Slack is not connected. */
+  default: string | null;
+}
+
+export interface QuestionAlerts {
+  alerts: readonly Alert[];
+  /** Why there cannot be one. */
+  refusal: string | null;
+  channels: readonly string[];
+  may_include_value: boolean;
+}

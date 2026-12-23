@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 
+import { AlertsDialog } from "../alerts/AlertsDialog";
+import { AlertStrip } from "../alerts/AlertStrip";
 import type { Question } from "../api/types";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { usePageNavigate } from "../app/late";
+import type { ResultSet } from "../results/resultSet";
 import type { StoredInfo } from "../runs/run";
 import { ScheduleDialog } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
@@ -35,11 +38,15 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
   );
 }
 
-/** What a scheduled question says about its answer, or undefined for another one. */
-export function noticeOf<D extends Draft>({ saved, schedule, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
-  return saved?.scheduled === true
-    ? <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />
-    : undefined;
+/** What stands above the answer about its schedule and its alerts, or undefined without any. */
+export function noticeOf<D extends Draft>({ saved, schedule, alerts, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
+  const isScheduled = saved?.scheduled === true;
+  return isScheduled || alerts.length > 0 ? (
+    <>
+      {isScheduled && <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />}
+      {alerts.length > 0 && <AlertStrip alerts={alerts} onOpen={() => { setDialog("alerts"); }} />}
+    </>
+  ) : undefined;
 }
 
 /** What is done rarely with a question as a whole. */
@@ -56,6 +63,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
+      {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
       {children}
       {changed && (saved === undefined
         ? <MenuItem onSelect={() => { discard(); onStartAgain(); }}>Start again</MenuItem>
@@ -72,6 +80,8 @@ interface QuestionDialogsProps<D extends Draft> {
   view: ResultView;
   /** The chart for the last result, until somebody chooses one. */
   suggestion: NamedChartSpec | undefined;
+  /** The last result, if there is one. */
+  result: ResultSet | undefined;
   /** Called with a newer version of someone else, to show it. */
   onLoad: (newest: Question) => void;
   /** Called when it got its first schedule, so that there is a result without waiting for the first run. */
@@ -79,7 +89,7 @@ interface QuestionDialogsProps<D extends Draft> {
 }
 
 /** Saving, conflicts with other people and deleting. */
-export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, onLoad, onScheduled }: QuestionDialogsProps<D>) {
+export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, result, onLoad, onScheduled }: QuestionDialogsProps<D>) {
   const { saved, draft, dialog, setDialog, conflict, setConflict, saving, write, saveOver } = editing;
   const close = () => { setDialog(undefined); };
   return (
@@ -120,6 +130,16 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, on
               onScheduled({ ...saved, scheduled: true });
             }
           }}
+        />
+      )}
+      {saved !== undefined && (
+        <AlertsDialog
+          open={dialog === "alerts"}
+          questionId={saved.id}
+          // Those of unsaved work may not exist in what the alert asks.
+          columns={editing.changed ? [] : result?.columns.map(({ name }) => name) ?? []}
+          isQuestionChanged={editing.changed}
+          onClose={() => { close(); editing.reloadAlerts(); }}
         />
       )}
       <DeleteDialog

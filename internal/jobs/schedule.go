@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"time"
@@ -45,6 +46,10 @@ type Schedule struct {
 	MonthDay int    `json:"month_day,omitempty"`
 	TimeZone string `json:"time_zone,omitempty"`
 }
+
+// IsByDay reports whether the times are a day or more apart by the calendar, where a day can
+// have 23 hours.
+func (s *Schedule) IsByDay() bool { return s.Frequency != Interval }
 
 var (
 	timeOfDay = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
@@ -236,6 +241,49 @@ func SetOwner(ctx context.Context, tx pgx.Tx, id, ownerID string) error {
 		return fmt.Errorf("set the owner of a schedule: %w", err)
 	}
 	return nil
+}
+
+// PauseOwn keeps a schedule from running until its owner or an administrator resumes it. A
+// run in progress goes on. The caller has checked that the owner asks. It returns false if the
+// schedule is paused already.
+func PauseOwn(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
+	return pauseOwn(ctx, tx, id, `
+		UPDATE plotgres.schedules SET losses = 0, paused_at = now(), paused_by_owner = true, updated_at = now()
+		WHERE id = $1 AND paused_at IS NULL`)
+}
+
+// ResumeOwn starts a schedule again that its owner paused, or that was paused because the job
+// crashed. It returns ErrPausedByAdministrator if an administrator did.
+func ResumeOwn(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
+	changed, err := pauseOwn(ctx, tx, id, `
+		UPDATE plotgres.schedules SET losses = 0, paused_at = NULL, paused_by_owner = false, updated_at = now()
+		WHERE id = $1 AND paused_at IS NOT NULL AND (paused_by_owner OR losses > 0)`)
+	if err != nil || changed {
+		return changed, err
+	}
+	var paused bool
+	if err := tx.QueryRow(ctx, "SELECT paused_at IS NOT NULL FROM plotgres.schedules WHERE id = $1", id).Scan(&paused); err != nil {
+		return false, fmt.Errorf("find a pause: %w", err)
+	}
+	if paused {
+		return false, ErrPausedByAdministrator
+	}
+	return false, nil
+}
+
+// ErrPausedByAdministrator is for owners who want to start a schedule again.
+var ErrPausedByAdministrator = &server.APIError{Status: http.StatusConflict, Code: "paused_by_administrator",
+	Message: "An administrator paused this. Only an administrator can start it again."}
+
+func pauseOwn(ctx context.Context, tx pgx.Tx, id, sql string) (bool, error) {
+	if _, err := lock(ctx, tx, id); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, sql, id)
+	if err != nil {
+		return false, fmt.Errorf("pause or resume a schedule: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 // Delete removes a schedule with its runs, and what refers to it. A run in progress is

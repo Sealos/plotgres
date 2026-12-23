@@ -9,6 +9,7 @@ const kinds: Record<string, string> = {
   invitation: "Invitation",
   password_reset: "Password reset by an administrator",
   password_forgotten: "Forgotten password",
+  alert: "Alert",
   delivery_failed: "A message to Slack that was not sent",
 };
 
@@ -16,7 +17,7 @@ const kinds: Record<string, string> = {
 export const describeKind = ({ kind }: Delivery) => kinds[kind] ?? kind.replaceAll("_", " ");
 
 /** Where a message goes. The channel of a webhook is only known to Slack. */
-export const describeRecipient = ({ channel, recipient }: Delivery) =>
+export const describeRecipient = ({ channel, recipient }: Pick<Delivery, "channel" | "recipient">) =>
   channel !== "slack" ? recipient : recipient === "webhook" ? "the channel of the webhook in Slack" : `${recipient} in Slack`;
 
 export const statusNames: Record<Delivery["status"], string> = {

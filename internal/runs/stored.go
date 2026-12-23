@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/results"
@@ -153,49 +155,66 @@ func (forJob) end(query.Summary, *failure) {}
 func (s *Service) RunForJob(ctx context.Context, owner server.User, questionID string,
 	record func(*results.Source) (query.Consumer, error)) (query.Summary, error) {
 	asked := (&http.Request{}).WithContext(query.InBackground(server.WithOwner(ctx, owner)))
+	summary, err := s.runWhole(asked, questionID, true, record)
+	return summary, refusedJob(err)
+}
+
+// RunForPerson runs a saved question with its default values for the person who sent the
+// request, and gives the rows to something else than their browser. A *results.RunError says
+// why the query failed, and an APIError why it did not start.
+func (s *Service) RunForPerson(r *http.Request, questionID string, to query.Consumer) (query.Summary, error) {
+	return s.runWhole(r, questionID, false, func(*results.Source) (query.Consumer, error) { return to, nil })
+}
+
+// runWhole runs a question for whoever sent the request, until its last row. The errors of the
+// query itself are those of failedJob.
+func (s *Service) runWhole(asked *http.Request, questionID string, scheduled bool,
+	record func(*results.Source) (query.Consumer, error)) (query.Summary, error) {
+	ctx := asked.Context()
 	j, _, err := s.saved(asked, func(pgx.Tx) (string, valuesFor, error) {
 		return questionID, func([]parameters.Parameter) (parameters.Values, error) { return nil, nil }, nil
 	})
 	if err != nil {
-		return query.Summary{}, refusedJob(err)
+		return query.Summary{}, err
 	}
-	j.scheduled = true
+	j.scheduled = scheduled
 	consumer, err := record(j.source)
 	if err != nil {
 		return query.Summary{}, err
 	}
+	j.source = nil // What is stored of the result is up to record.
 	connection, err := s.connections.Load(ctx, j.connectionID)
 	if err != nil {
-		return query.Summary{}, refusedJob(err)
+		return query.Summary{}, err
 	}
 	r, _, err := s.recheck.Now(asked, s.db, j.connectionID, j.needed())
 	if err != nil {
-		return query.Summary{}, refusedJob(err)
+		return query.Summary{}, err
 	}
-	owner = server.CurrentUser(r.Context())
+	user := server.CurrentUser(r.Context())
 	watched, end := context.WithCancelCause(r.Context())
 	defer end(nil)
-	defer s.history.watchReader(access.UseBy(owner, j.connectionID, j.needed()), end)()
+	defer s.history.watchReader(access.UseBy(user, j.connectionID, j.needed()), end)()
 
 	// Without a key, so that no person waits for it.
 	f, _ := s.flights.join(watched, "", forJob{consumer}, &batches{})
 	defer context.AfterFunc(watched, func() { f.leave(true) })()
-	s.execute(f, owner, j, connection)
+	s.execute(f, user, j, connection)
 	switch {
 	case f.err == nil:
 		return f.summary, nil
 	case ctx.Err() != nil:
 		return f.summary, context.Cause(ctx)
 	case watched.Err() != nil:
-		return f.summary, refusedJob(s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed()))
+		return f.summary, s.recheck.WhyEnded(asked, s.db, j.connectionID, j.needed())
 	case errors.As(f.err, new(*server.APIError)):
-		// Making the statement again failed, in words for the owner only.
-		return f.summary, refusedJob(f.err)
+		// Making the statement again failed, in words for this person only.
+		return f.summary, f.err
 	}
 	// The error is stored, and others than the owner see it. So it says only what someone may
 	// know who can use the connection and nothing else.
 	j.showSQL = false
-	anyone := server.WithOwner(ctx, server.User{ID: owner.ID, Role: server.RoleViewer})
+	anyone := server.WithOwner(ctx, server.User{ID: user.ID, Role: server.RoleViewer})
 	return f.summary, failedJob(s.explain(r.WithContext(anyone), j, f.statement, f.id, f.err), f.err)
 }
 
@@ -219,20 +238,42 @@ func refusedJob(err error) error {
 	case strings.HasPrefix(known.Code, "data_server_"), strings.HasPrefix(known.Code, "refused_"): // Or the server.
 		message = "The database could not be read. An administrator can test the connection to see why."
 	}
-	return &results.RunError{Message: message, Passing: isPassing(known.Status, known.Code, "")}
+	return &results.RunError{Message: message, Passing: isPassing(known.Status, known.Code, ""), Database: isUnreachable(known.Code)}
 }
 
 func failedJob(f *failure, err error) error {
 	message := f.Message
 	switch {
+	case f.Code == "query_canceled", isCanceledByPerson(err):
+		return &results.RunError{Message: "Someone cancelled the query.", Canceled: true}
 	case f.Code == "sql_error":
 		message = fmt.Sprintf("The query failed with the error %s. Open the question and run it to see why.", f.SQLState)
-	case f.Code == "query_canceled":
-		message = "Someone cancelled the query."
 	case f.status >= http.StatusInternalServerError:
 		return err // Only the log says more.
 	}
-	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState)}
+	return &results.RunError{Message: message, Passing: isPassing(f.status, f.Code, f.SQLState),
+		Database: f.Code == "sql_error" || f.Code == "query_timed_out" || isUnreachable(f.Code)}
+}
+
+// isCanceledByPerson reports whether someone at the database ended a query. A time limit of the
+// database user has the same code, and must not pass for that: a question that always reaches it
+// would fail without a word. Only the message tells them apart, so in another language than
+// English this is false, and the query is tried again.
+func isCanceledByPerson(err error) bool {
+	sql := new(query.SQLError)
+	return errors.As(err, &sql) && sql.SQLState == "57014" && !errors.Is(err, query.ErrTimedOut) &&
+		sql.Message == "canceling statement due to user request"
+}
+
+// isUnreachable reports whether a query could not run because of the data server or the way to
+// it. The other codes that begin like this are rules of Plotgres, such as a host that is not
+// allowed.
+func isUnreachable(code string) bool {
+	category, found := strings.CutPrefix(code, "data_server_")
+	return found && slices.Contains([]pgdial.Category{
+		pgdial.NameResolution, pgdial.Unreachable, pgdial.TimedOut, pgdial.TLS, pgdial.Authentication, pgdial.NoDatabase,
+		pgdial.TooMany, pgdial.Unavailable, pgdial.Lost, pgdial.Rejected,
+	}, pgdial.Category(category))
 }
 
 // isPassing reports whether it is worth trying the same query again soon. A query that

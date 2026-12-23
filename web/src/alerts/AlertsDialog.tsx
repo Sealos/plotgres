@@ -1,0 +1,85 @@
+import { useState } from "react";
+
+import { useResource } from "../api/useResource";
+import { ResourceView } from "../app/ResourceView";
+import { useUnsavedChanges } from "../app/useUnsavedChanges";
+import { Dialog, LoadingState } from "../ui";
+import { AlertForm } from "./AlertForm";
+import { AlertList, NewAlert } from "./AlertList";
+import type { Alert, QuestionAlerts, SlackChannels } from "./types";
+
+export const alertsPath = (questionId: string) => `/api/questions/${questionId}/alerts`;
+
+interface AlertsDialogProps {
+  open: boolean;
+  questionId: string;
+  /** Opens the form of this alert, and closes with it. Without one, the dialog lists those of the question. */
+  alert?: Alert | undefined;
+  /** The names of the columns of the last result, to choose from. */
+  columns?: readonly string[];
+  /** Whether the page has changes of the question that are not saved. */
+  isQuestionChanged?: boolean;
+  onClose: () => void;
+  onSaved?: () => void;
+}
+
+/** The alerts on a question, and the form for one. */
+export const AlertsDialog = ({ open, ...props }: AlertsDialogProps) => open && <OpenDialog {...props} />;
+
+function OpenDialog({ onClose, ...props }: Omit<AlertsDialogProps, "open">) {
+  const [changed, setChanged] = useState(false);
+  const { ask, dialog } = useUnsavedChanges(changed);
+  return (
+    <Dialog open wide title={props.alert === undefined ? "Alerts" : "Edit alert"} onClose={() => { ask(onClose); }}>
+      <Content {...props} onClose={onClose} onChanged={setChanged} ask={ask} />
+      {dialog}
+    </Dialog>
+  );
+}
+
+interface ContentProps extends Omit<AlertsDialogProps, "open"> {
+  onChanged: (changed: boolean) => void;
+  /** Does something that gives up what was entered, once the person agrees. */
+  ask: (action: () => void) => void;
+}
+
+function Content({ questionId, alert, columns = [], isQuestionChanged = false, onClose, onSaved, onChanged, ask }: ContentProps) {
+  const alerts = useResource<QuestionAlerts>(alertsPath(questionId));
+  const slack = useResource<SlackChannels>("/api/slack/channels");
+  const [editing, setEditing] = useState<Alert | "new" | undefined>(alert);
+  const leave = () => {
+    if (alert === undefined) {
+      setEditing(undefined);
+    } else {
+      onClose();
+    }
+  };
+  return (
+    <ResourceView resource={alerts} loading="Loading the alerts" failed="The alerts could not be loaded">
+      {(data) => editing !== undefined ? slack.loading ? <LoadingState>Loading the channels</LoadingState> : (
+        <AlertForm
+          questionId={questionId}
+          alert={editing === "new" ? undefined : editing}
+          settings={data}
+          slack={slack.data ?? { channels: [], default: null }}
+          columns={columns}
+          isQuestionChanged={isQuestionChanged}
+          onChanged={onChanged}
+          onCancel={() => { ask(leave); }}
+          onSaved={() => {
+            alerts.reload();
+            onSaved?.();
+            leave();
+          }}
+        />
+      ) : (
+        <>
+          {data.alerts.length === 0
+            ? <p>An alert runs this question regularly, and tells people when its answer needs attention.</p>
+            : <AlertList alerts={data.alerts} onEdit={setEditing} onChanged={alerts.reload} />}
+          <NewAlert refusal={data.refusal} onNew={() => { setEditing("new"); }} />
+        </>
+      )}
+    </ResourceView>
+  );
+}

@@ -58,13 +58,26 @@ type LastRun struct {
 
 // Pause says since when a schedule stands still, and why.
 type Pause struct {
-	At     time.Time `json:"at"`
-	Reason string    `json:"reason"`
+	At time.Time `json:"at"`
+	// By is who did it. Only an administrator ends the pause of one.
+	By     Pauser `json:"by"`
+	Reason string `json:"reason"`
 }
+
+// Pauser is who paused a schedule.
+type Pauser string
+
+// Who can pause a schedule. Plotgres does it if the job crashed.
+const (
+	ByOwner         Pauser = "owner"
+	ByAdministrator Pauser = "administrator"
+	ByPlotgres      Pauser = "plotgres"
+)
 
 const (
 	crashReason = "Plotgres stopped several times in a row while this ran. Perhaps it needs too much memory."
 	adminReason = "An administrator paused it."
+	ownerReason = "The owner paused it."
 )
 
 // State is a schedule with what it did last, as the API shows it.
@@ -96,7 +109,7 @@ func (s *Service) listSchedules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) schedules(ctx context.Context) ([]State, error) {
-	schedules, err := states(ctx, s.db, nil)
+	schedules, err := states(ctx, s.db, true, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -116,14 +129,26 @@ func (s *Service) schedules(ctx context.Context) ([]State, error) {
 // Find returns a schedule without its title, or access.ErrNotFound. It is for the feature
 // that the schedule belongs to, which decides who may see what of it.
 func Find(ctx context.Context, db access.DB, id string) (State, error) {
-	found, err := states(ctx, db, &id)
+	found, err := FindAll(ctx, db, []string{id})
 	if err != nil {
 		return State{}, err
 	}
-	if len(found) == 0 {
+	state, ok := found[id]
+	if !ok {
 		return State{}, access.ErrNotFound
 	}
-	return found[0], nil
+	return state, nil
+}
+
+// FindAll is Find for several schedules, by their identifiers. It leaves out those that do not
+// exist.
+func FindAll(ctx context.Context, db access.DB, ids []string) (map[string]State, error) {
+	list, err := states(ctx, db, false, ids)
+	found := make(map[string]State, len(list))
+	for _, state := range list {
+		found[state.ID] = state
+	}
+	return found, err
 }
 
 // LastEnded returns the latest run of a schedule that is over, or nil if there is none.
@@ -141,16 +166,16 @@ func LastEnded(ctx context.Context, db access.DB, id string) (*LastRun, error) {
 	return last, nil
 }
 
-func states(ctx context.Context, db access.DB, only *string) ([]State, error) {
+func states(ctx context.Context, db access.DB, all bool, ids []string) ([]State, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at, s.losses,
+		SELECT s.id::text, s.kind, u.id::text, u.name, u.active, s.next_run_at, s.paused_at, s.paused_by_owner, s.losses,
 			r.id::text, r.status, r.failures, r.scheduled_for, r.started_at, r.ended_at, r.error, `+scheduleColumns+`
 		FROM plotgres.schedules s
 		JOIN plotgres.users u ON u.id = s.owner_id
 		LEFT JOIN LATERAL (
 			SELECT * FROM plotgres.schedule_runs WHERE schedule_id = s.id ORDER BY started_at DESC, id DESC LIMIT 1) r ON true
-		WHERE $1::uuid IS NULL OR s.id = $1
-		ORDER BY s.next_run_at, s.id`, only)
+		WHERE $1 OR s.id = ANY ($2::uuid[])
+		ORDER BY s.next_run_at, s.id`, all, ids)
 	schedules, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (State, error) {
 		var (
 			b                       State
@@ -158,15 +183,19 @@ func states(ctx context.Context, db access.DB, only *string) ([]State, error) {
 			failures                *int
 			scheduledFor, startedAt *time.Time
 			pausedAt                *time.Time
+			byOwner                 bool
 			losses                  int
 			run                     LastRun
 		)
-		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt, &losses,
+		err := row.Scan(append([]any{&b.ID, &b.Kind, &b.Owner.ID, &b.Owner.Name, &b.Owner.Active, &b.NextRunAt, &pausedAt, &byOwner, &losses,
 			&runID, &status, &failures, &scheduledFor, &startedAt, &run.EndedAt, &run.Error}, b.Schedule.fields()...)...)
 		if pausedAt != nil {
-			b.Paused = &Pause{*pausedAt, crashReason}
-			if losses == 0 {
-				b.Paused.Reason = adminReason
+			b.Paused = &Pause{*pausedAt, ByPlotgres, crashReason}
+			switch {
+			case byOwner:
+				b.Paused.By, b.Paused.Reason = ByOwner, ownerReason
+			case losses == 0:
+				b.Paused.By, b.Paused.Reason = ByAdministrator, adminReason
 			}
 		}
 		if err == nil && runID != nil {
@@ -308,8 +337,8 @@ func (s *Service) pause(w http.ResponseWriter, r *http.Request) {
 		var kind string
 		// Without losses, it was not a job that crashed: see Change and states.
 		err := tx.QueryRow(ctx, `
-			UPDATE plotgres.schedules SET losses = 0, paused_at = now(), updated_at = now()
-			WHERE id = $1 AND paused_at IS NULL RETURNING kind`, id).Scan(&kind)
+			UPDATE plotgres.schedules SET losses = 0, paused_at = now(), paused_by_owner = false, updated_at = now()
+			WHERE id = $1 AND (paused_at IS NULL OR paused_by_owner) RETURNING kind`, id).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // It is already.
 		}
@@ -328,7 +357,7 @@ func (s *Service) resume(w http.ResponseWriter, r *http.Request) {
 		}
 		var kind string
 		err := tx.QueryRow(ctx, `
-			UPDATE plotgres.schedules SET losses = 0, paused_at = NULL, updated_at = now()
+			UPDATE plotgres.schedules SET losses = 0, paused_at = NULL, paused_by_owner = false, updated_at = now()
 			WHERE id = $1 AND paused_at IS NOT NULL RETURNING kind`, id).Scan(&kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // Someone else was faster.
@@ -385,7 +414,7 @@ func (s *Service) changeOwner(ctx context.Context, tx pgx.Tx, id, ownerID string
 		return nil
 	}
 	err = tx.QueryRow(ctx, `
-		UPDATE plotgres.schedules s SET owner_id = $2, updated_at = now(), losses = 0, paused_at = NULL
+		UPDATE plotgres.schedules s SET owner_id = $2, updated_at = now(), losses = 0, paused_at = NULL, paused_by_owner = false
 		FROM plotgres.users u WHERE s.id = $1 AND u.id = $3 RETURNING u.name, s.kind`, id, ownerID, previous).Scan(&before, &kind)
 	if err != nil {
 		return fmt.Errorf("change the owner of a schedule: %w", err)

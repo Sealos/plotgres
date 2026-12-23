@@ -28,7 +28,7 @@ const RunBadge = ({ status }: { status: RunStatus }) => <Badge tone={tones[statu
 
 /** The name of what a schedule is about, with a link if there is a page for it. */
 const Subject = ({ item: { title, subject } }: { item: Pick<ScheduleState, "title" | "subject"> }) =>
-  subject?.kind === "question" ? <Link to={`/questions/${subject.id}`}>{title}</Link> : title === "" ? "Unknown" : title;
+  subject?.kind === "question" ? <Link to={`/questions/${subject.id}`}>{title}</Link> : subject?.kind === "alert" ? <Link to="/alerts">{title}</Link> : title === "" ? "Unknown" : title;
 
 /** What runs regularly and as whom, and what happened. */
 export function Schedules() {
@@ -179,7 +179,8 @@ export function Schedules() {
   );
 }
 
-function OwnerForm({ schedule: { id, title, owner }, onClose, onDone }: { schedule: ScheduleState; onClose: () => void; onDone: () => void }) {
+/** Gives a schedule, with whatever it is about, to someone else. */
+export function OwnerForm({ schedule: { id, title, owner }, onClose, onDone }: { schedule: Pick<ScheduleState, "id" | "title" | "owner">; onClose: () => void; onDone: () => void }) {
   const { api } = useSession();
   const toast = useToast();
   const users = useResource<{ users: readonly UserAccount[] }>("/api/users");

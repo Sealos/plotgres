@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { describeError, toApiError } from "../api/failures";
+import { alertsPath } from "../alerts/AlertsDialog";
+import type { QuestionAlerts } from "../alerts/types";
 import type { ConnectionSummary, Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { settle, useLatest, usePageNavigate } from "../app/late";
@@ -28,7 +30,7 @@ export interface QuestionEditorProps {
   onCreated: (question: Question) => void;
 }
 
-export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule";
+export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule" | "alerts";
 
 /** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
@@ -102,6 +104,7 @@ export function useQuestionDraft<D extends Draft>(
 
   const changed = useMemo(() => isChanged(draft, saved), [draft, saved]);
   const schedule = useResource<QuestionSchedule>(saved?.scheduled === true ? schedulePath(saved.id) : undefined);
+  const alerts = useResource<QuestionAlerts>(saved === undefined ? undefined : alertsPath(saved.id));
   const draftName = saved?.id ?? newName;
   useKeepDraft(draftName, changed ? draft : undefined);
   const [welcome] = useState(() => {
@@ -207,6 +210,9 @@ export function useQuestionDraft<D extends Draft>(
     changed,
     /** Loaded only if the saved question has one. */
     schedule: saved?.scheduled === true ? schedule.data : undefined,
+    /** Those that the person sees, on the saved question. */
+    alerts: alerts.data?.alerts ?? [],
+    reloadAlerts: alerts.reload,
     changeSchedule: (next: QuestionSchedule) => {
       setSaved((current) => current && { ...current, scheduled: next.schedule !== null });
       schedule.replace(next);

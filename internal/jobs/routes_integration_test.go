@@ -3,7 +3,9 @@
 package jobs
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -191,4 +193,90 @@ func TestPause(t *testing.T) {
 		t.Errorf("audit log = %s", got)
 	}
 	c.sendError("POST", "/api/schedules/00000000-0000-4000-8000-000000000000/pause", "{}", 404, "not_found")
+}
+
+// An owner can start again what they paused or what crashed, and not what an administrator
+// paused.
+func TestOwnersPauseTheirSchedules(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(nil)
+	c := w.client(s)
+	id := w.schedule(hourly)
+	do := func(f func(context.Context, pgx.Tx, string) (bool, error)) (changed bool, err error) {
+		t.Helper()
+		err = store.InTx(t.Context(), w.db, func(tx pgx.Tx) error {
+			changed, err = f(t.Context(), tx, id)
+			return err
+		})
+		return changed, err
+	}
+	reason := func(want string) {
+		t.Helper()
+		state, err := Find(t.Context(), w.db, id)
+		got := ""
+		if state.Paused != nil {
+			got = state.Paused.Reason
+		}
+		if err != nil || got != want {
+			t.Errorf("paused because %q, %v, want %q", got, err, want)
+		}
+	}
+	for _, want := range []bool{true, false} {
+		if changed, err := do(PauseOwn); changed != want || err != nil {
+			t.Errorf("pause: %t, %v", changed, err)
+		}
+	}
+	reason(ownerReason)
+	w.pass(id, "1 hour")
+	w.nothingDue(s)
+	for _, want := range []bool{true, false} {
+		if changed, err := do(ResumeOwn); changed != want || err != nil {
+			t.Errorf("resume: %t, %v", changed, err)
+		}
+	}
+	reason("")
+	w.claim(s)
+	w.exec("UPDATE plotgres.schedules SET paused_at = now(), losses = 5")
+	reason(crashReason)
+	if changed, err := do(ResumeOwn); !changed || err != nil {
+		t.Errorf("resume after crashes: %t, %v", changed, err)
+	}
+
+	// An administrator takes the pause over, and ends it.
+	_, _ = do(PauseOwn)
+	c.send("POST", "/api/schedules/"+id+"/pause", "", 204)
+	reason(adminReason)
+	if changed, err := do(ResumeOwn); changed || !errors.Is(err, ErrPausedByAdministrator) {
+		t.Errorf("resume: %t, %v", changed, err)
+	}
+	c.send("POST", "/api/schedules/"+id+"/resume", "", 204)
+	reason("")
+	_, _ = do(PauseOwn)
+	c.send("POST", "/api/schedules/"+id+"/resume", "", 204)
+	reason("")
+}
+
+// A job that records failures records only the last one of a run.
+func TestAJobKnowsWhetherItRunsAgain(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	s := w.instance(nil)
+	id := w.schedule(hourly)
+	w.pass(id, "1 hour")
+	for attempt := 1; attempt <= 5; attempt++ {
+		run := w.claim(s)
+		var again bool
+		if err := run.Save(t.Context(), func(tx pgx.Tx) (err error) {
+			again, err = run.WillRetry(t.Context(), tx)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s.finish(t.Context(), run, errors.New("broken"), false)
+		if waits := strings.HasPrefix(w.runs(id), "waiting"); again != waits || again != (attempt < 5) {
+			t.Errorf("attempt %d: %t, and the run is %s", attempt, again, w.runs(id))
+		}
+		w.exec("UPDATE plotgres.schedules SET due_at = now()")
+	}
 }

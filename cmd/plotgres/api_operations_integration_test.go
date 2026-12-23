@@ -684,8 +684,19 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	send(person, "POST", "/api/questions/"+saved+"/export", object{"stored": true}).want(http.StatusOK)
 	failing := send(person, "POST", "/api/questions", questionOn(connection, "SELECT ('zebra' || n)::int FROM generate_series(1, 2) n")).want(http.StatusCreated).id()
 	send(person, "PUT", "/api/questions/"+failing+"/schedule", daily).want(http.StatusOK)
+	// Alerts, of which one finds something and one fails. Only the messages may have it.
+	mentions := object{"question": true, "condition": true, "value": true}
+	zebras := send(person, "POST", "/api/questions", questionOn(connection, "SELECT 7 AS zebra", "name", "zebra")).want(http.StatusCreated).id()
+	above := object{"kind": "above", "column": "zebra", "upper": "1"}
+	send(person, "POST", "/api/questions/"+zebras+"/alerts/test", object{"condition": above}).want(http.StatusOK)
+	send(person, "POST", "/api/questions/"+zebras+"/alerts", alertWhen(above, "include", mentions, "destinations", to("bo@example.com"))).want(http.StatusCreated)
+	send(person, "POST", "/api/questions/"+failing+"/alerts", alertWhen(above, "destinations", to("bo@example.com"))).want(http.StatusCreated)
+	send(person, "POST", "/api/questions/"+zebras+"/alerts", alertWhen(object{"kind": "zebra"})).want(http.StatusUnprocessableEntity)
 	worker := a.due()
 	a.awaitRun(failing, "failed")
+	a.await("the messages of the alerts", func() bool {
+		return slices.ContainsFunc(mail.Messages(), func(m testsmtp.Message) bool { return strings.Contains(m.Content, "zebra: 7") })
+	})
 	send(person, "POST", "/api/questions", questionOn("zebra", "SELECT 'zebra'")).want(http.StatusNotFound)
 	board := a.dashboard(cardFor(saved), object{"kind": "text", "body": "zebra", "x": 0, "y": 5, "width": 6, "height": 4})
 	filtered := object{"name": "zebra", "version": 1, "filters": []object{{"name": "zebra", "label": "zebra", "type": "text", "default_value": "zebra"}},

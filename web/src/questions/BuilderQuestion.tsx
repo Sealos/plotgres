@@ -345,7 +345,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           </Button>
         }
       />
-      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} onScheduled={() => {
+      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} result={result} onLoad={show} onScheduled={() => {
         if (!editing.changed) {
           // The effect above asks again, for a result that is stored.
           forget();

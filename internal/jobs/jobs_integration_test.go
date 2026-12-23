@@ -464,6 +464,46 @@ func TestWorkersAreLimited(t *testing.T) {
 	}
 }
 
+// errand is another kind of job, which leaves workers to the chores.
+type errand struct{ chore }
+
+func (errand) Name() string { return "errand" }
+
+func TestSomeJobsKeepToHalfOfTheWorkers(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	release := make(chan struct{})
+	s := w.instance(nil) // Chores end at once.
+	other := errand{chore{func(ctx context.Context, _ *Run) error {
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil
+	}}}
+	s.kinds["errand"], s.names = other, append(s.names, "errand")
+	s.KeepToHalf("errand")
+	for range 5 {
+		id := w.schedule(hourly)
+		w.exec("UPDATE plotgres.schedules SET kind = 'errand' WHERE id = $1", id)
+		w.pass(id, "2 hours")
+	}
+	for range 3 {
+		w.pass(w.schedule(hourly), "1 hour") // They are due for a shorter time.
+	}
+	count := func(kind, status string) int {
+		return get[int](w, "SELECT count(*) FROM plotgres.schedule_runs r JOIN plotgres.schedules s ON s.id = r.schedule_id WHERE s.kind = $1 AND r.status = $2", kind, status)
+	}
+	w.work(s)
+	w.await("the chores", func() bool { return count("chore", "succeeded") == 3 })
+	if got := count("errand", "running"); got != s.limits.workers/2 {
+		t.Errorf("%d errands at the same time", got)
+	}
+	// The end of one makes place for the next, without waiting for the next look.
+	close(release)
+	w.await("the errands", func() bool { return count("errand", "succeeded") == 5 })
+}
+
 // A job that keeps its own run from being renewed must not go on for ever.
 func TestJobThatCannotBeRenewedFails(t *testing.T) {
 	t.Parallel()

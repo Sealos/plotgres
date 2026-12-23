@@ -436,6 +436,28 @@ func TestStoppingHasOneLimit(t *testing.T) {
 	b.want("waiting 1 2") // Until the claim ends.
 }
 
+// Somebody waits for a link to sign in, and an alert can have many messages before it.
+func TestAlertsLetOtherMessagesGoFirst(t *testing.T) {
+	t.Parallel()
+	b := newBox(t)
+	b.Compose(Alert, func(context.Context, pgx.Tx, Request) (Message, error) { return Message{Title: "Alert"}, nil })
+	for _, kind := range []Kind{Alert, Alert, Invitation} {
+		r := Request{To: Destination{Email, recipient}, Kind: kind, UserID: b.user, Within: time.Hour}
+		if kind == Alert {
+			r.SubjectID = b.user // Any identifier does here.
+		}
+		if err := store.InTx(t.Context(), b.pool, func(tx pgx.Tx) error { return b.Add(t.Context(), tx, r) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		b.attempt()
+	}
+	if sent := b.channel.sent; len(sent) != 3 || sent[0].Title != "Hello" || sent[2].Title != "Alert" {
+		t.Errorf("sent: %v", sent)
+	}
+}
+
 // other is a second channel, such as Slack.
 type other struct{ channel }
 

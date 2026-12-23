@@ -52,6 +52,16 @@ const (
 	SchedulePaused     Action = "schedule_paused"
 	ScheduleResumed    Action = "schedule_resumed"
 
+	// The owner does these. What administrators do with the alerts of others are events of the
+	// schedule, except for deleting them.
+	AlertCreated Action = "alert_created"
+	AlertChanged Action = "alert_changed"
+	AlertDeleted Action = "alert_deleted"
+	AlertMuted   Action = "alert_muted"
+	AlertUnmuted Action = "alert_unmuted"
+	AlertPaused  Action = "alert_paused"
+	AlertResumed Action = "alert_resumed"
+
 	ConnectionCreated Action = "connection_created"
 	ConnectionChanged Action = "connection_changed"
 	ConnectionDeleted Action = "connection_deleted"
@@ -73,10 +83,11 @@ var kinds = map[string][]Action{
 		AccountStarted, IdentityAdded, IdentityRemoved},
 	"access":     {AccessGranted, AccessRemoved},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
+	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted},
+	"deletion":   {ConnectionDeleted, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted},
 }
 
 // Named is something at the time of the event.
@@ -106,8 +117,11 @@ func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, 
 // Schedule is a target.
 func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, name}} }
 
+// Alert is a target. It has the identifier of its schedule.
+func Alert(id, name string) *Target { return &Target{"alert", Named{id, name}} }
+
 // Change is a field that has a new value. The values are nil unless they decide what
-// someone may do. Never give those of a secret, or of what could contain one.
+// someone may do, or where data goes. Never give those of a secret, or of what could contain one.
 type Change struct {
 	Field string  `json:"field"`
 	Old   *string `json:"old"`
