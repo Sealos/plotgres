@@ -192,6 +192,7 @@ func (t Template) conditions() []bool {
 	part, depth, first := 0, 0, true
 	places := t.places
 	var before [3]string // the words right before, or empty for something else
+	isOpen := false      // whether a point is right before
 	for at := 0; at < len(t.sql) && part < len(t.parts); {
 		p := t.parts[part]
 		if at == p.start {
@@ -203,12 +204,12 @@ func (t Template) conditions() []bool {
 			if inside && first {
 				found[part] = false
 			}
-			at, places, before = places[0].end, places[1:], [3]string{}
+			at, places, before, isOpen = places[0].end, places[1:], [3]string{}, false
 			continue
 		}
 		if inside && at == p.end-len("]]") {
-			// After DISTINCT, a FROM behind the part would belong to it.
-			found[part] = found[part] && depth == 0 && !first && !isBetween && before[2] != "distinct"
+			// After IS, NOT, DISTINCT or a point, words behind the part such as FROM would mean something else without it.
+			found[part] = found[part] && depth == 0 && !first && !isBetween && !isOpen && !slices.Contains([]string{"is", "not", "distinct"}, before[2])
 			at = p.end
 			part++
 			continue
@@ -245,7 +246,7 @@ func (t Template) conditions() []bool {
 		case "and":
 			isBetween = false
 		}
-		before = [3]string{before[1], before[2], word}
+		before, isOpen = [3]string{before[1], before[2], word}, c == '.' && end == at+1
 		at = end
 	}
 	return found

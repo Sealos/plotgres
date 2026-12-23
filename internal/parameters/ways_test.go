@@ -71,7 +71,7 @@ func TestConditions(t *testing.T) {
 		"AND a = {{a}}": true, "or a = {{a}} -- from\n": true, "AND a IN (SELECT a FROM t ORDER BY 1 LIMIT {{a}})": true, `AND "from" = {{a}}`: true, "AND 'x, y' = {{a}}": true, "AND a BETWEEN {{a}} AND 2": true,
 		"AND a <= {{period.end}}": true, "AND a = {{from}} OR a = {{ limit }}": true, "AND a = {{order}}": true, "AND a = {{on}}": true, "AND a = {{between}} AND b": true,
 		"AND a IS DISTINCT FROM {{a}}": true, "AND a is /* x */ not distinct\n from {{a}}": true,
-		"AND a IS DISTINCT FROM {{a}} FROM u": false, "AND {{a}} FROM u": false, "AND {{a}} DISTINCT FROM u": false, `AND {{a}} "is" DISTINCT FROM u`: false, "AND {{a}} IS DISTINCT": false,
+		"AND a IS DISTINCT FROM {{a}} FROM u": false, "AND {{a}} FROM u": false, "AND {{a}} DISTINCT FROM u": false, `AND {{a}} "is" DISTINCT FROM u`: false, "AND {{a}} IS DISTINCT": false, "AND {{a}} IS": false, "AND {{a}} IS NOT": false, "AND {{a}} = u.": false, "AND {{a}} = 1.5": true,
 		"{{and}} = 1": false, "AND {{end}} END": false,
 		"a = {{a}}": false, "AND a = {{a}} UNION SELECT 1": false, "AND a = {{a}}) x, (SELECT 1": false, "AND a = {{a}}, b": false,
 		"AND {{a}} GROUP BY 1": false, "{{a}} AND": false, "AND a BETWEEN {{a}}": false, "WHERE {{a}}": false,
