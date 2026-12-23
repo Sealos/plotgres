@@ -98,6 +98,15 @@ func (b *batches) repeat(line []byte) {
 	b.sendRepeated()
 }
 
+// start sends the headers, if nothing did yet.
+func (b *batches) start() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.ended.Load() && b.err == nil {
+		b.err = b.controller.Flush()
+	}
+}
+
 // sendRepeated needs the mutex.
 func (b *batches) sendRepeated() {
 	if b.ended.Load() || b.err != nil {

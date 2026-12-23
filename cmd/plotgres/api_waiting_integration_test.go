@@ -209,12 +209,21 @@ func TestAnOlderWebAppGetsOnlyWhatItKnows(t *testing.T) {
 		"/api/questions/" + question + "/run",
 		"/api/dashboards/" + card["id"].(string) + "/cards/" + cardsOf(card)[0]["id"].(string) + "/run",
 	} {
-		answers[path] = make(chan string, 1)
+		answer := make(chan string, 1)
+		answers[path] = answer
 		response := older.start(t.Context(), "POST", path, object{}) // It waits, and says only what it runs.
-		go func() { answers[path] <- readAll(t, response) }()
+		go func() { answer <- readAll(t, response) }()
+	}
+	// SQL that is not saved has no first line, but the status arrives while it waits.
+	sql := older.start(t.Context(), "POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"})
+	if sql.StatusCode != http.StatusOK || sql.Header.Get("Plotgres-Execution-Id") == "" {
+		t.Errorf("while it waits: %d %v", sql.StatusCode, sql.Header)
 	}
 	unlock()
 	readAll(t, first)
+	if r := parse(t, readAll(t, sql)); len(r.rows) != 1 || r.states != nil {
+		t.Errorf("SQL: %v %v", r.rows, r.last)
+	}
 	for path, answer := range answers {
 		content := <-answer
 		ends := 0

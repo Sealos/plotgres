@@ -63,6 +63,7 @@ func (o *ndjson) begin(executionID string) {
 
 func (o *ndjson) tell(now state) {
 	if o.r.Header.Get(statesHeader) == "" {
+		o.batches.start() // It at least learns that the server has begun.
 		return
 	}
 	line, _ := json.Marshal(struct {

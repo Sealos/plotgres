@@ -69,7 +69,7 @@ Any reverse proxy works if it does three things:
 
 - It serves Plotgres at the root of its own host name. A path such as `/plotgres` does not work.
 - It adds the address of the client to `X-Forwarded-For`, or replaces the header.
-- It waits long enough for an answer. A query sends something every 15 seconds, but an export sends nothing before its first row, and a built question nothing while Plotgres reads the tables of the database. Both can first wait up to 5 minutes for other queries of the same person. So allow at least 5 minutes more than the longest time limit of your connections.
+- It waits long enough for an answer. The app gets something from a query every 15 seconds, but a script only if it [asks for it](api.md#result-stream), an export sends nothing before its first row, and a built question nothing while Plotgres reads the tables of the database. Both can first wait up to 5 minutes for other queries of the same person. So allow at least 5 minutes more than the longest time limit of your connections.
 
 If the proxy runs in a container, connect it as in the example with Caddy: a network with IPv6, a fixed address for the proxy, and no published port for Plotgres.
 
