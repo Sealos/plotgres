@@ -54,7 +54,7 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
   );
 }
 
-function QueryCell({ entry: { sql, user, connection, question, started_at }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+function QueryCell({ entry: { sql, user, connection, question, started_at, scheduled }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
   const query = sql === null ? undefined : withoutExplain(sql);
   return (
     <>
@@ -62,6 +62,7 @@ function QueryCell({ entry: { sql, user, connection, question, started_at }, onO
         {query === undefined ? "SQL hidden" : <code>{query.sql}</code>}
       </button>
       {query?.explained === true && <Badge>Plan</Badge>}
+      {scheduled === true && <Badge>Scheduled</Badge>}
       {question !== null && <span className={styles.detail}>{question.name}</span>}
       <span className={styles.phoneFacts}>
         <span>{user.name}</span>

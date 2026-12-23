@@ -69,6 +69,7 @@ export interface ConnectionSettings {
   time_zone: string;
   default_access: AccessLevel;
   expose_user_identity: boolean;
+  forbid_stored_results: boolean;
 }
 
 export interface ConnectionInput extends ConnectionSettings {
@@ -140,6 +141,76 @@ export interface Question extends Named {
   version: number;
   created_by: Named;
   updated_at: string;
+  /** Whether it runs on a schedule, so that its last result is stored. */
+  scheduled?: boolean;
+}
+
+export type Frequency = "interval" | "daily" | "weekly" | "monthly";
+
+/** When something runs, with only the fields of its frequency. */
+export interface ScheduleTimes {
+  frequency: Frequency;
+  interval_minutes?: number;
+  /** Such as 07:00, in the time zone. */
+  time?: string;
+  /** From 1 for Monday to 7 for Sunday. */
+  weekdays?: readonly number[];
+  /** A shorter month has it on the last day. */
+  month_day?: number;
+  time_zone?: string;
+}
+
+export type RunStatus = "running" | "waiting" | "succeeded" | "failed" | "canceled" | "replaced";
+
+export interface LastRun {
+  id: string;
+  status: RunStatus;
+  /** Attempts that failed. */
+  failures: number;
+  scheduled_for: string;
+  started_at: string;
+  ended_at: string | null;
+  /** null also for people who may not know why it failed. */
+  error: string | null;
+}
+
+export interface ScheduleOwner extends Named {
+  /** Its schedules stand still if not. */
+  active: boolean;
+}
+
+export interface SchedulePause {
+  at: string;
+  reason: string;
+}
+
+/** The schedule of a question. Everything is null if it has none. */
+export interface QuestionSchedule {
+  schedule: ScheduleTimes | null;
+  owner: ScheduleOwner | null;
+  next_run_at: string | null;
+  paused: SchedulePause | null;
+  last_run: LastRun | null;
+  result: { at: string; old: boolean; row_count: number } | null;
+  /** Why it cannot have one, for those who could make it. */
+  refusal: string | null;
+}
+
+/** For administrators only. */
+export interface ScheduleState {
+  id: string;
+  title: string;
+  /** What it is about. null for a kind that this version does not know. */
+  subject: (Named & { kind: string }) | null;
+  owner: ScheduleOwner;
+  schedule: ScheduleTimes;
+  next_run_at: string;
+  paused: SchedulePause | null;
+  last_run: LastRun | null;
+}
+
+export interface ScheduleRun extends LastRun, Pick<ScheduleState, "title" | "subject" | "owner"> {
+  schedule_id: string;
 }
 
 export interface QuestionInput {
@@ -218,6 +289,8 @@ export interface HistoryEntry {
   sql: string | null;
   /** Whether `sql` is only the beginning, which only happens in the list of running queries. */
   sql_cut: boolean;
+  /** Whether a schedule of the person ran it. */
+  scheduled?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */

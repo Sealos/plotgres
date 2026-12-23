@@ -4,7 +4,7 @@ import type { Question } from "../api/types";
 import { useSession } from "../session/session";
 import type { Execution } from "../workspace/execution";
 import { type Asked, outdatedBy, ranFrom } from "../runs/answer";
-import { type Outcome, type RunRequest, run } from "../runs/run";
+import { type Outcome, type RunRequest, run, type StoredInfo } from "../runs/run";
 
 /**
  * Browsers open six connections to a server, and Plotgres runs six queries of a
@@ -26,7 +26,12 @@ export interface CardRun {
   /** The one that ran, loaded again if it was newer than what the page knew. */
   question: Question;
   refreshing: boolean;
+  /** There if the rows were stored before. */
+  stored?: StoredInfo | undefined;
 }
+
+/** The same card, without a stored result. */
+export const asFresh = (job: CardJob): CardJob => ({ ...job, body: { ...job.body, stored: false } });
 
 /** What a card asks: its question with the default values. */
 export const askedBy = ({ connection, version }: Pick<Question, "connection" | "version">): Asked =>
@@ -65,14 +70,20 @@ export function useCardRuns() {
   const runCard = useCallback(async ({ question, path, body }: CardJob, signal: AbortSignal): Promise<Omit<CardRun, "refreshing">> => {
     const asked = askedBy(question);
     let about = asked;
-    const execution = await run(api, { path, body }, signal, { onSource: (source) => { about = ranFrom(asked, source); } });
+    let stored: StoredInfo | undefined;
+    const execution = await run(api, { path, body }, signal, {
+      onSource: (source) => {
+        about = ranFrom(asked, source);
+        ({ stored } = source);
+      },
+    });
     if (about.query === asked.query || signal.aborted) {
-      return { execution, about, question };
+      return { execution, about, question, stored };
     }
     const changed: Outcome = { state: "failed", error: { message: "The question of this card was changed just now. Refresh to see its answer." } };
     try {
       const newer = await api.request<Question>(`/api/questions/${question.id}`, { signal });
-      return newer.version === about.query ? { execution, about, question: newer } : { execution: changed, about: askedBy(newer), question: newer };
+      return newer.version === about.query ? { execution, about, question: newer, stored } : { execution: changed, about: askedBy(newer), question: newer };
     } catch {
       return { execution: changed, about: asked, question };
     }

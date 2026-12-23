@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSession } from "../session/session";
 import { type Answer, type Asked, ranFrom } from "./answer";
-import { type Outcome, run, type RunRequest } from "./run";
+import { type Outcome, run, type RunRequest, type StoredInfo } from "./run";
 
 const nothing: Answer = { execution: { state: "idle" } };
 
@@ -20,6 +20,7 @@ export function useRun() {
   const start = useCallback(
     async (request: RunRequest, asked: Asked, finish?: (outcome: Outcome) => Answer) => {
       let about = asked;
+      let stored: StoredInfo | undefined;
       running.current?.abort();
       const controller = new AbortController();
       running.current = controller;
@@ -27,14 +28,15 @@ export function useRun() {
       setAnswer({ execution: { state: "running", startedAt }, about });
       const outcome = await run(api, request, controller.signal, {
         onSource: (source) => {
-          about = ranFrom(asked, source);
+          about = source.question_version === request.questionVersion ? asked : ranFrom(asked, source);
+          stored = source.stored;
           if (running.current === controller) {
-            setAnswer({ execution: { state: "running", startedAt }, about });
+            setAnswer({ execution: { state: "running", startedAt }, about, stored });
           }
         },
         onProgress: (result) => {
           if (running.current === controller) {
-            setAnswer({ execution: { state: "running", startedAt, result }, about });
+            setAnswer({ execution: { state: "running", startedAt, result }, about, stored });
           }
         },
       });
@@ -42,7 +44,7 @@ export function useRun() {
         return undefined;
       }
       running.current = undefined;
-      setAnswer(finish?.(outcome) ?? { execution: outcome, about });
+      setAnswer(finish?.(outcome) ?? { execution: outcome, about, stored });
       return outcome;
     },
     [api],

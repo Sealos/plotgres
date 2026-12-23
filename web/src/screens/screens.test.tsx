@@ -64,6 +64,7 @@ describe("connection form", () => {
     byteLimitMegabytes: 50,
     timeZone: "UTC",
     exposeUserIdentity: false,
+    forbidStoredResults: false,
   };
 
   function setUp(props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {}) {

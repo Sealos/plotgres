@@ -18,7 +18,7 @@ import styles from "./DashboardPage.module.css";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { UnsavedDashboard } from "./UnsavedDashboard";
-import { type CardJob, useCardRuns } from "./useCardRuns";
+import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
@@ -76,7 +76,7 @@ const jobsOf = ({ id, cards }: Dashboard): CardJob[] =>
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .flatMap(({ id: key, status, question }) =>
       status === "ready" && question !== undefined
-        ? [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: {}, question }]
+        ? [{ key, path: `/api/dashboards/${id}/cards/${key}/run`, body: question.scheduled === true ? { stored: true } : {}, question }]
         : [],
     );
 
@@ -177,7 +177,7 @@ function OpenDashboard({
           {canEdit ? "Add saved questions and texts, and arrange them." : "Nobody has added anything to it yet."}
         </EmptyState>
       ) : (
-        <DashboardView cards={dashboard.cards} runs={runs} />
+        <DashboardView cards={dashboard.cards} runs={runs} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
       )}
       <DeleteDialog
         kind="dashboard"

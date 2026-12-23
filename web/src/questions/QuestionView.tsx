@@ -1,10 +1,14 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Question } from "../api/types";
+import type { Question, QuestionSchedule } from "../api/types";
+import { useResource } from "../api/useResource";
 import { ParameterInputs } from "../editor/Parameters";
-import { answerFor, outdatedBy } from "../runs/answer";
+import { answerFor, type Asked, outdatedBy } from "../runs/answer";
+import { savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
+import { schedulePath } from "../schedules/ScheduleDialog";
+import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
 import { IconButton } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
@@ -35,7 +39,7 @@ export function QuestionView({
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>();
   const source = { connectionId: question.connection.id, query: question.version };
   /** The last run. The first one has the defaults. */
-  const [asked, setAsked] = useState(() => {
+  const [asked, setAsked] = useState<Asked & { isFresh?: boolean } | undefined>(() => {
     const defaults = resolveParameters(declarations, {});
     return defaults.ok ? { ...source, values: defaults.values } : undefined;
   });
@@ -66,13 +70,15 @@ export function QuestionView({
       setAsked({ ...source, values: resolved.values });
     }
   }
-  const path = `/api/questions/${question.id}`;
+  const { id, scheduled = false } = question;
+  const schedule = useResource<QuestionSchedule>(scheduled ? schedulePath(id) : undefined);
 
   useEffect(() => {
     if (asked !== undefined) {
-      void start({ path: `${path}/run`, body: { values: asked.values } }, asked);
+      const { isFresh = false, ...about } = asked;
+      void start(savedRun({ id, scheduled }, about.values, { stored: !isFresh }), about);
     }
-  }, [asked, path, start]);
+  }, [asked, id, scheduled, start]);
   const ran = answer.about?.query;
   const isNewer = typeof ran === "number" && ran > question.version;
   // This page only sends values that its version takes, so another one has other parameters.
@@ -97,7 +103,7 @@ export function QuestionView({
       send({ values: resolved.values });
     }
   };
-  const run = () => { withValues((body) => { setAsked({ ...source, ...body }); }); };
+  const run = () => { withValues((body) => { setAsked({ ...source, ...body, isFresh: true }); }); };
 
   return (
     <QuestionWorkspace
@@ -115,9 +121,10 @@ export function QuestionView({
           icon="download"
           label="Export as CSV"
           pending={exporting}
-          onClick={() => { withValues((body) => { void startExport({ path: `${path}/export`, body }); }); }}
+          onClick={() => { withValues((body) => { void startExport(savedExport(question, body.values, answer.stored)); }); }}
         />
       }
+      notice={scheduled ? <ScheduleStrip schedule={schedule.data} stored={outdated === undefined ? answer.stored : undefined} /> : undefined}
       parameters={
         <>
           {notice}

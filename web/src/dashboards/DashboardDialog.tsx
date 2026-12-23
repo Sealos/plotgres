@@ -112,7 +112,7 @@ function DetailsForm({ details, confirmLabel, onSubmit, onClose }: Omit<DetailsD
           label="Refresh automatically"
           defaultValue={String(current ?? 0)}
           options={[{ value: "0", label: "Never" }, ...options.map(({ seconds, label }) => ({ value: String(seconds), label }))]}
-          hint="While somebody looks at it. Each refresh runs every query again."
+          hint="While somebody looks at it. Each refresh runs every query again, except those of scheduled questions."
         />
       </FormFields>
       <div>

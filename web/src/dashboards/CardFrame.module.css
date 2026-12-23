@@ -28,6 +28,16 @@
   white-space: nowrap;
 }
 
+.age {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .header h2 a {
   color: inherit;
   text-decoration: none;

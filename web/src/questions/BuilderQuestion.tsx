@@ -10,7 +10,7 @@ import { canEdit, newQuestionPath } from "../connections/access";
 import { useSchema } from "../connections/useSchema";
 import { ParameterInputs } from "../editor/Parameters";
 import { answerFor, type Asked } from "../runs/answer";
-import type { RunRequest } from "../runs/run";
+import { type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { readDraft, writeDraft } from "../session/drafts";
@@ -33,7 +33,7 @@ import {
   toBuilderDraft,
 } from "./draft";
 import { HistoryDialog } from "./HistoryDialog";
-import { QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
+import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { followColumns, isWhole, type NamedChartSpec, suggestChart } from "./visualization";
 
@@ -90,7 +90,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   // What happens later acts on what the screen has then: an answer arrives, or a key first
   // completes what is typed.
   const latest = useRef<Record<"runAgain" | "save" | "readTables", () => void>>(undefined);
-  const run = (resolved: Asked["values"]) => {
+  const run = (resolved: Asked["values"], { stored }: { stored: boolean } = { stored: false }) => {
     sent.current = `${connectionId} ${text}`;
     if (answer.execution.state !== "running") {
       busySince.current = performance.now();
@@ -98,7 +98,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     if (draft.isMoved === true) {
       change({ isMoved: undefined });
     }
-    void start(requestFor("run", resolved), { connectionId, query: text, values: resolved }).then((outcome) => {
+    // Then the result is that of the saved question, and stored for everyone.
+    const whole = editing.changed ? undefined : editing.saved;
+    void start(whole?.scheduled === true ? { ...savedRun(whole, resolved, { stored }), questionVersion: whole.version } : requestFor("run", resolved), { connectionId, query: text, values: resolved }).then((outcome) => {
       if (outcome?.state === "failed" && outcome.error.code === "invalid_definition") {
         // The database changed since this page read its tables. With the new ones, the problem gets its place.
         latest.current?.readTables();
@@ -122,7 +124,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     }
     const resolved = resolveParameters(used, values);
     if (resolved.ok) {
-      run(resolved.values);
+      run(resolved.values, { stored: true });
     } else {
       // The person is still entering a value, so they also say when it is complete.
       sent.current = `${connectionId} ${text}`;
@@ -130,6 +132,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   });
 
   const { execution, outdated } = answerFor(answer, { connectionId, query: text, declarations: used, values });
+  /** Of the rows on the screen, unless something changed since. */
+  const stored = outdated === undefined ? answer.stored : undefined;
   const result = resultOf(execution);
   // The rows can be those of an earlier definition, whose columns had other names. The chart
   // of the draft has the names of now, so it goes through the changes in between.
@@ -173,7 +177,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
       });
     });
   };
-  const runAgain = () => { whenComplete(run); };
+  const runAgain = () => { whenComplete((resolved) => { run(resolved); }); };
   // The server checks the definition once more, so this does not wait for what it says now.
   const save = () => { whenWhole(editing.save); };
 
@@ -262,6 +266,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             onDone={done}
           />
         )}
+        notice={noticeOf(editing, stored)}
         execution={execution}
         outdated={outdated}
         idle={
@@ -325,7 +330,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
               icon="download"
               label="Export as CSV"
               pending={exporting}
-              onClick={() => { whenComplete((resolved) => { void startExport(requestFor("export", resolved)); }); }}
+              onClick={() => { whenComplete((resolved) => { void startExport(editing.saved !== undefined && stored !== undefined ? savedExport(editing.saved, resolved, stored) : requestFor("export", resolved)); }); }}
             />
             <IconButton icon="history" label="Your recent queries" onClick={() => { setDialog("history"); }} />
             <QuestionMenu editing={editing} onStartAgain={forget}>
@@ -334,7 +339,12 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           </>
         }
       />
-      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} />
+      <QuestionDialogs editing={editing} view={view} suggestion={suggestion} onLoad={show} onScheduled={() => {
+        if (!editing.changed) {
+          // The effect above asks again, for a result that is stored.
+          forget();
+        }
+      }} />
       <HistoryDialog
         open={dialog === "history"}
         onClose={() => { setDialog(undefined); }}

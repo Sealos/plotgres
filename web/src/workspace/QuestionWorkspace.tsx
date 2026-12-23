@@ -34,6 +34,8 @@ export interface QuestionWorkspaceProps {
   browserFirst?: boolean;
   /** The SQL editor. Absent for people who only see the answer, and for questions that are built. */
   editor?: ReactNode;
+  /** Above the parameters, about the question as a whole. */
+  notice?: ReactNode;
   /** Between the editor and the result, for the values of parameters. */
   parameters?: ReactNode;
   /** Buttons that belong to the editor, before Save and Run. */
@@ -84,6 +86,7 @@ export function QuestionWorkspace({
   browserKind = "browser",
   browserFirst = false,
   editor,
+  notice,
   parameters,
   actions,
   execution,
@@ -209,6 +212,7 @@ export function QuestionWorkspace({
               />
             </>
           )}
+          {notice !== undefined && <div className={styles.parameters}>{notice}</div>}
           {parameters !== undefined && <div className={styles.parameters}>{parameters}</div>}
           <section aria-label="Result" className={styles.result}>
             <Tabs
