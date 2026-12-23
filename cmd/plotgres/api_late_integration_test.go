@@ -234,6 +234,7 @@ var lateRequests = map[string]lateRequest{
 		return request{"/api/connections/" + l.connection + "/grants/" + bo.id, nil}
 	}},
 	"POST /api/connections/{id}/run":               {make: ask("/api/connections/{connection}/run", object{"sql": "SELECT 1"})},
+	"POST /api/connections/{id}/preview":           {make: ask("/api/connections/{connection}/preview", object{"schema": "public", "table": "items"})},
 	"POST /api/connections/{id}/export":            {make: ask("/api/connections/{connection}/export", object{"sql": "SELECT 1"})},
 	"POST /api/connections/{id}/schema/refresh":    {make: ask("/api/connections/{connection}/schema/refresh", nil)},
 	"POST /api/connections/{id}/builder/compile":   {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
