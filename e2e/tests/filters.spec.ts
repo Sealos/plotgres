@@ -210,6 +210,44 @@ test.describe("with periods and lists", () => {
     await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}$`));
   });
 
+  test("a typed value and what it takes away are one step back", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const customers = await library.question(connection, "select country, name from customers where true [[ and country = {{country}} ]] [[ and name = {{person}} ]] order by 1, 2", {
+      name: unique("Customers"), parameters: [parameter("country", "text"), parameter("person", "text")],
+    });
+    const filter = (name: string, label: string, changes: object = {}) => ({ name, label, type: "text", default_value: null, ...changes });
+    const dashboard = await library.dashboard([{ question: customers, width: 12, mappings: ["country", "person"].map((name) => ({ parameter: name, filter: name })) }], { filters: [
+      filter("country", "Country"),
+      filter("person", "Customer", { choices: { from: "column", only: true, connection_id: connection.id, schema: "public", table: "customers", value_column: "name", depends_on: [{ on: "country", target: "country" }] } }),
+    ] });
+    const cells = (name: string) => card(page, customers.name).getByRole("gridcell", { name, exact: true });
+    await page.goto(`/dashboards/${dashboard.id}?country=IT`);
+    await filters(page).getByRole("button", { name: "Customer: No value" }).click();
+    const person = await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().textContent() ?? "";
+    await page.keyboard.press("Enter");
+    await expect(cells("IT")).toHaveCount(1);
+    const before = page.url();
+    expect(before).toContain("person=");
+
+    const country = filters(page).getByLabel(/^Country/);
+    await country.fill("");
+    await country.pressSequentially("DE");
+    // Half a word is no value, so nothing happened yet.
+    await expect(filters(page).getByRole("button", { name: `Customer: ${person}` })).toBeVisible();
+    expect(page.url()).toBe(before);
+    await page.keyboard.press("Tab");
+    await expect(filters(page)).toContainText(`Taken away, because the list does not have it any more: ${person}. It has no value now.`);
+    await expect(cells("DE").first()).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/dashboards/${dashboard.id}\\?country=DE$`));
+    await screenshot(page, "filters-taken-away");
+    await page.goBack();
+    await expect(page).toHaveURL(before);
+    await expect(filters(page).getByRole("button", { name: `Customer: ${person}` })).toBeVisible();
+    await expect(country).toHaveValue("IT");
+    await expect(cells("IT")).toHaveCount(1);
+    await expect(filters(page)).not.toContainText("Taken away");
+  });
+
   test("six filters take one line on a phone", async ({ page, library }) => {
     const { dashboard, orders } = await board(library);
     await page.setViewportSize({ width: 390, height: 844 });
@@ -244,6 +282,7 @@ test.describe("with periods and lists", () => {
     await page.getByRole("combobox", { name: "Search tables" }).fill("customers");
     await page.keyboard.press("Enter");
     await dialog.getByLabel("Column with the value").selectOption("country");
+    await expect(dialog.getByRole("checkbox", { name: "Only values of this list" })).toHaveAccessibleDescription(/People without access to that connection then have only the default\.$/);
     await screenshot(page, "filters-list-settings");
     await dialog.getByRole("button", { name: "Add filter" }).click();
     await dialog.getByRole("button", { name: "Done" }).click();

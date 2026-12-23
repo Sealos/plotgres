@@ -39,7 +39,7 @@ function precompress(): Plugin {
 }
 
 /** What a visitor with a public link has no use for. Loading it would slow down other people's sites. */
-const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField)|schedules\/words|sql\/|theme|ui|styles)/;
+const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents)|schedules\/words|sql\/|theme|ui|styles)/;
 
 /** Builds shared.html as a small app of its own, and fails if a part of the signed-in app gets into it. */
 function sharedPage(): Plugin {
