@@ -78,8 +78,9 @@ test.describe("as an editor", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(page.getByRole("img", { name })).toHaveCount(2);
     await screenshot(page, "second-axis-cards");
-    await card(page, "Small").getByRole("button", { name: "Show as table" }).click();
-    await expect(card(page, "Small").getByRole("columnheader", { name: /Target/ })).toBeVisible();
+    // The small one has no room for all columns, and only those in view are in the page.
+    await card(page, question.name).getByRole("button", { name: "Show as table" }).click();
+    await expect(card(page, question.name).getByRole("columnheader", { name: /Target/ })).toBeVisible();
   });
 
   test("a question that was built is grouped by a column, whatever its heading is", async ({ page, library }) => {
