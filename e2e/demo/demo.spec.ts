@@ -131,7 +131,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
 
   await test.step("filter the dashboard", async () => {
     await page.getByRole("textbox", { name: "Country" }).fill("Italy");
-    await page.getByRole("button", { name: "Apply" }).click();
+    await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\?country=Italy$/);
     const toSend = page.getByRole("region", { name: "Orders to send" });
     await expect(toSend.getByRole("gridcell", { name: "Italy" }).first()).toBeVisible();
@@ -205,6 +205,67 @@ test("the database is protected, shows its plans, and survives a query that is s
   await page.getByRole("button", { name: "Explain" }).click();
   await page.getByRole("menuitem", { name: /ANALYZE/ }).click();
   await expect(page.getByRole("table", { name: "Steps of the plan" })).toContainText("products");
+});
+
+test("periods, lists and optional parts work as with a server", async ({ page }) => {
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  const id = await page.evaluate(async () => {
+    const send = async (path: string, body?: object) => {
+      const answer = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const text = await answer.text();
+      if (!answer.ok) {
+        throw new Error(`${path}: ${text}`);
+      }
+      return JSON.parse(text) as { id: string; connections: { id: string }[] };
+    };
+    const connection = (await send("/api/connections")).connections[0]?.id;
+    const parameter = (name: string, type: string, more: object = {}) => ({ name, label: "", type, default_value: null, required: false, ...more });
+    const question = await send("/api/questions", {
+      connection_id: connection, name: "Customers who ordered", description: "", kind: "sql", visualization: { type: "table" },
+      sql: `select c.country, c.name from customers c where true [[ and c.country = any({{countries}}) ]] [[ and c.id::text = {{customer}} ]]
+        [[ and exists (select from orders o where o.customer_id = c.id and o.ordered_at >= {{when.start}} and o.ordered_at < {{when.end}}) ]] order by 1, 2`,
+      parameters: [parameter("countries", "text", { multiple: true }), parameter("customer", "text"), parameter("when", "period")],
+    });
+    const column = (value_column: string, more: object = {}) => ({ from: "column", only: true, connection_id: connection, schema: "public", table: "customers", value_column, ...more });
+    const filter = (name: string, label: string, type: string, more: object) => ({ name, label, type, default_value: null, ...more });
+    return (await send("/api/dashboards", {
+      name: "Customers", description: "",
+      cards: [{ kind: "question", question_id: question.id, x: 0, y: 0, width: 12, height: 6, mappings: ["countries", "customer", "when"].map((name) => ({ parameter: name, filter: name })) }],
+      filters: [
+        filter("countries", "Countries", "text", { multiple: true, choices: column("country") }),
+        filter("customer", "Customer", "text", { choices: column("id", { depends_on: [{ on: "countries", target: "country" }] }) }),
+        filter("when", "Ordered", "period", { default_value: "last-2-years-including-current" }),
+      ],
+    })).id;
+  });
+  await page.goto(`${demo}dashboards/${id}`);
+  const cells = (name: string) => page.getByRole("region", { name: "Customers who ordered" }).getByRole("gridcell", { name, exact: true });
+  const filters = page.getByRole("form", { name: "Filters" });
+  await expect(cells("Austria").or(cells("Germany")).first()).toBeVisible();
+
+  const choose = async (filter: string, option: string) => {
+    await filters.getByRole("button", { name: new RegExp(`^${filter}: `) }).click();
+    await page.getByRole("dialog", { name: filter }).getByRole("option", { name: option, exact: true }).click();
+  };
+  await choose("Countries", "Italy");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(cells("Italy").first()).toBeVisible();
+  await expect(cells("Germany")).toHaveCount(0);
+  await filters.getByRole("button", { name: "Customer: No value" }).click();
+  await page.getByRole("dialog", { name: "Customer" }).getByRole("option").first().click();
+  await expect(cells("Italy")).toHaveCount(1);
+  // Another country takes the customer away.
+  await choose("Countries", "Italy");
+  await page.getByRole("dialog", { name: "Countries" }).getByRole("option", { name: "Germany", exact: true }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(filters).toContainText("Taken away, because the list does not have it any more");
+  await expect(cells("Germany").first()).toBeVisible();
+  await expect(page).toHaveURL(/\?countries=Germany$/);
+  await filters.getByRole("button", { name: /^Ordered: / }).click();
+  await page.getByRole("button", { name: "This year", exact: true }).click();
+  await expect(page).toHaveURL(/when=this-year/);
+  await expect(filters).toContainText(/1 Jan \d{4}/);
 });
 
 test("a scheduled question keeps its result, and nothing of the account fails", async ({ page }) => {
