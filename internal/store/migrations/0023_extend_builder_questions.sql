@@ -17,3 +17,6 @@ ALTER TABLE plotgres.builder_columns
 ALTER TABLE plotgres.builder_filters
     ADD COLUMN json_lenient boolean NOT NULL DEFAULT false,
     ADD CONSTRAINT builder_filters_json_lenient_check CHECK (NOT json_lenient OR json_path IS NOT NULL);
+
+-- Whether periods without rows are missing in a stored result, because there would be too many.
+ALTER TABLE plotgres.question_results ADD COLUMN has_gaps boolean NOT NULL DEFAULT false;

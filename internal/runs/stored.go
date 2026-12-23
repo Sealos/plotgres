@@ -60,7 +60,7 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 	var out output // nil until there is something to deliver
 	err := s.recheck.Read(asked, s.db, j.need(), func(r *http.Request, level access.Level) error {
 		ctx := r.Context()
-		j.showSQL = level.Allows(j.kind.Editing())
+		j.setLevel(level)
 		stored, err := s.results.Find(ctx, *j.source)
 		// An export can have more rows than what was stored for the screen, or fewer.
 		if err != nil || stored == nil || j.export && (stored.Summary.Truncation != query.Complete || stored.Summary.Rows > s.export.Rows) {
@@ -252,7 +252,7 @@ func (s *Service) runJob(asked *http.Request, j job, consumer query.Consumer) (q
 	}
 	// The error is stored, and others than the owner see it. So it says only what someone may
 	// know who can use the connection and nothing else.
-	j.showSQL = false
+	j.showSQL, j.showDatabase = false, false
 	anyone := server.WithOwner(ctx, server.User{ID: user.ID, Role: server.RoleViewer})
 	return f.summary, failedJob(s.explain(r.WithContext(anyone), j, f.statement, f.id, f.err), f.err)
 }

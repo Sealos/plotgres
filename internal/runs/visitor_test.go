@@ -23,7 +23,7 @@ import (
 func TestVisitorsLearnOnlyWhatIsListed(t *testing.T) {
 	for code, want := range map[string]*server.APIError{
 		"link_not_found": access.ErrLinkGone, "not_found": access.ErrLinkGone, "forbidden": access.ErrLinkGone, "sign_in_required": access.ErrLinkGone,
-		"version_conflict": errChanged, "too_many_queries": ErrBusy, "busy": ErrBusy, "shutting_down": ErrBusy, "query_timed_out": errCardSlow,
+		"version_conflict": errChanged, "too_many_queries": ErrBusy, "busy": ErrBusy, "shutting_down": ErrBusy, "query_timed_out": errCardSlow, "view_not_filled": errCardEmpty,
 		"sql_error": errCardFailed, "refused_reads_metadata": errCardFailed, "data_server_authentication": errCardFailed, "password_unreadable": errCardFailed,
 		"parameter_required": errCardFailed, "invalid_definition": errCardFailed, "internal_error": errCardFailed, "": errCardFailed, "a new one": errCardFailed,
 	} {

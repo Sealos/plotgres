@@ -52,7 +52,7 @@ type Line =
   | { stored_at: string }
   | { state: "waiting" | "running" }
   | { columns: readonly ResultColumn[] }
-  | { row_count: number; truncated: boolean; error?: { code: string; message: string } };
+  | { row_count: number; truncated: boolean; has_gaps?: boolean; error?: { code: string; message: string } };
 
 /** What an answer is that asks to come again. */
 const busy = "busy";
@@ -127,7 +127,7 @@ export const runShared = (token: string, key: string, body: { version: number; f
             if (line.error !== undefined) {
               throw new ApiError(line.error.code, line.error.message);
             }
-            return { result: rows.snapshot(line.truncated), ...(storedAt === undefined ? {} : { storedAt }) };
+            return { result: rows.snapshot(line.truncated, false, line.has_gaps), ...(storedAt === undefined ? {} : { storedAt }) };
           } else if (!("state" in line)) {
             rows.append([line]);
           }

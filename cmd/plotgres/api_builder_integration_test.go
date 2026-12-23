@@ -238,7 +238,7 @@ func TestCompile(t *testing.T) {
 		t.Errorf("choices = %s", choices.body)
 	}
 	keys := editor.send("POST", "/api/connections/"+id+"/builder/json-keys", object{"schema": "public", "table": "items", "column": "details", "path": []string{"size"}}).want(http.StatusOK)
-	if fmt.Sprint(keys.decode()["keys"]) != "[map[key:width rows:12 types:[number]]]" {
+	if fmt.Sprint(keys.decode()["keys"]) != "[map[key:width read_as:number rows:12 types:[number] unfit:map[boolean:11 date:12 number:0 timestamp:12] values:12]]" {
 		t.Errorf("keys = %s", keys.body)
 	}
 	for _, other := range []string{"price", "colour"} {

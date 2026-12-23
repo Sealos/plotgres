@@ -611,6 +611,28 @@ it("goes further into JSON where something can be inside, also if no key is know
   await waitFor(() => { expect(definitionOf(server.sent(compile).at(-1)).filters).toMatchObject([{ json_path: ["lines", "0", "sku"] }]); });
 });
 
+it("says how a value inside JSON will be read, and how many do not fit", async () => {
+  const unfit = { number: 100, boolean: 100, date: 100, timestamp: 100 };
+  server.routes[keys] = () => Response.json({ rows: 100, keys: [
+    { key: "at", types: ["string"], rows: 100, read_as: "timestamp", values: 100, unfit: { ...unfit, date: 0, timestamp: 3 } },
+    { key: "nearly", types: ["string"], rows: 100, read_as: "text", values: 100, unfit: { ...unfit, date: 40 } },
+    { key: "price", types: ["number", "object"], rows: 50, read_as: "number", values: 50, unfit: { ...unfit, number: 1 } },
+  ] });
+  open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
+  await settled();
+  press(/^details has no value/);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose a value inside" }));
+  expect((await screen.findByRole("option", { name: /^at/ })).textContent).toContain("date and time, 3 of 100 do not fit, in 100 %");
+  expect(screen.getByRole("option", { name: /^nearly/ }).textContent).toContain("text, in 100 %");
+  expect(screen.getByRole("option", { name: /^price/ }).textContent).toContain("number, 1 of 50 do not fit, in 50 %");
+  fireEvent.click(screen.getByRole("option", { name: /^nearly/ }));
+  const type = await screen.findByLabelText("Read it as");
+  expect(type).toHaveProperty("value", "text");
+  // Also for a type that nobody suggested.
+  fireEvent.change(type, { target: { value: "date" } });
+  expect(await screen.findByText("40 of 100 values that were looked at are not.")).toBeDefined();
+});
+
 it("goes into a key without a name", async () => {
   server.routes[keys] = (body) => Response.json({ keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "", types: ["string"] }] });
   open(built({ filters: [{ alias: "orders", column: "details", operator: "is_empty" }] }));
@@ -709,7 +731,7 @@ it("lets a slow query end instead of starting another one with each change", asy
 it("reads a value inside of JSON as what it looks like, and leaves out what does not fit", async () => {
   server.routes[keys] = (body) => Response.json({
     rows: 200,
-    keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "size", types: ["number"], rows: 199 }, { key: "sent", types: ["null", "string"], rows: 1, dates: "date" }],
+    keys: (body as { path: string[] }).path.length > 0 ? [] : [{ key: "size", types: ["number"], rows: 199, read_as: "number" }, { key: "sent", types: ["null", "string"], rows: 1, read_as: "date" }],
   });
   open(built({ columns: [{ alias: "orders", column: "id" }] }));
   await settled();
@@ -764,8 +786,14 @@ it("fills in periods without rows for a change, and says so", async () => {
   fireEvent.click(await screen.findByRole("checkbox", { name: "Show every month, also without rows" }));
   await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: false }); });
   fireEvent.click(screen.getByRole("checkbox", { name: "Show every month, also without rows" }));
-  press("Remove city by month");
-  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: false, columns: [{ window_function: "change" }] }); });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: true }); });
+  // A passing edit does not turn it off.
+  fireEvent.change(screen.getByLabelText("Each"), { target: { value: "" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ columns: [{ time_bucket: "" }, { window_function: "change" }] }); });
+  expect(screen.queryByRole("checkbox", { name: /also without rows/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Each"), { target: { value: "day" } });
+  expect(await screen.findByRole("checkbox", { name: "Show every day, also without rows" })).toHaveProperty("checked", true);
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ fill_periods: true, columns: [{ time_bucket: "day" }, { window_function: "change" }] }); });
 });
 
 it("warns of a materialized view that is not filled, in place of an error", async () => {

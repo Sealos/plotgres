@@ -104,6 +104,8 @@ type job struct {
 	// showSQL is whether the user may see the SQL, and so errors that quote it. When the
 	// execution starts, it becomes what is true then.
 	showSQL bool
+	// showDatabase is the same for how to repair something in the database.
+	showDatabase bool
 	// statements are the forms of the query that PostgreSQL gets, see
 	// parameters.Template.Bind. There is at least one.
 	statements []parameters.Statement
@@ -144,6 +146,11 @@ func (j job) need() access.Need {
 	return access.Need{ConnectionID: j.connectionID, Level: j.kind.Editing()}
 }
 
+// setLevel says what the user may know now.
+func (j *job) setLevel(level access.Level) {
+	j.showSQL, j.showDatabase = level.Allows(j.kind.Editing()), level.Allows(access.SQL)
+}
+
 // handler joins what to run with how to deliver it. prepare checks the access of
 // the user. It returns false if it has answered the request.
 func (s *Service) handler(prepare func(http.ResponseWriter, *http.Request) (job, bool, error),
@@ -175,7 +182,7 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), id, questions.KindSQL.Editing()); err != nil {
 		return job{}, false, err
 	}
-	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true}
+	j = job{connectionID: id, name: "result", kind: questions.KindSQL, sql: in.SQL, showSQL: true, showDatabase: true}
 	template, err := questions.ParseSQL(in.SQL)
 	if err != nil {
 		return job{}, false, err
@@ -363,8 +370,8 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	}
 	j := job{
 		connectionID: q.Connection.ID, questionID: &q.ID, version: q.Version, name: q.Name, kind: q.Kind, visualization: q.Visualization,
-		showSQL: level.Allows(q.Kind.Editing()),
 	}
+	j.setLevel(level)
 	used, err := q.UsedParameters()
 	if err != nil {
 		return job{}, false, err
@@ -387,7 +394,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	}
 	if q.Kind == questions.KindBuilder {
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
-			j.showSQL = level.Allows(j.kind.Editing())
+			j.setLevel(level)
 			return s.build(r, &j, *q.Definition, q.Parameters, values, now)
 		})
 		return j, err == nil, err
@@ -461,7 +468,7 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 		s.refuse(w, asked, j, err)
 		return
 	}
-	j.showSQL = level.Allows(j.kind.Editing())
+	j.setLevel(level)
 	user := server.CurrentUser(r.Context())
 	ctx, end := context.WithCancelCause(r.Context())
 	defer end(nil)
@@ -534,7 +541,10 @@ func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batc
 // have waited and run for long.
 func (s *Service) recheckError(asked, r *http.Request, j job, err error) (*http.Request, job, error) {
 	now, level, checkErr := s.recheck.Now(asked, s.db, j.need())
-	j.showSQL = checkErr == nil && level.Allows(j.kind.Editing())
+	if checkErr != nil {
+		level = access.None
+	}
+	j.setLevel(level)
 	switch {
 	case checkErr == nil:
 		return now, j, err
@@ -668,7 +678,9 @@ func tryStatements(ctx context.Context, execution *query.Execution, request quer
 	out query.Consumer) (statement parameters.Statement, summary query.Summary, err error) {
 	for i, next := range statements {
 		request.SQL, request.Parameters = next.SQL, next.Values
-		nextSummary, nextErr := execution.Run(ctx, request, out)
+		to, complete := readGaps(next, out)
+		nextSummary, nextErr := execution.Run(ctx, request, to)
+		complete(&nextSummary)
 		if i > 0 && refused(nextErr) != nil {
 			break
 		}
@@ -820,11 +832,12 @@ const notFilled = "view_not_filled"
 
 func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *failure {
 	if sql.NotFilled {
-		// It is no mistake of the question, and says nothing about its SQL.
-		f := simple(notFilled, "This reads a materialized view that has no data yet. Someone who may change the database has to fill it with REFRESH MATERIALIZED VIEW.")
-		if j.showSQL {
-			f.Detail = sql.Message // It has the name.
+		// It is no mistake of the question. Only who writes SQL can do something about it.
+		if !j.showDatabase {
+			return simple(notFilled, "Nothing is wrong with the question. Its data has not been loaded yet.")
 		}
+		f := simple(notFilled, "This reads a materialized view that has no data yet. Someone who may change the database has to fill it with REFRESH MATERIALIZED VIEW.")
+		f.Detail = sql.Message // It has the name.
 		return f
 	}
 	f := simple("sql_error", sql.Message)

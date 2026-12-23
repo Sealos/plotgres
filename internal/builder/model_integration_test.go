@@ -257,7 +257,8 @@ func TestAgainstModel(t *testing.T) {
 				}
 				want[key] = running
 			case Change:
-				if key.at != noTime && value != nil && previous != nil {
+				isNext := i > 0 && key.at != noTime && startOf(bucket, time.Unix(key.at, 0).Add(-time.Second), zone).Unix() == keys[i-1].at
+				if isNext && value != nil && previous != nil {
 					want[key] = new(big.Rat).Sub(value, previous)
 				} else {
 					want[key] = nil
@@ -324,14 +325,14 @@ func TestWindowFunctions(t *testing.T) {
 		Columns: []Column{month, sum(""), sum(RunningTotal), sum(Change)},
 		Sorts:   []Sort{{}},
 	}
-	// March has no rows, so the change in April is from February, which has no sum.
+	// March has no rows, so April has no change. February has no sum.
 	equal(t, "months", flat(answer(t, conn, c, d, nil)),
 		"2026-01-01 115 115 NULL, 2026-02-01 NULL 115 NULL, 2026-04-01 51 166 NULL")
 
 	d.Columns = append(d.Columns, Column{Field: field("sales", "region")})
 	d.Sorts = []Sort{{Column: 4}, {Column: 0}}
 	equal(t, "months and regions", flat(answer(t, conn, c, d, nil)),
-		"2026-01-01 15 15 NULL n, 2026-04-01 1 16 -14 n, 2026-01-01 100 100 NULL s, 2026-02-01 NULL 100 NULL s, 2026-04-01 50 150 NULL s")
+		"2026-01-01 15 15 NULL n, 2026-04-01 1 16 NULL n, 2026-01-01 100 100 NULL s, 2026-02-01 NULL 100 NULL s, 2026-04-01 50 150 NULL s")
 
 	d.Columns = []Column{{Field: field("sales", "region")}, sum(PercentOfTotal)}
 	d.Sorts, d.RowLimit = []Sort{{Column: 1, Descending: true}}, 1 // The total is not only of this row.

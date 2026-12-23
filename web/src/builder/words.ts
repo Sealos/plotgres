@@ -6,6 +6,7 @@ import {
   type Definition,
   type Field,
   type Filter,
+  hasPeriods,
   isSummary,
   type Join,
   type Operator,
@@ -76,10 +77,19 @@ export const windowNames: Record<WindowFunction, string> = {
   rank: "Rank, from the largest",
 };
 
+/** What is added for periods without rows, as in internal/builder/periods.go. */
+export const fillHelp = (bucket: TimeBucket) =>
+  `Between two that have rows, if they are at most 1,000 ${bucketNames[bucket]}s apart. Counts and sums are 0 there. None are added if that makes over a million rows. The result says if some are missing.`;
+
 /** What a comparison does with the order and with missing periods, in a sentence or two. */
 export function windowHelp({ aggregate, window_function: window }: Column, { columns, fill_periods: filled }: Pick<Definition, "columns" | "fill_periods">): string | undefined {
-  const bucket = columns.find(({ time_bucket }) => time_bucket !== "")?.time_bucket;
-  const period = bucket === undefined || bucket === "" ? "period" : bucketNames[bucket];
+  const buckets = columns.flatMap(({ time_bucket: bucket }) => (bucket === "" ? [] : [bucket]));
+  // With two groups of dates, there is no period before, and no total of one.
+  const bucket = buckets.length === 1 ? buckets[0] : undefined;
+  if (bucket === undefined && window !== "" && window !== "rank" && window !== "percent_of_total") {
+    return buckets.length === 0 ? "This needs a date in For each, such as by month." : "This needs only one date in For each.";
+  }
+  const period = bucket === undefined ? "period" : bucketNames[bucket];
   const isGrouped = columns.some(({ aggregate, time_bucket }) => aggregate === "" && time_bucket === "");
   const each = isGrouped ? ", separately for each group" : "";
   const added = aggregate === "count" || aggregate === "count_distinct" || aggregate === "sum";
@@ -92,11 +102,11 @@ export function windowHelp({ aggregate, window_function: window }: Column, { col
     case "change_percent":
       return filled
         ? `Compares with the ${period} right before${each}. A ${period} without rows ${added ? "counts as 0" : "has no value"}.${window === "change_percent" ? " After 0 there is no percentage." : ""}`
-        : `Compares with the last ${period} that has rows${each}, which can be further back.`;
+        : `Compares with the ${period} right before${each}. It is empty if that ${period} has no rows.`;
     case "percent_of_total":
       return "The share of everything in the answer, also of rows that a limit leaves out.";
     case "percent_of_period":
-      return `The share of the total of its ${period}.`;
+      return isGrouped ? `The share of the total of its ${period}.` : `This needs another group besides the ${period}, because each ${period} would be 100 percent.`;
     case "rank":
       return `1 is the largest${bucket !== undefined && isGrouped ? ` in each ${period}` : ""}. Equal values share a rank.`;
   }
@@ -186,7 +196,7 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
   return [
     { step: "Table", does: [source, ...joins].map(({ table }) => table).join(", ") },
     ...(isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
-    ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods ? ", also periods without rows" : ""}` }] : []),
+    ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),
     ...filters.map((filter) => ({ step: "Filter", does: filterName(filter, definition, "other") })),
     ...(sorted.length > 0 ? [{ step: "Sort", does: sorted.join("; ") }] : []),
     ...(row_limit > 0 ? [{ step: "Limit", does: `${row_limit.toLocaleString("en")} rows` }] : []),

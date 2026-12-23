@@ -197,8 +197,8 @@ func (r *Recorder) Complete(ctx context.Context, tx pgx.Tx, summary query.Summar
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE plotgres.question_results
-		SET completed_at = now(), byte_count = $2, row_count = $3, duration_ms = $4, truncation = nullif($5, '') WHERE id = $1`,
-		r.id, last.stored, summary.Rows, float64(summary.Duration.Microseconds())/1000, string(summary.Truncation))
+		SET completed_at = now(), byte_count = $2, row_count = $3, duration_ms = $4, truncation = nullif($5, ''), has_gaps = $6 WHERE id = $1`,
+		r.id, last.stored, summary.Rows, float64(summary.Duration.Microseconds())/1000, string(summary.Truncation), summary.HasGaps)
 	if err != nil {
 		return storeError(err)
 	}

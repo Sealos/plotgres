@@ -512,7 +512,7 @@ func TestStrangeNames(t *testing.T) {
 			t.Errorf("keys of %q: %v", name, err)
 			continue
 		}
-		equal(t, "keys", keys.Keys, []JSONKey{{"key", []string{"number"}, 1, ""}})
+		equal(t, "keys", keys.Keys, []JSONKey{{"key", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}}})
 	}
 }
 
@@ -583,7 +583,7 @@ func TestHostileSearchPath(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}, 1, ""}})
+			equal(t, "keys", keys.Keys, []JSONKey{{"a", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}}})
 
 			var after string
 			if err := conn.QueryRow(t.Context(), "SHOW search_path").Scan(&after); err != nil {
@@ -772,7 +772,8 @@ func TestJSONKeys(t *testing.T) {
 		return LoadJSONKeys(t.Context(), conn.PgConn(), nil, "public", table, column, path)
 	}
 	top := []JSONKey{
-		{"often", []string{"null", "number", "string"}, 3, ""}, {"a", []string{"array", "object"}, 2, ""}, {"b", []string{"number"}, 1, ""},
+		{"often", []string{"null", "number", "string"}, 3, "text", 2, JSONUnfit{1, 2, 2, 2}}, {"a", []string{"array", "object"}, 2, "text", 2, JSONUnfit{2, 2, 2, 2}},
+		{"b", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}},
 	}
 	tests := []struct {
 		table string
@@ -781,8 +782,8 @@ func TestJSONKeys(t *testing.T) {
 	}{
 		{"t", nil, top},
 		{"a_view", nil, top},
-		{"t", []string{"a", "x"}, []JSONKey{{"deep", []string{"boolean"}, 1, ""}}},
-		{"t", []string{"0"}, []JSONKey{{"in_array", []string{"number"}, 1, ""}}},
+		{"t", []string{"a", "x"}, []JSONKey{{"deep", []string{"boolean"}, 1, "boolean", 1, JSONUnfit{1, 0, 1, 1}}}},
+		{"t", []string{"0"}, []JSONKey{{"in_array", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}}}},
 		{"t", []string{`quo"te, '`}, []JSONKey{}},
 	}
 	for _, test := range tests {
@@ -810,9 +811,28 @@ func TestJSONKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "keys of json", plain, &JSONKeys{Rows: 4, Keys: []JSONKey{
-		{"day", []string{"null", "string"}, 3, "date"}, {"at", []string{"string"}, 2, "timestamp"}, {"mixed", []string{"string"}, 2, ""},
-		{"bad", []string{"string"}, 1, ""}, {"no", []string{"number"}, 1, ""}, {"twice", []string{"number", "string"}, 1, ""},
+		{"day", []string{"null", "string"}, 3, "date", 2, JSONUnfit{2, 2, 0, 0}}, {"at", []string{"string"}, 2, "timestamp", 2, JSONUnfit{2, 2, 0, 0}},
+		{"mixed", []string{"string"}, 2, "text", 2, JSONUnfit{2, 2, 1, 1}},
+		{"bad", []string{"string"}, 1, "text", 1, JSONUnfit{1, 1, 1, 1}}, {"no", []string{"number"}, 1, "number", 1, JSONUnfit{0, 0, 1, 1}},
+		{"twice", []string{"number", "string"}, 1, "text", 2, JSONUnfit{1, 1, 2, 2}},
 	}})
+
+	// A type is suggested if 95 of 100 values fit it, and what they look like at their start is not
+	// enough. A text of digits stays a text.
+	exec(t, conn, `CREATE TABLE guesses AS SELECT jsonb_build_object(
+		'19 of 20', CASE WHEN n = 1 THEN '"n/a"' ELSE '1.5' END::jsonb, '18 of 20', CASE WHEN n < 3 THEN '"n/a"' ELSE '1.5' END::jsonb,
+		'days', '2026-01-' || lpad(n::text, 2, '0'), 'with a zone', '2026-01-31 10:00 Europe/Rome', 'no such day', '2026-02-3' || n % 10,
+		'slash after', '2026-01-31/2026-02-28', 'one time', CASE WHEN n = 1 THEN '2026-01-31T10:00' ELSE '2026-01-31' END, 'postcode', '01234') AS body FROM generate_series(1, 20) n`)
+	guesses, err := keys("guesses", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, key := range guesses.Keys {
+		got[key.Key] = key.ReadAs
+	}
+	equal(t, "suggestions", got, map[string]string{"19 of 20": "number", "18 of 20": "text", "days": "date", "with a zone": "text", "no such day": "text",
+		"slash after": "text", "one time": "timestamp", "postcode": "text"})
 
 	for column, want := range map[string]error{"id": ErrNotJSON, "missing": ErrNotFound, "ctid": ErrNotFound} {
 		if _, err := keys("t", column); !errors.Is(err, want) {

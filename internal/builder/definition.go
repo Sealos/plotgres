@@ -38,8 +38,9 @@
 //   - A running total and a change are ordered by the time bucket, and separate for
 //     each combination of the other groups.
 //   - Periods without rows are not in the result. A running total is still right for
-//     the periods that are. A change compares with the last period that has rows,
-//     which can be further back than one period. The first one is empty.
+//     the periods that are. A change compares only with the period right before: the SQL
+//     checks its date. If that one is not in the result, the change is empty, as it is for the
+//     first period.
 //   - Rows without a time form a group of their own, which comes after the last period.
 //     It has no change, because no period comes before it. Its running total is that of
 //     all rows, with and without a time: the column ends at the total, and rows that miss
@@ -55,13 +56,14 @@
 //
 // # Periods without rows
 //
-// With FillPeriods, the result has every period between the first and the last one with
-// rows, for each combination of the other groups. Counts and sums are zero there, because
-// nothing was added up, and other aggregates are empty. The window functions see these
-// periods, so a change is always from the period right before. Only the last 10 years of
-// hours, 200 years of days or 1,000 years are filled: one wrong date must not make
-// millions of rows. For the same reason, periods times other groups are at most a million, and
-// the newest periods come first. Without a sort, the result is sorted by the period.
+// With FillPeriods, the result also has the periods without rows between two that have some,
+// if the second one is at most 1,000 periods after the first, for each combination of the other
+// groups. If all periods and groups together are more than a million, none is added. So one
+// wrong date changes nothing for the others. Counts and sums are zero in an added period,
+// because nothing was added up, and other aggregates are empty. The window functions see
+// these periods. If some are missing, Statement.TellsGaps has the result say so, and no
+// change goes over them. Without a sort, the result is sorted by the period. FillPeriods
+// does nothing unless exactly one column has a time bucket and another one an aggregate.
 //
 // # Safety
 //
@@ -84,7 +86,7 @@ type Definition struct {
 	Sorts   []Sort   `json:"sorts,omitempty"`
 	// RowLimit is zero for no limit besides the one of the connection.
 	RowLimit int `json:"row_limit,omitempty"`
-	// FillPeriods adds the periods of the only time bucket that have no rows.
+	// FillPeriods adds the periods of the only time bucket that have no rows, see above.
 	FillPeriods bool `json:"fill_periods,omitempty"`
 
 	Parameters []Parameter `json:"parameters,omitempty"`

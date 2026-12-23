@@ -52,12 +52,12 @@ func TestMaterializedViews(t *testing.T) {
 	question := explorer.send("POST", "/api/questions", builtOn(id, definition)).want(http.StatusCreated).id()
 	for who, p := range map[string]*person{"explorer": explorer, "viewer": viewer} {
 		failure := p.runAt("/api/questions/"+question+"/run", object{}).failure()
-		if failure == nil || failure["code"] != "view_not_filled" || failure["sqlstate"] != nil ||
-			(failure["detail"] != nil) != (who == "explorer") || strings.Contains(fmt.Sprint(failure["message"]), "Größe") {
+		if failure == nil || failure["code"] != "view_not_filled" || len(failure) != 2 || strings.Contains(strings.ToLower(fmt.Sprint(failure["message"])), "view") {
 			t.Errorf("the %s reads %v", who, failure)
 		}
 	}
-	if failure := writer.runAt("/api/connections/"+id+"/run", object{"sql": `SELECT * FROM "Night jobs"."Größe & Preis"`}).failure(); failure["code"] != "view_not_filled" {
+	if failure := writer.runAt("/api/connections/"+id+"/run", object{"sql": `SELECT * FROM "Night jobs"."Größe & Preis"`}).failure(); failure["code"] != "view_not_filled" ||
+		!strings.Contains(fmt.Sprint(failure["message"]), "REFRESH MATERIALIZED VIEW") || !strings.Contains(fmt.Sprint(failure["detail"]), "Größe") {
 		t.Errorf("SQL: %v", failure)
 	}
 	a.execData(`REFRESH MATERIALIZED VIEW "Night jobs"."Größe & Preis"`)
@@ -123,5 +123,47 @@ func TestPostgresQuestion(t *testing.T) {
 	a.admin.send("PUT", path, builtOn(id, strict, "version", 1)).want(http.StatusOK)
 	if failure := a.admin.runAt(path+"/run", object{}).failure(); failure == nil || failure["sqlstate"] != "22P02" {
 		t.Errorf("strict = %v", failure)
+	}
+}
+
+// TestLongGapsAreTold has a wrong date, over which no periods are added. Everybody who gets the
+// result is told, also from a stored one, and nobody sees the column that says it.
+func TestLongGapsAreTold(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.execData(`CREATE TABLE visits (day date); INSERT INTO visits VALUES ('2026-01-05'), ('2026-03-01'), ('9999-12-31'); GRANT SELECT ON visits TO ` + a.reader)
+	id := a.connection()
+	definition := object{"source": object{"alias": "v", "schema": "public", "table": "visits"}, "fill_periods": true,
+		"columns": []object{column("v", "day", "time_bucket", "month"), {"aggregate": "count", "label": "has_gaps"}, {"aggregate": "count", "window_function": "change"}},
+		"sorts":   []object{{"column": 0}}}
+	question := a.admin.send("POST", "/api/questions", builtOn(id, definition)).want(http.StatusCreated).id()
+	const rows = "2026-01-01|1|NULL\n2026-02-01|0|-1\n2026-03-01|1|1\n9999-12-01|1|NULL"
+	check := func(name string, r result, gaps any) {
+		t.Helper()
+		if len(r.columns) != 3 || rowsOf(r) != rows || r.last["has_gaps"] != gaps || r.last["truncated"] != false {
+			t.Errorf("%s: %v\n%s\n%v", name, r.columns, rowsOf(r), r.last)
+		}
+	}
+	check("not saved", a.admin.runAt("/api/connections/"+id+"/builder/run", object{"definition": definition}), true)
+	a.admin.schedule(question, daily)
+	check("first", a.admin.see(question), true)
+	stored := a.admin.see(question)
+	if stored.source["stored"] == nil {
+		t.Error("the result is not stored")
+	}
+	check("stored", stored, true)
+	if file := a.admin.send("POST", "/api/questions/"+question+"/export", object{}).want(http.StatusOK).body; strings.Contains(file, ",t") || strings.Count(file, "\r\n") != 5 {
+		t.Errorf("export = %q", file)
+	}
+	link, _ := a.admin.share(a.dashboard(cardFor(question))["id"].(string), object{})
+	if got := link.only().want(http.StatusOK).body; !strings.HasSuffix(got, `{"row_count":4,"truncated":false,"has_gaps":true}`+"\n") || strings.Contains(got, `"t"`) {
+		t.Errorf("a visitor gets %s", got)
+	}
+	compiled := a.admin.send("POST", "/api/connections/"+id+"/builder/compile", object{"definition": definition}).want(http.StatusOK).decode()
+	check("as SQL", a.admin.run(id, compiled["sql"].(string)), nil)
+	a.execData("DELETE FROM visits WHERE day > '2027-01-01'")
+	if r := a.admin.runAt("/api/questions/"+question+"/run", object{}); r.last["has_gaps"] != nil || len(r.rows) != 3 {
+		t.Errorf("without the wrong date: %v %v", rowsOf(r), r.last)
 	}
 }
