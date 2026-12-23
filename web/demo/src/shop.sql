@@ -49,7 +49,7 @@ WITH days AS MATERIALIZED (
     * (0.8 + 0.4 * random()) AS orders
   FROM generate_series(0, 540) AS ago, LATERAL (SELECT date_trunc('day', now()) - ago * interval '1 day' AS day) AS dates
 ), times AS MATERIALIZED (
-  SELECT day + interval '7 hours' * random() + interval '17 hours' * random() AS ordered_at
+  SELECT date_trunc('minute', day + interval '7 hours' * random() + interval '17 hours' * random()) AS ordered_at
   FROM days, generate_series(1, orders::int)
 )
 SELECT row_number() OVER (ORDER BY ordered_at)::int AS id, ordered_at,

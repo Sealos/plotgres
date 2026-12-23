@@ -30,6 +30,8 @@ export interface PostgresFiles {
 
 /** What a database is made of. */
 export interface DatabaseSetup {
+  /** The files of an empty one, see `createEmpty`. Not needed if it is in IndexedDB already. */
+  empty?: Blob | undefined;
   /** Its name in IndexedDB, or undefined to keep it only in memory. */
   store?: string | undefined;
   /** Runs once, when it is new. */
@@ -39,6 +41,8 @@ export interface DatabaseSetup {
 /** From the server to a database. */
 export type ToDatabase =
   | ({ type: "open"; files: PostgresFiles } & DatabaseSetup)
+  /** Answered with `created`. */
+  | { type: "create"; files: PostgresFiles }
   /** Messages of the PostgreSQL protocol. */
   | { type: "execute"; message: Uint8Array<ArrayBuffer> }
   /** Answered with `stored`, once every change so far is in IndexedDB. */
@@ -47,6 +51,7 @@ export type ToDatabase =
 /** `done` and `failed` are about the message before, because only one is executed at a time. */
 export type FromDatabase =
   | { type: "open"; version: string }
+  | { type: "created"; empty: Blob }
   | { type: "data"; bytes: Uint8Array<ArrayBuffer> }
   | { type: "done" }
   | { type: "stored" }

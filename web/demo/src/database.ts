@@ -6,6 +6,25 @@ const stopped = "the query was stopped";
 /** Whether `restart` ended what ran. */
 export const isStopped = (error: unknown) => error instanceof Error && error.message === stopped;
 
+/**
+ * The files of a new PostgreSQL server. Making them takes a lot of memory, which a browser
+ * gets back only from a worker that ends.
+ */
+export function createEmpty(files: PostgresFiles): Promise<Blob> {
+  const worker = new DatabaseWorker();
+  return new Promise<Blob>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<FromDatabase>) => {
+      if (data.type === "created") {
+        resolve(data.empty);
+      } else {
+        reject(new Error(data.type === "failed" ? data.reason : data.type));
+      }
+    };
+    worker.onerror = (event) => { reject(new Error(event.message)); };
+    worker.postMessage({ type: "create", files } satisfies ToDatabase);
+  }).finally(() => { worker.terminate(); });
+}
+
 /** A PostgreSQL server in a worker. It does one thing at a time, and whoever uses it waits for each. */
 export class Database {
   /** The version of PostgreSQL. */

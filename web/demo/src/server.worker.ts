@@ -3,13 +3,14 @@
  * for its own data and one with the shop. internal/demo is its other half.
  */
 import wasmExec from "../generated/wasm_exec.js?url";
-import { Database, isStopped } from "./database";
+import { createEmpty, Database, isStopped } from "./database";
 import { type Call, findHome, signIn } from "./example";
 import { loadFiles } from "./files";
 import { type FromServer, type Headers, reasonOf, type ToServer, type WorkerScope } from "./messages";
 import shop from "./shop.sql?raw";
 
 const scope = self as unknown as WorkerScope<ToServer, FromServer>;
+const storeName = "plotgres-demo";
 const server = "http://127.0.0.1:8080";
 
 /** The part of internal/demo that JavaScript gives, and `request`, which Go adds. */
@@ -116,8 +117,11 @@ async function start(persistent: boolean, timeZone: string) {
   const files = loadFiles((loaded, total) => { scope.postMessage({ type: "loading", loaded, total }); });
   files.server.catch(() => undefined); // Waited for below.
   const postgres = await files.postgres;
-  metadata = new Database(postgres, { store: persistent ? "plotgres-demo" : undefined });
-  const databases = [metadata, new Database(postgres, { sql: shop })];
+  const empty = await createEmpty(postgres);
+  // PGlite gives its database in IndexedDB this name.
+  const known = persistent && (await indexedDB.databases()).some(({ name }) => name === `/pglite/${storeName}`);
+  metadata = new Database(postgres, { store: persistent ? storeName : undefined, empty: known ? undefined : empty });
+  const databases = [metadata, new Database(postgres, { sql: shop, empty })];
   const [module, , ...versions] = await Promise.all([
     files.server.then((compiled) => {
       scope.postMessage({ type: "starting" });

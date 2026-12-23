@@ -187,7 +187,7 @@ async function fill(call: Call, timeZone: string) {
   await request("POST", "/api/users", { ...visitor, name: "Visitor", role: "editor" });
 
   await request("POST", "/api/session", visitor);
-  const cards: object[] = [{ kind: "text", title: "", body: welcome, x: 0, y: 0, width: 12, height: 2 }];
+  const cards: object[] = [{ kind: "text", title: "", body: welcome, x: 0, y: 0, width: 12, height: 1 }];
   for (const { name, description = "", visualization, place, ...question } of questions) {
     const { id } = await request("POST", "/api/questions", {
       connection_id: connectionId, name, description, visualization, parameters: [],
@@ -195,7 +195,7 @@ async function fill(call: Call, timeZone: string) {
     });
     if (place !== undefined) {
       const [x, y, width, height] = place;
-      cards.push({ kind: "question", question_id: id, title: "", x, y: y + 2, width, height });
+      cards.push({ kind: "question", question_id: id, title: "", x, y: y + 1, width, height });
     }
   }
   await request("POST", "/api/dashboards", {

@@ -23,13 +23,20 @@ class PatientFiles extends IdbFs {
   override syncToFs = () => Promise.resolve();
 }
 
-async function open(files: PostgresFiles, { store: name, sql }: DatabaseSetup): Promise<string> {
+const engine = (files: PostgresFiles) => ({
+  pgliteWasmModule: files.postgres,
+  initdbWasmModule: files.initdb,
+  fsBundle: files.postgresFiles,
+  // Less than usual, because everything is in memory anyway.
+  startParams: [...PGlite.defaultStartParams, "-c", "shared_buffers=16MB"],
+});
+
+async function open(files: PostgresFiles, { empty, store: name, sql }: DatabaseSetup): Promise<string> {
   kept = name === undefined ? undefined : new PatientFiles(name);
   database = await PGlite.create({
+    ...engine(files),
     ...(kept === undefined ? {} : { fs: kept }),
-    pgliteWasmModule: files.postgres,
-    initdbWasmModule: files.initdb,
-    fsBundle: files.postgresFiles,
+    ...(empty === undefined ? {} : { loadDataDir: empty }),
   });
   if (sql !== undefined) {
     await database.exec(sql);
@@ -73,6 +80,11 @@ scope.onmessage = ({ data }) => {
   const work = async () => {
     if (data.type === "open") {
       scope.postMessage({ type: "open", version: await open(data.files, data) });
+      return;
+    }
+    if (data.type === "create") {
+      const created = await PGlite.create(engine(data.files));
+      scope.postMessage({ type: "created", empty: await created.dumpDataDir("none") });
       return;
     }
     if (data.type === "store") {

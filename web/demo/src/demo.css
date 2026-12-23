@@ -7,6 +7,11 @@
   --demo-note: 2.25rem;
 }
 
+/* What the app places at its corners stays below the note. */
+#root {
+  position: relative;
+}
+
 #demo-note:not([hidden]) {
   display: flex;
   align-items: center;
@@ -38,7 +43,18 @@
   }
 }
 
+@media (width >= 48rem) {
+  .demo-short {
+    display: none;
+  }
+}
+
 @media (width < 48rem) {
+  #demo-note:not([hidden]) {
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
   .demo-long {
     display: none;
   }

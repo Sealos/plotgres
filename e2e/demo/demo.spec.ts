@@ -14,7 +14,12 @@ async function watch(context: BrowserContext, baseURL = ""): Promise<string[]> {
       problems.push(message.text());
     }
   });
-  context.on("weberror", (error) => { problems.push(String(error.error())); });
+  context.on("weberror", (error) => {
+    // Safari reports it when the app draws a chart in its new size a frame later, which is harmless.
+    if (!String(error.error()).includes("ResizeObserver loop")) {
+      problems.push(String(error.error()));
+    }
+  });
   context.on("request", (request) => {
     const url = new URL(request.url());
     if (!["blob:", "data:"].includes(url.protocol) && url.origin !== baseURL) {
@@ -56,7 +61,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   await page.goto("/plotgres/");
   await page.getByRole("link", { name: "Try it in your browser" }).click();
   await expect(page.getByRole("heading", { name: "Coffee and tea" })).toBeVisible();
-  await expect(note(page)).toContainText("Your changes stay in this browser.");
+  await expect(note(page)).toContainText("Your changes stay here.");
   // Two are SQL, and two come from the query builder.
   for (const card of ["Revenue per month by category", "Orders per day", "Revenue by country", "New customers per month"]) {
     await expect(chart(page, card)).toBeVisible();

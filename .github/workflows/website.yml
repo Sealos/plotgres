@@ -2,7 +2,9 @@ name: Website
 
 # Runs for every pull request, because the documents link to files anywhere in the
 # repository, and renaming one breaks the link. It takes less than a minute, next to
-# the other checks. Only changes to what the website shows publish it.
+# the other checks. The demo is built and tested only if it can have changed, see
+# scripts/changes.sh. Only changes to what the website shows publish it, and with the
+# demo it shows the app itself.
 on:
   pull_request:
   push:
@@ -11,10 +13,13 @@ on:
       - .github/workflows/website.yml
       - LICENSE
       - Makefile
+      - cmd/**
       - docs/**
-      - internal/config/config.go
-      - web/public/icon.svg
-      - web/src/styles/tokens.css
+      - go.mod
+      - go.sum
+      - internal/**
+      - scripts/build-demo-server.sh
+      - web/**
       - website/**
 
 permissions:
@@ -33,6 +38,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # See scripts/changes.sh.
+      - id: changes
+        run: scripts/changes.sh >>"$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: website/package.json
@@ -40,8 +48,30 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: website/pnpm-lock.yaml
+          cache-dependency-path: |
+            website/pnpm-lock.yaml
+            web/pnpm-lock.yaml
+            e2e/pnpm-lock.yaml
+      - if: steps.changes.outputs.demo == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - if: steps.changes.outputs.demo == 'true'
+        run: make demo
       - run: make site-check
+      - if: steps.changes.outputs.demo == 'true'
+        run: |
+          make e2e/node_modules/.modules.yaml
+          cd e2e && pnpm exec playwright install --with-deps --only-shell chromium
+      - if: steps.changes.outputs.demo == 'true'
+        run: make demo-test
+      - name: Keep the traces and screenshots of failed tests
+        if: ${{ !cancelled() && hashFiles('e2e/test-results/demo/failures/*/*') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo
+          path: e2e/test-results/demo
+          retention-days: 7
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event_name == 'push'
         with:

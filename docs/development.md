@@ -26,6 +26,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
+| `make demo` | Builds [the demo](#the-demo), which `make site` then includes |
 | `make scan-go`, `make scan-packages`, `make scan-image` | Look for [known vulnerabilities](#known-vulnerabilities) |
 | `make lint-chart` | Checks the Helm chart without a cluster. Needs Helm |
 | `make test-chart` | Installs the chart with a new image into a new kind cluster, and deletes the cluster. Needs Helm, kubectl and kind |
@@ -67,6 +68,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
+| `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |
@@ -260,7 +262,7 @@ If a scan cannot run, a pull request only gets a warning, unless it changes the 
 
 ## What CI runs
 
-A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. Pushes to `master` always run everything.
+A new commit in a pull request stops the runs for the commit before it. If a pull request changes only `docs`, `website` or Markdown files at the top, the jobs for images, end-to-end tests, integration tests and the chart end after a few seconds. They still report success, because pull requests wait for them. `scripts/changes.sh` decides this. The demo is built and tested in the workflow of the website, only if something changed that it is made of. Pushes to `master` always run everything.
 
 ## Website
 
@@ -274,6 +276,24 @@ The public website, <https://sealos.github.io/plotgres/>, is built from `website
 - The website allows no request to other hosts: no remote fonts, images or scripts.
 
 `make site-dev` shows the website at http://localhost:5200/plotgres/ and follows your changes. Only its search needs a full build. Every pull request runs `make site-check`, because renaming any file can break a link. A push to `master` that changes the website or what it shows publishes it.
+
+### The demo
+
+<https://sealos.github.io/plotgres/demo/> is the whole of Plotgres in the browser: the server as WebAssembly, and PGlite in the place of PostgreSQL. [ADR 11](adr/0011-demo.md) explains how. It is built from the same source, so new features reach it by themselves.
+
+```sh
+make demo site
+make demo-test
+make demo-up
+```
+
+The first command builds the demo and the website around it. The second tests it in Chrome, and with `DEMO_BROWSERS="firefox webkit"` in others that Playwright has installed. The last one shows it at <http://localhost:8091/plotgres/demo/>.
+
+- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`) and the example questions (`example.ts`). `web/src/demo.ts` is the only place where the web app knows about it.
+- If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
+- A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
+- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If you rename or remove a table or column of the shop, also change `storeName` in `server.worker.ts`, so that their old questions do not fail.
+- PGlite has the Apache License 2.0. Its licence is published beside it.
 
 The screenshots of the website and the guides are in `docs/images`. To take them again after the interface changed, [install](installation.md) a new Plotgres with Compose, create the [example database](getting-started.md#the-example), and do not create the administrator. Then run this in `website`, with the token from the log. It needs Google Chrome:
 

@@ -103,7 +103,7 @@ async function run() {
       givenUp = true;
       server.terminate();
       console.error(reason);
-      giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 500 MB of memory. (${reason})`,
+      giveUpWith("The demo does not work here", `It needs a current Chrome, Firefox or Safari, and about 1 GB of free memory. (${reason})`,
         { label: "Try again", run: reload }, true);
     }
   };
@@ -127,7 +127,7 @@ async function run() {
     // Rendered by this import, so it has to come last.
     await import("../../src/main");
     element("demo-kept", HTMLSpanElement).textContent = persistent
-      ? "Your changes stay in this browser."
+      ? "Your changes stay here."
       : "Your changes are gone when you close it.";
     document.documentElement.dataset.demo = "";
     startScreen.hidden = true;
