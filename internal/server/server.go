@@ -94,20 +94,20 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 		return nil, err
 	}
 	routes := slices.Concat(options.Routes, []Route{
-		{http.MethodGet, "/healthz", Public, http.HandlerFunc(health)},
-		{http.MethodGet, "/readyz", Public, ready(options.Ready, options.Logger)},
+		{Method: http.MethodGet, Path: "/healthz", Access: Public, Handler: http.HandlerFunc(health)},
+		{Method: http.MethodGet, Path: "/readyz", Access: Public, Handler: ready(options.Ready, options.Logger)},
 	})
 	mux, err := newMux(options, routes, []Route{
 		// Without these, unknown API paths would get the web app.
-		{"", "/api", Public, unknown},
-		{"", "/api/", Public, unknown},
-		{"", "/", Public, webApp},
+		{Path: "/api", Access: Public, Handler: unknown},
+		{Path: "/api/", Access: Public, Handler: unknown},
+		{Path: "/", Access: Public, Handler: webApp},
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	handler, err := withOriginCheck(options.PublicOrigin, mux)
+	handler, err := withOriginCheck(options.PublicOrigin, routes, mux)
 	if err != nil {
 		return nil, err
 	}
