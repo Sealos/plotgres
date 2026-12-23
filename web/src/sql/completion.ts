@@ -1,4 +1,5 @@
 import { type Catalog, type CatalogIndex, estimate, indexCatalog, kindNames, type Link, type Relation } from "./catalog";
+import { fixedValues, type KnownValues, type ValuePlace, valuePlace } from "./columnValues";
 import { usesIn } from "./parameters";
 import { needsSchema, quoteAlways, quoteName } from "./quoting";
 import { clauseOf, expectsTable, isJoinCondition, keywordOf, type Scope, scopeAt, type Source, type SourceColumn } from "./scope";
@@ -13,7 +14,8 @@ export type SuggestionKind =
   | "schema"
   | "function"
   | "keyword"
-  | "parameter";
+  | "parameter"
+  | "value";
 
 export interface Suggestion {
   kind: SuggestionKind;
@@ -21,13 +23,15 @@ export interface Suggestion {
   label: string;
   /** Inserted in front of the label: the schema of a table, if it is needed. */
   prefix?: string;
+  /** Inserted behind the label: the quote that ends a value. */
+  suffix?: string;
   /** Shown beside the label: a type, or what kind of table it is. */
   detail?: string;
   /** Explains the highlighted suggestion. */
   info?: string;
   /** Inserts parentheses and puts the cursor between them, or behind them if nothing goes inside. */
   call?: "empty" | "arguments";
-  /** Up to 99. Higher comes first among equally good matches. */
+  /** From -99 to 99. Higher comes first among equally good matches. */
   boost?: number;
 }
 
@@ -36,6 +40,8 @@ export interface Suggestions {
   from: number;
   to: number;
   items: readonly Suggestion[];
+  /** The place is inside of a string, so all of the string up to `to` is replaced. */
+  inString?: boolean;
 }
 
 const none: readonly Suggestion[] = [];
@@ -53,7 +59,10 @@ export function suggest(
   const all = tokenize(sql);
   const last = all.findLast(({ from }) => from < at);
   if (last !== undefined && last.to >= at) {
-    if (last.kind === "comment" || last.kind === "string" || last.kind === "dollar-string" || last.kind === "number") {
+    if (last.kind === "string") {
+      return catalog && valuesInString(sql, at, all, last, catalog);
+    }
+    if (last.kind === "comment" || last.kind === "dollar-string" || last.kind === "number") {
       return undefined;
     }
     if (last.kind === "quoted-name" && last.to === at && last.text.length > 1 && last.text.endsWith('"')) {
@@ -87,12 +96,15 @@ export function suggest(
   } else if (path.length > 0) {
     items = membersOf(path, scope, index);
   } else {
-    items = [...wordsFor(scope, typed, isUpperCase(typed, tokens)), ...namesFor(scope, index)];
+    const upperCase = isUpperCase(typed, tokens);
+    const place = catalog && valuePlace(tokens.filter((token) => token !== typed), from, scope, false);
+    const values = place && valueSuggestions(place, fixedValues(place, catalog), { upperCase });
+    items = withValues(values ?? none, [...wordsFor(scope, typed, upperCase), ...namesFor(scope, index)]);
   }
   if (typed?.kind === "quoted-name") {
     // Only names can follow a quote, and all of them get the quotes.
     items = items.flatMap((item) =>
-      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || (item.kind === "column" && isQualified(item.label))
+      item.kind === "keyword" || item.kind === "function" || item.kind === "join" || item.kind === "value" || (item.kind === "column" && isQualified(item.label))
         ? []
         : [{
             ...item,
@@ -102,6 +114,59 @@ export function suggest(
     );
   }
   return items.length === 0 ? undefined : { from, to: typed === undefined ? at : typedNameEnd(sql, all, typed, at), items };
+}
+
+/** Strings such as E'…' have other rules, and what is written there stays as it is. */
+const isPlainString = ({ kind, text }: Token) => kind === "string" && text.startsWith("'");
+const isOpen = ({ kind, text }: Token) =>
+  kind === "string" && (/^e/i.test(text) ? text.replace(/\\./gs, "") : text).split("'").length % 2 === 0;
+
+/** The values that fit in the string around the cursor. */
+function valuesInString(sql: string, at: number, tokens: readonly Token[], string: Token, catalog: Catalog): Suggestions | undefined {
+  if (!isPlainString(string) || (string.to === at && !isOpen(string))) {
+    return undefined;
+  }
+  const last = tokens.at(-1);
+  // While a quote is open, the next one seems to close it, and strings after it seem to be between strings.
+  const ends = !(last !== undefined && isOpen(last)) || /^[^'\s]*'/.test(sql.slice(at, string.to));
+  const others = ends
+    ? tokens.filter((token) => token !== string)
+    : [
+        ...tokens.filter(({ to }) => to <= string.from),
+        ...tokenize(sql.slice(at)).map((token) => ({ ...token, from: token.from + at, to: token.to + at })),
+      ];
+  const statement = statementAround(others, string.from);
+  const place = valuePlace(statement, string.from, scopeAt(statement, string.from, indexCatalog(catalog)), true);
+  const items = place && valueSuggestions(place, fixedValues(place, catalog), { inString: true });
+  return items === undefined || items.length === 0 ? undefined : { from: string.from + 1, to: ends ? string.to : at, items, inString: true };
+}
+
+/** What to write for each value. Those that the list has already come last. */
+function valueSuggestions(
+  { used }: ValuePlace,
+  known: KnownValues | undefined,
+  { inString = false, upperCase = false }: { inString?: boolean; upperCase?: boolean },
+): readonly Suggestion[] {
+  if (known === undefined || (inString && !known.isText)) {
+    return none;
+  }
+  return known.values.map((value): Suggestion => {
+    const text = value.replaceAll("'", "''");
+    const written = known.isText ? `'${text}'` : upperCase ? value.toUpperCase() : value;
+    return {
+      kind: "value",
+      label: inString ? text : written,
+      ...(inString && { suffix: "'" }),
+      info: known.info,
+      boost: (inString ? 0 : 60) - (used.has(written) ? 50 : 0),
+    };
+  });
+}
+
+/** The values first. True and false are keywords too. */
+function withValues(values: readonly Suggestion[], others: readonly Suggestion[]): readonly Suggestion[] {
+  const labels = new Set(values.map(({ label }) => label));
+  return values.length === 0 ? others : [...values, ...others.filter(({ kind, label }) => kind !== "keyword" || !labels.has(label))];
 }
 
 /** Not a single name that contains a dot. */

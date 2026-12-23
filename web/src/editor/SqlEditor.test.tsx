@@ -3,7 +3,7 @@ import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { charactersBefore } from "../sql/tokens";
-import { shop } from "../test/catalog";
+import { shop, shopWithValues } from "../test/catalog";
 import { SqlEditor, type SqlEditorHandle, type SqlEditorProps } from "./SqlEditor";
 
 function Controlled({ value: initial, onChange, ...props }: Partial<SqlEditorProps>) {
@@ -222,5 +222,22 @@ describe("SqlEditor", () => {
     press(content, "Enter", 13);
     act(() => { editor.insert("total"); });
     expect(onChange).toHaveBeenLastCalledWith("select coalesce(total)");
+  });
+
+  it.each([
+    ["ends the string", "select * from customers where country = 'd", "select * from customers where country = 'de'"],
+    ["ends the string, also if the value is already written", "select * from customers where country = 'de", "select * from customers where country = 'de'"],
+    ["adds both quotes", "select * from customers where country = it", "select * from customers where country = 'it''s'"],
+  ])("with Enter on a value %s", async (_, sql, result) => {
+    const onChange = vi.fn();
+    const { content, editor } = await open({ catalog: shopWithValues, onChange });
+    act(() => { editor.insert(sql); });
+    press(content, " ", 32, { ctrlKey: true });
+    const option = await screen.findByRole("option", { name: /de|it''s/, selected: true });
+    expect(content.getAttribute("aria-activedescendant")).toBe(option.id);
+    expect(await screen.findByText("Allowed by a check of the table customers")).toBeDefined();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 100);
+    press(content, "Enter", 13);
+    expect(onChange).toHaveBeenLastCalledWith(result);
   });
 });

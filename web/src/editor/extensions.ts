@@ -125,8 +125,8 @@ export function placeProblem(text: string, { message, position, from = 0, sql }:
 
 function apply(suggestion: Suggestion) {
   return (view: EditorView, completion: Completion, from: number, to: number) => {
-    const { label, prefix = "", call } = suggestion;
-    const text = prefix + label;
+    const { label, prefix = "", suffix = "", call } = suggestion;
+    const text = prefix + label + suffix;
     const parentheses = call !== undefined && view.state.sliceDoc(to, to + 1) !== "(" ? "()" : "";
     // A line break in a name can have another length in the text.
     const cursor = from + view.state.toText(text).length + (parentheses === "" ? 0 : call === "arguments" ? 1 : 2);
@@ -139,13 +139,15 @@ function apply(suggestion: Suggestion) {
   };
 }
 
-/** What the list shows, with what it adds in front of the label. */
+/** What the list shows, with what it adds around the label. */
 interface NameCompletion extends Completion {
   prefix?: string | undefined;
+  suffix?: string | undefined;
 }
 
 const asCompletion = (suggestion: Suggestion, index: number): NameCompletion => ({
   prefix: suggestion.prefix,
+  suffix: suggestion.suffix,
   // Equally good matches stay in their order, which for columns is that of the table.
   sortText: String(index).padStart(6, "0"),
   label: suggestion.label,
@@ -167,7 +169,7 @@ export function completionSource(current: () => { catalog: Catalog | undefined; 
     }
     const typed = state.sliceDoc(found.from, pos);
     // Without being asked, only where a name is being written or must follow.
-    if (!explicit && typed === "" && !/(?:\.|\{\{\s*|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))) {
+    if (!explicit && typed === "" && found.inString !== true && !/(?:\.|\{\{\s*|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))) {
       return null;
     }
     return {
@@ -175,7 +177,8 @@ export function completionSource(current: () => { catalog: Catalog | undefined; 
       to: found.to,
       options: found.items.map(asCompletion),
       // Quotes and one-letter aliases change what fits.
-      ...(typed.length > 1 && !typed.startsWith('"') && { validFor: /^[\p{L}\p{N}_$]*$/u }),
+      ...(found.inString === true && { validFor: /^[^']*$/ }),
+      ...(found.inString !== true && typed.length > 1 && !typed.startsWith('"') && { validFor: /^[\p{L}\p{N}_$]*$/u }),
     };
   };
 }
@@ -185,11 +188,11 @@ export function completionSource(current: () => { catalog: Catalog | undefined; 
  * not count, because a column can have the name of a function.
  */
 const acceptUnlessTyped = (view: EditorView) => {
-  const { label = "", prefix }: Partial<NameCompletion> = selectedCompletion(view.state) ?? {};
+  const { label = "", prefix, suffix }: Partial<NameCompletion> = selectedCompletion(view.state) ?? {};
   const { head } = view.state.selection.main;
   const isTyped = view.state.sliceDoc(head - label.length, head) === label;
   const isInside = /[\p{L}\p{N}_$]/u.test(view.state.sliceDoc(head, head + 1));
-  if (label !== "" && prefix === undefined && isTyped && !isInside) {
+  if (label !== "" && prefix === undefined && suffix === undefined && isTyped && !isInside) {
     return false;
   }
   return acceptCompletion(view);
