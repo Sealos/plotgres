@@ -39,10 +39,12 @@ func TestMaterializedViews(t *testing.T) {
 	if got := of(explorer, "public", "stock").want(http.StatusOK).decode(); got["definition"] != nil || got["populated"] != true {
 		t.Errorf("the explorer reads %v", got)
 	}
-	for _, name := range []string{"hidden", "items", "nothing", strings.Repeat("ß", 63), "\xff"} {
+	for _, name := range []string{"hidden", "items", "nothing", strings.Repeat("ß", 63)} {
 		of(writer, "public", name).wantError(http.StatusNotFound, "not_found")
 	}
-	of(writer, "public", "").wantError(http.StatusUnprocessableEntity, "invalid_name")
+	for _, name := range []string{"", "\xff"} {
+		of(writer, "public", name).wantError(http.StatusUnprocessableEntity, "invalid_name")
+	}
 
 	const schema, name = "Night jobs", "Größe & Preis"
 	if got := of(explorer, schema, name).want(http.StatusOK).decode(); got["populated"] != false {

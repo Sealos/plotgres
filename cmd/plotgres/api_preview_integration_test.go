@@ -72,7 +72,7 @@ func TestPreviewOfTables(t *testing.T) {
 			t.Errorf("%s: columns %s, %d rows, then %v", table, names(got), len(got.rows), got.last)
 		}
 	}
-	if failure := preview("public", "unfilled").failure(); failure["sqlstate"] != "55000" {
+	if failure := preview("public", "unfilled").failure(); failure["code"] != "view_not_filled" {
 		t.Errorf("a materialized view without data gives %v", failure)
 	}
 

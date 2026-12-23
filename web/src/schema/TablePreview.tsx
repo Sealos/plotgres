@@ -67,6 +67,5 @@ function factsOf(kind: string, schema: string, { rowCount: rows, truncated }: Re
   return `${rows.toLocaleString("en")} ${rows === 1 ? "row" : "rows"} of this ${kind} in ${schema}, in no particular order.${truncated ? " The limits of the connection allow no more." : ""}`;
 }
 
-/** PostgreSQL calls it object_not_in_prerequisite_state. */
 const isUnfilled = (kind: CatalogTable["kind"], execution: Execution) =>
-  kind === "materialized_view" && execution.state === "failed" && execution.error.sqlState === "55000";
+  kind === "materialized_view" && execution.state === "failed" && execution.error.code === "view_not_filled";

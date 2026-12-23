@@ -73,10 +73,11 @@ it("does not call a table empty whose rows are too large", async () => {
 });
 
 it("explains a materialized view that was never filled, and no other failure", async () => {
-  answer = () => ndjson([failure("55000")]);
+  answer = () => ndjson([{ error: { code: "view_not_filled", message: "Its data has not been loaded yet." } }]);
   const { unmount } = open(table("materialized_view"));
   expect(await screen.findByText("This view has no data yet")).toBeDefined();
   unmount();
-  open(table("table"));
+  answer = () => ndjson([failure("55000")]);
+  open(table("materialized_view"));
   expect(await screen.findByText("PostgreSQL says no.")).toBeDefined();
 });
