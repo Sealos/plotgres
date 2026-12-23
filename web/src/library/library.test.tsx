@@ -237,6 +237,10 @@ describe("the personal folder", () => {
     press("Actions for Draft");
     press("Give to someone else", "menuitem");
     const dialog = within(await screen.findByRole("dialog"));
+    // It is theirs already, so nothing would happen.
+    await dialog.findByLabelText("New owner");
+    expect(requests).toEqual([]);
+    fireEvent.change(dialog.getByLabelText("New owner"), { target: { value: "u2" } });
     expect(await dialog.findByText("It could not be found out what goes along. It broke.")).toBeDefined();
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Change the owner" }).disabled).toBe(true);
     refuse = {};
@@ -244,6 +248,20 @@ describe("the personal folder", () => {
     expect(await dialog.findByText("This private question goes along: Costs.")).toBeDefined();
     expect(dialog.getByText(/^The new owner gets copies of these private questions, .* needs them: Margins, Wages\.$/)).toBeDefined();
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Change the owner" }).disabled).toBe(false);
+  });
+
+  it("of others says what goes along before an administrator takes something", async () => {
+    preview = { moved: [{ id: id(1), name: "Costs" }], copied: [] };
+    open("/library?view=others");
+    await table("Private to others");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Choose Plans" }));
+    press("Move to a folder");
+    const field = await screen.findByLabelText<HTMLSelectElement>("Folder");
+    expect(field.value).toBe("");
+    fireEvent.change(field, { target: { value: "personal" } });
+    expect(await screen.findByText("This private question goes along: Costs.")).toBeDefined();
+    press("Move");
+    await waitFor(() => { expect(requests[1]?.body).toEqual({ items: [{ kind: "dashboard", id: id(9) }], folder_id: "personal" }); });
   });
 
   it("is found from the top with a search or a filter, and marked", async () => {

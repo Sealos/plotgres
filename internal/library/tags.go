@@ -52,16 +52,28 @@ func TagsOf(kind Kind, id string) string {
 
 // WriteTags replaces the tags of an item. They must be clean. known are those from which the person began, or nil if
 // the client does not say. A known one that is gone since got another name or was removed, so it does not come back,
-// and one that the item got since stays. For a new item, only what nothing has any more is gone.
+// and one that the item got since stays. For a new item, what nothing has that the
+// person may see is gone, so that nobody learns which tags hidden items have.
 func WriteTags(ctx context.Context, tx pgx.Tx, kind Kind, id string, isNew bool, tags, known []string) error {
 	_, reference := kind.table()
 	table := "plotgres." + string(kind) + "_tags"
 	if known != nil {
-		now := "SELECT name FROM " + table + " WHERE " + reference + " = $1"
+		now, args := "SELECT name FROM "+table+" WHERE "+reference+" = $1", []any{id}
 		if isNew {
-			now = "SELECT name FROM plotgres.question_tags WHERE $1::uuid IS NOT NULL UNION SELECT name FROM plotgres.dashboard_tags"
+			user := server.CurrentUser(ctx)
+			levels, err := access.All(ctx, tx, user)
+			if err != nil {
+				return err
+			}
+			now = `
+				SELECT t.name FROM plotgres.question_tags t JOIN plotgres.questions i ON i.id = t.question_id
+				WHERE i.connection_id = ANY ($3) AND (i.folder_id IS NOT NULL OR i.owner_id = $1 OR $2)
+				UNION
+				SELECT t.name FROM plotgres.dashboard_tags t JOIN plotgres.dashboards i ON i.id = t.dashboard_id
+				WHERE i.folder_id IS NOT NULL OR i.owner_id = $1 OR $2`
+			args = []any{user.ID, user.Role == server.RoleAdministrator, levels.Allowing(access.View)}
 		}
-		rows, _ := tx.Query(ctx, now, id)
+		rows, _ := tx.Query(ctx, now, args...)
 		present, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
 			return fmt.Errorf("find the present tags: %w", err)

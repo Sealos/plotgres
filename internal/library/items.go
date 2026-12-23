@@ -226,6 +226,8 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	// An administrator who takes the dashboard of someone else gets it with its questions, as with a transfer.
+	in.WithQuestions = in.WithQuestions || in.FolderID == Personal
 	var folderID *string
 	err := s.changeItems(r, in.together, func(ctx context.Context, tx pgx.Tx) (err error) {
 		if in.FolderID == "" { // Without a choice, nothing is shared by accident.
@@ -448,7 +450,11 @@ func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE plotgres.cards SET question_id = $2 WHERE question_id = $1 AND dashboard_id = ANY ($3)", i.ID, id, dashboards); err != nil {
+		// With another version, so that an editor who has the dashboard open does not put the old question back.
+		_, err = tx.Exec(ctx, `
+			WITH changed AS (UPDATE plotgres.cards SET question_id = $2 WHERE question_id = $1 AND dashboard_id = ANY ($3) RETURNING dashboard_id)
+			UPDATE plotgres.dashboards d SET version = version + 1, updated_by = `+EditorOf("d")+` WHERE id IN (SELECT dashboard_id FROM changed)`, i.ID, id, dashboards)
+		if err != nil {
 			return nil, fmt.Errorf("use the copy of a question: %w", err)
 		}
 		i.ID = id

@@ -15,7 +15,7 @@ import { dashboardDraftName } from "../dashboards/draft";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { Details } from "./Details";
-import { Button, Checkbox, Dialog, Form, type FormErrors, LoadingState, Select, textOf, useToast } from "../ui";
+import { Button, Checkbox, Dialog, Form, type FormErrors, LoadingState, Select, useToast } from "../ui";
 
 interface ItemDialogsProps {
   action: ItemAction;
@@ -79,6 +79,8 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
   const start = current === personalFolder || places.folders.some(({ id }) => id === current) ? current : undefined;
   const [chosen, setChosen] = useState<string>();
   const folder = chosen ?? start ?? "";
+  /** An administrator can take what belongs to others into their own personal folder. */
+  const along = useTransferPreview(items, folder === personalFolder ? user.id : undefined);
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   /** A dashboard has questions that are still private. */
@@ -99,9 +101,10 @@ function MoveForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action"
   return (
     <Form pending={pending} errors={errors} onSubmit={(values) => { void submit(values); }}>
       <FolderField places={places} value={folder} onChange={setChosen} />
+      <GoesAlong {...along} />
       {hasPrivate && <Checkbox name="questions" label="Move its private questions too" />}
       <div>
-        <Button type="submit" variant="primary" pending={pending} disabled={!places.isLoaded || folder === "" || folder === start}>Move</Button>{" "}
+        <Button type="submit" variant="primary" pending={pending} disabled={!places.isLoaded || folder === "" || folder === start || along.preview === undefined}>Move</Button>{" "}
         <Button variant="quiet" onClick={onClose}>Cancel</Button>
       </div>
     </Form>
@@ -114,13 +117,13 @@ interface TransferPreview {
   copied: readonly Named[];
 }
 
-/** Asks the server what goes along with the items. Only dashboards have something. */
-function useTransferPreview(items: readonly Chosen[]) {
+/** Asks the server what goes along with the items to a new owner. Only dashboards have something. */
+function useTransferPreview(items: readonly Chosen[], ownerId: string | undefined) {
   const { api } = useSession();
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<TransferPreview>();
   const [error, setError] = useState<string>();
-  const isNeeded = items.some(({ kind }) => kind === "dashboard");
+  const isNeeded = ownerId !== undefined && items.some(({ kind, owner }) => kind === "dashboard" && owner.id !== ownerId);
   useEffect(() => {
     if (!isNeeded) {
       return;
@@ -171,14 +174,14 @@ function GoesAlong({ preview, error, retry }: ReturnType<typeof useTransferPrevi
 
 function TransferForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "action" | "open">) {
   const { api, user } = useSession();
-  const along = useTransferPreview(items);
+  const [owner, setOwner] = useState(user.id);
+  const along = useTransferPreview(items, owner);
   const owners = useResource<{ owners: readonly Named[] }>("/api/library/owners");
   const reload = useReloadLibrary();
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
-  async function submit(values: FormData, people: readonly Named[]) {
-    const owner = textOf(values, "owner");
+  async function submit(people: readonly Named[]) {
     setPending(true);
     try {
       await api.request("/api/library/transfer", { method: "POST", body: { items: items.map(referTo), owner_id: owner, with_questions: true } });
@@ -194,11 +197,12 @@ function TransferForm({ items, onChanged, onClose }: Omit<ItemDialogsProps, "act
   return (
     <ResourceView resource={owners} loading="Loading the people" failed="The people could not be loaded">
       {({ owners: people }) => (
-        <Form pending={pending} errors={errors} onSubmit={(values) => { void submit(values, people); }}>
+        <Form pending={pending} errors={errors} onSubmit={() => { void submit(people); }}>
           <Select
             name="owner"
             label="New owner"
-            defaultValue={user.id}
+            value={owner}
+            onChange={({ target }) => { setOwner(target.value); }}
             options={people.map(({ id, name }) => ({ value: id, label: id === user.id ? `${name} (you)` : name }))}
             hint="What is private goes to the personal folder of the new owner. Everything else stays where it is."
           />

@@ -244,6 +244,13 @@ func TestTagsThatWereRenamedMeanwhile(t *testing.T) {
 	if got := fmt.Sprint(copied["tags"]); got != "[new own]" {
 		t.Errorf("the copy has %s", got)
 	}
+	// A tag that only hidden items have looks like one that nothing has.
+	a.question(connection, "SELECT 1", "tags", []string{"layoffs"}, "folder_id", library.Personal)
+	a.question(a.connection(), "SELECT 1", "tags", []string{"mergers"})
+	guess := []string{"layoffs", "mergers", "money", "nothing"}
+	if got := fmt.Sprint(a.sql(connection, "Editor").send("POST", "/api/questions", questionOn(connection, "SELECT 1", "tags", guess, "known_tags", guess)).want(http.StatusCreated).decode()["tags"]); got != "[money]" {
+		t.Errorf("somebody learns of %s", got)
+	}
 }
 
 func TestTags(t *testing.T) {

@@ -295,6 +295,8 @@ func TestGivingAwayLeavesWhatIsNeeded(t *testing.T) {
 			t.Errorf("a card of the old owner is %v", card)
 		}
 	}
+	// Someone who still has it open cannot put the questions of the old owner back.
+	a.admin.send("PUT", "/api/dashboards/"+given, object{"name": "D", "version": 1, "cards": []any{}}).wantError(http.StatusConflict, "version_conflict")
 	for i, card := range cardsOf(heir.send("GET", "/api/dashboards/"+given, nil).want(http.StatusOK).decode()) {
 		q, ready := card["question"].(object)
 		if !ready || q["owner"].(object)["id"] != heir.id || q["folder_id"] != library.Personal || q["created_by"].(object)["id"] != owner.id {
@@ -312,6 +314,23 @@ func TestGivingAwayLeavesWhatIsNeeded(t *testing.T) {
 			t.Errorf("the card %v fails: %v", q["name"], failed)
 		}
 	}
+}
+
+// The same holds for an administrator who takes a dashboard into their own personal folder.
+func TestTakingADashboardTakesItsQuestions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	only, shared := owner.questionIn(library.Personal, connection), owner.questionIn(library.Personal, connection)
+	taken := owner.dashboardIn(library.Personal, cardFor(only), with(cardFor(shared), "y", 4))
+	owner.dashboardIn(library.Personal, cardFor(shared))
+	a.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", taken))).want(http.StatusNoContent)
+	if owner.listed("question", only) != nil || a.admin.listed("question", only) == nil || owner.listed("question", shared) == nil {
+		t.Error("the wrong questions went along")
+	}
+	// Everything on it is theirs, so they can share it.
+	a.admin.send("POST", "/api/library/move", with(moveTo(library.Top, ref("dashboard", taken)), "with_questions", true)).want(http.StatusNoContent)
 }
 
 func TestTakingOver(t *testing.T) {

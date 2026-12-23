@@ -167,7 +167,7 @@ export function ArchivePage() {
       dialogs={
         <>
           {dialogs}
-          {asked !== undefined && <RestoreDialog name={nameOf(asked.items)} reason={asked.reason} onRestore={(choice) => sendRestore(asked.items, choice)} onClose={() => { setAsked(undefined); }} />}
+          {asked !== undefined && <RestoreDialog name={nameOf(asked.items)} isOne={asked.items.length === 1} reason={asked.reason} onRestore={(choice) => sendRestore(asked.items, choice)} onClose={() => { setAsked(undefined); }} />}
         </>
       }
     />
@@ -177,7 +177,7 @@ export function ArchivePage() {
 /** What to do with a private question whose dashboard was shared while it was in the archive. */
 type PrivateChoice = "remove" | "share";
 
-function RestoreDialog({ name, reason, onRestore, onClose }: { name: string; reason: string; onRestore: (choice: PrivateChoice) => Promise<void>; onClose: () => void }) {
+function RestoreDialog({ name, isOne, reason, onRestore, onClose }: { name: string; isOne: boolean; reason: string; onRestore: (choice: PrivateChoice) => Promise<void>; onClose: () => void }) {
   const [choice, setChoice] = useState<PrivateChoice>("remove");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -198,11 +198,11 @@ function RestoreDialog({ name, reason, onRestore, onClose }: { name: string; rea
         <legend>What happens to what is private?</legend>
         <label>
           <input type="radio" name="private" checked={choice === "remove"} onChange={() => { setChoice("remove"); }} />
-          <span>Keep it private, and take it off the shared dashboard</span>
+          <span>{isOne ? "Keep it private, and take it off the shared dashboard" : "Keep them private, and take them off the shared dashboards"}</span>
         </label>
         <label>
           <input type="radio" name="private" checked={choice === "share"} onChange={() => { setChoice("share"); }} />
-          <span>Share it, in the folder of the dashboard</span>
+          <span>{isOne ? "Share it, in the folder of the dashboard" : "Share them, each in the folder of its dashboard"}</span>
         </label>
       </fieldset>
     </ConfirmDialog>
