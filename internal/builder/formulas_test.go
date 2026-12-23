@@ -45,7 +45,7 @@ func TestFormulaSQL(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			d := Definition{
-				Source: Source{"i", "shop", "items"}, Formulas: test.formulas, Columns: []Column{{Field: Field{Formula: "f"}}},
+				Source: Source{Alias: "i", Schema: "shop", Table: "items"}, Formulas: test.formulas, Columns: []Column{{Field: Field{Formula: "f"}}},
 				Joins: []Join{
 					{JoinInner, "i", "o", "shop", "orders", []string{"order_id"}, []string{"id"}},
 					{JoinLeft, "o", "c", "shop", "customers", []string{"customer_id"}, []string{"id"}},
@@ -63,7 +63,7 @@ func TestFormulasAreUsedLikeColumns(t *testing.T) {
 	t.Parallel()
 	revenue := Field{Formula: "revenue"}
 	d := Definition{
-		Source:   Source{"items", "shop", "items"},
+		Source:   Source{Alias: "items", Schema: "shop", Table: "items"},
 		Formulas: []Formula{{"revenue", []FormulaOperand{value("items", "price", ""), value("items", "quantity", Times)}}},
 		Columns:  []Column{{Field: field("items", "line")}, {Field: revenue, Aggregate: Sum}, {Field: revenue, Aggregate: Sum, WindowFunction: PercentOfTotal, Label: "share"}},
 		Filters:  []Filter{{Field: revenue, Operator: Greater, Operands: []string{"10"}}, {Field: revenue, Operator: LessOrEqual, Parameter: "most"}},
@@ -114,7 +114,7 @@ func TestFormulaProblems(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			d := Definition{Source: Source{"items", "shop", "items"}, Formulas: test.formulas, Columns: []Column{{Field: Field{Formula: "f"}}}}
+			d := Definition{Source: Source{Alias: "items", Schema: "shop", Table: "items"}, Formulas: test.formulas, Columns: []Column{{Field: Field{Formula: "f"}}}}
 			_, err := Compile(shop(), d)
 			problems, ok := err.(Errors) //nolint:errorlint // Compile promises this type.
 			if !ok || !strings.HasPrefix(problems.Explain(), test.want) {
@@ -122,7 +122,7 @@ func TestFormulaProblems(t *testing.T) {
 			}
 		})
 	}
-	text := Definition{Source: Source{"customers", "shop", "customers"}, Columns: []Column{{Field: Field{Formula: "f"}}},
+	text := Definition{Source: Source{Alias: "customers", Schema: "shop", Table: "customers"}, Columns: []Column{{Field: Field{Formula: "f"}}},
 		Formulas: []Formula{{"f", []FormulaOperand{constant("1", ""), value("customers", "name", Plus)}}}}
 	if _, err := Compile(shop(), text); err == nil || !strings.Contains(err.Error(), "is no number") {
 		t.Errorf("a text: %v", err)

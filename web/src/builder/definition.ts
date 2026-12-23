@@ -5,14 +5,19 @@
  */
 import type { Catalog, CatalogColumn, CatalogTable, TypeCategory } from "../sql/catalog";
 
-export interface Source {
+export interface TableUse {
   /** One use of a table in the question. The same table can be used again under another one. */
   alias: string;
   schema: string;
   table: string;
 }
 
-export interface Join extends Source {
+export interface Source extends TableUse {
+  /** Another question, in place of a table. Then the schema and the table are empty. */
+  question_id: string;
+}
+
+export interface Join extends TableUse {
   type: "inner" | "left";
   left_alias: string;
   left_columns: readonly string[];
@@ -100,7 +105,7 @@ export interface Definition {
 
 /** As the API sends it: what is empty is left out. */
 export interface SentDefinition {
-  source: Source;
+  source: Partial<Source> & Pick<Source, "alias">;
   joins?: readonly Join[];
   formulas?: readonly { name: string; operands: readonly Partial<FormulaOperand>[] }[];
   columns?: readonly Partial<Column>[];
@@ -131,7 +136,7 @@ export const newOperand = (changes: Partial<FormulaOperand>): FormulaOperand => 
 
 export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false }: SentDefinition): Definition {
   return {
-    source: { alias: source.alias, schema: source.schema, table: source.table },
+    source: { alias: source.alias, schema: source.schema ?? "", table: source.table ?? "", question_id: source.question_id ?? "" },
     joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns }) =>
       ({ alias, schema, table, type, left_alias, left_columns, right_columns })),
     formulas: formulas.map(({ name, operands }) => ({ name, operands: operands.map(newOperand) })),
@@ -152,7 +157,7 @@ export function isDefinition(value: unknown): value is SentDefinition {
   const { source, joins, columns, filters, sorts, row_limit } = value as Partial<SentDefinition>;
   return (
     typeof source?.alias === "string" &&
-    typeof source.table === "string" &&
+    (typeof source.table === "string" || typeof source.question_id === "string") &&
     [joins, columns, filters, sorts].every((parts: unknown) =>
       Array.isArray(parts) && parts.every((part) => typeof part === "object" && part !== null)) &&
     typeof row_limit === "number"
@@ -175,8 +180,9 @@ const isChange = ({ window_function }: Pick<Column, "window_function">) => windo
 export const withPeriods = (definition: Definition): Definition =>
   definition.columns.some(isChange) && hasPeriods(definition) ? { ...definition, fill_periods: true } : definition;
 
-/** Every use of a table, the first one first. */
-export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly Source[] => [source, ...joins];
+/** Every use of a table, the first one first. A question is one without a schema, which has its identifier as the name. */
+export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly TableUse[] =>
+  [source.question_id === "" ? source : { alias: source.alias, schema: "", table: source.question_id }, ...joins];
 
 /** The parameters that filters use. */
 export const parametersOf = ({ filters }: Pick<Definition, "filters">): ReadonlySet<string> =>
@@ -243,7 +249,7 @@ export interface Tables {
   values: (field: Field) => readonly string[];
 }
 
-export function findTable(catalog: Catalog | undefined, { schema, table }: Pick<Source, "schema" | "table">): CatalogTable | undefined {
+export function findTable(catalog: Catalog | undefined, { schema, table }: Pick<TableUse, "schema" | "table">): CatalogTable | undefined {
   return catalog?.schemas.find(({ name }) => name === schema)?.tables.find(({ name }) => name === table);
 }
 
@@ -273,13 +279,39 @@ export function tablesOf(catalog: Catalog | undefined, definition: Pick<Definiti
 const rowColumns = (alias: string, columns: readonly CatalogColumn[]) =>
   columns.map(({ name }) => newColumn({ alias, column: name }));
 
-/** The start of a question: the first rows of a table, with all that fits. */
-export function startWith(schema: string, table: CatalogTable): Definition {
+/** A question that another one can read, with the columns that it returns. */
+export interface SourceQuestion {
+  name: string;
+  /** Its name is the identifier of the question. */
+  table: CatalogTable;
+  types: NonNullable<Catalog["types"]>;
+}
+
+/** The catalog with that question in it, where usesOf looks for it. */
+export const withSource = (catalog: Catalog | undefined, question: SourceQuestion | null | undefined): Catalog | undefined =>
+  catalog === undefined || question == null ? catalog : {
+    ...catalog,
+    schemas: [...catalog.schemas, { name: "", tables: [question.table] }],
+    types: { ...catalog.types, ...question.types },
+  };
+
+/** The source for a table, or for a question if its name is given. The alias is what the SQL calls it. */
+const sourceOf = (schema: string, table: CatalogTable, question?: string): Source => {
+  if (question === undefined) {
+    return { alias: table.name, schema, table: table.name, question_id: "" };
+  }
+  const alias = cutName(question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "")) || "question";
+  return { alias, schema: "", table: "", question_id: table.name };
+};
+
+/** The start of a question: the first rows of a table, with all that fits. `question` is the name of a question that is read like one. */
+export function startWith(schema: string, table: CatalogTable, question?: string): Definition {
+  const source = sourceOf(schema, table, question);
   return {
-    source: { alias: table.name, schema, table: table.name },
+    source,
     joins: [],
     formulas: [],
-    columns: rowColumns(table.name, table.columns).slice(0, maxColumns),
+    columns: rowColumns(source.alias, table.columns).slice(0, maxColumns),
     filters: [],
     match_any: false,
     sorts: [],
@@ -547,14 +579,14 @@ export function fit({ joins, formulas, columns, filters }: Definition, alias: st
  * earlier table is gone and this one is much like it, because that repairs a question.
  * Otherwise it starts again. The alias follows the table, because people read it.
  */
-export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables): Definition {
+export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables, question?: string): Definition {
   const { source: { alias: before }, joins, formulas, columns, filters } = definition;
   if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
-    return startWith(schema, table);
+    return startWith(schema, table, question);
   }
-  const source = { alias: table.name, schema, table: table.name };
+  const source = sourceOf(schema, table, question);
   if (joins.some(({ alias }) => alias === source.alias)) {
-    source.alias = freeAlias({ source, joins }, table.name);
+    source.alias = freeAlias({ source, joins }, source.alias);
   }
   const renamed = <T extends { alias: string }>(field: T): T => (field.alias === before ? { ...field, alias: source.alias } : field);
   return {

@@ -107,7 +107,7 @@ func TestConstraintsKeepInvalidStatesOut(t *testing.T) {
 		"UPDATE plotgres.builder_filters SET operator = 'like'":                                                "23514",
 		"UPDATE plotgres.builder_filters SET parameter_name = 'p'":                                             "23503",
 		"UPDATE plotgres.builder_filters SET json_path = '{}'":                                                 "23514",
-		"UPDATE plotgres.builder_columns SET formula_name = 'g'":                                              "23503",
+		"UPDATE plotgres.builder_columns SET formula_name = 'g'":                                               "23503",
 		"UPDATE plotgres.builder_columns SET formula_name = 'f', source_alias = 't', column_name = 'c'":        "23514",
 		"UPDATE plotgres.builder_filters SET formula_name = 'f'":                                               "23514",
 		"UPDATE plotgres.builder_filters SET group_number = 0":                                                 "23514",

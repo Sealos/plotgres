@@ -18,6 +18,8 @@ type selection struct {
 	groups   []string
 	nullable []bool
 	fill     filling
+	// expressions are the columns before the window functions.
+	expressions []expression
 }
 
 // columns writes the select list, and fills the names of the result's columns.
@@ -37,6 +39,7 @@ func (b *compiler) columns(query *Query) selection {
 	b.checkElements(aggregated)
 	query.Columns = b.names(expressions)
 	var list selection
+	list.expressions = slices.Clone(expressions)
 	isFilling := b.isFilling()
 	if isFilling && len(b.errors) == 0 {
 		// The window functions come after the periods were added, and use the names.

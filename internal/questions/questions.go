@@ -162,7 +162,7 @@ type Results interface {
 
 // New returns a Service.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source) *Service {
-	return &Service{db, logger, recheck, newCompiler(catalogs), results, calendars}
+	return &Service{db, logger, recheck, newCompiler(db, catalogs), results, calendars}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -292,6 +292,11 @@ func findWith(ctx context.Context, db access.DB, user server.User, id string, ne
 	}
 	if !q.MaySee(user, level) {
 		return Question{}, access.None, access.ErrNotFound
+	}
+	if q.Definition != nil {
+		if err := findNested(ctx, db, user, q.Connection.ID, q.Definition, id); err != nil {
+			return Question{}, access.None, err
+		}
 	}
 	return q, level, level.Check(needed(q))
 }
@@ -461,6 +466,9 @@ func (s *Service) compileBuilt(r *http.Request, id string, in input) error {
 	if asksTheSame, err := s.asksTheSame(r, id, in); err != nil || asksTheSame {
 		return err
 	}
+	if err := s.compiler.Nest(r, in.ConnectionID, in.Definition, id); err != nil {
+		return err
+	}
 	query, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
 	if problems := new(Problems); errors.As(err, problems) {
 		return problems.APIError(in.Kind.Editing())
@@ -584,7 +592,7 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
 			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil)
 	if err == nil && !same {
-		err = s.results.QuestionChanged(ctx, tx, q.ID)
+		err = errors.Join(s.results.QuestionChanged(ctx, tx, q.ID), s.settleReaders(ctx, tx, q.ID))
 	}
 	return q.ID, err
 }
@@ -686,6 +694,9 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
 				return err
 			}
+			if err := checkNested(ctx, tx, id, in); err != nil {
+				return err
+			}
 			savedID, err := write(ctx, tx, in)
 			if err != nil {
 				return err
@@ -695,6 +706,11 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			}
 			if in.Tags != nil {
 				if err := library.WriteTags(ctx, tx, library.Question, savedID, id == "", *in.Tags, in.KnownTags); err != nil {
+					return err
+				}
+			}
+			if in.Definition != nil && in.Definition.Source.QuestionID != "" {
+				if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
 					return err
 				}
 			}
@@ -760,14 +776,18 @@ func ListError(err error) error {
 }
 
 // recordPublicChange records the change of a question for each dashboard with a public link that
-// shows it, because people without an account see what it returns from now on.
+// shows it, or another question that reads it, because people without an account see what it returns from now on.
 func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
 	type dashboard struct{ ID, Name string }
+	readers, err := library.ReadersOf(ctx, tx, id)
+	if err != nil {
+		return err
+	}
 	rows, _ := tx.Query(ctx, `
 		SELECT d.id::text, d.name FROM plotgres.dashboards d
-		WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $1)
+		WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1))
 			AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
-		ORDER BY d.id`, id)
+		ORDER BY d.id`, append(readers, id))
 	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
 	if err != nil {
 		return fmt.Errorf("find the public dashboards of a question: %w", err)

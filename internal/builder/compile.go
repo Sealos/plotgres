@@ -34,6 +34,8 @@ type Error struct {
 	Message string `json:"message"`
 	// missing names a table or a column that the catalog does not have.
 	missing string
+	// stale is the same for something in the question that it reads.
+	stale bool
 }
 
 // Errors is every problem found, in the order of the definition.
@@ -60,13 +62,20 @@ type Query struct {
 	Columns  []string
 	Warnings []Warning
 
-	// The SQL is head, conditions, tail and end. gaps comes before the end, if it is asked for.
-	head, tail, gaps, end string
+	// The SQL is head, source, joined, conditions, tail and end. gaps comes before the end, if it is asked for.
+	head, joined, tail, gaps, end string
+	// source is the question that is read, or nil for a table, which is a part of head.
+	source *subquery
+	// results are the columns as another question sees them.
+	results []catalog.Column
+	types   map[uint32]catalog.Type
+	keys    catalog.Table
 
 	conditions []condition
 	matchAny   bool
 	// margin is the start of the lines with conditions, which can be inside of a WITH.
 	margin     string
+	outer      string // The same for what is outside of that WITH.
 	parameters map[string]bool
 	// FirstWeekday is with which day a week begins for SQL. Compile makes it a Monday.
 	FirstWeekday time.Weekday
@@ -113,17 +122,23 @@ type expression struct {
 // Compile checks a definition and prepares its SQL. The error is of type Errors if
 // the definition is at fault.
 func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
+	return compile(c, d, "")
+}
+
+// compile is Compile for SQL whose lines begin with margin.
+func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	b := &compiler{catalog: c, definition: d, relations: map[string]relation{}, parameters: map[string]ParameterType{}, several: map[string]bool{},
 		formulas: map[string]*term{}}
 	if b.checkPaths(); len(b.errors) > 0 {
 		return nil, b.errors
 	}
 	b.checkParameters()
+	source := b.nest(margin)
 	from := b.from()
 	if len(d.Joins) > maxJoins || len(d.Parameters) > maxParameters {
 		return nil, b.errors // What refers to them would seem to be wrong too.
 	}
-	query := &Query{parameters: map[string]bool{}, FirstWeekday: time.Monday}
+	query := &Query{parameters: map[string]bool{}, FirstWeekday: time.Monday, source: source, margin: margin, outer: margin}
 	for name := range b.parameters {
 		query.parameters[name] = true
 	}
@@ -140,11 +155,16 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 
 	query.Warnings = b.warnings()
 	if b.isFilling() {
-		query.margin = "  "
+		query.margin += "  "
 	}
 	// Names can have line breaks, so this is not indented afterwards.
 	line := "\n" + query.margin
-	query.head = query.margin + "SELECT" + line + "  " + strings.Join(list.selected, ","+line+"  ") + line + "FROM " + strings.Join(from, line)
+	query.head = query.margin + "SELECT" + line + "  " + strings.Join(list.selected, ","+line+"  ") + line + "FROM "
+	if source == nil {
+		query.head += strings.Join(from, line)
+	} else {
+		query.joined = strings.Join(from, line)
+	}
 	if len(list.groups) > 0 {
 		query.tail += line + "GROUP BY " + strings.Join(list.groups, ", ")
 	}
@@ -155,11 +175,12 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 		}
 	}
 	if len(order) > 0 {
-		query.end += "\nORDER BY " + strings.Join(order, ", ")
+		query.end += "\n" + margin + "ORDER BY " + strings.Join(order, ", ")
 	}
 	if d.RowLimit > 0 {
-		query.end += fmt.Sprintf("\nLIMIT %d", d.RowLimit)
+		query.end += fmt.Sprintf("\n%sLIMIT %d", margin, d.RowLimit)
 	}
+	b.describe(query, list)
 	return query, nil
 }
 
@@ -202,14 +223,9 @@ func (q *Query) BindAll(values map[string][]string, calendar parameters.Calendar
 			problems = append(problems, Error{Part: "parameters." + name, Message: "does not exist in the question"})
 		}
 	}
-	var active []condition
 	for _, c := range q.conditions {
 		if c.parameter != "" {
-			given := values[c.parameter]
-			if len(given) == 0 {
-				continue
-			}
-			for _, value := range given {
+			for _, value := range values[c.parameter] {
 				if err := c.valueType.checkParameter(c.parameterType, value); err != nil {
 					problem := Error{Part: "parameters." + c.parameter, Message: err.Error()}
 					if !slices.Contains(problems, problem) {
@@ -218,7 +234,6 @@ func (q *Query) BindAll(values map[string][]string, calendar parameters.Calendar
 				}
 			}
 		}
-		active = append(active, c)
 	}
 	if len(problems) > 0 {
 		slices.SortStableFunc(problems, func(a, b Error) int { return strings.Compare(a.Part, b.Part) })
@@ -226,7 +241,18 @@ func (q *Query) BindAll(values map[string][]string, calendar parameters.Calendar
 	}
 
 	statement := Statement{Values: []string{}, TellsGaps: q.gaps != ""}
-	statement.SQL = q.write(active, q.gaps, func(o operand) string {
+	statement.SQL = q.bind(values, calendar, q.gaps, &statement.Values)
+	return statement, nil
+}
+
+// active returns the conditions that have a value.
+func (q *Query) active(values map[string][]string) []condition {
+	return slices.DeleteFunc(slices.Clone(q.conditions), func(c condition) bool { return c.parameter != "" && len(values[c.parameter]) == 0 })
+}
+
+// bind writes the SQL that runs, with values that were checked. It adds them to bound.
+func (q *Query) bind(values map[string][]string, calendar parameters.Calendar, gaps string, bound *[]string) string {
+	return q.write(q.active(values), gaps, func(s *subquery) string { return s.query.bind(s.values, calendar, "", bound) }, func(o operand) string {
 		value := o.value
 		if o.parameter != "" {
 			value = values[o.parameter][0]
@@ -241,10 +267,9 @@ func (q *Query) BindAll(values map[string][]string, calendar parameters.Calendar
 			}
 		}
 		// Each use has its own number, because one number has only one type.
-		statement.Values = append(statement.Values, value)
-		return fmt.Sprintf("$%d%s", len(statement.Values), o.boundCast)
+		*bound = append(*bound, value)
+		return fmt.Sprintf("$%d%s", len(*bound), o.boundCast)
 	})
-	return statement, nil
 }
 
 // SQL gives the text to show, and to convert the question to a SQL question. Fixed
@@ -254,7 +279,7 @@ func (q *Query) BindAll(values map[string][]string, calendar parameters.Calendar
 // skip a filter. It must bind each {{name}} separately, even if the name repeats,
 // and leave alone those inside quotes, also double ones.
 func (q *Query) SQL() string {
-	return q.write(q.conditions, "", func(o operand) string {
+	return q.write(q.conditions, "", func(s *subquery) string { return s.query.literal(s.values, q.FirstWeekday) }, func(o operand) string {
 		switch {
 		case o.parameter != "" && o.period && o.isEnd:
 			return "{{" + o.parameter + ".end}}"
@@ -269,9 +294,12 @@ func (q *Query) SQL() string {
 	})
 }
 
-func (q *Query) write(conditions []condition, gaps string, writeOperand func(operand) string) string {
+func (q *Query) write(conditions []condition, gaps string, writeSource func(*subquery) string, writeOperand func(operand) string) string {
 	var sql strings.Builder
 	sql.WriteString(q.head)
+	if q.source != nil {
+		sql.WriteString("(\n" + writeSource(q.source) + "\n" + q.margin + ")" + q.joined)
+	}
 	for i, part := range where(conditions, q.matchAny, "\n"+q.margin) {
 		if i == 0 {
 			sql.WriteString("\n" + q.margin + "WHERE ")
@@ -390,7 +418,11 @@ func (b *compiler) checkName(part, name string) bool {
 // that does not exist is known with a nil table, so that it is reported only once.
 func (b *compiler) from() []string {
 	d := b.definition
-	lines := []string{b.relation("source", d.Source.Alias, d.Source.Schema, d.Source.Table, relation{})}
+	schema, table := d.Source.place()
+	lines := []string{b.relation("source", d.Source.Alias, schema, table, relation{})}
+	if d.Source.QuestionID != "" {
+		lines[0] = " AS " + quoteIdentifier(d.Source.Alias) // Before version 16, PostgreSQL needs it.
+	}
 	if b.tooMany("joins", len(d.Joins), maxJoins) {
 		return nil
 	}
@@ -427,7 +459,7 @@ func (b *compiler) relation(part, alias, schema, table string, r relation) strin
 	// schemas of Plotgres that have another name, but the catalog recognises them.
 	if strings.HasPrefix(schema, "pg_") || schema == "information_schema" || schema == "plotgres" {
 		b.fail(part+".schema", "is not available in the query builder")
-	} else if r.table = findTable(b.catalog, schema, table); r.table == nil {
+	} else if r.table = findTable(b.catalog, schema, table); r.table == nil && (part != "source" || !b.lacksSource()) {
 		b.failMissing(part+".table", schema+"."+table)
 	}
 	if _, exists := b.relations[alias]; !exists {

@@ -41,7 +41,7 @@ func TestFormulas(t *testing.T) {
 		"a number divided by whole numbers": {[]FormulaOperand{constant("1", ""), column("custom", Divide)}, "0.33333333333333333333, NULL, NULL"},
 	} {
 		d := Definition{
-			Source: Source{"n", "public", "n"}, Formulas: []Formula{{"result", test.operands}},
+			Source: Source{Alias: "n", Schema: "public", Table: "n"}, Formulas: []Formula{{"result", test.operands}},
 			Columns: []Column{{Field: field("n", "id")}, {Field: Field{Formula: "result"}}}, Sorts: []Sort{{}},
 		}
 		var results [][]string
@@ -60,7 +60,7 @@ func TestFormulasInQuestions(t *testing.T) {
 		INSERT INTO lines SELECT '2026-01-01'::date + n % 90, 'k' || n % 3, (n % 7) * 1.25, nullif(n % 5, 4) FROM generate_series(1, 400) n;`)
 	revenue := Field{Formula: "revenue"}
 	d := Definition{
-		Source:   Source{"lines", "public", "lines"},
+		Source:   Source{Alias: "lines", Schema: "public", Table: "lines"},
 		Formulas: []Formula{{"revenue", []FormulaOperand{value("lines", "price", ""), value("lines", "quantity", Times), constant("2", Times)}}},
 		Columns: []Column{
 			{Field: field("lines", "kind")}, {Field: field("lines", "day"), TimeBucket: Month}, {Field: revenue, Aggregate: Sum},
@@ -105,7 +105,7 @@ func TestFilterGroupsAgainstModel(t *testing.T) {
 	for _, matchAny := range []bool{false, true} {
 		for groups := range 27 {
 			group := []int{groups % 3, groups / 3 % 3, groups / 9}
-			d := Definition{Source: Source{"b", "public", "b"}, Columns: []Column{{Field: field("b", "id")}}, Sorts: []Sort{{}}, MatchAny: matchAny}
+			d := Definition{Source: Source{Alias: "b", Schema: "public", Table: "b"}, Columns: []Column{{Field: field("b", "id")}}, Sorts: []Sort{{}}, MatchAny: matchAny}
 			for i, name := range names {
 				d.Filters = append(d.Filters, Filter{Field: field("b", name), Operator: Equals, Operands: []string{"1"}, Group: group[i]})
 			}

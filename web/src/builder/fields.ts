@@ -1,4 +1,5 @@
 import { type CatalogTable, estimate, type Catalog, kindNames } from "../sql/catalog";
+import type { QuestionSummary } from "../api/types";
 import type { PublicTables } from "../schema/publicTables";
 import type { Definition, Field, Tables } from "./definition";
 import { emptyField, maxFormulas, usesOf } from "./definition";
@@ -37,6 +38,19 @@ export function tableGroups(catalog: Catalog | undefined, publicTables?: PublicT
     }))
     .filter(({ options }) => options.length > 0);
 }
+
+const questionPrefix = ["", ""].join(separator);
+
+/** The questions that can be read like a table: those that were built on the same connection. */
+export function questionGroups(questions: readonly QuestionSummary[], connectionId: string, except: string | undefined): readonly PickerGroup[] {
+  const options = questions
+    .filter(({ id, kind, connection }) => kind === "builder" && connection.id === connectionId && id !== except)
+    .map(({ id, name, description }) => ({ key: `${questionPrefix}${id}`, label: name, icon: "questions" as const, detail: "question", ...(description === "" ? {} : { description }) }));
+  return options.length === 0 ? [] : [{ label: "Questions", options }];
+}
+
+/** The question of a key of questionGroups. No table has an empty schema. */
+export const questionOf = (key: string) => (key.startsWith(questionPrefix) ? key.slice(questionPrefix.length) : undefined);
 
 export function tableOf(catalog: Catalog | undefined, key: string): { schema: string; table: CatalogTable } | undefined {
   const [schema = "", name] = key.split(separator);

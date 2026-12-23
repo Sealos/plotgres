@@ -68,7 +68,11 @@ export function JsonPath({ field, onChange, isNumber = false }: { field: Field; 
   const { json_path: path, json_type: type, json_lenient: isLenient } = field;
   const use = [definition.source, ...definition.joins].find(({ alias }) => alias === field.alias);
   const about = JSON.stringify({ schema: use?.schema, table: use?.table, column: field.column, path });
+  const isOfQuestion = use?.table === ""; // Its keys are not looked for.
   useEffect(() => {
+    if (isOfQuestion) {
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     api.request<{ keys: readonly Key[]; rows?: number }>(`/api/connections/${connectionId}/builder/json-keys`, {
@@ -89,9 +93,9 @@ export function JsonPath({ field, onChange, isNumber = false }: { field: Field; 
       },
     );
     return () => { controller.abort(); };
-  }, [api, connectionId, about]);
-  const isKnown = found?.about === about;
-  const keys = isKnown ? found.keys : [];
+  }, [api, connectionId, about, isOfQuestion]);
+  const isKnown = isOfQuestion || found?.about === about;
+  const keys = found?.about === about ? found.keys : [];
 
   /** One value that does not fit should not stop everything, unless somebody wants that. */
   const readAs = (json_path: readonly string[], json_type: JsonType | "") => {

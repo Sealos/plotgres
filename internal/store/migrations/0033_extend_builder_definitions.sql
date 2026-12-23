@@ -55,3 +55,13 @@ ALTER TABLE plotgres.builder_filters
 
 -- Whether one filter, or one group of them, is enough. Otherwise all have to match.
 ALTER TABLE plotgres.builder_sources ADD COLUMN match_any boolean NOT NULL DEFAULT false;
+
+-- A question can read another one in the place of a table. If that one is deleted for good, neither is left.
+ALTER TABLE plotgres.builder_sources
+    ALTER COLUMN schema_name DROP NOT NULL,
+    ALTER COLUMN table_name DROP NOT NULL,
+    ADD COLUMN source_question_id uuid REFERENCES plotgres.questions ON DELETE SET NULL,
+    ADD CONSTRAINT builder_sources_source_check CHECK (
+        (schema_name IS NULL) = (table_name IS NULL) AND (source_question_id IS NULL OR table_name IS NULL)),
+    ADD CONSTRAINT builder_sources_itself_check CHECK (source_question_id <> question_id);
+CREATE INDEX builder_sources_source_question_id_idx ON plotgres.builder_sources (source_question_id) WHERE source_question_id IS NOT NULL;

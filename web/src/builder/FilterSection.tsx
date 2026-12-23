@@ -248,8 +248,9 @@ const comparesWhole = new Set<Operator>(["equals", "not_equals", "in", "not_in",
 function useColumnValues(filter: Filter, category: TypeCategory, isKnown: boolean): ChoiceSource | undefined {
   const { api } = useSession();
   const { connectionId, definition } = useBuilding();
+  // The values of a question are not asked for.
   const use = usesOf(definition).find(({ alias }) => alias === filter.alias);
-  if (use === undefined || filter.json_type !== "" || isKnown || !listed.has(category) || !comparesWhole.has(filter.operator)) {
+  if (use === undefined || use.schema === "" || filter.json_type !== "" || isKnown || !listed.has(category) || !comparesWhole.has(filter.operator)) {
     return undefined;
   }
   const choices: Choices = { from: "column", schema: use.schema, table: use.table, value_column: filter.column };

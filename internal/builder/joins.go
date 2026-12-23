@@ -99,7 +99,8 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 		return []JoinSuggestion{}
 	}
 	type use struct{ alias, schema, table string }
-	uses := []use{{d.Source.Alias, d.Source.Schema, d.Source.Table}}
+	sourceSchema, sourceTable := d.Source.place()
+	uses := []use{{d.Source.Alias, sourceSchema, sourceTable}}
 	for _, join := range d.Joins {
 		uses = append(uses, use{join.Alias, join.Schema, join.Table})
 	}
@@ -248,7 +249,8 @@ func isJoined(d Definition, alias, schema, table string, columns, otherColumns [
 		}
 		return true
 	}
-	tables := map[string][2]string{d.Source.Alias: {d.Source.Schema, d.Source.Table}}
+	sourceSchema, sourceTable := d.Source.place()
+	tables := map[string][2]string{d.Source.Alias: {sourceSchema, sourceTable}}
 	for _, join := range d.Joins {
 		tables[join.Alias] = [2]string{join.Schema, join.Table}
 	}
@@ -264,6 +266,10 @@ func isJoined(d Definition, alias, schema, table string, columns, otherColumns [
 // match several. The smallest, largest and distinct values stay the same.
 func (b *compiler) warnings() []Warning {
 	var warnings []Warning
+	if nested := b.definition.Source.Nested; nested != nil && nested.Definition.RowLimit > 0 {
+		warnings = append(warnings, Warning{Part: "source",
+			Message: fmt.Sprintf("%s returns at most %d rows, and only those are read here. Change its limit to read all.", nested.Name, nested.Definition.RowLimit)})
+	}
 	for i, c := range b.definition.Columns {
 		if c.Aggregate != Count && c.Aggregate != Sum && c.Aggregate != Average {
 			continue
@@ -297,7 +303,8 @@ func (b *compiler) warnings() []Warning {
 // which nothing is known, and does not mind problems elsewhere in the definition.
 func MultiplyingJoins(c *catalog.Catalog, d Definition) []int {
 	found := []int{}
-	tables := map[string]*catalog.Table{d.Source.Alias: findTable(c, d.Source.Schema, d.Source.Table)}
+	schema, table := d.Source.place()
+	tables := map[string]*catalog.Table{d.Source.Alias: findTable(c, schema, table)}
 	for i, join := range d.Joins[:min(len(d.Joins), maxJoins)] {
 		left, right := tables[join.LeftAlias], findTable(c, join.Schema, join.Table)
 		tables[join.Alias] = right

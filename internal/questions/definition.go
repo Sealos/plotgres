@@ -23,9 +23,9 @@ func findDefinition(ctx context.Context, db access.DB, id string) (*builder.Defi
 func readDefinition(ctx context.Context, db access.DB, id string) (*builder.Definition, error) {
 	d := &builder.Definition{Joins: []builder.Join{}, Formulas: []builder.Formula{}, Columns: []builder.Column{}, Filters: []builder.Filter{}, Sorts: []builder.Sort{}}
 	rows, _ := db.Query(ctx, `
-		SELECT alias, schema_name, table_name, coalesce(row_limit, 0), fill_periods, match_any FROM plotgres.builder_sources WHERE question_id = $1`, id)
+		SELECT alias, coalesce(schema_name, ''), coalesce(table_name, ''), coalesce(source_question_id::text, ''), coalesce(row_limit, 0), fill_periods, match_any FROM plotgres.builder_sources WHERE question_id = $1`, id)
 	_, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		return struct{}{}, row.Scan(&d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.RowLimit, &d.FillPeriods, &d.MatchAny)
+		return struct{}{}, row.Scan(&d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.Source.QuestionID, &d.RowLimit, &d.FillPeriods, &d.MatchAny)
 	})
 	if err != nil {
 		return nil, err
@@ -150,8 +150,8 @@ func queueRemoval(batch *pgx.Batch, id string) {
 // queueDefinition writes a definition that was compiled, after the parameters. The
 // constraints of the tables are for what this package misses.
 func queueDefinition(batch *pgx.Batch, id string, d builder.Definition) {
-	batch.Queue(`INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name, row_limit, fill_periods, match_any)
-		VALUES ($1, $2, $3, $4, nullif($5, 0), $6, $7)`, id, d.Source.Alias, d.Source.Schema, d.Source.Table, d.RowLimit, d.FillPeriods, d.MatchAny)
+	batch.Queue(`INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name, row_limit, fill_periods, match_any, source_question_id)
+		VALUES ($1, $2, nullif($3, ''), nullif($4, ''), nullif($5, 0), $6, $7, nullif($8, '')::uuid)`, id, d.Source.Alias, d.Source.Schema, d.Source.Table, d.RowLimit, d.FillPeriods, d.MatchAny, d.Source.QuestionID)
 	for i, j := range d.Joins {
 		batch.Queue(`INSERT INTO plotgres.builder_joins (question_id, position, type, left_alias, alias, schema_name, table_name)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, id, i+1, j.Type, j.LeftAlias, j.Alias, j.Schema, j.Table)

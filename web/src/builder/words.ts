@@ -254,7 +254,7 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
     return matchAny && unit.length > 1 ? `(${words})` : words;
   });
   return [
-    { step: "Table", does: [source, ...joins].map(({ table }) => table).join(", ") },
+    { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table }) => table)].join(", ") },
     ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
     ...(isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
     ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),

@@ -292,7 +292,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	if err != nil {
 		return job{}, false, err
 	}
-	j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values)
+	j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values, in.QuestionID)
 	if err != nil {
 		return job{}, false, err
 	}
@@ -302,12 +302,15 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	return j, err == nil, err
 }
 
-// defined is written for a definition.
-func (s *Service) defined(r *http.Request, connectionID string, d *builder.Definition, declared []parameters.Parameter, values parameters.Values) (job, error) {
+// defined is written for a definition. changes is the saved question that it is a change of, or empty.
+func (s *Service) defined(r *http.Request, connectionID string, d *builder.Definition, declared []parameters.Parameter, values parameters.Values, changes string) (job, error) {
 	j := job{connectionID: connectionID, name: "result", kind: questions.KindBuilder, showSQL: true}
 	err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 		j.setLevel(level)
 		if err := questions.CheckDefinition(d, declared); err != nil {
+			return err
+		}
+		if err := s.compiler.Nest(r, connectionID, d, changes); err != nil {
 			return err
 		}
 		now, err := s.calendar(r.Context(), &j, declared, values, len(d.UsesPeriods()) > 0)
@@ -321,6 +324,9 @@ func (s *Service) defined(r *http.Request, connectionID string, d *builder.Defin
 	})
 	if err != nil {
 		return job{}, err
+	}
+	if d.Source.QuestionID != "" { // Its rows end when they may not see that one any more.
+		j.needed = &access.Need{ConnectionID: connectionID, Level: j.kind.Editing(), QuestionID: d.Source.QuestionID}
 	}
 	return j, nil
 }

@@ -92,6 +92,8 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 
 - **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
 - **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen, or [those that the schema allows](#values-while-you-write), also if no row has them. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
+- **Or another filter**, in the settings of a filter, adds one that is enough instead: Rome *or* more than 100. Both then count as one. With two filters or more, you also choose whether rows have to match all of them or any of them.
+- **New formula**, at the end of the lists for columns and calculations, [calculates between columns](#calculate-between-columns).
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
 - **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
@@ -102,6 +104,25 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 **Run**, **Export as CSV** and **Save** first take over what you are typing, also in an open list, and wait until lists that [follow another value](#lists-to-choose-from) were checked.
 
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
+
+### Calculate between columns
+
+A formula makes a number of others in the same row, such as price × quantity. Choose **New formula** where you add a column, or under **Summarize**, where it is summed up at once. Then choose its values and what is between them. It has a name, and you use it like a column, also in filters.
+
+- **It is worked out from the top to the bottom**, and the panel shows it with parentheses: (price + shipping) × quantity. For another order, make a formula of one part, and use it in the next one.
+- **Dividing** keeps what is behind the point, also between whole numbers. Dividing by zero gives an empty value.
+- **If a value is missing**, the result is empty. **Count a missing value as 0** changes that for one of them.
+- **To calculate with sums**, such as revenue by the number of orders, save the question that has them, and start another one from it.
+
+### Start from another question
+
+Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the answer of the other one like a table.
+
+- **It follows the other one.** If that one changes, so does what is made from it. If a column that is used gets another name, the question says which one is missing.
+- **Fields of the other question** have their defaults. If one must have a value and has no default, it cannot be used.
+- **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so. Remove the limit in the other question to use all rows.
+- **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
+- **Details**, in the menu of a question, has the questions that read it.
 
 The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
 

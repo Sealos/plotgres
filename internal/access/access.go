@@ -283,7 +283,7 @@ type Need struct {
 	ConnectionID string
 	Level        Level
 	// QuestionID is there if it is about a saved question. That can become private to someone else, or go to the
-	// archive.
+	// archive, and so can the questions that it reads.
 	QuestionID string
 }
 
@@ -423,9 +423,15 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access),
 			`+throughGroups("u.id")+`, coalesce(`+closedToVisitors+`, true),
 			use.link_id IS NULL OR EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = use.link_id AND `+ValidLink("use.always_on")+`),
-			use.question_id IS NOT NULL AND (q.id IS NULL OR q.archived_at IS NOT NULL
-				OR q.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND q.owner_id IS DISTINCT FROM u.id
-						OR coalesce(q.owner_id <> u.id AND u.role <> 'administrator', false)))
+			use.question_id IS NOT NULL AND (q.id IS NULL OR EXISTS (
+				WITH RECURSIVE needed (id) AS (
+					SELECT q.id
+					UNION
+					SELECT b.source_question_id FROM needed JOIN plotgres.builder_sources b ON b.question_id = needed.id WHERE b.source_question_id IS NOT NULL)
+				SELECT FROM needed JOIN plotgres.questions n ON n.id = needed.id
+				WHERE n.archived_at IS NOT NULL
+					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
+						OR coalesce(n.owner_id <> u.id AND u.role <> 'administrator', false))))
 		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[])
 			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off)
 		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off"})+` = '`+string(tokenWorks)+`'

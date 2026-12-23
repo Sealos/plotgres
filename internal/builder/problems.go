@@ -11,8 +11,11 @@ import (
 // Missing reports whether one of the problems is a table or a column that the catalog
 // does not have. The database, or what the role may read, may have changed.
 func (e Errors) Missing() bool {
-	return slices.ContainsFunc(e, func(problem Error) bool { return problem.missing != "" })
+	return slices.ContainsFunc(e, func(problem Error) bool { return problem.missing != "" || problem.stale })
 }
+
+// IsAboutSource reports whether the question that is read is the problem.
+func (e Error) IsAboutSource() bool { return e.Part == sourceQuestion }
 
 // subjects are what the last name in a part is called in a sentence.
 var subjects = map[string]string{
@@ -44,6 +47,7 @@ var subjects = map[string]string{
 	"formula":         "The formula",
 	"number":          "The number",
 	"group":           "The group",
+	"question_id":     "The question",
 	"each_element":    "Each value of a list",
 }
 

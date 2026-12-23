@@ -79,6 +79,12 @@
 // change goes over them. Without a sort, the result is sorted by the period. FillPeriods
 // does nothing unless exactly one column has a time bucket and another one an aggregate.
 //
+// # Questions as a source
+//
+// The SQL of a source that is a question stands in the place of the table, as a subquery. Its columns have the names and the
+// types that it returns, and are used like those of a table. Its parameters have their defaults. Its row limit
+// counts, and gives a warning. Without one, its order means nothing here, so it is left out.
+//
 // # Safety
 //
 // Names are quoted, and values never become part of the SQL that runs. The path in a
@@ -112,12 +118,28 @@ type Definition struct {
 	Parameters []Parameter `json:"parameters,omitempty"`
 }
 
-// Source is the first table. An alias names one use of a table in the question, so
-// that the same table can be joined again.
+// Source is the first table, or another question. An alias names one use of a table in the
+// question, so that the same table can be joined again.
 type Source struct {
 	Alias  string `json:"alias"`
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
+	Schema string `json:"schema,omitempty"`
+	Table  string `json:"table,omitempty"`
+	// QuestionID is there in place of a table.
+	QuestionID string `json:"question_id,omitempty"`
+	// Nested is that question, as whoever asks may see it. It is nil if they may not, or if it does not exist: both
+	// have to look the same. A definition from outside cannot have it.
+	Nested *Nested `json:"-"`
+}
+
+// Nested is a question that another one reads like a table. What it returns is what it returns on its own, with the
+// defaults of its parameters.
+type Nested struct {
+	Name       string
+	Definition Definition
+	// Values are the defaults, for those that have one.
+	Values map[string][]string
+	// Problem is why it cannot be read, as the end of a sentence that begins with its name.
+	Problem string
 }
 
 // JoinType is how a table is joined.

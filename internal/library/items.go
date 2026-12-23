@@ -293,6 +293,9 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) (
 		if err := checkPrivacy(ctx, tx, user, ids); err != nil {
 			return err
 		}
+		if err := CheckReaders(ctx, tx, user, ids[Question]...); err != nil {
+			return err
+		}
 		return keepForOthers(ctx, tx, hidden)
 	})
 	return moved, err
@@ -381,7 +384,7 @@ func (s *Service) transfer(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("change the owner of items: %w", err)
 			}
 		}
-		return nil
+		return CheckReaders(ctx, tx, server.CurrentUser(ctx), idsOf(items)[Question]...)
 	})
 	s.answer(w, r, "items transferred", err)
 }
@@ -514,6 +517,9 @@ func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next
 			UPDATE plotgres.dashboards d SET version = version + 1, updated_by = `+EditorOf("d")+` WHERE id IN (SELECT dashboard_id FROM changed)`, i.ID, id, dashboards)
 		if err != nil {
 			return nil, fmt.Errorf("use the copy of a question: %w", err)
+		}
+		if err := CheckReaders(ctx, tx, server.CurrentUser(ctx), id); err != nil {
+			return nil, err
 		}
 		i.ID = id
 		if err := record(ctx, tx, audit.LibraryTransferred, i, audit.Changed("owner", i.owner.Name, next.Name)); err != nil {

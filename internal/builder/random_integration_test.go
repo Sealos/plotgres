@@ -65,7 +65,17 @@ func TestRandomDefinitions(t *testing.T) {
 
 	withRows := 0
 	for round := range rounds {
-		d, values := randomDefinition(r, c)
+		d, values := randomDefinition(r, c, nil)
+		checkTypes(t, conn, c, d)
+		if r.IntN(3) == 0 { // Another question reads it.
+			d.RowLimit = 0 // Which rows it leaves is open, so two runs can differ.
+			nested := Nested{Name: "Nested", Definition: d, Values: map[string][]string{}}
+			for name, value := range values {
+				nested.Values[name] = []string{value}
+			}
+			d, values = randomDefinition(r, c, &Source{QuestionID: "nested", Nested: &nested})
+			checkTypes(t, conn, c, d)
+		}
 		if rows := answer(t, conn, c, d, values); len(rows) > 0 {
 			withRows++
 		}
@@ -154,7 +164,28 @@ func randomValue(r *rand.Rand, t valueType) string {
 	}
 }
 
-func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]string) {
+// checkTypes compares what another question would take the types of the columns for with what PostgreSQL says.
+func checkTypes(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition) {
+	t.Helper()
+	query := mustCompile(t, c, d)
+	statement, err := query.Bind(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	described, err := conn.PgConn().Prepare(t.Context(), "", statement.SQL, nil)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, statement.SQL)
+	}
+	for i, column := range query.results {
+		known := query.types[column.TypeOID]
+		if got := described.Fields[i]; got.Name != column.Name || known.Base == "" && got.DataTypeOID != column.TypeOID {
+			t.Errorf("column %+v of the type %+v is %+v\n%s", column, known, got, statement.SQL)
+		}
+	}
+}
+
+// randomDefinition begins with a random table if from is nil.
+func randomDefinition(r *rand.Rand, c *catalog.Catalog, from *Source) (Definition, map[string]string) {
 	hostile := []string{"a", "A", "from", "x.y", `"`, "'", "{{p}}", "$1", `\`, "é", "--", " ", "id", "count", "\n"}
 	var tables [][2]string
 	for _, schema := range c.Schemas {
@@ -165,7 +196,12 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 	aliases := slices.Clone(hostile)
 	r.Shuffle(len(aliases), func(i, j int) { aliases[i], aliases[j] = aliases[j], aliases[i] })
 	table := pick(r, tables)
-	d := Definition{Source: Source{aliases[0], table[0], table[1]}}
+	d := Definition{Source: Source{Alias: aliases[0], Schema: table[0], Table: table[1]}}
+	if from != nil {
+		d.Source, table = *from, [2]string{"", from.QuestionID}
+		d.Source.Alias = aliases[0]
+		c, _, _ = WithSource(c, d)
+	}
 	uses := map[string]*catalog.Table{aliases[0]: findTable(c, table[0], table[1])}
 	for i := range r.IntN(4) {
 		if suggestions := SuggestJoins(c, d); r.IntN(2) == 0 {

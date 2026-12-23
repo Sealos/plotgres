@@ -26,19 +26,31 @@ var windowTitles = map[WindowFunction]string{
 }
 
 // Headings returns those of a definition. It needs no catalog, so the definition is not checked.
-func Headings(d Definition) []Heading { return headings(d, true) }
+func Headings(d Definition) []Heading { return headingsOf(d, true) }
 
 // HeadingsForVisitors returns the same for people outside: of a value inside JSON, the titles have only its own name,
 // and not where it is in the document.
-func HeadingsForVisitors(d Definition) []Heading { return headings(d, false) }
+func HeadingsForVisitors(d Definition) []Heading { return headingsOf(d, false) }
 
-func headings(d Definition, withPaths bool) []Heading {
+func headingsOf(d Definition, withPaths bool) []Heading {
 	named := make([]expression, len(d.Columns))
 	headings := make([]Heading, len(d.Columns))
 	used := map[string]int{}
+	read := map[string]Heading{} // the columns of the question that it reads
+	if d.Source.Nested != nil {
+		for _, heading := range headingsOf(d.Source.Nested.Definition, withPaths) {
+			read[heading.Name] = heading
+		}
+	}
 	for i, c := range d.Columns {
 		named[i].name = plainName(c)
 		headings[i].Period = c.TimeBucket
+		if from := read[c.Column]; c.Alias == d.Source.Alias && c.TimeBucket == "" && c.Aggregate == "" { // It says the same as there.
+			headings[i].Period = from.Period
+			if c.Label == "" {
+				headings[i].Title = from.Title
+			}
+		}
 		if c.Label != "" || c.TimeBucket == "" && c.Aggregate == "" {
 			continue
 		}

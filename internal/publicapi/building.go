@@ -20,11 +20,12 @@ import (
 // and describes them with the same types, so that both do the same. The rules are those of the packages that own the
 // questions, the dashboards and the rest.
 
-// source is a table with a name for this use of it.
+// source is a table with a name for this use of it, or another question.
 type source struct {
-	Alias  string `json:"alias,omitempty" doc:"What the columns call it. Without one, it is the name of the table."`
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
+	Alias      string `json:"alias,omitempty" doc:"What the columns call it. Without one, it is the name of the table, or source for a question."`
+	Schema     string `json:"schema,omitempty"`
+	Table      string `json:"table,omitempty"`
+	QuestionID string `json:"question_id,omitempty" doc:"Another question of the kind builder on the same connection, in place of schema and table. Its columns have the names that its result has. Its parameters have their defaults, and its row_limit counts."`
 }
 
 type join struct {
@@ -111,8 +112,8 @@ func (d *definition) internal() *builder.Definition {
 	if d == nil {
 		return nil
 	}
-	from := or(d.Source.Alias, d.Source.Table)
-	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
+	from := or(d.Source.Alias, or(d.Source.Table, "source"))
+	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table, QuestionID: d.Source.QuestionID}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
 	for _, j := range d.Joins {
 		j.LeftAlias, j.Alias = or(j.LeftAlias, from), or(j.Alias, j.Table)
 		built.Joins = append(built.Joins, builder.Join(j))
@@ -141,7 +142,7 @@ func definitionOf(d *builder.Definition) *definition {
 	if d == nil {
 		return nil
 	}
-	shown := &definition{Source: source(d.Source), Columns: []definedColumn{}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
+	shown := &definition{Source: source{d.Source.Alias, d.Source.Schema, d.Source.Table, d.Source.QuestionID}, Columns: []definedColumn{}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
 	for _, j := range d.Joins {
 		shown.Joins = append(shown.Joins, join(j))
 	}
