@@ -198,6 +198,14 @@ func CurrentUser(ctx context.Context) *Named {
 	return &Named{user.ID, user.Name}
 }
 
+// KnownUser is CurrentUser for what also happens where nobody is signed in. It is nil then.
+func KnownUser(ctx context.Context) *Named {
+	if !server.HasUser(ctx) {
+		return nil
+	}
+	return CurrentUser(ctx)
+}
+
 // Record stores an event. ctx is the one of the request, which also has the token if it came with one.
 func Record(ctx context.Context, tx pgx.Tx, e Event) error {
 	target := e.Target

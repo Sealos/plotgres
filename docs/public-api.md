@@ -30,7 +30,7 @@ Open **your account**, then **Access tokens**, and press **New token**. Choose w
 
 ### Service tokens
 
-A token of a person ends when that person leaves. For a program that should go on, an administrator makes a service token in the settings, under **API and MCP server**. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection does not count for it.
+A token of a person ends when that person leaves. For a program that should go on, an administrator makes a service token in the settings, under **API and MCP server**, also with their password. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection does not count for it.
 
 It sees nothing that is private to a person, and cannot create questions, because a question needs an owner. It does not work on connections that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query).
 

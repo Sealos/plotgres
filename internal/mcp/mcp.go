@@ -30,10 +30,11 @@ import (
 // Path is the only address of the server.
 const Path = "/api/mcp"
 
-// modern is the revision without a handshake. The others are those with one, the newest first.
+// modern is the revision without a handshake. The others are those with one, the newest first. 2025-03-26 is not
+// among them, because a server has to accept several messages at once there.
 const modern = "2026-07-28"
 
-var withHandshake = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
+var withHandshake = []string{"2025-11-25", "2025-06-18"}
 
 // Switch returns the context for what a token does here, or an error while the server is turned off. It
 // is tokens.Service.ForMCP.

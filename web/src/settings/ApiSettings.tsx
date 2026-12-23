@@ -50,7 +50,7 @@ export function ApiSettings() {
             {settings.enabled && <div><Button icon="plus" onClick={() => { setAdding(true); }}>New service token</Button></div>}
             <Dialog open={adding} title={created === undefined ? "New service token" : "The new token"} onClose={close}>
               {created === undefined
-                ? <NewServiceToken path={allTokensPath} maxDays={settings.max_days} connections={known?.connections ?? []} onCreated={(token) => { setCreated(token); changed(); }} />
+                ? <NewServiceToken path={allTokensPath} maxDays={settings.max_days} needsPassword={settings.needs_password} connections={known?.connections ?? []} onCreated={(token) => { setCreated(token); changed(); }} />
                 : <NewestToken created={created} mcp={settings.mcp} onDone={close} />}
             </Dialog>
           </PageSection>

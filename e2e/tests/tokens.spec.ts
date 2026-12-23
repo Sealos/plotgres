@@ -49,6 +49,7 @@ test.describe("as an administrator", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel(`Access to ${connection.name}`).selectOption("view");
+    await dialog.getByRole("textbox", { name: "Your password in Plotgres" }).fill(accounts.administrator.password);
     await screenshot(page, "new-service-token");
     await dialog.getByRole("button", { name: "Create token" }).click();
     const secret = await secretIn(page, name);
@@ -101,11 +102,11 @@ test.describe("as an editor", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Name", { exact: true }).fill(name);
     await dialog.getByLabel("Run SQL").check();
-    await dialog.getByLabel("Your password in Plotgres").fill("not my password");
+    await dialog.getByRole("textbox", { name: "Your password in Plotgres" }).fill("not my password");
     await dialog.getByRole("button", { name: "Create token" }).click();
     await expect(dialog.getByText("The current password is wrong.")).toBeVisible();
     await screenshot(page, "new-token");
-    await dialog.getByLabel("Your password in Plotgres").fill(accounts.editor.password);
+    await dialog.getByRole("textbox", { name: "Your password in Plotgres" }).fill(accounts.editor.password);
     await dialog.getByRole("button", { name: "Create token" }).click();
     const secret = await secretIn(page, name);
     await screenshot(page, "token-shown-once");

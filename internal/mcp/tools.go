@@ -27,6 +27,7 @@ const (
 	maxTables   = 200
 	maxDescribe = 20 // tables with their columns
 	maxText     = 500
+	maxComment  = 200 // of a table, and half of it of a column
 	// maxAnswer is for everything but the rows, which have their own limits.
 	maxAnswer = 60_000
 )
@@ -201,7 +202,7 @@ func (s *Service) search(r *http.Request, arguments json.RawMessage) (any, error
 
 // matching returns those of the items that have the words, the best first.
 func (s *Service) matching(ctx context.Context, user server.User, query string, all []found) ([]found, error) {
-	matches, err := s.library.Find(ctx, user, query)
+	matches, err := s.library.Find(ctx, user, query, library.Everything)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +394,7 @@ func (s *Service) getSchema(r *http.Request, arguments json.RawMessage) (any, er
 	names, described, size, left := []tableName{}, []tableDetails{}, 0, []string{}
 	for _, schema := range known.Schemas {
 		for _, t := range schema.Tables {
-			name := tableName{schema.Name + "." + t.Name, t.Kind, shorten(t.Comment, maxText), t.EstimatedRows}
+			name := tableName{schema.Name + "." + t.Name, t.Kind, shorten(t.Comment, maxComment), t.EstimatedRows}
 			names = append(names, name)
 			if !slices.Contains(in.Tables, name.Name) {
 				continue
@@ -442,7 +443,7 @@ func detailsOf(name tableName, t catalog.Table) tableDetails {
 			column += " not null"
 		}
 		if c.Comment != "" {
-			column += " -- " + shorten(c.Comment, maxText)
+			column += " -- " + shorten(c.Comment, maxComment/2)
 		}
 		details.Columns = append(details.Columns, column)
 	}

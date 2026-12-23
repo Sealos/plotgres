@@ -90,7 +90,24 @@ func (s *Service) ForMCP(ctx context.Context) (context.Context, error) {
 	return server.ThroughMCP(ctx, false), nil
 }
 
-func (s *Service) getSettings(r *http.Request) (any, error) { return s.current(r.Context(), s.db) }
+// settingsBody also says what the administrator who asks needs for a service token.
+type settingsBody struct {
+	settings
+	NeedsPassword bool `json:"needs_password"`
+}
+
+func (s *Service) describe(r *http.Request, now settings) (settingsBody, error) {
+	password, err := s.passwordOf(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
+	return settingsBody{now, password != nil}, err
+}
+
+func (s *Service) getSettings(r *http.Request) (any, error) {
+	now, err := s.current(r.Context(), s.db)
+	if err != nil {
+		return nil, err
+	}
+	return s.describe(r, now)
+}
 
 var errFixed = &server.APIError{Status: http.StatusConflict, Code: "set_by_environment",
 	Message: "The environment variables of the server set this, so it cannot be changed here."}
@@ -137,7 +154,12 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.info(r, "API configured", slog.Bool("enabled", now.Enabled), slog.Bool("mcp", now.MCP), slog.Int("max_days", now.MaxDays))
-	server.WriteJSON(w, http.StatusOK, now)
+	body, err := s.describe(r, now)
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, body)
 }
 
 func save(ctx context.Context, tx pgx.Tx, in settingsInput) error {

@@ -157,6 +157,14 @@ func TestPagesOfTheAPI(t *testing.T) {
 	if !slices.Equal(got, made) {
 		t.Errorf("got %v, want %v", got, made)
 	}
+	// More than the web app shows for a search.
+	a.exec(`WITH q AS (INSERT INTO plotgres.questions (connection_id, name, description, kind, sql, folder_id, created_by, owner_id)
+		SELECT connection_id, 'Zebra', '', kind, sql, folder_id, created_by, owner_id FROM plotgres.questions, generate_series(1, 1100) WHERE name = 'Stock' RETURNING id)
+		INSERT INTO plotgres.visualizations SELECT (jsonb_populate_record(v, jsonb_build_object('question_id', q.id))).*
+		FROM q, plotgres.visualizations v JOIN plotgres.questions s ON s.id = v.question_id WHERE s.name = 'Stock'`)
+	if got := token.tool("search", object{"query": "zebra"}); !strings.Contains(got.text, `"total":1100`) {
+		t.Errorf("found = %.100s", got.text)
+	}
 	for _, query := range []string{"limit=0", "limit=201", "limit=x", "after=x", "q=" + strings.Repeat("a", 201)} {
 		if refused := token.send("GET", "/api/v1/questions?"+query, nil); refused.status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d", query, refused.status)
@@ -526,6 +534,13 @@ func TestTools(t *testing.T) {
 	}
 	if large := sql("SELECT repeat('x', 900) FROM generate_series(1, 100)"); len(large.text) > 45_000 || !strings.Contains(large.text, "Only the first") {
 		t.Errorf("a large result has %d bytes", len(large.text))
+	}
+	columns := make([]string, 200)
+	for i := range columns {
+		columns[i] = "repeat('x', 900)"
+	}
+	if row := sql("SELECT " + strings.Join(columns, ", ")); len(row.text) > 50_000 || !strings.Contains(row.text, "Values that end with") {
+		t.Errorf("one large row has %d bytes", len(row.text))
 	}
 	// Errors help to write it better.
 	if wrong := sql("SELECT nothing FROM items"); !wrong.failed || !strings.Contains(wrong.text, "42703") || !strings.Contains(wrong.text, "At character 8") {

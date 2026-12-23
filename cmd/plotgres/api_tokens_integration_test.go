@@ -23,11 +23,22 @@ func tokensOn(c *config.Config) {
 
 var allScopes = []string{"library:read", "library:write", "schema:read", "sql:run"}
 
-// issue makes a token for a person, who gets no password so that none is asked for.
+// withoutPassword does something while a person has none, so that none is asked for.
+func (p *person) withoutPassword(do func()) {
+	p.a.t.Helper()
+	hash := scan[*string](p.a.t, p.a.metadata, "SELECT password_hash FROM plotgres.users WHERE id = $1", p.id)
+	p.a.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", p.id)
+	do()
+	p.a.exec("UPDATE plotgres.users SET password_hash = $2 WHERE id = $1", p.id, hash)
+}
+
+// issue makes a token for a person.
 func (p *person) issue(name string, scopes ...string) *person {
 	p.a.t.Helper()
-	p.a.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", p.id)
-	made := p.send("POST", "/api/account/tokens", object{"name": name, "scopes": scopes, "expires_in_days": 30}).want(http.StatusCreated).decode()
+	var made object
+	p.withoutPassword(func() {
+		made = p.send("POST", "/api/account/tokens", object{"name": name, "scopes": scopes, "expires_in_days": 30}).want(http.StatusCreated).decode()
+	})
 	return &person{a: p.a, id: made["token"].(object)["id"].(string), email: p.email, token: made["secret"].(string)}
 }
 
@@ -38,7 +49,10 @@ func (a *api) service(name, role string, scopes []string, grants ...string) *per
 	for i := 0; i < len(grants); i += 2 {
 		given = append(given, object{"connection_id": grants[i], "access": grants[i+1]})
 	}
-	made := a.admin.send("POST", "/api/tokens", object{"name": name, "role": role, "scopes": scopes, "expires_in_days": 30, "grants": given}).want(http.StatusCreated).decode()
+	var made object
+	a.admin.withoutPassword(func() {
+		made = a.admin.send("POST", "/api/tokens", object{"name": name, "role": role, "scopes": scopes, "expires_in_days": 30, "grants": given}).want(http.StatusCreated).decode()
+	})
 	return &person{a: a, id: made["token"].(object)["id"].(string), token: made["secret"].(string)}
 }
 
@@ -263,8 +277,13 @@ func TestWhatATokenCannotGet(t *testing.T) {
 	editor.send("POST", "/api/account/tokens", valid).wantError(http.StatusForbidden, "wrong_password")
 	editor.send("POST", "/api/account/tokens", with(valid, "password", "another password")).wantError(http.StatusForbidden, "wrong_password")
 	made := editor.send("POST", "/api/account/tokens", with(valid, "password", password)).want(http.StatusCreated).decode()["token"].(object)
+	second := a.person("Second", server.RoleAdministrator)
+	a.admin.send("PUT", "/api/users/"+second.id+"/password", object{"password": password}).want(http.StatusNoContent)
+	second = second.again("a third session")
+	second.send("POST", "/api/tokens", with(valid, "role", "viewer")).wantError(http.StatusForbidden, "wrong_password")
+	second.send("POST", "/api/tokens", with(valid, "role", "viewer", "password", password)).want(http.StatusCreated)
 
-	a.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = ANY ($1)", []string{editor.id, viewer.id})
+	a.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = ANY ($1)", []string{editor.id, viewer.id, a.admin.id})
 	for name, change := range map[string][]any{
 		"no name":       {"name", " "},
 		"two lines":     {"name", "a\nb"},
@@ -419,6 +438,7 @@ func TestAServiceTokenIsNobody(t *testing.T) {
 	a.nobody().send("POST", "/api/session", object{"email": "Service", "password": token.token}).wantError(http.StatusUnauthorized, "invalid_credentials")
 	// It stays when who made it is gone.
 	other := a.person("Other", server.RoleAdministrator)
+	a.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", other.id)
 	made := other.send("POST", "/api/tokens", object{"name": "Left behind", "role": "viewer", "scopes": []string{"library:read"}, "expires_in_days": 1,
 		"grants": []object{{"connection_id": open, "access": "view"}}}).want(http.StatusCreated).decode()
 	a.admin.send("PATCH", "/api/users/"+other.id, object{"active": false}).want(200)
@@ -482,6 +502,16 @@ func TestSettingsOfTheAPI(t *testing.T) {
 	token := owner.issue("Program", "library:read")
 	token.send("GET", "/api/v1/questions", nil).want(200)
 
+	token2 := owner.issue("Second", "library:read")
+	a.admin.send("PATCH", "/api/users/"+owner.id, object{"active": false}).want(200)
+	token2.send("GET", "/api/v1/questions", nil).want(401)
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'token_revoked' AND target_name IN ('Program', 'Second') AND actor_id = $1", a.admin.id); n != 2 {
+		t.Errorf("%d events for the tokens that ended with the person", n)
+	}
+	a.admin.send("PATCH", "/api/users/"+owner.id, object{"active": true}).want(200)
+	owner = owner.again("a new session")
+	token = owner.issue("Program", "library:read")
+
 	// The MCP server has its own switch, and needs the other one too.
 	ping := object{"jsonrpc": "2.0", "id": 1, "method": "ping"}
 	token.send("POST", "/api/mcp", ping).wantError(http.StatusForbidden, "mcp_off")
@@ -495,7 +525,7 @@ func TestSettingsOfTheAPI(t *testing.T) {
 	for _, event := range a.admin.send("GET", "/api/audit-events?kind=api", nil).want(200).decode()["events"].([]any) {
 		for _, change := range event.(object)["changes"].([]any) {
 			c := change.(object)
-			if c["old"] != nil {
+			if c["old"] != nil && c["new"] != nil {
 				changes = append(changes, c["field"].(string)+" "+c["old"].(string)+" "+c["new"].(string))
 			}
 		}
@@ -528,8 +558,42 @@ func TestTheEnvironmentWins(t *testing.T) {
 	b.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", owner.id)
 	owner.send("POST", "/api/account/tokens", object{"name": "a", "scopes": []string{"library:read"}, "expires_in_days": 8}).wantError(http.StatusUnprocessableEntity, "invalid_expires_in_days")
 	b.exec("UPDATE plotgres.users SET password_hash = '$argon2id$none' WHERE id = $1", owner.id)
+	b.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", b.admin.id)
 	made := b.admin.send("POST", "/api/tokens", object{"name": "a", "role": "viewer", "scopes": []string{"library:read"}, "expires_in_days": 7}).want(201).decode()
 	token := &person{a: b, token: made["secret"].(string)}
 	token.send("GET", "/api/v1/questions", nil).want(200)
 	token.send("POST", "/api/mcp", object{"jsonrpc": "2.0", "id": 1, "method": "ping"}).wantError(http.StatusForbidden, "mcp_off")
+}
+
+// Attack: make a token with the old password while its owner changes it, so that it is not among those that
+// end with the change.
+func TestATokenDoesNotOutliveThePasswordThatMadeIt(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	const password = "a long enough password"
+	owner := a.person("Owner", server.RoleEditor)
+	a.admin.send("PUT", "/api/users/"+owner.id+"/password", object{"password": password}).want(http.StatusNoContent)
+	owner = owner.again("another session")
+	tx, err := connectLike(t, a.metadata).Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As the change of a password does, which keeps the session.
+	if _, err := tx.Exec(t.Context(), "UPDATE plotgres.users SET password_hash = '$argon2id$other' WHERE id = $1", owner.id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan answer, 1)
+	go func() {
+		done <- owner.send("POST", "/api/account/tokens", object{"name": "Late", "scopes": []string{"library:read"}, "expires_in_days": 1, "password": password})
+	}()
+	a.await("a wait for the lock", func() bool {
+		return scan[bool](t, a.metadata, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')")
+	})
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	(<-done).wantError(http.StatusConflict, "password_changed")
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.api_tokens"); n != 0 {
+		t.Errorf("there are %d tokens", n)
+	}
 }

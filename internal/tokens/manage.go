@@ -99,7 +99,7 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	needsPassword, err := s.needsPassword(ctx, user.ID)
+	password, err := s.passwordOf(ctx, s.db, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,19 +111,23 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 		// NeedsPassword is whether a new token needs the password of the user.
 		NeedsPassword bool        `json:"needs_password"`
 		Tokens        []tokenBody `json:"tokens"`
-	}{now.Enabled, now.Enabled && now.MCP, now.MaxDays, needsPassword, found}, err
+	}{now.Enabled, now.Enabled && now.MCP, now.MaxDays, password != nil, found}, err
 }
 
-// needsPassword is false for people who have none, or while nobody uses one.
-func (s *Service) needsPassword(ctx context.Context, userID string) (has bool, err error) {
+// passwordOf returns the hash of the password that a new token needs. It is nil for people who have
+// none, or while nobody uses one.
+func (s *Service) passwordOf(ctx context.Context, db access.DB, userID string) (hash *string, err error) {
 	if !s.passwords {
-		return false, nil
+		return nil, nil
 	}
-	if err := s.db.QueryRow(ctx, "SELECT password_hash IS NOT NULL FROM plotgres.users WHERE id = $1", userID).Scan(&has); err != nil {
-		return false, fmt.Errorf("find whether a user has a password: %w", err)
+	rows, _ := db.Query(ctx, "SELECT password_hash FROM plotgres.users WHERE id = $1", userID)
+	if hash, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[*string]); err != nil {
+		return nil, fmt.Errorf("find whether a user has a password: %w", err)
 	}
-	return has, nil
+	return hash, nil
 }
+
+var errPasswordChanged = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "Your password has changed meanwhile. Try again."}
 
 // listAll answers with a page of the tokens of everybody.
 func (s *Service) listAll(r *http.Request) (any, error) {
@@ -158,6 +162,9 @@ type input struct {
 	Name          string         `json:"name"`
 	Scopes        []server.Scope `json:"scopes"`
 	ExpiresInDays int            `json:"expires_in_days"`
+	// Password is that of the user, if they have one. So nobody can turn a session that they stole into
+	// something that lasts.
+	Password string `json:"password"`
 }
 
 func (in *input) validate(role server.Role) error {
@@ -186,32 +193,12 @@ type created struct {
 
 // createOwn makes a token with the access of the person who asks.
 func (s *Service) createOwn(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		input
-		// Password is that of the user, so that nobody can turn a session that they stole into something
-		// that lasts.
-		Password string `json:"password"`
-	}
+	var in struct{ input }
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
-	now, err := s.current(ctx, s.db)
-	needsPassword := false
-	if err == nil && !now.Enabled {
-		err = errOff
-	}
-	if err == nil {
-		err = in.validate(user.Role)
-	}
-	if err == nil {
-		needsPassword, err = s.needsPassword(ctx, user.ID)
-	}
-	if err != nil {
+	if err := in.validate(server.CurrentUser(r.Context()).Role); err != nil {
 		server.WriteFailure(w, r, s.logger, err)
-		return
-	}
-	if needsPassword && !s.confirm(w, r, in.Password) {
 		return
 	}
 	s.create(w, r, in.input, personalPrefix, func(ctx context.Context, tx pgx.Tx, new newRow) error {
@@ -312,12 +299,35 @@ func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, condition string, m
 
 // create stores a token and answers with its secret. insert writes the row, apart from the scopes.
 func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefix string, insert func(context.Context, pgx.Tx, newRow) error) {
+	userID := server.CurrentUser(r.Context()).ID
+	known, err := s.current(r.Context(), s.db)
+	var password *string
+	if err == nil && !known.Enabled {
+		err = errOff
+	}
+	if err == nil {
+		password, err = s.passwordOf(r.Context(), s.db, userID)
+	}
+	if err != nil {
+		server.WriteFailure(w, r, s.logger, err)
+		return
+	}
+	if password != nil && !s.confirm(w, r, in.Password) {
+		return
+	}
 	secret := newToken(prefix)
 	answer := created{Secret: secret}
-	err := store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
+	err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 		ctx, err := s.recheck(tx, r)
 		if err != nil {
 			return err
+		}
+		// Someone who changes their password wants to end what others could make with the old one. Recheck has
+		// locked the user, so that comes before or after this.
+		if present, err := s.passwordOf(ctx, tx, userID); err != nil {
+			return err
+		} else if (present == nil) != (password == nil) || present != nil && *present != *password {
+			return errPasswordChanged
 		}
 		// So that nobody gets more than the limit with several requests at once.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres tokens', 0))"); err != nil {
@@ -348,7 +358,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefi
 			return err
 		}
 		answer.Token = found[0]
-		return record(ctx, tx, audit.TokenCreated, answer.Token)
+		return record(ctx, tx, audit.TokenCreated, audit.CurrentUser(ctx), answer.Token)
 	})
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, fmt.Errorf("create a token: %w", err))
@@ -359,7 +369,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefi
 }
 
 // record says what a token could do, because that is gone with it.
-func record(ctx context.Context, tx pgx.Tx, action audit.Action, t tokenBody) error {
+func record(ctx context.Context, tx pgx.Tx, action audit.Action, actor *audit.Named, t tokenBody) error {
 	change := func(field, value string) audit.Change {
 		if action == audit.TokenRevoked {
 			return audit.Change{Field: field, Old: &value}
@@ -375,7 +385,7 @@ func record(ctx context.Context, tx pgx.Tx, action audit.Action, t tokenBody) er
 	for _, g := range t.Grants {
 		changes = append(changes, change("access", g.Connection.Name+": "+string(g.Access)))
 	}
-	return audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Token(t.ID, t.Name), Changes: changes})
+	return audit.Record(ctx, tx, audit.Event{Action: action, Actor: actor, Target: audit.Token(t.ID, t.Name), Changes: changes})
 }
 
 var errNotFound = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such token. It may have been revoked already."}
@@ -416,11 +426,33 @@ func (s *Service) revoke(r *http.Request, whose func(server.User) (condition str
 		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.api_tokens WHERE id = $1", id); err != nil {
 			return err
 		}
-		return record(ctx, tx, audit.TokenRevoked, found[0])
+		return record(ctx, tx, audit.TokenRevoked, audit.CurrentUser(ctx), found[0])
 	})
 	if err != nil {
 		return fmt.Errorf("revoke a token: %w", err)
 	}
 	s.info(r, "token revoked", slog.String("token_id", id))
+	return nil
+}
+
+// RevokeAllOf deletes the tokens of a person, because someone else could have made one. The transaction
+// has locked the person, so none is made at the same time. It can be on a public route, or no request at
+// all: then nobody is named as the one who did it.
+func RevokeAllOf(ctx context.Context, tx pgx.Tx, userID string) error {
+	found, err := find(ctx, tx, "t.user_id = $1", userID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.api_tokens WHERE user_id = $1", userID); err != nil {
+		return fmt.Errorf("revoke the tokens of a user: %w", err)
+	}
+	for _, t := range found {
+		if t.Expired {
+			continue // It did not end by this.
+		}
+		if err := record(ctx, tx, audit.TokenRevoked, audit.KnownUser(ctx), t); err != nil {
+			return err
+		}
+	}
 	return nil
 }

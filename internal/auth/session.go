@@ -16,6 +16,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/tokens"
 )
 
 const (
@@ -125,25 +126,17 @@ func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err er
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND id <> $2", user.ID, user.SessionID); err != nil {
 		return "", fmt.Errorf("end other sessions: %w", err)
 	}
-	return token, revokeTokens(ctx, tx, user.ID)
+	return token, tokens.RevokeAllOf(ctx, tx, user.ID)
 }
 
-// revokeTokens ends the access tokens of a user, because someone who knew the old password, or could
-// sign in as them in another way, can have made one. The user is locked, as for revokeSessions.
-func revokeTokens(ctx context.Context, tx pgx.Tx, userID string) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.api_tokens WHERE user_id = $1", userID); err != nil {
-		return fmt.Errorf("revoke the tokens of a user: %w", err)
-	}
-	return nil
-}
-
-// revokeSessions also ends the tokens of the user. It must run after the statement that changes the
+// revokeSessions also ends the tokens of the user, because someone who knew the old password, or could sign
+// in as them in another way, can have made one. It must run after the statement that changes the
 // user, so that it sees sessions created while that statement waited for the row.
 func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1", userID); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
-	return revokeTokens(ctx, tx, userID)
+	return tokens.RevokeAllOf(ctx, tx, userID)
 }
 
 // deleteSessions deletes the sessions that fit the condition. valid is how many of them

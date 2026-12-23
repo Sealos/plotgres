@@ -287,8 +287,13 @@ func (c *Collected) Row(_ context.Context, values [][]byte) error {
 			size += len("null")
 			continue
 		}
-		text := strings.ToValidUTF8(string(value[:min(len(value), c.limits.Value)]), "") // It can end within a character.
-		if len(value) > c.limits.Value {
+		// The first row is always there, so its values share the space.
+		most := c.limits.Value
+		if len(c.Rows) == 0 {
+			most = min(most, max(0, c.limits.Bytes-size))
+		}
+		text := strings.ToValidUTF8(string(value[:min(len(value), most)]), "") // It can end within a character.
+		if len(value) > most {
 			text, cut = text+"…", true
 		}
 		row[i] = &text

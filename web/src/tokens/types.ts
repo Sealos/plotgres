@@ -12,6 +12,8 @@ export interface ApiSettings {
   max_days_source: Source;
   mcp: boolean;
   mcp_source: Source;
+  /** Whether a new service token needs the password of the administrator. */
+  needs_password: boolean;
 }
 
 export type Scope = "library:read" | "library:write" | "schema:read" | "sql:run";

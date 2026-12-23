@@ -35,8 +35,8 @@ Until now only the web app used the API of Plotgres, and both change together. P
 - 260 random bits after `plotgres_pat_` or `plotgres_svc_`, which programs that look for secrets can recognise. The database has only the SHA-256, which needs no salt, because nobody can guess a token.
 - It always expires. An administrator chooses the longest time, for new tokens.
 - Revoking deletes it. The history and the audit log keep its identifier and its name.
-- Everything that ends all sessions of a person because someone else can know their password also deletes their tokens: a new password, a reset, a deactivation, and an administrator who disconnects a provider. Otherwise a token would be a way to keep an account that was taken over.
-- Making one needs the password, as connecting a provider does, so that a stolen session does not become something that lasts. People without a password have nothing that could be asked for.
+- Everything that ends all sessions of a person because someone else can know their password also deletes their tokens: a new password, a reset, a deactivation, and an administrator who disconnects a provider. Ending the sessions alone does not, because that is no sign of a known password. Otherwise a token would be a way to keep an account that was taken over.
+- Making one, also a service token, needs the password, as connecting a provider does, so that a stolen session does not become something that lasts. People without a password have nothing that could be asked for.
 - The answer to every token that does not work is the same.
 - Tokens and what they run stop when an administrator turns them off, and work again after that.
 
@@ -50,7 +50,7 @@ Until now only the web app used the API of Plotgres, and both change together. P
 
 - It is off, with a switch of its own, because what a model reads goes to whoever runs it. That is another decision than to let a script in.
 - We wrote it ourselves. The present revision, 2026-07-28, has no session and no stream that a server has to offer: each request is one POST, and the answer can be one JSON document. That is a few hundred lines with the standard library. The official library for Go would bring sessions, streams and OAuth, which we do not need, and more code to trust at this place.
-- It also answers the revisions with a handshake, 2025-03-26 to 2025-11-25, because most applications still use them. It gives them no session, which they allow.
+- It also answers the revisions with a handshake, 2025-06-18 and 2025-11-25, because most applications still use them. It gives them no session, which they allow. In 2025-03-26, a server has to take several messages at once, so we leave it out.
 - For the present revision, the headers that repeat the method and the tool must agree with the body. A proxy can then rely on them.
 - **Authorization** is optional in the protocol. What it describes is OAuth 2.1, for which Plotgres would have to be an authorization server: with registration of clients, consent and refresh tokens. We use our tokens in the same header instead, with the same status codes and challenges. We do not offer metadata for OAuth, because that would promise something that is not there. Applications that can only do OAuth cannot connect.
 - Every tool only reads. Tools for which the token has no scope are not listed, and are refused.

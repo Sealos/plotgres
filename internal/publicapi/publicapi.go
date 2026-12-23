@@ -196,7 +196,7 @@ func keepFound[T any](s *Service, r *http.Request, kind library.Kind, items []T,
 	if text == "" {
 		return items, nil
 	}
-	found, err := s.library.Find(r.Context(), server.CurrentUser(r.Context()), text)
+	found, err := s.library.Find(r.Context(), server.CurrentUser(r.Context()), text, library.Everything)
 	if err != nil {
 		return nil, err
 	}

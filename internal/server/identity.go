@@ -83,6 +83,12 @@ func CurrentUser(ctx context.Context) User {
 	return user
 }
 
+// HasUser reports whether CurrentUser knows someone.
+func HasUser(ctx context.Context) bool {
+	_, ok := ctx.Value(userKey).(User)
+	return ok
+}
+
 // WithCurrentUser replaces the user who sent the request by what is known about them now.
 // It returns ErrRoleTooLow if the route does not accept their role any more.
 func WithCurrentUser(ctx context.Context, user User) (context.Context, error) {

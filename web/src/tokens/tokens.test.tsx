@@ -13,7 +13,7 @@ const token: Token = {
 };
 const service: Token = { ...token, id: "t2", name: "Warehouse", user: null, role: "editor", grants: [{ connection: { id: "c1", name: "Shop" }, access: "view" }] };
 const own: OwnTokens = { enabled: true, mcp: true, max_days: 90, needs_password: true, tokens: [] };
-const settings: ApiSettings = { enabled: false, enabled_source: "app", max_days: 90, max_days_source: "app", mcp: false, mcp_source: "app" };
+const settings: ApiSettings = { enabled: false, enabled_source: "app", max_days: 90, max_days_source: "app", mcp: false, mcp_source: "app", needs_password: true };
 
 function open(address: string, role: string, more: Record<string, Handler>) {
   const server = serve({
@@ -96,6 +96,10 @@ it("lets an administrator allow tokens and make one for nobody", async () => {
       tokens = [service, token];
       return Response.json({ token: service, secret: "plotgres_svc_SECRET" }, { status: 201 });
     },
+    "DELETE /api/tokens/t2": () => {
+      tokens = [token];
+      return new Response(null, { status: 204 });
+    },
   });
   const list = await screen.findByRole("table", { name: "Access tokens" });
   expect(within(list).getByText("Of Ada")).toBeDefined();
@@ -111,12 +115,19 @@ it("lets an administrator allow tokens and make one for nobody", async () => {
   type("Name", "Warehouse");
   type("Role", "editor");
   type("Access to Shop", "sql");
+  type("Your password in Plotgres", "a long password");
   fireEvent.click(screen.getByLabelText("Run SQL"));
   press("Create token");
   expect(await screen.findByDisplayValue("plotgres_svc_SECRET")).toBeDefined();
-  expect(sent("POST /api/tokens")).toEqual([{ name: "Warehouse", role: "editor", scopes: ["library:read", "sql:run"], expires_in_days: 20, grants: [{ connection_id: "c1", access: "sql" }] }]);
+  expect(sent("POST /api/tokens")).toEqual([{ name: "Warehouse", role: "editor", scopes: ["library:read", "sql:run"], expires_in_days: 20, grants: [{ connection_id: "c1", access: "sql" }], password: "a long password" }]);
   press("Done");
   expect(await screen.findByText("Service token, editor, made by Ada")).toBeDefined();
+
+  // The dialog goes away together with the list that it belongs to, and its message stays.
+  fireEvent.click(screen.getByRole("button", { name: "Revoke the token Warehouse" }));
+  press("Revoke token");
+  expect((await screen.findAllByText("The token Warehouse does not work any more.")).length).toBeGreaterThan(0);
+  await waitFor(() => { expect(screen.queryByText("Service token, editor, made by Ada")).toBeNull(); });
 });
 
 it("does not offer what the server decided", async () => {
