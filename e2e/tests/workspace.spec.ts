@@ -52,7 +52,7 @@ test("the values of a column are suggested while its string is written", async (
   await editor.click();
   await page.keyboard.type("select count(*) from orders where status = '");
   await expect(list.getByRole("option")).toHaveText(["pending", "paid", "shipped", "delivered", "returned", "cancelled"]);
-  await expect(page.getByText("Allowed by the type order_status")).toBeVisible();
+  await expect(page.getByText("Allowed by the type public.order_status")).toBeVisible();
   await screenshot(page, "workspace-values");
   await page.keyboard.type("ret");
   await expect(list.getByRole("option")).toHaveText(["returned"]);
