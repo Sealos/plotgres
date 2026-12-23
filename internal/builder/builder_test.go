@@ -609,12 +609,15 @@ GROUP BY 1, 2`)
   WHERE gift = true
     AND total > 5
   GROUP BY 1, 2
+), others AS (
+  SELECT DISTINCT state FROM result
 ), periods AS (
   SELECT date_trunc('month', period)::timestamptz AS month
   FROM (SELECT min(month)::timestamp AS first, max(month)::timestamp AS last FROM result WHERE isfinite(month)) AS span,
     generate_series(last, greatest(first, last - interval '1000 years'), interval '-1 month') AS period
+  LIMIT (SELECT 1000000 / greatest(count(*), 1) FROM others)
 ), missing AS (
-  SELECT month, state FROM periods CROSS JOIN (SELECT DISTINCT state FROM result) AS others
+  SELECT month, state FROM periods CROSS JOIN others
   EXCEPT
   SELECT month, state FROM result
 ), complete AS (

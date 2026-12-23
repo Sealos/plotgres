@@ -60,7 +60,8 @@
 // nothing was added up, and other aggregates are empty. The window functions see these
 // periods, so a change is always from the period right before. Only the last 10 years of
 // hours, 200 years of days or 1,000 years are filled: one wrong date must not make
-// millions of rows.
+// millions of rows. For the same reason, periods times other groups are at most a million, and
+// the newest periods come first. Without a sort, the result is sorted by the period.
 //
 // # Safety
 //

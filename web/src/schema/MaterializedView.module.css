@@ -3,6 +3,7 @@
   align-items: start;
   gap: var(--space-1);
   max-width: none;
+  padding: 0 var(--space-2) var(--space-1);
   color: var(--color-warning);
   font-size: var(--text-label);
   line-height: 1.4;

@@ -245,7 +245,7 @@ func TestAgainstModel(t *testing.T) {
 				running, previous = nil, nil
 			}
 			value := summarise(aggregate, amount.Column, groups[key])
-			switch window {
+			switch window { //nolint:exhaustive // TestCalculationsByHand has the others.
 			case "":
 				want[key] = value
 			case RunningTotal: // Without a time, it is the total of everything.

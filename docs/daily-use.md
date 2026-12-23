@@ -76,12 +76,18 @@ Questions and changes to a dashboard that you did not save stay in the browser t
 
 - **Table** adds others. Those that a foreign key connects come first. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
 - **Filter** keeps the rows that fit. Without a value it does nothing yet.
-- **Summarize** counts and calculates, and **For each** says for what: each country, or each month. A sum can also be shown as a running total, as the change since the period before, or as a percentage. The first calculation replaces the list of rows.
+- **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
+- **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
+- **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it would otherwise compare with a month further back. It works for hours, days, weeks, quarters and years too.
+- **A list** in **For each**, such as tags, makes a group for each of its values. An order with three tags is in three groups, so the groups together can be more than the total.
+- **A value inside JSON** can be used like a column. Plotgres suggests names from some of the rows. Choose how to read it: as a text, number, date, or true or false. A value that is something else is left empty, unless you want an error.
 - **Ask for this value each time**, in a filter, makes a field of it. If the field is empty and has no default, the filter is left out.
 
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
 The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
+
+A **materialized view** is a table that the database computes from others and refreshes only when it is told to. The schema shows its size and when the database last made statistics about it, which is often, but not always, soon after a refresh. If the view was never filled, it has no data to ask for, and Plotgres says so.
 
 If a table or a column was renamed or removed, the question says which one is missing. An editor can open it and choose another.
 

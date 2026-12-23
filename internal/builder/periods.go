@@ -28,6 +28,9 @@ var steps = map[TimeBucket]struct{ step, reach string }{
 	Year:    {"1 year", "1000 years"},
 }
 
+// maxAdded is how many rows periods and other groups can make together.
+const maxAdded = 1_000_000
+
 func (b *compiler) checkFilling(aggregated bool) {
 	if !b.definition.FillPeriods {
 		return
@@ -46,12 +49,12 @@ func (b *compiler) filling(expressions []expression, names []string) filling {
 		e, name := &expressions[i], quoteIdentifier(names[i])
 		f.inner = append(f.inner, named(e.sql, names[i], isPlain(c) && names[i] == c.Column))
 		e.sql = name
-		switch {
-		case c.Aggregate == "":
+		switch c.Aggregate {
+		case "":
 			f.missing = append(f.missing, name)
-		case c.Aggregate == Count || c.Aggregate == CountDistinct || c.Aggregate == Sum:
+		case Count, CountDistinct, Sum:
 			f.missing = append(f.missing, "'0'") // Quoted, it takes the type of the column, also for a duration.
-		default:
+		case Average, Minimum, Maximum:
 			f.missing = append(f.missing, "NULL")
 			e.nullable = true
 		}
@@ -88,11 +91,14 @@ func periodsSQL(name string, bucket TimeBucket, t valueType) string {
 func (q *Query) fillPeriods(f filling) {
 	q.head = "WITH result AS (\n" + q.head
 	columns := strings.Join(append([]string{f.bucket}, f.others...), ", ")
-	from := "periods"
+	from, others := "periods", ""
 	if len(f.others) > 0 {
-		from = "periods CROSS JOIN (SELECT DISTINCT " + strings.Join(f.others, ", ") + " FROM result) AS others"
+		from = "periods CROSS JOIN others"
+		others = "\n), others AS (\n  SELECT DISTINCT " + strings.Join(f.others, ", ") + " FROM result"
+		// The series begins with the last period, so the newest ones stay.
+		f.periods += fmt.Sprintf("\n  LIMIT (SELECT %d / greatest(count(*), 1) FROM others)", maxAdded)
 	}
-	q.tail += "\n), periods AS (\n  " + f.periods +
+	q.tail += others + "\n), periods AS (\n  " + f.periods +
 		"\n), missing AS (\n  SELECT " + columns + " FROM " + from + "\n  EXCEPT\n  SELECT " + columns + " FROM result" +
 		"\n), complete AS (\n  SELECT * FROM result\n  UNION ALL\n  SELECT " + strings.Join(f.missing, ", ") + " FROM missing\n)" +
 		"\nSELECT\n  " + strings.Join(f.outer, ",\n  ") + "\nFROM complete"

@@ -775,7 +775,7 @@ it("warns of a materialized view that is not filled, in place of an error", asyn
   server.routes["GET /api/connections/c1/materialized-view?schema=public&name=orders"] = () => Response.json({ size_bytes: 0, populated: false });
   server.routes[run] = () => ndjson([{ error: { code: "view_not_filled", message: "This reads a materialized view that has no data yet." } }]);
   open(built());
-  expect(await screen.findByText(/This view has no data yet, so it cannot be asked/)).toBeDefined();
+  expect(await screen.findByText(/^orders has no data yet, so it cannot be asked/)).toBeDefined();
   expect(await screen.findByText("No data yet")).toBeDefined();
   expect(screen.queryByText("The query failed")).toBeNull();
 });

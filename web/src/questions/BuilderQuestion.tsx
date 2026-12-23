@@ -251,6 +251,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             compiled={compiled}
             fits={compiling.fits}
             areChoicesCurrent={choices.isCurrent}
+            isAnswered={execution.state === "succeeded" && outdated === undefined}
             failure={
               failure && {
                 error: failure,

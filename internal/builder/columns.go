@@ -36,16 +36,13 @@ func (b *compiler) columns(query *Query) selection {
 	}
 	b.checkElements(aggregated)
 	b.checkFilling(aggregated)
+	query.Columns = b.names(expressions)
 	var list selection
 	if b.definition.FillPeriods && len(b.errors) == 0 {
 		// The window functions come after the periods were added, and use the names.
-		query.Columns = b.names(expressions)
-		if len(b.errors) == 0 {
-			list.fill = b.filling(expressions, query.Columns)
-		}
+		list.fill = b.filling(expressions, query.Columns)
 	}
 	b.windows(expressions)
-	query.Columns = b.names(expressions)
 	if len(b.errors) > 0 {
 		return selection{}
 	}

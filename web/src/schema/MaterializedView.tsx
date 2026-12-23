@@ -22,11 +22,11 @@ interface Place {
 const useView = ({ connectionId, schema, name }: Place) =>
   useResource<MaterializedView>(`/api/connections/${connectionId}/materialized-view?${new URLSearchParams({ schema, name }).toString()}`);
 
-function NotFilled() {
+function NotFilled({ name = "This view" }: { name?: string }) {
   return (
     <p className={styles.warning}>
       <Icon name="warning" size={14} />
-      <span>This view has no data yet, so it cannot be asked. Someone who may change the database has to fill it with <code>REFRESH MATERIALIZED VIEW</code>.</span>
+      <span>{name} has no data yet, so it cannot be asked. Someone who may change the database has to fill it with <code>REFRESH MATERIALIZED VIEW</code>.</span>
     </p>
   );
 }
@@ -64,5 +64,5 @@ export function MaterializedViewDetails(place: Place) {
 /** Warns before a question fails, and says nothing if all is well or not known. */
 export function MaterializedViewWarning(place: Place) {
   const { data } = useView(place);
-  return data?.populated === false ? <NotFilled /> : null;
+  return data?.populated === false ? <NotFilled name={place.name} /> : null;
 }

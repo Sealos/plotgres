@@ -257,7 +257,7 @@ function Tree({ connectionId, catalog, query, onInsert }: Pick<SchemaBrowserProp
         The right and left arrow keys open and close.{onInsert !== undefined && " Enter puts the name into the query."}
       </p>
       {found >= 0 && (
-        <Details row={active} connectionId={connectionId}>
+        <Details row={active} connectionId={connectionId} loadedAt={catalog.loaded_at}>
           {onInsert !== undefined && (
             <Button icon="insert" variant="quiet" onClick={() => { onInsert(nameToInsert(active, catalog)); }}>
               Insert
@@ -352,7 +352,7 @@ function Row({ id, row, top, height, active, onPress, onInsert }: RowProps) {
 }
 
 /** What does not fit into the line of the active row. */
-function Details({ row, connectionId, children }: { row: SchemaRow; connectionId: string | undefined; children: ReactNode }) {
+function Details({ row, connectionId, loadedAt, children }: { row: SchemaRow; connectionId: string | undefined; loadedAt: string; children: ReactNode }) {
   const facts: string[] = [];
   let comment: string | undefined;
   if (row.kind === "table") {
@@ -386,7 +386,7 @@ function Details({ row, connectionId, children }: { row: SchemaRow; connectionId
       </div>
       {facts.map((fact) => <p key={fact}>{fact}</p>)}
       {row.kind === "table" && row.table.kind === "materialized_view" && connectionId !== undefined && (
-        <MaterializedViewDetails connectionId={connectionId} schema={row.schema} name={row.name} />
+        <MaterializedViewDetails key={loadedAt} connectionId={connectionId} schema={row.schema} name={row.name} />
       )}
       {comment !== undefined && <p className={styles.comment}>{comment}</p>}
     </aside>

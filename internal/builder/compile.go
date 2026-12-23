@@ -136,6 +136,9 @@ func Compile(c *catalog.Catalog, d Definition) (*Query, error) {
 	if d.FillPeriods {
 		query.fillPeriods(list.fill)
 	}
+	if d.FillPeriods && len(order) == 0 {
+		order = []string{list.fill.bucket} // Otherwise the added periods would come last.
+	}
 	if len(order) > 0 {
 		query.tail += "\nORDER BY " + strings.Join(order, ", ")
 	}

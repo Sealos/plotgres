@@ -106,8 +106,9 @@ WHERE n.nspname = $1 AND c.relname = $2 AND a.attname = $3 AND a.attnum > 0 AND 
 // jsonKeysSQL leaves out keys above 1,000 bytes, which are data and not names.
 // The column, the table and the type are put in place of %s. It keeps the search_path, on
 // which the functions in a view can depend, so every name and operator is qualified. A
-// json column can have a key twice in one row, and a text that PostgreSQL cannot take out of
-// it, so the texts are looked at as they are written, with their quotes. The first row of the answer, without a key,
+// json column can have a key twice in one row. Texts are looked at as
+// they are written, with their quotes. A json document with \u0000 fails the statement,
+// because PostgreSQL can take nothing out of it. The first row of the answer, without a key,
 // has the number of rows.
 const jsonKeysSQL = `
 WITH document AS MATERIALIZED (

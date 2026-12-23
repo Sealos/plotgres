@@ -96,11 +96,11 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
 | `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required |
-| `builder_sources` | question_id, alias, schema_name, table_name, row_limit |
+| `builder_sources` | question_id, alias, schema_name, table_name, row_limit, fill_periods |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
-| `builder_columns` | question_id, position, source_alias, column_name, json_path, json_type, aggregate, time_bucket, window_function, label |
-| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name |
+| `builder_columns` | question_id, position, source_alias, column_name, json_path, json_type, aggregate, time_bucket, window_function, label, json_lenient, each_element |
+| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name, json_lenient |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
@@ -174,8 +174,8 @@ The effective access level of a user on a connection is the grant if there is on
 | Ask for a link for a forgotten password | nobody needs to be signed in |
 | Sign in, change own name and password, connect a provider, see and end own sessions, see own history, cancel own queries | any user |
 | List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below |
-| Browse the schema, preview rows, run and save builder questions, see the SQL generated from them | editor with `explore` |
-| Write, run, explain and save SQL; see the SQL of a SQL question; convert a builder question to SQL | editor with `sql` |
+| Browse the schema, preview rows, see the size and state of materialized views, run and save builder questions, see the SQL generated from them | editor with `explore` |
+| Write, run, explain and save SQL; see the SQL of a SQL question and of a materialized view; convert a builder question to SQL | editor with `sql` |
 | Delete a question, which moves it to the archive, and restore it | editor with the level needed to edit it |
 | Delete something in the archive for good | its owner or an administrator, who may also edit it |
 | Duplicate a question | editor with the level needed to edit it |

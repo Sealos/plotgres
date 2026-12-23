@@ -81,6 +81,13 @@ func TestPeriodsWithoutRows(t *testing.T) {
 			t.Errorf("%s: %d rows, the last are %v", column, len(rows), rows[:4])
 		}
 	}
+	// Neither does one with many other groups. The newest periods are still there, and in order.
+	exec(t, conn, "TRUNCATE visits; INSERT INTO visits VALUES ('1900-01-01', NULL, NULL, 1); INSERT INTO visits SELECT '2026-01-01', NULL, NULL, n FROM generate_series(1, 1000) n; INSERT INTO visits VALUES ('2026-01-03', NULL, NULL, 1)")
+	many := Definition{Source: source, FillPeriods: true, Columns: []Column{{Field: field("visits", "at"), TimeBucket: Day}, {Field: field("visits", "pages")}, {Aggregate: Count}}}
+	rows := answer(t, conn, c, many, nil)
+	if len(rows) > maxAdded+1002 || len(rows) < 900_000 || rows[0][0] > rows[1][0] || rows[len(rows)-1001][0] != "2026-01-02 00:00:00+00" || rows[len(rows)-1000][0] != "2026-01-03 00:00:00+00" {
+		t.Errorf("%d rows for many groups, which end with %v", len(rows), rows[len(rows)-1001:len(rows)-999])
+	}
 	exec(t, conn, "TRUNCATE visits")
 	d := Definition{Source: source, FillPeriods: true, Columns: []Column{{Field: field("visits", "at"), TimeBucket: Hour}, {Aggregate: Count}}}
 	equal(t, "no rows", answer(t, conn, c, d, nil), [][]string{})
@@ -274,7 +281,8 @@ func TestJSONThatDoesNotFit(t *testing.T) {
 				if jsonType == JSONDate && slices.Contains(wrongTimes, want[i][2]) {
 					want[i][1] = "2026-01-31"
 				}
-				if row[1] != want[i][1] && !(row[1] == "NULL" && (tooLong || slices.Contains(stricter[jsonType], want[i][2]))) {
+				isStricter := row[1] == "NULL" && (tooLong || slices.Contains(stricter[jsonType], want[i][2]))
+				if row[1] != want[i][1] && !isStricter {
 					t.Errorf("%s as %s: %.80q, want %.80q", want[i][2], jsonType, row[1], want[i][1])
 				}
 			}
