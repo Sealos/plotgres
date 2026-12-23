@@ -258,6 +258,7 @@ The chart and Plotgres have the same version. Read the [release notes](https://g
 
 - The new version changes the database when it starts. One pod does it while the others wait. The new pod receives requests only when it has finished, however long that takes.
 - The old pods serve requests until then, already with the changed database. If release notes say that this does not work, set `strategy.type` to `Recreate` for that upgrade. Plotgres is then unavailable during it.
+- **The version that adds folders, personal items and the archive is such a version.** Pods of the version before do not know them. While both run, the old ones show private items to everyone who may use the connection, show what is in the archive, and delete for good. Set `strategy.type` to `Recreate` for this upgrade.
 - If it takes longer than `progressDeadlineSeconds` or the `--timeout` of Helm, the upgrade is reported as failed but continues. Follow it with `kubectl logs`. Do not use `--atomic` or `--rollback-on-failure`, which would go back to the old version halfway.
 - **You cannot go back** to an older version with `helm rollback` once the database has changed. Restore the backup, then install the old version.
 
