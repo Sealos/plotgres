@@ -1,4 +1,4 @@
-import { createContext, use, useEffect } from "react";
+import { createContext, use, useLayoutEffect } from "react";
 
 /**
  * The places of the shell that belong to the page: the line of tabs above it, which is its
@@ -22,7 +22,8 @@ export const FrameContext = createContext<Frame | undefined>(undefined);
 export function useFrame(title?: string): Frame | undefined {
   const frame = use(FrameContext);
   const setTitle = frame?.setTitle;
-  useEffect(() => {
+  // Before it is painted, or the tab would have the name of the page before for a moment.
+  useLayoutEffect(() => {
     if (title === undefined || setTitle === undefined) {
       return undefined;
     }

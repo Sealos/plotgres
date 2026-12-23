@@ -69,6 +69,64 @@ test.describe("as an editor", () => {
     expect(await places()).toEqual(saved);
   });
 
+  test("a phone shows all of the grid while it is edited", async ({ page, library }) => {
+    const question = await library.question(await library.connection(), "select 7 as orders_that_were_returned_within_thirty_days");
+    const dashboard = await library.dashboard([{ question, title: "Left" }, { question, title: "Right", x: 6 }]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    // A name that is cut can be read without a mouse.
+    const name = card(page, "Left").getByRole("button", { name: /^orders_that/ });
+    await name.focus();
+    const before = await name.boundingBox();
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await name.boundingBox())?.height).toBeGreaterThan((before?.height ?? 0) * 1.5);
+    await page.goto(`/dashboards/${dashboard.id}/edit`);
+    await expect(card(page, "Right")).toBeVisible();
+    const right = await boxOf(page, "Right");
+    expect(right.x + right.width).toBeLessThanOrEqual(390);
+    // Nothing around the cards can be moved to the side either.
+    const scrolls = await card(page, "Right").evaluate((element) => {
+      const around: Element[] = [];
+      for (let next = element.parentElement; next !== null; next = next.parentElement) {
+        around.push(next);
+      }
+      return around.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth).length;
+    });
+    expect(scrolls).toBe(0);
+    await screenshot(page, "dashboard-edit-phone");
+  });});
+
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" });
+
+  test("a card that cannot be shown does not break the others", async ({ page, library }) => {
+    const open = await library.connection();
+    const closed = await library.connection({ default_access: "none" });
+    const works = await library.question(open, "select category, count(*) as products from products group by 1", {
+      name: unique("Products"),
+      ...chart("bar", "category", "products"),
+    });
+    const fails = await library.question(open, "select secret_column from orders", { name: unique("Broken") });
+    const hidden = await library.question(closed, "select 1", { name: unique("Hidden") });
+    const gone = await library.question(open, "select 1");
+    const dashboard = await library.dashboard([
+      { question: fails },
+      { question: hidden, x: 6 },
+      { question: gone, y: 4 },
+      { question: works, x: 6, y: 4 },
+    ]);
+    await library.send("DELETE", `/api/questions/${gone.id}`);
+
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(card(page, works.name).getByRole("list", { name: /^Bar chart of products/ })).toBeVisible();
+    await expect(card(page, fails.name)).toContainText("The query failed");
+    // Neither the SQL nor what it is about.
+    await expect(card(page, fails.name)).not.toContainText("secret_column");
+    await expect(card(page, "No access")).toContainText("You do not have access");
+    await expect(page.getByText(hidden.name)).toBeHidden();
+    await expect(card(page, "Question deleted")).toContainText("was deleted");
+    await screenshot(page, "dashboard-failing-cards");
+  });
   test("unsaved changes are not lost by accident", async ({ page, library }) => {
     const dashboard = await library.dashboard([{ body: "A text", title: "Note" }]);
     await page.goto(`/dashboards/${dashboard.id}/edit`);
@@ -128,64 +186,6 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
   await expect(card(page, "Note")).toContainText("My text");
   expect(page.url()).not.toContain(dashboard.id);
 
-  test("a phone shows all of the grid while it is edited", async ({ page, library }) => {
-    const question = await library.question(await library.connection(), "select 7 as orders_that_were_returned_within_thirty_days");
-    const dashboard = await library.dashboard([{ question, title: "Left" }, { question, title: "Right", x: 6 }]);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/dashboards/${dashboard.id}`);
-    // A name that is cut can be read without a mouse.
-    const name = card(page, "Left").getByRole("button", { name: /^orders_that/ });
-    await name.focus();
-    const before = await name.boundingBox();
-    await page.keyboard.press("Enter");
-    await expect.poll(async () => (await name.boundingBox())?.height).toBeGreaterThan((before?.height ?? 0) * 1.5);
-    await page.goto(`/dashboards/${dashboard.id}/edit`);
-    await expect(card(page, "Right")).toBeVisible();
-    const right = await boxOf(page, "Right");
-    expect(right.x + right.width).toBeLessThanOrEqual(390);
-    // Nothing around the cards can be moved to the side either.
-    const scrolls = await card(page, "Right").evaluate((element) => {
-      const around: Element[] = [];
-      for (let next = element.parentElement; next !== null; next = next.parentElement) {
-        around.push(next);
-      }
-      return around.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth).length;
-    });
-    expect(scrolls).toBe(0);
-    await screenshot(page, "dashboard-edit-phone");
-  });});
-
-test.describe("as a viewer", () => {
-  test.use({ role: "viewer" });
-
-  test("a card that cannot be shown does not break the others", async ({ page, library }) => {
-    const open = await library.connection();
-    const closed = await library.connection({ default_access: "none" });
-    const works = await library.question(open, "select category, count(*) as products from products group by 1", {
-      name: unique("Products"),
-      ...chart("bar", "category", "products"),
-    });
-    const fails = await library.question(open, "select secret_column from orders", { name: unique("Broken") });
-    const hidden = await library.question(closed, "select 1", { name: unique("Hidden") });
-    const gone = await library.question(open, "select 1");
-    const dashboard = await library.dashboard([
-      { question: fails },
-      { question: hidden, x: 6 },
-      { question: gone, y: 4 },
-      { question: works, x: 6, y: 4 },
-    ]);
-    await library.send("DELETE", `/api/questions/${gone.id}`);
-
-    await page.goto(`/dashboards/${dashboard.id}`);
-    await expect(card(page, works.name).getByRole("list", { name: /^Bar chart of products/ })).toBeVisible();
-    await expect(card(page, fails.name)).toContainText("The query failed");
-    // Neither the SQL nor what it is about.
-    await expect(card(page, fails.name)).not.toContainText("secret_column");
-    await expect(card(page, "No access")).toContainText("You do not have access");
-    await expect(page.getByText(hidden.name)).toBeHidden();
-    await expect(card(page, "Question deleted")).toContainText("was deleted");
-    await screenshot(page, "dashboard-failing-cards");
-  });
 
   test("rows come with the name of the question that ran", async ({ page, library }) => {
     const [before, after] = [await library.connection(), await library.connection()];
