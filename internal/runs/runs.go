@@ -726,8 +726,14 @@ func isFailedCast(err error) bool {
 
 // cancel stops an execution. If another instance runs it, that one is asked to.
 func (s *Service) cancel(w http.ResponseWriter, r *http.Request) {
-	user := server.CurrentUser(r.Context())
 	id, err := access.PathID(r, "id")
+	if err == nil {
+		var now *http.Request
+		if now, err = s.recheck.Again(r, s.db); err == nil {
+			r = now // The role decides whose queries it can be.
+		}
+	}
+	user := server.CurrentUser(r.Context())
 	if err == nil {
 		var (
 			found bool
