@@ -57,8 +57,10 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 	sql := func(s scenery) (string, any) {
 		return "/api/connections/" + s.connection + "/run", object{"sql": endless}
 	}
+	// PostgreSQL sends rows once it has 8 kB of them. With short ones, the file would begin
+	// only when the query is nearly done.
 	export := func(s scenery) (string, any) {
-		return "/api/questions/" + a.question(s.connection, "SELECT pg_sleep(0.05) FROM generate_series(1, 1000)") + "/export", object{}
+		return "/api/questions/" + a.question(s.connection, "SELECT repeat('x', 9000), pg_sleep(0.05) FROM generate_series(1, 1000)") + "/export", object{}
 	}
 	question := func(s scenery) (string, any) {
 		return "/api/questions/" + a.question(s.connection, endless) + "/run", object{}

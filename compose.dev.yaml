@@ -3,6 +3,8 @@
 services:
   postgres:
     image: postgres:18-alpine
+    # The packages with integration tests run at the same time and share the connections.
+    command: -c max_connections=300
     environment:
       POSTGRES_USER: plotgres
       POSTGRES_PASSWORD: plotgres

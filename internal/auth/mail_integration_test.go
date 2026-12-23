@@ -15,7 +15,7 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
-	"github.com/Sealos/plotgres/internal/testdb"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 )
 
 const origin = "https://plotgres.example.com"
@@ -63,7 +63,7 @@ func (m *mailbox) all() []mailed {
 func mailApp(t *testing.T) (*app, *mailbox) {
 	t.Helper()
 	m := &mailbox{}
-	a := openApp(t, testdb.New(t), origin, m)
+	a := openApp(t, storetest.New(t), origin, m)
 	a.resets.free = 1_000_000
 	return a, m
 }

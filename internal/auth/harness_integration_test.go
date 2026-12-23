@@ -19,8 +19,11 @@ import (
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/store/storetest"
 	"github.com/Sealos/plotgres/internal/testdb"
 )
+
+func TestMain(m *testing.M) { storetest.Main(m) }
 
 const (
 	adminEmail    = "admin@example.com"
@@ -53,7 +56,7 @@ func (b *safeBuffer) String() string {
 	return b.buf.String()
 }
 
-func newApp(t *testing.T) *app { return openApp(t, testdb.New(t), "") }
+func newApp(t *testing.T) *app { return openApp(t, storetest.New(t), "") }
 
 func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...delivery.Channel) *app {
 	t.Helper()

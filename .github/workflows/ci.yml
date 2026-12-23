@@ -47,6 +47,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # A cache of its own, apart from the one of the job "lint", which has nothing
+          # that was compiled with -race. The first job that ends saves it.
+          cache-dependency-path: go.sum
       - run: make test-unit GOTESTFLAGS=-race
 
   integration:
@@ -64,6 +67,14 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["127.0.0.1:54329:5432"]
+        # The tests make and drop hundreds of databases. Without these, most of their
+        # time is waiting for the disk, for data that nobody needs after a crash. The
+        # packages run at the same time and share the connections.
+        command: >-
+          -c fsync=off
+          -c synchronous_commit=off
+          -c full_page_writes=off
+          -c max_connections=300
         # The runner prints the log of the server at the end. The tests make it so
         # long that this took more time than the tests, so only the end is kept.
         options: >-
@@ -85,6 +96,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.sum # As in the job "unit".
       # Not a service, because its configuration is in the repository.
       - if: steps.changes.outputs.code == 'true'
         run: make oidc-up
