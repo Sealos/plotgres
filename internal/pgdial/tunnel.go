@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -251,8 +252,25 @@ type tunnel struct {
 	// ready is closed when client or err is there.
 	ready  chan struct{}
 	client *ssh.Client
+	heard  *heardConn
 	err    error
 }
+
+// heardConn knows when something last arrived.
+type heardConn struct {
+	net.Conn
+	last atomic.Int64 // of time.UnixNano
+}
+
+func (c *heardConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.last.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
+func (c *heardConn) silence() time.Duration { return time.Since(time.Unix(0, c.last.Load())) }
 
 // use returns the tunnel, and opens it if it is not there. The caller must call leave.
 func (all *tunnels) use(d *Dialer, settings Tunnel) *tunnel {
@@ -269,9 +287,9 @@ func (all *tunnels) use(d *Dialer, settings Tunnel) *tunnel {
 	all.open[key] = opened
 	go func() {
 		defer cancel()
-		client, err := d.openTunnel(ctx, settings)
+		client, heard, err := d.openTunnel(ctx, settings)
 		all.mu.Lock()
-		opened.client, opened.err = client, err
+		opened.client, opened.heard, opened.err = client, heard, err
 		abandoned := opened.users == 0
 		if err != nil {
 			all.forget(opened)
@@ -331,7 +349,8 @@ func (t *tunnel) leave() {
 }
 
 // keepAlive closes a tunnel whose server does not answer. The network can lose one without a
-// word, and then every query would wait for its whole time limit.
+// word, and then every query would wait for its whole time limit. Whatever arrives is a sign of
+// life: behind a large result on a slow line, the answer can be late although all is well.
 func (t *tunnel) keepAlive(every time.Duration) {
 	ended := make(chan struct{})
 	go func() {
@@ -352,26 +371,32 @@ func (t *tunnel) keepAlive(every time.Duration) {
 			_, _, _ = t.client.SendRequest("keepalive@openssh.com", true, nil)
 			close(answered)
 		}()
-		select {
-		case <-answered:
-		case <-ended:
-			return
-		case <-time.After(every):
-			t.broke()
-			return
+		for waiting := true; waiting; {
+			select {
+			case <-answered:
+				waiting = false
+			case <-ended:
+				return
+			case <-time.After(every):
+				if t.heard.silence() >= 2*every {
+					t.broke()
+					return
+				}
+			}
 		}
 	}
 }
 
-func (d *Dialer) openTunnel(ctx context.Context, settings Tunnel) (*ssh.Client, error) {
+func (d *Dialer) openTunnel(ctx context.Context, settings Tunnel) (*ssh.Client, *heardConn, error) {
 	cfg, err := settings.clientConfig()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	conn, err := d.Dial(ctx, settings.Host, settings.Port)
+	dialled, err := d.Dial(ctx, settings.Host, settings.Port)
 	if err != nil {
-		return nil, unreachableSSH(err)
+		return nil, nil, unreachableSSH(err)
 	}
+	conn := &heardConn{Conn: dialled}
 	// The handshake knows no context.
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	client, channels, requests, err := ssh.NewClientConn(conn, net.JoinHostPort(settings.Host, strconv.Itoa(int(settings.Port))), cfg)
@@ -383,19 +408,19 @@ func (d *Dialer) openTunnel(ctx context.Context, settings Tunnel) (*ssh.Client, 
 		known := new(Error)
 		switch {
 		case errors.As(err, &known):
-			return nil, known
+			return nil, nil, known
 		case strings.Contains(err.Error(), "unable to authenticate"):
-			return nil, &Error{SSHAuthentication, err}
+			return nil, nil, &Error{SSHAuthentication, err}
 		case strings.Contains(err.Error(), "no common public key signature algorithm"):
-			return nil, &Error{SSHAuthentication, errors.Join(detail("it does not say that it takes signatures of RSA keys with SHA-2, and Plotgres makes no others. Use an ed25519 key"), err)}
+			return nil, nil, &Error{SSHAuthentication, errors.Join(detail("it does not say that it takes signatures of RSA keys with SHA-2, and Plotgres makes no others. Use an ed25519 key"), err)}
 		case strings.Contains(err.Error(), "no common algorithm for host key"):
 			// It has no key of this kind any more.
-			return nil, &Error{SSHHostKey, err}
+			return nil, nil, &Error{SSHHostKey, err}
 		default:
-			return nil, &Error{SSHUnreachable, err}
+			return nil, nil, &Error{SSHUnreachable, err}
 		}
 	}
-	return ssh.NewClient(client, channels, requests), nil
+	return ssh.NewClient(client, channels, requests), conn, nil
 }
 
 // dialThrough connects to the database through the tunnel of a target.

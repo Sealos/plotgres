@@ -55,8 +55,26 @@ func (t tunnelSettings) tunnel(key config.Secret) pgdial.Tunnel {
 	return pgdial.Tunnel{Host: t.SSHHost, Port: uint16(t.SSHPort), Username: t.SSHUsername, HostKey: t.SSHHostKey, Key: key} //nolint:gosec // Validated.
 }
 
+// normalize gives what secrets are bound to its canonical form. It can be called again.
+func (in *input) normalize() error {
+	if in.CACertificate != "" {
+		// Left as it is, because the passwords of older connections are bound to its exact text.
+		if _, err := pgdial.PlainCertificates("CA certificate", in.CACertificate); err != nil {
+			return server.Invalid("invalid_ca_certificate", sentence(err.Error()))
+		}
+	}
+	if in.ClientCertificate != "" {
+		plain, err := pgdial.PlainClientCertificate(in.ClientCertificate)
+		if err != nil {
+			return server.Invalid("invalid_client_certificate", sentence(err.Error()))
+		}
+		in.ClientCertificate = plain
+	}
+	return in.normalizeTunnel()
+}
+
 // normalizeTunnel gives the settings of the tunnel their canonical form, which is what secrets
-// are bound to, and takes the passphrase off the key. It can be called again.
+// are bound to, and takes the passphrase off the key.
 func (in *input) normalizeTunnel() error {
 	if in.SSHHost = strings.TrimSpace(in.SSHHost); in.SSHHost == "" {
 		in.tunnelSettings, in.SSHKey, in.SSHKeyPassphrase = tunnelSettings{SSHPort: defaultSSHPort}, nil, ""

@@ -127,6 +127,32 @@ func TestInvalidClientCertificates(t *testing.T) {
 	}
 }
 
+// Files often have both, and a certificate is stored and shown as it is.
+func TestCertificatesWithSomethingElse(t *testing.T) {
+	trusted := newAuthority(t)
+	certificate, key := trusted.client(t, -time.Hour, time.Hour)
+	secret := string(key.Reveal())
+	for name, text := range map[string]string{
+		"key after it": certificate + secret, "key before it": secret + certificate, "only a key": secret,
+		"damaged key":   certificate + strings.Replace(secret, "-----END PRIVATE KEY-----", "", 1),
+		"another block": certificate + string(pem.EncodeToMemory(&pem.Block{Type: "PKCS7", Bytes: []byte("x")})),
+		"nothing":       "x",
+	} {
+		plain, err := PlainClientCertificate(text)
+		if plain != "" || !errors.As(err, new(InvalidError)) {
+			t.Errorf("%s: %v", name, err)
+		} else if strings.Contains(err.Error(), strings.Split(secret, "\n")[1]) {
+			t.Errorf("%s: the message has the key", name)
+		}
+		if _, err := PlainCertificates("CA certificate", text); !errors.As(err, new(InvalidError)) {
+			t.Errorf("%s as a CA certificate: %v", name, err)
+		}
+	}
+	if plain, err := PlainClientCertificate("subject=reader\r\n" + certificate + trusted.pem + "left over"); err != nil || plain != certificate+trusted.pem {
+		t.Errorf("a chain with text around it: %q, %v", plain, err)
+	}
+}
+
 func TestRefusalWithoutAPasswordSaysMore(t *testing.T) {
 	for code, more := range map[string]bool{"28000": true, "28P01": false} {
 		err := Categorize(&pgconn.PgError{Code: code})

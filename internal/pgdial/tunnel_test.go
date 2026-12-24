@@ -196,6 +196,63 @@ func TestATunnelThatDoesNotAnswerIsClosed(t *testing.T) {
 	}
 }
 
+// Behind a large result, the answer to a sign of life can be late.
+func TestATunnelWithTrafficIsAlive(t *testing.T) {
+	server := testssh.New(t)
+	server.Behave(testssh.Behavior{Deaf: true})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	quiet := make(chan struct{})
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				for {
+					select {
+					case <-quiet:
+						return // The connection stays.
+					case <-time.After(5 * time.Millisecond):
+						if _, err := conn.Write([]byte("x")); err != nil {
+							return
+						}
+					}
+				}
+			}()
+		}
+	}()
+	const every = 200 * time.Millisecond
+	for attempt := 1; ; attempt++ {
+		d := NewDialer(nil, nil)
+		d.tunnels.alive = every
+		destination := through(server, &fakeServer{port: uint16(listener.Addr().(*net.TCPAddr).Port)})
+		conn, err := d.dialThrough(t.Context(), destination)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last, gap := time.Now(), time.Duration(0)
+		for started := last; time.Since(started) < 6*every && err == nil; {
+			_, err = conn.Read(make([]byte, 1))
+			gap, last = max(gap, time.Since(last)), time.Now()
+		}
+		if err != nil && gap >= every && attempt < 20 {
+			continue // The machine was too busy, so there was no traffic for a while.
+		}
+		if err != nil {
+			t.Fatalf("the tunnel closed although something arrived all the time: %v", err)
+		}
+		close(quiet)
+		eventually(t, "the tunnel closes once nothing arrives", func() bool { return d.tunnels.count() == 0 })
+		_ = conn.Close()
+		return
+	}
+}
+
 func TestDeadlinesWorkInATunnel(t *testing.T) {
 	server, database := testssh.New(t), newFakeServer(t, nil)
 	d := NewDialer(nil, nil)

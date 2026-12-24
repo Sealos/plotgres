@@ -172,7 +172,10 @@ func (t Target) clientPair() (*tls.Certificate, error) {
 	if _, err := ParseClientCertificate(t.ClientCertificate); err != nil {
 		return nil, err
 	}
-	block, _ := pem.Decode(t.ClientKey.Reveal())
+	block, rest := pem.Decode(t.ClientKey.Reveal())
+	if block != nil && block.Type == "EC PARAMETERS" { // openssl ecparam writes these first.
+		block, _ = pem.Decode(rest)
+	}
 	switch {
 	case block == nil || !strings.HasSuffix(block.Type, "PRIVATE KEY"):
 		return nil, InvalidError("the client key must be a private key in PEM form")
@@ -184,6 +187,44 @@ func (t Target) clientPair() (*tls.Certificate, error) {
 		return nil, InvalidError("the client certificate and the client key do not belong together, or the key is of a kind that is not supported")
 	}
 	return &pair, nil
+}
+
+// PlainCertificates returns the certificates of a text in PEM form and nothing else of it, or an
+// InvalidError. name is what the field is called. Certificates are stored and shown as they are,
+// so a private key must never get in there: many files have both.
+func PlainCertificates(name, text string) (string, error) {
+	const withKey = " also has a private key, or something else that is no certificate. Enter only the parts from BEGIN CERTIFICATE to END CERTIFICATE"
+	if strings.Contains(text, "PRIVATE KEY") { // Also one that is damaged, which pem.Decode skips.
+		if name == clientCertificateName {
+			return "", InvalidError("the " + name + withKey + ", and the key into the field for the key of the certificate")
+		}
+		return "", InvalidError("the " + name + withKey)
+	}
+	var plain strings.Builder
+	for rest := []byte(text); ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			return "", InvalidError("the " + name + withKey)
+		}
+		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+			return "", InvalidError("the " + name + " cannot be read")
+		}
+		_ = pem.Encode(&plain, &pem.Block{Type: block.Type, Bytes: block.Bytes}) // It never fails here.
+	}
+	if plain.Len() == 0 {
+		return "", InvalidError("the " + name + " must be in PEM form, and begin with BEGIN CERTIFICATE")
+	}
+	return plain.String(), nil
+}
+
+const clientCertificateName = "client certificate"
+
+// PlainClientCertificate is PlainCertificates for that of the client, with its chain.
+func PlainClientCertificate(text string) (string, error) {
+	return PlainCertificates(clientCertificateName, text)
 }
 
 // ParseClientCertificate returns the first certificate, which is that of the client, or an

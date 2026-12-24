@@ -373,7 +373,7 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 	if !in.DefaultAccess.Valid() {
 		return errInvalidAccess
 	}
-	if err := in.normalizeTunnel(); err != nil {
+	if err := in.normalize(); err != nil {
 		return err
 	}
 	target := in.target(secrets{password: config.NewSecret([]byte(password)), clientKey: config.NewSecret([]byte(clientKey)), sshKey: config.NewSecret([]byte(valueOf(in.SSHKey)))})

@@ -60,6 +60,8 @@ type Behavior struct {
 	Refuse ssh.RejectionReason
 	// Silent makes it stop to answer once somebody is signed in.
 	Silent bool
+	// Deaf makes it ignore requests such as signs of life, while tunnels work.
+	Deaf bool
 	// Stuck makes it take nothing from tunnels that are open.
 	Stuck bool
 }
@@ -144,13 +146,20 @@ func (s *Server) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 	}
 	s.mu.Lock()
 	s.signedIn++
-	silent := s.behavior.Silent
+	silent, deaf := s.behavior.Silent, s.behavior.Deaf
 	s.mu.Unlock()
 	if silent {
 		_ = server.Wait()
 		return
 	}
-	go ssh.DiscardRequests(requests)
+	if deaf {
+		go func() {
+			for range requests { //nolint:revive // Without an answer.
+			}
+		}()
+	} else {
+		go ssh.DiscardRequests(requests)
+	}
 	for request := range channels {
 		var to struct {
 			Host     string

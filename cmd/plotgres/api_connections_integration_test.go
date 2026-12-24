@@ -141,7 +141,8 @@ func TestInvalidConnections(t *testing.T) {
 	a := newAPI(t)
 	for code, changes := range map[string][][]any{
 		"invalid_name":                      {{"name", " "}, {"name", "a\nb"}, {"name", strings.Repeat("a", 101)}, {"name", "a\x00"}},
-		"invalid_connection":                {{"host", ""}, {"host", "db:5432"}, {"host", "/var/run"}, {"tls_mode", "prefer"}, {"tls_mode", ""}, {"ca_certificate", "x"}, {"tls_mode", "verify-ca", "ca_certificate", "x"}},
+		"invalid_connection":                {{"host", ""}, {"host", "db:5432"}, {"host", "/var/run"}, {"tls_mode", "prefer"}, {"tls_mode", ""}, {"ca_certificate", testCertificate}},
+		"invalid_ca_certificate":            {{"tls_mode", "verify-ca", "ca_certificate", "x"}},
 		"invalid_port":                      {{"port", 0}, {"port", 65536}, {"port", -1}},
 		"invalid_database":                  {{"database", ""}, {"database", "a\x00"}},
 		"invalid_username":                  {{"username", ""}, {"username", strings.Repeat("é", 32)}},

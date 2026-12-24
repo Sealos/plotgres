@@ -135,7 +135,7 @@ type warningBody struct {
 func (s *Service) test(w http.ResponseWriter, r *http.Request, c record, in *input) {
 	ctx := r.Context()
 	var found secrets
-	err := in.normalizeTunnel()
+	err := in.normalize()
 	if err == nil {
 		err = in.reusable(c)
 	}
