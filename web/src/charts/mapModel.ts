@@ -51,9 +51,12 @@ export interface MapColumns {
   known: Map<string, ColorSlot>;
 }
 
-/** More make a browser slow. */
+/** More make a browser slow. A place can count several times, see drawnShapes. */
 export const mostPlaces = 20_000;
 export const mostPositions = 300_000;
+
+/** How many shapes the browser draws for a place: one for each of its points, and one for all lines and all areas. */
+const drawnShapes = ({ points, lines, areas }: Shapes) => points.length + Math.min(lines.length, 1) + Math.min(areas.length, 1);
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
@@ -62,14 +65,15 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
   const { place, group, size, details, format } = columns;
   const found: { row: number; shapes: Shapes }[] = [];
   const left = { none: 0, system: 0, unconverted: 0, outside: 0, unknown: 0, many: 0 };
-  let [positions, simplified] = [0, 0];
+  let [drawn, positions, simplified] = [0, 0, 0];
   for (let row = 0; row < result.rowCount; row++) {
     const read = readRow(result, row, place);
     if (read.state !== "place") {
       left[read.state === "empty" ? "none" : read.state]++;
-    } else if (found.length === mostPlaces || positions + read.positions > mostPositions) {
+    } else if (drawn + drawnShapes(read.shapes) > mostPlaces || positions + read.positions > mostPositions) {
       left.many++;
     } else {
+      drawn += drawnShapes(read.shapes);
       positions += read.positions;
       simplified += read.simplified ? 1 : 0;
       found.push({ row, shapes: read.shapes });
@@ -85,7 +89,8 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
   const how = "Give it one with ST_SetSRID in the query.";
   note(left.many, "more place is not drawn, because it would make the map slow.", "more places are not drawn, because they would make the map slow.");
   note(left.system, `place has no reference system, so nobody knows where it is. ${how}`, `places have no reference system, so nobody knows where they are. ${how.replace("it one", "them one")}`);
-  const why = "PostGIS gave no longitude and latitude. The user of the connection may not be allowed to use the schema of PostGIS, or a map cannot draw the shape.";
+  const why = "PostGIS gave no longitude and latitude. The user of the connection may lack the right to use the schema of PostGIS or to read its table spatial_ref_sys, " +
+    "a place may be outside of the area of its reference system, or a map cannot draw the shape.";
   note(left.unconverted, `place is not drawn: ${why}`, `places are not drawn: ${why}`);
   note(left.outside, "place is not on Earth: its coordinates are no degrees.", "places are not on Earth: their coordinates are no degrees.");
   note(left.unknown, "value is no place.", "values are no places.");

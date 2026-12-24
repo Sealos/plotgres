@@ -83,6 +83,13 @@ describe("a map", () => {
     expect(notes).toEqual(["5 more places are not drawn, because they would make the map slow."]);
   });
 
+  it("counts the points that it draws, and not only rows", () => {
+    const points = (count: number) => JSON.stringify({ type: "MultiPoint", coordinates: Array.from({ length: count }, () => [1, 1]) });
+    const { chart, notes } = map({ x: "place" }, { place: ["geometry", [points(mostPlaces - 1), points(2), point(1, 1), point(2, 2)]] });
+    expect(chart.places.map(({ row }) => row)).toEqual([0, 2]);
+    expect(notes).toEqual(["2 more places are not drawn, because they would make the map slow."]);
+  });
+
   it("gives names a colour, and the rarest ones a grey", () => {
     const names = ["a", "a", "b", "b", "c", "c", "d", "d", "e", "e", "f", "f", "g", "g", "h", null];
     const { chart } = map({ x: "place", group: "name" }, { place: ["geometry", names.map(() => point(1, 1))], name: ["text", names] });

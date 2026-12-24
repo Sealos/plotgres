@@ -255,10 +255,19 @@ SELECT name, kind, revenue, place FROM stores
 - **Shown of a place** is what people read when they click on one. With a [public link](sharing.md), visitors get these columns and no others.
 - **With the keyboard**, go to the map with Tab. The arrow keys move it, plus and minus zoom. The arrow button goes through the places one by one. The table button shows all rows, with places in words.
 - **The wheel zooms** after a click on the map. Before, it scrolls the page. On a phone, two fingers move the map.
-- **What is missing is said below the map**: rows without a place, places outside of the Earth, and what is above the limits of 20,000 places and 300,000 points.
+- **What is missing is said below the map**: rows without a place, places outside of the Earth, and what is above the limits of 20,000 places and 300,000 points. If a row has several points, each counts as a place.
 - **Shapes with more than 200 points are simplified**, so that they look the same as long as the whole shape is on the screen. Closer than that, small bends are missing.
 
 PostGIS converts every place to longitude and latitude, whichever reference system it has. If a place has none, only you can know where it is, so it is not drawn. Say it in the query, for example `ST_SetSRID(place, 28992)`.
+
+**If places are not converted**, the map says so, and a table shows “Place that was not converted”. The rows are all there. Usually the user of the connection lacks a right, which the owner of the database can give. Here PostGIS is in the schema `public`:
+
+```sql
+GRANT USAGE ON SCHEMA public TO plotgres_reader;
+GRANT SELECT ON public.spatial_ref_sys TO plotgres_reader;
+```
+
+Otherwise the table `spatial_ref_sys` does not have the reference system, or one of the places is far outside of the area of its own. PostGIS then fails for all of them. If it does so after the first 2 MiB of a result, the query fails. Leave such places out, or return them with `ST_AsEWKT(place)`.
 
 In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. The files that a report attaches have GeoJSON, with large shapes simplified. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
 

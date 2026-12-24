@@ -204,7 +204,7 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 	var missing []string
 	p.mu.Lock()
 	if time.Since(c.pool.typesSince) > p.typeLifetime {
-		c.pool.types, c.pool.typesSince = make(map[uint32]typeName), time.Now()
+		c.pool.types, c.pool.typesSince, c.pool.postgis = make(map[uint32]typeName), time.Now(), nil
 	}
 	for i, field := range description.Fields {
 		known, found := c.pool.types[field.DataTypeOID]
