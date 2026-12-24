@@ -4,7 +4,7 @@ import type { Dashboard } from "../api/types";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
-import type { SlackChannels } from "../recipients/recipients";
+import { useChannels } from "../recipients/recipients";
 import type { ParameterInput } from "../sql/parameters";
 import { Button, Dialog, LoadingState } from "../ui";
 import { ReportForm } from "./ReportForm";
@@ -44,7 +44,7 @@ interface ContentProps extends ReportsDialogProps {
 function Content({ dashboardId, reportId, values = none, onClose, onSaved, onChanged, ask }: ContentProps) {
   const reports = useResource<DashboardReports>(`/api/dashboards/${dashboardId}/reports`);
   const dashboard = useResource<Dashboard>(`/api/dashboards/${dashboardId}`);
-  const slack = useResource<SlackChannels>("/api/slack/channels");
+  const { channels, loading } = useChannels();
   /** The identifier of the one in the form. */
   const [editing, setEditing] = useState<string | undefined>(reportId);
   const leave = () => {
@@ -60,12 +60,12 @@ function Content({ dashboardId, reportId, values = none, onClose, onSaved, onCha
         <p>This report was deleted, or belongs to someone else now.</p>
       ) : editing !== undefined ? (
         <ResourceView resource={dashboard} loading="Loading the dashboard" failed="The dashboard could not be loaded">
-          {(shown) => slack.loading ? <LoadingState>Loading the channels</LoadingState> : (
+          {(shown) => loading ? <LoadingState>Loading the channels</LoadingState> : (
             <ReportForm
               dashboard={shown}
               report={data.reports.find(({ id }) => id === editing)}
               settings={data}
-              slack={slack.data ?? { channels: [], default: null }}
+              channels={channels}
               values={values}
               onChanged={onChanged}
               onCancel={() => { ask(leave); }}
@@ -80,7 +80,7 @@ function Content({ dashboardId, reportId, values = none, onClose, onSaved, onCha
       ) : (
         <>
           {data.reports.length === 0
-            ? <p>A report sends this dashboard to people regularly, by email or to Slack.</p>
+            ? <p>A report sends this dashboard to people regularly, by email, to Slack or Teams, or to a webhook.</p>
             : <ReportList reports={data.reports} onEdit={({ id }) => { setEditing(id); }} onChanged={reports.reload} />}
           {data.refusal === null ? <div><Button icon="plus" onClick={() => { setEditing("new"); }}>New report</Button></div> : <p>{data.refusal}</p>}
         </>

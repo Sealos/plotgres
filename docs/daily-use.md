@@ -322,7 +322,7 @@ Alerts from before this choice, up to version 0.2.0, go on reading the first row
 ### What else to know
 
 - **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails and the alert looks for something else. It also happens if the query did not run because of Plotgres, for example because of its limits, a parameter without a default, or a question [without SQL](#questions-without-sql) whose columns are gone. That is not "the question fails". Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
-- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack) that an administrator allows. Without recipients, the alert only shows its state in the list.
+- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack), the [channels of Microsoft Teams](configuration.md#microsoft-teams) and the [webhooks](configuration.md#webhooks) that an administrator allows. Without recipients, the alert only shows its state in the list.
 - **If a message cannot be sent**, the recipient is told again at a later check that still needs attention, at most once a day.
 - **At most 200 messages a day** come from all alerts of a person together. Those above that are not sent. The alert and its history say so, and the recipients are told once there is room.
 - **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value with the date of its row are in it only if you choose them.
@@ -337,11 +337,11 @@ Only you and administrators see your alerts. Administrators see all of them unde
 
 ## Reports
 
-A report sends a dashboard to people regularly, by email or to Slack. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
+A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
 
 - **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
 - **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.
-- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and [channels of Slack](configuration.md#slack) that an administrator allows. Each one gets a message of their own.
+- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and the [channels of Slack](configuration.md#slack), [channels of Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks) that an administrator allows. Each one gets a message of their own.
 - **Recipients may have no access to Plotgres**, and see everything that is in the report. **Preview** shows the email before you save, and **Send a test to me** sends it to your own address.
 
 **What is in an email:**
@@ -356,7 +356,8 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 
 - A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
-- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files.
+- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files. Microsoft Teams gets the same with 4 columns.
+- A [webhook](webhooks.md) gets what the email shows, as data and without files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
 - A report runs at most 30 questions, for 5 minutes together.
 - Each instance of Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, or you change its schedule before, the history has it as **Missed**, with the reason.

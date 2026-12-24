@@ -85,6 +85,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/email`, `POST /api/email/test`, `GET /api/deliveries` | administrator | |
 | `GET`, `PUT` and `DELETE /api/slack`, `POST /api/slack/test` | administrator | |
 | `GET /api/slack/channels` | everyone | |
+| `GET` and `POST /api/webhooks`, `PUT` and `DELETE /api/webhooks/{id}`, `POST /api/webhooks/test` | administrator | |
+| `GET /api/webhooks/names` | everyone | |
 
 The header `Plotgres-User-Id` can name the user for whom a request is sent. If the session belongs to someone else, because all tabs of a browser share one, the answer is 409 `other_user` and nothing is done. The web app always sends it, except to sign in and to ask who is signed in.
 
@@ -157,7 +159,7 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 
 - `GET /api/email` answers with `{"settings"}`, which is null if email is not configured. They have no password.
 - `POST /api/email/test` sends a message to the administrator who asks, and waits for the answer of the SMTP server. If it fails, 422 `email_failed` says why. All administrators together can do this 5 times a minute on each instance.
-- `GET /api/deliveries` lists the messages, newest first and 50 at a time, with `next_before` as the [history](#history) does. `?user_id=` has those about the account of one user, so none to Slack. `channel` is `email` or `slack`. `status` is `waiting`, `sent`, `failed` or `cancelled`. `next_attempt_at` is null unless it waits for one, so also while it is being sent. `error` is why the last attempt failed. The text of a message is not stored.
+- `GET /api/deliveries` lists the messages, newest first and 50 at a time, with `next_before` as the [history](#history) does. `?user_id=` has those about the account of one user, so only emails. `channel` is `email`, `slack`, `teams` or `webhook`. `status` is `waiting`, `sent`, `failed` or `cancelled`. `next_attempt_at` is null unless it waits for one, so also while it is being sent. `error` is why the last attempt failed. The text of a message is not stored.
 
 ## Slack
 
@@ -166,6 +168,18 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 - Both are 409 `slack_set_by_server` if environment variables set up Slack. `PUT` and the test are 409 `public_url_required` without `PLOTGRES_PUBLIC_URL`.
 - `POST /api/slack/test` takes `{"channel"}`, one of the list, or nothing for the default one. It waits for the answer of Slack. If it fails, 422 `slack_failed` says why. All administrators together can do this 5 times a minute on each instance.
 - `GET /api/slack/channels` is for whoever chooses where a message goes. It answers with `channels` and `default`, which is null if Slack is not connected. For a webhook the only one is `webhook`.
+
+## Microsoft Teams and webhooks
+
+Both have addresses with names. `channel` is `teams` or `webhook`. [Webhooks](webhooks.md) has what they get.
+
+- `GET /api/webhooks` answers with `teams` and `webhook`. Each has a `source`, which is `environment` or `app`, and `webhooks` with `id` and `name`. `id` is null if the environment sets them. No answer has an address.
+- `POST /api/webhooks` takes `channel`, `name` and `address`, and answers 201 with `id`, `name` and `signing_secret`, which is null for Teams. No other answer has that secret. It is refused with 422 `invalid_name`, `name_taken` or `invalid_address`, and with 409 `too_many_webhooks` above 100 for each channel.
+- `PUT /api/webhooks/{id}` takes `address`, or null to keep the stored one, and `new_signing_secret`. It answers as `POST`, with a `signing_secret` only if it made one. The name cannot change, because alerts and reports refer to it. If what is stored was encrypted with a key that is gone, it is 422 `address_required` without an address, and for a webhook `signing_secret_required` without `new_signing_secret`.
+- `DELETE /api/webhooks/{id}` also ends the messages that wait for it.
+- Changes are 409 `webhooks_set_by_server` if environment variables set the addresses of the channel. `POST` and the test are 409 `public_url_required` without `PLOTGRES_PUBLIC_URL`.
+- `POST /api/webhooks/test` takes `channel` and `name`, and waits for the answer. If it fails, 422 `webhook_failed` says why, without the address. All administrators together can do this 5 times a minute on each instance.
+- `GET /api/webhooks/names` is for whoever chooses where a message goes. It answers with the names, as `{"teams": [], "webhook": []}`.
 
 ## Connections
 
@@ -519,8 +533,8 @@ Old entries are deleted, see [Configuration](configuration.md#history-and-audit-
 - `first_row_meant` can be true for an alert without `latest_by`. Then the web app does not say any more that the first row is the oldest.
 - `repeat` is `once`, `every_check` or `after_pause` with `pause_minutes` from 5 to 43200.
 - `schedule` is that of [all schedules](#all-schedules). An interval has at least 5 minutes.
-- `destinations` can be empty, and has at most 10. `channel` is `email`, or `slack` with a `recipient` from `GET /api/slack/channels`.
-- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_question_private` if the question is private to someone else, which only an administrator can see, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` or, for Slack, `channel_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
+- `destinations` can be empty, and has at most 10. `channel` is `email`, `slack` with a `recipient` from `GET /api/slack/channels`, or `teams` or `webhook` with one from `GET /api/webhooks/names`.
+- It is refused with 422 `alert_identity` if the connection tells the database who runs a query, `alert_question_private` if the question is private to someone else, which only an administrator can see, `alert_needs_defaults` if a required parameter has no default, `alert_value_forbidden` if `include` has the value and an administrator does not allow stored results there, and `recipient_not_allowed` or, for every channel but email, `channel_not_allowed` if no message may go to a recipient. It is refused with 409 `email_not_configured` without email, and `too_many_alerts` if the user has as many as [allowed](configuration.md#all-settings).
 
 The answers have the same fields, and these:
 
@@ -537,7 +551,7 @@ The answers have the same fields, and these:
 - `state` is `normal`, `triggered` or `failed`, and null before the first check of this condition. A check can also be `cancelled`, because somebody ended its query. The alert then keeps its state. `problem` says why a check failed or was cancelled, or why the question failed. `dropped` is how many messages were not made, because the alerts of the owner had made 200 within a day.
 - `date` is that of the row with the value, written for people, such as `Dec 2026`, or `Dec 2026 (not over yet)`. It is null if the row has none. For the first row it is there only by a column that can make the result a time series, or if the first row is the oldest one, see `oldest_by`. `titles` has what people read in place of the names of columns, for questions of the builder. `oldest_by` is a column by which the first row was the oldest at the last check, although the alert reads that row and a later one was there, or null. The result does not have to be a time series.
 - `question` and every `value` are null for an owner who may not see the question any more. A `value` is also null without access to the connection that the check read, if the question was on another one then.
-- `GET /api/questions/{id}/alerts` has the user's `alerts` on a question, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured. The channels of Slack are in `GET /api/slack/channels`. `may_include_value` is false if messages cannot have the value.
+- `GET /api/questions/{id}/alerts` has the user's `alerts` on a question, or all of them for an administrator. `refusal` says why there cannot be one. `channels` has `email` if it is configured. The other channels are in `GET /api/slack/channels` and `GET /api/webhooks/names`. `may_include_value` is false if messages cannot have the value.
 - `POST /api/questions/{id}/alerts/test` takes `{"condition"}`, runs the question as the user, and answers with `state`, `value`, `date`, `problem`, `oldest_by`, `series_by`, the names of the `columns`, and as `fields` the same columns with `name`, `type`, `title` and `period`. `series_by` is the column by which the result is a time series, or null. `oldest_by` is that of an alert that reads the first row, also if the condition names another row or none. It stores and sends nothing.
 - `POST /api/alerts/{id}/mute` takes `{"until"}`, a time within the next year, or null to end it. `pause` and `resume` stop the checks and start them again. All three answer with 204. `resume` is 409 `paused_by_administrator` if an administrator did it.
 - Administrators pause and start the alerts of others, and give them to someone else, with the routes of [all schedules](#all-schedules): the identifier is the same, and `kind` is `alert`. Someone else's alert is 403 for them in `PUT`, `mute`, `pause` and `resume`, and 404 for everybody else.
@@ -599,7 +613,7 @@ The answers have the same fields, and these:
 - `token` is the access token with which it was done, or null. With a service token, there is no `actor`.
 - `actor` is null if nobody was signed in. `target` is null if it is the actor, and also for a renamed tag and after a failed sign-in with an unknown email. The email itself is not recorded.
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
-- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, a renamed `tag`, what an access token may do and its end, the settings for the API, and the method and channels for Slack.
+- `changes` names the fields. The values are there only for `role`, `active`, `access`, `default_access`, `allow_server_programs`, the `owner` of a schedule, the `recipients` of an alert or a report, the `dashboard` of a new report, a renamed `tag`, what an access token may do and its end, the settings for the API, the method and channels for Slack, and the channel of a webhook.
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `api`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `webhook`, `api`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

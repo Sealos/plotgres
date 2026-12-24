@@ -197,6 +197,12 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `slack.botTokenFile` | `PLOTGRES_SLACK_BOT_TOKEN_FILE` | none | Path of a file with the token, in place of the two above |
 | `slack.defaultChannel` | `PLOTGRES_SLACK_DEFAULT_CHANNEL` | required with a token | Channel that is suggested |
 | `slack.channels` | `PLOTGRES_SLACK_CHANNELS` | only the default one | Other channels that may be used |
+| `teams.webhooks` or `teams.webhooksSecret` | `PLOTGRES_TEAMS_WEBHOOKS` | none | Addresses of workflows in [Microsoft Teams](configuration.md#microsoft-teams), with their names. Also needs `settings.publicUrl` |
+| `teams.webhooksFile` | `PLOTGRES_TEAMS_WEBHOOKS_FILE` | none | Path of a file with the list, in place of the two above |
+| `webhooks.addresses` or `webhooks.addressesSecret` | `PLOTGRES_WEBHOOKS` | none | Addresses of [webhooks](configuration.md#webhooks), with their names. Also needs `settings.publicUrl` |
+| `webhooks.addressesFile` | `PLOTGRES_WEBHOOKS_FILE` | none | Path of a file with the list, in place of the two above |
+| `webhooks.signingSecrets` or `webhooks.signingSecretsSecret` | `PLOTGRES_WEBHOOK_SECRETS` | required with webhooks | What signs the messages, with the same names |
+| `webhooks.signingSecretsFile` | `PLOTGRES_WEBHOOK_SECRETS_FILE` | none | Path of a file with the secrets, in place of the two above |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 
@@ -265,7 +271,7 @@ extraVolumeMounts:
     readOnly: true
 ```
 
-If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address.
+If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address. The same holds for Microsoft Teams, and for a webhook its own host and port.
 
 ### Secrets
 
@@ -341,7 +347,7 @@ Do it in this order, so that at every moment each pod, including one that Kubern
    kubectl --namespace plotgres rollout status deployment/plotgres
    ```
 
-4. Open each connection in Plotgres and save it, which encrypts its password with the new key.
+4. Open each connection in Plotgres and save it, which encrypts its password with the new key. Under **Settings**, also save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
 5. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved in step 4 then needs its password again.
 
 If you replace the key because someone may have seen it, also change the passwords of the databases.
