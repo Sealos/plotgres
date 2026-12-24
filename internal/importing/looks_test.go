@@ -156,6 +156,19 @@ func TestTables(t *testing.T) {
 	}
 }
 
+// Without a host, a link would lead to a page of Plotgres that does not exist.
+func TestLinksToPagesOfTheOtherProduct(t *testing.T) {
+	for name, q := range map[string]*foundQuestion{
+		"Metabase": metabaseChart(t, "table", `{"table.columns": [{"name": "id", "enabled": true}], "column_settings": {"[\"name\",\"id\"]": {"view_as": "link", "link_url": "/question/12?id={{id}}", "column_title": "Order"}}}`, "id"),
+		"Redash":   redashChart(t, "TABLE", `{"columns": [{"name": "id", "title": "Order", "displayAs": "link", "linkUrlTemplate": "/queries/12?p_id={{ @ }}"}]}`),
+	} {
+		q.says(t, `links in the column "id" are left out`)
+		if columns := q.Visualization.Columns; len(columns) != 1 || columns[0].Link != nil || columns[0].Label != "Order" {
+			t.Errorf("%s: the columns are %+v", name, columns)
+		}
+	}
+}
+
 func TestMaps(t *testing.T) {
 	points := metabaseChart(t, "map", `{"map.type": "pin", "map.latitude_column": "lat", "map.longitude_column": "lng"}`, "name", "lat", "lng")
 	if v := points.Visualization; v.Type != questions.Map || *v.LatitudeColumn != "lat" || *v.LongitudeColumn != "lng" || lines(v) != "map, name" || len(points.Notes) > 0 {

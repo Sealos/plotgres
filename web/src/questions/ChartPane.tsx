@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useMemo, useState } from "react";
 
+import type { TableColumn } from "../api/types";
 import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
@@ -27,10 +28,12 @@ interface ChartPaneProps {
   /** What was chosen. Until then, the result decides. */
   chart: NamedChartSpec | undefined;
   onChange: (chart: NamedChartSpec) => void;
+  /** The settings of the table behind the chart. */
+  columns: readonly TableColumn[];
 }
 
 /** A chart with its settings beside it. */
-export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
+export function ChartPane({ result, label, chart, onChange, columns }: ChartPaneProps) {
   const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
   const wide = useWide();
   const [open, setOpen] = useState(false);
@@ -54,7 +57,7 @@ export function ChartPane({ result, label, chart, onChange }: ChartPaneProps) {
         <Details result={result} spec={spec} onChange={onChange} />
       </form>
       <div className={styles.chart}>
-        <Chart result={result} spec={spec} label={label} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
+        <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
       </div>
     </div>
   );

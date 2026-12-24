@@ -21,7 +21,7 @@ function show(rows = orders) {
   let latest: NamedChartSpec | undefined;
   function Page() {
     const [chart, setChart] = useState<NamedChartSpec>();
-    return <ChartPane result={rows} label="Orders" chart={chart} onChange={(next) => { latest = next; setChart(next); }} />;
+    return <ChartPane result={rows} label="Orders" chart={chart} columns={[]} onChange={(next) => { latest = next; setChart(next); }} />;
   }
   render(<Page />);
   return () => toVisualization(latest, tableVisualization);

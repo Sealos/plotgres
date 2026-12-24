@@ -154,7 +154,7 @@ export function QuestionView({
         view={view}
         onViewChange={setView}
         table={(result) => <TablePane result={result} label={`Result of ${question.name}`} settings={question.visualization.columns} open={false} onChange={() => undefined} />}
-        chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
+        chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} columns={question.visualization.columns} />}
         actions={
           <>
             {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
