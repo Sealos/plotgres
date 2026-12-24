@@ -275,7 +275,8 @@ func (s *Service) checkPasswordLink(w http.ResponseWriter, r *http.Request) {
 }
 
 // choosePassword does not sign in: the browser may have the session of someone
-// else, such as the administrator who made the link.
+// else, such as the administrator who made the link. The page signs in afterwards, with the
+// password, and so with every check that belongs to that.
 func (s *Service) choosePassword(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Token    string `json:"token"`

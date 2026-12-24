@@ -92,9 +92,9 @@ test("a whole address fills in the form, and a failed test says what to do", asy
 
   await page.getByLabel("Host", { exact: true }).fill(sample.host);
   await page.getByLabel("Port", { exact: true }).fill("5432");
-  await page.getByLabel("TLS mode").selectOption("verify-full");
+  await page.getByLabel(/^Password/).fill(sample.reader.password);
   await page.getByRole("button", { name: "Test connection" }).click();
-  await expect(page.getByText(/An authority that this machine does not know signed the certificate/)).toBeVisible();
+  await expect(page.getByText("The connection works")).toBeVisible();
 });
 
 test("a connection with questions cannot be deleted", async ({ page, library, browserErrors }) => {

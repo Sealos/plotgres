@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { UserAccount } from "../api/types";
 import { routes } from "../routes";
@@ -28,7 +28,8 @@ function openAt(path: string, answers: Record<string, unknown> = {}) {
     if (method !== "GET") {
       changes.push([request, body === undefined ? undefined : JSON.parse(body as string)]);
     }
-    const answer = all[request];
+    const known = all[request];
+    const answer: unknown = typeof known === "function" ? (known as () => unknown)() : known;
     return Promise.resolve(answer instanceof Response ? answer.clone() : answer === undefined ? new Response(null, { status: 204 }) : Response.json(answer));
   }));
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
@@ -256,6 +257,54 @@ it("chooses a password with a link", async () => {
   press("Save password");
   expect(await screen.findByRole("heading", { name: "Your password is saved" })).toBeDefined();
   expect(changes.at(-1)).toEqual(["POST /api/password-link", { token: "secret-token", password: "four unrelated words" }]);
+});
+
+describe("whoever chose a password", () => {
+  const refuse = (status: number, code: string) => () => Response.json({ error: { code, message: `It says ${code}.` } }, { status });
+  async function choose(answers: Record<string, unknown>) {
+    const changes = openAt("/choose-password#secret-token", {
+      "GET /api/account": refuse(401, "sign_in_required"),
+      "POST /api/password-link/check": { name: "Bo", email: "bo@example.com" },
+      ...answers,
+    });
+    await screen.findByLabelText("New password");
+    type("New password", "four unrelated words");
+    press("Save password");
+    return changes;
+  }
+  const signIn = ["POST /api/session", { email: "bo@example.com", password: "four unrelated words" }];
+
+  it("is signed in", async () => {
+    let isIn = false;
+    const changes = await choose({
+      "GET /api/account": () => (isIn ? Response.json(bo) : refuse(401, "sign_in_required")()),
+      "POST /api/session": () => {
+        isIn = true;
+        return Response.json(bo);
+      },
+    });
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeDefined();
+    expect(changes.slice(1)).toEqual([["POST /api/password-link", { token: "secret-token", password: "four unrelated words" }], signIn]);
+  });
+
+  it("still needs the second factor", async () => {
+    const changes = await choose({ "POST /api/session": refuse(401, "second_factor_required") });
+    expect(await screen.findByRole("heading", { name: "Enter your code" })).toBeDefined();
+    expect(screen.getByLabelText(/code/i)).toBeDefined();
+    expect(changes.at(-1)).toEqual(signIn);
+  });
+
+  it("learns why it does not work, for example if the account was deactivated meanwhile", async () => {
+    await choose({ "POST /api/session": refuse(401, "invalid_credentials") });
+    expect(await screen.findByRole("heading", { name: "Your password is saved" })).toBeDefined();
+    expect(screen.getByText("It says invalid_credentials.")).toBeDefined();
+  });
+
+  it("does not take the place of somebody else at this browser", async () => {
+    const changes = await choose({ "GET /api/account": ada });
+    expect(await screen.findByRole("heading", { name: "Your password is saved" })).toBeDefined();
+    expect(changes.at(-1)?.[0]).toBe("POST /api/password-link");
+  });
 });
 
 it("disconnects the providers with a link for a forgotten password, unless told otherwise", async () => {

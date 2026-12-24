@@ -12,11 +12,12 @@ export async function elsewhere(browser: Browser) {
   return { page: await context.newPage(), [Symbol.asyncDispose]: () => context.close() };
 }
 
+/** Opens a link where nobody is signed in. Whoever chose a password is signed in then. */
 export async function choosePassword(page: Page, link: string, chosen: string) {
   await page.goto(link);
   await page.getByLabel("New password", { exact: true }).fill(chosen);
   await page.getByRole("button", { name: "Save password" }).click();
-  await expect(page.getByRole("heading", { name: "Your password is saved" })).toBeFocused();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 }
 
 export async function signInOnPage(page: Page, email: string, given: string) {
