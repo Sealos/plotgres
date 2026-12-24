@@ -102,7 +102,8 @@ describe("the dialog", () => {
     };
     fireEvent.change(await within(dialog).findByLabelText("Run it"), { target: { value: "weekly" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^Time zone:/ }));
-    fireEvent.click(await within(dialog).findByRole("option", { name: /^Europe\/Rome/ }));
+    fireEvent.change(await within(dialog).findByRole("combobox", { name: "Search time zones" }), { target: { value: "rome" } });
+    fireEvent.click(within(dialog).getByRole("option", { name: /^Europe\/Rome/ }));
     expect(within(dialog).getByText("Every weekday at 07:00, Europe/Rome")).toBeDefined();
     for (const day of ["Tuesday", "Wednesday", "Thursday", "Friday", "Monday"]) {
       fireEvent.click(within(dialog).getByLabelText(day));
