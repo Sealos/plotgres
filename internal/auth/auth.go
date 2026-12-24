@@ -108,6 +108,7 @@ func (s *Service) Routes() []server.Route {
 
 		{Method: http.MethodGet, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.listMappings)},
 		{Method: http.MethodPost, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.createMapping)},
+		{Method: http.MethodGet, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.getMapping)},
 		{Method: http.MethodPut, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateMapping)},
 		{Method: http.MethodDelete, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteMapping)},
 		{Method: http.MethodPut, Path: "/api/group-settings", Access: server.Administrator, Handler: http.HandlerFunc(s.putGroupSettings)},

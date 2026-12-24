@@ -15,7 +15,8 @@ import (
 // is beside each element.
 const darkColors = `<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><style>` +
 	`@media (prefers-color-scheme:dark){body{background:#1f1e1a!important;color:#eceadf!important}.ink{color:#eceadf!important}` +
-	`.quiet{color:#b0ac9b!important}.line,.line td,.line th{border-color:#45423a!important}}</style>`
+	`.quiet{color:#b0ac9b!important}.red{background:#3d221f!important}.orange{background:#40270f!important}.green{background:#1c3424!important}` +
+	`.blue{background:#1d2d47!important}.gray{background:#38342e!important}.cell-link{color:#fbe38e!important}.line,.line td,.line th{border-color:#45423a!important}}</style>`
 
 func headOf(m delivery.Message) string {
 	if len(m.Sections) == 0 {
@@ -55,7 +56,13 @@ func writeSection(b *strings.Builder, s delivery.Section) {
 	}
 	for _, f := range s.Figures {
 		b.WriteString(`<div style="display:inline-block;margin:0 32px 8px 0;vertical-align:top"><div class="quiet" style="color:#6b6759;font-size:14px">` +
-			html.EscapeString(f.Name) + `</div><div style="font-size:30px;line-height:1.25;font-weight:600">` + html.EscapeString(f.Value) + `</div>`)
+			html.EscapeString(f.Name) + `</div><div`)
+		ground := ""
+		if color := grounds[f.Look.Color]; color != "" {
+			b.WriteString(` class="` + f.Look.Color + `"`)
+			ground = ";padding:0 6px;background:" + color
+		}
+		b.WriteString(` style="font-size:30px;line-height:1.25;font-weight:600` + ground + `">` + valueOf(f.Value, f.Look) + `</div>`)
 		if f.Detail != "" {
 			b.WriteString(`<div class="quiet" style="color:#6b6759;font-size:14px">` + html.EscapeString(f.Detail) + `</div>`)
 		}
@@ -141,19 +148,34 @@ func writeTrend(b *strings.Builder, trend string) {
 	b.WriteString("</tr></table>")
 }
 
+// grounds are the colours of cells and figures, the same as in the app. The class changes them on a dark ground.
+var grounds = map[string]string{"red": "#fbe9e6", "orange": "#fde8d8", "green": "#e2f1e6", "blue": "#e1ebfb", "gray": "#e6e3db"}
+
+// valueOf is a value with its link, if it has one.
+func valueOf(text string, look delivery.Look) string {
+	if look.Address == "" {
+		return html.EscapeString(text)
+	}
+	return `<a class="cell-link" style="color:#6b5200" href="` + html.EscapeString(look.Address) + `">` + html.EscapeString(text) + `</a>`
+}
+
 func writeTable(b *strings.Builder, t *delivery.Table) {
-	cell := func(name, text string, right bool) {
+	cell := func(name, text string, right bool, look delivery.Look) {
 		b.WriteString("<" + name)
+		if ground := grounds[look.Color]; ground != "" {
+			b.WriteString(` class="` + look.Color + `" bgcolor="` + ground + `"`)
+		}
 		if right {
 			b.WriteString(` align="right" nowrap`)
 		} else if name == "th" {
 			b.WriteString(` align="left"`)
 		}
-		b.WriteString(` style="border-top:1px solid #e3decd">` + html.EscapeString(text) + "</" + name + ">")
+		b.WriteString(` style="border-top:1px solid #e3decd">`)
+		b.WriteString(valueOf(text, look) + "</" + name + ">")
 	}
 	b.WriteString(`<div style="overflow-x:auto"><table class="line" cellpadding="6" cellspacing="0" style="font-size:14px;line-height:1.4"><tr valign="bottom">`)
 	for _, column := range t.Columns {
-		cell("th", column.Name, column.Right)
+		cell("th", column.Name, column.Right, delivery.Look{})
 	}
 	if len(t.Bars) > 0 {
 		b.WriteString(`<td width="120" style="border-top:1px solid #e3decd"></td>`)
@@ -162,7 +184,11 @@ func writeTable(b *strings.Builder, t *delivery.Table) {
 	for i, row := range t.Rows {
 		b.WriteString(`<tr valign="top">`)
 		for c, text := range row {
-			cell("td", text, t.Columns[c].Right)
+			var look delivery.Look
+			if i < len(t.Looks) {
+				look = t.Looks[i][c]
+			}
+			cell("td", text, t.Columns[c].Right, look)
 		}
 		if i < len(t.Bars) {
 			b.WriteString(`<td width="120" valign="middle" style="border-top:1px solid #e3decd">`)

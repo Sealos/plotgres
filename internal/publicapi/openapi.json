@@ -976,6 +976,10 @@
             },
             "type": "array"
           },
+          "id": {
+            "description": "What the link of a column of a table calls it.",
+            "type": "string"
+          },
           "label": {
             "description": "What people read in place of the name.",
             "type": "string"
@@ -1009,6 +1013,7 @@
         },
         "required": [
           "default_value",
+          "id",
           "label",
           "name",
           "type"
@@ -1068,6 +1073,27 @@
           "columns",
           "references"
         ],
+        "type": "object"
+      },
+      "goal": {
+        "properties": {
+          "column": {
+            "description": "A column of the result with the number for each place.",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it is, such as Target. Without one it is Goal, or the name of the column.",
+            "type": "string"
+          },
+          "right_axis": {
+            "description": "Whether it belongs to the right axis.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The same number everywhere. Give either this or a column.",
+            "type": "number"
+          }
+        },
         "type": "object"
       },
       "itemReference": {
@@ -1950,6 +1976,10 @@
       },
       "series": {
         "properties": {
+          "as_line": {
+            "description": "Only for bar: draws this series as a line over the bars of the others.",
+            "type": "boolean"
+          },
           "color": {
             "description": "A place in the palette, from 1 to 8. Without one, it is chosen.",
             "type": "integer"
@@ -1960,6 +1990,10 @@
           },
           "label": {
             "type": "string"
+          },
+          "right_axis": {
+            "description": "Gives this series a second axis, on the right. Only for another unit than that of the others, such as % beside €: where lines on two axes meet says nothing. For line, area and bar. In a bar chart it needs as_line too. Set right_title and the right_number_ settings with it.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2086,8 +2120,159 @@
         ],
         "type": "object"
       },
+      "tableColor": {
+        "properties": {
+          "color": {
+            "enum": [
+              "red",
+              "orange",
+              "green",
+              "blue",
+              "gray"
+            ],
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "equals",
+              "not_equals",
+              "less",
+              "less_or_equal",
+              "greater",
+              "greater_or_equal",
+              "contains",
+              "is_empty"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "operator"
+        ],
+        "type": "object"
+      },
+      "tableColumn": {
+        "properties": {
+          "colors": {
+            "description": "The first rule that is true for a value gives it its colour.",
+            "items": {
+              "$ref": "#/components/schemas/tableColor"
+            },
+            "type": "array"
+          },
+          "column": {
+            "description": "The name in the result.",
+            "type": "string"
+          },
+          "date_style": {
+            "enum": [
+              "auto",
+              "iso",
+              "short",
+              "long",
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "decimals": {
+            "type": "integer"
+          },
+          "hidden": {
+            "description": "Whoever may open the question can still read its values.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "What people read in place of the name.",
+            "type": "string"
+          },
+          "link": {
+            "$ref": "#/components/schemas/tableLink",
+            "description": "Where the values lead."
+          },
+          "number_prefix": {
+            "type": "string"
+          },
+          "number_style": {
+            "enum": [
+              "auto",
+              "plain",
+              "compact",
+              "percent"
+            ],
+            "type": "string"
+          },
+          "number_suffix": {
+            "type": "string"
+          },
+          "width": {
+            "description": "In pixels, from 48 to 1200.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "type": "object"
+      },
+      "tableFilter": {
+        "properties": {
+          "column": {
+            "description": "The column with the value.",
+            "type": "string"
+          },
+          "filter_id": {
+            "description": "The identifier of a filter of the dashboard. One that was deleted is missing, and the link does not work.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "type": "object"
+      },
+      "tableLink": {
+        "properties": {
+          "dashboard_id": {
+            "type": "string"
+          },
+          "filters": {
+            "description": "The filters of the dashboard that get a value of the row.",
+            "items": {
+              "$ref": "#/components/schemas/tableFilter"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "url",
+              "dashboard"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Starts with https://, http:// or /, with values of the row behind the host, as in https://example.org/{{id}}. Without it, the value of the column is the address.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "visualization": {
         "properties": {
+          "columns": {
+            "description": "How a table shows its columns, in this order. A column that is left out looks as usual, and follows the one before it in the result.",
+            "items": {
+              "$ref": "#/components/schemas/tableColumn"
+            },
+            "type": "array"
+          },
           "combine": {
             "description": "What becomes of several rows for the same place of a chart with groups or of a pivot.",
             "enum": [
@@ -2117,6 +2302,13 @@
           "decimals": {
             "type": "integer"
           },
+          "goals": {
+            "description": "Up to 4 goals or limits, as lines across a line, area, bar or scatter chart.",
+            "items": {
+              "$ref": "#/components/schemas/goal"
+            },
+            "type": "array"
+          },
           "group_column": {
             "description": "Splits the values into one series for each of its values. For a pivot, it has the columns.",
             "type": "string"
@@ -2137,6 +2329,28 @@
           "number_suffix": {
             "type": "string"
           },
+          "right_decimals": {
+            "type": "integer"
+          },
+          "right_number_prefix": {
+            "type": "string"
+          },
+          "right_number_style": {
+            "enum": [
+              "auto",
+              "plain",
+              "compact",
+              "percent"
+            ],
+            "type": "string"
+          },
+          "right_number_suffix": {
+            "type": "string"
+          },
+          "right_title": {
+            "description": "The name of the right axis. Without one, it has the names of its series.",
+            "type": "string"
+          },
           "series": {
             "description": "The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts.",
             "items": {
@@ -2149,6 +2363,10 @@
           },
           "show_legend": {
             "description": "True unless you say otherwise.",
+            "type": "boolean"
+          },
+          "show_shading": {
+            "description": "Only for pivot: shades each cell by its value, as a heat map.",
             "type": "boolean"
           },
           "show_totals": {

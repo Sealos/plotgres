@@ -4,13 +4,13 @@ import { toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSummary, Named } from "../api/types";
 import type { Resource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
-import { accessNames } from "../connections/access";
+import { givenLevels } from "../connections/access";
 import { useSession } from "../session/session";
 import type { Role } from "../shell/navigation";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
 import { roleOptions } from "../users/users";
 import { type GroupMapping, type GroupProvider, groupsPath } from "./groups";
-import styles from "./settings.module.css";
+import styles from "./groups.module.css";
 
 interface GroupDialogProps {
   open: boolean;
@@ -25,7 +25,7 @@ interface GroupDialogProps {
 /** What a group at a sign-in provider gives. */
 export function GroupDialog({ open, connections, ...props }: GroupDialogProps) {
   return (
-    <Dialog open={open} title={props.mapping === undefined ? "Add a group" : `What “${props.mapping.group}” gives`} onClose={props.onClose}>
+    <Dialog open={open} title={props.mapping === undefined ? "Add a group of a sign-in provider" : `What “${props.mapping.group}” gives`} onClose={props.onClose}>
       {/* Saving replaces the whole access, so nobody can do it before all of it is there. */}
       <ResourceView resource={connections.error === undefined ? connections : { ...connections, data: undefined }} loading="Loading the connections" failed="The connections could not be loaded, so the group cannot be changed now">
         {({ connections: items }) => <GroupForm {...props} connections={withMapped(items, props.mapping)} />}
@@ -40,7 +40,7 @@ const withMapped = (connections: readonly Named[], mapping: GroupMapping | undef
   ...(mapping?.access ?? []).filter(({ connection_id: id }) => !connections.some((one) => one.id === id)).map(({ connection_id: id, name }) => ({ id, name })),
 ];
 
-const levels = [{ value: "", label: "Nothing" }, ...(["view", "explore", "sql"] as const).map((value) => ({ value, label: accessNames[value] }))];
+const levels = [{ value: "", label: "Nothing" }, ...givenLevels];
 
 const errorFields = {
   invalid_group: "group", group_taken: "group", invalid_provider: "provider", invalid_role: "role", administrators_not_allowed: "role", last_administrator: "role", role_from_environment: "role",

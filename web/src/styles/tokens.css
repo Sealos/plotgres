@@ -58,6 +58,8 @@
   --color-success-soft: light-dark(#e2f1e6, #1c3424);
   --color-warning: light-dark(#a04400, #ffa25c);
   --color-warning-soft: light-dark(#fde8d8, #40270f);
+  /* Only a ground, for cells of a table. */
+  --color-info-soft: light-dark(#e1ebfb, #1d2d47);
   --color-danger: light-dark(#a92318, #ff9d8f);
   --color-danger-hover: light-dark(#8a1a11, #ffb5aa);
   --color-danger-soft: light-dark(#fbe9e6, #3d221f);

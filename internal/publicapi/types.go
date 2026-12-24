@@ -121,6 +121,7 @@ type dashboardList struct {
 }
 
 type filter struct {
+	ID           string          `json:"id" input:"-" doc:"What the link of a column of a table calls it."`
 	Name         string          `json:"name" doc:"What the filters of a run call it."`
 	Label        string          `json:"label" input:"optional" doc:"What people read in place of the name."`
 	Type         parameters.Type `json:"type" doc:"The same as that of the parameters that get its value."`
@@ -164,7 +165,7 @@ func (s *Service) dashboardOf(d dashboards.View) dashboard {
 	body := dashboard{dashboardItem: dashboardItemOf(d.Summary), Version: d.Version, Filters: []filter{}, Tabs: append([]string{}, d.Tabs...), Cards: []card{},
 		RefreshSeconds: d.RefreshSeconds, FolderID: d.FolderID, URL: s.origin + "/dashboards/" + d.ID}
 	for _, f := range d.Filters {
-		body.Filters = append(body.Filters, filter{f.Name, f.Label, f.Type, f.DefaultValue, severalOf(f.Multiple, f.DefaultValues, f.Choices)})
+		body.Filters = append(body.Filters, filter{f.ID, f.Name, f.Label, f.Type, f.DefaultValue, severalOf(f.Multiple, f.DefaultValues, f.Choices)})
 	}
 	for _, c := range d.Cards {
 		shown := card{ID: c.ID, Kind: c.Kind, Status: c.Status, Title: c.Title, Parameters: c.Parameters, Place: cardPlace(c.Place), TextFormat: string(c.Format)}
@@ -300,8 +301,9 @@ type errorDetail struct {
 
 // enums has the texts that a type can have.
 var enums = map[reflect.Type][]string{
-	reflect.TypeFor[access.Level]():   {string(access.View), string(access.Explore), string(access.SQL)},
-	reflect.TypeFor[questions.Kind](): {string(questions.KindSQL), string(questions.KindBuilder)},
+	reflect.TypeFor[access.Level]():        {string(access.View), string(access.Explore), string(access.SQL)},
+	reflect.TypeFor[questions.ChartType](): questions.ChartTypes(),
+	reflect.TypeFor[questions.Kind]():      {string(questions.KindSQL), string(questions.KindBuilder)},
 	reflect.TypeFor[catalog.Kind](): {string(catalog.KindTable), string(catalog.KindPartitionedTable), string(catalog.KindView),
 		string(catalog.KindMaterializedView), string(catalog.KindForeignTable)},
 	reflect.TypeFor[parameters.Type](): {string(parameters.Text), string(parameters.Integer), string(parameters.Number), string(parameters.Boolean),

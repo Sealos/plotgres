@@ -132,6 +132,7 @@ func (q Question) For(level access.Level) Question {
 	q.Access = level
 	if !level.Allows(q.Kind.Editing()) {
 		q.SQL, q.Definition = nil, nil
+		q.Visualization.Columns = withoutBrokenLinks(q.Visualization.Columns)
 	}
 	if !level.Allows(access.Explore) { // The names of tables are not for everybody.
 		q.Parameters = slices.Clone(q.Parameters)
@@ -214,7 +215,8 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	withOptional := map[string]string{}
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
 		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
-		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
+		q.Parameters = []parameters.Parameter{}
+		q.Visualization.Series, q.Visualization.Goals, q.Visualization.Columns = []Series{}, []Goal{}, []Column{}
 		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		found[q.ID] = q
 		if optional != nil {
@@ -261,7 +263,13 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 			}
 		}
 	}
-	return found, findSeries(ctx, db, ids, found)
+	if err := findSeries(ctx, db, ids, found); err != nil {
+		return nil, err
+	}
+	if err := findGoals(ctx, db, ids, found); err != nil {
+		return nil, err
+	}
+	return found, findColumns(ctx, db, ids, found)
 }
 
 // Open returns a question that the user may see and run, and their level on its
@@ -728,6 +736,9 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			}
 			savedID, err := write(ctx, tx, in)
 			if err != nil {
+				return err
+			}
+			if err := checkLinks(ctx, tx, savedID, in.Visualization.Columns); err != nil {
 				return err
 			}
 			if err := writeParts(ctx, tx, savedID, in); err != nil {

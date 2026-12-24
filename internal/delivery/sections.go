@@ -48,6 +48,8 @@ type Figure struct {
 	Name   string
 	Value  string
 	Detail string
+	// Look is that of the value. Only an email shows it, as for a table.
+	Look Look
 }
 
 // Table has the first rows of a result. No cell has a line break.
@@ -56,6 +58,9 @@ type Table struct {
 	Rows    [][]string
 	// Bars has a part of 1 for each row, to compare them at a glance. It can be empty.
 	Bars []float64
+	// Looks has a link or a colour for some cells. If it is not empty, it has one for each cell of Rows. Only an email
+	// shows them.
+	Looks [][]Look
 	// Total is how many rows the result has, and HiddenColumns how many columns are not here.
 	Total         int64
 	HiddenColumns int
@@ -67,6 +72,14 @@ type Table struct {
 	// Later is how many rows come from the first one after now on, so that they are not the latest. They are at the end of Rows, or
 	// left out if there is no room for all.
 	Later int64
+}
+
+// Look is what a cell or a figure has beside its text.
+type Look struct {
+	// Address is complete, with http or https, or empty.
+	Address string
+	// Color is that of a rule for the column, such as red, or empty.
+	Color string
 }
 
 // shown returns the rows for a channel that has room for this many.

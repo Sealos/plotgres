@@ -92,7 +92,7 @@ export default defineConfig({
   server: {
     port: Number(process.env.PLOTGRES_DEV_WEB_PORT ?? "5173"),
     strictPort: true,
-    proxy: { "/api": backend, "/healthz": backend, "/readyz": backend },
+    proxy: { "/api": backend, "/healthz": backend, "/readyz": backend, "/.well-known": backend },
   },
   test: {
     environment: "jsdom",

@@ -15,6 +15,11 @@ export interface ApiSettings {
   /** After how many days without a sign-in the tokens of people without a password pause. 0 is never. */
   sign_in_days: number;
   sign_in_days_source: Source;
+  /** The hosts whose applications people can connect to the MCP server by signing in. */
+  application_hosts: readonly string[];
+  application_hosts_source: Source;
+  /** Whether the public address of the server allows that. */
+  can_sign_in: boolean;
   /** Whether a new service token needs the password of the administrator. */
   needs_password: boolean;
 }
@@ -41,6 +46,8 @@ export interface Token {
   user: Named | null;
   /** Only of a service token. */
   role: Role | null;
+  /** The host of the application that got it when its person signed in. null for a token that somebody made. */
+  application: string | null;
   grants: readonly { connection: Named; access: AccessLevel }[];
   created_by: Named | null;
   created_at: string;
@@ -50,6 +57,8 @@ export interface Token {
   /** When it pauses unless its person signs in before. null if that never happens. */
   pauses_at: string | null;
   paused: boolean;
+  /** Whether it is of an application whose host is not allowed any more. */
+  stopped: boolean;
   /** Whether its person has something from groups of a provider, which a sign-in with a password would end. */
   has_groups: boolean;
 }
@@ -57,6 +66,8 @@ export interface Token {
 export interface OwnTokens {
   enabled: boolean;
   mcp: boolean;
+  /** The hosts whose applications can connect by signing in now. */
+  application_hosts: readonly string[];
   max_days: number;
   /** Whether a new token needs the password of the person. */
   needs_password: boolean;
@@ -71,6 +82,28 @@ export interface TokenPage {
 export interface CreatedToken {
   token: Token;
   secret: string;
+}
+
+/** For people who can sign in again in two ways. */
+export const throughProvider = "Do it through your provider: a password ends what your groups give you, also for your tokens.";
+
+/** What an application asks a person for, and who it is. */
+export interface AskedAccess {
+  name: string;
+  host: string;
+  /** Whether the answer goes to a program on this computer, which could be any. */
+  on_computer: boolean;
+  scopes: readonly string[];
+  max_days: number;
+  needs_password: boolean;
+  /** Whether the person has to sign in again before they can agree. */
+  paused: boolean;
+  /** Whether the person has something from groups, which a sign-in with a password ends. */
+  has_groups: boolean;
+  /** Why nobody can agree, for whoever makes the application. */
+  problem: string | null;
+  /** Leads back to the application, without anything allowed. */
+  decline_url: string;
 }
 
 export const apiSettingsPath = "/api/api-settings";

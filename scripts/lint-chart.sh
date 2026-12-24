@@ -152,6 +152,15 @@ refuses 'a Slack webhook at another host' 'hooks.slack.com' "${webhook[@]}" --se
 refuses 'a Slack token of another kind' 'starts with xoxb-' "${slack[@]}" --set slack.botToken=xoxp-hunter2
 refuses 'a Slack token as the file' 'absolute path' "${slack[@]}" --set slack.botToken=,slack.botTokenFile=xoxb-hunter2
 refuses 'Slack without a public URL' 'needs settings.publicUrl' "${slack[@]}" --set settings.publicUrl=
+list='Sales=https://example.com/hunter2'
+hooks=("${minimal[@]}" --set settings.publicUrl=https://plotgres.example.com --set-string "teams.webhooks=$list,webhooks.addresses=$list,webhooks.signingSecrets=Sales=whsec_hunter2")
+contains 'works without the values of Teams and webhooks' 'kind: Deployment' "${minimal[@]}" --set teams=null,webhooks=null
+contains 'puts the addresses for Teams into the Secret' "PLOTGRES_TEAMS_WEBHOOKS: $(printf %s "$list" | base64)" "${hooks[@]}"
+contains 'puts the signing secrets into the Secret' "PLOTGRES_WEBHOOK_SECRETS: $(printf Sales=whsec_hunter2 | base64)" "${hooks[@]}"
+refuses 'webhooks without signing secrets' 'belong together' "${hooks[@]}" --set-string webhooks.signingSecrets=
+refuses 'two lists for Teams' 'only one of teams.webhooks' "${hooks[@]}" --set teams.webhooksFile=/run/teams
+refuses 'an address as the file' 'absolute path' "${hooks[@]}" --set-string "teams.webhooks=,teams.webhooksFile=$list"
+refuses 'webhooks without a public URL' 'need settings.publicUrl' "${hooks[@]}" --set settings.publicUrl=
 refuses 'two Slack channels as one' 'channels' "${slack[@]}" --set 'slack.channels={a b}'
 
 # An upgrade with --reuse-values renders the new templates with the values of the old

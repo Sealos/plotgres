@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -67,17 +68,19 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 		return delivery.Message{}, fmt.Errorf("lock what a message is about: %w", err)
 	}
 	var (
-		name   string
-		board  string
-		count  int
-		owner  server.User
-		wanted bool
+		reportID string
+		name     string
+		ranAt    time.Time
+		board    string
+		count    int
+		owner    server.User
+		wanted   bool
 	)
 	// A statement of its own, which sees what others did until the locks were free.
 	err = tx.QueryRow(ctx, `
-		SELECT r.name, r.dashboard_id::text, k.parts, u.id::text, u.name, u.role,
+		SELECT r.schedule_id::text, r.name, k.ran_at, r.dashboard_id::text, k.parts, u.id::text, u.name, u.role,
 			u.active AND s.paused_at IS NULL AND s.suspended_at IS NULL AND s.owner_id = k.owner_id
-				-- Whether there are files does not matter to Slack, which never gets any.
+				-- Whether there are files matters only to email. The other channels never get any.
 				AND ($2 <> 'email' OR k.files = r.include_files)
 				AND EXISTS (SELECT FROM plotgres.report_destinations d WHERE d.report_id = k.report_id AND d.channel = $2 AND d.recipient = $3)
 				AND NOT EXISTS (SELECT FROM plotgres.deliveries n JOIN plotgres.report_runs later ON later.id = n.subject_id
@@ -87,7 +90,7 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 		JOIN plotgres.schedules s ON s.id = k.report_id
 		JOIN plotgres.users u ON u.id = s.owner_id
 		WHERE k.id = $1`, about.SubjectID, about.To.Channel, about.To.Recipient).
-		Scan(&name, &board, &count, &owner.ID, &owner.Name, &owner.Role, &wanted)
+		Scan(&reportID, &name, &ranAt, &board, &count, &owner.ID, &owner.Name, &owner.Role, &wanted)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !wanted {
 		return delivery.Message{}, delivery.ErrObsolete
 	}
@@ -98,7 +101,9 @@ func (s *Service) compose(ctx context.Context, tx pgx.Tx, about delivery.Request
 	if err != nil {
 		return delivery.Message{}, err
 	}
-	return s.message(name, owner.Name, parts), nil
+	m := s.message(name, owner.Name, parts)
+	m.About = &delivery.About{Kind: delivery.Report, ID: reportID, Name: name, Time: ranAt}
+	return m, nil
 }
 
 // read returns what a run found, if its owner may still see all of it.
