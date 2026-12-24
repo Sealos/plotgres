@@ -35,7 +35,7 @@ Each way ran on PostgreSQL 14 and 18, directly and through PgBouncer 1.26 in tra
 | | The plan that `debug_print_plan` prints to the person who asks | no key, as long as it is never in a variable. A function in PL/pgSQL with the key in a variable **does show it** |
 | | A role in `pg_read_all_data`, or one that may read files of the server | **reads the key**, so Plotgres refuses such roles |
 | | A function `convert_to(text, text)` that somebody made in `public` before the setup | **got into the function** when the setup ran with the usual search path. The setup now has a search path of its own, and it does not |
-| | A policy or a view that still reads `plotgres.user`, beside the new policy | **gets around it**, so Plotgres refuses the connection |
+| | A policy, a view or a helper function that still reads `plotgres.user`, beside the new policy | **gets around it**, so Plotgres refuses the connection |
 | Every way, also a role for each person | [SQL that somebody else wrote](#what-it-does-not-close) | shows rows to its author |
 | A signed value, as an example for all policies | The estimate of `EXPLAIN` for a value in hidden rows | differs from that of a value that does not exist |
 
@@ -48,19 +48,18 @@ Each way ran on PostgreSQL 14 and 18, directly and through PgBouncer 1.26 in tra
 - Policies compare with `(SELECT plotgres_identity.email())`. It is null if anything is wrong, so a mistake shows no rows.
 - `plotgres.user` is not set on such a connection. Whoever writes SQL can still set it, so nothing may believe it any more.
 - **Plotgres writes the SQL and never runs it.** It has the key and the function. The owner of the database runs it, as another user than that of the connection.
-- **A connection that signs is refused unless it holds**: when it is tested, and each time that a session is opened, which is at least every 30 minutes. The function has to accept a right signature and to refuse wrong ones. No policy or view that the role uses may read `plotgres.user`. The role, and every role that it is a member of in any way, must not:
+- **A connection that signs is refused unless it holds**: when it is tested, and each time that a session is opened, which is at least every 30 minutes. The function has to accept a right signature and to refuse wrong ones. No policy, view or function in the database may read `plotgres.user`, whoever uses it: a view can lead to the policies of others, and nothing records what a function calls. The role, and every role that it is a member of in any way, must not:
   - read or change the keys, or own them, the function or the schema
   - read or write files of the server, or run programs there, also if the connection allows such a role otherwise
   - see the statements of others (`pg_read_all_stats`), because the SQL of the setup has the key
   - own a table with row-level security.
-- Functions that read `plotgres.user` are only a warning when somebody tests the connection. Whether they matter depends on who calls them, which PostgreSQL does not record.
 - The key is stored encrypted, as passwords are, in a table of its own. No answer has it, except the one that makes it.
 
 The function depends on details, which the comment at `identitySetupSQL` lists. Do not write it in another way without the tests beside it.
 
 ## What it guarantees
 
-Nobody can act as someone else in the SQL that they write, also not somebody who knows the password of the database user, or who has a signature of another person. This holds for tables whose policies use the function, and as long as no function that they call believes `plotgres.user`. The rights of PostgreSQL stay the border: whoever owns the database, the key or the server can do everything.
+Nobody can act as someone else in the SQL that they write, also not somebody who knows the password of the database user, or who has a signature of another person. This holds for tables whose policies use the function. A policy that puts the name of the old setting together while it runs would not be found. The rights of PostgreSQL stay the border: whoever owns the database, the key or the server can do everything.
 
 ## What it does not close
 
@@ -99,7 +98,8 @@ All rules of connections that tell the database who runs a query stay as they ar
 ## Consequences
 
 - A person's email in Plotgres decides which rows they see. Whoever can change it, which only administrators can, decides that too.
-- Each connection to a database has a key of its own. The SQL of a new key takes away the one that it replaces, by its identifier, and no other. The key of a connection that is deleted stays in the database until somebody removes it there.
+- Each connection to a database has a key of its own. The SQL of a new key takes away the one that it replaces, by its identifier, and no other. The key of a connection that is deleted stays in the database until somebody removes it there. The audit log has its identifier.
+- One database cannot have a connection that signs and one that uses `plotgres.user`.
 - The conditions are checked when a session is opened. What an administrator of the database changes afterwards counts for sessions that are open only when they are opened again, after 30 minutes at most.
 - Someone who saves a form that was open while somebody else removed the key gets an error, so a connection does not lose the check unnoticed.
 - A new key makes the connection unusable between the SQL and saving, or the other way round. It fails, and shows no wrong rows.

@@ -400,13 +400,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
 			return err
 		}
-		if c.signs() {
-			plain, err := in.plainFunctions(ctx)
-			if err != nil {
-				return err
-			}
-			report.Warnings, report.ChecksIdentity = append(report.Warnings, plain...), true // Connecting tried it.
-		}
+		report.ChecksIdentity = c.signs() // Connecting tried it.
 		return in.checkTimeZone(ctx, c.TimeZone)
 	})
 	if errors.Is(err, ErrTimeZone) {

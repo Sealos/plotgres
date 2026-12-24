@@ -384,10 +384,7 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
       </div>
     );
   }
-  const { serverVersion, checksIdentity = false } = test;
-  // This one is about the policies, and not about what the user may do.
-  const warnings = test.warnings.filter(({ code }) => code !== "plain_identity");
-  const unsafe = test.warnings.filter(({ code }) => code === "plain_identity");
+  const { serverVersion, checksIdentity = false, warnings } = test;
   return (
     <>
       <div className={styles.result} data-tone="success">
@@ -398,15 +395,6 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
           {note}
         </div>
       </div>
-      {unsafe.length > 0 && (
-        <div className={styles.result} data-tone="warning">
-          <Icon name="warning" />
-          <div>
-            <h3>Some rows may not be protected</h3>
-            <ul>{unsafe.map((warning) => <li key={warning.role}>{describeWarning(warning)}</li>)}</ul>
-          </div>
-        </div>
-      )}
       {warnings.length > 0 && (
         <div className={styles.result} data-tone="warning">
           <Icon name="warning" />

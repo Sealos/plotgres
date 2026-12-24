@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 
 	"github.com/jackc/pgx/v5"
 
@@ -133,6 +132,16 @@ func findIdentityKey(ctx context.Context, db access.DB, connectionID string) (*s
 	return &stored, nil
 }
 
+// readIdentityKeyID reads the name of the key again, once the connection is locked. The statement that waited for the
+// lock can have the one from before.
+func readIdentityKeyID(ctx context.Context, tx pgx.Tx, c *record) error {
+	err := tx.QueryRow(ctx, "SELECT "+identityKeyID+" FROM plotgres.connections WHERE id = $1", c.ID).Scan(&c.identityKeyID)
+	if err != nil {
+		return fmt.Errorf("find the name of the identity key: %w", err)
+	}
+	return nil
+}
+
 // saveIdentityKey stores what the request says about the key, for a connection that exists. What it does not send
 // stays, and is encrypted again if the encryption key was replaced.
 func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID string, in *input) error {
@@ -168,13 +177,11 @@ func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID s
 	return nil
 }
 
-// identityChanges are the entries of the audit log about the key. It never has the key.
+// identityChanges is the entry of the audit log about the key. It has only its name, which whoever owns the database
+// needs to remove it there.
 func identityChanges(before, after record) []audit.Change {
-	switch signed, signs := before.identityKeyID != "", after.identityKeyID != ""; {
-	case signed != signs:
-		return []audit.Change{audit.Changed("sign_user_identity", strconv.FormatBool(signed), strconv.FormatBool(signs))}
-	case before.identityKeyID != after.identityKeyID:
-		return []audit.Change{{Field: "identity_key"}}
+	if before.identityKeyID != after.identityKeyID {
+		return []audit.Change{audit.Changed("identity_key", before.identityKeyID, after.identityKeyID)}
 	}
 	return nil
 }

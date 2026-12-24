@@ -338,12 +338,12 @@ With **Let the database check it**, Plotgres signs the email, and a function in 
 4. Choose **Test connection**. It says whether the database checks who runs a query, and what is still missing. Then save.
 
 - **Keep the `SELECT` around the function.** Without it, PostgreSQL checks the signature again for every row, which is hundreds of times slower.
-- **Nothing may read `plotgres.user` any more**, because everyone who writes SQL can set it. Plotgres refuses the connection while a policy or a view that its user can use does, and names it. The test warns about functions that read it: check who uses them.
+- **Nothing may read `plotgres.user` any more**, because everyone who writes SQL can set it. Plotgres refuses the connection while a policy, a view or a function in the database does, and names it. So all connections to this database that tell who runs a query have to change together.
 - Without a right signature the function gives null, so people who use the database in another way see no rows of such a policy. Give them a policy of their own.
 - Plotgres refuses the connection if its user, or a role that this user belongs to, could get the key: by reading its table or the files of the server, by running programs there, or by seeing the statements of others, as with `pg_monitor`. It also refuses an owner of tables with row-level security. [A read-only role](#a-read-only-role-for-your-data) has none of this.
 - Another connection to the same database gets a key of its own, and does not disturb the first one.
 - **To replace the key**, write the SQL again, let the owner run it, and save. In between, the connection does not work. The new SQL takes the old key away. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too.
-- **To remove a key** of a connection that you deleted, or on which you turned this off: `DELETE FROM plotgres_identity.keys WHERE id = '...'`. The settings of a connection show the identifier of its key, and `SELECT id, added_at FROM plotgres_identity.keys` lists all of them. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
+- **To remove a key** of a connection that you deleted, or on which you turned this off: `DELETE FROM plotgres_identity.keys WHERE id = '...'`. The settings of a connection show the identifier of its key, and the audit log has it when a key was added, replaced or removed. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
 
 What it does not cover:
 

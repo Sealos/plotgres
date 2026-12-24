@@ -41,12 +41,11 @@ export type WarningCode =
   | "read_all_stats"
   | "metadata_functions"
   | "metadata_server"
-  | "row_security_owner"
-  | "plain_identity";
+  | "row_security_owner";
 
 export interface ConnectionWarning {
   code: WarningCode;
-  /** The role of the connection, or one it can switch to. For plain_identity, a function. */
+  /** The role of the connection, or one it can switch to. */
   role: string;
 }
 
@@ -73,7 +72,6 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
   metadata_server: (role) =>
     `${role} can read foreign tables that may show the data of a Plotgres, because of their server, schema or columns. Check that they do not.`,
   row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
-  plain_identity: (name) => `The function ${name} reads plotgres.user, which everyone who writes SQL can change. If policies or views depend on it, use plotgres_identity.email() there.`,
 };
 
 export function describeWarning({ code, role }: ConnectionWarning): string {

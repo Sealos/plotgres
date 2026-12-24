@@ -41,13 +41,10 @@ const (
 	// WarnRLSOwner is reported only for connections that expose the user's
 	// identity: a table's owner is exempt from its policies unless forced.
 	WarnRLSOwner WarningCode = "row_security_owner"
-	// WarnPlainIdentity is reported only for connections with an IdentityKey: something still
-	// believes IdentitySetting, which everybody who writes SQL can change.
-	WarnPlainIdentity WarningCode = "plain_identity"
 )
 
 // Warning names a role with a risky ability: the connection's own, or one that
-// it can switch to. For WarnPlainIdentity it is a function.
+// it can switch to.
 type Warning struct {
 	Code WarningCode
 	Role string
@@ -77,7 +74,7 @@ const (
 	RefusedIdentityKey     RefusalReason = "identity_key_differs"
 	RefusedIdentityOpen    RefusalReason = "identity_key_open"
 	RefusedIdentityOwner   RefusalReason = "identity_table_owner"
-	// RefusedIdentityPlain has the policy or view in the place of the role.
+	// RefusedIdentityPlain has the policy, view or function in the place of the role.
 	RefusedIdentityPlain RefusalReason = "identity_plain_setting"
 )
 
@@ -109,7 +106,7 @@ func (e *RefusedError) Error() string {
 	case RefusedIdentityOpen:
 		return fmt.Sprintf("role %q could get the key with which the database checks who runs a query, or give itself that right. "+advice, e.Role)
 	case RefusedIdentityPlain:
-		return fmt.Sprintf("the %s reads plotgres.user, which everyone who writes SQL can change. Use plotgres_identity.email() there", e.Role)
+		return fmt.Sprintf("the %s in this database reads plotgres.user, which everyone who writes SQL can change. Use plotgres_identity.email() there", e.Role)
 	case RefusedIdentityOwner:
 		return fmt.Sprintf("role %q owns tables with row-level security, so it can turn their policies off. "+advice, e.Role)
 	case RefusedVersion:

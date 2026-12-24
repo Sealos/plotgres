@@ -37,7 +37,7 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
 
     await owner.client.query(sql);
     await page.getByRole("button", { name: "Test connection" }).click();
-    await expect(page.getByText(/The policy own_rows of public\.orders reads plotgres\.user/)).toBeVisible();
+    await expect(page.getByText(/The policy own_rows of public\.orders in this database reads plotgres\.user/)).toBeVisible();
     await screenshot(page, "row-security-old-policy");
     await owner.client.query("ALTER POLICY own_rows ON orders USING (owner = (SELECT plotgres_identity.email()))");
     await page.getByRole("button", { name: "Test connection" }).click();

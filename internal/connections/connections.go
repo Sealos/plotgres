@@ -558,6 +558,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			if err := readIdentityKeyID(ctx, tx, &c); err != nil {
+				return err
+			}
 			if in.Password == nil {
 				err = checkBinding(c, in.settings)
 			}
@@ -691,6 +694,9 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			if err := readIdentityKeyID(ctx, tx, &c); err != nil {
+				return err
+			}
 			var questions, archived int
 			if err := tx.QueryRow(ctx, "SELECT count(*), count(archived_at) FROM plotgres.questions WHERE connection_id = $1", id).Scan(&questions, &archived); err != nil {
 				return fmt.Errorf("count questions: %w", err)
@@ -701,7 +707,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connections WHERE id = $1", id); err != nil {
 				return fmt.Errorf("delete connection: %w", err)
 			}
-			return recordEvent(ctx, tx, audit.ConnectionDeleted, c)
+			return recordEvent(ctx, tx, audit.ConnectionDeleted, c, identityChanges(c, record{})...)
 		})
 	}
 	if err != nil {

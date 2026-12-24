@@ -150,11 +150,9 @@ describe("connection form", () => {
     expect(toConnectionInput({ ...signed, identityKey: "" }, signed)).not.toHaveProperty("sign_user_identity");
   });
 
-  it("says apart from the user what still believes the name", () => {
-    setUp({ test: { state: "succeeded", serverVersion: "18.1", checksIdentity: true, warnings: [{ code: "plain_identity", role: "public.who()" }] } });
+  it("says whether the database checks who asks", () => {
+    setUp({ test: { state: "succeeded", serverVersion: "18.1", checksIdentity: true, warnings: [] } });
     expect(screen.getByText(/It checks who runs a query/)).toBeDefined();
-    expect(screen.getByText(/The function public.who\(\) reads plotgres.user/)).toBeDefined();
-    expect(screen.queryByText("This database user can do more than read")).toBeNull();
   });
 
   it("asks for the stored password again when it would go elsewhere", () => {

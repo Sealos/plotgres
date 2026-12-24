@@ -85,10 +85,16 @@ func TestSettingUpTheSignedIdentity(t *testing.T) {
 	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", false)).want(http.StatusOK)
 	has(false)
 
-	audit := a.admin.send("GET", "/api/audit-events", nil).want(http.StatusOK).body
-	if strings.Count(audit, `"sign_user_identity"`) != 4 || strings.Count(audit, `"identity_key"`) != 1 {
-		t.Errorf("the audit log: %s", audit)
+	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "identity_key", again["identity_key"])).want(http.StatusOK)
+	a.admin.send("DELETE", path, nil).want(http.StatusNoContent)
+	// Whoever owns the database learns from this which key to remove.
+	first, second := setup["identity_key_id"], again["identity_key_id"]
+	want := fmt.Sprintf(">%v %v>%v %v> >%v %v> >%v %v>", first, first, second, second, second, second, second, second)
+	if got := scan[string](t, a.metadata, `SELECT string_agg(c.old_value || '>' || c.new_value, ' ' ORDER BY e.occurred_at, e.id)
+		FROM plotgres.audit_events e JOIN plotgres.audit_event_changes c ON c.event_id = e.id WHERE c.field = 'identity_key'`); got != want {
+		t.Errorf("the audit log has %s, want %s", got, want)
 	}
+	audit := a.admin.send("GET", "/api/audit-events", nil).want(http.StatusOK).body
 	for _, secret := range []string{key, again["identity_key"].(string)} {
 		if strings.Contains(audit, secret) || strings.Contains(a.logs.String(), secret) ||
 			strings.Contains(a.admin.send("GET", "/api/connections", nil).body, secret) {

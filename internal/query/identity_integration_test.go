@@ -350,12 +350,20 @@ func TestSignedIdentityIsRefusedIfItWouldNotHold(t *testing.T) {
 		"a view believes anyone": {func(d *database) {
 			d.exec("CREATE VIEW own AS SELECT * FROM orders WHERE owner = current_setting('plotgres.user', true)", "GRANT SELECT ON own TO "+d.reader)
 		}, RefusedIdentityPlain},
-		"a policy for others believes anyone": {func(d *database) {
-			d.exec("CREATE POLICY plain ON orders TO " + d.role("other", "NOLOGIN") + " USING (owner = current_setting('plotgres.user', true))")
+		"a policy for rows that are written believes anyone": {func(d *database) {
+			d.exec("CREATE POLICY plain ON orders FOR INSERT WITH CHECK (owner = current_setting('PlotGres.User'))")
+		}, RefusedIdentityPlain},
+		"a helper of a policy believes anyone": {func(d *database) {
+			d.exec("CREATE FUNCTION me() RETURNS text LANGUAGE plpgsql STABLE AS $$ BEGIN RETURN current_setting('plotgres.user', true); END $$",
+				"CREATE POLICY plain ON orders USING (owner = me())")
+		}, RefusedIdentityPlain},
+		"a helper with a parsed body believes anyone": {func(d *database) {
+			d.exec("CREATE FUNCTION me() RETURNS text LANGUAGE sql STABLE RETURN current_setting('plotgres.user', true)")
+		}, RefusedIdentityPlain},
+		"another setting": {func(d *database) {
+			d.exec("CREATE VIEW own AS SELECT current_setting('plotgres.username', true) AS a, current_setting('myplotgres.user', true) AS b, 'plotgres.user_id'::text AS c")
 		}, ""},
-		"a hidden view believes anyone": {func(d *database) {
-			d.exec("CREATE VIEW own AS SELECT * FROM orders WHERE owner = current_setting('plotgres.user', true)")
-		}, ""},
+		"imports files":   {func(d *database) { d.exec("GRANT EXECUTE ON FUNCTION lo_import(text) TO " + d.reader) }, RefusedIdentityOpen},
 		"no row security": {func(d *database) { d.exec("ALTER ROLE " + d.reader + " BYPASSRLS") }, RefusedIdentity},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -372,35 +380,6 @@ func TestSignedIdentityIsRefusedIfItWouldNotHold(t *testing.T) {
 				t.Errorf("checking: %v, want %q", checkErr, test.want)
 			}
 		})
-	}
-}
-
-func TestSignedIdentityWarnsAboutThePlainSetting(t *testing.T) {
-	t.Parallel()
-	d := signedDatabase(t)
-	m := newManager(t, nil)
-	warned := func() string {
-		report, err := m.Check(t.Context(), d.conn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, w := range report.Warnings {
-			if w.Code == WarnPlainIdentity {
-				return w.Role
-			}
-		}
-		return ""
-	}
-	if got := warned(); got != "" {
-		t.Errorf("without a reason: %s", got)
-	}
-	d.exec("CREATE FUNCTION who() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('plotgres.user', true) $$")
-	if got := warned(); got != "public.who()" {
-		t.Errorf("function: %q", got)
-	}
-	d.conn.IdentityKey = IdentityKey{}
-	if got := warned(); got != "" {
-		t.Errorf("without a key: %s", got)
 	}
 }
 

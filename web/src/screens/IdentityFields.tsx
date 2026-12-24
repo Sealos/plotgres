@@ -86,7 +86,7 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
                   copy="Copy the SQL"
                   copied="The SQL was copied."
                 />
-                <p>Then test the connection, save it, and write the policies like this:</p>
+                <p>Then write the policies like this, test the connection, and save it. Nothing in the database may read <code>plotgres.user</code> any more.</p>
                 <pre className={styles.example}><code>{policy}</code></pre>
               </>
             )}

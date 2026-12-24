@@ -1,12 +1,14 @@
 package query
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -149,6 +151,10 @@ WITH session AS (
 	FROM pg_roles r, session WHERE pg_has_role(session.oid, r.oid, 'MEMBER')
 )`
 
+// importsFiles is for a role that can copy a file of the server into the database, and read it there.
+const importsFiles = `EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname = 'lo_import'
+	AND has_function_privilege(r.oid, p.oid, 'EXECUTE'))`
+
 // identityStateSQL looks at the setup and the roles. Its columns are the first role that can get at the keys or change
 // the function, the first that owns a table with policies, and whether the function is there for the session's role.
 //
@@ -163,31 +169,36 @@ var identityStateSQL = identityRoles + `, setup AS MATERIALIZED (
 	WHERE n.nspname = 'plotgres_identity'
 )
 SELECT ` + firstRole(`r.rolsuper OR r.rolbypassrls OR r.rolreplication OR `+runsPrograms+` OR `+readsFiles+` OR `+writesFiles+`
-		OR `+memberOf("pg_read_all_stats")+` OR EXISTS (SELECT FROM setup s WHERE r.oid IN (s.proowner, s.nspowner, s.relowner)
+		OR `+importsFiles+` OR `+memberOf("pg_read_all_stats")+` OR EXISTS (SELECT FROM setup s WHERE r.oid IN (s.proowner, s.nspowner, s.relowner)
 			OR has_any_column_privilege(r.oid, s.keys, 'SELECT, INSERT, UPDATE') OR has_table_privilege(r.oid, s.keys, 'DELETE, TRUNCATE, TRIGGER'))`) + ", " +
-	firstRole("EXISTS (SELECT FROM pg_class c WHERE c.relrowsecurity AND c.relowner = r.oid)") + `,
+	firstRole("r.oid IN (SELECT c.relowner FROM pg_class c WHERE c.relrowsecurity)") + `,
 	EXISTS (SELECT FROM setup s WHERE has_function_privilege(s.oid, 'EXECUTE') AND has_schema_privilege(s.schema, 'USAGE'))::text`
 
-// plainPattern finds IdentitySetting in the text of an expression.
-const plainPattern = `plotgres\."?user\M`
-
-// plainIdentitySQL finds a policy or a view for the session's role that still believes IdentitySetting. Everyone who
-// writes SQL can change that, so nobody would be kept from the rows of others. Only views that ask for a setting are
-// written out, because there can be many.
-const plainIdentitySQL = identityRoles + `
-SELECT coalesce(
+// plainIdentitySQL finds something in the database that reads IdentitySetting: a policy, a view or a function. Everyone
+// who writes SQL can change that, so nobody would be kept from the rows of others. It does not ask who uses what,
+// because a view can lead to the policies of other people, and nothing records what a function calls. A name that is put together
+// while it runs cannot be found.
+//
+// $1 finds the name in a tree of PostgreSQL, where a constant is a list of bytes, and $2 in text. The trees are not
+// turned into SQL, which would lock the tables in them.
+const plainIdentitySQL = `SELECT coalesce(
 	(SELECT 'policy ' || quote_ident(p.polname) || ' of ' || p.polrelid::regclass::text FROM pg_policy p
-		WHERE (0 = ANY (p.polroles) OR EXISTS (SELECT FROM reachable r WHERE r.oid = ANY (p.polroles)))
-			AND EXISTS (SELECT FROM reachable r WHERE has_any_column_privilege(r.oid, p.polrelid, 'SELECT'))
-			AND pg_get_expr(p.polqual, p.polrelid) ~* $1 ORDER BY 1 LIMIT 1),
-	(SELECT 'view ' || v.oid::regclass::text FROM (
-			SELECT c.oid FROM pg_class c JOIN pg_rewrite w ON w.ev_class = c.oid
-			WHERE c.relkind = 'v' AND c.oid >= 16384
-				AND w.ev_action::text ~ (SELECT ':funcid (' || string_agg(p.oid::text, '|') || ') ' FROM pg_proc p
-					WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname = 'current_setting')
-			OFFSET 0) v
-		WHERE EXISTS (SELECT FROM reachable r WHERE has_any_column_privilege(r.oid, v.oid, 'SELECT')) AND pg_get_viewdef(v.oid) ~* $1
-		ORDER BY 1 LIMIT 1))`
+		WHERE p.polqual::text ~ $1 OR p.polwithcheck::text ~ $1 ORDER BY 1 LIMIT 1),
+	(SELECT 'view ' || w.ev_class::regclass::text FROM pg_rewrite w WHERE w.ev_class >= 16384 AND w.ev_action::text ~ $1 ORDER BY 1 LIMIT 1),
+	(SELECT 'function ' || p.oid::regprocedure::text FROM pg_proc p
+		WHERE p.oid >= 16384 AND (p.prosqlbody::text ~ $1 OR p.prosrc ~* $2) ORDER BY 1 LIMIT 1))`
+
+const plainInText = `\mplotgres\."?user\M`
+
+// plainInTree is IdentitySetting as the bytes of a constant, in any case, as PostgreSQL ignores that. A constant begins
+// with the four bytes of its length.
+var plainInTree = func() string {
+	pattern := ` \[ \d+ \d+ \d+ \d+ `
+	for _, letter := range []byte(IdentitySetting) {
+		pattern += fmt.Sprintf("(%d|%d) ", letter, bytes.ToUpper([]byte{letter})[0])
+	}
+	return pattern + `\]`
+}()
 
 // checkIdentity returns a *RefusedError unless the database accepts the signatures of k and no others, and the role
 // cannot get around them. It leaves the setting behind in the transaction.
@@ -230,7 +241,7 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 			return &RefusedError{Reason: RefusedIdentityKey}
 		}
 	}
-	plain, err := in.row(ctx, plainIdentitySQL, 1, plainPattern)
+	plain, err := in.row(ctx, plainIdentitySQL, 1, plainInTree, plainInText)
 	if err != nil {
 		return err
 	}
@@ -238,16 +249,4 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 		return &RefusedError{RefusedIdentityPlain, plain[0]}
 	}
 	return nil
-}
-
-// plainFunctionsSQL finds a function that still believes IdentitySetting. Whether that matters depends on who uses it.
-const plainFunctionsSQL = `SELECT coalesce((SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
-	WHERE p.oid >= 16384 AND l.lanname <> 'c' AND concat(p.prosrc, pg_get_function_sqlbody(p.oid)) ~* $1 ORDER BY 1 LIMIT 1))`
-
-func (in inspector) plainFunctions(ctx context.Context) ([]Warning, error) {
-	found, err := in.row(ctx, plainFunctionsSQL, 1, plainPattern)
-	if err != nil || found[0] == "" {
-		return nil, err
-	}
-	return []Warning{{WarnPlainIdentity, found[0]}}, nil
 }

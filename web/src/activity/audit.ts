@@ -127,7 +127,6 @@ const fieldNames: Record<string, string> = {
   connect_by_email: "Connecting to a provider by email",
   first_weekday: "First day of the week",
   expose_user_identity: "Telling the database who runs a query",
-  sign_user_identity: "The database checks who runs a query",
   identity_key: "Key for checking who runs a query",
   forbid_stored_results: "Not storing results",
   forbid_public_links: "Never in public links",
@@ -162,6 +161,9 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
+  if (field === "identity_key") {
+    return value === "" ? "none" : value;
+  }
   if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
     return value; // A name, whatever it is.
   }
@@ -171,7 +173,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "sign_user_identity", "forbid_public_links", "forbid_value_suggestions", "public_links", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.
