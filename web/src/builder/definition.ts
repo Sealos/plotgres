@@ -469,7 +469,7 @@ export function columnNames(columns: readonly Column[]): readonly string[] {
 /**
  * The place that each column has after a change, or -1. Those that are still the same are
  * found wherever they are. If exactly one is another now, at the same place, it is what the
- * column became. More than one were replaced.
+ * column became. More than one were replaced, unless only the name of the formula that they use is another.
  */
 export function newPlaces(before: readonly Column[], after: readonly Column[]): readonly number[] {
   if (before === after) {
@@ -487,10 +487,24 @@ export function newPlaces(before: readonly Column[], after: readonly Column[]): 
     });
   };
   fill((index) => [...free].find((at) => to[at] === from[index]));
-  if (from.length === to.length && free.size === 1) {
+  if (from.length === to.length && (free.size === 1 || isRenaming(before, after, free))) {
     fill((index) => index);
   }
   return places;
+}
+
+/** Whether the columns at these places differ only in the name of a formula, which is the same one for all of them. */
+function isRenaming(before: readonly Column[], after: readonly Column[], places: ReadonlySet<number>): boolean {
+  const names = new Set<string>();
+  const areAlike = [...places].every((at) => {
+    const [from, to] = [before[at], after[at]];
+    if (from === undefined || to === undefined || from.formula === "" || to.formula === "") {
+      return false;
+    }
+    names.add(JSON.stringify([from.formula, to.formula]));
+    return JSON.stringify({ ...from, formula: to.formula }) === JSON.stringify(to);
+  });
+  return areAlike && names.size === 1;
 }
 
 /**

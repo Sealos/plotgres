@@ -75,6 +75,7 @@ const sessions = new Map();
 const customerOf = (request) => sessions.get(/(?:^|; )session=([^;]+)/.exec(request.headers.cookie ?? "")?.[1]);
 
 const page = (customer) => `<!doctype html>
+<meta name="viewport" content="width=device-width">
 <title>Your orders</title>
 <iframe id="orders" title="Your orders" src="${PLOTGRES_URL}/embed/signed#${tokenFor(customer)}" width="100%" height="600" style="border: 0"></iframe>
 <script>

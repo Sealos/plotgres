@@ -139,11 +139,12 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
   const places = newPlaces(before, after);
   const renamed = new Map(columnNames(before).map((name, index) => [name, names[places[index] ?? -1]]));
   const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
-  const { group, compare, latitude, longitude, size, goals, ...others }: NamedChartSpec = spec;
+  const { group, compare, latitude, longitude, size, goals, formerly, ...others }: NamedChartSpec = spec;
+  const [chart, map] = [followColumns(formerly?.chart, before, after), followColumns(formerly?.map, before, after)];
   const named = { group, compare, latitude, longitude, size };
   const ofGoals = goals?.flatMap(({ column }) => (column === undefined ? [] : [column])) ?? [];
   const optional = Object.values(named).filter((name) => name !== undefined);
-  if ([spec.x, ...optional, ...ofGoals, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
+  if (chart === formerly?.chart && map === formerly?.map && [spec.x, ...optional, ...ofGoals, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
     return spec;
   }
   const series = spec.series.flatMap((each) => {
@@ -161,6 +162,7 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
       const column = goal.column === undefined ? undefined : nameOf(goal.column);
       return goal.column === undefined ? [goal] : column === undefined ? [] : [{ ...goal, column }];
     }) }),
+    ...(formerly === undefined ? {} : { formerly: { ...(chart === undefined ? {} : { chart }), ...(map === undefined ? {} : { map }) } }),
     series,
   };
   return next as S;

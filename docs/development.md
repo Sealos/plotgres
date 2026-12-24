@@ -253,7 +253,7 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - `prepareMap` in `web/src/charts/mapModel.ts` decides what is drawn, and needs no browser. `MapCanvas.tsx` draws it with Leaflet, and is loaded only then.
 - Never give Leaflet a string from a result: it takes it for HTML. Give it an element with `textContent`.
 - `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth.
-- The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. It has the port of `make db-up`, so stop that first with `make db-down`. The image exists only for amd64, so it is slow on other machines.
+- The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. Its port is 25432. The image exists only for amd64, so it is slow on other machines.
 
 ## Public links
 
@@ -422,7 +422,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 
 `ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
 
-To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339), `E2E_OIDC_PORT` (5566), `E2E_SAML_PORT` (5567) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (25439), `E2E_OIDC_PORT` (5566), `E2E_SAML_PORT` (5567) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
 
 ### Results
 

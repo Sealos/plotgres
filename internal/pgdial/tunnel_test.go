@@ -278,6 +278,15 @@ func TestDeadlinesWorkInATunnel(t *testing.T) {
 	}
 }
 
+// fill writes to a connection through a stuck server until something cannot leave, however long that takes. The server
+// grants a window of 2 MiB, and never more because it reads nothing, so the last byte stays here.
+func fill(t *testing.T, conn net.Conn) {
+	t.Helper()
+	if _, err := conn.Write(make([]byte, 2<<20+1)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAServerThatTakesNothingCannotKeepTheTunnel(t *testing.T) {
 	server, database := testssh.New(t), newFakeServer(t, nil)
 	server.Behave(testssh.Behavior{Stuck: true})
@@ -286,11 +295,9 @@ func TestAServerThatTakesNothingCannotKeepTheTunnel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fill(t, conn)
 	_ = conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-	for err == nil {
-		_, err = conn.Write(make([]byte, 1<<16))
-	}
-	if !errors.Is(err, os.ErrDeadlineExceeded) {
+	if _, err = conn.Write([]byte("x")); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("write: %v", err)
 	}
 	_ = conn.Close()
@@ -309,10 +316,7 @@ func TestAStuckTunnelGetsNoNewSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = stuck.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-	for err == nil {
-		_, err = stuck.Write(make([]byte, 1<<16))
-	}
+	fill(t, stuck)
 	_ = stuck.Close()
 	eventually(t, "the tunnel is retired", func() bool { return d.tunnels.count() == 0 })
 	// The channel is closed too, although the tunnel stays for the other session.

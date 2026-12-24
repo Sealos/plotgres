@@ -1,5 +1,6 @@
 # The PostgreSQL servers of the integration tests in CI: one that is tested, and one of the other version for foreign
 # tables. They are here and not in ci.yml, because the automatic updates read this file. PostGIS exists only for amd64.
+# Their ports are below 32768: Linux gives those above to outgoing connections, and then one can be taken already.
 x-server: &server
   environment:
     POSTGRES_PASSWORD: postgres
@@ -14,7 +15,7 @@ x-server: &server
 
 x-tested: &tested
   <<: *server
-  ports: ["127.0.0.1:54329:5432"]
+  ports: ["127.0.0.1:25432:5432"]
   # The tests make and drop hundreds of databases. Without these, most of their time is waiting for the disk, for data
   # that nobody needs after a crash. The packages run at the same time and share the connections. Compiling queries (jit)
   # takes longer than it saves with so little data.
@@ -24,7 +25,7 @@ x-tested: &tested
 
 x-elsewhere: &elsewhere
   <<: *server
-  ports: ["127.0.0.1:54330:5432"]
+  ports: ["127.0.0.1:25433:5432"]
   command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off
   # The tests look for this name in answers that must not have it, so it is no usual word.
   networks: { default: { aliases: [postgres-elsewhere] } }

@@ -120,7 +120,11 @@ func (in copyInput) fill(ctx context.Context, tx pgx.Tx, id string, next *input,
 		}
 		*next.Filters = append(*next.Filters, copied)
 	}
-	return nil
+	made := c.made()
+	next.after = func(ctx context.Context, tx pgx.Tx, saved body) error {
+		return made.LeadTo(ctx, tx, original.ID, saved.ID)
+	}
+	return made.Connect(ctx, tx)
 }
 
 // lockForCopy keeps a dashboard, its questions and those that give the lists of its filters as they are.
@@ -150,6 +154,17 @@ type copying struct {
 	left     *leftOut
 	// copies has the identifier of what stands for a question, which can be the same.
 	copies map[string]string
+}
+
+// made returns the copies of questions, without those that stand for themselves.
+func (c copying) made() questions.Copies {
+	made := questions.Copies{}
+	for original, id := range c.copies {
+		if id != original {
+			made[original] = id
+		}
+	}
+	return made
 }
 
 // question returns what takes the place of a question that the person can see.

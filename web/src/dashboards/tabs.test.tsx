@@ -1,15 +1,19 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { use, useEffect } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../api/errors";
 import type { Card, Dashboard, DashboardInput } from "../api/types";
+import { MapMemoryContext, type MapView } from "../charts/mapMemory";
+import { plainColumn } from "../questions/tableColumns";
 import { routes as pages } from "../routes";
 import { clearDrafts, draftNames } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
 import { arrangeCards, toEdited } from "./cards";
 import { screenState } from "./screenState";
+import { keepingTab } from "./tabs";
 
 const place = { x: 0, y: 0, width: 6, height: 4 };
 const asking = (id: string, title: string, tab: string): Card => ({ ...place, id, kind: "question", status: "ready", title, tab_id: tab, question: testQuestion() });
@@ -90,6 +94,49 @@ describe("tabs of a dashboard", () => {
     first.unmount();
     start("/dashboards/d1?tab-id=gone");
     expect((await tab("Orders")).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
+describe("a link in a cell", () => {
+  const number = () => ndjson([sourceLine(3), columnsLine(["n", "integer"]), ["1"], lastLine]);
+  const leadingTo = (dashboard: string, url = ""): Dashboard => {
+    const link = url === ""
+      ? { kind: "dashboard" as const, url, dashboard_id: dashboard, dashboard_name: "Sales", filters: [{ filter_id: "f1", column: "n", name: "size", type: "text" as const }] }
+      : { kind: "url" as const, url, dashboard_id: null, dashboard_name: null, filters: [] };
+    const question = testQuestion();
+    const linked = { ...question, visualization: { ...question.visualization, columns: [{ ...plainColumn("n"), link }] } };
+    return {
+      ...sales,
+      filters: [{ id: "f1", name: "size", label: "", type: "text", default_value: null, locked: false }],
+      cards: sales.cards.map((card) => (card.id === "b" ? { ...card, question: linked } : card)),
+    };
+  };
+  const follow = async () => {
+    const link = await screen.findByRole("link", { name: "1" });
+    const href = link.getAttribute("href");
+    fireEvent.click(link);
+    return href;
+  };
+
+  it("keeps the open tab of the same dashboard", async () => {
+    const { router } = start("/dashboards/d1?tab-id=t2", { [runOf("b")]: number }, leadingTo("d1"));
+    expect(await follow()).toBe("/dashboards/d1?size=1&tab-id=t2");
+    await waitFor(() => { expect(router.state.location.search).toBe("?size=1&tab-id=t2"); });
+    expect((await tab("Costs")).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("opens the tab that it names", async () => {
+    const { router } = start("/dashboards/d1?tab-id=t2", { [runOf("b")]: number }, leadingTo("", "/dashboards/d1?size={{n}}&tab-id=t1"));
+    await follow();
+    await waitFor(() => { expect(router.state.location.search).toBe("?size=1&tab-id=t1"); });
+    expect((await tab("Orders")).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("knows nothing of the tabs of another dashboard", () => {
+    expect(keepingTab("/dashboards/d2?a=1", "/dashboards/d1", "t2")).toBe("/dashboards/d2?a=1");
+    expect(keepingTab("/dashboards/d1", "/dashboards/d1", null)).toBe("/dashboards/d1");
+    expect(keepingTab("/dashboards/D1#x", "/dashboards/d1/screen", "t2")).toBe("/dashboards/D1?tab-id=t2#x");
+    expect(keepingTab("/questions/d1", "/dashboards/d1", "t2")).toBe("/questions/d1");
   });
 });
 
@@ -179,6 +226,29 @@ describe("the full screen", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => { expect(router.state.location.pathname).toBe("/dashboards/d1"); });
     expect(await screen.findByRole("button", { name: "Refresh" })).toBeDefined();
+  });
+
+  it("shows a map as somebody moved it, also after it", async () => {
+    const seen: (MapView | undefined)[] = [];
+    // It draws on a canvas, which jsdom does not have.
+    vi.doMock("../charts/MapCanvas", () => ({ default: function Drawn() {
+      const memory = use(MapMemoryContext);
+      useEffect(() => {
+        seen.push(memory?.read());
+        return () => { memory?.keep({ center: [52, 4], zoom: 9.25 }); };
+      }, [memory]);
+      return <p>The map</p>;
+    } }));
+    const question = testQuestion();
+    const map = { ...question, visualization: { ...question.visualization, type: "map" as const, latitude_column: "north", longitude_column: "east" } };
+    const places = () => ndjson([sourceLine(3), columnsLine(["north", "integer"], ["east", "integer"]), ["52", "4"], lastLine]);
+    start("/dashboards/d1", { [runOf("a")]: places }, { ...sales, cards: sales.cards.map((card) => (card.id === "a" ? { ...card, question: map } : card)) });
+    await screen.findByText("The map");
+    fireEvent.keyDown(document.body, { key: "f" });
+    fireEvent.click(await screen.findByRole("button", { name: "Leave the full screen" }));
+    await screen.findByRole("button", { name: "Refresh" });
+    await waitFor(() => { expect(seen).toEqual([undefined, { center: [52, 4], zoom: 9.25 }, { center: [52, 4], zoom: 9.25 }]); });
+    vi.doUnmock("../charts/MapCanvas");
   });
 
   it("keeps the numbers when the server is away, and says so", async () => {
