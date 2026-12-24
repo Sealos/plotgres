@@ -37,7 +37,8 @@ export const isWholeGoal = ({ value, column }: GoalSpec) => value !== undefined 
 export function placeSeries({ type, group }: Pick<ChartSpec, "type" | "group">, series: readonly { asLine?: boolean; rightAxis?: boolean }[]) {
   const kind = kindOf(type);
   const placed = series.map((item) => {
-    const asLine = kind.lines && group === undefined && item.asLine === true;
+    // One alone is drawn as its chart is, because it has no control for that.
+    const asLine = kind.lines && group === undefined && series.length > 1 && item.asLine === true;
     return { asLine, right: kind.secondAxis && group === undefined && item.rightAxis === true && (asLine || !kind.lines) };
   });
   // Without anything on the left, the axis on the right is the only one.
@@ -65,13 +66,13 @@ export function withGoals(result: ResultSet, { type, goals = [] }: Pick<ChartSpe
   return {
     ...result,
     columns,
-    value: (row, column) => (column < length ? result.value(row, column) : String(fixed[column - length]?.value)),
   const names = fixed.map(({ label = "" }) => (label === "" ? "Goal" : label));
   const key = JSON.stringify(names);
   const known = extended.get(result.columns) ?? new Map<string, readonly ResultColumn[]>();
   extended.set(result.columns, known);
   const columns = known.get(key) ?? [...result.columns, ...names.map((name) => ({ name, type: "numeric" }))];
   known.set(key, columns);
+    value: (row, column) => (column < length ? result.value(row, column) : String(fixed[column - length]?.value)),
   };
 }
 

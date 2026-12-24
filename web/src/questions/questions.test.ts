@@ -96,7 +96,7 @@ describe("a saved chart", () => {
     }
     expect(toVisualization({ ...mixed, type: "line" }, saved).series).toMatchObject([{ right_axis: false }, { as_line: false, right_axis: true }]);
     const [left, right] = mixed.series;
-    expect(toVisualization({ ...mixed, series: right === undefined ? [] : [right] }, saved)).toMatchObject({ series: [{ as_line: true, right_axis: false }], goals: [{ right_axis: false }], right_title: "" });
+    expect(toVisualization({ ...mixed, series: right === undefined ? [] : [right] }, saved)).toMatchObject({ series: [{ as_line: false, right_axis: false }], goals: [{ right_axis: false }], right_title: "" });
     expect(toVisualization({ ...mixed, group: "channel" }, saved)).toMatchObject({ series: [{ column: left?.column, as_line: false, right_axis: false }], right_title: "" });
     expect(toVisualization({ ...mixed, goals: [{ label: "Not yet" }] }, saved).goals).toEqual([]);
     expect(toVisualization({ type: "pivot", x: "a", series: [] }, saved)).toMatchObject({ combine: "sum", show_totals: true });

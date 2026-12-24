@@ -139,3 +139,12 @@ it("adds goals with a number or a column, and removes them", () => {
   fireEvent.click(screen.getByRole("button", { name: "Remove goal 1" }));
   expect(saved().goals).toEqual([{ label: "", value: null, column: "costs", right_axis: false }]);
 });
+
+it("draws the only series that is left as bars, because nothing could change a line back", () => {
+  const saved = show();
+  choose("Bar chart");
+  set("Draw costs as", "line");
+  fireEvent.click(screen.getByRole("checkbox", { name: "orders" }));
+  expect(screen.queryByLabelText("Draw costs as")).toBeNull();
+  expect(saved().series).toMatchObject([{ column: "costs", as_line: false }]);
+});
