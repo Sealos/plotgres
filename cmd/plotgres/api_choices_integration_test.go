@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +206,8 @@ func TestOnlyListedValues(t *testing.T) {
 	link.run(shown, cards[0], object{"city": "Rome"}).want(http.StatusOK)
 }
 
+var requestID = regexp.MustCompile(`"request_id":"\w+"`)
+
 // A link that does not show a list says the same about a value that is in it and about one that is not, and asks the
 // database about neither.
 func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
@@ -213,7 +216,9 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 	a.allowLinks()
 	a.places()
 	id := a.connection()
-	strict := func(column string, more ...any) object { return fromColumn(column, append([]any{"only", true}, more...)...) }
+	strict := func(column string, more ...any) object {
+		return fromColumn(column, append([]any{"only", true}, more...)...)
+	}
 	places := a.question(id, "SELECT city FROM places WHERE city IS NOT NULL")
 	free := a.question(id, "SELECT coalesce({{city}}::text, 'Nowhere')", "parameters", []object{parameter("city", "text")})
 	// This one has a list of its own, whatever the filter has.
@@ -243,7 +248,7 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 		{"of the question", own, object{}, object{}, fixed, fixed, true},
 		{"of the question, and others are shown", own, object{"choices": onQuestion}, object{"show_lists": true}, fixed, fixed, true},
 		{"of the question, narrowed", own, object{"choices": byColumn()}, object{"show_lists": true}, fixed, fixed, true},
-		{"of the question, and it is shown", own, object{"choices": byColumn("depends_on", on("country", "country"))}, object{"show_lists": true}, open, "card_failed", false},
+		{"of the question, and it is shown", own, object{"choices": byColumn("depends_on", on("country", "country"))}, object{"show_lists": true}, open, "value_not_listed", false},
 		{"that is shown", free, object{"choices": byColumn()}, object{"show_lists": true}, open, "value_not_listed", false},
 	} {
 		mappings := feeds("city", "city")
@@ -267,7 +272,7 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 			got := link.run(shown, cards[0], object{"city": value})
 			got.header.Del("Date")
 			got.header.Del("X-Request-Id")
-			said[value] = strings.ReplaceAll(fmt.Sprint(got.status, got.body, got.header), value, "?")
+			said[value] = strings.ReplaceAll(fmt.Sprint(got.status, requestID.ReplaceAllString(got.body, ""), got.header), value, "?")
 			if want == open {
 				got.want(http.StatusOK)
 			} else {
@@ -873,5 +878,79 @@ func TestExactValuesDoNotHoldUpASearch(t *testing.T) {
 	}
 	if took := time.Since(began); took > 20*time.Second {
 		t.Errorf("the search waited %s", took)
+	}
+}
+
+// A question that only gives the list of a filter is used there too: for its details, and for the activity if the dashboard is public.
+func TestAQuestionThatGivesAList(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.places()
+	id := a.connection("default_access", "view")
+	source := a.question(id, "SELECT city FROM places WHERE city IS NOT NULL")
+	shown := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	board := func(name, folder string) string {
+		return a.admin.send("POST", "/api/dashboards", object{"name": name, "folder_id": folder, "cards": []object{with(cardFor(shown), "mappings", feeds("city", "city"))},
+			"filters": []object{with(filter("city", "text"), "label", "Town", "choices", object{"from": "question", "question_id": source}), filter("other", "text")}}).want(http.StatusCreated).id()
+	}
+	public, silent, _ := board("Public", library.Top), board("Silent", library.Top), board("Private", library.Personal)
+	a.admin.share(public, object{})
+	uses := func(p *person) string {
+		var all []string
+		for _, one := range p.send("GET", "/api/questions/"+source+"/usage", nil).want(http.StatusOK).decode()["filters"].([]any) {
+			all = append(all, fmt.Sprint(one.(object)["name"], " on ", one.(object)["dashboard"].(object)["name"]))
+		}
+		return strings.Join(all, ", ")
+	}
+	if got := uses(a.admin); got != "Town on Private, Town on Public, Town on Silent" {
+		t.Errorf("the owner finds %q", got)
+	}
+	if got := uses(a.sql(id, "Colleague")); got != "Town on Public, Town on Silent" {
+		t.Errorf("a colleague finds %q", got)
+	}
+	// Viewers learn that there is a list, and not where it comes from.
+	if got := uses(a.person("Viewer", server.RoleViewer)); got != "" {
+		t.Errorf("a viewer finds %q", got)
+	}
+	a.admin.send("PUT", "/api/questions/"+source, questionOn(id, "SELECT name FROM places", "name", "Names", "version", 1)).want(http.StatusOK)
+	var changed []string
+	for _, event := range a.admin.events("?kind=sharing") {
+		if event["action"] == "public_dashboard_changed" {
+			changed = append(changed, fmt.Sprint(event["target"].(object)["id"], " ", event["changes"]))
+		}
+	}
+	if len(changed) != 1 || !strings.HasPrefix(changed[0], public) || !strings.Contains(changed[0], "Names") || strings.Contains(changed[0], silent) {
+		t.Errorf("the activity has %q", changed)
+	}
+}
+
+// The title of a card leads to its question with the values of the filters. What somebody wrote as the default of a filter works
+// there as it does on the card, also for people who cannot see where the list of the parameter comes from.
+func TestDefaultsOfFiltersWorkInTheQuestion(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	open, secret := a.connection("default_access", "view"), a.connection()
+	source := a.question(secret, "SELECT city FROM places WHERE city IS NOT NULL")
+	question := a.question(open, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "required", true, "choices", object{"from": "question", "question_id": source, "only": true})})
+	board := func(folder, value string) object {
+		return a.admin.send("POST", "/api/dashboards", object{"name": "Board", "folder_id": folder, "cards": []object{with(cardFor(question), "mappings", feeds("city", "town"))},
+			"filters": []object{with(filter("town", "text"), "default_value", value)}}).want(http.StatusCreated).decode()
+	}
+	shared := board(library.Top, "Rome")
+	board(library.Personal, "Paris")
+	viewer, run := a.person("Viewer", server.RoleViewer), "/api/questions/"+question+"/run"
+	if got := viewer.rowOf(runPath(shared, cardsOf(shared)[0]), object{}); got != "Rome" {
+		t.Errorf("the card gives %s", got)
+	}
+	if r := viewer.runAt(run, object{"values": object{"city": "Rome"}}); r.failure() != nil || rowsOf(r) != "Rome" {
+		t.Errorf("the question gives %v %v", r.rows, r.last)
+	}
+	// Everything else is refused as before, also the default on a dashboard that they cannot see.
+	for _, value := range []string{"Paris", "Bonn", "Atlantis"} {
+		if got := viewer.send("POST", run, object{"values": object{"city": value}}); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "only the default works for you") {
+			t.Errorf("%s: %d %s", value, got.status, got.body)
+		}
 	}
 }

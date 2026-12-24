@@ -719,6 +719,24 @@ func FilterWithList(ctx context.Context, tx pgx.Tx, user server.User, dashboardI
 	return all[i], all, nil
 }
 
+// IsWrittenDefault reports whether a value is the default of a filter that gives it to this parameter of a question, on a
+// dashboard that the person sees. Its card runs with it, so the question has to do that too. The caller has checked the
+// access to the question.
+func IsWrittenDefault(ctx context.Context, db access.DB, user server.User, questionID string, p parameters.Parameter, value parameters.Value) (bool, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT f.type, f.default_value, f.multiple, f.default_values
+		FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id
+		JOIN plotgres.filter_mappings m ON m.card_id = c.id JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
+		WHERE c.question_id = $2 AND m.parameter_name = $3 AND `+library.Listed("d", "$1"), user.ID, questionID, p.Name)
+	filters, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
+		return f, row.Scan(&f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues)
+	})
+	if err != nil {
+		return false, fmt.Errorf("find the defaults of filters: %w", err)
+	}
+	return slices.ContainsFunc(filters, func(f filter) bool { return f.feedsInto(p) && slices.Equal(value, f.parameter().Default()) }), nil
+}
+
 // CardQuery is what a card runs.
 type CardQuery struct {
 	QuestionID, connectionID string

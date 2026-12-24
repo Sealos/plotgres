@@ -9,6 +9,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -36,11 +37,42 @@ func findScheduled(ctx context.Context, tx pgx.Tx, user server.User, table, colu
 	return found, nil
 }
 
-// usageOfQuestion answers with the dashboards that show a question, of those that the user may know about, and
-// with its alerts.
+// listUse is a filter whose list comes from a question.
+type listUse struct {
+	Dashboard questions.Named `json:"dashboard"`
+	// Name is what people know the filter by.
+	Name string `json:"name"`
+}
+
+// findListUses returns the filters that have a question as their list, of those whose source the user may know.
+func findListUses(ctx context.Context, tx pgx.Tx, user server.User, questionID string) ([]listUse, error) {
+	uses := []listUse{}
+	found, err := selectSummaries(ctx, tx, library.Listed("d", "$1")+`
+		AND EXISTS (SELECT FROM plotgres.choice_lists l JOIN plotgres.dashboard_filters f ON f.id = l.filter_id
+			WHERE f.dashboard_id = d.id AND l.list_question_id = $2)`, user.ID, questionID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range found {
+		dashboard, err := open(ctx, tx, user, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range dashboard.Filters {
+			if f.Choices != nil && f.Choices.From == parameters.FromQuestion && f.Choices.QuestionID == questionID {
+				uses = append(uses, listUse{questions.Named{ID: d.ID, Name: d.Name}, f.title()})
+			}
+		}
+	}
+	return uses, nil
+}
+
+// usageOfQuestion answers with the dashboards that show a question, of those that the user may know about, with
+// the filters that have it as their list, and with its alerts.
 func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 	answer := struct {
 		Dashboards []questions.Named `json:"dashboards"`
+		Filters    []listUse         `json:"filters"`
 		Alerts     []questions.Named `json:"alerts"`
 	}{Dashboards: []questions.Named{}}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
@@ -54,6 +86,9 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, d := range found {
 			answer.Dashboards = append(answer.Dashboards, questions.Named{ID: d.ID, Name: d.Name})
+		}
+		if answer.Filters, err = findListUses(ctx, tx, user, id); err != nil {
+			return err
 		}
 		answer.Alerts, err = findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id)
 		return err

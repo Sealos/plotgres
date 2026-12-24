@@ -8,6 +8,7 @@ import { DeleteDialog } from "../app/DeleteDialog";
 import { personalFolder } from "../app/folders";
 import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
+import { ListNote } from "../app/ListNote";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
 import type { ResultSet } from "../results/resultSet";
 import type { StoredInfo } from "../runs/run";
@@ -173,6 +174,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         onDeleted={editing.leaveDeleted}
       >
         <ArchiveNote questions={1} dashboards={0} />
+        {dialog === "delete" && saved !== undefined && <ListNote questions={[saved]} />}
       </DeleteDialog>
     </>
   );

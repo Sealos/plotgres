@@ -56,6 +56,18 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
                   </ul>
                 )}
               </dd>
+              {usage.data !== undefined && usage.data.filters.length > 0 && (
+                <>
+                  <dt>List of filters</dt>
+                  <dd>
+                    <ul>
+                      {usage.data.filters.map(({ dashboard, name }, index) => (
+                        <li key={index}>{name} on <Link to={`/dashboards/${dashboard.id}`} onClick={onClose}>{dashboard.name}</Link></li>
+                      ))}
+                    </ul>
+                  </dd>
+                </>
+              )}
               {usage.data !== undefined && <Scheduled kind="alert" items={usage.data.alerts} onClose={onClose} />}
             </>
           )}

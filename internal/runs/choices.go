@@ -251,6 +251,16 @@ func (s *Service) checkListed(r *http.Request, owner listOwner, all []parameters
 		if err := p.CheckValue(value); err != nil {
 			return err
 		}
+		if owner.questionID != "" && values.written == nil {
+			// Somebody can come from a card, which says so itself.
+			isWritten, err := dashboards.IsWrittenDefault(r.Context(), s.db, server.CurrentUser(r.Context()), owner.questionID, p, value)
+			if err != nil {
+				return err
+			}
+			if isWritten {
+				continue
+			}
+		}
 		l, err := s.openList(r, owner, p, all, values.chosen, false)
 		var (
 			found     []parameters.Choice
