@@ -1,12 +1,14 @@
 // Stands between two Plotgres and their databases, and counts how often each one asks and waits for an answer.
 // It runs in a container without packages. LISTEN is "port:host:port,...", and the first part names what is counted.
 //
-// GET / on port 9999 returns the counts, POST /reset clears them, and POST /delay/5 adds 5 ms to each round trip, up to a second.
+// GET / on port 9999 returns the counts, POST /reset clears them, POST /slow adds 5 ms to each round trip, and POST /fast ends that.
 import { createServer as createWebServer } from "node:http";
 import { connect, createServer } from "node:net";
 
 const counts = new Map<string, number>();
-let delay = 0;
+/** Milliseconds that a round trip takes longer while it is slow. */
+const delay = 5;
+let isSlow = false;
 
 for (const [port = "", host = "", target = ""] of (process.env.LISTEN ?? "").split(",").map((entry) => entry.split(":"))) {
   createServer((client) => {
@@ -19,10 +21,10 @@ for (const [port = "", host = "", target = ""] of (process.env.LISTEN ?? "").spl
       if (begins) {
         counts.set(port, (counts.get(port) ?? 0) + 1);
       }
-      if (delay === 0) {
-        server.write(data);
-      } else {
+      if (isSlow) {
         setTimeout(() => { server.write(data); }, delay);
+      } else {
+        server.write(data);
       }
     });
     server.on("data", (data) => {
@@ -38,11 +40,11 @@ for (const [port = "", host = "", target = ""] of (process.env.LISTEN ?? "").spl
 }
 
 createWebServer((request, response) => {
-  const [, action, value] = (request.url ?? "").split("/");
-  if (action === "reset") {
+  const action = request.url;
+  if (action === "/reset") {
     counts.clear();
-  } else if (action === "delay") {
-    delay = Math.min(Math.max(Number(value) || 0, 0), 1000);
+  } else if (action === "/slow" || action === "/fast") {
+    isSlow = action === "/slow";
   }
   response.end(JSON.stringify(Object.fromEntries(counts)));
 }).listen(9999);

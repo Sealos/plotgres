@@ -196,7 +196,7 @@ async function measureCrowd() {
     }
     cookies.set(version, all);
   }
-  await proxy("/delay/5", "POST");
+  await proxy("/slow", "POST");
   const [seconds, refused] = [new Map<Version, number[]>(), new Map<Version, number[]>()];
   for (let round = 0; round < repeats; round++) {
     for (const version of round % 2 === 0 ? versions : [...versions].reverse()) {
@@ -206,7 +206,7 @@ async function measureCrowd() {
       refused.set(version, [...(refused.get(version) ?? []), counts.reduce((sum, count) => sum + count, 0)]);
     }
   }
-  await proxy("/delay/0", "POST");
+  await proxy("/fast", "POST");
   for (const version of versions) {
     note(`${String(people)} people open it at once: refused cards of ${String(people * cards)}, median`, version, median(refused.get(version) ?? []));
     note(`${String(people)} people open it at once: seconds, median`, version, median(seconds.get(version) ?? []).toFixed(1));
