@@ -51,6 +51,8 @@ type Options struct {
 	EmbedOrigins func(context.Context) []string
 	// ImageOrigin is another origin from which pages may load images, as config.Origin writes it, or empty.
 	ImageOrigin string
+	// SignedEmbedOrigins returns the same for dashboards with signed tokens.
+	SignedEmbedOrigins func(context.Context) []string
 	// Routes are the endpoints of the other modules.
 	Routes []Route
 

@@ -74,7 +74,7 @@ it("knows the values that the schema allows, the narrowest ones first", () => {
       6: { category: "array", element: "text", allowed: ["ch", "de"] }, 7: { category: "jsonb" },
     },
   };
-  const { values } = tablesOf(known, { source: { alias: "t", schema: "public", table: "t" }, joins: [] });
+  const { values } = tablesOf(known, { source: { alias: "t", schema: "public", table: "t", question_id: "" }, joins: [] });
   const of = (column: string, changes = {}) => values({ ...emptyField, alias: "t", column, ...changes });
   expect(["checked", "free", "domain", "both", "mood", "good_mood", "moods", "countries", "gone"].map((name) => of(name))).toEqual([
     ["new", "paid"], [], ["ch", "de"], ["ch"], ["sad", "ok"], ["ok"], ["sad", "ok"], ["ch", "de"], [],
@@ -146,13 +146,13 @@ describe("a question", () => {
     const old = { ...start, source: { ...start.source, table: "orders_old" } };
     expect(changeSource(old, "public", other("orders_new"), tables(old))).toEqual({
       ...start,
-      source: { alias: "orders_new", schema: "public", table: "orders_new" },
+      source: { alias: "orders_new", schema: "public", table: "orders_new", question_id: "" },
       columns: start.columns.map((column) => ({ ...column, alias: "orders_new" })),
     });
     expect(changeSource(old, "public", other("events"), tables(old)).columns).toHaveLength(1);
     expect(changeSource(start, "public", customers, tables(start))).toEqual(startWith("public", customers));
     const counted = addSummary(start, count);
-    expect(changeSource(counted, "public", customers, tables(counted))).toEqual({ ...counted, source: { alias: "customers", schema: "public", table: "customers" } });
+    expect(changeSource(counted, "public", customers, tables(counted))).toEqual({ ...counted, source: { alias: "customers", schema: "public", table: "customers", question_id: "" } });
   });
 
   it("takes the name of the table it is about, wherever it is used", () => {
@@ -162,7 +162,7 @@ describe("a question", () => {
       filters: [newFilter({ alias: "orders", column: "status", operator: "is_empty" }), newFilter({ alias: "customers", column: "name", operator: "is_empty" })],
     };
     const next = changeSource(joined, "public", customers, tables(joined));
-    expect(next.source).toEqual({ alias: "customers_2", schema: "public", table: "customers" });
+    expect(next.source).toEqual({ alias: "customers_2", schema: "public", table: "customers", question_id: "" });
     expect(next.joins).toEqual([{ ...joined.joins[0], left_alias: "customers_2" }]);
     expect(next.columns.map(({ alias }) => alias)).toEqual(["customers_2", ""]);
     expect(next.filters.map(({ alias }) => alias)).toEqual(["customers_2", "customers"]);

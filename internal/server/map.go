@@ -14,9 +14,10 @@ func allowImages(policy, origin string) string {
 	return strings.Replace(policy, "img-src 'self' data:;", "img-src 'self' data: "+origin+";", 1)
 }
 
-// MapRoutes tell the web app where the pictures below a map are, which can have a key in their address. Visitors have a
-// route of their own: forVisitors lets only those in whose link works. tilesURL is empty if there is no such server.
-func MapRoutes(tilesURL, attribution string, forVisitors func(http.Handler) http.Handler) []Route {
+// MapRoutes tell the web app where the pictures below a map are, which can have a key in their address. Visitors with a
+// public link and those of other sites have a route of their own: forVisitors and forEmbedded let only those in whose link or
+// token works. tilesURL is empty if there is no such server.
+func MapRoutes(tilesURL, attribution string, forVisitors, forEmbedded func(http.Handler) http.Handler) []Route {
 	answer := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		WriteJSON(w, http.StatusOK, struct {
 			TilesURL    string `json:"tiles_url"`
@@ -26,5 +27,6 @@ func MapRoutes(tilesURL, attribution string, forVisitors func(http.Handler) http
 	return []Route{
 		{Method: http.MethodGet, Path: "/api/map", Access: SignedIn, Handler: answer},
 		{Method: http.MethodGet, Path: "/api/public/map", Access: PublicLink, Handler: forVisitors(answer)},
+		{Method: http.MethodGet, Path: "/api/embed/map", Access: PublicLink, Handler: forEmbedded(answer)},
 	}
 }

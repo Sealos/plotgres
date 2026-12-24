@@ -26,7 +26,10 @@ func TestQuestionRoundTrip(t *testing.T) {
 	visualization := object{"type": "bar", "x_column": "month", "group_column": "channel", "compare_column": nil, "latitude_column": nil, "longitude_column": nil, "size_column": nil, "combine": "sum",
 		"stacked": true, "show_legend": true, "show_labels": false, "show_totals": false, "x_title": "Month", "y_title": "Euros", "y_min": -1.5, "y_max": 1e9,
 		"number_style": "compact", "decimals": 1, "number_prefix": "€ ", "number_suffix": "/day", "date_style": "month",
-		"series": []any{object{"column": "total", "label": "Total", "color": 3}, object{"column": "tax", "label": "", "color": nil}}}
+		"columns":     []object{},
+		"series":      []any{object{"column": "total", "label": "Total", "color": 3, "as_line": false, "right_axis": false}, object{"column": "tax", "label": "", "color": nil, "as_line": false, "right_axis": false}},
+		"goals":       []any{object{"label": "Limit", "value": 0.5, "column": nil, "right_axis": false}, object{"label": "", "value": nil, "column": "target", "right_axis": false}},
+		"right_title": "", "right_number_style": "auto", "right_decimals": nil, "right_number_prefix": "", "right_number_suffix": "", "show_shading": false}
 	in := questionOn(id, "SELECT {{since}}, {{city}}", "name", " Sales ", "description", "By month\n", "parameters", parameters, "visualization", visualization)
 	created := author.send("POST", "/api/questions", in).want(http.StatusCreated).decode()
 	path := "/api/questions/" + created["id"].(string)

@@ -55,10 +55,8 @@ func join[T ~string](words []T) string {
 
 // sizeOfQuestion is the usual size of a question that is drawn in a way.
 func sizeOfQuestion(t questions.ChartType) (width, height int) {
-	switch t {
-	case questions.KPI:
+	if t.Kind().Small {
 		return columnsOf["quarter"], rowsOf["small"]
-	case questions.Table, questions.Line, questions.Area, questions.Bar, questions.Pie, questions.Scatter, questions.Pivot, questions.Map:
 	}
 	return columnsOf["half"], rowsOf["medium"]
 }

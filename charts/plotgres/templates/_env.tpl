@@ -110,6 +110,10 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_PUBLIC_LINKS
   value: {{ .publicLinks | quote }}
 {{- end }}
+{{- if kindIs "bool" .signedEmbedding }}
+- name: PLOTGRES_SIGNED_EMBEDDING
+  value: {{ .signedEmbedding | quote }}
+{{- end }}
 {{- with .embedOrigins }}
 - name: PLOTGRES_EMBED_ORIGINS
   value: {{ join "," . | quote }}
@@ -129,6 +133,10 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- if kindIs "bool" .mcp }}
 - name: PLOTGRES_MCP
   value: {{ .mcp | quote }}
+{{- end }}
+{{- with .mcpApplicationHosts }}
+- name: PLOTGRES_MCP_APPLICATION_HOSTS
+  value: {{ join "," . | quote }}
 {{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
@@ -379,6 +387,33 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ join "," . | quote }}
 {{- end }}
 {{- end }}
+{{- with include "plotgres.teams" . | fromYaml }}
+{{- if .webhooksFile }}
+- name: PLOTGRES_TEAMS_WEBHOOKS_FILE
+  value: {{ .webhooksFile | quote }}
+{{- else if or .webhooks .webhooksSecret.name }}
+- name: PLOTGRES_TEAMS_WEBHOOKS
+  {{- include "plotgres.secretRef" (list .webhooksSecret $secret "PLOTGRES_TEAMS_WEBHOOKS") | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with include "plotgres.webhooks" . | fromYaml }}
+{{- if .addressesFile }}
+- name: PLOTGRES_WEBHOOKS_FILE
+  value: {{ .addressesFile | quote }}
+{{- else if or .addresses .addressesSecret.name }}
+- name: PLOTGRES_WEBHOOKS
+  {{- include "plotgres.secretRef" (list .addressesSecret $secret "PLOTGRES_WEBHOOKS") | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with include "plotgres.webhooks" . | fromYaml }}
+{{- if .signingSecretsFile }}
+- name: PLOTGRES_WEBHOOK_SECRETS_FILE
+  value: {{ .signingSecretsFile | quote }}
+{{- else if or .signingSecrets .signingSecretsSecret.name }}
+- name: PLOTGRES_WEBHOOK_SECRETS
+  {{- include "plotgres.secretRef" (list .signingSecretsSecret $secret "PLOTGRES_WEBHOOK_SECRETS") | nindent 2 }}
+{{- end }}
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -410,11 +445,13 @@ PLOTGRES_REPORTS_PER_USER: settings.reportsPerUser
 PLOTGRES_MAP_TILES_URL: settings.mapTilesUrl
 PLOTGRES_MAP_ATTRIBUTION: settings.mapAttribution
 PLOTGRES_PUBLIC_LINKS: settings.publicLinks
+PLOTGRES_SIGNED_EMBEDDING: settings.signedEmbedding
 PLOTGRES_EMBED_ORIGINS: settings.embedOrigins
 PLOTGRES_API_TOKENS: settings.apiTokens
 PLOTGRES_API_TOKEN_MAX_DAYS: settings.apiTokenMaxDays
 PLOTGRES_API_TOKEN_SIGN_IN_DAYS: settings.apiTokenSignInDays
 PLOTGRES_MCP: settings.mcp
+PLOTGRES_MCP_APPLICATION_HOSTS: settings.mcpApplicationHosts
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords
@@ -475,6 +512,12 @@ PLOTGRES_SLACK_BOT_TOKEN: slack.botToken or slack.botTokenSecret
 PLOTGRES_SLACK_BOT_TOKEN_FILE: slack.botTokenFile
 PLOTGRES_SLACK_DEFAULT_CHANNEL: slack.defaultChannel
 PLOTGRES_SLACK_CHANNELS: slack.channels
+PLOTGRES_TEAMS_WEBHOOKS: teams.webhooks or teams.webhooksSecret
+PLOTGRES_TEAMS_WEBHOOKS_FILE: teams.webhooksFile
+PLOTGRES_WEBHOOKS: webhooks.addresses or webhooks.addressesSecret
+PLOTGRES_WEBHOOKS_FILE: webhooks.addressesFile
+PLOTGRES_WEBHOOK_SECRETS: webhooks.signingSecrets or webhooks.signingSecretsSecret
+PLOTGRES_WEBHOOK_SECRETS_FILE: webhooks.signingSecretsFile
 {{- end }}
 
 {{- define "plotgres.databaseURL" -}}

@@ -57,9 +57,9 @@ func buildingTools() []tool {
 		{name: "change_question", title: "Change a question", description: "Changes a saved question. What you leave out stays. Read it with get_question first, and send its version. " +
 			"Everybody who uses the question sees the change. " + goesOut + asData,
 			scopes: writing, does: changes, editor: true, input: publicapi.InputSchema(questionEdit{}), run: (*Service).changeQuestion},
-		{name: "create_dashboard", title: "Save a dashboard", description: "Saves a new dashboard with questions that are saved already, texts and filters. Cards flow from the left to the right, so you need no places: only say how wide a card is. " + asData,
+		{name: "create_dashboard", title: "Save a dashboard", description: "Saves a new dashboard with questions that are saved already, texts, filters and tabs. Cards flow from the left to the right, so you need no places: only say how wide a card is. " + asData,
 			scopes: writing, does: adds, editor: true, input: placed(publicapi.InputSchema(publicapi.NewDashboard{})), run: (*Service).createDashboard},
-		{name: "change_dashboard", title: "Change a dashboard", description: "Changes a dashboard: its name, cards and filters. What you leave out stays. Read it with get_dashboard first, and send its version. " +
+		{name: "change_dashboard", title: "Change a dashboard", description: "Changes a dashboard: its name, cards, filters and tabs. What you leave out stays. Read it with get_dashboard first, and send its version. " +
 			"Everybody who uses the dashboard sees the change. " + goesOut + asData,
 			scopes: writing, does: changes, editor: true, input: publicapi.InputSchema(dashboardEdit{}), run: (*Service).changeDashboard},
 		{name: "list_folders", title: "List the folders", description: "Lists the folders of the team, in which questions and dashboards are. Everybody sees what is in them, as far as they may use the connections. " + asData,
@@ -95,6 +95,9 @@ func (s *Service) tryQuestion(r *http.Request, arguments json.RawMessage) (a ans
 		if !slices.Contains(names, column) {
 			a.note("The visualization names the column %q, which the result does not have. Correct it before you save the question.", shorten(column, maxText))
 		}
+	}
+	if in.HasSameUnits() {
+		a.note("Both axes have numbers of the same unit. Leave out right_axis if one axis can show them. If the units differ, say so with number_prefix, number_suffix, right_number_prefix or right_number_suffix.")
 	}
 	return a, nil
 }
@@ -186,6 +189,8 @@ func describeDashboard(d publicapi.Dashboard) (a answer) {
 		ID         string            `json:"id"`
 		Title      string            `json:"title,omitempty"`
 		Text       *string           `json:"text,omitempty"`
+		TextFormat string            `json:"text_format,omitempty"`
+		Tab        *string           `json:"tab,omitempty"`
 		Question   any               `json:"question,omitempty"`
 		Parameters map[string]string `json:"parameters,omitempty"`
 		Status     string            `json:"status,omitempty"`
@@ -193,7 +198,7 @@ func describeDashboard(d publicapi.Dashboard) (a answer) {
 	}
 	cards, used := []card{}, map[string]bool{}
 	for _, c := range d.Cards {
-		shown := card{ID: c.ID, Title: c.Title, Text: c.Text, Parameters: c.Parameters, Place: c.Place}
+		shown := card{ID: c.ID, Title: c.Title, Text: c.Text, TextFormat: c.TextFormat, Tab: c.Tab, Parameters: c.Parameters, Place: c.Place}
 		if c.Question != nil {
 			shown.Question = c.Question
 		} else if c.Kind == "question" {
@@ -218,7 +223,7 @@ func describeDashboard(d publicapi.Dashboard) (a answer) {
 		a.note("These filters do nothing for the cards that you can see: %s. To use one, name it in the parameters of a card.", strings.Join(idle, ", "))
 	}
 	a.parts = []part{short("id", d.ID), short("name", d.Name), page(d.URL), short("version", d.Version), short("folder_id", d.FolderID), short("tags", d.Tags),
-		short("refresh_seconds", d.RefreshSeconds), long("description", d.Description), list("cards", cards), list("filters", d.Filters)}
+		short("refresh_seconds", d.RefreshSeconds), long("description", d.Description), short("tabs", d.Tabs), list("cards", cards), list("filters", d.Filters)}
 	return a
 }
 

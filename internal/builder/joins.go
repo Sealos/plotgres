@@ -99,7 +99,8 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 		return []JoinSuggestion{}
 	}
 	type use struct{ alias, schema, table string }
-	uses := []use{{d.Source.Alias, d.Source.Schema, d.Source.Table}}
+	sourceSchema, sourceTable := d.Source.place()
+	uses := []use{{d.Source.Alias, sourceSchema, sourceTable}}
 	for _, join := range d.Joins {
 		uses = append(uses, use{join.Alias, join.Schema, join.Table})
 	}
@@ -115,7 +116,7 @@ func SuggestJoins(c *catalog.Catalog, d Definition) []JoinSuggestion {
 	suggestions := []JoinSuggestion{}
 	suggest := func(left use, key, schema, table string, leftColumns, rightColumns []string) {
 		from, to := findTable(c, left.schema, left.table), findTable(c, schema, table)
-		if from == nil || to == nil || isJoined(d, left.alias, schema, table, leftColumns, rightColumns) {
+		if schema == "" || from == nil || to == nil || isJoined(d, left.alias, schema, table, leftColumns, rightColumns) {
 			return
 		}
 		for i := range leftColumns {
@@ -248,7 +249,8 @@ func isJoined(d Definition, alias, schema, table string, columns, otherColumns [
 		}
 		return true
 	}
-	tables := map[string][2]string{d.Source.Alias: {d.Source.Schema, d.Source.Table}}
+	sourceSchema, sourceTable := d.Source.place()
+	tables := map[string][2]string{d.Source.Alias: {sourceSchema, sourceTable}}
 	for _, join := range d.Joins {
 		tables[join.Alias] = [2]string{join.Schema, join.Table}
 	}
@@ -264,13 +266,17 @@ func isJoined(d Definition, alias, schema, table string, columns, otherColumns [
 // match several. The smallest, largest and distinct values stay the same.
 func (b *compiler) warnings() []Warning {
 	var warnings []Warning
+	reads := "here"
+	for nested := b.definition.Source.Nested; nested != nil; nested = nested.Definition.Source.Nested {
+		if limit := nested.Definition.RowLimit; limit > 0 {
+			warnings = append(warnings, Warning{Part: "source",
+				Message: fmt.Sprintf("%s returns at most %d rows, and only those are read %s. Change its limit to read all.", nested.Name, limit, reads)})
+		}
+		reads = "by " + nested.Name
+	}
 	for i, c := range b.definition.Columns {
 		if c.Aggregate != Count && c.Aggregate != Sum && c.Aggregate != Average {
 			continue
-		}
-		start := c.Alias
-		if start == "" {
-			start = b.definition.Source.Alias // Counting rows means those of the source.
 		}
 		if at := slices.IndexFunc(b.definition.Columns, func(c Column) bool { return c.EachElement }); at >= 0 &&
 			(c.WindowFunction == PercentOfTotal || c.WindowFunction == PercentOfPeriod) {
@@ -280,12 +286,15 @@ func (b *compiler) warnings() []Warning {
 					b.definition.Columns[at].Column),
 			})
 		}
-		if other := b.multipliedBy(start, ""); other != "" {
-			warnings = append(warnings, Warning{
-				Part: fmt.Sprintf("columns[%d]", i),
-				Message: fmt.Sprintf("Rows of %s can count more than once, because several rows of %s can match each of them.",
-					start, other),
-			})
+		for _, tables := range b.addedUp(c) {
+			if start, other := b.multipliedBy(tables); other != "" {
+				warnings = append(warnings, Warning{
+					Part: fmt.Sprintf("columns[%d]", i),
+					Message: fmt.Sprintf("Rows of %s can count more than once, because several rows of %s can match each of them.",
+						start, other),
+				})
+				break
+			}
 		}
 	}
 	return warnings
@@ -296,7 +305,8 @@ func (b *compiler) warnings() []Warning {
 // which nothing is known, and does not mind problems elsewhere in the definition.
 func MultiplyingJoins(c *catalog.Catalog, d Definition) []int {
 	found := []int{}
-	tables := map[string]*catalog.Table{d.Source.Alias: findTable(c, d.Source.Schema, d.Source.Table)}
+	schema, table := d.Source.place()
+	tables := map[string]*catalog.Table{d.Source.Alias: findTable(c, schema, table)}
 	for i, join := range d.Joins[:min(len(d.Joins), maxJoins)] {
 		left, right := tables[join.LeftAlias], findTable(c, join.Schema, join.Table)
 		tables[join.Alias] = right
@@ -318,29 +328,43 @@ func hasColumns(table *catalog.Table, names []string) bool {
 	})
 }
 
-// multipliedBy returns an alias whose rows can repeat those of start, or nothing. The
-// walk does not go back to where it came from.
-func (b *compiler) multipliedBy(start, from string) string {
-	step := func(next string, columns, startColumns []string) string {
-		if next == from {
-			return ""
-		}
-		if !isUnique(b.catalog, b.relations[next].table, columns, b.relations[start].table, startColumns) {
-			return next
-		}
-		return b.multipliedBy(next, start)
+// multipliedBy returns one of the aliases whose rows, taken together, can repeat, and the one that repeats them, or
+// nothing. They do not repeat if they decide which row of every other table there is.
+func (b *compiler) multipliedBy(tables []string) (start, other string) {
+	// Where the walk to each table began.
+	from := map[string]string{}
+	for _, alias := range tables {
+		from[alias] = alias
 	}
-	if join := b.relations[start].join; join != nil {
-		if found := step(join.LeftAlias, join.LeftColumns, join.RightColumns); found != "" {
-			return found
+	type step struct{ start, other string }
+	var several []step
+	queue := slices.Clone(tables)
+	for at := 0; at < len(queue); at++ {
+		here := queue[at]
+		visit := func(next string, columns, hereColumns []string) {
+			if _, known := from[next]; known {
+				return
+			}
+			if !isUnique(b.catalog, b.relations[next].table, columns, b.relations[here].table, hereColumns) {
+				several = append(several, step{from[here], next})
+				return
+			}
+			from[next] = from[here]
+			queue = append(queue, next)
 		}
-	}
-	for _, join := range b.definition.Joins {
-		if join.LeftAlias == start {
-			if found := step(join.Alias, join.RightColumns, join.LeftColumns); found != "" {
-				return found
+		if join := b.relations[here].join; join != nil {
+			visit(join.LeftAlias, join.LeftColumns, join.RightColumns)
+		}
+		for _, join := range b.definition.Joins {
+			if join.LeftAlias == here {
+				visit(join.Alias, join.RightColumns, join.LeftColumns)
 			}
 		}
 	}
-	return ""
+	for _, s := range several {
+		if _, known := from[s.other]; !known { // Otherwise another table decides it.
+			return s.start, s.other
+		}
+	}
+	return "", ""
 }

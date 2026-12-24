@@ -1,0 +1,18 @@
+/* The cards begin closer to the names than the content of other tabs. */
+.tabs [role="tabpanel"] {
+  padding-top: var(--space-3);
+}
+
+/* A long name gives way. */
+.tabs [role="tab"] {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The names scroll in what the buttons beside them leave. */
+.tabs [role="tablist"] {
+  flex: 0 1 auto;
+  min-width: 0;
+}

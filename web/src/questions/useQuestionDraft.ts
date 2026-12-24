@@ -17,6 +17,7 @@ import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { withoutBrokenLinks } from "./tableColumns";
 import { type Draft, isChanged, isNewDraft, parseDraft, redefine, toQuestionInput } from "./draft";
 
 export interface QuestionEditorProps {
@@ -40,8 +41,8 @@ export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "sched
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
   const { name, description, tags, showAs } = stored;
   // Its columns can have other names by now.
-  const { chart } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
-  return settle(current, sent, { name, description, tags, ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
+  const { chart, columns } = stored.kind === "builder" && current.kind === "builder" && current.definition ? redefine(stored, current.definition) : stored;
+  return settle(current, sent, { name, description, tags, ...(current.columns === sent.columns ? { columns } : {}), ...(current.chart === sent.chart ? { showAs, chart } : {}) } as Partial<D>);
 }
 
 /** What changes do to a question need, in the words of its kind. */
@@ -143,7 +144,7 @@ export function useQuestionDraft<D extends Draft>(
   async function write(next: D, id: string | undefined) {
     const signal = writing.begin();
     setSaving(true);
-    const body = id === undefined ? toQuestionInput(next, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags);
+    const body = id === undefined ? toQuestionInput({ ...next, columns: withoutBrokenLinks(next.columns) }, saved?.visualization) : withoutSameTags(toQuestionInput({ ...next, folderId: undefined }, saved?.visualization), saved?.tags);
     let stored: Question;
     try {
       stored = await api.request<Question>(id === undefined ? "/api/questions" : `/api/questions/${id}`, { method: id === undefined ? "POST" : "PUT", body });
@@ -225,6 +226,7 @@ export function useQuestionDraft<D extends Draft>(
     reloadAlerts: alerts.reload,
     /** The dashboards that will show what is not saved yet. */
     usedOn: usage.data?.dashboards ?? nowhere,
+    readBy: usage.data?.questions ?? nowhere,
     /** After the question was moved or got another owner, which is no change of what it asks. */
     refile: () => {
       if (saved !== undefined) {

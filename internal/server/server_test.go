@@ -532,16 +532,30 @@ func TestOnlyTheEmbeddedPageCanBeFramed(t *testing.T) {
 	}
 	assertError(t, request(handler, "POST", "/embed", "Content-Type", "application/json"), http.StatusMethodNotAllowed, "method_not_allowed")
 
-	// One other origin for images, and nothing else.
-	options.ImageOrigin = "https://tiles.example.com"
+	// One other origin for images, and nothing else. Both pages for other sites have it too.
+	options.ImageOrigin, options.SignedEmbedOrigins = "https://tiles.example.com", options.EmbedOrigins
 	handler = testHandler(t, options)
 	const withImages = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tiles.example.com; font-src 'self'; connect-src 'self'; " +
 		"base-uri 'none'; form-action 'self'; "
 	if app, page := policy("/"), policy("/embed"); app != withImages+noFrames || page != withImages+"frame-ancestors https://a.example http://localhost:3000" {
 		t.Errorf("with another origin for images: %s, %s", app, page)
 	}
-	options.ImageOrigin = ""
+	if signed := policy("/embed/signed"); signed != withImages+"frame-ancestors https://a.example http://localhost:3000" {
+		t.Errorf("/embed/signed with another origin for images: %s", signed)
+	}
+	options.ImageOrigin, options.SignedEmbedOrigins = "", nil
 	handler = testHandler(t, options)
+	// The other page has a switch of its own.
+	if got := policy("/embed/signed"); got != strict+noFrames {
+		t.Errorf("/embed/signed without embeds: %s", got)
+	}
+	options.SignedEmbedOrigins, options.EmbedOrigins = options.EmbedOrigins, nil
+	signedOnly := testHandler(t, options)
+	for target, want := range map[string]string{"/embed/signed?theme=dark": "frame-ancestors https://a.example http://localhost:3000", "/embed": noFrames, "/embed/signed/": noFrames} {
+		if got := request(signedOnly, "GET", target, "Accept", "text/html").Header().Get("Content-Security-Policy"); got != strict+want {
+			t.Errorf("%s with embeds only: %s", target, got)
+		}
+	}
 
 	sites = nil
 	if got := policy("/embed"); got != strict+noFrames {

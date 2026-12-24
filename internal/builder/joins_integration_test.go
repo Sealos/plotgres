@@ -69,7 +69,7 @@ func TestJoinsOfDifferentTypes(t *testing.T) {
 			// are equal. Whether a question misses them depends on the plan.
 			rows, err := run(t, conn, "SELECT coalesce(max(n), 0) FROM (SELECT count(*) AS n FROM "+l+" l JOIN "+r+" r ON (l.v = r.v) IS TRUE GROUP BY l.ctid) matches", nil)
 			d := Definition{
-				Source:  Source{"l", "public", l},
+				Source:  Source{Alias: "l", Schema: "public", Table: l},
 				Joins:   []Join{{JoinLeft, "l", "r", "public", r, []string{"v"}, []string{"v"}}},
 				Columns: []Column{{Field: field("l", "n"), Aggregate: Sum}},
 			}
@@ -91,7 +91,7 @@ func TestJoinsOfDifferentTypes(t *testing.T) {
 				t.Errorf("%s = %s: warned = %v, but a row matches up to %s", left.sql, right.sql, warned, rows[0][0])
 			}
 			// The same join, seen from the other side.
-			d.Source, d.Joins[0] = Source{"r", "public", r}, Join{JoinLeft, "r", "l", "public", l, []string{"v"}, []string{"v"}}
+			d.Source, d.Joins[0] = Source{Alias: "r", Schema: "public", Table: r}, Join{JoinLeft, "r", "l", "public", l, []string{"v"}, []string{"v"}}
 			d.Columns[0].Alias = "l"
 			if warned := len(mustCompile(t, c, d).Warnings) > 0; warned != many {
 				t.Errorf("%s = %s, from the right: warned = %v, but a row matches up to %s", left.sql, right.sql, warned, rows[0][0])
@@ -125,7 +125,7 @@ func TestJoinsWithSeveralColumns(t *testing.T) {
 		{"id", "id", "2"},
 	} {
 		d := Definition{
-			Source:  Source{"l", "public", "l"},
+			Source:  Source{Alias: "l", Schema: "public", Table: "l"},
 			Joins:   []Join{{JoinInner, "l", "r", "public", "r", strings.Fields(test.left), strings.Fields(test.right)}},
 			Columns: []Column{{Field: field("l", "n"), Aggregate: Sum}},
 		}
@@ -141,7 +141,7 @@ func TestSuggestedForeignKeysOfDifferentTypes(t *testing.T) {
 	conn, c := database(t, `
 		CREATE TABLE prices (code varchar(5) PRIMARY KEY); CREATE TABLE sales (code character(5) REFERENCES prices, n integer);
 		INSERT INTO prices VALUES ('a'), ('a '); INSERT INTO sales VALUES ('a', 1)`)
-	d := Definition{Source: Source{"sales", "public", "sales"}, Columns: []Column{{Field: field("sales", "n"), Aggregate: Sum}}}
+	d := Definition{Source: Source{Alias: "sales", Schema: "public", Table: "sales"}, Columns: []Column{{Field: field("sales", "n"), Aggregate: Sum}}}
 	suggestions := SuggestJoins(c, d)
 	equal(t, "number of suggestions", len(suggestions), 1)
 	equal(t, "multiplies", suggestions[0].MultipliesRows, true)

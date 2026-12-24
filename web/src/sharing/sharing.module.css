@@ -135,3 +135,50 @@
 .disclosure[open] summary {
   margin-bottom: var(--space-2);
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.problem {
+  display: flex;
+  gap: var(--space-2);
+  max-width: none;
+  padding: var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--color-warning-soft);
+  overflow-wrap: anywhere;
+}
+
+.problem > svg {
+  flex: none;
+  margin-top: 0.2em;
+  color: var(--color-warning);
+}
+
+.problem ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.facts dd .detail {
+  color: inherit;
+}

@@ -13,6 +13,9 @@ const (
 	// fragment of the address, which browsers send to nobody.
 	sharedPath = "/shared"
 	embedPath  = "/embed"
+	// signedPath shows a dashboard inside of other sites that sign a token for each visitor. It is
+	// in the fragment too.
+	signedPath = "/embed/signed"
 )
 
 // noFrames is the directive that keeps every site from showing a page in a frame.
@@ -42,14 +45,17 @@ func (s *staticFiles) sharedPages(options Options) []Route {
 		})
 	}
 	nobody := func(context.Context) []string { return nil }
-	embedders := func(ctx context.Context) []string {
-		if options.EmbedOrigins == nil || options.Started != nil && !options.Started() {
-			return nil
+	embedders := func(origins func(context.Context) []string) func(context.Context) []string {
+		return func(ctx context.Context) []string {
+			if origins == nil || options.Started != nil && !options.Started() {
+				return nil
+			}
+			return origins(ctx)
 		}
-		return options.EmbedOrigins(ctx)
 	}
 	return []Route{
 		{Method: http.MethodGet, Path: sharedPath, Access: PublicLink, Handler: serve(nobody)},
-		{Method: http.MethodGet, Path: embedPath, Access: PublicLink, Handler: serve(embedders)},
+		{Method: http.MethodGet, Path: embedPath, Access: PublicLink, Handler: serve(embedders(options.EmbedOrigins))},
+		{Method: http.MethodGet, Path: signedPath, Access: PublicLink, Handler: serve(embedders(options.SignedEmbedOrigins))},
 	}
 }

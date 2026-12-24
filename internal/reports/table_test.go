@@ -2,6 +2,7 @@ package reports
 
 import (
 	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 func tableOf(t *testing.T, v questions.Visualization, columns []query.Column, rows ...[]*string) *table {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3)
+	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +47,45 @@ func sectionOf(t *testing.T, v questions.Visualization, columns []query.Column, 
 		}
 	}
 	return tableOf(t, v, columns, values...).section("Card", query.Summary{Rows: int64(len(rows))})
+}
+
+func TestGoalsAndTheSecondAxisHaveTheirOwnFormat(t *testing.T) {
+	v := drawn(questions.Bar, "month", "revenue")
+	v.NumberPrefix, v.RightNumberStyle = "€", "percent"
+	v.Series = append(v.Series, questions.Series{Column: "rate", AsLine: true, RightAxis: true})
+	revenue, rate, target := 50000.0, 0.25, "target"
+	v.Goals = []questions.Goal{{Value: &revenue}, {Label: "Least", Value: &rate, RightAxis: true}, {Column: &target}}
+	s := sectionOf(t, v, []query.Column{{Name: "month", Type: "text"}, {Name: "revenue", Type: "numeric"}, {Name: "rate", Type: "numeric"}, {Name: "target", Type: "numeric"}},
+		[]string{"May", "40000", "0.5", "45000"})
+	if got := fmt.Sprint(s.Table.Rows); got != "[[May €40,000 50% €45,000]]" {
+		t.Errorf("rows = %s", got)
+	}
+	if s.Note != "Goal: €50,000. Least: 25%." {
+		t.Errorf("note = %q", s.Note)
+	}
+}
+
+func TestTheTableOfAChartWithGoalsHasItsSettings(t *testing.T) {
+	v := drawn(questions.Bar, "month", "revenue")
+	v.NumberPrefix = "€"
+	plan, target, limit := 50000.0, "target", "limit"
+	v.Goals = []questions.Goal{{Value: &plan}, {Column: &target}, {Column: &limit}}
+	v.Columns = []questions.Column{
+		{Column: "target", Label: "Goal of the month", NumberStyle: "compact", DateStyle: "auto", Link: &questions.Link{Kind: questions.LinkURL, URL: "https://example.org/{{limit}}"}},
+		{Column: "limit", Hidden: true, NumberStyle: "auto", DateStyle: "auto"},
+	}
+	s := sectionOf(t, v, []query.Column{{Name: "month", Type: "text"}, {Name: "revenue", Type: "numeric"}, {Name: "target", Type: "numeric"}, {Name: "limit", Type: "numeric"}},
+		[]string{"May", "40000", "45000", "60000"})
+	// A column without settings of its own is written as in the chart.
+	if got := fmt.Sprint(s.Table.Columns, s.Table.Rows); got != "[{month false} {revenue true} {Goal of the month true}] [[May €40,000 45K]]" {
+		t.Errorf("table = %s", got)
+	}
+	if len(s.Table.Looks) != 1 || s.Table.Looks[0][2].Address != "https://example.org/60000" {
+		t.Errorf("looks = %v", s.Table.Looks)
+	}
+	if s.Note != "Goal: €50,000." {
+		t.Errorf("note = %q", s.Note)
+	}
 }
 
 func TestChartsAreThoseOfTheApp(t *testing.T) {
@@ -129,7 +169,7 @@ func TestWhatIsATimeSeries(t *testing.T) {
 		"a pie, with the largest first": {drawn(questions.Pie, "due", "amount"), []query.Column{due, amount}, false},
 	} {
 		if err := (func() error {
-			table := newTable(&questions.Question{Visualization: test.v}, 2)
+			table := newTable(&questions.Question{Visualization: test.v}, 2, "")
 			if err := table.Columns(t.Context(), test.columns); err != nil {
 				return err
 			}
@@ -200,6 +240,31 @@ func TestFigures(t *testing.T) {
 	}
 	if got = sectionOf(t, questions.Visualization{}, []query.Column{{Name: "name", Type: "text"}}, []string{"x"}); got.Table == nil {
 		t.Errorf("a text is a figure: %+v", got)
+	}
+}
+
+// A single row is shown as large numbers, which have the colours and links of the table.
+func TestFiguresHaveTheLooksOfTheTable(t *testing.T) {
+	dashboard, name, filter := "d1", "Sales", "f1"
+	columns := []query.Column{{Name: "low", Type: "integer"}, {Name: "high", Type: "integer"}, {Name: "none", Type: "integer"}, {Name: "id", Type: "integer"}, {Name: "code", Type: "text"}}
+	red := []questions.Rule{{Operator: "less", Value: "10", Color: "red"}, {Operator: "is_empty", Color: "gray"}}
+	v := questions.Visualization{Type: questions.Table, Columns: []questions.Column{
+		{Column: "low", Colors: red, Link: &questions.Link{Kind: questions.LinkURL, URL: "https://example.org/{{id}}/{{code}}"}},
+		{Column: "high", Colors: red, Link: &questions.Link{Kind: questions.LinkDashboard, DashboardID: &dashboard, DashboardName: &name, Filters: []questions.LinkFilter{{FilterID: &filter, Column: "code", Name: "town", Type: "text"}}}},
+		{Column: "none", Colors: red, Link: &questions.Link{Kind: questions.LinkURL, URL: "/questions/{{id}}"}},
+		{Column: "id", Hidden: true}, {Column: "code", Hidden: true},
+	}}
+	want := []delivery.Figure{
+		{Name: "low", Value: "5", Look: delivery.Look{Color: "red", Address: "https://example.org/7/a%20%26%20b"}},
+		{Name: "high", Value: "50", Look: delivery.Look{Address: "https://plotgres.example.org/dashboards/d1?town=a%20%26%20b"}},
+		{Name: "none", Value: "NULL", Look: delivery.Look{Color: "gray"}},
+	}
+	got := sectionOf(t, v, columns, []string{"5", "50", "NULL", "7", "a & b"})
+	if !reflect.DeepEqual(got.Figures, want) {
+		t.Errorf("the figures are %+v", got.Figures)
+	}
+	if size := sizeOf(got); size != len("Cardlowhighnone550NULL")+len(want[0].Look.Address)+len(want[1].Look.Address) {
+		t.Errorf("their size is %d", size)
 	}
 }
 
@@ -314,7 +379,7 @@ var now = timeline.At(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 
 func sectionNow(t *testing.T, v questions.Visualization, summary query.Summary, columns []query.Column, rows ...[2]string) delivery.Section {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3)
+	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
 	table.About(timeline.Run{Now: now, Visualization: v})
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)
@@ -434,5 +499,26 @@ func TestPlacesAreInWords(t *testing.T) {
 		if got := fmt.Sprint(section.Table.Rows); got != "[[Shop 52.37° N, 4.9° E] [Route Line with 900 points] [Online NULL]]" || section.Note != test.note {
 			t.Errorf("%s: %s, %q", name, got, section.Note)
 		}
+	}
+}
+
+// Links and colours are about the value and not about its words, as in the web app.
+func TestPlacesKeepTheirLinksAndColours(t *testing.T) {
+	place, long := `{"type":"Point","coordinates":[4.9,52.37]}`, `{"type":"LineString","coordinates":[`+strings.Repeat("[1.5,2.5],", 300)+`[1,2]]}`
+	v := questions.Visualization{Type: questions.Table, Columns: []questions.Column{
+		{Column: "secret", Hidden: true, NumberStyle: "auto", DateStyle: "auto"},
+		{Column: "shape", Label: "Where", NumberStyle: "auto", DateStyle: "auto", Link: &questions.Link{Kind: questions.LinkURL, URL: "https://example.org/{{shape}}"},
+			Colors: []questions.Rule{{Operator: "contains", Value: `"Point"`, Color: "green"}}},
+	}}
+	columns := []query.Column{{Name: "secret", Type: "geometry"}, {Name: "shape", Type: "geometry"}}
+	table := sectionOf(t, v, columns, []string{place, place}, []string{place, long}).Table
+	if got := fmt.Sprint(table.Rows); got != "[[52.37° N, 4.9° E] [Line with 301 points]]" || len(table.Columns) != 1 || table.Columns[0].Name != "Where" {
+		t.Errorf("%s below %+v", got, table.Columns)
+	}
+	if look := table.Looks[0][0]; look.Color != "green" || look.Address != "https://example.org/"+strings.ReplaceAll(url.QueryEscape(place), "+", "%20") {
+		t.Errorf("the point has %+v", look)
+	}
+	if look := table.Looks[1][0]; look.Color != "" || look.Address != "" {
+		t.Errorf("the line, which is too long for a link, has %+v", look)
 	}
 }

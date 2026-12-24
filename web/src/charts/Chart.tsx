@@ -2,12 +2,14 @@ import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "reac
 
 import { gapsText, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
+import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
+import { kindOf } from "./kinds";
 import { Kpi } from "./Kpi";
 import type { MapColor } from "./mapModel";
-import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart } from "./model";
+import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
 import { leavesOutNames } from "./names";
 import { Pivot } from "./Pivot";
 
@@ -19,13 +21,25 @@ interface Entry {
   key: string;
   label: string;
   color: MapColor;
+  /** Only in a chart whose series are drawn in different ways. */
+  mark?: "bar" | "line" | "dotted";
+  detail?: string;
 }
 const noEntries: readonly Entry[] = [];
 
-const wayBack: Partial<Record<ChartSpec["type"], string>> = { kpi: "KPI card", pivot: "pivot table", map: "map" };
-
 /** Below this height, a chart needs all of it for its drawing. */
 const enoughForLatest = 170;
+
+/** With two axes or forms, the legend says without colours which series is which. */
+function entriesOf(drawing: SeriesChart): readonly Entry[] {
+  return !isMixed(drawing) ? drawing.series : drawing.series.map((item) => ({
+    key: item.key,
+    label: item.label,
+    color: item.color,
+    mark: item.form === "bar" ? "bar" : isDotted(drawing, item) ? "dotted" : "line",
+    ...(item.right ? { detail: "right axis" } : {}),
+  }));
+}
 
 interface ChartProps {
   result: ResultSet;
@@ -54,7 +68,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
   const pie = drawing?.type === "pie" ? drawing : undefined;
   // Slices have no axis, so nothing else names them.
   const entries: readonly Entry[] =
-    pie !== undefined ? pie.slices : map !== undefined && spec.legend !== false ? map.series : drawing === undefined || drawing.type === "pie" || spec.legend === false ? noEntries : drawing.series;
+    pie !== undefined ? pie.slices : map !== undefined && spec.legend !== false ? map.series : drawing === undefined || drawing.type === "pie" || spec.legend === false ? noEntries : entriesOf(drawing);
   // Another result may have only what was switched off. Then everything shows.
   const hidden = useMemo(
     () => (entries.every(({ key }) => switchedOff.has(key)) ? new Set<string>() : switchedOff),
@@ -87,9 +101,10 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
     return slice && percentage(slice.value, total, 1);
   };
 
+  const table = useMemo(() => (asTable ? withGoals(result, spec) : result), [asTable, result, spec]);
   let content;
   if (asTable) {
-    content = <ResultsTable result={result} label={label} />;
+    content = <ResultsTable result={table} label={label} />;
   } else if (prepared.state === "empty") {
     content = (
       <EmptyState title="No rows to draw">
@@ -137,7 +152,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
       {/* A single series is named by the title of the question. */}
       {(pie !== undefined || entries.length > 1) && (
         <ul className={styles.legend} aria-label="Series">
-          {entries.map(({ key, label: name, color }, index) => (
+          {entries.map(({ key, label: name, color, mark, detail }, index) => (
             <li key={index}>
               <button
                 type="button"
@@ -153,8 +168,9 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
                   setSwitchedOff(next);
                 }}
               >
-                <span className={styles.key} style={{ background: `var(--chart-${String(color)})` }} />
+                <span className={styles.key} data-mark={mark} style={{ color: `var(--chart-${String(color)})` }} />
                 <span className={styles.entry}>{name}</span>
+                {detail !== undefined && <span className={styles.detail}>({width > 0 && width < 260 ? "right" : detail})</span>}
                 {pie?.labels === true && <span className={styles.amount}>{pie.format.number(pie.slices[index]?.text ?? "")}</span>}
                 {pie !== undefined && <span className={styles.share}>{shareOf(key)}</span>}
               </button>
@@ -193,7 +209,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
       </figcaption>
       <IconButton
         icon={asTable ? "chart" : "table"}
-        label={asTable ? `Show as ${wayBack[spec.type] ?? "chart"}` : "Show as table"}
+        label={asTable ? `Show as ${kindOf(spec.type).drawnAs}` : "Show as table"}
         className={styles.toggle ?? ""}
         onClick={() => { setAsTable(!asTable); }}
       />

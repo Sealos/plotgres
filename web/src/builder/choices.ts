@@ -1,6 +1,6 @@
 /* What can be added to a definition, as the server says. See docs/api.md. */
 import type { ParameterType } from "../sql/parameters";
-import type { Aggregate, Column, Field, JsonType, Join, Operator, Tables, TimeBucket, WindowFunction } from "./definition";
+import type { Aggregate, Column, Field, JsonType, Join, Operator, SourceQuestion, Tables, TimeBucket, WindowFunction } from "./definition";
 
 export interface OperatorOption {
   operator: Operator;
@@ -45,12 +45,17 @@ export interface Choices {
   json_types: Readonly<Record<JsonType, Options>>;
   /** The calculations that need no column. */
   rows: readonly AggregateOption[];
+  /** The question that the definition reads, unless it reads a table or that question does not work. */
+  source?: SourceQuestion | null;
 }
 
 /** What can be done with a field, or undefined if that is not known, for example because it is gone. */
 export function optionsOf(choices: Choices | undefined, tables: Tables, field: Field): Options | undefined {
   if (choices === undefined) {
     return undefined;
+  }
+  if (field.formula !== "") {
+    return choices.json_types.number; // Both are a number without a limit.
   }
   if (field.column === "") {
     return { operators: [], aggregates: choices.rows };

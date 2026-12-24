@@ -4,7 +4,8 @@ import { isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { sameValues } from "../dashboards/values";
 import { toSentValue } from "../sql/several";
-import { isGone, runShared, type SharedAnswer, type SharedCard, type SharedDashboard } from "./api";
+import type { Door } from "./door";
+import { isExpired, isGone, runShared, type SharedAnswer, type SharedCard, type SharedDashboard } from "./api";
 
 /** All visitors of a link share a small number of places, so more would only wait. */
 const parallel = 2;
@@ -22,18 +23,21 @@ const valuesOf = (card: SharedCard, values: Readonly<Record<string, string>>) =>
   Object.fromEntries(card.filters.flatMap((name) => (Object.hasOwn(values, name) ? [[name, values[name] ?? ""]] : [])));
 
 interface Options {
-  token: string;
+  door: Door;
   dashboard: SharedDashboard;
+  /** Those on the open tab. Only they ask for their rows. */
+  cards: readonly SharedCard[];
   values: Readonly<Record<string, string>>;
   /** The link stopped working, or the dashboard is another one now. */
   onOutdated: () => void;
 }
 
-/** Runs the cards of a public link, a few at a time: all when the dashboard arrives, and then those whose filters change. */
-export function useSharedCards({ token, dashboard, values, onOutdated }: Options) {
+/** Runs the cards of a public link, a few at a time: those on the open tab when the dashboard arrives, and then those whose filters change or whose tab opens. */
+export function useSharedCards({ door, dashboard, cards, values, onOutdated }: Options) {
   const [states, setStates] = useState<ReadonlyMap<string, CardState>>(new Map());
-  const work = useRef({ queue: [] as (() => Promise<void>)[], active: 0, current: new Map<string, AbortController>() });
-  const last = useRef<{ dashboard: SharedDashboard; values: Options["values"] }>(undefined);
+  const work = useRef({ queue: [] as (() => Promise<void>)[], active: 0, current: new Map<string, AbortController>(), running: new Map<string, AbortController>() });
+  /** What each card was asked with last, for this dashboard. */
+  const last = useRef<{ dashboard: SharedDashboard; asked: Map<string, Options["values"]> }>(undefined);
 
   useEffect(() => {
     const { current, queue } = work.current;
@@ -70,6 +74,13 @@ export function useSharedCards({ token, dashboard, values, onOutdated }: Options
     const { signal } = controller;
     const sent = Object.fromEntries(Object.entries(given).map(([name, value]) => [name, toSentValue(value, dashboard.filters.find((filter) => filter.name === name)?.multiple)]));
     current.set(card.key, controller);
+    const { running } = work.current;
+    running.set(card.key, controller);
+    const done = () => {
+      if (running.get(card.key) === controller) {
+        running.delete(card.key);
+      }
+    };
     setStates((before) => {
       const known = before.get(card.key);
       return new Map(before).set(card.key, { ...(known?.answer === undefined ? {} : { answer: known.answer }), loading: true, values: given });
@@ -79,33 +90,47 @@ export function useSharedCards({ token, dashboard, values, onOutdated }: Options
         return;
       }
       try {
-        const answer = await runShared(token, card.key, { version: dashboard.version, filters: sent }, signal);
+        const answer = await runShared(door, card.key, { version: dashboard.version, filters: sent }, signal);
         signal.throwIfAborted();
+        done();
         setStates((before) => new Map(before).set(card.key, { answer, loading: false, values: given }));
       } catch (error) {
         if (isAborted(error, signal)) {
           return;
         }
+        done();
         const { code, message } = toApiError(error);
         setStates((before) => new Map(before).set(card.key, { error: message, loading: false, values: given }));
-        if (isGone(error) || code === "dashboard_changed") {
+        if (isGone(error) || isExpired(error) || code === "dashboard_changed") {
           onOutdated();
         }
       }
     });
-  }, [token, dashboard, onOutdated]);
+  }, [door, dashboard, onOutdated]);
 
   useEffect(() => {
-    const before = last.current;
-    last.current = { dashboard, values };
-    for (const card of dashboard.cards) {
+    if (last.current?.dashboard !== dashboard) {
+      last.current = { dashboard, asked: new Map() };
+    }
+    const { asked } = last.current;
+    // What still runs for another tab gives its place to this one, and runs again when that opens.
+    for (const [key, controller] of work.current.running) {
+      if (!cards.some((card) => card.key === key)) {
+        controller.abort();
+        work.current.running.delete(key);
+        asked.delete(key);
+      }
+    }
+    for (const card of cards) {
       const next = valuesOf(card, values);
-      if (card.kind === "question" && (before?.dashboard !== dashboard || !sameValues(valuesOf(card, before.values), next))) {
+      const before = asked.get(card.key);
+      if (card.kind === "question" && (before === undefined || !sameValues(before, next))) {
+        asked.set(card.key, next);
         start(card, next);
       }
     }
     runNext();
-  }, [dashboard, values, start, runNext]);
+  }, [dashboard, cards, values, start, runNext]);
 
   return states;
 }

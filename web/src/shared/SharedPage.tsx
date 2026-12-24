@@ -6,23 +6,31 @@ import { askOnce, MapBackgroundContext } from "../charts/mapBackground";
 import { CardResult } from "../dashboards/CardResult";
 import cardStyles from "../dashboards/CardFrame.module.css";
 import viewStyles from "../dashboards/DashboardView.module.css";
+import { DashboardTabs } from "../dashboards/DashboardTabs";
 import { FilterBar } from "../dashboards/FilterBar";
 import { gap, gridColumns, rowHeight } from "../dashboards/grid";
+import { tabFor, tabParameter } from "../dashboards/tabs";
 import { useRepeat } from "../dashboards/useRepeat";
 import { toChartSpec } from "../questions/chartSpec";
+import { FormattedText } from "../richtext/FormattedText";
 import { describeAge } from "../schedules/words";
 import type { LoadList } from "../sql/choices";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
 import { readList, toSeveral, writeList } from "../sql/several";
 import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, type SharedAddress, writeAddress } from "./address";
-import { isGone, listShared, loadShared, loadSharedTiles, type SharedCard, type SharedDashboard } from "./api";
+import type { Door } from "./door";
+import { isExpired, isGone, listShared, loadShared, loadSharedTiles, type SharedCard, type SharedDashboard } from "./api";
 import { useReportedHeight } from "./height";
 import styles from "./shared.module.css";
+import { useDoor } from "./useDoor";
 import { type CardState, useSharedCards } from "./useSharedCards";
 
-/** The page for people with a public link. `embedded` is whether another site shows it in a frame. */
-export function SharedPage({ embedded }: { embedded: boolean }) {
+/**
+ * The page for people with a public link. `embedded` is whether another site shows it in a frame, and `signed` whether that site
+ * signs what each visitor sees.
+ */
+export function SharedPage({ embedded, signed = false }: { embedded: boolean; signed?: boolean }) {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
     const follow = () => { setHash(window.location.hash); };
@@ -34,23 +42,37 @@ export function SharedPage({ embedded }: { embedded: boolean }) {
     };
   }, []);
   const { token, values } = useMemo(() => readAddress(hash), [hash]);
-  const change = useCallback((next: SharedAddress["values"]) => {
-    const address = writeAddress({ token, values: next });
+  const sites = useRef<readonly string[]>(undefined);
+  const { door, key, current } = useDoor(token, signed, sites, useCallback((next: string) => {
+    // Otherwise the address would bring back somebody else, with what they chose.
+    if (readAddress(window.location.hash).token !== next) {
+      const address = writeAddress({ token: next, values: {} });
+      window.history.replaceState(null, "", address);
+      setHash(address);
+    }
+  }, []));
+  const change = useCallback((next: SharedAddress["values"], quietly = false) => {
+    const address = writeAddress({ token: current(), values: next });
     // Back leads to the values before. In a frame it would surprise: it belongs to the page around it.
-    window.history[embedded ? "replaceState" : "pushState"](null, "", address);
+    window.history[embedded || quietly ? "replaceState" : "pushState"](null, "", address);
     setHash(address);
-  }, [token, embedded]);
-  return <Shared key={token} token={token} values={values} embedded={embedded} onChange={change} />;
+  }, [current, embedded]);
+  const learnSites = useCallback((known: readonly string[]) => { sites.current = known; }, []);
+  return <Shared key={key} door={door} values={values} embedded={embedded} signed={signed} onChange={change} onSites={learnSites} />;
 }
 
 interface SharedProps {
-  token: string;
+  door: Door;
   values: SharedAddress["values"];
   embedded: boolean;
-  onChange: (values: SharedAddress["values"]) => void;
+  signed: boolean;
+  /** `quietly` changes the address without a step for the Back button. */
+  onChange: (values: SharedAddress["values"], quietly?: boolean) => void;
+  /** The sites that may show the page. */
+  onSites: (sites: readonly string[]) => void;
 }
 
-function Shared({ token, values, embedded, onChange }: SharedProps) {
+function Shared({ door, values, embedded, signed, onChange, onSites }: SharedProps) {
   const [dashboard, setDashboard] = useState<SharedDashboard>();
   const [error, setError] = useState<ApiError>();
   const [round, setRound] = useState(0);
@@ -70,7 +92,8 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
   }, [reload]);
   useEffect(() => {
     const controller = new AbortController();
-    loadShared(token, controller.signal).then((data) => {
+    loadShared(door, controller.signal).then((data) => {
+      onSites(data.embed_origins);
       setDashboard(data);
       setError(undefined);
       setLoading(false);
@@ -80,12 +103,12 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
       }
       setError(toApiError(failure));
       setLoading(false);
-      if (isGone(failure)) {
+      if (isGone(failure) || isExpired(failure)) {
         setDashboard(undefined); // Nothing of it may stay on the screen.
       }
     });
     return () => { controller.abort(); };
-  }, [token, round]);
+  }, [door, round, onSites]);
   useRepeat({ seconds: dashboard?.refresh_seconds ?? null, busy: loading, refresh: reload });
   useReportedHeight(content, embedded ? dashboard?.embed_origins : undefined);
   const title = dashboard === undefined ? "Dashboard" : dashboard.name === "" ? (dashboard.cards[0]?.title ?? "") : dashboard.name;
@@ -99,11 +122,13 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
             <h1>{title}</h1>
             {dashboard.description !== "" && <p>{dashboard.description}</p>}
           </header>
-          <Cards token={token} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
+          <Cards door={door} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
         </main>
       ) : error !== undefined ? (
         <main>
-          {isGone(error) ? <EmptyState title="This link does not work">{error.message}</EmptyState> : (
+          {isExpired(error) ? <EmptyState title="This has been open for too long">Load the page again to see it.</EmptyState>
+            : isGone(error) && signed ? <EmptyState title="This cannot be shown">Something is missing or has ended. If it stays like this, tell the people who run this site.</EmptyState>
+            : isGone(error) ? <EmptyState title="This link does not work">{error.message}</EmptyState> : (
             <ErrorState title="This could not be loaded" action={<Button onClick={reload}>Try again</Button>}>{error.message}</ErrorState>
           )}
         </main>
@@ -114,7 +139,7 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
 
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
-function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "token" | "values" | "onChange"> & {
+function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "door" | "values" | "onChange"> & {
   dashboard: SharedDashboard;
   onOutdated: () => void;
 }) {
@@ -123,13 +148,31 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
       ({ name, label, type, required, ...toSeveral(rest), ...(choices === undefined ? {} : { choices }) })), [dashboard]);
   const known = useMemo(() => Object.fromEntries(filters.flatMap(({ name, multiple }): [string, string][] =>
     (Object.hasOwn(values, name) ? [[name, multiple === true ? writeList(values[name] ?? []) : (values[name]?.[0] ?? "")]] : []))), [values, filters]);
+  const { tabs = [] } = dashboard;
+  const chosen = values[tabParameter];
+  const tab = tabFor(tabs, chosen?.[0])?.key;
+  const onTab = useMemo(() => (tab === undefined ? dashboard.cards : dashboard.cards.filter((card) => card.tab === tab)), [dashboard, tab]);
   const apply = (next: ParameterInput) => {
-    onChange(Object.fromEntries(Object.entries(next).map(([name, value]) =>
-      [name, filters.find((filter) => filter.name === name)?.multiple === true ? readList(value) : [value]])));
+    onChange(Object.fromEntries([...(chosen === undefined ? [] : [[tabParameter, chosen] as const]), ...Object.entries(next).map(([name, value]) =>
+      [name, filters.find((filter) => filter.name === name)?.multiple === true ? readList(value) : [value]] as const)]));
   };
-  const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(token, name, { ...search, filters: others }, signal), [token]);
-  const states = useSharedCards({ token, dashboard, values: known, onOutdated });
-  const loadBackground = useMemo(() => askOnce(() => loadSharedTiles(token)), [token]);
+  const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(door, name, { ...search, filters: others }, signal), [door]);
+  const loadBackground = useMemo(() => askOnce(() => loadSharedTiles(door)), [door]);
+  const states = useSharedCards({ door, dashboard, cards: onTab, values: known, onOutdated });
+  const view = (
+    <div className={viewStyles.grid} style={gridStyle}>
+      {[...onTab].sort((a, b) => a.y - b.y || a.x - b.x).map((card) => (
+        <div
+          key={card.key}
+          className={viewStyles.place}
+          data-kind={card.kind}
+          style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
+        >
+          <Card card={card} state={states.get(card.key)} />
+        </div>
+      ))}
+    </div>
+  );
   return (
     <MapBackgroundContext value={loadBackground}>
       {filters.length > 0 && (
@@ -137,24 +180,15 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
         <FilterBar filters={filters} values={known} expensive loadList={loadList} onApply={apply} />
       )}
       {dashboard.cards.length === 0 ? <EmptyState title="There is nothing here yet" /> : (
-        <div className={viewStyles.grid} style={gridStyle}>
-          {[...dashboard.cards].sort((a, b) => a.y - b.y || a.x - b.x).map((card) => (
-            <div
-              key={card.key}
-              className={viewStyles.place}
-              data-kind={card.kind}
-              style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
-            >
-              <Card card={card} state={states.get(card.key)} />
-            </div>
-          ))}
-        </div>
+        tab === undefined ? view : (
+          <DashboardTabs tabs={tabs} selected={tab} onSelect={(key) => { onChange({ ...values, [tabParameter]: [key] }, true); }}>{view}</DashboardTabs>
+        )
       )}
     </MapBackgroundContext>
   );
 }
 
-function Card({ card: { kind, title, body, visualization }, state }: { card: SharedCard; state: CardState | undefined }) {
+function Card({ card: { kind, title, body = "", format, visualization }, state }: { card: SharedCard; state: CardState | undefined }) {
   const spec = useMemo(() => (visualization === undefined ? undefined : toChartSpec(visualization)), [visualization]);
   const answer = state?.answer;
   return (
@@ -166,9 +200,9 @@ function Card({ card: { kind, title, body, visualization }, state }: { card: Sha
         </header>
       )}
       <div className={cardStyles.content} data-outdated={(answer !== undefined && state?.loading === true) || undefined}>
-        {kind === "text" ? <p className={cardStyles.text}>{body}</p> : (
+        {kind === "text" ? (format === "markdown" ? <div className={cardStyles.formatted}><FormattedText text={body} titled={title !== ""} /></div> : <p className={cardStyles.text}>{body}</p>) : (
           <ErrorBoundary title="This card cannot be shown" resetKey={answer}>
-            {answer !== undefined ? <CardResult result={answer.result} spec={spec} title={title} />
+            {answer !== undefined ? <CardResult result={answer.result} spec={spec} columns={visualization?.columns} title={title} />
               : state?.error !== undefined ? <p role="alert" className={cardStyles.note}>{state.error}</p>
               : <LoadingState shape={spec === undefined ? "rows" : "bars"}>Loading</LoadingState>}
           </ErrorBoundary>

@@ -1,7 +1,8 @@
 import { createContext, use } from "react";
 
-import type { DashboardSummary, Folder, QuestionSummary, VisualizationType } from "../api/types";
+import type { DashboardSummary, Folder, QuestionSummary } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
+import { type Kind, kindOf, type VisualizationType, visualizationTypes } from "../charts/kinds";
 import type { IconName } from "../ui";
 import { isWithin } from "./folders";
 
@@ -63,29 +64,9 @@ export function withoutQuestion(questions: Library["questions"] | undefined, id:
   }
 }
 
-export const visualizationNames: Record<VisualizationType, string> = {
-  table: "Table",
-  line: "Line chart",
-  area: "Area chart",
-  bar: "Bar chart",
-  pie: "Pie chart",
-  scatter: "Scatter chart",
-  kpi: "KPI card",
-  pivot: "Pivot table",
-  map: "Map",
-};
-
-export const visualizationIcons: Record<VisualizationType, IconName> = {
-  table: "table",
-  line: "chart-line",
-  area: "chart-area",
-  bar: "chart-bar",
-  pie: "chart-pie",
-  scatter: "chart-scatter",
-  kpi: "figure",
-  pivot: "pivot",
-  map: "map",
-};
+const ofKinds = <K extends "name" | "icon">(key: K) => Object.fromEntries(visualizationTypes.map((type) => [type, kindOf(type)[key]])) as Record<VisualizationType, Kind[K]>;
+export const visualizationNames = ofKinds("name");
+export const visualizationIcons = ofKinds("icon");
 
 /** What the lists can be narrowed to, in the address: { type: "bar" }. */
 export const facetNames = ["author", "connection", "type", "folder"] as const;

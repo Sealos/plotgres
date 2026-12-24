@@ -1,7 +1,9 @@
 import type { Visualization } from "../api/types";
 import { type Column, columnNames, newPlaces } from "../builder/definition";
+import { isWholeGoal, placeSeries } from "../charts/axes";
 import { colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
+import { kindOf } from "../charts/kinds";
 import { readPlace } from "../charts/geometry";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isPlaceType } from "../results/places";
@@ -9,10 +11,14 @@ import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } 
 import type { Axis } from "../results/timeline";
 import type { NamedChartSpec } from "./chartSpec";
 
-export { type NamedChartSpec, toChartSpec } from "./chartSpec";
+export { type NamedChartSpec, type NamedGoalSpec, toChartSpec } from "./chartSpec";
 
 /** What a question draws, as the rules for time series need it. */
-export const toAxis = ({ type, x_column: x }: Pick<Visualization, "type" | "x_column">): Axis => ({ type, x });
+export const toAxis = ({ type, x_column: x, goals }: Pick<Visualization, "type" | "x_column" | "goals">): Axis => ({
+  type,
+  x,
+  limits: goals.flatMap(({ label, value }) => (value === null ? [] : [{ label: label === "" ? "Goal" : label, value: String(value) }])),
+});
 
 export const tableVisualization: Visualization = {
   type: "table",
@@ -37,16 +43,33 @@ export const tableVisualization: Visualization = {
   number_suffix: "",
   date_style: "auto",
   series: [],
+  goals: [],
+  right_title: "",
+  right_number_style: "auto",
+  right_decimals: null,
+  right_number_prefix: "",
+  right_number_suffix: "",
+  show_shading: false,
+  columns: [],
 };
 
 type Type = ChartSpec["type"];
-export const canStack = (type: Type) => type === "area" || type === "bar";
-export const hasAxes = (type: Type) => type === "line" || type === "scatter" || canStack(type);
-export const canGroup = (type: Type) => type === "pivot" || type === "map" || hasAxes(type);
+export const canStack = (type: Type) => kindOf(type).stacks;
+export const hasAxes = (type: Type) => kindOf(type).axes;
+export const canGroup = (type: Type) => kindOf(type).groups !== undefined;
+const hasPlaces = (type: Type) => kindOf(type).places !== undefined;
 
 /** The chart without the values that it does not show. Nobody would know why they matter if the query loses them. */
 export function withoutHidden(spec: NamedChartSpec): NamedChartSpec {
-  const series = hasOneSeries(spec) ? spec.series.slice(0, 1) : spec.series;
+  const shown = hasOneSeries(spec) ? spec.series.slice(0, 1) : spec.series;
+  const places = placeSeries(spec, shown);
+  const series = shown.map(({ column, label, color }, index) => ({
+    column,
+    ...(label === undefined ? {} : { label }),
+    ...(color === undefined ? {} : { color }),
+    ...(places[index]?.asLine === true ? { asLine: true } : {}),
+    ...(places[index]?.right === true ? { rightAxis: true } : {}),
+  }));
   const { compare, ...others } = spec;
   // Compared with itself, a number never changes.
   return { ...others, ...(compare === undefined || compare === series[0]?.column ? {} : { compare }), series };
@@ -55,27 +78,28 @@ export function withoutHidden(spec: NamedChartSpec): NamedChartSpec {
 /** The opposite. Leaves out what a chart of this type has no use for. */
 export function toVisualization(spec: NamedChartSpec | undefined, before: Visualization): Visualization {
   if (spec === undefined) {
-    const { show_legend, show_labels } = before;
-    return { ...tableVisualization, show_legend, show_labels };
+    const { show_legend, show_labels, columns } = before;
+    return { ...tableVisualization, show_legend, show_labels, columns };
   }
   const { type, x, format = {} } = spec;
   const { series, compare } = withoutHidden(spec);
-  const isMap = type === "map";
-  const isPair = isMap && spec.latitude !== undefined && spec.longitude !== undefined;
+  const { located } = kindOf(type);
+  const isPair = located && spec.latitude !== undefined && spec.longitude !== undefined;
   const axes = hasAxes(type);
+  const right = series.some(({ rightAxis }) => rightAxis === true) ? (spec.right ?? {}) : undefined;
   return {
     type,
-    x_column: type === "kpi" || isPair || x === "" ? null : x,
+    x_column: !hasPlaces(type) || isPair || x === "" ? null : x,
     group_column: canGroup(type) ? (spec.group ?? null) : null,
-    compare_column: type === "kpi" ? (compare ?? null) : null,
+    compare_column: kindOf(type).compares ? (compare ?? null) : null,
     latitude_column: isPair ? (spec.latitude ?? null) : null,
     longitude_column: isPair ? (spec.longitude ?? null) : null,
-    size_column: isMap ? (spec.size ?? null) : null,
+    size_column: located ? (spec.size ?? null) : null,
     combine: canCombine(spec) ? combineOf(spec) : defaultCombine(type),
     stacked: spec.stacked === true && canStack(type),
     show_legend: spec.legend !== false,
     show_labels: spec.labels === true,
-    show_totals: type === "pivot" && spec.totals !== false,
+    show_totals: kindOf(type).totals && spec.totals !== false,
     x_title: axes ? (spec.xTitle ?? "") : "",
     y_title: axes ? (spec.yTitle ?? "") : "",
     y_min: axes ? (spec.yMin ?? null) : null,
@@ -85,12 +109,21 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     number_prefix: format.prefix ?? "",
     number_suffix: format.suffix ?? "",
     date_style: format.dates ?? "auto",
-    series: series.map(({ column, label = "", color = null }) => ({ column, label, color })),
+    series: series.map(({ column, label = "", color = null, asLine = false, rightAxis = false }) => ({ column, label, color, as_line: asLine, right_axis: rightAxis })),
+    goals: (axes ? (spec.goals ?? []) : []).filter(isWholeGoal).map(({ label = "", value = null, column = null, rightAxis = false }) => ({ label, value, column, right_axis: rightAxis && right !== undefined })),
+    right_title: right?.title ?? "",
+    right_number_style: right?.format?.numbers ?? "auto",
+    right_decimals: right?.format?.decimals ?? null,
+    right_number_prefix: right?.format?.prefix ?? "",
+    right_number_suffix: right?.format?.suffix ?? "",
+    show_shading: kindOf(type).shades && spec.shading === true,
+    columns: before.columns,
   };
 }
 
 /** Whether it has all that it needs to be drawn. */
-export const isWhole = ({ type, x, latitude, longitude, series }: NamedChartSpec) => (type === "map" ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || type === "kpi") && series.length > 0);
+export const isWhole = ({ type, x, latitude, longitude, series }: NamedChartSpec) =>
+  (kindOf(type).located ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || !hasPlaces(type)) && series.length > 0);
 
 /**
  * The chart after its columns changed. Its axis, its series and the columns that group and
@@ -106,10 +139,11 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
   const places = newPlaces(before, after);
   const renamed = new Map(columnNames(before).map((name, index) => [name, names[places[index] ?? -1]]));
   const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
-  const { group, compare, latitude, longitude, size, ...others }: NamedChartSpec = spec;
+  const { group, compare, latitude, longitude, size, goals, ...others }: NamedChartSpec = spec;
   const named = { group, compare, latitude, longitude, size };
+  const ofGoals = goals?.flatMap(({ column }) => (column === undefined ? [] : [column])) ?? [];
   const optional = Object.values(named).filter((name) => name !== undefined);
-  if ([spec.x, ...optional, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
+  if ([spec.x, ...optional, ...ofGoals, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
     return spec;
   }
   const series = spec.series.flatMap((each) => {
@@ -123,6 +157,10 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
       const nextName = name === undefined ? undefined : nameOf(name);
       return nextName === undefined ? [] : [[key, nextName]];
     })),
+    ...(goals === undefined ? {} : { goals: goals.flatMap((goal) => {
+      const column = goal.column === undefined ? undefined : nameOf(goal.column);
+      return goal.column === undefined ? [goal] : column === undefined ? [] : [{ ...goal, column }];
+    }) }),
     series,
   };
   return next as S;
@@ -135,19 +173,20 @@ export function namedColumns(columns: readonly ResultColumn[]): readonly ResultC
 
 /** Whether a result has every column that a chart shows, with the types that it needs. */
 export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
-  const { type, x, group, compare, latitude, longitude, size, series } = spec;
-  const isMap = type === "map";
-  const isPair = isMap && latitude !== undefined && longitude !== undefined;
+  const { type, x, group, compare, latitude, longitude, size, series, goals = [] } = spec;
+  const { located } = kindOf(type);
+  const isPair = located && latitude !== undefined && longitude !== undefined;
   const named = namedColumns(result.columns);
   const has = (name: string | undefined, isRight: (type: string) => boolean = () => true) =>
     name === undefined || named.some((column) => column.name === name && isRight(column.type));
   return (
-    (type === "kpi" || isPair || has(x)) &&
+    (!hasPlaces(type) || isPair || has(x)) &&
     (!isPair || (has(latitude, isNumeric) && has(longitude, isNumeric))) &&
-    (!isMap || has(size, isNumeric)) &&
+    (!located || has(size, isNumeric)) &&
     (!canGroup(type) || has(group)) &&
-    (type !== "kpi" || has(compare, isNumeric)) &&
-    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, isMap ? undefined : isNumeric))
+    (!kindOf(type).compares || has(compare, isNumeric)) &&
+    (!hasAxes(type) || goals.every(({ column }) => has(column, isNumeric))) &&
+    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, located ? undefined : isNumeric))
   );
 }
 

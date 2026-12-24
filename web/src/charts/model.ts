@@ -1,14 +1,16 @@
 import { writePeriod } from "../results/readable";
 import { headingOf, isNumeric, isTemporal, type Period, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import { isOldestFirst, latestRow, momentOf, timeColumn } from "../results/timeline";
+import { axisTitles, describeGoals, type Goal, goalLabel, type GoalSpec, isWholeGoal, placeSeries, type RightAxisSpec, textualGoal } from "./axes";
 import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./colors";
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
+import { type ChartType, kindOf } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import { periodOf, periodToSummarize } from "./periods";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
-export type ChartType = "line" | "area" | "bar" | "pie" | "scatter" | "kpi" | "pivot" | "map";
+export type { ChartType } from "./kinds";
 
 /**
  * A result column by name, as in a saved question, or by position, counted from 0.
@@ -21,6 +23,10 @@ export interface SeriesSpec {
   column: ColumnReference;
   label?: string;
   color?: ColorSlot;
+  /** Draws it as a line over the bars of the others. */
+  asLine?: boolean;
+  /** Gives it the axis on the right, for another unit. */
+  rightAxis?: boolean;
 }
 
 export interface ChartSpec {
@@ -56,11 +62,15 @@ export interface ChartSpec {
   yMin?: number;
   yMax?: number;
   format?: FormatSpec;
+  goals?: readonly GoalSpec[];
+  right?: RightAxisSpec;
+  /** Colours the cells of a pivot table by their value. */
+  shading?: boolean;
 }
 
 /** Whether only the first of its series is shown. */
 export const hasOneSeries = ({ type, group }: Pick<ChartSpec, "type" | "group">) =>
-  type === "kpi" || type === "pie" || (type !== "pivot" && type !== "map" && group !== undefined);
+  kindOf(type).series === 1 || (kindOf(type).axes && group !== undefined);
 
 export interface Series {
   /** Stays the same when the result is refreshed. */
@@ -73,6 +83,15 @@ export interface Series {
   isDense: boolean;
   /** PostgreSQL's text, or an exact sum of it. Undefined if there is no row for this position. */
   valueAt: (index: number) => Value | undefined;
+  /** How it is drawn, which can differ from the type of its chart. */
+  form: SeriesChart["type"];
+  /** Whether it is a line over the bars of others. */
+  overBars: boolean;
+  /** Whether it adds to the series below it. */
+  stacks: boolean;
+  /** Whether it belongs to the axis on the right. */
+  right: boolean;
+  format: Format;
 }
 
 export interface Slice {
@@ -111,7 +130,11 @@ export interface SeriesChart {
   /** For which period the values could be summarized to have fewer points. */
   summarizeFor: Period | undefined;
   labels: boolean;
-  titles: { x: string; y: string };
+  goals: readonly Goal[];
+  /** Whether a legend names the series, as far as there are several. */
+  legend: boolean;
+  /** That of `right` is empty without an axis there. */
+  titles: { x: string; y: string; right: string };
   limits: { min: number | undefined; max: number | undefined };
   format: Format;
 }
@@ -143,6 +166,8 @@ export interface PivotTable {
   values: readonly string[];
   /** Undefined if no row of the result belongs there. */
   cell: (row: Heading, column: Heading, value: number) => Value | undefined;
+  /** How far a value is from the least to the most of its column, from 0 to 1, or from zero if some are below it. Undefined without shading. */
+  shade: ((text: Value | undefined, value: number) => { share: number; isBelow: boolean } | undefined) | undefined;
   /** Undefined if they would be missing something, or are not wanted. */
   totals:
     | {
@@ -243,12 +268,15 @@ interface Located {
   compare: LocatedColumn | undefined;
   /** Those that are shown. */
   series: readonly [LocatedSeries, ...LocatedSeries[]];
+  goals: readonly { spec: GoalSpec; column: number | undefined }[];
 }
 
 interface LocatedSeries {
   column: number;
   label: string;
   color: ColorSlot | undefined;
+  asLine: boolean;
+  right: boolean;
 }
 
 const incompatible = (reason: string): PreparedChart => ({ state: "incompatible", reason });
@@ -323,16 +351,18 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     return prepareMapChart(result, spec, known);
   }
   const { type } = spec;
-  const x = type === "kpi" ? undefined : spec.x;
-  const group = type === "kpi" || type === "pie" ? undefined : spec.group;
-  const compare = type === "kpi" ? spec.compare : undefined;
+  const kind = kindOf(type);
+  const x = kind.places === undefined ? undefined : spec.x;
+  const group = kind.groups === undefined ? undefined : spec.group;
+  const compare = kind.compares ? spec.compare : undefined;
 
   if (x === "") {
-    return incompatible(`Choose a column for the ${type === "pie" ? "slices" : type === "pivot" ? "rows" : "horizontal axis"}.`);
+    return incompatible(`Choose a column for the ${(kind.places ?? "").toLowerCase()}.`);
   }
   // A column that is not shown may be missing.
-  const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : type === "pivot" ? undefined : colorSlots.length);
-  const problem = missingColumn(result, [x, group, compare, ...shown.map(({ column }) => column)]);
+  const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : kind.series);
+  const goals = kind.axes ? (spec.goals ?? []).filter(isWholeGoal) : [];
+  const problem = missingColumn(result, [x, group, compare, ...shown.map(({ column }) => column), ...goals.map(({ column }) => column)]);
   if (problem !== undefined) {
     return incompatible(problem);
   }
@@ -346,7 +376,13 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
       `"${textual.name}" is ${textual.type}, and a chart needs numbers. Cast it to numeric or choose another column.`,
     );
   }
-  const [first, ...others] = series.map(({ column, name, label, color }): LocatedSeries => ({ column, label: label ?? name, color }));
+  const locatedGoals = goals.map((goal) => ({ spec: goal, column: goal.column === undefined ? undefined : locate(goal.column).column }));
+  const noGoal = textualGoal(locatedGoals, result);
+  if (noGoal !== undefined) {
+    return incompatible(`"${headingOf(noGoal)}" is ${noGoal.type}, and a goal needs numbers. Choose another column.`);
+  }
+  const places = placeSeries(spec, spec.series);
+  const [first, ...others] = series.map(({ column, name, label, color }, index): LocatedSeries => ({ column, label: label ?? name, color, asLine: false, right: false, ...places[index] }));
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
   }
@@ -369,21 +405,27 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     group: group === undefined ? undefined : locate(group),
     compare: comparison,
     series: [first, ...others],
+    goals: locatedGoals,
   };
-  switch (type) {
-    case "kpi":
-      return prepareKpi(result, located);
-    case "pivot":
-      return preparePivot(result, located);
-    case "pie":
-      return preparePie(result, located);
-    default:
-      return prepareSeries(result, located, type);
-  }
+  return prepare[type](result, located);
 }
 
+/** How each kind gets from a result to what is drawn. A map has prepareMapChart, because its columns are others. */
+const prepare: Record<Exclude<ChartType, "map">, (result: ResultSet, located: Located) => PreparedChart> = {
+  line: (result, located) => prepareSeries(result, located, "line"),
+  area: (result, located) => prepareSeries(result, located, "area"),
+  bar: (result, located) => prepareSeries(result, located, "bar"),
+  scatter: (result, located) => prepareSeries(result, located, "scatter"),
+  pie: preparePie,
+  kpi: prepareKpi,
+  pivot: preparePivot,
+};
+
 /** Whether several rows can end up in one place. */
-export const canCombine = ({ type, group }: ChartSpec) => type === "pivot" || (type !== "map" && type !== "kpi" && type !== "pie" && type !== "scatter" && group !== undefined);
+export const canCombine = ({ type, group }: ChartSpec) => {
+  const { combines } = kindOf(type);
+  return combines === "always" || (combines === "grouped" && group !== undefined);
+};
 
 /** The digits after the point of the value that has the most. */
 function mostDecimals(result: ResultSet, series: readonly LocatedColumn[]): number {
@@ -525,9 +567,36 @@ function preparePivot(result: ResultSet, located: Located): PreparedChart {
         const rows = table.cells.get(row)?.get(column);
         return rows && valueFrom(rows, series[value]?.column ?? 0);
       },
+      shade: spec.shading === true ? shadesOf(table.cells, series, valueFrom) : undefined,
       totals,
       format,
     },
+  };
+}
+
+/** Each value has its own scale, and those of the totals are not in it: they would leave the rest pale. */
+function shadesOf(cells: Cells, series: Located["series"], valueFrom: (rows: readonly number[], column: number) => Value): PivotTable["shade"] {
+  const ranges = series.map(({ column }) => {
+    let [min, max] = [Infinity, -Infinity];
+    for (const line of cells.values()) {
+      for (const rows of line.values()) {
+        const number = toNumber(valueFrom(rows, column));
+        if (number !== null) {
+          [min, max] = [Math.min(min, number), Math.max(max, number)];
+        }
+      }
+    }
+    return { min, max };
+  });
+  return (text, value) => {
+    const [number, { min, max } = { min: 0, max: 0 }] = [toNumber(text ?? null), ranges[value]];
+    if (number === null) {
+      return undefined;
+    }
+    if (min < 0) {
+      return { share: Math.abs(number) / Math.max(-min, max), isBelow: number < 0 };
+    }
+    return { share: max > min ? (number - min) / (max - min) : 0, isBelow: false };
   };
 }
 
@@ -718,10 +787,10 @@ function splitGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, str
   return largestGroups(groups, sizes, type, most);
 }
 
-const isStacked = ({ stacked }: ChartSpec, type: ChartType) => stacked === true && (type === "bar" || type === "area");
+const isStacked = ({ stacked }: ChartSpec, type: ChartType) => stacked === true && kindOf(type).stacks;
 
 /** Whether some values are above zero and some below. */
-function hasBothSigns(points: Points): boolean {
+function hasBothSigns(points: Pick<Points, "rows" | "series">): boolean {
   let [above, below] = [false, false];
   for (const { valueAt } of points.series) {
     for (const point of points.rows.keys()) {
@@ -800,6 +869,53 @@ function isDense(numbers: readonly (number | null)[]): boolean {
   return max > min && way / (max - min) > 500;
 }
 
+/** The goals at the points of a chart. Groups share a place, so their rows have to agree on the goal. */
+function prepareGoals(result: ResultSet, { goals, x, group }: Located, rows: readonly number[], format: Format, rightFormat: Format | undefined): { goals: Goal[]; notes: string[] } {
+  const notes: string[] = [];
+  const prepared = goals.map(({ spec, column }, index): Goal => {
+    const label = goalLabel(spec, result);
+    let differing = 0;
+    let texts: readonly Value[];
+    if (column === undefined) {
+      texts = rows.map(() => String(spec.value));
+    } else if (group === undefined) {
+      texts = rows.map((row) => result.value(row, column));
+    } else {
+      const found = new Map<Value, Set<Value>>();
+      for (let row = 0; row < result.rowCount; row++) {
+        const place = result.value(row, x.column);
+        found.set(place, (found.get(place) ?? new Set()).add(result.value(row, column)));
+      }
+      texts = rows.map((row) => {
+        const [only = null, ...more] = [...(found.get(result.value(row, x.column)) ?? [])].filter((text) => text !== null);
+        differing += more.length > 0 ? 1 : 0;
+        return more.length > 0 ? null : only;
+      });
+    }
+    const numbers = texts.map(toNumber);
+    const missing = numbers.filter((number) => number === null).length - differing;
+    if (differing > 0) {
+      notes.push(`"${label}" has different numbers for the same ${x.name}, and is left out at ${plural(differing, "place", "places")}.`);
+    }
+    if (missing > 0) {
+      notes.push(`"${label}" has no number at ${plural(missing, "place", "places")}.`);
+    }
+    const right = spec.rightAxis === true && rightFormat !== undefined;
+    const [first] = numbers;
+    const isConstant = first !== undefined && first !== null && numbers.every((number) => number === first);
+    return {
+      key: `goal ${String(index)}`,
+      label,
+      numbers,
+      valueAt: (place) => texts[place],
+      constant: isConstant ? (texts[0] ?? undefined) : undefined,
+      right,
+      format: right ? rightFormat : format,
+    };
+  });
+  return { goals: prepared, notes };
+}
+
 function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart["type"]): PreparedChart {
   const { spec, group, known } = located;
   const format = located.format.forPeriod(located.x.period);
@@ -817,9 +933,14 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
 
   const notes: string[] = [];
   // Where a series changes to the other side of zero, its area would cover all of the others.
-  const isMixed = chosen === "area" && isStacked(spec, chosen) && hasBothSigns(points);
-  const type = isMixed ? "line" : chosen;
-  if (isMixed) {
+  const hasBoth = chosen === "area" && isStacked(spec, chosen) &&
+    // Each axis has a stack of its own, and one series alone on the right covers no other.
+    [false, true].some((right) => {
+      const stack = points.series.filter((_, index) => (group === undefined && located.series[index]?.right === true) === right);
+      return (!right || stack.length > 1) && hasBothSigns({ rows: points.rows, series: stack });
+    });
+  const type = hasBoth ? "line" : chosen;
+  if (hasBoth) {
     notes.push("Areas above and below zero cannot be stacked, so they are drawn as lines.");
   }
   const texts = points.rows.map((row) => result.value(row, xColumn));
@@ -865,13 +986,18 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   let gaps = leftOut.length - tooLarge;
   let absent = 0;
   let inexact = xAxis === "number" ? rows.filter((row) => isInexact(result.value(row, xColumn))).length : 0;
+  const rightFormat = located.series.some(({ right }) => right) ? createFormat({ ...spec.right?.format, ...(spec.format?.dates === undefined ? {} : { dates: spec.format.dates }) }) : undefined;
   const series = points.series.map(({ key, label, color, valueAt }, index): Series => {
+    // Groups are all drawn as the only series is.
+    const { asLine = false, right = false } = group === undefined ? (located.series[index] ?? {}) : {};
+    const form = asLine ? "line" : type;
+    const stacks = stacked && !asLine;
     const numbers = order.map((point) => {
       const text = valueAt(point);
       if (text === undefined) {
         absent += 1;
         // Nothing adds nothing to a stack. Elsewhere, nobody knows whether it is a zero.
-        return stacked ? 0 : null;
+        return stacks ? 0 : null;
       }
       const number = toNumber(text);
       if (number === null) {
@@ -884,7 +1010,7 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       inexact += isInexact(text) ? 1 : 0;
       return number;
     });
-    return { key, label, color: color === "other" ? color : (colors[index] ?? 1), numbers, isDense: (type === "line" || type === "area") && !stacked && isDense(numbers), valueAt: (place) => valueAt(order[place] ?? -1) };
+    return { key, label, color: color === "other" ? color : (colors[index] ?? 1), numbers, isDense: (form === "line" || form === "area") && !stacks && isDense(numbers), form, overBars: asLine, stacks, right, format: right && rightFormat !== undefined ? rightFormat : format, valueAt: (place) => valueAt(order[place] ?? -1) };
   });
   if (series.every(({ numbers }) => numbers.every((number) => number === null))) {
     return incompatible(`Every value to draw is ${tooLarge > 0 ? "NULL, too large" : "NULL"} or not a finite number.`);
@@ -901,6 +1027,8 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   if (inexact > 0) {
     notes.push(`${plural(inexact, "value is", "values are")} too large to be drawn exactly. The tooltip and the table are exact.`);
   }
+  const goals = prepareGoals(result, located, rows, format, rightFormat);
+  notes.push(...goals.notes);
   // Rows in a wrong place say more than any number of them.
   const advice = group === undefined && type !== "scatter" && result.partial !== true ? adviceFor(result, located) : undefined;
   const summarizeFor = isTemporal(xType) && x.length > manyPoints ? periodToSummarize(texts[order[0] ?? 0] ?? null, texts[order.at(-1) ?? 0] ?? null) : undefined;
@@ -942,8 +1070,10 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
       series,
       rows,
       labels: spec.labels === true,
-      titles: { x: spec.xTitle ?? "", y: spec.yTitle ?? "" },
-      limits: limitsOf(spec, type),
+      goals: goals.goals,
+      legend: spec.legend !== false,
+      titles: { x: spec.xTitle ?? "", ...axisTitles(series, spec.yTitle ?? "", spec.right?.title ?? "") },
+      limits: limitsOf(spec, type, goals.goals),
       format,
     },
   };
@@ -980,29 +1110,31 @@ function isAscending(texts: readonly Value[]): boolean {
   return instants.every((instant, index) => instant !== undefined && (index === 0 || instant > (instants[index - 1] ?? Infinity)));
 }
 
-/** The ends of the vertical axis that a person chose. Those of lengths and areas include zero. */
-function limitsOf({ yMin, yMax }: ChartSpec, type: SeriesChart["type"]): SeriesChart["limits"] {
-  const fromZero = type === "bar" || type === "area";
-  const min = fromZero && yMin !== undefined ? Math.min(yMin, 0) : yMin;
-  const max = fromZero && yMax !== undefined ? Math.max(yMax, 0) : yMax;
+/** The ends of the vertical axis on the left that a person chose. Those of lengths and areas include zero, and no goal is outside. */
+function limitsOf({ yMin, yMax }: ChartSpec, type: SeriesChart["type"], goals: readonly Goal[]): SeriesChart["limits"] {
+  const included = [...(kindOf(type).fromZero ? [0] : []), ...goals.filter(({ right }) => !right).flatMap(({ numbers }) => numbers.filter((number) => number !== null))];
+  const min = yMin === undefined ? undefined : included.reduce((least, number) => Math.min(least, number), yMin);
+  const max = yMax === undefined ? undefined : included.reduce((most, number) => Math.max(most, number), yMax);
   return min !== undefined && max !== undefined && min >= max ? { min: undefined, max: undefined } : { min, max };
 }
 
-/** Where the marks of these series end on the vertical axis, one after the other. */
-export function endsOf(series: readonly Series[], stacked: boolean): number[] {
+/** Where the marks of these series end on their vertical axis, one after the other. They all have the same one. */
+export function endsOf(series: readonly Series[]): number[] {
   const ends: number[] = [];
   for (const index of series[0]?.numbers.keys() ?? []) {
     // A stack grows from zero in both directions.
     let [above, below] = [0, 0];
-    for (const { numbers, valueAt } of series) {
+    for (const { numbers, valueAt, stacks } of series) {
       const number = numbers[index] ?? null;
       // In a stack, what is not there is drawn as zero.
       if (number === null || valueAt(index) === undefined) {
         continue;
       }
-      above += Math.max(number, 0);
-      below += Math.min(number, 0);
-      ends.push(stacked ? (number < 0 ? below : above) : number);
+      if (stacks) {
+        above += Math.max(number, 0);
+        below += Math.min(number, 0);
+      }
+      ends.push(stacks ? (number < 0 ? below : above) : number);
     }
   }
   return ends;
@@ -1016,7 +1148,7 @@ export function outsideNotes(chart: Drawing, hidden: ReadonlySet<string>): strin
   const { min = -Infinity, max = Infinity } = chart.limits;
   // 0.1 and 0.2 end a little above 0.3.
   const slack = (end: number) => (Number.isFinite(end) ? Math.abs(end) * 1e-12 : 0);
-  const outside = endsOf(chart.series.filter(({ key }) => !hidden.has(key)), chart.stacked).filter((end) => min - end > slack(min) || end - max > slack(max)).length;
+  const outside = endsOf(chart.series.filter(({ key, right }) => !right && !hidden.has(key))).filter((end) => min - end > slack(min) || end - max > slack(max)).length;
   return outside === 0 ? [] : [`${plural(outside, "value is", "values are")} outside the vertical axis, which has fixed ends.`];
 }
 
@@ -1107,7 +1239,9 @@ export function describeChart(chart: Drawing, hidden: ReadonlySet<string>): stri
     const parts = slices.map(({ label, value }) => `${label} ${percentage(value, total, 0)}`);
     return `Pie chart. ${parts.join(", ")}.`;
   }
-  const names = chart.series.filter(({ key }) => !hidden.has(key)).map(({ label }) => label);
-  const kind = { line: "Line", area: "Area", bar: "Bar", scatter: "Scatter" }[chart.type];
-  return `${kind} chart of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}`;
+  const names = chart.series.filter(({ key }) => !hidden.has(key)).map(({ label, overBars, right }) => {
+    const details = [...(overBars ? ["a line"] : []), ...(right ? ["on the right axis"] : [])];
+    return details.length === 0 ? label : `${label} (${details.join(" ")})`;
+  });
+  return `${kindOf(chart.type).name} of ${names.join(", ")} by ${chart.xLabel}, with ${plural(chart.x.length, "point", "points")}.${chart.goingOn === undefined ? "" : ` ${goingOnNote(chart)}`}${describeGoals(chart.goals)}`;
 }
