@@ -890,20 +890,75 @@ func TestExactValuesDoNotHoldUpASearch(t *testing.T) {
 	}
 }
 
-// Whoever shares only one card reads what holds for that card.
-func TestFixedFiltersOfOneCard(t *testing.T) {
+// Whoever shares a dashboard reads what visitors could not change or see, for all of it and for each card.
+func TestWhatVisitorsCannotChangeIsSaidBefore(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
+	a.allowLinks()
 	a.places()
-	id := a.connection()
-	strict := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "choices", fromColumn("city", "only", true))})
+	id, closed := a.connection(), a.connection("forbid_public_links", true)
+	list := fromColumn("city", "only", true)
+	strict := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "required", true, "choices", list)})
 	free := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
-	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{
-		with(cardFor(strict), "mappings", feeds("city", "town")), with(cardFor(free), "y", 5, "mappings", feeds("city", "town"))},
-		"filters": []object{filter("town", "text")}}).want(http.StatusCreated).decode()
-	found := a.admin.send("GET", "/api/dashboards/"+board["id"].(string)+"/share-links", nil).want(http.StatusOK).decode()["fixed_filters"]
-	if want := fmt.Sprintf("[map[card_id:%v name:town with_lists:true]]", cardsOf(board)[0]["id"]); fmt.Sprint(found) != want {
-		t.Errorf("found %v, want %s", found, want)
+	both := a.question(id, "SELECT {{city}}::text, {{other}}::text", "parameters", []object{parameter("city", "text", "choices", list), parameter("other", "text")})
+	unseen, unseenStrict := a.question(closed, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")}),
+		a.question(closed, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "required", true, "choices", list)})
+	town := feeds("city", "town")
+	for _, test := range []struct {
+		name      string
+		questions []string
+		mappings  []object
+		value     any    // the default of the filter
+		fixed     string // for the whole dashboard and then for each card
+		blocked   int
+	}{
+		{"fixed on one card and free on another", []string{strict, free}, town, "Rome", "0", 0},
+		{"without a default", []string{strict, free}, town, nil, "0", 1},
+		{"one card refuses for one of two parameters", []string{both}, feeds("city", "town", "other", "town"), nil, "all 0", 0},
+		// A link leaves out the cards of a closed connection.
+		{"free only on a card that no link shows", []string{strict, unseen}, town, "Rome", "all 0", 0},
+		{"fixed only on a card that no link shows", []string{free, unseenStrict}, town, nil, "", 0},
+	} {
+		var cards []object
+		for i, question := range test.questions {
+			cards = append(cards, with(cardFor(question), "y", 5*i, "mappings", test.mappings))
+		}
+		board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": cards, "filters": []object{with(filter("town", "text"), "default_value", test.value)}}).want(http.StatusCreated).decode()
+		said := a.admin.send("GET", "/api/dashboards/"+board["id"].(string)+"/share-links", nil).want(http.StatusOK).decode()
+		var fixed []string
+		for _, one := range said["fixed_filters"].([]any) {
+			where := "all"
+			for i, card := range cardsOf(board) {
+				if one.(object)["card_id"] == card["id"] {
+					where = fmt.Sprint(i)
+				}
+			}
+			fixed = append(fixed, where)
+		}
+		if got := strings.Join(fixed, " "); got != test.fixed {
+			t.Errorf("%s: fixed for %q, want %q", test.name, got, test.fixed)
+		}
+		blocked := said["blocked_cards"].([]any)
+		if len(blocked) != test.blocked || test.blocked == 1 && blocked[0].(object)["card_id"] != cardsOf(board)[0]["id"] {
+			t.Errorf("%s: blocked are %v", test.name, blocked)
+		}
+		// Visitors get the same.
+		link, _ := a.admin.share(board["id"].(string), object{})
+		shown, seen := link.cards()
+		if got, want := shown["filters"].([]any)[0].(object)["fixed"] == true, strings.HasPrefix(test.fixed, "all"); got != want {
+			t.Errorf("%s: for a visitor, fixed is %v", test.name, got)
+		}
+		if test.blocked == 1 {
+			link.run(shown, seen[0], object{}).wantError(http.StatusUnprocessableEntity, "filter_fixed")
+		}
+		if strings.HasPrefix(test.fixed, "all") {
+			link.run(shown, seen[0], object{"town": "Bonn"}).wantError(http.StatusUnprocessableEntity, "filter_fixed")
+		}
+	}
+	// A private one has no links.
+	private := a.admin.dashboardIn(library.Personal, with(cardFor(strict), "mappings", []object{}))
+	if said := a.admin.send("GET", "/api/dashboards/"+private+"/share-links", nil).want(http.StatusOK).decode(); len(said["fixed_filters"].([]any)) != 0 {
+		t.Errorf("a private dashboard has %v", said)
 	}
 }
 

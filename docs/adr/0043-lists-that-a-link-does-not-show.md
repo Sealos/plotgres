@@ -19,7 +19,7 @@ Until now, a visitor who did not see a strict list could enter a value, and was 
 - **It holds for lists that are written by hand as well.** The maker did not show them either.
 - **The page says it.** The filter is there with its value, and has no field. A value for it in the address is ignored. If the filter acts on several cards and only some of them refuse other values, it keeps its field, and these cards say that it cannot be changed for them.
 - **The dialog for sharing names the filters** that visitors could not change, for the whole dashboard or the chosen card. The server finds them, because a list of a parameter counts too.
-- Without a default, a card that needs a value shows nothing but the reason. Give the filter a default, or show the lists.
+- Without a default, a card that needs a value shows nothing but the reason. The dialog says so before the link is made. Give the filter a default, or show the lists.
 
 ## What visitors can still learn
 

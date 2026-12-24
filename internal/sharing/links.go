@@ -138,6 +138,8 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 		Private bool `json:"private"`
 		// FixedFilters are those that visitors of a new link could not change.
 		FixedFilters []dashboards.FixedFilter `json:"fixed_filters"`
+		// BlockedCards are those whose data they would never see.
+		BlockedCards []dashboards.BlockedCard `json:"blocked_cards"`
 		Links        []link                   `json:"links"`
 	}{Links: []link{}}
 	id, err := access.PathID(r, "id")
@@ -155,7 +157,7 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			answer.Enabled, answer.EmbedOrigins = now.Enabled, now.EmbedOrigins
-			if answer.FixedFilters, err = dashboards.FixedForVisitors(ctx, tx, user, id); err != nil {
+			if answer.FixedFilters, answer.BlockedCards, err = dashboards.FixedForVisitors(ctx, tx, user, id); err != nil {
 				return err
 			}
 			rows, _ := tx.Query(ctx, selectLink()+"WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC, l.id DESC", id)
