@@ -37,6 +37,23 @@ Plotgres is made to run on a small server, and [issue 1](https://github.com/Seal
 
 On the small server, Plotgres completed all rounds. Metabase was ended for want of memory while it was set up. Redash completed the work with failures: 88 requests failed, processes were ended for want of memory in every round, and the large result never arrived. Its times there are those of a server that is overloaded, and say no more than that. Both ask for more memory than this server has.
 
+### What 0.3.0 costs more than 0.2.0
+
+[Another run](https://github.com/Sealos/plotgres/actions/runs/51556892456), of 24 December 2026, compared these two releases in seven rounds. Version 0.3.0 is heavier, and slower with dashboards. The two servers were different machines, so compare only within a server:
+
+| | For a team: 0.2.0 | 0.3.0 | Small: 0.2.0 | 0.3.0 |
+|---|---:|---:|---:|---:|
+| Image, on the disk | 21.7 MB | 26.4 MB | 21.7 MB | 26.4 MB |
+| Idle: memory of the application | 24.6 MB | 29.4 MB | 24.9 MB | 29.2 MB |
+| Team: highest memory of the application | 29.7 MB | 35.5 MB | 28.4 MB | 34.7 MB |
+| Team: processor of the database of Plotgres, in % of one | 7.2 | 17.8 | 3.5 | 8.5 |
+| Team: a card, median | 55 ms | 67 ms | 16 ms | 24 ms |
+| Team: the whole dashboard, median | 156 ms | 219 ms | 67 ms | 89 ms |
+| Team: a query in the editor, median | 10 ms | 10 ms | 6 ms | 7 ms |
+| Without pauses: cards and queries per second | 61 | 52 | 177 | 147 |
+
+The difference of the card on the server for a team, 21%, and those without pauses are below [our limits for noise](adr/0042-benchmarks.md#noise). The others in this table are above them, except for the editor.
+
 ### The targets
 
 The numbers of Plotgres are from the same run, from the two jobs with seven rounds.

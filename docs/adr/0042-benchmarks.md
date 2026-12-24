@@ -41,7 +41,7 @@ The limits come from four full runs on 23 December 2026, on four kinds of proces
 | Throughput | 11% | 20% |
 | A card, 95 of 100 are quicker | 20% | 35% |
 
-None of these runs named a difference. The card with the median of 22 ms on one machine took 66 ms on another, which is why only numbers of one machine are compared.
+None of these runs named a difference. A run that compared 0.2.0 with 0.3.0 named eleven on each server, among them the size of the image, the idle memory and the time of a dashboard. The card with the median of 22 ms on one machine took 66 ms on another, which is why only numbers of one machine are compared.
 
 **What fails a run.** A failed run writes an email to somebody, so it must mean something:
 
