@@ -184,6 +184,8 @@ type input struct {
 	KnownTags []string `json:"known_tags"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
+	// after is called at the end, still in the transaction, or nil. With an error, nothing stays.
+	after func(ctx context.Context, tx pgx.Tx, saved body) error
 
 	// tabs are those after the change, for programs whose cards get places.
 	tabs []tab
@@ -350,6 +352,11 @@ func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (
 	}
 	for _, action := range shownTo {
 		if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
+			return body{}, nil, err
+		}
+	}
+	if in.after != nil {
+		if err := in.after(ctx, tx, saved); err != nil {
 			return body{}, nil, err
 		}
 	}
