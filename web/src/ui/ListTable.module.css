@@ -36,6 +36,16 @@
   white-space: nowrap;
 }
 
+/* As wide as all columns, or it would take the room of the name. */
+.list .room td {
+  width: auto;
+  padding: 0;
+}
+
+.list tbody.room tr:hover {
+  background: none;
+}
+
 .list time {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

@@ -3,7 +3,7 @@ import { useId, useRef, useState } from "react";
 import { Icon } from "../ui";
 import { useFieldError } from "../ui/Form";
 import styles from "./TagsField.module.css";
-import { useKnownTags } from "./library";
+import { useKnownTags } from "./pages";
 
 /** The tags of a form that has this field, also one that was typed and not added yet. */
 export const tagsOf = (values: FormData): string[] => [...new Set(values.getAll("tags").flatMap((tag) => (typeof tag === "string" ? clean(tag) : [])))].sort();

@@ -80,7 +80,7 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, c record, in *input) (c
 	if err != nil {
 		return created, err
 	}
-	if err := s.saveIdentityKey(ctx, tx, c.ID, in); err != nil {
+	if err := s.saveIdentityKey(ctx, tx, c, in); err != nil {
 		return created, err
 	}
 	if in.ExposeUserIdentity && in.IdentityKey != nil {

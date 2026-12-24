@@ -183,13 +183,14 @@ type record struct {
 	sshKey    *secret.Encrypted
 	created   time.Time
 	updated   time.Time
-	// identityKeyID names the identity key. It is empty if there is none.
+	// identityKeyID names the identity key, and identityKey is that key. Without one, they are empty.
 	identityKeyID string
+	identityKey   *secret.Encrypted
 }
 
 const (
 	writtenColumns = "id, name, password_ciphertext, key_id, client_key_ciphertext, client_key_key_id, ssh_key_ciphertext, ssh_key_key_id, " + settingsColumns
-	recordColumns  = "created_at, updated_at, " + identityKeyID + ", " + writtenColumns
+	recordColumns  = "created_at, updated_at, " + identityKeyColumns + ", " + writtenColumns
 )
 
 // written are the values of writtenColumns.
@@ -216,7 +217,8 @@ var placeholders = func() string {
 
 func scanRecord(row pgx.CollectableRow) (record, error) {
 	var c record
-	targets := []any{&c.created, &c.updated, &c.identityKeyID, &c.ID, &c.Name}
+	var identity identityKeyRow
+	targets := append(append([]any{&c.created, &c.updated}, identity.targets()...), &c.ID, &c.Name)
 	stored := []struct {
 		into       **secret.Encrypted
 		ciphertext []byte
@@ -226,6 +228,7 @@ func scanRecord(row pgx.CollectableRow) (record, error) {
 		targets = append(targets, &stored[i].ciphertext, &stored[i].keyID)
 	}
 	err := row.Scan(append(targets, c.fields()...)...)
+	identity.into(&c)
 	for _, s := range stored {
 		if s.keyID != nil {
 			*s.into = &secret.Encrypted{KeyID: *s.keyID, Ciphertext: s.ciphertext}
@@ -328,27 +331,41 @@ func (s *Service) reveal(sent *string, stored *secret.Encrypted, binding secret.
 // Load returns a connection that is ready to run queries, or access.ErrNotFound.
 // The caller checks the access of the user.
 func (s *Service) Load(ctx context.Context, id string) (query.Connection, error) {
-	c, err := find(ctx, s.db, id, "")
-	if err != nil {
-		return query.Connection{}, err
+	batch := &pgx.Batch{}
+	load := s.QueueLoad(batch, id)
+	if err := s.db.SendBatch(ctx, batch).Close(); err != nil {
+		return query.Connection{}, fmt.Errorf("find connection: %w", err)
 	}
+	return load(ctx)
+}
+
+// QueueLoad is Load in a batch. The function that it returns is for after the batch.
+func (s *Service) QueueLoad(batch *pgx.Batch, id string) func(context.Context) (query.Connection, error) {
+	var found []record
+	batch.Queue("SELECT "+recordColumns+" FROM plotgres.connections WHERE id = $1", id).Query(func(rows pgx.Rows) (err error) {
+		found, err = pgx.CollectRows(rows, scanRecord)
+		return err
+	})
+	return func(ctx context.Context) (query.Connection, error) {
+		if len(found) == 0 {
+			return query.Connection{}, access.ErrNotFound
+		}
+		return s.ready(ctx, found[0])
+	}
+}
+
+func (s *Service) ready(ctx context.Context, c record) (query.Connection, error) {
 	found, err := s.secretsFor(c, input{settings: c.settings})
 	if err != nil {
 		s.logger.LogAttrs(ctx, slog.LevelError, "secret of a connection unreadable", append(server.RequestAttrs(ctx),
-			slog.String("connection_id", id), slog.Any("error", err))...)
+			slog.String("connection_id", c.ID), slog.Any("error", err))...)
 		return query.Connection{}, err
 	}
 	connection := c.connection(c.ID, found)
-	if c.identityKeyID != "" {
-		if connection.IdentityKey, err = s.storedIdentityKey(ctx, s.db, id); err != nil {
-			s.logger.LogAttrs(ctx, slog.LevelError, "identity key unreadable", append(server.RequestAttrs(ctx),
-				slog.String("connection_id", id), slog.Any("error", err))...)
-			return query.Connection{}, err
-		}
-		if connection.IdentityKey.ID() == "" {
-			// Someone removed it since the first query. Then the settings are from before that too.
-			return s.Load(ctx, id)
-		}
+	if connection.IdentityKey, err = s.identityKeyFor(c, &input{settings: c.settings}); err != nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "identity key unreadable", append(server.RequestAttrs(ctx),
+			slog.String("connection_id", c.ID), slog.Any("error", err))...)
+		return query.Connection{}, err
 	}
 	return connection, nil
 }
@@ -669,7 +686,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if err := readIdentityKeyID(ctx, tx, &c); err != nil {
+			if err := readIdentityKey(ctx, tx, &c); err != nil {
 				return err
 			}
 			if err := in.reusable(c); err != nil {
@@ -684,7 +701,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err := s.setSecrets(&c, in); err != nil {
 				return err
 			}
-			if err := s.saveIdentityKey(ctx, tx, id, &in); err != nil {
+			if err := s.saveIdentityKey(ctx, tx, c, &in); err != nil {
 				return err
 			}
 			err = s.write(ctx, tx, c, &updated, "UPDATE plotgres.connections SET (updated_at, "+writtenColumns+") = (now(), "+placeholders+") WHERE id = $1")
@@ -796,7 +813,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if err := readIdentityKeyID(ctx, tx, &c); err != nil {
+			if err := readIdentityKey(ctx, tx, &c); err != nil {
 				return err
 			}
 			var questions, archived int

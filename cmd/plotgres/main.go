@@ -71,7 +71,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema)
+	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema, int32(cfg.DatabaseConnections)) //nolint:gosec // It has a limit.
 	if err != nil {
 		return err
 	}

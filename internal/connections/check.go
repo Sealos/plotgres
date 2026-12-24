@@ -160,7 +160,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, c record, in *inp
 		return
 	}
 	connection := in.connection(c.ID, found)
-	if connection.IdentityKey, err = s.identityKeyFor(ctx, c.ID, in); err != nil {
+	if connection.IdentityKey, err = s.identityKeyFor(c, in); err != nil {
 		s.fail(w, r, err)
 		return
 	}

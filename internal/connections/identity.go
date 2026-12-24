@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/secret"
@@ -26,8 +25,25 @@ var (
 
 const maxReplacedKeys = 20
 
-// identityKeyID is a column of a query on the connections. It is empty without a key.
-const identityKeyID = "coalesce((SELECT k.name FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id), '')"
+// identityKeyColumns are of a query on the connections. The key comes with its connection, without another round trip.
+const identityKeyColumns = `(SELECT k.name FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id),
+	(SELECT k.ciphertext FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id),
+	(SELECT k.key_id FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id)`
+
+// identityKeyRow has the values of identityKeyColumns. Without a key, all are null.
+type identityKeyRow struct {
+	name, keyID *string
+	ciphertext  []byte
+}
+
+func (r *identityKeyRow) targets() []any { return []any{&r.name, &r.ciphertext, &r.keyID} }
+
+func (r *identityKeyRow) into(c *record) {
+	c.identityKeyID, c.identityKey = "", nil
+	if r.name != nil && r.keyID != nil {
+		c.identityKeyID, c.identityKey = *r.name, &secret.Encrypted{KeyID: *r.keyID, Ciphertext: r.ciphertext}
+	}
+}
 
 // identityBinding is what the key of a connection is encrypted with. The host is not in it, because the key is never
 // sent there.
@@ -78,17 +94,22 @@ func (in *input) checkIdentityKey() error {
 	return nil
 }
 
-// identityKeyFor returns the key of a request, or the stored one if it sends none. The request was validated.
-func (s *Service) identityKeyFor(ctx context.Context, connectionID string, in *input) (query.IdentityKey, error) {
+// identityKeyFor returns the key of a request, or that of c, which is what is stored, if it sends none. The request was
+// validated.
+func (s *Service) identityKeyFor(c record, in *input) (query.IdentityKey, error) {
 	key := query.IdentityKey{}
 	switch {
 	case !in.ExposeUserIdentity:
 	case in.IdentityKey != nil:
 		key, _ = query.ParseIdentityKey(*in.IdentityKey) // The zero value is none.
-	case connectionID != "":
-		var err error
-		if key, err = s.storedIdentityKey(ctx, s.db, connectionID); err != nil {
+	case c.identityKey != nil:
+		text, err := s.reveal(nil, c.identityKey, identityBinding(c.ID), errIdentityKeyUnreadable)
+		if err != nil {
 			return key, err
+		}
+		var ok bool
+		if key, ok = query.ParseIdentityKey(string(text.Reveal())); !ok {
+			return key, errIdentityKeyUnreadable
 		}
 	}
 	return key, in.checkSigning(key.ID())
@@ -103,41 +124,15 @@ func (in *input) checkSigning(keyID string) error {
 	return nil
 }
 
-func (s *Service) storedIdentityKey(ctx context.Context, db access.DB, connectionID string) (query.IdentityKey, error) {
-	stored, err := findIdentityKey(ctx, db, connectionID)
-	if err != nil || stored == nil {
-		return query.IdentityKey{}, err
-	}
-	text, err := s.reveal(nil, stored, identityBinding(connectionID), errIdentityKeyUnreadable)
+// readIdentityKey reads the key again, once the connection is locked. The statement that waited for the lock can have
+// the one from before.
+func readIdentityKey(ctx context.Context, tx pgx.Tx, c *record) error {
+	var row identityKeyRow
+	err := tx.QueryRow(ctx, "SELECT "+identityKeyColumns+" FROM plotgres.connections WHERE id = $1", c.ID).Scan(row.targets()...)
 	if err != nil {
-		return query.IdentityKey{}, err
+		return fmt.Errorf("find the identity key: %w", err)
 	}
-	key, ok := query.ParseIdentityKey(string(text.Reveal()))
-	if !ok {
-		return query.IdentityKey{}, errIdentityKeyUnreadable
-	}
-	return key, nil
-}
-
-func findIdentityKey(ctx context.Context, db access.DB, connectionID string) (*secret.Encrypted, error) {
-	rows, _ := db.Query(ctx, "SELECT key_id, ciphertext FROM plotgres.connection_identity_keys WHERE connection_id = $1", connectionID)
-	stored, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[secret.Encrypted])
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil //nolint:nilnil // There is none.
-	}
-	if err != nil {
-		return nil, fmt.Errorf("find the identity key: %w", err)
-	}
-	return &stored, nil
-}
-
-// readIdentityKeyID reads the name of the key again, once the connection is locked. The statement that waited for the
-// lock can have the one from before.
-func readIdentityKeyID(ctx context.Context, tx pgx.Tx, c *record) error {
-	err := tx.QueryRow(ctx, "SELECT "+identityKeyID+" FROM plotgres.connections WHERE id = $1", c.ID).Scan(&c.identityKeyID)
-	if err != nil {
-		return fmt.Errorf("find the name of the identity key: %w", err)
-	}
+	row.into(c)
 	return nil
 }
 
@@ -153,20 +148,19 @@ func (s *Service) unusedIdentityKeys(ctx context.Context, found []string, tested
 	return unused, nil
 }
 
-// saveIdentityKey stores what the request says about the key, for a connection that exists. What it does not send
+// saveIdentityKey stores what the request says about the key of c, which exists and is locked. What it does not send
 // stays, and is encrypted again if the encryption key was replaced.
-func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID string, in *input) error {
+func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, c record, in *input) error {
 	if !in.ExposeUserIdentity || in.IdentityKey != nil && *in.IdentityKey == "" {
-		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connection_identity_keys WHERE connection_id = $1", connectionID); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connection_identity_keys WHERE connection_id = $1", c.ID); err != nil {
 			return fmt.Errorf("delete the identity key: %w", err)
 		}
 		return nil
 	}
-	stored, err := findIdentityKey(ctx, tx, connectionID)
-	if err != nil || in.IdentityKey == nil && (stored == nil || !s.keys.Outdated(*stored)) {
-		return err
+	if in.IdentityKey == nil && (c.identityKey == nil || !s.keys.Outdated(*c.identityKey)) {
+		return nil
 	}
-	text, err := s.reveal(in.IdentityKey, stored, identityBinding(connectionID), errIdentityKeyUnreadable)
+	text, err := s.reveal(in.IdentityKey, c.identityKey, identityBinding(c.ID), errIdentityKeyUnreadable)
 	if err != nil {
 		return err
 	}
@@ -174,10 +168,10 @@ func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID s
 	if !ok {
 		return errInvalidIdentityKey
 	}
-	encrypted := s.keys.Encrypt(text, identityBinding(connectionID))
+	encrypted := s.keys.Encrypt(text, identityBinding(c.ID))
 	_, err = tx.Exec(ctx, `INSERT INTO plotgres.connection_identity_keys (connection_id, name, ciphertext, key_id) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (connection_id) DO UPDATE SET name = excluded.name, ciphertext = excluded.ciphertext, key_id = excluded.key_id`,
-		connectionID, key.ID(), encrypted.Ciphertext, encrypted.KeyID)
+		c.ID, key.ID(), encrypted.Ciphertext, encrypted.KeyID)
 	if err != nil {
 		return fmt.Errorf("store the identity key: %w", err)
 	}

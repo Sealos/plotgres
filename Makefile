@@ -41,6 +41,9 @@ export E2E_PORT ?= 8090
 export E2E_WEB_PORT ?= 5183
 export E2E_DB_PORT ?= 54339
 export DEMO_PORT ?= 8091
+export MEASURE_PORT ?= 8092
+export BEFORE ?= ghcr.io/sealos/plotgres:latest
+export AFTER ?= plotgres:dev
 export E2E_OIDC_PORT ?= 5566
 export E2E_SAML_PORT ?= 5567
 export E2E_URL = http://localhost:$(if $(E2E_DEV),$(E2E_WEB_PORT),$(E2E_PORT))
@@ -226,6 +229,11 @@ import-examples: ## Test the import with a real Metabase and Redash, and record 
 .PHONY: quick-start
 quick-start: ## Follow the installation and the first steps of docs on clean machines, with the released image
 	node e2e/quick-start/run.ts
+
+# BEFORE and AFTER are images of the two versions, and MEASURE_PORT is the first of three ports.
+.PHONY: measure
+measure: $(E2E_DEPS) ## Compare how two versions do with a large library and many people
+	node e2e/measure/run.ts
 
 # See docs/benchmarks.md for SET, MACHINE, ROUNDS, TRIAL, BEFORE, AFTER and BENCHMARK_PORT.
 .PHONY: benchmark

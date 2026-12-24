@@ -1,13 +1,11 @@
 package questions
 
 import (
-	"context"
 	"fmt"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -97,22 +95,20 @@ func queueGoals(batch *pgx.Batch, questionID string, goals []Goal) {
 	}
 }
 
-func findGoals(ctx context.Context, db access.DB, ids []string, found map[string]Question) error {
-	rows, _ := db.Query(ctx, `
+// queueFindGoals reads in a batch the goals of questions. add is that of queueFind.
+func queueFindGoals(batch *pgx.Batch, ids []string, add func(id string, part func(*Question))) {
+	batch.Queue(`
 		SELECT question_id, label, value, column_name, right_axis
-		FROM plotgres.visualization_goals WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids)
-	_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		var id string
-		var goal Goal
-		err := row.Scan(&id, &goal.Label, &goal.Value, &goal.Column, &goal.RightAxis)
-		if q, ok := found[id]; ok {
-			q.Visualization.Goals = append(q.Visualization.Goals, goal)
-			found[id] = q
-		}
-		return struct{}{}, err
+		FROM plotgres.visualization_goals WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+			var (
+				id   string
+				goal Goal
+			)
+			err := row.Scan(&id, &goal.Label, &goal.Value, &goal.Column, &goal.RightAxis)
+			add(id, func(q *Question) { q.Visualization.Goals = append(q.Visualization.Goals, goal) })
+			return struct{}{}, err
+		})
+		return err
 	})
-	if err != nil {
-		return fmt.Errorf("find goals: %w", err)
-	}
-	return nil
 }

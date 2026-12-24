@@ -115,37 +115,62 @@ var (
 // or its connection does not allow it. db must be the snapshot from which the question
 // itself is read, so that both are the same version.
 func (s *Service) SourceOf(ctx context.Context, db access.DB, questionID string) (*Source, error) {
-	source, scheduled, refused, err := sourceOf(ctx, db, questionID)
-	if err != nil || !scheduled || refused != nil {
-		return nil, err
+	batch := &pgx.Batch{}
+	source := s.QueueSource(batch, questionID)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
+		return nil, fmt.Errorf("find what a result is about: %w", err)
 	}
-	return source, nil
+	return source()
+}
+
+// QueueSource is SourceOf in a batch. The function that it returns is for after the batch.
+func (s *Service) QueueSource(batch *pgx.Batch, questionID string) func() (*Source, error) {
+	of := queueSource(batch, questionID)
+	return func() (*Source, error) {
+		source, scheduled, refused, err := of()
+		if err != nil || !scheduled || refused != nil {
+			return nil, err
+		}
+		return source, nil
+	}
 }
 
 // sourceOf also tells whether the question has a schedule, and why it may not have one.
 func sourceOf(ctx context.Context, db access.DB, questionID string) (source *Source, scheduled bool, refused *server.APIError, err error) {
-	var exposed, forbidden bool
-	source = &Source{QuestionID: questionID}
-	rows, _ := db.Query(ctx, `
+	batch := &pgx.Batch{}
+	of := queueSource(batch, questionID)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
+		return nil, false, nil, fmt.Errorf("find what a result is about: %w", err)
+	}
+	return of()
+}
+
+func queueSource(batch *pgx.Batch, questionID string) func() (source *Source, scheduled bool, refused *server.APIError, err error) {
+	var exposed, forbidden, scheduled, found bool
+	source := &Source{QuestionID: questionID}
+	batch.Queue(`
 		SELECT q.query_version, c.id::text, c.source_version, now(), c.expose_user_identity, c.forbid_stored_results,
 			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id)
 		FROM plotgres.questions q JOIN plotgres.connections c ON c.id = q.connection_id
-		WHERE q.id = $1 AND q.archived_at IS NULL`, questionID)
-	tag, err := pgx.ForEachRow(rows, []any{&source.queryVersion, &source.connectionID, &source.sourceVersion, &source.at,
-		&exposed, &forbidden, &scheduled}, func() error { return nil })
-	if err != nil {
-		return nil, false, nil, fmt.Errorf("find what a result is about: %w", err)
+		WHERE q.id = $1 AND q.archived_at IS NULL`, questionID).Query(func(rows pgx.Rows) error {
+		_, err := pgx.ForEachRow(rows, []any{&source.queryVersion, &source.connectionID, &source.sourceVersion, &source.at,
+			&exposed, &forbidden, &scheduled}, func() error {
+			found = true
+			return nil
+		})
+		return err
+	})
+	return func() (*Source, bool, *server.APIError, error) {
+		switch {
+		case !found:
+			return nil, false, nil, access.ErrNotFound
+		case exposed:
+			return source, scheduled, errIdentity, nil
+		case forbidden:
+			return source, scheduled, errForbidden, nil
+		}
+		return source, scheduled, nil, nil
 	}
-	if tag.RowsAffected() == 0 {
-		return nil, false, nil, access.ErrNotFound
-	}
-	switch {
-	case exposed:
-		refused = errIdentity
-	case forbidden:
-		refused = errForbidden
-	}
-	return source, scheduled, refused, nil
 }
 
 // Stored is a result that can be shown. Read has its rows.

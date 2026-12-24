@@ -36,6 +36,10 @@ interface OptionListProps {
   empty: string;
   /** Moves the focus to the search when it appears. */
   autoFocus?: boolean;
+  /** For options that are not all here: whoever gives them searches, and changes `groups` to what was found. */
+  onSearch?: ((text: string) => void) | undefined;
+  /** Whether there are others that a search can find. */
+  hasMore?: boolean;
 }
 
 /** More would be slow to draw, and nobody reads them. */
@@ -48,10 +52,10 @@ function rank({ label }: PickerOption, query: string): number {
 }
 
 /** What has every word of the search, the best of each group first, as much of it as can be shown. */
-function search(groups: readonly PickerGroup[], query: string) {
+function search(groups: readonly PickerGroup[], query: string, isDone: boolean) {
   const found = groups.flatMap((group) =>
     group.options
-      .filter((option) => matches(query, option.label, option.detail ?? "", option.description ?? "", group.label))
+      .filter((option) => isDone || matches(query, option.label, option.detail ?? "", option.description ?? "", group.label))
       .map((option) => ({ group, option, rank: rank(option, query) }))
       .sort((a, b) => a.rank - b.rank));
   const options = found.slice(0, mostShown);
@@ -63,7 +67,7 @@ function search(groups: readonly PickerGroup[], query: string) {
 }
 
 /** A list to search and choose from. The focus stays in the search, which names the active option. */
-export function OptionList({ label, groups, onChoose, selected, empty, autoFocus = false }: OptionListProps) {
+export function OptionList({ label, groups, onChoose, selected, empty, autoFocus = false, onSearch, hasMore = false }: OptionListProps) {
   const id = useId();
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string>();
@@ -75,7 +79,9 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
     }
   }, [autoFocus]);
 
-  const { shown, options, best, more } = useMemo(() => search(groups, query), [groups, query]);
+  // The field is empty when it appears, whatever was searched before.
+  useEffect(() => { onSearch?.(""); }, [onSearch]);
+  const { shown, options, best, more } = useMemo(() => search(groups, query, onSearch !== undefined), [groups, query, onSearch]);
   const moved = options.findIndex(({ key }) => key === activeKey);
   const activeIndex = moved < 0 ? best : moved;
   const active = options[activeIndex];
@@ -150,6 +156,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
+            onSearch?.(event.target.value);
             setActiveKey(undefined);
             waits.current = false;
             list.current?.scrollTo({ top: 0 });
@@ -200,6 +207,7 @@ export function OptionList({ label, groups, onChoose, selected, empty, autoFocus
           </div>
         ))}
         {more > 0 && <p className={styles.note}>{`${more.toLocaleString("en")} more. Search to find them.`}</p>}
+        {more === 0 && hasMore && <p className={styles.note}>There are more. Search to find them.</p>}
       </div>
     </div>
   );

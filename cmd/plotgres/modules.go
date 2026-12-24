@@ -15,6 +15,7 @@ import (
 	"github.com/Sealos/plotgres/internal/alerts"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/auth"
+	"github.com/Sealos/plotgres/internal/browse"
 	"github.com/Sealos/plotgres/internal/calendar"
 	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/config"
@@ -61,6 +62,7 @@ type modules struct {
 	questions      *questions.Service
 	dashboards     *dashboards.Service
 	library        *library.Service
+	browse         *browse.Service
 	runs           *runs.Service
 	catalog        *catalog.Service
 	foreign        *foreign.Service
@@ -189,6 +191,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		outbox:   outbox,
 	}
 	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
+	m.browse = browse.New(db, logger, m.library)
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
 	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored}, calendars)
@@ -212,7 +215,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
+	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
 		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }

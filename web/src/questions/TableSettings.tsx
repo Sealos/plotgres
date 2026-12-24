@@ -2,7 +2,8 @@ import { useId, useState } from "react";
 
 import type { DashboardFilter, DashboardSummary, RuleColor, RuleOperator, TableColumn, TableLink, TableRule } from "../api/types";
 import { useResource } from "../api/useResource";
-import { useDashboards } from "../app/library";
+import { useFirst, useSearched } from "../app/pages";
+import { Picker } from "../builder/Picker";
 import { titleOfFilter } from "../dashboards/filters";
 import { formatOf, isTemplate, leadsToDashboard } from "../results/looks";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
@@ -263,7 +264,7 @@ function LinkFields({ link, column, columns, names, onChange }: LinkFieldsProps)
 const noDashboards: readonly DashboardSummary[] = [];
 
 function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsProps & { link: TableLink }) {
-  const list = useDashboards().data?.dashboards ?? noDashboards;
+  const { items: list = noDashboards, isComplete } = useFirst("dashboards");
   const chosen = link.dashboard_id;
   const target = useResource<{ filters: readonly DashboardFilter[] }>(chosen === null ? undefined : `/api/dashboards/${encodeURIComponent(chosen)}`);
   const headings = new Map(columns.map((each) => [each.name, headingOf(each)]));
@@ -272,9 +273,14 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
   const isLost = ({ filter_id, type }: TableLink["filters"][number]) =>
     filter_id === null || type === "period" || (target.data !== undefined && !filters.some(({ id }) => id === filter_id));
   const lost = link.filters.filter(isLost);
+  const choose = (next: DashboardSummary | undefined) => {
+    if (next !== undefined) {
+      onChange({ ...link, dashboard_id: next.id, dashboard_name: next.name, filters: [] });
+    }
+  };
   return (
     <>
-      <Select
+      {!isComplete && list.length > 0 ? <DashboardPicker link={link} onChoose={choose} /> : <Select
         name="column-dashboard"
         label="Dashboard"
         value={chosen ?? ""}
@@ -282,13 +288,8 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
           ...(chosen === null ? [{ value: "", label: "Choose a dashboard" }] : isKnown ? [] : [{ value: chosen, label: link.dashboard_name ?? "One that is not there" }]),
           ...list.map(({ id, name }) => ({ value: id, label: name })),
         ]}
-        onChange={(event) => {
-          const next = list.find(({ id }) => id === event.target.value);
-          if (next !== undefined) {
-            onChange({ ...link, dashboard_id: next.id, dashboard_name: next.name, filters: [] });
-          }
-        }}
-      />
+        onChange={(event) => { choose(list.find(({ id }) => id === event.target.value)); }}
+      />}
       {chosen !== null && link.dashboard_name === null && <p className={styles.hint}>This dashboard is in the archive, or others cannot open it. Until that changes, there is no link.</p>}
       {target.error !== undefined && link.dashboard_name !== null && <p className={styles.hint}>Its filters could not be loaded. {target.error.message}</p>}
       {filters.map((filter) => {
@@ -322,6 +323,27 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
       )}
       {leadsToDashboard(link) && <p className={styles.hint}>A value that is NULL has no link. Neither does a table behind a public link or in another site.</p>}
     </>
+  );
+}
+
+/** For a library of which only the first dashboards are here: the server finds the others. */
+function DashboardPicker({ link, onChoose }: { link: TableLink; onChoose: (dashboard: DashboardSummary | undefined) => void }) {
+  const [search, setSearch] = useState("");
+  const { items: found, loading, onMore } = useSearched("dashboards", search);
+  const label = link.dashboard_id === null ? "Choose a dashboard" : (link.dashboard_name ?? "One that is not there");
+  return (
+    <div className={styles.picker}>
+      <span aria-hidden="true">Dashboard</span>
+      <Picker
+        label="Search dashboards"
+        empty={found === undefined || loading ? "Loading the dashboards" : "No dashboard has these words."}
+        groups={[{ label: "Dashboards", options: found?.map(({ id, name }) => ({ key: id, label: name })) ?? [] }]}
+        onSearch={setSearch}
+        hasMore={onMore !== undefined}
+        onChoose={(key) => { onChoose(found?.find(({ id }) => id === key)); }}
+        trigger={(props) => <Button {...props} aria-label={`Dashboard: ${label}`}>{label}</Button>}
+      />
+    </div>
   );
 }
 

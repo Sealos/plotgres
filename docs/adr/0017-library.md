@@ -54,7 +54,7 @@ With many questions and dashboards, a flat list is not enough. People want to pu
 - Punctuation becomes a space first. PostgreSQL would take `orders.total` for the name of a computer, and nobody would find `total`.
 - The configuration is `simple`: it knows no language, because a team can write in several, and names of tables are not words of one.
 - There is no index. The texts are spread over tables, so none could combine them. With 10,000 questions of about 3,000 characters of SQL and 2,000 dashboards, a search takes about 150 ms, on PostgreSQL 14 and 18.
-- The lists also filter in the browser while somebody types. What the server finds joins that a moment later.
+- The lists also filter in the browser while somebody types. What the server finds joins that a moment later. In a library with more than 200 questions or dashboards, the server does both: see [ADR 31](0031-many-questions-and-small-servers.md).
 
 **Who may do what.** Moving a question or changing its tags needs the same level as editing it. Every editor may make, rename, move and delete folders, because they hold no rights. Deletions of folders and new names of tags are in the audit log.
 

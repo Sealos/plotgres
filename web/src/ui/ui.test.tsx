@@ -9,6 +9,7 @@ import {
   ErrorBoundary,
   Form,
   type FormErrors,
+  ListTable,
   Menu,
   MenuItem,
   PasswordField,
@@ -488,4 +489,24 @@ it("ErrorBoundary contains a failure, and tries again with other content", () =>
   expect(container.textContent).toContain("Page");
   rerender(page(false));
   expect(screen.getByText(/Fine/)).toBeDefined();
+});
+
+describe("ListTable", () => {
+  it("keeps its lines when its last page arrives, and when no more can be loaded", async () => {
+    const lines = Array.from({ length: 150 }, (_, n) => `Line ${String(n)}`);
+    const table = (count: number, onEnd?: () => void) => (
+      <ListTable label="Lines" items={lines.slice(0, count)} keyOf={(line) => line} columns={[{ header: "Name", cell: (line) => <a href={`#${line}`}>{line}</a> }]} edge onEnd={onEnd} />
+    );
+    const { rerender } = render(table(100, () => undefined));
+    // Before that, a first part is shown until the code for long lists is there.
+    await vi.waitFor(() => { expect(screen.getByRole("table").querySelector("[data-index]")).not.toBeNull(); });
+    const link = screen.getByRole("link", { name: "Line 1" });
+    act(() => { link.focus(); });
+    for (const count of [100, 150]) {
+      rerender(table(count));
+      expect(link.isConnected).toBe(true);
+      expect(document.activeElement).toBe(link);
+    }
+    expect(screen.getByRole("table").getAttribute("aria-rowcount")).toBe("151");
+  });
 });

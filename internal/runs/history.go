@@ -180,8 +180,11 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	var link *string
 	sql, version := &j.sql, (*int)(nil)
 	if user.Link != nil {
-		// The question has the SQL. Visitors can run it very often, and it can be long.
-		link, sql = &user.Link.ID, nil
+		link = &user.Link.ID
+	}
+	if user.Link != nil || j.refreshed {
+		// The question has the SQL. Visitors and dashboards can run it very often, and it can be long.
+		sql = nil
 		if j.version > 0 { // Without a question, it is a list of values.
 			version = &j.version
 		}
@@ -191,11 +194,15 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 		tokenID, tokenName = &user.Token.ID, &user.Token.Name
 	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list, embedded)
-			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13, $14)`,
-			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList, user.Link != nil && user.Link.Signed != nil)
-		if err != nil || !j.export {
+		batch := &pgx.Batch{}
+		batch.Queue(`
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list, refreshed, embedded)
+			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13, $14, $15)`,
+			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList, j.refreshed, user.Link != nil && user.Link.Signed != nil)
+		if !j.export {
+			return store.SendLast(ctx, tx, batch)
+		}
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return err
 		}
 		return recordExport(ctx, tx, j)
@@ -243,12 +250,9 @@ func (h *history) finish(ctx context.Context, id string, o outcome) {
 	// The request may be over, but its outcome is still worth recording.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
-	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			UPDATE plotgres.executions SET status = $2, sqlstate = $3, row_count = $4, duration_ms = $5 WHERE id = $1`,
-			id, o.status, o.sqlState, o.rows, milliseconds(o.duration))
-		return err
-	})
+	err := store.Change(ctx, h.db, `
+		UPDATE plotgres.executions SET status = $2, sqlstate = $3, row_count = $4, duration_ms = $5 WHERE id = $1`,
+		id, o.status, o.sqlState, o.rows, milliseconds(o.duration))
 	if err != nil {
 		h.logger.LogAttrs(ctx, slog.LevelError, "the outcome of an execution could not be recorded",
 			slog.String("execution_id", id), slog.Any("error", err))
@@ -393,6 +397,10 @@ const storedSQLPerRow = 2000
 // listsInHistory is the part of the history that the lists of values can fill, for the same reason.
 const listsInHistory = 5
 
+// refreshesInHistory is the part of the history that dashboards which refresh by themselves can fill. 20 cards that
+// refresh every ten seconds are 172,800 queries a day.
+const refreshesInHistory = 5
+
 // visitorsInHistory is the part of the history that visitors with public links can fill, as one
 // in so many. So nobody can push the queries of people out of it by opening a link again and again.
 const visitorsInHistory = 5
@@ -407,7 +415,9 @@ func Retention(days, rows int) []retention.Rule {
 	bytes.Name, bytes.Bytes, bytes.Size = "long executions", int64(rows)*storedSQLPerRow, "pg_column_size(sql)"
 	lists := rule
 	lists.Name, lists.Where, lists.Days, lists.Rows = "executions of lists", "for_list", 0, max(1, rows/listsInHistory)
-	return []retention.Rule{visitorRetention(rows), lists, rule, bytes}
+	refreshes := rule
+	refreshes.Name, refreshes.Where, refreshes.Days, refreshes.Rows = "executions of refreshes", "refreshed", 0, max(1, rows/refreshesInHistory)
+	return []retention.Rule{visitorRetention(rows), lists, refreshes, rule, bytes}
 }
 
 // visitorRetention is about the executions of visitors, which have no SQL.
@@ -431,7 +441,7 @@ type entry struct {
 	Kind       *questions.Kind  `json:"kind"`
 	Connection *questions.Named `json:"connection"`
 	Question   *questions.Named `json:"question"`
-	// SQL is also nil if a visitor ran it. QuestionVersion is there then.
+	// SQL is also nil if a visitor or a refresh ran it. QuestionVersion is there then.
 	SQL             *string `json:"sql"`
 	QuestionVersion *int    `json:"question_version"`
 	// SQLCut is whether SQL is only the beginning.
@@ -444,6 +454,8 @@ type entry struct {
 	Embedded bool `json:"embedded,omitempty"`
 	// ForList is whether it read the values that people can choose from, for the list of a parameter or a filter.
 	ForList bool `json:"for_list"`
+	// Refreshed is whether a dashboard ran it because it refreshes by itself.
+	Refreshed bool `json:"refreshed"`
 }
 
 // listAll can be filtered by user_id, connection_id and status, and sorted by
@@ -625,7 +637,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.embedded, e.for_list, e.question_version, e.private_to::text, e.token_id::text, e.token_name
+			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.embedded, e.for_list, e.refreshed, e.question_version, e.private_to::text, e.token_id::text, e.token_name
 		FROM plotgres.executions e
 		LEFT JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
@@ -665,7 +677,7 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		userID, userName, tokenID, tokenName                               *string
 	)
 	err := row.Scan(&e.ID, &userID, &userName, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &e.Embedded, &e.ForList, &version, &privateTo, &tokenID, &tokenName)
+		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &e.Embedded, &e.ForList, &e.Refreshed, &version, &privateTo, &tokenID, &tokenName)
 	if err != nil {
 		return entry{}, err
 	}

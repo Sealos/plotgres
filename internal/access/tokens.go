@@ -1,9 +1,6 @@
 package access
 
 import (
-	"context"
-	"fmt"
-
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/server"
@@ -59,21 +56,25 @@ func TokenError(state string) error {
 	return server.ErrTokenRequired
 }
 
-// CheckToken returns server.ErrTokenRequired or server.ErrTokenPaused if the token of a user does not work now, or is
-// not theirs. The lock makes whoever revokes it come before or after the change of the transaction. The
-// caller has locked the person, if there is one. It returns the role of a service token.
-func CheckToken(ctx context.Context, tx pgx.Tx, user server.User) (role server.Role, err error) {
+// QueueToken asks in a batch whether the token of a user works now, and is theirs. The function that it returns is
+// for after the batch: it returns server.ErrTokenRequired or server.ErrTokenPaused if not, and otherwise the role of a
+// service token. The lock makes whoever revokes it come before or after the change of the transaction. An earlier
+// statement has locked the person, if there is one.
+func QueueToken(batch *pgx.Batch, user server.User) (check func() (server.Role, error)) {
 	token := *user.Token
-	rows, _ := tx.Query(ctx, `
+	var role server.Role
+	state := string(tokenEnded) // There is no row if it was revoked.
+	batch.Queue(`
 		SELECT coalesce(t.role, ''), `+TokenState(TokenTerms{"$3::boolean", "$4::boolean", "$5::integer", "$6::boolean", "$7::boolean"})+` FROM plotgres.api_tokens t
 		WHERE t.id = $1 AND t.user_id IS NOT DISTINCT FROM $2
-		FOR SHARE OF t`, token.ID, user.PersonID(), token.AlwaysOn, token.NeedsMCP, token.SignInDays, token.PasswordsOff, token.ApplicationAlwaysOn)
-	state := string(tokenEnded) // There is no row if it was revoked.
-	if _, err := pgx.ForEachRow(rows, []any{&role, &state}, func() error { return nil }); err != nil {
-		return "", fmt.Errorf("check a token: %w", err)
+		FOR SHARE OF t`, token.ID, user.PersonID(), token.AlwaysOn, token.NeedsMCP, token.SignInDays, token.PasswordsOff, token.ApplicationAlwaysOn).Query(func(rows pgx.Rows) error {
+		_, err := pgx.ForEachRow(rows, []any{&role, &state}, func() error { return nil })
+		return err
+	})
+	return func() (server.Role, error) {
+		if err := TokenError(state); err != nil {
+			return "", err
+		}
+		return role, nil
 	}
-	if err := TokenError(state); err != nil {
-		return "", err
-	}
-	return role, nil
 }
