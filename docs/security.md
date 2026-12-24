@@ -97,7 +97,7 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **Every editor can then make data public** that they have access to. To keep a connection out of it, turn on **Never show it in public links** in that connection.
 - **You see which tables that concerns.** The dialog lists them before a link is made, and later [a globe marks them](sharing.md#see-which-tables-are-public) in the list of tables.
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
-- **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
+- **Everything on the dashboard counts**: the texts, the titles, the names of the tabs that show something, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
 - **Of a table, all columns that are not [hidden](daily-use.md#tables) can be read**, and a hidden one too if a visible link has its value in the address. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
 - Filters are not a protection. A visitor can enter any value.
 
@@ -105,7 +105,7 @@ What Plotgres does:
 
 - The link has 256 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log, and browsers do not tell it to other sites. A proxy could still log it if you make it write down all headers.
 - The list of a filter can have more than the cards show, such as the names of all customers. So visitors get no lists, unless whoever makes the link allows it. The lists then need the access of that person too.
-- It runs only the queries of that dashboard, with the access that its maker has at that time. It stops within a second when it is withdrawn or too old, when its maker is deactivated or loses the access, when the dashboard is deleted or moved to a personal folder, and when an administrator turns public links off. A question that is deleted or private disappears from it.
+- It runs only the queries of that dashboard, with the access that its maker has at that time. It stops within a second when it is withdrawn or too old, when its maker is deactivated or loses the access, when the dashboard is deleted or moved to a personal folder, and when an administrator turns public links off. A question that is deleted or private disappears from it. If a question reads another one, [both have to be visible](daily-use.md#start-from-another-question).
 - Answers have no SQL, no names of connections, databases or people, no identifiers and no details of errors. A link that was withdrawn, one that is too old and one that never existed get the same answer.
 - Visitors get [a small part](sharing.md#limits) of what a connection allows, after everybody who is signed in.
 - Only the page `/embed` can be shown inside of other sites, and only by those in the list. The session of someone who is signed in at the same browser is not used there.
@@ -398,7 +398,7 @@ The rows that arrived before stay with the person. While Plotgres cannot reach i
 
 ## What everyone who signs in can see
 
-- The names, descriptions and authors of **all dashboards**, and the texts and titles that were written on them, except for those in [personal folders](daily-use.md#the-library). The names of all folders of the team too. Do not write anything secret there.
+- The names, descriptions and authors of **all dashboards**, and their tabs and the texts that were written on them, except for those in [personal folders](daily-use.md#the-library). The names of all folders of the team too. Do not write anything secret there.
 - For a card whose data they may not see, only that it exists. It shows "No access", without its title.
 - The filters of a dashboard with their labels and defaults, if they act on at least one card that the person may see. Do not make a secret the default of a filter. An editor can also find out that a filter which they cannot see has a certain name, because they get an error when they use the same one.
 

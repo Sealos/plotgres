@@ -73,6 +73,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/connections` | Stored connections, their tests and grants |
 | `internal/parameters` | `{{name}}` in SQL, and the validation of values |
 | `internal/readable` | Dates of periods in words, for messages |
+| `internal/richtext`, `web/src/richtext` | The part of Markdown that texts on dashboards can have. Both have the same rules, and their tests read the same `cases.json` |
 | `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
@@ -171,7 +172,7 @@ server.Route{
 - `internal/runs/shared.go` runs identical queries of a person once. What decides that two are identical is `flightKey`: add everything there that can change the rows or who may see them.
 - A request that was cut off is logged as `request aborted`, without a status.
 - PostgreSQL can use one plan of a prepared statement for all values of its parameters. That plan has no use for a partial index, and is slow for values that are rare. Write a constant, such as a status, into the SQL. `TestListsFindWhatIsRareWithAnIndex` checks the lists.
-- A question or a dashboard can be private. `questions.Open` and `dashboards.open` know that. Whatever reads their tables in another way asks `library.MaySee`, or `library.RequireQuestion` in the transaction that stores or sends something about one, and uses `library.Listed` for lists. `TestPrivateItemsAreHidden` has every route that people use who are no administrators: add new ones there, with a request about something hidden, with a list that stays the same, or with the reason why it says nothing. `TestEveryPartAgreesWhoSeesWhat` compares all places that decide who sees something, for every role, level, folder and state: add a new place there too.
+- A question or a dashboard can be private. `questions.Open` and `dashboards.open` know that. A built question can read others: `questions.Open` adds them to its definition, as the user may see them, and `questions.Compiler.Nest` does so for one that is not saved. `library.ReadersOf` knows the other direction: ask it when something that you add to a question matters for those that read it. Whatever reads their tables in another way asks `library.MaySee`, or `library.RequireQuestion` in the transaction that stores or sends something about one, and uses `library.Listed` for lists. `TestPrivateItemsAreHidden` has every route that people use who are no administrators: add new ones there, with a request about something hidden, with a list that stays the same, or with the reason why it says nothing. `TestEveryPartAgreesWhoSeesWhat` compares all places that decide who sees something, for every role, level, folder and state: add a new place there too.
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
 - To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address, a channel of Slack or the name of a webhook, may be used now. Ask it before the transaction. When a message that is no email fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`. If it uses HTTP, take the client of `internal/outbound`. `Message.About` is for channels that programs read. [Webhooks](webhooks.md) promises its fields: add some, but never remove or rename one.
 - A long message has `Sections`, such as figures and tables, and `Files`. Each channel decides how much of it fits. If its content has to be stored until then, delete it with `Outbox.WhenFinished`.
@@ -198,6 +199,18 @@ server.Route{
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
 
+## Add a kind of visualization
+
+A kind, such as `bar` or `pivot`, is described once on the server and once in the web app. [ADR 38](adr/0038-kinds-of-charts.md) says why.
+
+1. Add a row to `chartKinds` in `internal/questions/kinds.go`. Access of visitors, reports, sizes of cards, time series, checks, the public API and the tools of MCP follow it.
+2. Add a row to `kinds` in `web/src/charts/kinds.ts`. Names, icons, lists, settings and the rules for series follow it.
+3. Add the same facts to `web/src/charts/kinds.json`, and an example to `drawnCases.json`. The tests of both sides read these files, and fail if a kind is missing or different.
+4. Add a migration that lets the constraints of `visualizations` take it. `kinds_integration_test.go` fails until then.
+5. Write what only this kind has: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and how it is drawn, in `options.ts` for a canvas or as a component beside `Pivot.tsx`.
+
+`go test ./internal/publicapi -update` writes the new OpenAPI description. If a kind needs a property that no other one has, add it to both descriptions and do not ask for its name elsewhere.
+
 ## Stored results
 
 `internal/results` stores the results of questions with a schedule. [ADR 14](adr/0014-stored-results.md) has the reasons.
@@ -213,7 +226,7 @@ server.Route{
 
 - They have the role `viewer`. `internal/access` looks up the role of the person who made the link, because the levels depend on it.
 - What is done for a visitor has a context of `store.ForVisitor`, which keeps it to half of the connections of the metadata database. Requests with a link have it already.
-- A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws. Change it together with `prepareChart` in `web/src/charts/model.ts`.
+- A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws, from [the description of its kind](#add-a-kind-of-visualization). Change it together with `prepareChart` in `web/src/charts/model.ts`.
 - `internal/access` decides what that means. If you check access in the usual ways, with `access.Recheck`, `Recheck.Read` or the levels, it holds for visitors too.
 - Everything that a visitor gets is a field of `dashboards.VisitorView` or a line of `runs/visitor.go`. Before you add one, think of a stranger who reads it. `TestPublicAnswersContainNothingElse` lists all of them.
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.

@@ -96,7 +96,10 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
 		if err := settlePrivate(ctx, tx, items, in.PrivateQuestions); err != nil {
 			return err
 		}
-		return checkPrivacy(ctx, tx, server.CurrentUser(ctx), idsOf(items))
+		if err := checkPrivacy(ctx, tx, server.CurrentUser(ctx), idsOf(items)); err != nil {
+			return err
+		}
+		return CheckReaders(ctx, tx, server.CurrentUser(ctx), idsOf(items)[Question]...)
 	}))
 }
 

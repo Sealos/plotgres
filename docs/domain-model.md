@@ -16,9 +16,13 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Access level** | What a user may do with a connection: `none`, `view`, `explore` or `sql`. Each level includes the previous ones. |
 | **Grant** | An access level given to one user on one connection, by an administrator. Overrides the connection's default level. What a group gives is no grant. |
 | **Question** | A saved query on one connection, plus one visualization. Written in SQL or built visually. |
+| **Formula** | A number in a built question that is made of others in the same row. |
+| **Source** of a built question | The table that it starts from, or another question that it **reads** like a table. |
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
+| **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
 | **Dashboard** | An arrangement of cards. |
+| **Tab** | A page of a dashboard with cards of its own. Filters are for all of them. |
 | **Library** | All questions and dashboards, in folders. |
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
 | **Personal folder** | What only its owner and administrators can see. Everyone who may create something has one. |
@@ -61,6 +65,8 @@ erDiagram
     QUESTION ||--o{ PARAMETER : declares
     QUESTION ||--|| VISUALIZATION : "drawn as"
     DASHBOARD ||--o{ CARD : contains
+    DASHBOARD ||--o{ TAB : "is divided into"
+    TAB |o--o{ CARD : has
     FOLDER |o--o{ FOLDER : contains
     FOLDER ||--o{ QUESTION : holds
     FOLDER ||--o{ DASHBOARD : holds
@@ -110,20 +116,24 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
 | `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
 | `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
-| `builder_sources` | question_id, alias, schema_name, table_name, row_limit, fill_periods |
+| `builder_sources` | question_id, alias, schema_name and table_name, or source_question_id, row_limit, fill_periods, match_any |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
-| `builder_columns` | question_id, position, source_alias, column_name, json_path, json_type, aggregate, time_bucket, window_function, label, json_lenient, each_element |
-| `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name, json_lenient |
+| `builder_formulas` | question_id, position, name |
+| `builder_formula_operands` | question_id, formula_position, position, operator, and one of source_alias and column_name, formula_name or number; json_path, json_type, json_lenient, empty_as_zero |
+| `builder_columns` | question_id, position, source_alias, column_name, formula_name, json_path, json_type, aggregate, time_bucket, window_function, label, json_lenient, each_element |
+| `builder_filters` | question_id, position, group_number, source_alias, column_name, formula_name, json_path, json_type, operator, parameter_name, json_lenient |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
-| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
-| `visualization_series` | question_id, position, column_name, label, color |
+| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading |
+| `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
+| `visualization_goals` | question_id, position, label, value or column_name, right_axis |
 | `visualization_columns` | question_id, position, column_name (unique together with the question), label, hidden, width, number_style, decimals, number_prefix, number_suffix, date_style, link_kind (`none`, `url` or `dashboard`), link_url, link_dashboard_id. How the table of a question shows a column |
 | `visualization_column_filters` | question_id, column_position, position, filter_id, value_column. The filters that a link to a dashboard sets |
 | `visualization_column_colors` | question_id, column_position, position, operator, value, color |
 | `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
-| `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
+| `dashboard_tabs` | dashboard_id, name (unique in the dashboard), position |
+| `cards` | dashboard_id, tab_id (null if the dashboard has no tabs), kind (`question` or `text`), question_id, title, body, format (only of a text: `markdown` or `plain`), x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
@@ -179,11 +189,13 @@ Rules that the schema alone does not express:
 - An alert has the identifier of its schedule. `state` is what the last check found, and `told_state` what a recipient was told last. A check names the connection that it read, whose rules its value keeps. See [ADR 16](adr/0016-alerts.md).
 - A report has the identifier of its schedule. The value of a filter stays after the filter is gone, and then stops the report. What a run found is deleted with its last message. See [ADR 21](adr/0021-scheduled-reports.md).
 - The results of questions with a schedule are stored, encrypted. No others are, except for what a report found until it is sent: every view of them runs the query. See [ADR 14](adr/0014-stored-results.md).
-- `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
+- `query_version` increases when a question asks something else, also because one that it reads does, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
 - The search columns of `questions` and `dashboards` are generated. `sql_search` counts only for people with the level `sql`, because it would tell others what the SQL has.
+- If a dashboard has tabs, each of its cards is on one. The name of a tab is no secret for whoever may open the dashboard. See [ADR 37](adr/0037-richer-dashboards.md).
 - `archived_at` marks what is in the archive. Its schedules, alerts and reports have `suspended_at`, and do not run.
 - What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
+- What questions read makes no circle. If a question that others read is deleted for good, their `source_question_id` is null, and so are the names of a table. See [ADR 32](adr/0032-calculations-and-questions-as-a-source.md).
 - Folders make a tree of at most 4 levels below the one at the top. Everyone who changes it waits for the others. See [ADR 17](adr/0017-library.md).
 - Questions and dashboards carry a `version`. Saving with an old version fails instead of overwriting someone else's edit.
 - Deleting a connection that still has questions is refused. That includes those in the archive. Deleting a question that is on a dashboard leaves a card that says so, without its title.
@@ -202,7 +214,7 @@ The effective access level of a user on a connection is the grant if there is on
 |---|---|
 | Ask for a link for a forgotten password | nobody needs to be signed in |
 | Sign in, change own name and password, connect a provider, see and end own sessions, see own history, cancel own queries | any user |
-| List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below |
+| List and open questions, run them, export their result | `view` on the connection. If the question is private, also its owner or an administrator, for this and everything below. To run it, the same for each question that it reads |
 | Browse the schema, preview rows, see the size and state of materialized views, run and save builder questions, see the SQL generated from them | editor with `explore` |
 | Write, run, explain and save SQL; see the SQL of a SQL question and of a materialized view; convert a builder question to SQL | editor with `sql` |
 | Delete a question, which moves it to the archive, and restore it | editor with the level needed to edit it |
@@ -221,17 +233,20 @@ The effective access level of a user on a connection is the grant if there is on
 | Create, rename, move and delete folders | editor |
 | Move something to another folder, which can share it, and change its tags | whoever may edit it |
 | Move something to the own personal folder, give it to another owner | its owner or an administrator, who may also edit it |
+| Let a question read a private one | only if it is private to the same person |
 | Add a private question to a dashboard | only if the dashboard is private to the same person |
 | List what is private to others | administrator |
 | Rename and merge tags | administrator |
 | Add a question to a dashboard | editor with `view` on the question's connection |
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user. A private one its owner or an administrator, for this and everything else |
+| See the names of its tabs | whoever may open the dashboard |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Learn how many people do not see the cards of a dashboard | editor, for the connections with `view`. Only administrators learn who they are |
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
-| List and withdraw public links | the link's creator, or an administrator |
+| List and withdraw public links | the link's creator, an editor who owns the dashboard, or an administrator |
+| Copy a dashboard | editor who may open it. The copy has the cards for whose questions they have `view`, and copies of the questions that they may edit |
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |

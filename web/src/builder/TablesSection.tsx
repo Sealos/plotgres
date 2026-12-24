@@ -9,7 +9,6 @@ import { useBuilding } from "./context";
 import {
   addJoin,
   changeJoin,
-  changeSource,
   freeAlias,
   guessPair,
   type Join,
@@ -25,7 +24,7 @@ const suggestionKey = (index: number) => `suggestion ${String(index)}`;
 
 /** The table that is asked, and those that belong to it. */
 export function TablesSection({ catalog, publicTables }: { catalog: Catalog | undefined; publicTables: PublicTables | undefined }) {
-  const { connectionId, isAnswered, definition, onChange, tables, joinSuggestions: suggestions, problems, multiplyingJoins, setOpen } = useBuilding();
+  const { connectionId, isAnswered, definition, onChange, tables, joinSuggestions: suggestions, problems, warnings, multiplyingJoins, setOpen, sources, sourceName, chooseSource } = useBuilding();
   const { source, joins } = definition;
   const isOnLeft = ({ join, foreign_key: name }: JoinSuggestion) =>
     tables.table(join.left_alias)?.foreign_keys?.some((key) => key.name === name && String(key.columns) === String(join.left_columns)) === true;
@@ -37,7 +36,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
       label: suggestion.join.table,
       icon: "link" as const,
       publicStatus: publicTables?.statusOf(suggestion.join.schema, suggestion.join.table),
-      ...(suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
+      ...(source.schema === "" || suggestion.join.schema === source.schema ? {} : { detail: suggestion.join.schema }),
       description: isGuess
         ? guessWords(suggestion.join, suggestion.multiplies_rows === true)
         : matchWords(suggestion.join, suggestion.multiplies_rows === true, isOnLeft(suggestion)),
@@ -87,18 +86,14 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
       <ul className={styles.items}>
         <li className={styles.item}>
           <div className={styles.line}>
-            <span className={styles.text}><Icon name="table" size={14} /><strong>{source.table}</strong><PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && <small>{source.alias}</small>}</span>
+            <span className={styles.text}>{source.question_id === "" && source.table !== ""
+              ? <><Icon name="table" size={14} /><strong>{source.table}</strong></>
+              : <><Icon name="questions" size={14} /><strong>{sourceName ?? "A question that is not there"}</strong><small className={styles.kind}>question</small></>}<PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && source.table !== "" && <small>{source.alias}</small>}</span>
             <Picker
               label="Search tables"
-              groups={tableGroups(catalog, publicTables)}
+              groups={sources}
               empty="The connection cannot read any table."
-              onChoose={(key) => {
-                const found = tableOf(catalog, key);
-                if (found !== undefined) {
-                  setOpen(undefined);
-                  onChange(changeSource(definition, found.schema, found.table, tables));
-                }
-              }}
+              onChoose={chooseSource}
               trigger={(props) => <Button {...props} variant="quiet">Change<span className="visually-hidden"> the table</span></Button>}
             />
           </div>
@@ -106,6 +101,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
             <MaterializedViewWarning key={`${alias} ${catalog?.loaded_at ?? ""}`} connectionId={connectionId} schema={schema} name={table} />
           ))}
           {wrong.map(({ message }) => <p key={message} className={styles.problem}><Icon name="error" size={14} />{message}</p>)}
+          {noticesAt(warnings, "source").map(({ message }) => <p key={message} className={styles.warning}><Icon name="warning" size={14} />{message}</p>)}
         </li>
         {joins.map((join, index) => (
           <JoinItem key={join.alias} join={join} index={index} multiplies={multiplyingJoins?.includes(index)} catalog={catalog} publicTables={publicTables} />

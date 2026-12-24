@@ -56,6 +56,16 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
                   </ul>
                 )}
               </dd>
+              {usage.data !== undefined && usage.data.questions.length > 0 && (
+                <>
+                  <dt>Read by</dt>
+                  <dd>
+                    <ul>
+                      {usage.data.questions.map((reader) => <li key={reader.id}><Link to={`/questions/${reader.id}`} onClick={onClose}>{reader.name}</Link></li>)}
+                    </ul>
+                  </dd>
+                </>
+              )}
               {usage.data !== undefined && <Scheduled kind="alert" items={usage.data.alerts} onClose={onClose} />}
             </>
           )}

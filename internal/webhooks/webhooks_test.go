@@ -313,3 +313,33 @@ func TestACardFitsIntoTeams(t *testing.T) {
 		t.Errorf("%d bytes without sections", size)
 	}
 }
+
+// A formatted text goes out as people read it, with whole addresses, and a tab keeps its name.
+func TestTextsAndTabsOfADashboard(t *testing.T) {
+	t.Parallel()
+	m := delivery.Message{Title: "Shop", Sections: []delivery.Section{
+		{Group: "Numbers", Title: "Orders", Figures: []delivery.Figure{{Name: "n", Value: "7"}}},
+		{Group: "About", Text: "# Read **this**\nSee [the orders](/questions/1)", Formatted: true, Origin: "https://plotgres.example"},
+	}}
+	hook, err := json.Marshal(describe(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	teams, err := json.Marshal(card(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for channel, sent := range map[string]string{"webhook": string(hook), "teams": string(teams)} {
+		for _, want := range []string{"Numbers", "About", "Read this", "https://plotgres.example/questions/1"} {
+			if !strings.Contains(sent, want) {
+				t.Errorf("%s: %q is missing in %s", channel, want, sent)
+			}
+		}
+		if strings.Contains(sent, "**") || strings.Contains(sent, "](") {
+			t.Errorf("%s: the text is not plain: %s", channel, sent)
+		}
+	}
+	if b := describe(m); b.Sections[0].Group != "Numbers" || b.Sections[1].Group != "About" {
+		t.Errorf("the groups are %q and %q", b.Sections[0].Group, b.Sections[1].Group)
+	}
+}

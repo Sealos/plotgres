@@ -226,6 +226,7 @@ export function useQuestionDraft<D extends Draft>(
     reloadAlerts: alerts.reload,
     /** The dashboards that will show what is not saved yet. */
     usedOn: usage.data?.dashboards ?? nowhere,
+    readBy: usage.data?.questions ?? nowhere,
     /** After the question was moved or got another owner, which is no change of what it asks. */
     refile: () => {
       if (saved !== undefined) {

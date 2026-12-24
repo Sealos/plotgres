@@ -81,12 +81,17 @@ func sizeOf(items []object) int {
 
 func sectionItems(s delivery.Section) []object {
 	var items []object
+	if s.Group != "" {
+		group := line(object{"weight": "Bolder", "size": "Medium"}, shorten(s.Group, maxTitle))
+		group["separator"], group["spacing"] = true, "Large"
+		items = append(items, group)
+	}
 	if s.Title != "" {
 		title := line(object{"weight": "Bolder"}, shorten(s.Title, maxTitle))
 		title["separator"], title["spacing"] = true, "Medium"
 		items = append(items, title)
 	}
-	items = append(items, lines(shorten(s.Text, maxText), nil)...)
+	items = append(items, lines(shorten(s.PlainText(), maxText), nil)...)
 	for _, f := range s.Figures[:min(len(s.Figures), maxFigures)] {
 		items = append(items, fact(shorten(f.Name, maxTitle), shorten(strings.TrimSpace(f.Value+" "+f.Detail), maxTitle)))
 	}

@@ -84,6 +84,11 @@ export function AlertForm({ questionId, alert, settings, channels, result, axis,
     return () => { onChanged(false); };
   }, [changed, onChanged]);
 
+  /** Copied, because an alert must not change when somebody else moves a line in a chart. */
+  const goalsFor = (value: string, take: (value: string) => void) => (axis?.limits ?? []).filter((limit) => decimal.test(limit.value) && limit.value !== value.trim()).map((limit) => (
+    <Button key={`${limit.label} ${limit.value}`} onClick={() => { take(limit.value); }}>{`Use ${limit.label} of the chart: ${limit.value}`}</Button>
+  ));
+
   const titles: Titles = { ...alert?.titles, ...Object.fromEntries(fields.flatMap(({ name: field, title }) => (title === undefined ? [] : [[field, title]]))) };
   const hasLower = kind === "below" || kind === "outside";
   const hasUpper = kind === "above" || kind === "outside";
@@ -164,7 +169,9 @@ export function AlertForm({ questionId, alert, settings, channels, result, axis,
             }} />
         )}
         {hasLower && <TextField name="lower" label="Lower limit" inputMode="decimal" value={lower} onChange={(event) => { setLower(event.target.value); }} />}
+        {hasLower && goalsFor(lower, setLower)}
         {hasUpper && <TextField name="upper" label="Upper limit" inputMode="decimal" value={upper} onChange={(event) => { setUpper(event.target.value); }} />}
+        {hasUpper && goalsFor(upper, setUpper)}
         {/* Another condition starts without the answer of this one. */}
         <TryCondition key={JSON.stringify(condition)} questionId={questionId} condition={condition} titles={titles} isWhole={Object.keys(conditionProblems()).length === 0}
           onFound={({ fields: next = [], oldest_by: oldest = null }) => {

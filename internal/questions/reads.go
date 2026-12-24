@@ -66,10 +66,15 @@ func FindSources(ctx context.Context, db access.DB, ids []string) (map[string]So
 	}
 	// The builder calls nothing but functions of PostgreSQL, so its tables say it all.
 	var table catalog.Relation
+	// Those of the questions that they read belong to them.
 	rows, _ = db.Query(ctx, `
-		SELECT question_id::text, schema_name, table_name FROM plotgres.builder_sources WHERE question_id = ANY ($1::uuid[])
+		WITH RECURSIVE part (question_id, id) AS (
+			SELECT id, id FROM unnest($1::uuid[]) AS id
+			UNION
+			SELECT part.question_id, b.source_question_id FROM part JOIN plotgres.builder_sources b ON b.question_id = part.id WHERE b.source_question_id IS NOT NULL)
+		SELECT part.question_id::text, schema_name, table_name FROM part JOIN plotgres.builder_sources b ON b.question_id = part.id WHERE table_name IS NOT NULL
 		UNION
-		SELECT question_id::text, schema_name, table_name FROM plotgres.builder_joins WHERE question_id = ANY ($1::uuid[])
+		SELECT part.question_id::text, schema_name, table_name FROM part JOIN plotgres.builder_joins j ON j.question_id = part.id
 		ORDER BY 1, 2, 3`, ids)
 	_, err = pgx.ForEachRow(rows, []any{&id, &table.Schema, &table.Name}, func() error {
 		source, ok := found[id]

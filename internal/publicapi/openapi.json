@@ -189,12 +189,27 @@
             ],
             "type": "string"
           },
-          "text": {
-            "description": "Of a card of the kind text, in Markdown.",
+          "tab": {
+            "description": "The name of its tab, or null if the dashboard has none.",
             "type": [
               "string",
               "null"
             ]
+          },
+          "text": {
+            "description": "Of a card of the kind text, in Markdown unless text_format says plain.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text_format": {
+            "description": "Of a card of the kind text.",
+            "enum": [
+              "markdown",
+              "plain"
+            ],
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -208,6 +223,7 @@
           "place",
           "question",
           "status",
+          "tab",
           "text",
           "title"
         ],
@@ -237,7 +253,19 @@
             "$ref": "#/components/schemas/cardPlace",
             "description": "Exactly where it is, in place of width and height. Usually these two are enough."
           },
+          "tab": {
+            "description": "The name of the tab to which it moves, below the cards that are there.",
+            "type": "string"
+          },
           "text": {
+            "type": "string"
+          },
+          "text_format": {
+            "description": "Of a text. What was written before there was any formatting is plain. Send markdown to format it.",
+            "enum": [
+              "markdown",
+              "plain"
+            ],
             "type": "string"
           },
           "title": {
@@ -413,6 +441,14 @@
             "description": "Only the aggregate count can be without a column: then it counts rows.",
             "type": "string"
           },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
+          "group": {
+            "description": "Filters with the same number, from 1, count as one: any of them must be true, or all of them with match_any.",
+            "type": "integer"
+          },
           "json_lenient": {
             "description": "Makes a value that does not fit json_type empty, in place of an error.",
             "type": "boolean"
@@ -516,6 +552,7 @@
       "dashboard": {
         "properties": {
           "cards": {
+            "description": "In reading order, one tab after the other.",
             "items": {
               "$ref": "#/components/schemas/card"
             },
@@ -547,6 +584,13 @@
               "null"
             ]
           },
+          "tabs": {
+            "description": "The names of its tabs, in their order. Without any, all cards are on one page.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -574,6 +618,7 @@
           "id",
           "name",
           "refresh_seconds",
+          "tabs",
           "tags",
           "updated_at",
           "url",
@@ -628,10 +673,24 @@
             },
             "type": "array"
           },
+          "rename_tabs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The new names of tabs, by their names now. Everything else in the same change uses the new ones.",
+            "type": "object"
+          },
           "set_filters": {
             "description": "Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards.",
             "items": {
               "$ref": "#/components/schemas/filter"
+            },
+            "type": "array"
+          },
+          "tabs": {
+            "description": "The names of all tabs, in their order: it adds, orders and removes them. A tab that is removed must have no cards, so move them with change_cards in the same change. The first tabs of a dashboard take all of its cards onto the first one. An empty list puts all cards onto one page again.",
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -731,6 +790,10 @@
             "description": "Makes a group for each element of an array.",
             "type": "boolean"
           },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
           "json_lenient": {
             "description": "Makes a value that does not fit json_type empty, in place of an error.",
             "type": "boolean"
@@ -796,9 +859,16 @@
             "type": "boolean"
           },
           "filters": {
-            "description": "All of them must be true.",
+            "description": "All of them must be true, unless match_any or a group says otherwise.",
             "items": {
               "$ref": "#/components/schemas/condition"
+            },
+            "type": "array"
+          },
+          "formulas": {
+            "description": "Numbers that are made of others in the same row, such as price times quantity. To calculate with sums, use this question as the source of another one.",
+            "items": {
+              "$ref": "#/components/schemas/formula"
             },
             "type": "array"
           },
@@ -807,6 +877,10 @@
               "$ref": "#/components/schemas/join"
             },
             "type": "array"
+          },
+          "match_any": {
+            "description": "One filter, or one group of them, is enough.",
+            "type": "boolean"
           },
           "row_limit": {
             "type": "integer"
@@ -1024,6 +1098,103 @@
         ],
         "type": "object"
       },
+      "formula": {
+        "properties": {
+          "name": {
+            "description": "Columns, filters and later formulas use it with this name.",
+            "type": "string"
+          },
+          "operands": {
+            "description": "At least two. They are worked out from the first to the last: 2 plus 3 times 4 is 20. Use another formula for parentheses.",
+            "items": {
+              "$ref": "#/components/schemas/formulaOperand"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "operands"
+        ],
+        "type": "object"
+      },
+      "formulaOperand": {
+        "properties": {
+          "alias": {
+            "description": "The table that has the column. Without one, it is the source.",
+            "type": "string"
+          },
+          "column": {
+            "description": "Only the aggregate count can be without a column: then it counts rows.",
+            "type": "string"
+          },
+          "empty_as_zero": {
+            "description": "Takes 0 for a missing value. Without it, the result is empty then.",
+            "type": "boolean"
+          },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
+          "json_lenient": {
+            "description": "Makes a value that does not fit json_type empty, in place of an error.",
+            "type": "boolean"
+          },
+          "json_path": {
+            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "json_type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "date",
+              "timestamp"
+            ],
+            "type": "string"
+          },
+          "number": {
+            "description": "A fixed number, such as 1.19, in place of a column. Always a text.",
+            "type": "string"
+          },
+          "operator": {
+            "description": "Between what comes before and this one. The first one has none. Dividing by zero gives an empty value.",
+            "enum": [
+              "plus",
+              "minus",
+              "times",
+              "divide"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "goal": {
+        "properties": {
+          "column": {
+            "description": "A column of the result with the number for each place.",
+            "type": "string"
+          },
+          "label": {
+            "description": "What it is, such as Target. Without one it is Goal, or the name of the column.",
+            "type": "string"
+          },
+          "right_axis": {
+            "description": "Whether it belongs to the right axis.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The same number everywhere. Give either this or a column.",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "itemReference": {
         "properties": {
           "id": {
@@ -1184,8 +1355,20 @@
             "description": "Shows this question. Give either this or a text.",
             "type": "string"
           },
+          "tab": {
+            "description": "The name of its tab. Without one, it is on the first tab, if there are any.",
+            "type": "string"
+          },
           "text": {
-            "description": "Shows this text, in Markdown.",
+            "description": "Shows this text, in Markdown: # headings, lists, **bold**, *italic*, code between backticks, and [links](https://example.com) to http, https, mailto and pages of Plotgres such as /dashboards/ and an identifier.",
+            "type": "string"
+          },
+          "text_format": {
+            "description": "Of a text. It is markdown unless you say plain, which shows every character as it is.",
+            "enum": [
+              "markdown",
+              "plain"
+            ],
             "type": "string"
           },
           "title": {
@@ -1236,6 +1419,13 @@
           "refresh_seconds": {
             "description": "How often it runs its questions again while somebody looks at it, from 10. Without it, it does not.",
             "type": "integer"
+          },
+          "tabs": {
+            "description": "The names of its tabs, in their order. Most dashboards need none. With tabs, only the open one runs its questions, and the filters are for all of them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "tags": {
             "items": {
@@ -1885,6 +2075,10 @@
       },
       "series": {
         "properties": {
+          "as_line": {
+            "description": "Only for bar: draws this series as a line over the bars of the others.",
+            "type": "boolean"
+          },
           "color": {
             "description": "A place in the palette, from 1 to 8. Without one, it is chosen.",
             "type": "integer"
@@ -1895,6 +2089,10 @@
           },
           "label": {
             "type": "string"
+          },
+          "right_axis": {
+            "description": "Gives this series a second axis, on the right. Only for another unit than that of the others, such as % beside €: where lines on two axes meet says nothing. For line, area and bar. In a bar chart it needs as_line too. Set right_title and the right_number_ settings with it.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1920,7 +2118,11 @@
       "source": {
         "properties": {
           "alias": {
-            "description": "What the columns call it. Without one, it is the name of the table.",
+            "description": "What the columns call it. Without one, it is the name of the table, or source for a question.",
+            "type": "string"
+          },
+          "question_id": {
+            "description": "Another question of the kind builder on the same connection, in place of schema and table. Its columns have the names that its result has. Its parameters have their defaults, and its row_limit counts.",
             "type": "string"
           },
           "schema": {
@@ -1930,10 +2132,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "schema",
-          "table"
-        ],
         "type": "object"
       },
       "sqlRun": {
@@ -2203,6 +2401,13 @@
           "decimals": {
             "type": "integer"
           },
+          "goals": {
+            "description": "Up to 4 goals or limits, as lines across a line, area, bar or scatter chart.",
+            "items": {
+              "$ref": "#/components/schemas/goal"
+            },
+            "type": "array"
+          },
           "group_column": {
             "description": "Splits the values into one series for each of its values. For a pivot, it has the columns.",
             "type": "string"
@@ -2223,6 +2428,28 @@
           "number_suffix": {
             "type": "string"
           },
+          "right_decimals": {
+            "type": "integer"
+          },
+          "right_number_prefix": {
+            "type": "string"
+          },
+          "right_number_style": {
+            "enum": [
+              "auto",
+              "plain",
+              "compact",
+              "percent"
+            ],
+            "type": "string"
+          },
+          "right_number_suffix": {
+            "type": "string"
+          },
+          "right_title": {
+            "description": "The name of the right axis. Without one, it has the names of its series.",
+            "type": "string"
+          },
           "series": {
             "description": "The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts.",
             "items": {
@@ -2235,6 +2462,10 @@
           },
           "show_legend": {
             "description": "True unless you say otherwise.",
+            "type": "boolean"
+          },
+          "show_shading": {
+            "description": "Only for pivot: shades each cell by its value, as a heat map.",
             "type": "boolean"
           },
           "show_totals": {

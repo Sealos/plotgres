@@ -22,10 +22,14 @@ function formatChoices() {
   return { numbers, dates };
 }
 
+const usualLabels = { numbers: "Numbers", decimals: "Decimals", prefix: "Before", suffix: "After" };
+
 interface FormatFieldsProps {
   /** The start of the names of the fields. */
   name: string;
   format: FormatSpec;
+  /** For numbers, if a form has these fields twice. */
+  labels?: typeof usualLabels;
   hasNumbers: boolean;
   hasDates: boolean;
   /** What dates look like without a style, if that is not a date of a chart. */
@@ -34,7 +38,7 @@ interface FormatFieldsProps {
 }
 
 /** How numbers and dates are written, in a chart or in a column of a table. */
-export function FormatFields({ name, format, hasNumbers, hasDates, automaticDates, onChange }: FormatFieldsProps) {
+export function FormatFields({ name, format, labels = usualLabels, hasNumbers, hasDates, automaticDates, onChange }: FormatFieldsProps) {
   const choices = useMemo(() => formatChoices(), []);
   const change = (changes: Partial<FormatSpec>) => { onChange({ ...format, ...changes }); };
   return (
@@ -43,14 +47,14 @@ export function FormatFields({ name, format, hasNumbers, hasDates, automaticDate
         <>
           <Select
             name={`${name}-numbers`}
-            label="Numbers"
+            label={labels.numbers}
             value={format.numbers ?? "auto"}
             options={choices.numbers}
             onChange={(event) => { change({ numbers: event.target.value as NumberStyle }); }}
           />
           <NumberField
             name={`${name}-decimals`}
-            label="Decimals"
+            label={labels.decimals}
             placeholder="Automatic"
             min={0}
             max={10}
@@ -61,8 +65,8 @@ export function FormatFields({ name, format, hasNumbers, hasDates, automaticDate
             }}
           />
           <div className={styles.pair}>
-            <TextField name={`${name}-prefix`} label="Before" autoComplete="off" maxLength={20} placeholder="€" value={format.prefix ?? ""} onChange={(event) => { change({ prefix: event.target.value }); }} />
-            <TextField name={`${name}-suffix`} label="After" autoComplete="off" maxLength={20} placeholder=" kg" value={format.suffix ?? ""} onChange={(event) => { change({ suffix: event.target.value }); }} />
+            <TextField name={`${name}-prefix`} label={labels.prefix} autoComplete="off" maxLength={20} placeholder="€" value={format.prefix ?? ""} onChange={(event) => { change({ prefix: event.target.value }); }} />
+            <TextField name={`${name}-suffix`} label={labels.suffix} autoComplete="off" maxLength={20} placeholder=" kg" value={format.suffix ?? ""} onChange={(event) => { change({ suffix: event.target.value }); }} />
           </div>
         </>
       )}

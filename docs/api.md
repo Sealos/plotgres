@@ -58,6 +58,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `PUT /api/reports/{id}`, `POST /api/reports/{id}/pause`, `.../resume` | the owner | |
 | `GET /api/reports/all` | administrator | |
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
+| `POST /api/dashboards/{id}/copy` | editor | cards without `view` are left out |
 | `DELETE /api/dashboards/{id}` | editor | |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/folders` | any | |
@@ -72,8 +73,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/library/private` | administrator | |
 | `POST /api/tags/rename` | administrator | |
 | `GET` and `POST /api/dashboards/{id}/share-links` | editor | `view` for each card that a new link would show |
-| `DELETE /api/share-links/{id}` | who made it, or an administrator | |
-| `GET /api/share-links/{id}/tables` | the editor who made it, or an administrator, while they may see the dashboard | |
+| `DELETE /api/share-links/{id}` | who made it, an editor who owns the dashboard, or an administrator | |
+| `GET /api/share-links/{id}/tables` | the editor who made it or owns the dashboard, or an administrator, while they may see the dashboard | |
 | `GET /api/dashboards/{id}/public-tables` | editor | cards without `view` are left out |
 | `GET /api/connections/{id}/public-tables` | editor | `explore` |
 | `GET /api/share-links`, `GET` and `PUT /api/sharing` | administrator | |
@@ -224,9 +225,11 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 
 The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out is off, empty or the first of its choices.
 
-- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no axis and no series. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
+- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no axis and no series. Every other type needs `series`, a list of `{"column", "label", "color", "as_line", "right_axis"}`, and all but `kpi` need `x_column`.
 - `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.
-- `compare_column` is for `kpi`, `show_totals` for `pivot`, and `stacked` for `area` and `bar`.
+- `as_line` draws a series of a `bar` chart as a line. `right_axis` gives a series of a `line`, `area` or `bar` chart the axis on the right, and needs `as_line` too in a `bar` chart. Neither is possible with a `group_column`, and one series has to stay on the left. `right_title`, `right_number_style`, `right_decimals`, `right_number_prefix` and `right_number_suffix` are for that axis.
+- `goals` is a list of up to 4 lines across a `line`, `area`, `bar` or `scatter` chart: `{"label", "value", "column", "right_axis"}`, with either a `value` or a `column`.
+- `compare_column` is for `kpi`, `show_totals` and `show_shading` for `pivot`, and `stacked` for `area` and `bar`.
 - `x_title`, `y_title`, `y_min` and `y_max` belong to the axes, `show_legend` and `show_labels` to what is drawn.
 - `number_style` is `auto`, `plain`, `compact` or `percent`, with `decimals` from 0 to 10, `number_prefix` and `number_suffix`. `date_style` is `auto`, `iso`, `short`, `long`, `month` or `year`.
 - `columns` are the settings of the table, in the order of its columns. Every type can have them. Each is `{"column", "label", "hidden", "width", "link", "colors"}` with the five settings for numbers and dates above. A column that is left out follows the one before it in the result.
@@ -237,7 +240,19 @@ The `visualization` of a question names columns of its result. Whether the resul
 
 `cards` has all cards, on a grid of 12 columns. A card with an `id` is an existing one, and what it leaves out, apart from its place, stays as it is. Its kind and its question cannot change, so `question_id` is refused. A card without one is new: `{"kind": "question", "question_id"}` or `{"kind": "text", "body"}`. Existing cards that are not in the list are removed.
 
+The `format` of a text is `markdown`, for the [part of it](daily-use.md#texts-on-a-dashboard) that Plotgres knows, or `plain`. A new text is `markdown` if it is left out.
+
 The `status` of a card is `ready`, `no_access`, `question_archived` or `question_deleted`. Unless it is `ready`, the card has only its identifier, kind and place, because even a title can reveal something.
+
+### Tabs
+
+`tabs` has the tabs in their order, each with an `id` and a `name`. It is empty if all cards are on one page. The answer has the `tab_id` of each card, and the cards of one tab after those of the tab before.
+
+To save a dashboard, send all `tabs`. One without an `id`, or whose `id` is gone, is new. Those that are left out of the list are removed. If `tabs` is absent, they stay as they are. A card says its `tab` with the name that it has in the same request. An existing card that leaves it out stays where it is. A new one, and one whose tab is removed, goes to the first tab. A name that is there twice, or a card on a tab that is not there, is 422 `invalid_tab`.
+
+### Copies
+
+`POST /api/dashboards/{id}/copy` takes a `name`, a `folder_id`, which can be `personal`, and `with_questions`. It answers with 201, the `id` and the `name` of the copy, and with what is not in it: `cards_left_out`, `lists_left_out`, which are lists of values whose source the user may not use, and `questions_shared`, which are questions that the user may not copy. It is 409 `private_question` if a private question would be on a dashboard that somebody else can see. [ADR 37](adr/0037-richer-dashboards.md) has the rules.
 
 ### Filters
 
@@ -283,7 +298,7 @@ Some filters act on cards that a person cannot see:
 - `GET /api/library/private` has the private items of others, with their `kind` and `owner`.
 - `DELETE /api/questions/{id}`, `DELETE /api/dashboards/{id}` and, for several `items`, `POST /api/library/archive` move something to the archive. After that, every address of it answers 404. `GET /api/library/archive` has what you may restore, with `archived_at` and `archived_by`. `POST /api/library/restore` and `POST /api/library/delete`, which deletes for good and is for the owner and administrators, take `items` too. A private question can be on a dashboard that was shared while it was in the archive. Restoring it then answers 409 `restored_question_private`, unless `private_questions` is `share`, which puts it into the folder of the dashboard, or `remove`, which takes it off.
 - `POST /api/library/favourite` takes a `kind`, an `id` and `favourite`. The lists have `favourite` for whoever asks, and `updated_by`, which is null if nobody knows.
-- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, and its `alerts`. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers.
+- `GET /api/questions/{id}/usage` has the `dashboards` with the question that you may see, its `alerts`, and the `questions` that read it. `GET /api/dashboards/{id}/usage` has the `reports` of a dashboard. Both have those of the user, or all for an administrator. `public_links` is the number of links to the dashboard that work, or would if public links were turned on. It is 0 for viewers.
 - `GET /api/dashboards/{id}/audience` says who will not see all of a dashboard. `connections` has each connection of its cards without which some active people are, with the ids of those `cards`, the `count` of the people and, only for administrators, the first 100 of them as `people`. `filters` has the ids of the filters whose list of values comes from that connection, which these people do not get; `cards` can then be empty. Connections that the editor may not use are left out, and it is empty for a private dashboard.
 - A dashboard has `ask` if the person has no access to one of its cards: the names of up to three administrators.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
@@ -297,7 +312,7 @@ Some filters act on cards that a person cannot see:
 - `POST /api/dashboards/{id}/share-links` takes `card_id`, or null for the whole dashboard, and `expires_in_days`, or null for no end. With `"show_lists": true`, visitors get the [lists](#lists-of-values) of the filters. It answers with `{"link", "token"}`. This is the only answer with the token. It is 403 `public_links_off` if there are none, 409 `private_dashboard` if the dashboard is in a personal folder, 422 `share_no_access` if the user cannot see all of it, and 422 `share_nothing` if no connection of the cards allows it. It is 422 `too_many_links` if the dashboard has 50 that did not end. The message says if other people made them.
 - `GET /api/connections/{id}/public-tables` says which tables public links use, also those that show questions of another connection to the same database. `places` are the questions on dashboards with links that did not end: `dashboard` and `question`, or null if the user may not see it, the number of `links`, `paused`, which is whether nobody can open them now, and `doubt`, which is why the question can read more tables than those that name it: `function`, `statistics`, `failed`, `unavailable`, `too_many`, `parts` or `stored`, or empty. A place can also be the list of a filter. Then `list` has the name of the `filter`, or null, and `from`, which is `column` or `question`. `tables` have a `schema`, a `name` and the indexes of their `places`. If a place that is not paused has a doubt, any other table can be public too. `functions` are the names behind the doubt, for users with `sql`. [ADR 28](adr/0028-public-tables.md) has the reasons.
 - `GET /api/dashboards/{id}/public-tables` says the same about a link that the user would make, and `GET /api/share-links/{id}/tables` about one that is there. Each of the `connections` has `tables`, `cards` with the indexes of their `tables` and the `doubt`, and `lists` with the same, the name of the `filter` and the `cards` on which it acts. For a link that would be made, they are what it shows with `show_lists`. A table has no `name` if the user may not know it: it needs `explore`, and `sql` for one that the schema does not list.
-- `GET` of the same address as for a new link answers with `enabled`, `embed_origins`, `public`, which is whether some link works, `private`, which is whether there cannot be one, and `links`: those of the user, or all for an administrator. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
+- `GET` of the same address as for a new link answers with `enabled`, `embed_origins`, `public`, which is whether some link works, `private`, which is whether there cannot be one, and `links`: those that the user can withdraw, which are their own, and all of them for an administrator and for an editor who owns the dashboard. `GET /api/share-links` has those of everybody, in pages of 50, like the history.
 - `works` of a link is false if it is too old, if its maker may not share any more, or while its dashboard is not shown to anybody through it: `stopped` is then `private` or `archive`, and otherwise null.
 
 The routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
@@ -342,14 +357,17 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 - Its `parameters` are those of the question and not part of the definition. A filter names one in `parameter`. If it has no value, the filter is left out.
 - The operator `in_period` is for dates and times. Its operand, or its parameter of the type `period`, is a [period](#parameters). `in` and `not_in` can take a parameter that is `multiple`.
 - `json_lenient` in a column or a filter makes a value inside JSON empty if it does not fit its `json_type`. Without it, such a value fails the query.
+- `formulas` has numbers that are made of others in the same row: `[{"name": "gross", "operands": [{"alias": "orders", "column": "total"}, {"operator": "times", "number": "1.19"}]}]`. The operators are `plus`, `minus`, `times` and `divide`, and the operands are worked out from the first to the last. An operand is a column, `{"formula": "..."}` for an earlier formula, or a `number` as a text. `empty_as_zero` takes 0 for a missing value. Columns and filters name a formula with `formula` in place of `alias` and `column`.
+- With `match_any`, a row has to match one filter and not all. Filters with the same `group`, a number from 1, count as one, and are joined the other way.
+- `source` can have a `question_id` in place of `schema` and `table`. That question is `builder` too, belongs to the same connection, and is read with its defaults. [ADR 32](adr/0032-calculations-and-questions-as-a-source.md) has the rules. If it is missing or hidden, the answer is 422 `invalid_definition` in both cases. A question that others see cannot read a private one: saving it, and moving or giving away either of them, answers 409 `reads_private`.
 - `each_element` in a column makes a group for each value of a list. `fill_periods` in the definition adds the periods without rows between two that have some and are at most 1,000 periods apart, if all periods and groups together are at most a million. It does nothing unless exactly one column has a `time_bucket` and another one an `aggregate`.
 - The definition is compiled against what the role of the connection can read. A question that does not work is not saved: 422 `invalid_definition` says why. This is not checked again if a change keeps the connection, the definition and the parameters, such as a new name. One that stops working, because a table or a column is gone, can still be read and gets the same error when it runs. Only someone with `explore` is told the names.
 - People with `view` get neither the definition nor the SQL.
 
-The routes under `/api/connections/{id}/builder` are for definitions that are not saved. The first two take `{"definition", "parameters"}`.
+The routes under `/api/connections/{id}/builder` are for definitions that are not saved. The first two take `{"definition", "parameters"}`, and a `question_id` for changes of a saved question, which cannot read itself.
 
 - `compile` answers with the `sql`, the names of the `columns` and `warnings`. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
-- `choices` answers with suggested `joins` along foreign keys, and for foreign tables also by names and types, then with an empty `foreign_key`, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column.
+- `choices` answers with suggested `joins` along foreign keys, and for foreign tables also by names and types, then with an empty `foreign_key`, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column. If the definition reads another question, `source` has its `name`, and its result as a `table` with `types`, as in the schema. The name of that table is the identifier of the question.
 - `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there, among those that the person may see. It looks at up to 1,000 rows, for at most five seconds, and stores nothing. `rows` is how many it saw. Each key has its `types`, the number of `rows` that have it, and `values`, how many are not null. `read_as` is the type that at least 95 of 100 values fit, or `text`, and `unfit` has for each other type how many values would be empty. The column must be `json` or `jsonb`.
 - `run` and `export` take `{"definition", "parameters", "values"}` and answer as the routes for SQL do.
 

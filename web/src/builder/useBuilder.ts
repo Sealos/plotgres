@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { type ApiError, isAborted } from "../api/errors";
-import { toApiError } from "../api/failures";
+import { describeError, toApiError } from "../api/failures";
 import type { Parameter } from "../api/types";
 import { useSession } from "../session/session";
 import type { Choices, Compiled } from "./choices";
-import type { Definition } from "./definition";
+import type { Definition, SourceQuestion } from "./definition";
 
 /** Typing goes on for a moment, and only its end is worth asking about. */
 const pause = 250;
@@ -95,7 +95,7 @@ function questionFor(connectionId: string | undefined, what: "compile" | "choice
 
 /** Whether the parts of two definitions have the same places, so that a notice about one is at the right place in the other. */
 const haveSamePlaces = (a: Definition, b: Definition) =>
-  (["joins", "columns", "filters", "sorts"] as const).every((name) => a[name].length === b[name].length);
+  (["joins", "formulas", "columns", "filters", "sorts"] as const).every((name) => a[name].length === b[name].length);
 
 /** The SQL of a definition, or what is wrong with it. */
 export function useCompiled(
@@ -103,8 +103,10 @@ export function useCompiled(
   definition: Definition | undefined,
   parameters: readonly Parameter[],
   loadedAt: string | undefined,
+  /** The saved question that it is a change of. It cannot read itself. */
+  questionId?: string,
 ) {
-  const asked = useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters }, loadedAt), pause);
+  const asked = useAsked<Compiled>(questionFor(connectionId, "compile", definition && { definition, parameters, ...(questionId === undefined ? {} : { question_id: questionId }) }, loadedAt), pause);
   const { body } = asked;
   const about = useMemo(() => (body === undefined ? undefined : (JSON.parse(body) as { definition: Definition }).definition), [body]);
   return {
@@ -118,4 +120,22 @@ export function useCompiled(
 export function useChoices(connectionId: string | undefined, definition: Definition | undefined, loadedAt: string | undefined) {
   const tables = useMemo(() => definition && { source: definition.source, joins: definition.joins, columns: [] }, [definition]);
   return useAsked<Choices>(questionFor(connectionId, "choices", tables && { definition: tables }, loadedAt), 0);
+}
+
+/** Asks for the columns of a question before another one reads it. It says why if that is not possible. */
+export function useSourceQuestion(connectionId: string, questionId: string | undefined) {
+  const { api } = useSession();
+  const ask = <T>(what: "choices" | "compile", id: string) =>
+    api.request<T>(`/api/connections/${connectionId}/builder/${what}`, {
+      method: "POST",
+      body: { definition: { source: { alias: "source", question_id: id }, columns: [{ aggregate: "count" }] }, ...(questionId === undefined ? {} : { question_id: questionId }) },
+    });
+  return async (id: string): Promise<SourceQuestion | string> => {
+    try {
+      const [{ source }, { problems }] = await Promise.all([ask<Choices>("choices", id), ask<Compiled>("compile", id)]);
+      return problems[0]?.message ?? source ?? "The question cannot be read.";
+    } catch (error) {
+      return describeError(toApiError(error));
+    }
+  };
 }

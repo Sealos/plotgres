@@ -142,13 +142,13 @@ curl --fail-with-body --header "Authorization: Bearer $TOKEN" --json '{
     "name": "Sales", "folder_id": "personal",
     "filters": [{"name": "since", "label": "Since", "type": "date", "default_value": "2026-01-01"}],
     "cards": [
-      {"text": "Revenue of each month."},
+      {"text": "## Revenue\nOf each month. [How we count](https://example.com/revenue)"},
       {"question_id": "9d2b1c1e-5a57-4b0f-8a3e-0f1f6d3c2b1a", "width": "full", "parameters": {"since": "since"}}
     ]}' \
   "$PLOTGRES/api/v1/dashboards"
 ```
 
-The answer has the `url` of its page, its `version` and the `id` of each card. A change needs the version that you read, and has only what should change: `add_cards`, `change_cards`, `remove_cards`, `order_cards`, `set_filters`, `remove_filters` and the rest. If somebody else changed it meanwhile, the answer is 409 `version_conflict`: read it again.
+The answer has the `url` of its page, its `version` and the `id` of each card. A change needs the version that you read, and has only what should change: `add_cards`, `change_cards`, `remove_cards`, `order_cards`, `set_filters`, `remove_filters` and the rest. `tabs` names the tabs of a dashboard, if it needs any, and each card says its `tab`. If somebody else changed it meanwhile, the answer is 409 `version_conflict`: read it again.
 
 A new question or dashboard needs a `folder_id`: `personal`, or a folder from `GET /folders`, where others see it. Without one, the answer is 422 `folder_required`. If the server has no [`PLOTGRES_PUBLIC_URL`](configuration.md#all-settings), `url` is only the path of the page.
 
@@ -158,7 +158,7 @@ A new question or dashboard needs a `folder_id`: `personal`, or a folder from `G
 |---|---|---|
 | `GET /connections` | any | Lists the connections that you may use |
 | `GET /connections/{id}/schema` | `schema:read` | Reads the tables and columns. Needs the access Explore |
-| `POST /connections/{id}/run` | `sql:run` | Runs SQL, or a `definition` without SQL. Needs the access SQL, or Explore |
+| `POST /connections/{id}/run` | `sql:run` | Runs SQL, or a `definition` without SQL. Needs the access SQL, or Explore. A definition can calculate with `formulas`, join filters with `match_any` and `group`, and start from another question |
 | `GET /questions`, `GET /questions/{id}` | `library:read` | Finds and reads questions |
 | `POST /questions/{id}/run` | `library:read` | Runs a question |
 | `POST /questions` | `library:write` and `sql:run` | Creates a question, in SQL or with a `definition` |
@@ -268,7 +268,7 @@ The form of this file is another one in some applications. What they need is the
 | `try_question` | `sql:run` | Runs a question that is not saved, and checks whether its chart fits |
 | `create_question` | `library:write` and `sql:run` | Saves a question, in SQL or without |
 | `change_question` | `library:write`, for what it asks also `sql:run` | Changes a question |
-| `create_dashboard`, `change_dashboard` | `library:write` | Saves or changes a dashboard, with cards, texts and filters |
+| `create_dashboard`, `change_dashboard` | `library:write` | Saves or changes a dashboard, with cards, texts, filters and tabs |
 | `create_folder`, `move_items` | `library:write` | Makes a folder, and moves questions and dashboards |
 | `schedule_question` | `schedule:write` | Runs a question on a schedule |
 | `create_alert` | `schedule:write` | Makes an alert that tells only you |

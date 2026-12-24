@@ -1,7 +1,7 @@
 /* What the API sends and accepts. docs/api.md describes it. */
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
-import type { ChartType } from "../charts/model";
+import type { VisualizationType } from "../charts/kinds";
 import type { SentDefinition } from "../builder/definition";
 import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
@@ -282,7 +282,7 @@ export interface Parameter {
   required: boolean;
 }
 
-export type VisualizationType = "table" | ChartType;
+export type { VisualizationType } from "../charts/kinds";
 
 export interface Visualization {
   type: VisualizationType;
@@ -303,9 +303,33 @@ export interface Visualization {
   number_prefix: string;
   number_suffix: string;
   date_style: DateStyle;
-  series: readonly { column: string; label: string; color: number | null }[];
+  series: readonly VisualizationSeries[];
+  goals: readonly VisualizationGoal[];
+  right_title: string;
+  right_number_style: NumberStyle;
+  right_decimals: number | null;
+  right_number_prefix: string;
+  right_number_suffix: string;
+  show_shading: boolean;
   /** The settings of the table, which a question also has beside a chart. */
   columns: readonly TableColumn[];
+}
+
+export interface VisualizationSeries {
+  column: string;
+  label: string;
+  color: number | null;
+  /** The server always says these. */
+  as_line?: boolean;
+  right_axis?: boolean;
+}
+
+/** It has either a value or a column. */
+export interface VisualizationGoal {
+  label: string;
+  value: number | null;
+  column: string | null;
+  right_axis: boolean;
 }
 
 /** How a table shows a column of the result. The order of these is that of the table. */
@@ -514,6 +538,9 @@ export interface Place {
   height: number;
 }
 
+/** How a text is read. What was written before there was any formatting is plain. */
+export type TextFormat = "markdown" | "plain";
+
 export interface Card extends Place {
   id: string;
   kind: "question" | "text";
@@ -521,6 +548,10 @@ export interface Card extends Place {
   status: "ready" | "no_access" | "question_deleted" | "question_archived";
   title?: string;
   body?: string;
+  /** Of a text. Without it, every character means only itself. */
+  format?: TextFormat;
+  /** null if the dashboard has no tabs. */
+  tab_id?: string | null;
   question?: Question;
   /** There if the question is. */
   mappings?: readonly FilterMapping[];
@@ -528,16 +559,20 @@ export interface Card extends Place {
 
 export interface Dashboard extends DashboardSummary {
   filters: readonly DashboardFilter[];
+  /** Pages with cards of their own, in their order. Without any, all cards are on one. */
+  tabs?: readonly Named[];
   cards: readonly Card[];
   /** The names of administrators, for a person who has no access to a card. */
   ask?: readonly string[];
 }
 
-export type CardInput = Place &
-  (
-    | { id: string; title?: string; body?: string; mappings?: readonly FilterMapping[] }
+export type CardInput = Place & {
+  /** The name of its tab in the same request. */
+  tab?: string;
+} & (
+    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[] }
     | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[] }
-    | { kind: "text"; body: string; title: string }
+    | { kind: "text"; body: string; format: TextFormat; title: string }
   );
 
 export interface DashboardInput {
@@ -548,6 +583,8 @@ export interface DashboardInput {
   filters?: readonly Filter[];
   /** The ids of those that this person saw. The others stay. */
   known_filters?: readonly string[];
+  /** All of them. They stay as they are if this is absent. */
+  tabs?: readonly { id?: string; name: string }[];
   cards: readonly CardInput[];
   /** Only for a new dashboard. */
   folder_id?: string;
@@ -611,6 +648,8 @@ export interface QuestionUsage {
   dashboards: readonly Named[];
   /** Those of the person, or all for an administrator. */
   alerts: readonly Named[];
+  /** Those that read it, also through others. */
+  questions: readonly Named[];
 }
 
 /** What depends on a dashboard. */

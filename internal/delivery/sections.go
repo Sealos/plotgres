@@ -5,14 +5,21 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Sealos/plotgres/internal/richtext"
 )
 
-// Section is a part of a long message, such as a card of a dashboard. Everything in it is
+// Section is a part of a long message, such as a card of a dashboard. Everything in it but Text is
 // plain text, as in the rest of a Message.
 type Section struct {
+	// Group is the name of what begins with this section, such as a tab of a dashboard. It is mostly empty.
+	Group string
 	Title string
-	// Text is what somebody wrote, with its line breaks.
-	Text string
+	// Text is what somebody wrote, with its line breaks. If it is Formatted, package richtext reads it, and its links to
+	// pages of Plotgres begin at Origin.
+	Text      string
+	Formatted bool
+	Origin    string
 	// Figures are a few numbers that are read at once.
 	Figures []Figure
 	// Trend is a line of TrendMarks that shows how a number went, and TrendNote says from where
@@ -23,6 +30,14 @@ type Section struct {
 	// message, for channels that send files.
 	Note     string
 	FileNote string
+}
+
+// PlainText is Text for where nothing can be formatted.
+func (s Section) PlainText() string {
+	if s.Formatted {
+		return richtext.Plain(s.Text, s.Origin)
+	}
+	return s.Text
 }
 
 // TrendMarks are what a trend is made of, from the lowest to the highest.

@@ -73,7 +73,7 @@ func show(ctx context.Context, tx pgx.Tx, id string) (dashboards.Shown, error) {
 	dashboard, err := dashboards.Show(ctx, tx, user, id)
 	for i, c := range dashboard.Cards {
 		if c.Question != nil && !library.MaySend(user.ID, c.Question.FolderID, c.Question.Owner.ID) {
-			dashboard.Cards[i] = dashboards.ShownCard{ID: c.ID, Hidden: true}
+			dashboard.Cards[i] = dashboards.ShownCard{ID: c.ID, Hidden: true, Tab: c.Tab}
 		}
 	}
 	return dashboard, err
@@ -356,12 +356,18 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content) (*colle
 	c := collection{Service: s, r: r.WithContext(ctx), scheduled: scheduled, what: what, dashboard: dashboard, filters: filters, names: map[string]bool{},
 		collected: collected{dashboardID: dashboard.ID, parts: []part{{}}, origins: []origin{{}}}}
 	c.rows = min(max(rowsOfAll/max(len(dashboard.Cards), 1), minRows), maxRows)
+	tab := ""
 	for _, card := range dashboard.Cards {
+		first := len(c.parts)
 		if err := c.add(card, why[card.ID]); err != nil {
 			if r.Context().Err() != nil {
 				err = context.Cause(r.Context())
 			}
 			return nil, err
+		}
+		if card.Tab != tab {
+			tab = card.Tab
+			c.parts[first].Section.Group = tab
 		}
 	}
 	begin.Missing, begin.Cards = len(c.omissions), len(dashboard.Cards)
@@ -441,7 +447,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 		return nil
 	}
 	if card.Question == nil {
-		c.include(card, "", delivery.Section{Title: card.Title, Text: card.Text}, nil)
+		c.include(card, "", delivery.Section{Title: card.Title, Text: card.Text, Formatted: card.Format == dashboards.Markdown}, nil)
 		return nil
 	}
 	if c.run++; c.run > maxCards {
