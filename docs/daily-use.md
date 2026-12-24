@@ -62,7 +62,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | Shift with these keys | Select more cells |
 | Enter | Show the whole value of a cell, for example JSON |
 | Ctrl+A | Select everything |
-| Ctrl+C | Copy the selected cells, ready to paste into a spreadsheet |
+| Ctrl+C | Copy the selected cells, ready to paste into a spreadsheet. Text that a spreadsheet would run as a formula gets an apostrophe in front. To copy one value unchanged, press Enter and then **Copy value** |
 
 Tables group the digits of numbers with five or more digits before the point, such as 1,234,567, and all numbers have the decimal point or comma of the browser's language. Digits stay together if the name of the column ends in `id`, `zip`, `code` or `year`, such as `customer_id`, `orderid` or `zipcode`. What you copy or export has the number as PostgreSQL wrote it.
 
