@@ -290,6 +290,10 @@ func TestFavouritesUsageAndAuthors(t *testing.T) {
 	if got := usage(owner); !strings.Contains(got, seen) || !strings.Contains(got, hidden) {
 		t.Errorf("the owner finds %s", got)
 	}
+	empty := owner.send("POST", "/api/dashboards", object{"name": "Empty", "cards": []object{}}).want(http.StatusCreated).id()
+	if colleague.listed("dashboard", seen)["has_questions"] != true || owner.listed("dashboard", empty)["has_questions"] != false {
+		t.Error("the list does not say which dashboard has a question")
+	}
 	mark := func(p *person, kind, id string, on bool) {
 		p.send("POST", "/api/library/favourite", with(ref(kind, id), "favourite", on)).want(http.StatusNoContent)
 	}

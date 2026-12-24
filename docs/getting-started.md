@@ -47,6 +47,8 @@ If PostgreSQL runs on the same machine as Plotgres, `localhost` does not work, b
 
 ## Connect it
 
+The start page lists the **First steps**: connect a database, ask a question, and put it on a dashboard. Each is ticked off once it is done, and the list goes away after the last one. Hide it if you do not need it.
+
 Open **Connections**, then **New connection**. For the example, enter:
 
 | Field | Value |

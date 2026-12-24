@@ -568,6 +568,8 @@ export interface DashboardSummary extends Named, Filed {
   version: number;
   created_by: Named;
   updated_at: string;
+  /** Whether a card shows a question. */
+  has_questions?: boolean;
 }
 
 /** An input for a whole dashboard. Its name is in the address of the page. */
