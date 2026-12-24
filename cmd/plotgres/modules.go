@@ -125,6 +125,10 @@ func (k kept) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string)
 	return errors.Join(k.Service.QuestionChanged(ctx, tx, questionID), alerts.QuestionChanged(ctx, tx, questionID))
 }
 
+func (kept) WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, questionID string) (versions.Watch, error) {
+	return dashboards.WatchQuestion(ctx, tx, user, questionID)
+}
+
 func (k kept) ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
 	return errors.Join(k.Service.ConnectionChanged(ctx, tx, connectionID), alerts.ConnectionChanged(ctx, tx, connectionID), reports.ConnectionChanged(ctx, tx, connectionID))
 }

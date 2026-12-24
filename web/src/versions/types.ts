@@ -13,6 +13,16 @@ export interface Version<Content> {
   content: Content;
 }
 
+/** What restoring a version does besides, in sentences. The server works it out before and after with the same code. */
+export interface RestoreEffects {
+  /** What does not come back. */
+  left_out: readonly string[];
+  /** What goes, or stops to work. */
+  ends: readonly string[];
+  /** What people without an account see of it. */
+  outside: readonly string[];
+}
+
 /** The newest first. The first page begins with what is there now. */
 export interface VersionPage<Content> extends Page {
   versions: readonly Version<Content>[];

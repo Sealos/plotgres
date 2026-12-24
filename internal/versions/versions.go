@@ -88,6 +88,39 @@ func (s Sight) condition(kind library.Kind) string {
 	return "(" + private + " AND $4::uuid[] IS NULL)"
 }
 
+// Request is what somebody sends to restore a version.
+type Request struct {
+	// Version is the one that the person saw as the present one.
+	Version int `json:"version"`
+	// Preview does everything and then takes it back, to say what would happen.
+	Preview bool `json:"preview"`
+}
+
+// ErrPreview ends the transaction of a preview, so that nothing of it stays.
+var ErrPreview = errors.New("this was only a preview")
+
+// Effects are what restoring a version does besides, in sentences for people. A preview answers with the same as the restore.
+type Effects struct {
+	// LeftOut is what does not come back.
+	LeftOut []string `json:"left_out"`
+	// Ends is what goes, or stops to work.
+	Ends []string `json:"ends"`
+	// Outside is what people without an account see of it.
+	Outside []string `json:"outside"`
+}
+
+// Complete makes empty lists of those that are missing, for the answer.
+func (e *Effects) Complete() {
+	for _, list := range []*[]string{&e.LeftOut, &e.Ends, &e.Outside} {
+		if *list == nil {
+			*list = []string{}
+		}
+	}
+}
+
+// Watch says what a change did that was made since somebody got it.
+type Watch func(ctx context.Context, tx pgx.Tx) (Effects, error)
+
 // Named is a person.
 type Named struct {
 	ID   string `json:"id"`

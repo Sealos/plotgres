@@ -20,6 +20,7 @@ import (
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testdb"
+	"github.com/Sealos/plotgres/internal/testsmtp"
 )
 
 // versions returns a page of what somebody sees of the versions of an item, whose address is given.
@@ -63,9 +64,30 @@ func encoded(t *testing.T, value any) string {
 	return string(text)
 }
 
+// restoreVersion also asks before what would happen. That has to change nothing, and has to be what happens then.
 func (p *person) restoreVersion(path string, version, current int) answer {
 	p.a.t.Helper()
-	return p.send("POST", fmt.Sprintf("%s/versions/%d/restore", path, version), object{"version": current})
+	address := fmt.Sprintf("%s/versions/%d/restore", path, version)
+	preview := p.send("POST", address, object{"version": current, "preview": true})
+	restored := p.send("POST", address, object{"version": current})
+	if preview.status != restored.status {
+		p.a.t.Errorf("the preview answered %d %s, and the restore %d %s", preview.status, preview.body, restored.status, restored.body)
+	} else if restored.status == http.StatusOK {
+		before, after := preview.decode(), restored.decode()
+		if encoded(p.a.t, before) != encoded(p.a.t, object{"left_out": after["left_out"], "ends": after["ends"], "outside": after["outside"]}) {
+			p.a.t.Errorf("the preview was %s, and the restore %s", preview.body, encoded(p.a.t, after))
+		}
+	}
+	return restored
+}
+
+// said returns the sentences of an answer to a restore, or a preview, one in each line.
+func said(answer object, about string) string {
+	lines := []string{}
+	for _, line := range answer[about].([]any) {
+		lines = append(lines, line.(string))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func TestVersionsOfAQuestion(t *testing.T) {
@@ -556,6 +578,15 @@ func TestCardsOfEarlierVersionsNeedTheirConnection(t *testing.T) {
 	if cardsOf(restored)[0]["title"] != "Harmless" || len(restored["left_out"].([]any)) != 1 || strings.Contains(encoded(t, restored), "Quagga") {
 		t.Errorf("the editor restored %v", restored)
 	}
+	// The archive changes nothing about that.
+	a.admin.send("POST", "/api/library/archive", these(ref("question", question))).want(http.StatusNoContent)
+	if _, page = editor.versions(path + "/versions"); strings.Contains(encoded(t, page), "Quagga") {
+		t.Errorf("with the question in the archive, the editor reads %s", encoded(t, page))
+	}
+	if _, page = a.admin.versions(path + "/versions"); !strings.Contains(encoded(t, page), "Quagga") {
+		t.Errorf("with the question in the archive, an administrator reads %s", encoded(t, page))
+	}
+	a.admin.send("POST", "/api/library/restore", these(ref("question", question))).want(http.StatusNoContent)
 	if _, page = a.admin.versions(path + "/versions"); !strings.Contains(encoded(t, page), "Zebra") {
 		t.Errorf("an administrator reads %s", encoded(t, page))
 	}
@@ -703,6 +734,135 @@ func TestARestoredPublicDashboardIsAudited(t *testing.T) {
 	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_dashboard_changed'"); n != 1 {
 		t.Errorf("%d events", n)
 	}
+}
+
+// A public link to a card alone goes with the card, for good. Somebody has to know before.
+func TestARestoreSaysWhichLinksEnd(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	shop, secret := a.connection(), a.connection("name", "Secret")
+	editor := a.sql(shop, "Editor")
+	board := a.dashboard()["id"].(string)
+	path := "/api/dashboards/" + board
+	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "tabs": []object{{"name": "Later"}},
+		"cards": []object{with(cardFor(a.question(shop, "SELECT 1")), "title", "Zebra"), with(cardFor(a.question(secret, "SELECT 2")), "title", "Okapi", "y", 4)}}).want(http.StatusOK)
+	saved := cardsOf(a.admin.send("GET", path, nil).want(http.StatusOK).decode())
+	link, _ := a.admin.share(board, object{"card_id": saved[0]["id"]})
+	a.admin.share(board, object{"card_id": saved[1]["id"]})
+	a.admin.share(board, object{"card_id": saved[1]["id"]})
+	state := func() string {
+		return scan[string](t, a.metadata, `SELECT concat_ws(' ', (SELECT count(*) FROM plotgres.share_links), (SELECT count(*) FROM plotgres.cards),
+			(SELECT count(*) FROM plotgres.dashboard_versions), (SELECT max(version) FROM plotgres.dashboards), (SELECT count(*) FROM plotgres.audit_events))`)
+	}
+	before := state()
+	preview := editor.send("POST", path+"/versions/1/restore", object{"version": 2, "preview": true}).want(http.StatusOK)
+	if state() != before {
+		t.Errorf("a preview changed %s to %s", before, state())
+	}
+	link.open().want(http.StatusOK)
+	const want = "The public link to the card Zebra ends, because the version does not have that card. Its address does not work again, also if the card comes back.\n" +
+		"2 public links to cards whose question you cannot see end, because the version does not have those cards. Their addresses do not work again, also if the cards come back.\n" +
+		"These cards go: Zebra, one whose question you cannot see.\nThe tab Later goes."
+	if got := said(preview.decode(), "ends"); got != want || strings.Contains(preview.body, "Okapi") {
+		t.Errorf("the editor reads\n%s", preview.body)
+	}
+	if restored := editor.restoreVersion(path, 1, 2).want(http.StatusOK).decode(); said(restored, "ends") != want || said(restored, "outside") != "" {
+		t.Errorf("the answer is %v", restored)
+	}
+	link.open().gone("its card went")
+	if got := a.admin.restoreVersion(path, 2, 3).want(http.StatusOK).decode(); said(got, "ends") != "" {
+		t.Errorf("going forward ends %s", said(got, "ends"))
+	}
+	link.open().gone("the card came back, and not the link")
+}
+
+// A filter that is in use now can go only because all cards on which it acts go.
+func TestARestoreSaysWhichFiltersGo(t *testing.T) {
+	t.Parallel()
+	for _, lost := range []string{"deleted", "hidden"} {
+		p := newPortal(t, withMail((&testsmtp.Server{}).Start(t)))
+		editor := p.api.sql(p.orders, "Colleague")
+		path := "/api/dashboards/" + p.board
+		first := p.admin.send("GET", path, nil).want(http.StatusOK).decode()
+		put := func(version int, cards ...object) {
+			t.Helper()
+			p.admin.send("PUT", path, object{"name": "Items", "version": version, "cards": cards}).want(http.StatusOK)
+		}
+		other := with(cardFor(p.sql(customerRows)), "title", "New", "mappings", p.mappings, "y", 4)
+		put(1, keep(cardsOf(first)[0]), other)
+		put(2, keep(cardsOf(p.admin.send("GET", path, nil).decode())[1]))
+		p.admin.report(p.board, weekly("name", "Weekly", "filters", object{"customer": []string{"ada"}}))
+		p.api.question(p.orders, "SELECT 1 AS id", "visualization", object{"type": "table", "columns": []object{
+			{"column": "id", "link": object{"kind": "dashboard", "dashboard_id": p.board, "filters": []object{{"filter_id": p.customer, "column": "id"}}}}}})
+		if got := p.ada().rows(nil); got != `["a1"] ["a2"]` {
+			t.Fatalf("Ada sees %s", got)
+		}
+		who := p.admin
+		if lost == "deleted" {
+			for _, step := range []string{"archive", "delete"} {
+				p.admin.send("POST", "/api/library/"+step, these(ref("question", p.question))).want(http.StatusNoContent)
+			}
+		} else {
+			p.admin.send("PUT", "/api/questions/"+p.question, questionOn(p.people, customerRows, "name", "Items", "parameters", textParameters("customer", "city"), "version", 1)).want(http.StatusOK)
+			who = editor
+		}
+		restored := who.restoreVersion(path, 1, 3).want(http.StatusOK).decode()
+		want := "This card goes: New.\n" +
+			"The filter Customer goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
+			"The table of 1 question links here and set the filter Customer. That link does not work after this, until somebody chooses another filter.\n" +
+			"The filter City goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
+			map[bool]string{true: "The report Weekly", false: "A report of somebody else"}[who == p.admin] + " stops, because it uses the filter Customer, which does not act on any card after this.\n" +
+			"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes. That stays so until somebody chooses the filters there again, also if the filter comes back."
+		if got := said(restored, "ends"); got != want {
+			t.Errorf("%s: it says\n%s", lost, got)
+		}
+		if left := said(restored, "left_out"); strings.Contains(left, "What the filter") || said(restored, "outside") != "" {
+			t.Errorf("%s: left out %s, outside %s", lost, left, said(restored, "outside"))
+		}
+		if n := len(filtersOf(p.admin.send("GET", path, nil).decode())); n != 0 {
+			t.Errorf("%s: %d filters stayed", lost, n)
+		}
+		p.ada().open().gone("its signed filter went")
+	}
+}
+
+// Somebody who may not know of a filter still learns that one goes.
+func TestARestoreSaysThatAHiddenFilterGoes(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	secret := a.connection("name", "Secret")
+	editor := a.sql(a.connection(), "Editor")
+	path := "/api/dashboards/" + a.dashboard()["id"].(string)
+	question := a.question(secret, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "filters": []object{filter("city", "text", "label", "Quagga")}, "cards": []object{with(cardFor(question), "mappings", feeds("city", "city"))}}).want(http.StatusOK)
+	restored := editor.restoreVersion(path, 1, 2).want(http.StatusOK).decode()
+	if got := said(restored, "ends"); got != "This card goes: one whose question you cannot see.\nA filter that you cannot see goes, because no card is left on which it acts." || strings.Contains(encoded(t, restored), "Quagga") {
+		t.Errorf("it says\n%s", got)
+	}
+}
+
+// What people outside see changes with a question too, and so does what filters of dashboards do.
+func TestARestoredQuestionSaysWhoSeesIt(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, publicLinksOn)
+	path := "/api/questions/" + p.question
+	link, _ := p.editor.share(p.board, object{})
+	p.admin.send("PUT", path, questionOn(p.orders, customerRows, "name", "Renamed", "parameters", textParameters("customer", "city"), "version", 1)).want(http.StatusOK)
+	const public = "The dashboard Items has a public link. Everybody who has it sees the restored version."
+	restored := p.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode()
+	if got := said(restored, "outside"); got != public+"\nAnother site shows the dashboard Items. Its visitors see the restored version, without the cards on which a signed filter does not act." || said(restored, "ends") != "" {
+		t.Errorf("it says %s, and ends %s", got, said(restored, "ends"))
+	}
+	p.admin.send("PUT", path, questionOn(p.orders, "SELECT item FROM embed_orders", "name", "All", "version", 3)).want(http.StatusOK)
+	p.admin.send("PUT", path, questionOn(p.orders, customerRows, "name", "Items", "parameters", textParameters("customer", "city"), "version", 4)).want(http.StatusOK)
+	restored = p.admin.restoreVersion(path, 4, 5).want(http.StatusOK).decode()
+	const stops = "A card on the dashboard Items stops, because a filter there sets the parameter %s, which the version does not have, or has with another type."
+	if got := said(restored, "ends"); got != "Another site shows the dashboard Items. Its visitors see nothing after this, because the signed filters do not act on any card that they could see.\n"+
+		fmt.Sprintf(stops, "city")+"\n"+fmt.Sprintf(stops, "customer") || said(restored, "outside") != public {
+		t.Errorf("it ends %s, outside %s", got, said(restored, "outside"))
+	}
+	p.ada().open().gone("nothing is filtered")
+	link.open().want(http.StatusOK)
 }
 
 // Going back changes what visitors of another site see, and never whose rows. They get no versions themselves.

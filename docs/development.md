@@ -190,6 +190,8 @@ Earlier versions have to have it too. [ADR 39](adr/0039-versions.md) has the rea
 4. Use it in `everySetting` in `cmd/plotgres/api_versions_integration_test.go`, with a value that is not the default, and twice if it has an order. If a request that leaves it out keeps what is there, empty it in `emptied`. `TestEveryColumnIsInTheVersions` fails until it is in the versions, and `TestEverythingComesBack` until it can be restored. What is no part of a version goes into `notInVersions`, with the reason.
 5. Give it words in `web/src/versions/question.ts` or `dashboard.ts`. The types ask for them.
 
+If something else refers to a card, a filter or a tab, and goes or stops with it, compare it in `internal/dashboards/effects.go`. People read that before they restore a version.
+
 Whatever changes the row of a question or a dashboard and its `version` in another place first calls `Keeper.Keep`, or `dashboards.KeepVersion`, and sets `restored_from` to null.
 
 ## Add a kind of job

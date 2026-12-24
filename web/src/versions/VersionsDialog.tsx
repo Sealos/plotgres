@@ -6,7 +6,7 @@ import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Badge, Button, ConfirmDialog, Dialog, Select, useToast } from "../ui";
 import { compareLines, shorten } from "./lines";
-import type { Version, VersionPage } from "./types";
+import type { RestoreEffects, Version, VersionPage } from "./types";
 import styles from "./VersionsDialog.module.css";
 
 /** What the versions of a kind of item need. */
@@ -15,8 +15,6 @@ export interface VersionedKind<Content> {
   differences: (before: Content, after: Content) => readonly string[];
   /** A text whose lines are compared, if there is one. */
   textOf?: (content: Content) => { name: string; text: string } | undefined;
-  /** What does not come back with a version. */
-  losses?: (then: Content, now: Content) => readonly string[];
 }
 
 interface VersionsProps<Content, Saved> {
@@ -26,16 +24,14 @@ interface VersionsProps<Content, Saved> {
   kind: VersionedKind<Content>;
   /** Why nothing can be restored now, for example because there are unsaved changes. */
   blocked?: string | undefined;
-  /** What else somebody should know before they restore something, such as who sees it. */
+  /** What else somebody should know before they restore something. The server says what it ends, and who sees it. */
   warning?: ReactNode;
   onRestored: (saved: Saved) => void;
 }
 
 /** What the server answers when a version was restored. */
-interface Restored {
+interface Restored extends Partial<RestoreEffects> {
   version: number;
-  /** What did not come back, in sentences. */
-  left_out?: readonly string[];
 }
 
 /** Every saved version of a question or a dashboard, to compare and restore them. */
@@ -51,53 +47,83 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
   const { api } = useSession();
   const toast = useToast();
   const [chosen, setChosen] = useState<number>();
-  const [restoring, setRestoring] = useState<{ version: Version<Content>; now: Version<Content> }>();
+  /** The effects are there once the server said what would happen. Until then nobody can confirm it. */
+  const [restoring, setRestoring] = useState<{ version: Version<Content>; now: Version<Content>; effects?: RestoreEffects }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   /** Loads the list again when it goes up. */
   const [round, setRound] = useState(0);
-  const [lost, setLost] = useState<readonly string[]>([]);
+  const [done, setDone] = useState<Partial<RestoreEffects>>({});
   /** The version whose button gets the focus when the list is there again. */
   const returnTo = useRef<number>(undefined);
   const status = useRef<HTMLDivElement>(null);
+  /** What was asked last about restoring. */
+  const latest = useRef<object>(undefined);
+  const { left_out: lost = [], ends = [] } = done;
   useEffect(() => {
     if (round > 0) {
       status.current?.focus(); // The button that was pressed is gone.
     }
   }, [round]);
 
+  const send = <Answer,>(version: number, current: number, preview: boolean) =>
+    api.request<Answer>(`${path}/versions/${String(version)}/restore`, { method: "POST", body: { version: current, ...(preview && { preview }) } });
+
+  function fail(failure: unknown) {
+    if (toApiError(failure).code === "version_conflict") {
+      setRound((before) => before + 1); // Then the list has the newer one.
+      setRestoring(undefined);
+      toast("error", "Someone else saved a newer version meanwhile. Look at it first.");
+    } else {
+      setError(describeError(failure));
+    }
+  }
+
+  /** Asks what would happen, and shows it. Another question, or none, can be open when the answer comes. */
+  async function start(version: Version<Content>, now: Version<Content>) {
+    const asked = { version, now };
+    latest.current = asked;
+    setError(undefined);
+    setRestoring(asked);
+    try {
+      const effects = await send<RestoreEffects>(version.version, now.version, true);
+      if (latest.current === asked) {
+        setRestoring({ ...asked, effects });
+      }
+    } catch (failure) {
+      if (latest.current === asked) {
+        fail(failure);
+      }
+    }
+  }
+
   async function restore(version: number, current: number) {
     setPending(true);
     setError(undefined);
     try {
-      const saved = await api.request<Saved>(`${path}/versions/${String(version)}/restore`, { method: "POST", body: { version: current } });
+      const saved = await send<Saved>(version, current, false);
       setRestoring(undefined);
       setChosen(undefined);
-      setLost(saved.left_out ?? []);
+      setDone(saved);
       setRound((before) => before + 1);
       toast("success", `Version ${String(version)} was restored.`);
       onRestored(saved);
     } catch (failure) {
-      if (toApiError(failure).code === "version_conflict") {
-        setRound((before) => before + 1); // Then the list has the newer one.
-        setRestoring(undefined);
-        toast("error", "Someone else saved a newer version meanwhile. Look at it first.");
-      } else {
-        setError(describeError(failure));
-      }
+      fail(failure);
     } finally {
       setPending(false);
     }
   }
 
+  const isUnknown = restoring?.effects === undefined;
   return (
     <>
       <div ref={status} role="status" tabIndex={-1} className={styles.status}>
-        {round > 0 && lost.length === 0 && <span className="visually-hidden">The list is up to date.</span>}
-        {lost.length > 0 && (
+        {round > 0 && lost.length === 0 && ends.length === 0 && <span className="visually-hidden">The list is up to date.</span>}
+        {lost.length + ends.length > 0 && (
           <div className={styles.lost}>
-            <p>Restored, but without this:</p>
-            <ul>{lost.map((what, index) => <li key={index}>{what}</li>)}</ul>
+            <Sentences title="Restored, but without this:" all={lost} />
+            <Sentences title="This went or stopped with it:" all={ends} />
           </div>
         )}
       </div>
@@ -117,7 +143,6 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
           if (now === undefined) {
             return null;
           }
-          const start = (next: Version<Content>) => { setError(undefined); setRestoring({ version: next, now }); };
           return (
             <>
               {version === undefined ? (
@@ -140,7 +165,7 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
                           Compare
                         </Button>
                         {index > 0 && blocked === undefined && (
-                          <Button variant="quiet" onClick={() => { start(each); }} aria-label={`Restore version ${String(each.version)}`}>Restore</Button>
+                          <Button variant="quiet" onClick={() => { void start(each, now); }} aria-label={`Restore version ${String(each.version)}`}>Restore</Button>
                         )}
                       </span>
                     </li>
@@ -153,7 +178,7 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
                   version={version}
                   all={all}
                   onBack={() => { returnTo.current = version.version; setChosen(undefined); }}
-                  onRestore={at > 0 && blocked === undefined ? () => { start(version); } : undefined}
+                  onRestore={at > 0 && blocked === undefined ? () => { void start(version, now); } : undefined}
                 />
               )}
               {complete && version === undefined && now.hidden && <p className={styles.note}>There are other versions that you cannot see, because of where they were or what they asked.</p>}
@@ -164,13 +189,13 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
       <ConfirmDialog
         open={restoring !== undefined}
         title={`Restore version ${String(restoring?.version.version ?? "")}?`}
-        confirmLabel="Restore"
-        pending={pending}
+        confirmLabel={isUnknown && error !== undefined ? "Try again" : "Restore"}
+        pending={pending || (isUnknown && error === undefined)}
         error={error}
-        onCancel={() => { setRestoring(undefined); }}
+        onCancel={() => { latest.current = undefined; setRestoring(undefined); }}
         onConfirm={() => {
           if (restoring !== undefined) {
-            void restore(restoring.version.version, restoring.now.version);
+            void (isUnknown ? start(restoring.version, restoring.now) : restore(restoring.version.version, restoring.now.version));
           }
         }}
       >
@@ -178,7 +203,13 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
           <>
             <p>It is saved as a new version. What is there now stays in this list.</p>
             {warning}
-            <Losses losses={kind.losses?.(restoring.version.content, restoring.now.content) ?? []} />
+            {restoring.effects === undefined ? error === undefined && <p>Looking at what this changes…</p> : (
+              <>
+                {restoring.effects.outside.map((what, index) => <p key={index}>{what}</p>)}
+                <Sentences title="This goes or stops:" all={restoring.effects.ends} />
+                <Sentences title="This does not come back:" all={restoring.effects.left_out} />
+              </>
+            )}
           </>
         )}
       </ConfirmDialog>
@@ -186,11 +217,11 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
   );
 }
 
-function Losses({ losses }: { losses: readonly string[] }) {
-  return losses.length === 0 ? null : (
+function Sentences({ title, all }: { title: string; all: readonly string[] }) {
+  return all.length === 0 ? null : (
     <>
-      <p>This does not come back:</p>
-      <ul>{losses.map((what, index) => <li key={index}>{what}</li>)}</ul>
+      <p>{title}</p>
+      <ul>{all.map((what, index) => <li key={index}>{what}</li>)}</ul>
     </>
   );
 }

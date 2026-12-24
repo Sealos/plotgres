@@ -190,6 +190,8 @@ type input struct {
 	Version int `json:"version"`
 	// restores is the earlier version that this is, or nil. Its filters and tabs that are gone then get their identifiers back.
 	restores *int
+	// after is called at the end, still in the transaction, or nil. With an error, nothing stays.
+	after func(ctx context.Context, tx pgx.Tx, saved body) error
 
 	// tabs are those after the change, for programs whose cards get places.
 	tabs []tab
@@ -348,6 +350,9 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 			if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
 				return err
 			}
+		}
+		if in.after != nil {
+			return in.after(ctx, tx, saved)
 		}
 		return nil
 	})

@@ -300,7 +300,13 @@ Each has its number as `version`, `saved_at`, `saved_by` with `id` and `name`, o
 - For a question, the fields that `PUT` takes, the `connection` with its name, and `source_question` with the `id` and the name of the question that it reads, if the user can see that now. Dashboards that links lead to have their present names, or none.
 - For a dashboard, `name`, `description`, `refresh_seconds`, `tags`, `filters`, `tabs` and `cards` as `GET /api/dashboards/{id}` has them. The `question` of a card has only its `id` and its present `name`.
 
-`POST .../versions/{version}/restore` takes `{"version"}`, the one that is there now, and saves the earlier one as the next. It answers as `PUT` does, and is refused for the same reasons, also with `version_conflict`. `left_out` says in sentences what could not come back, such as a list of values whose question is gone, or a card that the user cannot see.
+`POST .../versions/{version}/restore` takes `{"version"}`, the one that is there now, and saves the earlier one as the next. It answers as `PUT` does, and is refused for the same reasons, also with `version_conflict`. It adds three lists of sentences for people:
+
+- `left_out`: what could not come back, such as a list of values whose question is gone, or a card that the user cannot see.
+- `ends`: what goes or stops, such as cards, tabs and filters that the version does not have, public links to a single card that goes, reports that use such a filter, and embeds that show nothing afterwards.
+- `outside`: what people without an account see of it, through public links and embeds.
+
+With `"preview": true` it changes nothing, and answers only with these three lists. What stops a restore stops its preview with the same error.
 
 ## Folders and tags
 

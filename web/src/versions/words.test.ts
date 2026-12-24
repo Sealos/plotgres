@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { TableColumn, Visualization } from "../api/types";
 import type { SentDefinition } from "../builder/definition";
 import { tableVisualization } from "../questions/visualization";
-import { compareDashboards, lostCards } from "./dashboard";
+import { compareDashboards } from "./dashboard";
 import { compareQuestions } from "./question";
 import type { DashboardContent, QuestionContent, VersionCard } from "./types";
 
@@ -98,9 +98,6 @@ it("tells only the place of a card that somebody cannot see", () => {
   const hidden = { ...place, id: "a", kind: "question", status: "no_access" } as const;
   expect(arranged({ cards: [hidden] }, { cards: [{ ...hidden, y: 9 }] })).toEqual(["A card that you cannot see moved"]);
   expect(arranged({ cards: [hidden] }, { cards: [] })).toEqual(["A card that you cannot see removed"]);
-  expect(lostCards({ ...board, cards: [hidden, card("b")] }, { ...board, cards: [] })).toEqual(["A card that you cannot see"]);
-  // One that is there is only moved.
-  expect(lostCards({ ...board, cards: [hidden] }, { ...board, cards: [hidden] })).toEqual([]);
 });
 
 const tab = (id: string, name: string) => ({ id, name });

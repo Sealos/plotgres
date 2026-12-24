@@ -342,14 +342,14 @@ func connectionNames(ctx context.Context, tx pgx.Tx, contents []input) (map[stri
 // restoreVersion saves an earlier version once more, as an editor would who sends all of it. What they could not choose
 // now does not come back, and the answer says so.
 func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
-	var given struct {
-		// Version is the one that the person saw as the present one.
-		Version int `json:"version"`
-	}
+	var given versions.Request
 	if !server.ReadJSON(w, r, &given) {
 		return
 	}
-	leftOut := []string{}
+	var (
+		leftOut []string
+		effects versions.Effects
+	)
 	saved, err := func() (saved Question, err error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
@@ -380,21 +380,37 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			return saved, err
 		}
 		in.Version, in.restores = given.Version, &number
+		var watch versions.Watch
+		in.after = func(ctx context.Context, tx pgx.Tx) (err error) {
+			if effects, err = watch(ctx, tx); err == nil && given.Preview {
+				err = versions.ErrPreview
+			}
+			return err
+		}
 		return s.store(r, id, in, "version of a question restored", func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
 			// With the present rights. What a version has never changes.
-			if _, _, err := read(ctx, tx); err != nil {
+			_, _, err := read(ctx, tx)
+			if err == nil {
+				watch, err = s.results.WatchQuestion(ctx, tx, server.CurrentUser(ctx), id)
+			}
+			if err != nil {
 				return "", err
 			}
 			return s.replace(ctx, tx, id, in)
 		})
 	}()
+	effects.LeftOut = leftOut
+	effects.Complete()
+	if errors.Is(err, versions.ErrPreview) {
+		server.WriteJSON(w, http.StatusOK, effects)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("restore a version: %w", err))
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Question
-		// LeftOut says what did not come back, in words for people.
-		LeftOut []string `json:"left_out"`
-	}{saved, leftOut})
+		versions.Effects
+	}{saved, effects})
 }

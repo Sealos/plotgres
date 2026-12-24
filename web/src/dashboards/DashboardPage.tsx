@@ -405,15 +405,10 @@ function OpenDashboard({
         path={`/api/dashboards/${dashboard.id}`}
         name={dashboard.name}
         kind={dashboardVersions}
-        warning={(
-          <>
-            {sharing.data?.public === true && <p>This dashboard has a public link. Everybody who has it sees the restored version.</p>}
-            {sharing.data?.embedded === true && <p>Another site shows this dashboard. Its visitors see the restored version, without the cards on which a signed filter does not act.</p>}
-          </>
-        )}
         onClose={() => { setComparing(false); }}
         onRestored={(restored) => {
           resource.replace(restored);
+          sharing.reload(); // Links to a card go with it.
           library?.dashboards.reload(); // Its name is there too.
         }}
       />

@@ -177,6 +177,8 @@ type Service struct {
 type Results interface {
 	// QuestionChanged is called after a question began to ask something else.
 	QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error
+	// WatchQuestion returns what says how a change that is made then is seen on dashboards.
+	WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, questionID string) (versions.Watch, error)
 }
 
 // New returns a Service.
@@ -430,6 +432,8 @@ type input struct {
 	Version int `json:"version,omitempty"`
 	// restores is the earlier version that this is, or nil.
 	restores *int
+	// after is called at the end, still in the transaction, or nil. With an error, nothing stays.
+	after func(ctx context.Context, tx pgx.Tx) error
 }
 
 var errVersionConflict = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
@@ -798,7 +802,9 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			if err := recordPublicChange(ctx, tx, savedID, in.Name); err != nil {
 				return err
 			}
-			saved, level, err = Open(ctx, tx, user, savedID)
+			if saved, level, err = Open(ctx, tx, user, savedID); err == nil && in.after != nil {
+				err = in.after(ctx, tx)
+			}
 			return err
 		})
 		return saved, err

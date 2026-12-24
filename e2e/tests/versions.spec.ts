@@ -52,6 +52,7 @@ test("a dashboard gets a card back", async ({ page, library }) => {
   await expect(dialog.getByText("Six")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Restore version 1" }).click();
   await expect(page.getByRole("alertdialog").getByText("A card that you cannot see")).toBeVisible();
+  await screenshot(page, "versions-restore");
   await page.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();
   await expect(dialog.getByText("Restored, but without this:")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();

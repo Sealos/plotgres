@@ -98,7 +98,3 @@ const dashboardWords: Words<DashboardContent> = {
 };
 
 export const compareDashboards = (before: DashboardContent, after: DashboardContent) => compare(dashboardWords, before, after);
-
-/** The cards that do not come back with an earlier version, because of what became of their questions. */
-export const lostCards = (then: DashboardContent, now: DashboardContent) =>
-  then.cards.filter(({ id, status }) => status !== "ready" && !now.cards.some((card) => card.id === id)).map(nameOfCard);

@@ -67,11 +67,18 @@ export function noticeOf<D extends Draft>({ saved, schedule, alerts, usedOn, rea
   ) : undefined;
 }
 
-/** Which dashboards a restored version changes too. */
+/** What a restored version changes too. */
 function UsedOn({ questionId }: { questionId: string }) {
   const { data } = useResource<QuestionUsage>(`/api/questions/${questionId}/usage`);
   const count = data?.dashboards.length ?? 0;
-  return count === 0 ? null : <p>{count === 1 ? "1 dashboard shows this question, so it changes too." : `${String(count)} dashboards show this question, so they change too.`}</p>;
+  const [readers, alerts] = [data?.questions.length ?? 0, data?.alerts.length ?? 0];
+  return (
+    <>
+      {count > 0 && <p>{count === 1 ? "1 dashboard shows this question, so it changes too." : `${String(count)} dashboards show this question, so they change too.`}</p>}
+      {readers > 0 && <p>{`${readers === 1 ? "1 question reads" : `${String(readers)} questions read`} the result of this one, by the names of its columns.`}</p>}
+      {alerts > 0 && <p>{`${alerts === 1 ? "1 alert checks" : `${String(alerts)} alerts check`} this question, and will check the restored version.`}</p>}
+    </>
+  );
 }
 
 /** What is done rarely with a question as a whole. */

@@ -3,6 +3,7 @@ package dashboards
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -151,7 +152,8 @@ func see(ctx context.Context, tx pgx.Tx, user server.User, all []content) ([]ver
 		for j, kept := range c.Cards {
 			mappings[kept.ID] = kept.Feeds
 			// The question can be on another connection now. Who has no access to the one of then sees only the place.
-			if own[j].Question != nil && !levels.Of(kept.ConnectionID).Allows(access.View) {
+			// So can it if it is in the archive.
+			if own[j].Kind == questionCard && (own[j].Status == statusReady || own[j].Status == statusQuestionArchived) && !levels.Of(kept.ConnectionID).Allows(access.View) {
 				own[j] = cardBody{ID: kept.ID, Kind: kept.Kind, Status: statusNoAccess, TabID: kept.TabID, place: kept.place}
 			}
 		}
@@ -298,22 +300,14 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) {
 // restoreVersion saves an earlier version once more. It is a change by an editor who has it on the screen: what they
 // cannot see of it does not come back, and what they may not change stops it.
 func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
-	var given struct {
-		// Version is the one that the person saw as the present one.
-		Version int `json:"version"`
-	}
+	var given versions.Request
 	if !server.ReadJSON(w, r, &given) {
 		return
 	}
 	answer := struct {
 		body
-		// LeftOut says what did not come back, in words for people.
-		LeftOut []string `json:"left_out"`
+		versions.Effects
 	}{}
-	var (
-		again *restoring
-		sent  []cardInput
-	)
 	id, err := access.PathID(r, "id")
 	number := 0
 	if err == nil {
@@ -324,26 +318,47 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			if err := lockVersion(ctx, tx, id, given.Version); err != nil {
 				return "", err
 			}
-			var err error
-			if again, err = startRestoring(ctx, tx, id, number); err != nil {
+			again, err := startRestoring(ctx, tx, id, number)
+			if err != nil {
+				return "", err
+			}
+			before, err := findUses(ctx, tx, id)
+			if err != nil {
 				return "", err
 			}
 			if *in, err = again.input(); err != nil {
 				return "", err
 			}
-			sent, in.restores = in.Cards, &number
+			sent := in.Cards
+			in.restores = &number
+			in.after = func(ctx context.Context, tx pgx.Tx, saved body) error {
+				after, err := findUses(ctx, tx, id)
+				if err != nil {
+					return err
+				}
+				again.compare(sent, saved)
+				answer.Effects = again.endings(server.CurrentUser(ctx), before, after)
+				answer.LeftOut = again.leftOut
+				answer.Complete()
+				if given.Preview {
+					return versions.ErrPreview
+				}
+				return nil
+			}
 			if err := in.validate(); err != nil {
 				return "", err
 			}
 			return id, s.replace(ctx, tx, id, in)
 		})
 	}
+	if errors.Is(err, versions.ErrPreview) {
+		server.WriteJSON(w, http.StatusOK, answer.Effects)
+		return
+	}
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("restore a version: %w", err))
 		return
 	}
-	again.compare(sent, answer.body)
-	answer.LeftOut = again.leftOut
 	server.WriteJSON(w, http.StatusOK, answer)
 }
 
@@ -422,12 +437,9 @@ func (r *restoring) input() (input, error) {
 	}
 	in.Filters = &filters
 	for _, f := range r.now.Filters {
-		if r.secret[f.ID] {
-			// The version has it, so it is not one to remove.
-			r.leave("What the filter %s was, because it acted only on cards that you cannot see, or whose question was deleted.", f.title())
-			continue
+		if !r.secret[f.ID] { // The version has such a one, so it is not one to remove. See endings.
+			in.KnownFilters = append(in.KnownFilters, f.ID)
 		}
-		in.KnownFilters = append(in.KnownFilters, f.ID)
 	}
 	for _, c := range r.then.Cards {
 		next, ok, err := r.card(c)
