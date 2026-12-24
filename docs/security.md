@@ -50,7 +50,7 @@ openssl rand -base64 32
 
 On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-key) and [Terraform](terraform.md#replace-the-encryption-key) have the commands for steps 2 and 5.
 
-1. Run [the query below](#what-still-needs-the-old-key), and note the `key_id`. It names the old key.
+1. Run [the query below](#what-still-needs-the-old-key). Each `key_id` names a key. If there are several, an earlier replacement was not finished. To see which one is in use, save a connection that has a password, and run the query again: the row with this connection is the key in use, and the others are older.
 2. Set the new key, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). Plotgres can then read what either of them encrypted.
 3. Bring everything over to the new key:
 
@@ -61,10 +61,50 @@ On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-k
    | [Second factors](#a-second-factor) | Each person signs in with a code from the app. Nobody can do it for them, and a recovery code does not count |
    | [Keys of other sites](embedding.md) | They stay with the old key, so [replace them](embedding.md#stop-it): make a new one, give it to the site, and delete the old one |
 
-4. **Run the query again, until no row has the old `key_id`.** For people who do not sign in for a long time, choose **Reset second factor** under **Users**, and ask them to set it up again. Those who are marked as deactivated do not have to go: if you activate one of them later, reset the second factor then.
-5. Remove the old key from `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`.
+4. **Run the query again, until only the new key is left.** That is the row with the connections that you just saved. [Some second factors](#second-factors-that-stay-with-the-old-key) may stay with an older key.
+5. Remove `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. Keep a copy of the old key for as long as you have backups from before, because they need it.
 
-**If you remove the old key too early**, connections that you did not save need their password again. People whose second factor still needs it cannot sign in with a code, also administrators. They need a recovery code or a reset. Dashboards in the sites whose key you did not replace show **This cannot be shown**. If you still have the old key, add it again, and all of this works as before.
+In step 2, **keep what is in the list already**, and add to it. An older key there can still be needed.
+
+**Did somebody see the old key?** Then this is not enough, see [below](#if-somebody-may-have-seen-the-old-key).
+
+#### If the old key is removed too early
+
+If you still have the old key, add it to the list again, and everything works as before. Without it, this is lost for whatever still needed it:
+
+| What | What happens | What to do |
+|---|---|---|
+| Passwords, client keys and SSH keys of connections | Plotgres cannot connect, so questions, schedules and alerts there fail | Enter them again |
+| The key with which a database [checks who runs a query](#let-the-database-check-it) | Queries on this connection fail | Write the SQL again, let the owner of the database run it, and save |
+| Slack, and the addresses and signing secrets for Microsoft Teams and webhooks | Alerts and reports do not arrive there | Enter them again |
+| Second factors | Codes from the app do not work, also for administrators | Use a recovery code and set it up again, or have it reset |
+| Keys of other sites | Dashboards there show **This cannot be shown** | Make new keys, and give them to the sites |
+| Values in the history of alerts | They are missing | Nothing brings them back |
+
+#### Second factors that stay with the old key
+
+The query names people until they enter a code from the app, for example when they sign in with their password. Some never do. For everybody else, wait, or choose **Reset second factor** under **Users**. These may stay when you remove the old key:
+
+- **Deactivated people.** If you activate one later, reset the second factor then.
+- **People who sign in only through a provider.** They can go on doing so, because Plotgres does not ask them for a code there. But where it asks for their password and a code, such as for a new access token, the code from the app does not work any more. They need a recovery code or a reset.
+- **Everybody, if [signing in with a password is off](sign-in.md).** If you turn it on again, for example because the provider is down, they need a recovery code or a reset.
+
+You cannot reset your own second factor under **Users**. Enter a code from your app once, before you remove the old key. If you are the only administrator and cannot, sign in with a recovery code and set it up again, or run `plotgres password-link` [on the server](sign-in.md#if-no-administrator-can-sign-in), which removes it.
+
+#### If somebody may have seen the old key
+
+Whoever has the old key and a copy of the database, such as a backup, can read everything that the key protected. Encrypting it again does not change that. So replace the key as above, and also make all of this new:
+
+- **Passwords** of the database users: change them in the databases, then enter them in the connections.
+- **Client keys**: make new ones with new certificates, and let the databases refuse the old ones.
+- **SSH keys**: make new ones, and remove the old public keys from the SSH servers.
+- **Keys with which a database checks who runs a query**: write the SQL again, let the owner run it, and save. It takes the old key away.
+- **The token or the webhook of Slack**, if it was entered in Plotgres: make a new one, and revoke the old one in Slack.
+- **Addresses and signing secrets** for Microsoft Teams and webhooks, if they were entered in Plotgres: make new ones, and turn off the old ones there.
+- **Second factors**: everybody sets up theirs again. Do not wait for the others, but reset theirs.
+- **Keys of other sites**: [replace them](embedding.md#stop-it), and delete the old ones at once.
+
+[Stored results](#stored-results), and values in the history of alerts, can be read in such a copy too. Nothing changes that afterwards.
 
 #### What still needs the old key
 
@@ -86,7 +126,7 @@ SELECT key_id, string_agg(name, ', ') AS connections FROM (
 
 If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks.
 
-What Plotgres stored of your data is not in the list. It makes [stored results](#stored-results) again. The values in the history of alerts can only be read with the key of their time: without the old one, the history goes on without them. A report that was waiting to be sent at that moment can be lost.
+What Plotgres stored of your data is not in the list. It makes [stored results](#stored-results) again. The values in the history of alerts can only be read with the key of their time. A report that was waiting to be sent at that moment can be lost.
 
 ### Stored results
 

@@ -251,8 +251,8 @@ Plotgres and its Secrets are still in the cluster. Do not import the Secrets of 
 
 Do it in this order, so that Plotgres can read everything that is encrypted at every moment. **The old key has to stay until step 6 says that nothing needs it.**
 
-1. Create a new key and keep a copy outside the cluster. Run [this query](security.md#what-still-needs-the-old-key) in the database of Plotgres, and note the `key_id`, which names the old key.
-2. Put the old and the new key into another Secret:
+1. Create a new key and keep a copy outside the cluster. Run [this query](security.md#what-still-needs-the-old-key) in the database of Plotgres. If it shows more than one key, an older one is [still needed](security.md#replace-the-key) too.
+2. Put the old and the new key into another Secret. If `values` already has `previousEncryptionKeys`, do not make a new one. Add both keys to the Secret that it names, with its name in [the commands of the guide of the chart](kubernetes.md#replace-the-encryption-key), and keep the keys that are there. Then restart the pods in place of step 3.
 
    ```sh
    (printf 'Old key: ' >&2 && read -r old && printf 'New key: ' >&2 && read -r new &&
@@ -274,8 +274,10 @@ Do it in this order, so that Plotgres can read everything that is encrypted at e
    - Under **Settings**, save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
    - Everybody with a [second factor](security.md#a-second-factor) has to sign in once with a code from their app.
    - [Replace the keys of other sites](embedding.md#stop-it) that show your dashboards. Saving does not help for them.
-6. **Check that nothing needs the old key any more**, with [this query](security.md#what-still-needs-the-old-key). It names what is left. Go on only when no row has the `key_id` of step 1, except for second factors of people who are deactivated. This can take weeks, until the last person has signed in. An administrator can reset the second factor of those who do not.
-7. Remove `previousEncryptionKeys` from `values`, run `terraform apply`, and delete the Secret `plotgres-previous-keys`. A connection that was not saved then needs its password again, people whose second factor was left cannot sign in with a code from their app, and other sites cannot show dashboards with a key that you did not replace. Earlier values in the history of alerts cannot be read any more.
+6. **Check that nothing needs an older key any more**, with [the same query](security.md#what-still-needs-the-old-key). Go on when only one key is left: that of the connections that you just saved. This can take weeks, until the last person has signed in. [Some second factors](security.md#second-factors-that-stay-with-the-old-key) may stay, and an administrator can reset others.
+7. Remove `previousEncryptionKeys` from `values`, run `terraform apply`, and delete the Secret `plotgres-previous-keys`. If something still needed it, see [what stops working](security.md#if-the-old-key-is-removed-too-early): connections, Slack, Microsoft Teams, webhooks, second factors and other sites. Add the old key again then.
+
+**If somebody may have seen the old key**, new encryption is not enough: [make new what it protected](security.md#if-somebody-may-have-seen-the-old-key), such as the passwords of the databases.
 
 If the key is in a Secret of your own, follow [the guide of the chart](kubernetes.md#replace-the-encryption-key), and change `values` where it says `helm upgrade`.
 

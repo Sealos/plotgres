@@ -348,8 +348,15 @@ The chart and Plotgres have the same version. Read the [release notes](https://g
 
 Do it in this order, so that at every moment each pod, including one that Kubernetes happens to restart, can read everything that is encrypted. **The old key has to stay until step 5 says that nothing needs it.** The example uses the Secret of the quick start.
 
-1. Create a new key and keep a copy outside the cluster. Run [this query](security.md#what-still-needs-the-old-key) in the database of Plotgres, and note the `key_id`, which names the old key.
-2. Add the old and the new key as previous keys, which can only decrypt:
+1. Create a new key and keep a copy outside the cluster. Run [this query](security.md#what-still-needs-the-old-key) in the database of Plotgres. If it shows more than one key, an older one is [still needed](security.md#replace-the-key) too.
+2. Add the old and the new key as previous keys, which can only decrypt. First look whether there are some already, because the next command replaces the whole list. If `previousEncryptionKeys` names another Secret, use that one in both commands:
+
+   ```sh
+   kubectl --namespace plotgres get secret plotgres \
+     --output go-template='{{with index .data "PLOTGRES_PREVIOUS_ENCRYPTION_KEYS"}}{{base64decode .}}{{"\n"}}{{end}}'
+   ```
+
+   If this prints keys, write them after the new one, also separated by commas:
 
    ```sh
    kubectl --namespace plotgres patch secret plotgres --patch \
@@ -372,10 +379,10 @@ Do it in this order, so that at every moment each pod, including one that Kubern
    - Under **Settings**, save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
    - Everybody with a [second factor](security.md#a-second-factor) has to sign in once with a code from their app.
    - [Replace the keys of other sites](embedding.md#stop-it) that show your dashboards. Saving does not help for them.
-5. **Check that nothing needs the old key any more**, with [this query](security.md#what-still-needs-the-old-key). It names what is left. Go on only when no row has the `key_id` of step 1, except for second factors of people who are deactivated. This can take weeks, until the last person has signed in. An administrator can reset the second factor of those who do not.
-6. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved then needs its password again, people whose second factor was left cannot sign in with a code from their app, and other sites cannot show dashboards with a key that you did not replace. Earlier values in the history of alerts cannot be read any more.
+5. **Check that nothing needs an older key any more**, with [the same query](security.md#what-still-needs-the-old-key). Go on when only one key is left: that of the connections that you just saved. This can take weeks, until the last person has signed in. [Some second factors](security.md#second-factors-that-stay-with-the-old-key) may stay, and an administrator can reset others.
+6. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. If something still needed it, see [what stops working](security.md#if-the-old-key-is-removed-too-early): connections, Slack, Microsoft Teams, webhooks, second factors and other sites. Add the old key again then.
 
-If you replace the key because someone may have seen it, also change the passwords of the databases.
+**If somebody may have seen the old key**, new encryption is not enough: [make new what it protected](security.md#if-somebody-may-have-seen-the-old-key), such as the passwords of the databases.
 
 ## Uninstall
 
