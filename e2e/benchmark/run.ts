@@ -85,10 +85,8 @@ async function measure(product: Product, round: number, log: Entry["log"]): Prom
   const values: Round = {};
   await product.startDatabases();
   await setTimeout(2000); // Its first work is not that of the product.
-  if (process.platform === "linux") {
-    // Otherwise the kernel counts the files of the program for the container that read them first, in an earlier round.
-    await groups("/forget");
-  }
+  // Otherwise the kernel counts the files of the program for the container that read them first, in an earlier round.
+  await groups("/forget");
   const started = performance.now();
   values.start = await product.startApplication();
   await product.ask(person, "SELECT 1 AS one");

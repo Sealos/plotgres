@@ -5,7 +5,7 @@ Plotgres is made to run on a small server, and [issue 1](https://github.com/Seal
 ## Results
 
 <!-- results -->
-[The newest results, and those of all runs](https://github.com/Sealos/plotgres/tree/benchmark-results), are on a branch of their own, to which the workflow adds each run.
+The workflow adds each complete run to a branch of its own, `benchmark-results`. Its first run on `master` creates it. From then on, the newest tables are in this place on the website, and those of all runs are in the `README.md` of the branch.
 <!-- end of results -->
 
 ### The first run
@@ -56,7 +56,7 @@ The difference of the card on the server for a team, 21%, and those without paus
 
 ### The targets
 
-The numbers of Plotgres are from the same run, from the two jobs with seven rounds.
+The numbers of Plotgres are from the same run. They are medians of the two jobs with seven rounds.
 
 | Target of issue 1 | For a team | Small | |
 |---|---:|---:|---|
@@ -64,7 +64,7 @@ The numbers of Plotgres are from the same run, from the two jobs with seven roun
 | Small team, below 256 MB for the application | 36 MB | 35 MB | Met |
 | Modest work on a server with 1 processor and 1 GB | | No request failed | Met, with 1 GB for the containers alone |
 
-No target was missed. Without pauses and with a large result, which the issue does not name, we hold Plotgres to 256 MB too. It had at most 44 MB on the first server and 47 MB on the second. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
+No target was missed. Without pauses and with a large result, which the issue does not name, we hold Plotgres to 256 MB too. In the highest round it had 44.9 MB on the first server and 51.2 MB on the second. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
 
 ## What is measured
 
@@ -79,14 +79,14 @@ The data is a shop with 1,000,000 orders, 10,000 customers and 500 products, mad
 
 One round, for each product:
 
-1. **Start.** The application starts with a database that is already set up, and with no file of the program in memory, as after a restart of the server. It is the time until it says that it is ready, and until somebody who is signed in gets the answer to `SELECT 1`.
+1. **Start.** The application starts with a database that is already set up, and with no file of the program in memory, as after a restart of the server. For that, the kernel drops all files that it keeps in memory, also those of other programs on the machine, or on a Mac in the virtual machine of Docker. This only makes them slower for a moment. It is the time until it says that it is ready, and until somebody who is signed in gets the answer to `SELECT 1`.
 2. **Idle.** After a pause, nobody does anything. Memory is taken at the end, and processor time over the whole period.
 3. **Team.** After a warm-up, ten people open a dashboard with eight cards, wait 1 to 4 seconds, run a query with up to 2,000 rows in the editor, wait 1 to 3 seconds, and begin again. The pauses come from a fixed seed.
 4. **Without pauses.** The same ten people do not wait. This is as much as the product can do here.
 5. **A large result.** One person downloads 500,000 rows as CSV, three times one after the other.
 6. **After the work.** Memory, 10 seconds later.
 
-Every answer is checked, and a request that fails is counted. Memory is what `docker stats` and Kubernetes show: all of it, without the files that the kernel would drop first. For an idle application there is also the memory that its processes have in use, with the files of the program itself (PSS). That is more for a small program, and it is what `ps` shows. "Highest" is the highest of ten looks each second, and the sum for several containers. The size of an image is that of all its files, and of the same files compressed with gzip. A registry compresses layers, so its download differs a little.
+Every answer is checked, and a request that fails is counted. Memory is what `docker stats` and Kubernetes show: all of it, without the files that the kernel would drop first. For an idle application there is also the memory that its processes have in use, with the files of the program itself (PSS). It leaves out what the kernel itself needs for the container, so it is a little less. A page that several processes share counts only once. `ps` shows another number (RSS), which counts it for each of them. "Highest" is the highest of ten looks each second, and the sum for several containers. The size of an image is that of all its files, and of the same files compressed with gzip. A registry compresses layers, so its download differs a little.
 
 | | Two versions of Plotgres | Plotgres, Metabase and Redash |
 |---|---|---|
@@ -134,7 +134,7 @@ The requests are those of the web app of each product, with as many cards at a t
 | After each release | The new release and the one before it, and also Metabase and Redash |
 | By hand: `gh workflow run benchmark.yml` | The same as after a release, for `master` |
 
-The summary of a run has a table for each server, and its archives have the values of each round as JSON. If the run is complete and nothing failed, a workflow adds them to the branch [`benchmark-results`](https://github.com/Sealos/plotgres/tree/benchmark-results), and the website shows them. Everything on this page but the tables is written by hand. No pull request and no release waits for a run. It fails if a target is missed, if a request or a download fails, if a container stops or runs out of memory, if a product has no complete round, or if the size of the image or the idle memory is much worse than in the last release. Problems of Metabase and Redash on the small server are a result, and only named. Everything else that is worse by more than the noise is only named. [ADR 42](adr/0042-benchmarks.md) has the limits and the reasons.
+The summary of a run has a table for each server, and its archives have the values of each round as JSON. If the run is complete and nothing failed, the workflow adds them to the branch `benchmark-results`, and the website shows them on this page. Everything on this page but the tables is written by hand. No pull request and no release waits for a run. It fails if a target is missed, if a request or a download fails, if a container stops or runs out of memory, if a product has no complete round, or if the size of the image or the idle memory is much worse than in the last release. Problems of Metabase and Redash on the small server are a result, and only named. Everything else that is worse by more than the noise is only named. [ADR 42](adr/0042-benchmarks.md) has the limits and the reasons.
 
 ## Run it yourself
 

@@ -259,7 +259,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: e2e/pnpm-lock.yaml
       - if: steps.changes.outputs.code == 'true'
-        run: make lint-e2e
+        run: make lint-e2e test-benchmark
       - if: steps.changes.outputs.code == 'true'
         # Without --with-deps: the machine has the libraries, because it has Chrome. The rest are
         # fonts, which sometimes take minutes to arrive.

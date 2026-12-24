@@ -3,7 +3,8 @@
 //
 // POST /watch?ids=a,b starts to follow these containers, and /reset forgets the highest values. GET / returns them all.
 // POST /resident returns the memory that the processes of each have in use, with the files of the program itself.
-// POST /forget drops the files that the kernel keeps in memory, as after a start of the whole server.
+// POST /forget drops the files that the kernel keeps in memory, as after a start of the whole server. On a Mac, that is
+// the kernel of the virtual machine.
 // POST /limit?name=x&bytes=n limits the memory of all containers in the group x together, without swap space.
 import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";

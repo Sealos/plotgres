@@ -6,7 +6,7 @@ Status: accepted
 
 Issue 1 set targets for memory and for small servers, and issue 20 asks for a comparison with Metabase and Redash. Without measuring, nobody notices when a change makes Plotgres heavier: each one adds only a little. The machines of GitHub cost nothing and are there every week, but they are shared, and differ from run to run.
 
-Plotgres competes on features, not on speed. So this is a tool that tells us something, not material for the website. [Benchmarks](../benchmarks.md) has the method and the numbers.
+Plotgres competes on features, not on speed. So this is a tool that tells us something, and no advertisement. The tables are on one page of the documentation, as plain measurements with their method and limits, and nowhere else on the website, such as the start page. [Benchmarks](../benchmarks.md) has the method and the numbers.
 
 ## Decision
 
@@ -65,11 +65,11 @@ Metabase and Redash are measured after a release and by hand. Their versions are
 
 ### Where the numbers go
 
-**A branch of its own, `benchmark-results`,** has the values of each round of each run, a page with all of them, and nothing else. A workflow adds one commit for each run that is complete and has no problem. Any other run changes nothing, and is only in the list of runs. The website takes the newest tables from the branch when it is built, and [benchmarks](../benchmarks.md) on GitHub links to it. The text there is written by hand.
+**A branch of its own, `benchmark-results`,** has the values of each round of each run, a page with all of them, and nothing else. A workflow adds one commit for each run that is complete and has no problem. Any other run changes nothing, and is only in the list of runs. The website takes the newest tables from the branch when it is built, and [benchmarks](../benchmarks.md) on GitHub names it. The text there is written by hand.
 
 - One job writes, after all measurements, and has only the right to write to the repository. It runs nothing that was built or downloaded: it reads numbers, and `publish.ts` accepts only numbers and simple names. Another job, with only the right to start a workflow, then starts the one of the website, because a push with the token of a workflow starts nothing.
 - No pull request starts the workflow. By hand, only people who may write to the repository can, and it writes only for `master` and the tags of releases.
-- The website is also built without the branch, or if GitHub does not answer. The link stays then.
+- The website is also built without the branch, or if GitHub does not answer. The page then says where the results are.
 
 | | The branch | A pull request for `docs/benchmarks.md` | The archives of the runs |
 |---|---|---|---|
