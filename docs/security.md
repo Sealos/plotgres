@@ -48,7 +48,7 @@ openssl rand -base64 32
 
 ### Replace the key
 
-On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-key) and [Terraform](terraform.md#replace-the-encryption-key) have the commands for steps 1, 2 and 5.
+On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-key) and [Terraform](terraform.md#replace-the-encryption-key) have the commands for steps 2 and 5.
 
 1. Run [the query below](#what-still-needs-the-old-key), and note the `key_id`. It names the old key.
 2. Set the new key, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). Plotgres can then read what either of them encrypted.
@@ -61,7 +61,7 @@ On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-k
    | [Second factors](#a-second-factor) | Each person signs in with a code from the app. Nobody can do it for them, and a recovery code does not count |
    | [Keys of other sites](embedding.md) | They stay with the old key, so [replace them](embedding.md#stop-it): make a new one, give it to the site, and delete the old one |
 
-4. **Run the query again, until no row has the old `key_id`.** For people who do not sign in for a long time, choose **Reset second factor** under **Users**, and ask them to set it up again.
+4. **Run the query again, until no row has the old `key_id`.** For people who do not sign in for a long time, choose **Reset second factor** under **Users**, and ask them to set it up again. Those who are marked as deactivated do not have to go: if you activate one of them later, reset the second factor then.
 5. Remove the old key from `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`.
 
 **If you remove the old key too early**, connections that you did not save need their password again. People whose second factor still needs it cannot sign in with a code, also administrators. They need a recovery code or a reset. Dashboards in the sites whose key you did not replace show **This cannot be shown**. If you still have the old key, add it again, and all of this works as before.
@@ -76,7 +76,7 @@ SELECT key_id, string_agg(name, ', ') AS connections FROM (
   UNION ALL SELECT k.key_id, c.name || ' (key for who runs a query)' FROM plotgres.connection_identity_keys k JOIN plotgres.connections c ON c.id = k.connection_id
   UNION ALL SELECT client_key_key_id, name || ' (client key)' FROM plotgres.connections WHERE client_key_key_id IS NOT NULL
   UNION ALL SELECT ssh_key_key_id, name || ' (SSH key)' FROM plotgres.connections WHERE ssh_key_key_id IS NOT NULL
-  UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || ')'
+  UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || CASE WHEN active THEN '' ELSE ', deactivated' END || ')'
     FROM plotgres.second_factors JOIN plotgres.users ON users.id = user_id
   UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
   UNION ALL SELECT key_id, '(key of the site ' || name || ')' FROM plotgres.embed_keys
@@ -86,7 +86,7 @@ SELECT key_id, string_agg(name, ', ') AS connections FROM (
 
 If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks.
 
-[Stored results](#stored-results) are not in the list, because Plotgres makes them again.
+What Plotgres stored of your data is not in the list. It makes [stored results](#stored-results) again. The values in the history of alerts can only be read with the key of their time: without the old one, the history goes on without them. A report that was waiting to be sent at that moment can be lost.
 
 ### Stored results
 

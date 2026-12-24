@@ -372,8 +372,8 @@ Do it in this order, so that at every moment each pod, including one that Kubern
    - Under **Settings**, save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
    - Everybody with a [second factor](security.md#a-second-factor) has to sign in once with a code from their app.
    - [Replace the keys of other sites](embedding.md#stop-it) that show your dashboards. Saving does not help for them.
-5. **Check that nothing needs the old key any more**, with [this query](security.md#what-still-needs-the-old-key). It names everything that is left. Go on only when no row has the `key_id` of step 1. This can take weeks, until the last person has signed in. An administrator can reset the second factor of those who do not.
-6. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved then needs its password again, people whose second factor was left cannot sign in with a code from their app, and other sites cannot show dashboards with a key that you did not replace.
+5. **Check that nothing needs the old key any more**, with [this query](security.md#what-still-needs-the-old-key). It names what is left. Go on only when no row has the `key_id` of step 1, except for second factors of people who are deactivated. This can take weeks, until the last person has signed in. An administrator can reset the second factor of those who do not.
+6. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved then needs its password again, people whose second factor was left cannot sign in with a code from their app, and other sites cannot show dashboards with a key that you did not replace. Earlier values in the history of alerts cannot be read any more.
 
 If you replace the key because someone may have seen it, also change the passwords of the databases.
 
