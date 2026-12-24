@@ -177,8 +177,11 @@ func (f *File) End(summary query.Summary) (content []byte, rows int, whole bool)
 	return appendLine(f.content, notice, make([]bool, len(notice)), func(b []byte) []byte { return b }), f.rows, false
 }
 
-// FileName makes the name of a question safe on every system.
-func FileName(name string) string {
+// FileName is the name of a CSV file for a question.
+func FileName(name string) string { return safeName(name) + ".csv" }
+
+// safeName makes the name of a question safe on every system.
+func safeName(name string) string {
 	safe := strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, r) {
 			return '-'
@@ -188,7 +191,7 @@ func FileName(name string) string {
 	if safe = strings.Trim(safe, ". "); safe == "" {
 		safe = "result"
 	}
-	return safe + ".csv"
+	return safe
 }
 
 // exactType has the types whose values cannot be formulas, although they can

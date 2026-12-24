@@ -96,7 +96,7 @@ func TestWhatRunsEndsWithTheAccess(t *testing.T) {
 		}
 		r := httptest.NewRequest("POST", "/api/complete", nil)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+		r.Header.Set("Cookie", p.sessionCookie())
 		w := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(w, r)
 		if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
@@ -266,7 +266,7 @@ func (p *person) sendLate(method, path string, body any, change func()) answer {
 	if p.token != "" {
 		r.Header.Set("Authorization", "Bearer "+p.token)
 	} else {
-		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+		r.Header.Set("Cookie", p.sessionCookie())
 	}
 	r.Header.Set("Expect", "100-continue")
 	client := &http.Client{Transport: &http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}}

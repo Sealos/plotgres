@@ -26,6 +26,7 @@ func TestQuestionRoundTrip(t *testing.T) {
 	visualization := object{"type": "bar", "x_column": "month", "group_column": "channel", "compare_column": nil, "combine": "sum",
 		"stacked": true, "show_legend": true, "show_labels": false, "show_totals": false, "x_title": "Month", "y_title": "Euros", "y_min": -1.5, "y_max": 1e9,
 		"number_style": "compact", "decimals": 1, "number_prefix": "€ ", "number_suffix": "/day", "date_style": "month",
+		"columns":     []object{},
 		"series":      []any{object{"column": "total", "label": "Total", "color": 3, "as_line": false, "right_axis": false}, object{"column": "tax", "label": "", "color": nil, "as_line": false, "right_axis": false}},
 		"goals":       []any{object{"label": "Limit", "value": 0.5, "column": nil, "right_axis": false}, object{"label": "", "value": nil, "column": "target", "right_axis": false}},
 		"right_title": "", "right_number_style": "auto", "right_decimals": nil, "right_number_prefix": "", "right_number_suffix": "", "show_shading": false}

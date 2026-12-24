@@ -50,7 +50,7 @@ func (s *Service) RunForVisitor(w http.ResponseWriter, r *http.Request, visit Vi
 	}
 	b := newBatches(w)
 	defer b.end()
-	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b}, described: j, visualization: j.visualization.Drawn()}
+	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b}, described: j, visualization: j.visualization.Drawn(), ofTable: j.visualization.SentToVisitors}
 	if !s.storedForVisitor(w, r, j, out) {
 		s.run(w, r, j, b, out)
 	}
@@ -176,12 +176,14 @@ func toVisitor(code string) *server.APIError {
 }
 
 // forVisitor writes the lines for a visitor. They have no identifiers, no times of the database,
-// only the errors above and, of a chart, only the columns and rows that it draws. The result that it gets
+// only the errors above and only the columns and rows that a chart draws or a table shows. The result that it gets
 // is always complete and in memory, so its delivery has a limit in total.
 type forVisitor struct {
 	ndjson
 	storedAt      *time.Time // of a stored result
 	visualization questions.Visualization
+	// ofTable returns the positions of the columns of a table that are sent, or nil for all of them.
+	ofTable func(names []string) []int
 	// described knows the headings and the order of the whole result.
 	described job
 	// drawn are the positions of the columns that are sent, or nil for all of them.
@@ -239,8 +241,12 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 			return errUnfit
 		}
 		o.drawn = drawn
-		sent := make([]query.Column, len(drawn))
-		for i, position := range drawn {
+	} else if o.ofTable != nil {
+		o.drawn = o.ofTable(namesOf(columns))
+	}
+	if o.drawn != nil {
+		sent := make([]query.Column, len(o.drawn))
+		for i, position := range o.drawn {
 			sent[i] = columns[position]
 		}
 		columns = sent
@@ -261,6 +267,14 @@ func (o *forVisitor) Row(ctx context.Context, values [][]byte) error {
 		values = o.cut
 	}
 	return o.ndjson.Row(ctx, values)
+}
+
+func namesOf(columns []query.Column) []string {
+	names := make([]string, len(columns))
+	for i, column := range columns {
+		names[i] = column.Name
+	}
+	return names
 }
 
 // numericTypes are those that a chart can draw, as in web/src/results/resultSet.ts.

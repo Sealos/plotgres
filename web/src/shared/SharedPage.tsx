@@ -166,7 +166,7 @@ function Card({ card: { kind, title, body, visualization }, state }: { card: Sha
       <div className={cardStyles.content} data-outdated={(answer !== undefined && state?.loading === true) || undefined}>
         {kind === "text" ? <p className={cardStyles.text}>{body}</p> : (
           <ErrorBoundary title="This card cannot be shown" resetKey={answer}>
-            {answer !== undefined ? <CardResult result={answer.result} spec={spec} title={title} />
+            {answer !== undefined ? <CardResult result={answer.result} spec={spec} columns={visualization?.columns} title={title} />
               : state?.error !== undefined ? <p role="alert" className={cardStyles.note}>{state.error}</p>
               : <LoadingState shape={spec === undefined ? "rows" : "bars"}>Loading</LoadingState>}
           </ErrorBoundary>

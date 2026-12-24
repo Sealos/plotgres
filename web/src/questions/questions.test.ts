@@ -62,6 +62,7 @@ describe("a saved chart", () => {
     date_style: "month",
     series: [{ column: "orders", label: "Orders", color: 3, as_line: false, right_axis: false }],
     goals: [{ label: "", value: null, column: "target", right_axis: false }, { label: "Limit", value: 80.5, column: null, right_axis: false }],
+    columns: [],
   };
   const onTwoAxes = { group_column: null, combine: "none", series: [{ column: "orders", label: "", color: null, as_line: false, right_axis: false }, { column: "rate", label: "", color: null, as_line: true, right_axis: true }] } as const;
 

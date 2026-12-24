@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { draw, largestError } from "../test/draw";
 import { resultFromColumns, type Value } from "../results/resultSet";
-import { alignedTicks, haveSameUnits, ticksBeside, withGoals } from "./axes";
+import { alignedTicks, haveSameUnits, placesOf, ticksBeside, withGoals } from "./axes";
 import { type ChartSpec, describeChart, outsideNotes, prepareChart, type SeriesChart } from "./model";
 import { type ChartColors, seriesOption } from "./options";
 
@@ -25,7 +26,7 @@ function ready(rows: typeof sales, spec: ChartSpec) {
 }
 const colors: ChartColors = { series: { 1: "a", 2: "b", 3: "c", 4: "d", 5: "e", 6: "f", 7: "g", 8: "h", other: "i" }, surface: "white", text: "black", muted: "gray", line: "gray", axis: "gray", font: "sans-serif" };
 interface Axis { min?: number; max?: number; interval?: number; name?: string; show?: boolean; position?: string; axisLabel: { formatter: (value: number) => string } }
-interface Drawn { id: string; type: string; yAxisIndex?: number; stack?: string; lineStyle?: { type?: unknown }; data: unknown; markLine?: { data: unknown; label: { formatter: () => string } } }
+interface Drawn { id: string; type: string; yAxisIndex?: number; stack?: string; lineStyle?: { type?: unknown }; data: unknown; markLine?: { data: unknown }; label?: { formatter: () => string } }
 function drawn(rows: typeof sales, spec: ChartSpec, hidden = new Set<string>()) {
   const { yAxis, series } = seriesOption(ready(rows, spec).chart, hidden, colors, 600, false, 300);
   return { axes: [yAxis].flat() as unknown as Axis[], series: series as unknown as Drawn[] };
@@ -117,10 +118,42 @@ describe("two axes", () => {
       expect(left).toMatchObject({ ...("yMin" in changes ? { min: changes.yMin } : {}), ...("yMax" in changes ? { max: changes.yMax } : {}) });
       expect(right?.max).toBeGreaterThanOrEqual(0.35);
     }
-    const [left, right] = drawn(sales, { ...both, yMax: 47_000 }).axes;
-    expect(left?.axisLabel.formatter(47_000)).toMatch(/^€47/);
-    // It would be 47%, which is no step.
-    expect(right?.axisLabel.formatter(right.max ?? 0)).toBe("");
+  });
+
+  it("have ticks that can be read on both sides, whatever ends a person fixed", () => {
+    const read = (text: string) => Number(text.replace(/[€%,]/g, ""));
+    const plain: ChartSpec = { ...both, type: "line", format: { prefix: "€", numbers: "plain" } };
+    for (const [ends, labels] of [
+      [{ yMin: -10_000 }, [["€-10000", "€0", "€20000", "€40000", "€60000"], ["0%", "20%", "40%", "60%"]]],
+      // There is no room for the lowest value beside zero, and there is for the highest one.
+      [{ yMin: -1_000, yMax: 50_000 }, [["€0", "€20000", "€40000", "€50000"], ["0%", "20%", "40%"]]],
+      [{ yMin: -7_000, yMax: 47_000 }, undefined],
+      [{ yMin: -33_333, yMax: 61_234 }, undefined],
+      [{ yMax: 47_000 }, undefined],
+      [{ yMin: 0, yMax: 100_000 }, undefined],
+      [{ yMin: -1_000, yMax: 1_200 }, undefined],
+      [{ yMin: 30_000, yMax: 60_000 }, undefined],
+    ] as const) {
+      const { vertical, right } = draw(sales, { ...plain, ...ends });
+      const texts = [vertical, right].map((ticks) => ticks.map(({ text }) => text));
+      if (labels !== undefined) {
+        expect(texts.map((side) => side.map((text) => text.replace("-€", "€-").replace("−", "-")))).toEqual(labels);
+      }
+      expect(right.length, JSON.stringify(ends)).toBeGreaterThanOrEqual(2);
+      const [zero, rightZero] = [vertical, right].map((ticks) => ticks.find(({ text }) => read(text) === 0));
+      expect(rightZero).toBeDefined();
+      expect(largestError(right, read)).toBeLessThan(0.5);
+      if (ends.yMax !== 1_200 && !("yMin" in ends && ends.yMin > 0)) {
+        expect(rightZero?.y).toBe(zero?.y);
+        // Each tick of the right axis is beside one of the left, whose line it shares.
+        expect(right.every(({ y }) => vertical.some((tick) => Math.abs(tick.y - y) < 0.01))).toBe(true);
+      }
+    }
+  });
+
+  it("have ticks at multiples of the step", () => {
+    expect(placesOf({ min: -0.25, max: 0.35, interval: 0.1 })).toEqual([-0.2, -0.1, 0, 0.1, 0.2, 0.3]);
+    expect(placesOf({ min: 0, max: 60, interval: 20 })).toEqual([0, 20, 40, 60]);
   });
 
   it("are apart only if fixed ends have no room for zero, or for one side of it", () => {
@@ -141,9 +174,9 @@ describe("a goal", () => {
 
   it("is a line across the chart, with its name and number, and in its range", () => {
     const { series } = drawn(sales, one([{ value: 90_000 }], { format: { prefix: "€" } }));
-    const goal = series.at(-1);
+    const [goal, name] = series.slice(-2);
     expect(goal).toMatchObject({ data: [[0, 90_000]], markLine: { data: [{ yAxis: 90_000 }] } });
-    expect(goal?.markLine?.label.formatter()).toBe("Goal: €90,000");
+    expect(name?.label?.formatter()).toBe("Goal: €90,000");
   });
 
   it("moves an end that a person fixed, and nothing else", () => {
@@ -156,7 +189,7 @@ describe("a goal", () => {
     const steps = drawn(sales, one([{ column: "target" }]));
     expect(steps.series.slice(1)).toMatchObject([{ type: "line", step: "middle", data: [[0, 45_000], [1, 45_000], [2, 50_000]] }, { type: "scatter", data: [[0, 45_000]] }]);
     const same = result({ month: "text", revenue: "integer", target: "integer" }, ["Jan", "1", "5"], ["Feb", "2", "5"]);
-    expect(drawn(same, one([{ column: "target", label: "Plan" }])).series.at(-1)?.markLine?.label.formatter()).toBe("Plan: 5");
+    expect(drawn(same, one([{ column: "target", label: "Plan" }])).series.at(-1)?.label?.formatter()).toBe("Plan: 5");
   });
 
   describe("from a column", () => {
@@ -186,6 +219,20 @@ describe("a goal", () => {
       expect(areApart(namesOf({ a: [null, "50"], b: [null, "50"], c: [null, "50"], d: [null, "50"] }))).toBe(true);
     });
 
+    it("has its name where that of a fixed one is not", () => {
+      const rows = result({ month: "text", n: "integer", plan: "integer" }, ["Jan", "10", "50"], ["Feb", "20", "50"], ["Mar", "30", "60"]);
+      for (const value of [50, 51, 53, 55, 58, 60, 62]) {
+        for (const goals of [[{ value }, { column: "plan" }, { column: "plan" }], [{ column: "plan" }, { value }, { value }, { value }]]) {
+          const { labels } = draw(rows, one(goals, { series: [{ column: "n" }] }));
+          const names = labels.filter(({ text }) => /^(Goal|plan)/.test(text));
+          expect(names).toHaveLength(goals.length);
+          for (const [index, name] of names.entries()) {
+            expect(names.slice(index + 1).every((other) => other.anchor !== name.anchor || Math.abs(other.y - name.y) >= 12), `${String(value)}: ${JSON.stringify(names)}`).toBe(true);
+          }
+        }
+      }
+    });
+
     it("has its name at an end of its line if nothing is in the way", () => {
       expect(namesOf({ a: ["50", "60", "70", "80"], b: ["50", "60", "70", "80"] })).toMatchObject([{ x: 77, y: 134 }, { x: 433, y: 44 }]);
     });
@@ -206,7 +253,7 @@ describe("a goal", () => {
   it("can belong to the right axis, with its unit", () => {
     const { axes, series } = drawn(sales, { ...both, goals: [{ value: 0.8, rightAxis: true }] });
     expect(series.at(-1)).toMatchObject({ yAxisIndex: 1 });
-    expect(series.at(-1)?.markLine?.label.formatter()).toBe("Goal: 80%");
+    expect(series.at(-1)?.label?.formatter()).toBe("Goal: 80%");
     expect(axes[1]?.max).toBeGreaterThanOrEqual(0.8);
   });
 

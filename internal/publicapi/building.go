@@ -179,6 +179,70 @@ type visualization struct {
 	RightNumberPrefix string `json:"right_number_prefix,omitempty"`
 	RightNumberSuffix string `json:"right_number_suffix,omitempty"`
 	ShowShading       bool   `json:"show_shading,omitempty" doc:"Only for pivot: shades each cell by its value, as a heat map."`
+
+	Columns []tableColumn `json:"columns,omitempty" doc:"How a table shows its columns, in this order. A column that is left out looks as usual, and follows the one before it in the result."`
+}
+
+type tableColumn struct {
+	Column       string       `json:"column" doc:"The name in the result."`
+	Label        string       `json:"label,omitempty" doc:"What people read in place of the name."`
+	Hidden       bool         `json:"hidden,omitempty" doc:"Whoever may open the question can still read its values."`
+	Width        *int         `json:"width,omitempty" doc:"In pixels, from 48 to 1200."`
+	NumberStyle  string       `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
+	Decimals     *int         `json:"decimals,omitempty"`
+	NumberPrefix string       `json:"number_prefix,omitempty"`
+	NumberSuffix string       `json:"number_suffix,omitempty"`
+	DateStyle    string       `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
+	Link         *tableLink   `json:"link,omitempty" doc:"Where the values lead."`
+	Colors       []tableColor `json:"colors,omitempty" doc:"The first rule that is true for a value gives it its colour."`
+}
+
+type tableLink struct {
+	Kind        questions.LinkKind `json:"kind" enum:"url,dashboard"`
+	URL         string             `json:"url,omitempty" doc:"Starts with https://, http:// or /, with values of the row behind the host, as in https://example.org/{{id}}. Without it, the value of the column is the address."`
+	DashboardID *string            `json:"dashboard_id,omitempty"`
+	Filters     []tableFilter      `json:"filters,omitempty" doc:"The filters of the dashboard that get a value of the row."`
+}
+
+type tableFilter struct {
+	FilterID *string `json:"filter_id,omitempty" doc:"The identifier of a filter of the dashboard. One that was deleted is missing, and the link does not work."`
+	Column   string  `json:"column" doc:"The column with the value."`
+}
+
+type tableColor struct {
+	Operator string `json:"operator" enum:"equals,not_equals,less,less_or_equal,greater,greater_or_equal,contains,is_empty"`
+	Value    string `json:"value,omitempty"`
+	Color    string `json:"color" enum:"red,orange,green,blue,gray"`
+}
+
+func (c tableColumn) internal() questions.Column {
+	shown := questions.Column{Column: c.Column, Label: c.Label, Hidden: c.Hidden, Width: c.Width, NumberStyle: c.NumberStyle, Decimals: c.Decimals,
+		NumberPrefix: c.NumberPrefix, NumberSuffix: c.NumberSuffix, DateStyle: c.DateStyle}
+	if c.Link != nil {
+		shown.Link = &questions.Link{Kind: c.Link.Kind, URL: c.Link.URL, DashboardID: c.Link.DashboardID}
+		for _, f := range c.Link.Filters {
+			shown.Link.Filters = append(shown.Link.Filters, questions.LinkFilter{FilterID: f.FilterID, Column: f.Column})
+		}
+	}
+	for _, rule := range c.Colors {
+		shown.Colors = append(shown.Colors, questions.Rule(rule))
+	}
+	return shown
+}
+
+func columnOf(c questions.Column) tableColumn {
+	shown := tableColumn{Column: c.Column, Label: c.Label, Hidden: c.Hidden, Width: c.Width, NumberStyle: c.NumberStyle, Decimals: c.Decimals,
+		NumberPrefix: c.NumberPrefix, NumberSuffix: c.NumberSuffix, DateStyle: c.DateStyle}
+	if c.Link != nil {
+		shown.Link = &tableLink{Kind: c.Link.Kind, URL: c.Link.URL, DashboardID: c.Link.DashboardID}
+		for _, f := range c.Link.Filters {
+			shown.Link.Filters = append(shown.Link.Filters, tableFilter{f.FilterID, f.Column})
+		}
+	}
+	for _, rule := range c.Colors {
+		shown.Colors = append(shown.Colors, tableColor(rule))
+	}
+	return shown
 }
 
 func (v visualization) internal() questions.Visualization {
@@ -192,6 +256,9 @@ func (v visualization) internal() questions.Visualization {
 	}
 	for _, g := range v.Goals {
 		drawn.Goals = append(drawn.Goals, questions.Goal(g))
+	}
+	for _, c := range v.Columns {
+		drawn.Columns = append(drawn.Columns, c.internal())
 	}
 	return drawn
 }
@@ -207,6 +274,9 @@ func visualizationOf(v questions.Visualization) visualization {
 	}
 	for _, g := range v.Goals {
 		shown.Goals = append(shown.Goals, goal(g))
+	}
+	for _, c := range v.Columns {
+		shown.Columns = append(shown.Columns, columnOf(c))
 	}
 	return shown
 }
@@ -403,7 +473,12 @@ func (t trial) Columns() []string {
 	if t.Visualization == nil {
 		return nil
 	}
-	return t.Visualization.internal().UsedColumns()
+	v := t.Visualization.internal()
+	names := v.UsedColumns()
+	for _, c := range v.Columns {
+		names = append(names, c.Column)
+	}
+	return names
 }
 
 type cardPlace struct {

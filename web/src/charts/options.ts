@@ -2,7 +2,7 @@ import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, ScatterSeriesO
 import type { GridComponentOption, MarkLineComponentOption, TooltipComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 
-import { alignedTicks, type Goal, isDotted, type Ticks, ticksBeside } from "./axes";
+import { alignedTicks, type Goal, isDotted, placesOf, type Ticks, ticksBeside } from "./axes";
 import type { ColorSlot } from "./colors";
 import { browserLanguage, createFormat, type Format } from "./format";
 import { kindOf } from "./kinds";
@@ -286,11 +286,20 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
   if (right === undefined) {
     return single();
   }
-  const aligned = (ticks: Ticks | undefined, title: string, written: Format) => {
+  const aligned = (ticks: Ticks | undefined, title: string, written: Format, fixed: readonly (number | undefined)[] = []) => {
     const { min, max, interval } = ticks ?? { min: 0, max: 1, interval: 1 };
-    // An end that somebody fixed on the left is seldom a round number on the right, so it has no label there.
-    const isTick = (value: number) => Math.abs(value / interval - Math.round(value / interval)) < 1e-6;
-    return { ...common(title), min, max, interval, axisLabel: { ...axisText(colors), formatter: (value: number) => (written === format || isTick(value) ? written.tick(value, interval, Math.max(-min, max)) : "") } };
+    const places = placesOf({ min, max, interval });
+    // An end that somebody fixed on the left has a label too if there is room. On the right it is seldom a round number.
+    const ends = fixed.flatMap((end) => (end !== undefined && places.every((place) => Math.abs(place - end) >= interval / 2) ? [end] : []));
+    return {
+      ...common(title),
+      min,
+      max,
+      interval,
+      // The lines behind the chart are at the ticks, also if these are not shown.
+      axisTick: { show: false, customValues: places },
+      axisLabel: { ...axisText(colors), customValues: [...places, ...ends].sort((a, b) => a - b), formatter: (value: number) => written.tick(value, interval, Math.max(-min, max)) },
+    };
   };
   const isFixed = limits.min !== undefined || limits.max !== undefined;
   // An axis whose series are all switched off says nothing.
@@ -300,7 +309,7 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
   const isApart = isFixed && beside === undefined;
   const ticks = beside ?? alignedTicks([...(isApart ? [] : [shownOn(false)]), shownOn(true)], splitNumber);
   return [
-    { ...(isApart ? single() : aligned(ticks[0], titles.y, format)), show: isUsed[0] === true },
+    { ...(isApart ? single() : aligned(ticks[0], titles.y, format, [limits.min, limits.max])), show: isUsed[0] === true },
     // The lines behind the chart belong to both, unless they are apart.
     { ...aligned(ticks.at(-1), titles.right, right.format), position: "right", show: isUsed[1] === true, splitLine: { show: isUsed[0] !== true, lineStyle: { color: colors.line } } },
   ];
@@ -316,11 +325,11 @@ type Rect = Record<"x" | "y" | "width" | "height", number>;
 const meet = (one: Rect, other: Rect) =>
   one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
 
-/** How far the name of a goal from a column is above its line, and below it. */
+/** How far the name of a goal is above its line, and below it. */
 const nameOffsets = { above: -16, below: 5 };
 
 /**
- * Moves the names of goals from columns that would cover one before them: to the other side of their line, or further away.
+ * Moves the names of goals that would cover one before them: to the other side of their line, or further away.
  * Only ECharts knows where they are, and it asks for one after the other, again after each change of size.
  */
 function avoidOthers(height: number) {
@@ -359,6 +368,26 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
   };
   const base = { silent: true, animation: false, z: 4, tooltip: { show: false }, ...(right ? { yAxisIndex: 1 } : {}) };
   const at = (position: number): number | string => (chart.xAxis === "category" ? position : (chart.x[position] ?? 0));
+  // Those that start together often end apart, so every other name is at the end.
+  const named = place.startsWith("insideStart") ? numbers.findIndex((number) => number !== null) : numbers.findLastIndex((number) => number !== null);
+  // It goes to where there is more room.
+  const isLate = named > (numbers.length - 1) / 2;
+  const name: AnySeries = {
+    ...base,
+    id: `${key} name`,
+    type: "scatter",
+    symbolSize: 1,
+    // Otherwise the name is as pale as the dots of a scatter chart.
+    itemStyle: { color: colors.text, opacity: 1 },
+    label: {
+      ...label,
+      position: [isLate ? -2 : 2, place.endsWith("Top") ? nameOffsets.above : nameOffsets.below],
+      align: isLate ? "right" : "left",
+      formatter: () => (constant === undefined || width < smallWidth ? goal.label : `${goal.label}: ${goal.format.number(constant)}`),
+    },
+    labelLayout,
+    data: named < 0 ? [] : [[at(named), numbers[named] ?? null]],
+  };
   if (constant !== undefined) {
     return [
       {
@@ -368,29 +397,17 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
         // A line across the chart does not count for the ends of an axis, and a point does.
         data: [[at(0), numbers[0] ?? null]],
         showSymbol: false,
-        markLine: { silent: true, animation: false, symbol: "none", data: [{ yAxis: numbers[0] ?? 0 }], lineStyle, label: { ...label, position: place, formatter: () => (width < smallWidth ? goal.label : `${goal.label}: ${goal.format.number(constant)}`) } },
+        // Its own label could not keep away from the others.
+        markLine: { silent: true, animation: false, symbol: "none", data: [{ yAxis: numbers[0] ?? 0 }], lineStyle, label: { show: false } },
       },
+      name,
     ];
   }
-  // Those that start together often end apart, so every other name is at the end.
-  const named = place.startsWith("insideStart") ? numbers.findIndex((number) => number !== null) : numbers.findLastIndex((number) => number !== null);
-  // It goes to where there is more room.
-  const isLate = named > (numbers.length - 1) / 2;
   // No line reaches a number without neighbours, so it gets a short one of its own.
   const alone = numbers.flatMap((number, position) => (number !== null && (numbers[position - 1] ?? null) === null && (numbers[position + 1] ?? null) === null ? [[at(position), number]] : []));
   return [
     { ...base, id: key, type: "line", step: "middle", showSymbol: false, lineStyle, data: numbers.map((number, position) => [at(position), number]) },
-    {
-      ...base,
-      id: `${key} name`,
-      type: "scatter",
-      symbolSize: 1,
-      // Otherwise the name is as pale as the dots of a scatter chart.
-      itemStyle: { color: colors.text, opacity: 1 },
-      label: { ...label, position: [isLate ? -2 : 2, place.endsWith("Top") ? nameOffsets.above : nameOffsets.below], align: isLate ? "right" : "left", formatter: () => goal.label },
-      labelLayout,
-      data: named < 0 ? [] : [[at(named), numbers[named] ?? null]],
-    },
+    name,
     ...(alone.length === 0 ? [] : [{ ...base, id: `${key} alone`, type: "scatter" as const, symbol: "rect", symbolSize: [28, 2], itemStyle: { color: colors.text }, data: alone }]),
   ];
 }

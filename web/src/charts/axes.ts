@@ -106,6 +106,16 @@ export interface Ticks {
   interval: number;
 }
 
+/**
+ * The multiples of the step between the ends. ECharts would begin at an end that a person fixed, wherever that is, and
+ * then no tick would be at zero, and none at the same height as a round number on the other axis.
+ */
+export function placesOf({ min, max, interval }: Ticks): number[] {
+  const [first, last] = [Math.ceil(min / interval - 1e-9), Math.floor(max / interval + 1e-9)];
+  // Without the rest that 3 * 0.1 has. Zero has no sign.
+  return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * interval).toPrecision(12)) + 0);
+}
+
 /** What an axis has to show. Zero is always a part of it. */
 const rangeOf = (numbers: readonly number[]) => ({
   min: numbers.reduce((least, number) => Math.min(least, number), 0),

@@ -61,7 +61,7 @@ export function ReportTrial({ dashboardId, report, isReady, mayTest }: ReportTri
 function Preview({ preview: { title, html, files, omitted } }: { preview: ReportPreview }) {
   return (
     <div className={styles.preview}>
-      <p>Subject: <strong>{title}</strong>. This is the email. Slack gets the figures, the first rows of tables, and a link.</p>
+      <p>Subject: <strong>{title}</strong>. This is the email. Slack and Teams get the figures, the first rows of tables, and a link. A webhook gets the same as data. No files go there.</p>
       {omitted.length > 0 && (
         <div role="group" aria-label="Missing cards">
           <p>These cards are missing. Recipients see a shorter reason.</p>

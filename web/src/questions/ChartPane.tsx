@@ -4,12 +4,13 @@ import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
-import { createFormat, type DateStyle, type FormatSpec, type NumberStyle } from "../charts/format";
 import { chartTypes, kindOf } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
 import styles from "./ChartPane.module.css";
+import { FormatFields, NumberField } from "./FormatFields";
+import { withOptional } from "./optional";
 import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
@@ -19,24 +20,6 @@ const combinations: readonly { value: Combine; label: string }[] = [
   { value: "min", label: "Smallest" },
   { value: "max", label: "Largest" },
 ];
-
-/** The examples are written as the browser would. */
-function formatChoices() {
-  const number = (numbers: NumberStyle, text: string) => createFormat({ numbers }).number(text);
-  const date = (dates: DateStyle) => createFormat({ dates }).date("2026-01-31", false);
-  const numbers: readonly { value: NumberStyle; label: string }[] = [
-    { value: "auto", label: "Automatic" },
-    { value: "plain", label: `Digits only: ${number("plain", "1234567")}` },
-    { value: "compact", label: `Short: ${number("compact", "1234567")}` },
-    { value: "percent", label: `Percent: 0.5 is ${number("percent", "0.5")}` },
-  ];
-  const dates: readonly { value: DateStyle; label: string }[] = [
-    { value: "auto", label: `Automatic: ${date("auto")}` },
-    ...(["iso", "short", "long", "month", "year"] as const).map((value) => ({ value, label: date(value) })),
-  ];
-  return { numbers, dates };
-}
-
 
 interface ChartPaneProps {
   result: ResultSet;
@@ -222,18 +205,18 @@ function Data({ result, spec, onChange }: SettingsProps) {
   );
 }
 
+const rightLabels = { numbers: "Numbers on the right", decimals: "Decimals on the right", prefix: "Before, right", suffix: "After, right" };
+
 /** How each series is drawn, and on which axis. */
 function Placing({ result, spec, onChange }: SettingsProps) {
   const { series, right = {}, format } = spec;
   const { lines } = kindOf(spec.type);
   const heading = headingsOf(result.columns);
-  const choices = useMemo(() => formatChoices(), []);
   const onRight = series.filter(({ rightAxis }) => rightAxis === true);
   // Something that is drawn has to stay on the left.
   const drawnLeft = series.slice(0, kindOf(spec.type).series).filter(({ rightAxis }) => rightAxis !== true);
   const { format: rightFormat = {} } = right;
   const change = (changes: Partial<NonNullable<NamedChartSpec["right"]>>) => { onChange({ ...spec, right: { ...right, ...changes } }); };
-  const changeFormat = (changes: Partial<FormatSpec>) => { change({ format: { ...rightFormat, ...changes } }); };
   return (
     <Fold title={lines ? "Lines and second axis" : "Second axis"} isOpen={series.some(({ asLine, rightAxis }) => asLine === true || rightAxis === true)}>
       {series.map((item) => (
@@ -267,21 +250,7 @@ function Placing({ result, spec, onChange }: SettingsProps) {
             value={right.title ?? ""}
             onChange={(event) => { change({ title: event.target.value }); }}
           />
-          <Select name="chart-right-numbers" label="Numbers on the right" value={rightFormat.numbers ?? "auto"} options={choices.numbers} onChange={(event) => { changeFormat({ numbers: event.target.value as NumberStyle }); }} />
-          <NumberField
-            name="chart-right-decimals"
-            label="Decimals on the right"
-            placeholder="Automatic"
-            min={0}
-            max={10}
-            step={1}
-            value={rightFormat.decimals}
-            onChange={(decimals) => { change({ format: withOptional(rightFormat, "decimals", toDecimals(decimals)) }); }}
-          />
-          <div className={styles.pair}>
-            <TextField name="chart-right-prefix" label="Before, right" autoComplete="off" maxLength={20} placeholder="€" value={rightFormat.prefix ?? ""} onChange={(event) => { changeFormat({ prefix: event.target.value }); }} />
-            <TextField name="chart-right-suffix" label="After, right" autoComplete="off" maxLength={20} placeholder=" kg" value={rightFormat.suffix ?? ""} onChange={(event) => { changeFormat({ suffix: event.target.value }); }} />
-          </div>
+          <FormatFields name="chart-right" format={rightFormat} labels={rightLabels} hasNumbers hasDates={false} onChange={(next) => { change({ format: next }); }} />
           {haveSameUnits(format, rightFormat) && <p className={styles.warning}>Both axes have the same unit. One axis compares such numbers better. If the units differ, write them before or after the numbers.</p>}
           <p className={styles.hint}>Where two axes meet or cross says nothing, because it depends on their scales. Both have zero at the same height, unless fixed ends of the left one leave no room for that.</p>
         </>
@@ -337,15 +306,11 @@ function Goals({ result, spec, onChange }: SettingsProps) {
   );
 }
 
-const toDecimals = (decimals: number | undefined) => (decimals === undefined ? undefined : Math.min(Math.max(Math.round(decimals), 0), 10));
-
 /** What is changed rarely. */
 function Details({ result, spec, onChange }: SettingsProps) {
   const { columns } = result;
   const { type, series, format = {} } = spec;
   const change = (changes: Partial<NamedChartSpec>) => { onChange({ ...spec, ...changes }); };
-  const changeFormat = (changes: Partial<FormatSpec>) => { change({ format: { ...format, ...changes } }); };
-  const choices = useMemo(() => formatChoices(), []);
   const heading = headingsOf(columns);
   const isDrawn = hasAxes(type) || type === "pie";
   // Groups are named by their values, and everything that shows one series has one name.
@@ -431,67 +396,9 @@ function Details({ result, spec, onChange }: SettingsProps) {
         </Fold>
       )}
       <Fold title={hasDates ? "Numbers and dates" : "Numbers"}>
-        <Select
-          name="chart-numbers"
-          label="Numbers"
-          value={format.numbers ?? "auto"}
-          options={choices.numbers}
-          onChange={(event) => { changeFormat({ numbers: event.target.value as NumberStyle }); }}
-        />
-        <NumberField
-          name="chart-decimals"
-          label="Decimals"
-          placeholder="Automatic"
-          min={0}
-          max={10}
-          step={1}
-          value={format.decimals}
-          onChange={(decimals) => {
-            change({ format: withOptional(format, "decimals", toDecimals(decimals)) });
-          }}
-        />
-        <div className={styles.pair}>
-          <TextField name="chart-prefix" label="Before" autoComplete="off" maxLength={20} placeholder="€" value={format.prefix ?? ""} onChange={(event) => { changeFormat({ prefix: event.target.value }); }} />
-          <TextField name="chart-suffix" label="After" autoComplete="off" maxLength={20} placeholder=" kg" value={format.suffix ?? ""} onChange={(event) => { changeFormat({ suffix: event.target.value }); }} />
-        </div>
-        {hasDates && (
-          <Select
-            name="chart-dates"
-            label="Dates"
-            value={format.dates ?? "auto"}
-            options={choices.dates}
-            onChange={(event) => { changeFormat({ dates: event.target.value as DateStyle }); }}
-          />
-        )}
+        <FormatFields name="chart" format={format} hasNumbers hasDates={hasDates} onChange={(next) => { change({ format: next }); }} />
       </Fold>
     </>
-  );
-}
-
-/** The object with a setting, or without it if there is none. */
-function withOptional<T extends object, Key extends keyof T>(object: T, key: Key, value: T[Key] | undefined): T {
-  return (value === undefined ? Object.fromEntries(Object.entries(object).filter(([other]) => other !== key)) : { ...object, [key]: value }) as T;
-}
-
-type NumberFieldProps = Omit<Parameters<typeof TextField>[0], "value" | "onChange" | "type"> & {
-  value: number | undefined;
-  /** Called with undefined when the field is empty. */
-  onChange: (value: number | undefined) => void;
-};
-
-function NumberField({ value, onChange, ...props }: NumberFieldProps) {
-  return (
-    <TextField
-      step="any"
-      placeholder="Auto"
-      {...props}
-      type="number"
-      value={value ?? ""}
-      onChange={(event) => {
-        const number = event.target.valueAsNumber;
-        onChange(Number.isFinite(number) ? number : undefined);
-      }}
-    />
   );
 }
 

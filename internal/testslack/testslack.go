@@ -1,5 +1,6 @@
 // Package testslack is a server for tests that answers as Slack does, or as the test wants.
-// Nothing in the tests reaches the real one.
+// Nothing in the tests reaches the real one. With other Hosts, it stands for the receivers of
+// webhooks and for Microsoft Teams.
 package testslack
 
 import (
@@ -46,6 +47,7 @@ type Answer struct {
 type Request struct {
 	Host, Path, Authorization, ContentType string
 	Body                                   string
+	Header                                 http.Header
 	// Message is the body as JSON.
 	Message map[string]any
 }
@@ -96,7 +98,7 @@ func (s *Server) Dialled() string {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
-	got := Request{Host: r.Host, Path: r.URL.Path, Authorization: r.Header.Get("Authorization"), ContentType: r.Header.Get("Content-Type"), Body: string(body)}
+	got := Request{Host: r.Host, Path: r.URL.Path, Authorization: r.Header.Get("Authorization"), ContentType: r.Header.Get("Content-Type"), Body: string(body), Header: r.Header.Clone()}
 	_ = json.Unmarshal(body, &got.Message)
 	s.mu.Lock()
 	s.got = append(s.got, got)

@@ -925,6 +925,10 @@
             },
             "type": "array"
           },
+          "id": {
+            "description": "What the link of a column of a table calls it.",
+            "type": "string"
+          },
           "label": {
             "description": "What people read in place of the name.",
             "type": "string"
@@ -958,6 +962,7 @@
         },
         "required": [
           "default_value",
+          "id",
           "label",
           "name",
           "type"
@@ -2045,8 +2050,159 @@
         ],
         "type": "object"
       },
+      "tableColor": {
+        "properties": {
+          "color": {
+            "enum": [
+              "red",
+              "orange",
+              "green",
+              "blue",
+              "gray"
+            ],
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "equals",
+              "not_equals",
+              "less",
+              "less_or_equal",
+              "greater",
+              "greater_or_equal",
+              "contains",
+              "is_empty"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "operator"
+        ],
+        "type": "object"
+      },
+      "tableColumn": {
+        "properties": {
+          "colors": {
+            "description": "The first rule that is true for a value gives it its colour.",
+            "items": {
+              "$ref": "#/components/schemas/tableColor"
+            },
+            "type": "array"
+          },
+          "column": {
+            "description": "The name in the result.",
+            "type": "string"
+          },
+          "date_style": {
+            "enum": [
+              "auto",
+              "iso",
+              "short",
+              "long",
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "decimals": {
+            "type": "integer"
+          },
+          "hidden": {
+            "description": "Whoever may open the question can still read its values.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "What people read in place of the name.",
+            "type": "string"
+          },
+          "link": {
+            "$ref": "#/components/schemas/tableLink",
+            "description": "Where the values lead."
+          },
+          "number_prefix": {
+            "type": "string"
+          },
+          "number_style": {
+            "enum": [
+              "auto",
+              "plain",
+              "compact",
+              "percent"
+            ],
+            "type": "string"
+          },
+          "number_suffix": {
+            "type": "string"
+          },
+          "width": {
+            "description": "In pixels, from 48 to 1200.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "type": "object"
+      },
+      "tableFilter": {
+        "properties": {
+          "column": {
+            "description": "The column with the value.",
+            "type": "string"
+          },
+          "filter_id": {
+            "description": "The identifier of a filter of the dashboard. One that was deleted is missing, and the link does not work.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "type": "object"
+      },
+      "tableLink": {
+        "properties": {
+          "dashboard_id": {
+            "type": "string"
+          },
+          "filters": {
+            "description": "The filters of the dashboard that get a value of the row.",
+            "items": {
+              "$ref": "#/components/schemas/tableFilter"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "url",
+              "dashboard"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Starts with https://, http:// or /, with values of the row behind the host, as in https://example.org/{{id}}. Without it, the value of the column is the address.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "visualization": {
         "properties": {
+          "columns": {
+            "description": "How a table shows its columns, in this order. A column that is left out looks as usual, and follows the one before it in the result.",
+            "items": {
+              "$ref": "#/components/schemas/tableColumn"
+            },
+            "type": "array"
+          },
           "combine": {
             "description": "What becomes of several rows for the same place of a chart with groups or of a pivot.",
             "enum": [

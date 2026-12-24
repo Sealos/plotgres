@@ -141,6 +141,43 @@ test.describe("as an editor", () => {
     await context.close();
   });
 
+  test("visitors see a table with its settings, without what is hidden and without links into Plotgres", async ({ browser, library }) => {
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const { connection, dashboard: target } = await sales(library);
+    const column = (name: string, changes: object = {}) => ({ column: name, ...changes });
+    const question = await library.question(connection, "select id, name, email, country, id * 100.5 as total from customers order by id limit 10", {
+      visualization: { type: "table", columns: [
+        column("total", { label: "Total", number_prefix: "€", decimals: 2, colors: [{ operator: "less", value: "500", color: "red" }] }),
+        column("name", { link: { kind: "url", url: "https://crm.example/customers/{{id}}" } }),
+        column("country", { link: { kind: "dashboard", dashboard_id: target.id, filters: [{ filter_id: target.filters[0]?.id, column: "country" }] } }),
+        column("email", { hidden: true }),
+        column("id", { hidden: true }),
+      ] },
+    });
+    const dashboard = await library.dashboard([{ question, title: "Customers", width: 12, height: 6 }], { name: unique("Customers") });
+    const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    await visitor.goto(`/shared#${token}`);
+    await expect(visitor.getByRole("gridcell", { name: "€100.50" })).toBeVisible();
+    await expect(visitor.getByRole("columnheader", { name: /^(Total|name|country)/ })).toHaveCount(3);
+    await expect(visitor.getByRole("columnheader", { name: /^(id|email)/ })).toHaveCount(0);
+    const links = visitor.getByRole("gridcell").getByRole("link");
+    await expect(links).toHaveCount(10);
+    await expect(links.first()).toHaveAttribute("href", "https://crm.example/customers/1");
+    // What the page got, which tests of the server look at more closely.
+    const headers = { "Plotgres-Link": token };
+    const shown = await context.request.get("/api/public/dashboard", { headers });
+    const { version, cards } = (await shown.json()) as { version: number; cards: { key: string }[] };
+    const rows = await context.request.post(`/api/public/cards/${cards[0]?.key ?? ""}/run`, { headers, data: { version, filters: {} } });
+    const all = `${await shown.text()}\n${await rows.text()}`;
+    expect(all).toContain("€");
+    expect(all).not.toContain(target.id);
+    expect(all).not.toContain("@");
+    await screenshot(visitor, "table-shared");
+    await context.close();
+  });
+
   test("a public link stops while its dashboard is private or in the archive, and works again afterwards", async ({ page, browser, library, browserErrors }) => {
     browserErrors.expect(/status of 404/);
     await library.send("PUT", "/api/sharing", { enabled: true });
