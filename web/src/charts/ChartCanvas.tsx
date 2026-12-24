@@ -3,12 +3,14 @@ import { GridComponent, MarkLineComponent, TooltipComponent } from "echarts/comp
 import { type EChartsType, init, use as register } from "echarts/core";
 import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useTheme } from "../theme/theme";
 import styles from "./Chart.module.css";
-import { describeChart, type Drawing } from "./model";
+import { describeChart, type Drawing, type PieChart } from "./model";
 import { pieOption, seriesOption } from "./options";
+import { PartContext, type ScreenPoint } from "./part";
+import { describePlace, nearestIndex, nearestSeries, nextPlace, partOfPlace, type PartPlace, seriesOfId } from "./pressed";
 import { readColors } from "./readColors";
 
 register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, LabelLayout, CanvasRenderer]);
@@ -62,5 +64,132 @@ export default function ChartCanvas({ chart, hidden, averaged }: ChartCanvasProp
     drawn.current = chart;
   }, [chart, hidden, averaged, theme, width, height]);
 
-  return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
+  const handler = use(PartContext);
+  /** Where the keyboard is, in the chart that it was in. */
+  const [reached, setReached] = useState<{ chart: Drawing; place: PartPlace }>();
+  const current = reached?.chart === chart ? reached.place : undefined;
+  const latest = useRef<(place: PartPlace | undefined, at: ScreenPoint) => void>(undefined);
+  useLayoutEffect(() => {
+    latest.current = (place, at) => {
+      const part = place && partOfPlace(chart, place);
+      if (part !== undefined) {
+        handler?.choose(part, at);
+      }
+    };
+  });
+  const isActive = handler !== undefined;
+  useEffect(() => {
+    const [created, element] = [instance.current, container.current];
+    if (created === undefined || element === null || !isActive) {
+      return;
+    }
+    const press = ({ offsetX, offsetY, target }: { offsetX: number; offsetY: number; target?: unknown }) => {
+      const { left, top } = element.getBoundingClientRect();
+      // What has a mark of its own says itself which one it is, right after this.
+      if (chart.type !== "pie" && chart.type !== "scatter" && target === undefined) {
+        latest.current?.(placeBeside(created, chart, hidden, offsetX, offsetY), { x: left + offsetX, y: top + offsetY });
+      }
+    };
+    const pressMark = ({ componentType, dataIndex, seriesId, event }: { componentType?: string; dataIndex?: number; seriesId?: string; event?: { offsetX?: number; offsetY?: number } }) => {
+      if (componentType !== "series" || dataIndex === undefined) {
+        return;
+      }
+      const { left, top } = element.getBoundingClientRect();
+      const [x, y] = [event?.offsetX ?? 0, event?.offsetY ?? 0];
+      const place = chart.type === "pie"
+        ? { index: shownSlices(chart, hidden)[dataIndex] ?? -1, series: 0 }
+        // A line has one index for all of it, so where it was pressed decides.
+        : chart.type === "line" || chart.type === "area" ? placeBeside(created, chart, hidden, x, y) : { index: dataIndex, series: seriesOfId(chart, seriesId) };
+      latest.current?.(place, { x: left + x, y: top + y });
+    };
+    const canvas = created.getZr();
+    canvas.on("click", press);
+    created.on("click", pressMark);
+    return () => {
+      canvas.off("click", press);
+      created.off("click", pressMark);
+    };
+  }, [chart, hidden, isActive]);
+
+  if (!isActive) {
+    return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
+  }
+  /** Shows the tooltip of a part, as pointing at it does. */
+  const show = (place: PartPlace | undefined) => {
+    const created = instance.current;
+    if (created === undefined || created.isDisposed()) {
+      return;
+    }
+    const dataIndex = place === undefined ? -1 : chart.type === "pie" ? shownSlices(chart, hidden).indexOf(place.index) : place.index;
+    created.dispatchAction(place === undefined ? { type: "hideTip" } : { type: "showTip", seriesIndex: chart.type === "pie" ? 0 : drawnIndex(created, chart, place.series), dataIndex });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const next = nextPlace(chart, hidden, current, event.key);
+      setReached(next && { chart, place: next });
+      show(next);
+    } else if ((event.key === "Enter" || event.key === " ") && current !== undefined) {
+      event.preventDefault();
+      const { left, top } = event.currentTarget.getBoundingClientRect();
+      show(undefined);
+      latest.current?.(current, { x: left + placeOnScreen(instance.current, chart, current), y: top + Math.min(height / 3, 80) });
+    }
+  };
+  return (
+    <>
+      <div
+        ref={container}
+        role="application"
+        aria-roledescription="chart"
+        aria-label={`${describeChart(chart, hidden)} The arrow keys go through its parts, and Enter does: ${handler.action}.`}
+        tabIndex={0}
+        className={styles.canvas}
+        data-parts
+        onKeyDown={onKeyDown}
+        onBlur={() => { show(undefined); }}
+      />
+      <span className="visually-hidden" role="status">{current === undefined ? "" : describePlace(chart, current)}</span>
+    </>
+  );
+}
+
+/** The places of the slices that are drawn. */
+const shownSlices = ({ slices }: PieChart, hidden: ReadonlySet<string>) => [...slices.keys()].filter((index) => !hidden.has(slices[index]?.key ?? ""));
+
+/** The place of a series among those that are drawn. */
+function drawnIndex(created: EChartsType, chart: Extract<Drawing, { series: unknown }>, at: number): number {
+  const drawn = (created.getOption() as { series?: readonly { id?: string }[] }).series ?? [];
+  return Math.max(drawn.findIndex(({ id }) => seriesOfId(chart, id) === at), 0);
+}
+
+/** What is nearest to a point of the canvas that has no mark, or undefined outside of the axes. */
+function placeBeside(created: EChartsType, chart: Extract<Drawing, { series: unknown }>, hidden: ReadonlySet<string>, x: number, y: number): PartPlace | undefined {
+  if (!created.containPixel("grid", [x, y])) {
+    return undefined;
+  }
+  const [place] = [created.convertFromPixel({ xAxisIndex: 0 }, x)].flat();
+  if (typeof place !== "number" || Number.isNaN(place)) {
+    return undefined;
+  }
+  const index = chart.xAxis === "category" ? Math.round(place) : nearestIndex(chart.x, place);
+  const shown = chart.series.filter(({ key }) => !hidden.has(key));
+  // Bars side by side have to be hit. Above a single one, or a stack, there is no doubt which position is meant.
+  if (chart.type === "bar" && shown.filter(({ overBars }) => !overBars).length > 1 && !chart.stacked) {
+    return undefined;
+  }
+  const series = nearestSeries(chart, hidden, index, y, (value, right) => created.convertToPixel({ yAxisIndex: right ? 1 : 0 }, value));
+  return series < 0 ? undefined : { index, series };
+}
+
+/** How far from the left a part is, for the menu that the keyboard opens. */
+function placeOnScreen(created: EChartsType | undefined, chart: Drawing, { index }: PartPlace): number {
+  if (created === undefined || chart.type === "pie") {
+    return (created?.getWidth() ?? 0) / 2;
+  }
+  const at = created.convertToPixel({ xAxisIndex: 0 }, chart.xAxis === "category" ? index : Number(chart.x[index] ?? 0));
+  return Number.isNaN(at) ? 0 : at;
 }

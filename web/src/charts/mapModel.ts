@@ -3,6 +3,7 @@ import { displayText, isNumeric, isReference, isTemporal, type ResultSet } from 
 import { assignColors, type ColorSlot, colorSlots } from "./colors";
 import { compareNumbers } from "./decimal";
 import { type Format, nullLabel } from "./format";
+import type { ChartPart } from "./part";
 import { readPlace, readPosition, type ReadPlace, type Shapes } from "./geometry";
 
 /** A place in the scale of colours for numbers, `--chart-step-1` to `--chart-step-5`. */
@@ -35,6 +36,7 @@ export interface MapChart {
   scale?: string;
   /** What people read of a place. The first one names it. */
   describe: (place: MapPlace) => readonly { label: string; value: string }[];
+  partOf: (place: MapPlace) => ChartPart;
 }
 
 export interface MapColumn {
@@ -123,6 +125,7 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
         ...shown.map(({ column, name, type }) => ({ label: name, value: written(result.value(row, column), type, name, format) })),
         { label: "Place", value: describePlace(result, row, place) },
       ],
+      partOf: ({ row }) => ({ result, rows: [row], places: [] }),
     },
   };
 }

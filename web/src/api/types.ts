@@ -607,6 +607,39 @@ export interface Place {
 /** How a text is read. What was written before there was any formatting is plain. */
 export type TextFormat = "markdown" | "plain";
 
+/** What a click on a part of a card does. Without one, it offers the next steps of a question that was made without SQL. */
+export type ClickKind = "steps" | "none" | "filter" | "dashboard" | "question" | "rows";
+
+export interface CardClick {
+  kind: ClickKind;
+  /** Where it leads. Absent also once that was deleted. */
+  dashboard_id?: string;
+  question_id?: string;
+  values?: readonly ClickValue[];
+  /** There if the target can be opened. */
+  target_name?: string;
+  /** Whether there is a target that this person cannot see. */
+  hidden?: boolean;
+  /** Whether it does all that its author wanted. */
+  works?: boolean;
+}
+
+/** Gives a filter or a parameter the value that a column of the result has in the part. */
+export interface ClickValue {
+  column: string;
+  /** The name of a filter of the same dashboard. */
+  filter?: string;
+  /** Of a filter of another one. */
+  filter_id?: string;
+  parameter?: string;
+  /** What a date stands for, if the question does not say it. */
+  period?: "day" | "week" | "month" | "quarter" | "year";
+  /** Those of the filter or the parameter, if they are there. */
+  name?: string;
+  type?: ParameterType;
+  multiple?: boolean;
+}
+
 export interface Card extends Place {
   id: string;
   kind: "question" | "text";
@@ -621,6 +654,7 @@ export interface Card extends Place {
   question?: Question;
   /** There if the question is. */
   mappings?: readonly FilterMapping[];
+  click?: CardClick;
 }
 
 export interface Dashboard extends DashboardSummary {
@@ -636,8 +670,8 @@ export type CardInput = Place & {
   /** The name of its tab in the same request. */
   tab?: string;
 } & (
-    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[] }
-    | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[] }
+    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[]; click?: CardClick }
+    | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[]; click?: CardClick }
     | { kind: "text"; body: string; format: TextFormat; title: string }
   );
 

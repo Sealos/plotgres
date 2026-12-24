@@ -4,12 +4,13 @@ import L from "leaflet";
 import { Fragment, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useTheme } from "../theme/theme";
-import { IconButton } from "../ui";
+import { Button, IconButton } from "../ui";
 import { decodePolyline } from "./geometry";
 import styles from "./Map.module.css";
 import { MapBackgroundContext, type Tiles } from "./mapBackground";
 import { MapMemoryContext } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
+import { PartContext, pointBelow } from "./part";
 import { colorReader } from "./readColors";
 
 /** The coastlines and borders of Natural Earth that come with Plotgres, as scripts/map-outlines.ts writes them. */
@@ -81,6 +82,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
   const theme = useTheme();
   const loadBackground = use(MapBackgroundContext);
   const memory = use(MapMemoryContext);
+  const handler = use(PartContext);
   const [tiles, setTiles] = useState<Tiles | null>();
   const visible = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
   /** What the details go through: all places, or those under the pointer. */
@@ -339,6 +341,9 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
             </dl>
           )}
         </div>
+        {selected !== undefined && described !== undefined && handler !== undefined && (
+          <Button onClick={(event) => { handler.choose({ ...chart.partOf(selected), label: described[0]?.value ?? "" }, pointBelow(event.currentTarget)); }}>{handler.action}</Button>
+        )}
       </div>
       <p className={styles.makers}>
         <a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>

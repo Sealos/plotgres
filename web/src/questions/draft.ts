@@ -59,11 +59,15 @@ export const redefine = (draft: BuilderDraft, definition: Definition): Pick<Buil
 });
 
 const converted = "sql-of-";
+const continued = "next-of-";
 
 /** Under which the SQL is kept that a built question was continued as. `name` is that of the question. */
 export const convertedDraftName = (name: string) => converted + name;
 
-export const isNewDraft = (name: string) => Object.values(newQuestionNames).includes(name) || name.startsWith(converted);
+/** The same for a question that goes on from a part of the result of another one. Each has its own. */
+export const nextDraftName = () => `${continued}${crypto.randomUUID()}`;
+
+export const isNewDraft = (name: string) => Object.values(newQuestionNames).includes(name) || name.startsWith(converted) || name.startsWith(continued);
 
 /** The kind of the new question at an address, or undefined if it is that of a saved one. */
 export const newKindOf = (id: string): QuestionKind | undefined =>

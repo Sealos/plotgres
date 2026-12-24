@@ -7,6 +7,7 @@ import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, 
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
 import { type ChartType, kindOf } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
+import type { ChartPart } from "./part";
 import { periodOf, periodToSummarize } from "./periods";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
@@ -102,6 +103,7 @@ export interface Slice {
   /** PostgreSQL's text, or the exact sum in "Other". */
   text: string;
   color: ColorSlot | "other";
+  part: ChartPart;
 }
 
 export interface SeriesChart {
@@ -121,6 +123,8 @@ export interface SeriesChart {
   series: readonly Series[];
   /** The first row of the result behind each position. */
   rows: readonly number[];
+  /** What a series has at a position, by its place in `series`. Undefined if there is no row. */
+  partAt: (index: number, series: number) => ChartPart | undefined;
   /** The position of the period that was not over when the query ran, if there is one. */
   goingOn: number | undefined;
   /** Names the period that begins at a position, also one that only the dates of SQL tell: "Dec 2026" and not its first day. */
@@ -153,6 +157,7 @@ export interface KpiCard {
   value: Value;
   compare: { label: string; before: Value } | undefined;
   format: Format;
+  part: ChartPart;
 }
 
 export interface PivotTable {
@@ -166,6 +171,7 @@ export interface PivotTable {
   values: readonly string[];
   /** Undefined if no row of the result belongs there. */
   cell: (row: Heading, column: Heading, value: number) => Value | undefined;
+  partAt: (row: Heading, column: Heading, value: number) => ChartPart | undefined;
   /** How far a value is from the least to the most of its column, from 0 to 1, or from zero if some are below it. Undefined without shading. */
   shade: ((text: Value | undefined, value: number) => { share: number; isBelow: boolean } | undefined) | undefined;
   /** Undefined if they would be missing something, or are not wanted. */
@@ -474,6 +480,7 @@ function prepareKpi(result: ResultSet, { series: [{ column, label }], compare, f
       value: result.value(0, column),
       compare: compare && { label: compare.name, before: result.value(0, compare.column) },
       format,
+      part: { result, rows: [0], places: [], column, label },
     },
   };
 }
@@ -567,6 +574,13 @@ function preparePivot(result: ResultSet, located: Located): PreparedChart {
         const rows = table.cells.get(row)?.get(column);
         return rows && valueFrom(rows, series[value]?.column ?? 0);
       },
+      partAt: (row, column, value) => {
+        const rows = table.cells.get(row)?.get(column);
+        return rows && {
+          result, rows, places: [x.column, ...(group === undefined ? [] : [group.column])], column: series[value]?.column ?? 0,
+          label: group === undefined ? row.label : `${row.label}, ${column.label}`,
+        };
+      },
       shade: spec.shading === true ? shadesOf(table.cells, series, valueFrom) : undefined,
       totals,
       format,
@@ -614,6 +628,8 @@ interface Points {
     color: ColorSlot | "other" | undefined;
     /** By the place in `rows`. */
     valueAt: (point: number) => Value | undefined;
+    /** The rows of the result behind that value. */
+    rowsAt: (point: number) => readonly number[];
   }[];
   /** Values of small groups that are missing in the sum of the others. */
   leftOut?: readonly Value[];
@@ -629,7 +645,7 @@ function pointsOfColumns(result: ResultSet, { spec, series }: Located): Points {
     series: series.map(({ column, label, color }) => {
       const { name = "" } = result.columns[column] ?? {};
       const key = keyOf(name);
-      return { key, name: key === `${name} 1` ? name : key, label, color, valueAt: (row) => result.value(row, column) };
+      return { key, name: key === `${name} 1` ? name : key, label, color, valueAt: (row) => result.value(row, column), rowsAt: (row) => [row] };
     }),
     notes:
       series.length < spec.series.length
@@ -680,6 +696,7 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
           label: heading.label,
           color: undefined,
           valueAt: (row: number) => (groupOf[row] === heading ? result.value(row, column) : undefined),
+          rowsAt: (row: number) => (groupOf[row] === heading ? [row] : []),
         })),
         ...(rest.length === 0
           ? []
@@ -691,6 +708,10 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
               valueAt: (row: number) => {
                 const heading = groupOf[row];
                 return heading !== undefined && small.has(heading) ? result.value(row, column) : undefined;
+              },
+              rowsAt: (row: number) => {
+                const heading = groupOf[row];
+                return heading !== undefined && small.has(heading) ? [row] : [];
               },
             }]),
       ],
@@ -724,7 +745,7 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
   if (rest.length > 0 && !stacked) {
     notes.push(`Showing the largest ${String(shown.length)} of ${plural(table.columns.length, "group", "groups")}. The table has them all.`);
   }
-  const { parts, leftOut } = stacked ? otherParts(table.rows, values, rest) : { parts: [], leftOut: [] };
+  const { parts, leftOut } = stacked ? otherParts(table.rows, values, rest, (row, heading) => table.cells.get(row)?.get(heading) ?? []) : { parts: [], leftOut: [] };
   return {
     rows: table.rows.map(({ row }) => row),
     sizes: table.rows.map((row) => [...(table.cells.get(row)?.values() ?? [])].reduce((sum, { length }) => sum + length, 0)),
@@ -740,6 +761,10 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
           const row = table.rows[point];
           return row && values.get(row)?.get(heading);
         },
+        rowsAt: (point: number) => {
+          const row = table.rows[point];
+          return (row && table.cells.get(row)?.get(heading)) ?? [];
+        },
       })),
       ...parts,
     ],
@@ -751,7 +776,10 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
  * directions, so if some values are above zero and some below, each of them have their own sum. Together, they
  * would cancel each other out, and the stack would end at the wrong height.
  */
-function otherParts(rows: readonly Heading[], values: ReadonlyMap<Heading, ReadonlyMap<Heading, Value>>, rest: readonly Heading[]) {
+function otherParts(
+  rows: readonly Heading[], values: ReadonlyMap<Heading, ReadonlyMap<Heading, Value>>, rest: readonly Heading[],
+  rowsOf: (row: Heading, group: Heading) => readonly number[],
+) {
   const small = new Set(rest);
   const leftOut: Value[] = [];
   const signed = rows.map((row) => {
@@ -767,17 +795,25 @@ function otherParts(rows: readonly Heading[], values: ReadonlyMap<Heading, Reado
   const hasBoth = signed.some(({ above, below }) => below.length > 0 && above.some((value) => toNumber(value) !== 0));
   const add = (some: readonly Value[]) => (some.length === 0 ? undefined : combineValues(some, "sum"));
   const label = others(rest.length);
-  const part = (key: string, name: string, sums: readonly (Value | undefined)[]) => ({ key, name: "", label: name, color: "other" as const, valueAt: (point: number) => sums[point] });
+  /** The rows of the groups that are in a sum. */
+  const rowsAt = (isIn: (number: number | null, hasPlaced: boolean) => boolean) => (point: number) => {
+    const row = rows[point];
+    const present = row === undefined ? [] : [...(values.get(row) ?? [])].filter(([heading]) => small.has(heading));
+    const hasPlaced = present.some(([, value]) => toNumber(value) !== null);
+    return row === undefined ? [] : present.filter(([, value]) => isIn(toNumber(value), hasPlaced)).flatMap(([heading]) => rowsOf(row, heading));
+  };
+  const part = (key: string, name: string, sums: readonly (Value | undefined)[], isIn: Parameters<typeof rowsAt>[0]) =>
+    ({ key, name: "", label: name, color: "other" as const, valueAt: (point: number) => sums[point], rowsAt: rowsAt(isIn) });
   // Where no value has a position, what is left says why.
   const ofAll = signed.map(({ present, placed }) => add(placed.length > 0 ? placed : present));
   const parts = rest.length === 0
     ? []
     : hasBoth
       ? [
-          part("other", `${label}, above zero`, signed.map(({ present, placed, above }) => add(placed.length > 0 ? above : present))),
-          part("other below", `${label}, below zero`, signed.map(({ below }) => add(below))),
+          part("other", `${label}, above zero`, signed.map(({ present, placed, above }) => add(placed.length > 0 ? above : present)), (number, hasPlaced) => (hasPlaced ? number !== null && number >= 0 : true)),
+          part("other below", `${label}, below zero`, signed.map(({ below }) => add(below)), (number) => number !== null && number < 0),
         ]
-      : [part("other", label, ofAll)];
+      : [part("other", label, ofAll, (number, hasPlaced) => !hasPlaced || number !== null)];
   return { parts, leftOut };
 }
 
@@ -1043,40 +1079,47 @@ function prepareSeries(result: ResultSet, located: Located, chosen: SeriesChart[
   const latest = isWhole ? latestRow(result, xColumn, moment) : undefined;
   const latestText = latest === undefined ? null : result.value(latest, xColumn);
   const latestAt = latestText === null ? -1 : order.findIndex((point) => texts[point] === latestText);
-  return {
-    state: "ready",
-    notes,
-    ...(advice === undefined ? {} : { advice }),
-    chart: {
-      type,
-      stacked,
-      goingOn: goingOn < 0 ? undefined : goingOn,
-      periodText: (index) => {
-        const text = texts[order[index] ?? -1] ?? null;
-        return text === null ? nullLabel : writeStart(text, period);
-      },
-      latest: latestAt < 0 ? undefined : latestAt,
-      summarizeFor,
-      xAxis,
-      xLabel: xName,
-      x,
-      keepWhole: isTemporal(xType) || isNumeric(xType),
-      areDays: xAxis === "time" && areDays(rows.map((row) => result.value(row, xColumn)), xType),
-      overTime: isTemporal(xType) && isAscending(order.map((point) => texts[point] ?? null)),
-      xText: (index) => {
-        const point = order[index] ?? -1;
-        return (xAxis === "number" ? texts : namesOf())[point] ?? nullLabel;
-      },
-      series,
-      rows,
-      labels: spec.labels === true,
-      goals: goals.goals,
-      legend: spec.legend !== false,
-      titles: { x: spec.xTitle ?? "", ...axisTitles(series, spec.yTitle ?? "", spec.right?.title ?? "") },
-      limits: limitsOf(spec, type, goals.goals),
-      format,
+  const chart: SeriesChart = {
+    type,
+    stacked,
+    goingOn: goingOn < 0 ? undefined : goingOn,
+    periodText: (index) => {
+      const text = texts[order[index] ?? -1] ?? null;
+      return text === null ? nullLabel : writeStart(text, period);
     },
+    latest: latestAt < 0 ? undefined : latestAt,
+    summarizeFor,
+    xAxis,
+    xLabel: xName,
+    x,
+    keepWhole: isTemporal(xType) || isNumeric(xType),
+    areDays: xAxis === "time" && areDays(rows.map((row) => result.value(row, xColumn)), xType),
+    overTime: isTemporal(xType) && isAscending(order.map((point) => texts[point] ?? null)),
+    xText: (index) => {
+      const point = order[index] ?? -1;
+      return (xAxis === "number" ? texts : namesOf())[point] ?? nullLabel;
+    },
+    series,
+    rows,
+    partAt: (index, at) => {
+      const [point, from] = [order[index], points.series[at]];
+      const own = point === undefined || from === undefined ? [] : from.rowsAt(point);
+      return own.length === 0 || from === undefined ? undefined : {
+        result,
+        rows: own,
+        places: [xColumn, ...(group === undefined ? [] : [group.column])],
+        column: located.series[group === undefined ? at : 0]?.column ?? 0,
+        label: `${chart.xText(index)}${group === undefined ? "" : `, ${from.label}`}`,
+      };
+    },
+    labels: spec.labels === true,
+    goals: goals.goals,
+    legend: spec.legend !== false,
+    titles: { x: spec.xTitle ?? "", ...axisTitles(series, spec.yTitle ?? "", spec.right?.title ?? "") },
+    limits: limitsOf(spec, type, goals.goals),
+    format,
   };
+  return { state: "ready", notes, ...(advice === undefined ? {} : { advice }), chart };
 }
 
 const writeStart = (text: string, period: Period | undefined) => `${period === "week" ? "the week of " : ""}${writePeriod(text, period)}`;
@@ -1169,7 +1212,7 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
     const name = texts[row] ?? null;
     const kind = name === null ? "null" : `text ${name}`;
     const key = keyOf(kind);
-    return text === null || value === null ? [] : [{ key, name: key === `${kind} 1` ? nameOf(name) : key, label, value, text }];
+    return text === null || value === null ? [] : [{ key, name: key === `${kind} 1` ? nameOf(name) : key, label, value, text, row }];
   });
   if (parts.some(({ value }) => value < 0)) {
     return incompatible(`A pie cannot show negative values, and "${valueName}" has some. A bar chart can.`);
@@ -1185,7 +1228,8 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
   const most = parts.length > colorSlots.length ? colorSlots.length - 1 : parts.length;
   const shown = parts.slice(0, most);
   const colors = assignColors(shown.map(({ name }) => name), known);
-  const slices: Slice[] = shown.map(({ key, label, value, text }, index) => ({ key, label, value, text, color: colors[index] ?? "other" }));
+  const partOf = (rows: readonly number[], label: string): ChartPart => ({ result, rows, places: [x.column], column: valueColumn, label });
+  const slices: Slice[] = shown.map(({ key, label, value, text, row }, index) => ({ key, label, value, text, color: colors[index] ?? "other", part: partOf([row], label) }));
   const rest = parts.slice(most);
   if (rest.length > 0) {
     slices.push({
@@ -1194,6 +1238,7 @@ function preparePie(result: ResultSet, { spec, series, x, format, known }: Locat
       value: rest.reduce((sum, part) => sum + part.value, 0),
       text: combineValues(rest.map(({ text }) => text), "sum") ?? "",
       color: "other",
+      part: partOf(rest.map(({ row }) => row), others(rest.length)),
     });
   }
   return { state: "ready", notes, chart: { type: "pie", slices, labels: spec.labels === true, format } };

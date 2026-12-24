@@ -84,6 +84,37 @@ it("keeps the filters in the part of the address that nobody gets", async () => 
   expect(readAddress(window.location.hash)).toEqual({ token: "the-token", values: { city: ["Rome & more"] } });
 });
 
+it("filters the page with a click, only with filters that can be changed here", async () => {
+  // Without a layout, a table has no cells.
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(900);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
+  for (const [size, value] of [["clientWidth", 900], ["clientHeight", 600], ["scrollWidth", 9000], ["scrollHeight", 9000]] as const) {
+    vi.spyOn(Element.prototype, size, "get").mockReturnValue(value);
+  }
+  const clicked = (filter: string) => ({ "GET /api/public/dashboard": () => Response.json({ ...dashboard, cards: [{ ...card, click: { values: [{ column: "n", filter }] } }] }) });
+  const { sent, unmount } = open({ ...clicked("city"), [run]: () => ndjson([columnsLine(["n", "text"]), ["Oslo"], ["Rome"], { row_count: 2, truncated: false }]) });
+  const press = (name: string) => {
+    fireEvent.mouseDown(screen.getByRole("gridcell", { name }));
+    fireEvent.click(screen.getByRole("gridcell", { name }));
+  };
+  await screen.findByRole("gridcell", { name: "Oslo" });
+  press("Oslo");
+  await waitFor(() => { expect(sent(run)).toEqual([{ version: 4, filters: {} }, { version: 4, filters: { city: "Oslo" } }]); });
+  expect(readAddress(window.location.hash).values).toEqual({ city: ["Oslo"] });
+  await screen.findByRole("gridcell", { name: "Oslo" });
+  press("Oslo");
+  await waitFor(() => { expect(sent(run)).toHaveLength(3); });
+  expect(JSON.stringify(sent(run)[2])).not.toContain("Oslo");
+  unmount();
+
+  // The server sends no such click. If it did, the page would do nothing with it.
+  const other = open({ ...clicked("customer"), [run]: () => ndjson([columnsLine(["n", "text"]), ["Oslo"], ["Rome"], { row_count: 2, truncated: false }]) });
+  await screen.findByRole("gridcell", { name: "Oslo" });
+  press("Oslo");
+  expect(readAddress(window.location.hash).values).toEqual({});
+  expect(other.sent(run)).toHaveLength(1);
+});
+
 it("shows a filter that the link does not let change, and never sends a value for it", async () => {
   const country = { name: "country", label: "Country", type: "text" as const, default_value: "Italy", required: false, fixed: true };
   const { sent } = open({

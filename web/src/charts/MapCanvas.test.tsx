@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
+import { resultFromColumns } from "../results/resultSet";
 import { serve } from "../test/server";
 import { Icon } from "../ui";
 import { askOnce, MapBackgroundContext, readMakers } from "./mapBackground";
@@ -8,7 +9,7 @@ import MapCanvas from "./MapCanvas";
 import { MapMemoryContext, rememberMaps } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
 
-const chart: MapChart = { type: "map", places: [], series: [], describe: () => [] };
+const chart: MapChart = { type: "map", places: [], series: [], describe: () => [], partOf: () => ({ result: resultFromColumns([], []), rows: [], places: [] }) };
 const show = () => <MapCanvas chart={chart} hidden={new Set()} label="Stores" />;
 
 it("puts something between the makers of the pictures", async () => {

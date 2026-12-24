@@ -6,6 +6,7 @@ import type { PeriodDays } from "../sql/periods";
 import { fromSeveral, readList, type SentValue, toSentValue, toSeveral, writeList } from "../sql/several";
 import type { EditedCard } from "./cards";
 import { nameOf } from "./CardFrame";
+import { withFilterNamed } from "./clicks";
 
 type Mapped = Pick<Card, "status" | "question" | "mappings">;
 
@@ -230,11 +231,11 @@ export function putFilter({ filters, cards }: FilterState, filter: Filter, chose
       return [...kept, ...names.filter(isChosen).map((parameter) => ({ parameter, filter: filter.name }))]
         // As the server sorts them, so that no change is no change.
         .sort((a, b) => (a.parameter < b.parameter ? -1 : 1));
-    }),
+    }).map((card) => (before === undefined ? card : withFilterNamed(card, before, filter.name))),
   };
 }
 
 export const removeFilter = ({ filters, cards }: FilterState, name: string): FilterState => ({
   filters: filters.filter((filter) => filter.name !== name).map((filter) => dependingOn(filter, name, undefined)),
-  cards: remap(cards, (_, mappings) => mappings.filter(({ filter }) => filter !== name)),
+  cards: remap(cards, (_, mappings) => mappings.filter(({ filter }) => filter !== name)).map((card) => withFilterNamed(card, name, undefined)),
 });

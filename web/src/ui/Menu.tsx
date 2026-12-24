@@ -4,7 +4,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
   use,
+  useEffect,
   useId,
+  useRef,
   useState,
 } from "react";
 
@@ -20,6 +22,36 @@ export interface MenuTriggerProps {
   "aria-expanded": boolean;
   style: CSSProperties;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+}
+
+const itemsOf = (menu: HTMLElement | null) => [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
+
+/** What the keys do in every menu. */
+function moveInMenu(event: KeyboardEvent, menu: HTMLElement | null, close: () => void) {
+  const all = itemsOf(menu);
+  const current = all.indexOf(document.activeElement as HTMLElement);
+  let next: HTMLElement | undefined;
+  if (event.key === "ArrowDown") {
+    next = all[(current + 1) % all.length];
+  } else if (event.key === "ArrowUp") {
+    next = all.at(current <= 0 ? -1 : current - 1);
+  } else if (event.key === "Home") {
+    next = all[0];
+  } else if (event.key === "End") {
+    next = all.at(-1);
+  } else if (event.key === "Tab") {
+    close();
+    return;
+  } else if (/^\S$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const letter = event.key.toLowerCase();
+    next = [...all.slice(current + 1), ...all.slice(0, current + 1)].find((item) =>
+      item.textContent.trim().toLowerCase().startsWith(letter),
+    );
+  } else {
+    return;
+  }
+  event.preventDefault();
+  next?.focus();
 }
 
 interface MenuProps {
@@ -41,34 +73,7 @@ export function Menu({ label, trigger, children }: MenuProps) {
   const close = () => {
     menu()?.togglePopover(false);
   };
-  const items = () => [...(menu()?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
-
-  function move(event: KeyboardEvent) {
-    const all = items();
-    const current = all.indexOf(document.activeElement as HTMLElement);
-    let next: HTMLElement | undefined;
-    if (event.key === "ArrowDown") {
-      next = all[(current + 1) % all.length];
-    } else if (event.key === "ArrowUp") {
-      next = all.at(current <= 0 ? -1 : current - 1);
-    } else if (event.key === "Home") {
-      next = all[0];
-    } else if (event.key === "End") {
-      next = all.at(-1);
-    } else if (event.key === "Tab") {
-      close();
-      return;
-    } else if (/^\S$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      const letter = event.key.toLowerCase();
-      next = [...all.slice(current + 1), ...all.slice(0, current + 1)].find((item) =>
-        item.textContent.trim().toLowerCase().startsWith(letter),
-      );
-    } else {
-      return;
-    }
-    event.preventDefault();
-    next?.focus();
-  }
+  const move = (event: KeyboardEvent) => { moveInMenu(event, menu(), close); };
 
   return (
     <>
@@ -96,13 +101,56 @@ export function Menu({ label, trigger, children }: MenuProps) {
           const isOpen = event.newState === "open";
           setOpen(isOpen);
           if (isOpen) {
-            items()[0]?.focus();
+            itemsOf(menu())[0]?.focus();
           }
         }}
       >
         <CloseMenu value={close}>{children}</CloseMenu>
       </div>
     </>
+  );
+}
+
+interface MenuAtProps {
+  label: string;
+  /** Where somebody pressed, in the window. On a phone, the menu is at the lower edge. */
+  at: { x: number; y: number };
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** A menu without a button, for what was pressed on a drawing. It opens at once, and the browser returns the focus. */
+export function MenuAt({ label, at, onClose, children }: MenuAtProps) {
+  const menu = useRef<HTMLDivElement>(null);
+  const close = () => { menu.current?.togglePopover(false); };
+  useEffect(() => {
+    const element = menu.current;
+    if (element === null) {
+      return;
+    }
+    element.togglePopover(true);
+    const { width, height } = element.getBoundingClientRect();
+    const fit = (start: number, size: number, room: number) => `${String(Math.max(8, Math.min(start, room - size - 8)))}px`;
+    element.style.setProperty("--menu-x", fit(at.x, width, window.innerWidth));
+    element.style.setProperty("--menu-y", fit(at.y + 4, height, window.innerHeight));
+    itemsOf(element)[0]?.focus();
+  }, [at]);
+  return (
+    <div
+      ref={menu}
+      role="menu"
+      aria-label={label}
+      popover="auto"
+      className={cx(styles.menu, styles.at)}
+      onKeyDown={(event) => { moveInMenu(event, menu.current, close); }}
+      onToggle={(event) => {
+        if (event.newState === "closed") {
+          onClose();
+        }
+      }}
+    >
+      <CloseMenu value={close}>{children}</CloseMenu>
+    </div>
   );
 }
 
