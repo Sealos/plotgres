@@ -11,7 +11,7 @@ import { useSession } from "../session/session";
 import { MenuAt, MenuItem, useToast } from "../ui";
 import styles from "./NextSteps.module.css";
 import { type AskedQuestion, draftOf, groupColumns, isSummarized, nameOfStep, type NextStep, valuesThen } from "./steps";
-import { groupsOf, labelOfPart, type PartGroup } from "./values";
+import { groupsOf, labelOfPart, type PartGroup } from "../charts/partValues";
 
 const RowsBehind = lazy(async () => ({ default: (await import("./RowsBehind")).RowsBehind }));
 

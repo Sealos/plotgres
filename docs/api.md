@@ -43,7 +43,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/{id}/column-values` | editor | `sql` |
 | `GET /api/imports/sources`, `POST /api/imports/preview`, `POST /api/imports` | administrator | |
 | `GET /api/connections/{id}/foreign-servers`, `POST .../sql`, `POST .../check` | administrator | |
-| `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../json-keys` | editor | `explore` |
+| `POST /api/connections/{id}/builder/compile`, `.../choices`, `.../steps`, `.../json-keys` | editor | `explore` |
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any. Private ones only for their owner and administrators, here and below | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
@@ -284,9 +284,24 @@ The `status` of a card is `ready`, `no_access`, `question_archived` or `question
 
 To save a dashboard, send all `tabs`. One without an `id`, or whose `id` is gone, is new. Those that are left out of the list are removed. If `tabs` is absent, they stay as they are. A card says its `tab` with the name that it has in the same request. An existing card that leaves it out stays where it is. A new one, and one whose tab is removed, goes to the first tab. A name that is there twice, or a card on a tab that is not there, is 422 `invalid_tab`.
 
+### Clicks
+
+`click` of a card with a question says what a click on a part of its chart does. Without it, the card offers the next steps of a question that was made without SQL. [ADR 46](adr/0046-going-deeper-with-a-click.md) has the reasons.
+
+```json
+{"kind": "dashboard", "dashboard_id": "0f3c…", "values": [{"column": "country", "filter_id": "7b1d…"}, {"column": "month", "filter_id": "91aa…", "period": "month"}]}
+```
+
+- `kind` is `steps`, which is how every card begins, `none`, `rows`, which shows the rows behind the part, `filter`, `dashboard` with a `dashboard_id`, or `question` with a `question_id`. `rows` needs a question that is `builder`, and `explore` on its connection.
+- `values` has at most 20. Each names a `column` of the result, and what gets its value: `filter`, the name of a filter of this dashboard in the same request, for the kind `filter`; `filter_id` for `dashboard`; and `parameter` for `question`. `period` says what a date stands for, `day`, `week`, `month`, `quarter` or `year`, for a filter of the type `period` if the question does not say it.
+- An existing card that leaves `click` out keeps what it has. To take it away, send `{"kind": "steps"}`.
+- What does not fit is 422 `invalid_click`. A target that does not exist and one that the user cannot see give the same answer. It is 409 `private_target` if others can open the dashboard and not the target.
+- In answers, `works` is there if a click does all that its author wanted, and then each value has the `name`, the `type` and `multiple` of what it sets, and `target_name` is the name of the target. With `hidden`, there is a target that the user cannot see. Viewers get only clicks that work for them.
+- Visitors of public links and of other sites get only `{"values": [{"column", "filter", "period"}]}`, and only if they can change each of these filters.
+
 ### Copies
 
-`POST /api/dashboards/{id}/copy` takes a `name`, a `folder_id`, which can be `personal`, and `with_questions`. It answers with 201, the `id` and the `name` of the copy, and with what is not in it: `cards_left_out`, `lists_left_out`, which are lists of values whose source the user may not use, and `questions_shared`, which are questions that the user may not copy. It is 409 `private_question` if a private question would be on a dashboard that somebody else can see. [ADR 37](adr/0037-richer-dashboards.md) has the rules.
+`POST /api/dashboards/{id}/copy` takes a `name`, a `folder_id`, which can be `personal`, and `with_questions`. It answers with 201, the `id` and the `name` of the copy, and with what is not in it: `cards_left_out`, `lists_left_out`, which are lists of values whose source the user may not use, `clicks_left_out`, which are [clicks](#clicks) that lead to what the copy cannot lead to, and `questions_shared`, which are questions that the user may not copy. It is 409 `private_question` if a private question would be on a dashboard that somebody else can see. [ADR 37](adr/0037-richer-dashboards.md) has the rules.
 
 ### Filters
 
@@ -431,10 +446,12 @@ A question has the `kind` `sql`, with its `sql`, or `builder`, with a `definitio
 - `each_element` in a column makes a group for each value of a list. `fill_periods` in the definition adds the periods without rows between two that have some and are at most 1,000 periods apart, if all periods and groups together are at most a million. It does nothing unless exactly one column has a `time_bucket` and another one an `aggregate`.
 - The definition is compiled against what the role of the connection can read. A question that does not work is not saved: 422 `invalid_definition` says why. This is not checked again if a change keeps the connection, the definition and the parameters, such as a new name. One that stops working, because a table or a column is gone, can still be read and gets the same error when it runs. Only someone with `explore` is told the names.
 - People with `view` get neither the definition nor the SQL.
+- `run` and `export` under `/api/connections/{id}/builder` take `behind` for the rows of which a part of the result is made: `{"groups": [{"column": 0, "values": ["2026-07-01 00:00:00+00"]}, {"column": 1, "empty": true}]}`. `column` is a position in the columns of the definition, from 0, and has to be one that forms groups. `values` are at most 1,000, as the result has them, and `empty` is the group of NULL. Groups that are not named can have any value. The answer has every column of the tables. `run` sends at most 1,000 rows, and `export` as many as every export.
 
 The routes under `/api/connections/{id}/builder` are for definitions that are not saved. The first two take `{"definition", "parameters"}`, and a `question_id` for changes of a saved question, which cannot read itself.
 
 - `compile` answers with the `sql`, the names of the `columns` and `warnings`. If something is wrong, `sql` is null and `problems` has each `message` with its `part`, such as `filters[2].operands[0]`.
+- `steps` also takes `behind`, a part of the result, and answers with `steps`: definitions that go on from it. Each has a `kind`. `finer` has the `time_bucket` that it uses, `split` the column in `split_by`, and `only` the `column` whose value it fixes, as a position in the columns from 0. All have a `definition` with ordinary filters.
 - `choices` answers with suggested `joins` along foreign keys, and for foreign tables also by names and types, then with an empty `foreign_key`, `multiplying_joins`, the positions of present joins that can repeat rows, and with the operators, calculations and time periods for each type: `types` by the `type_oid` of a column, `json_types` for values inside JSON, and `rows` for calculations without a column. If the definition reads another question, `source` has its `name`, and its result as a `table` with `types`, as in the schema. The name of that table is the identifier of the question.
 - `json-keys` takes `{"schema", "table", "column", "path"}` and answers with the `keys` that some of the rows have there, among those that the person may see. It looks at up to 1,000 rows, for at most five seconds, and stores nothing. `rows` is how many it saw. Each key has its `types`, the number of `rows` that have it, and `values`, how many are not null. `read_as` is the type that at least 95 of 100 values fit, or `text`, and `unfit` has for each other type how many values would be empty. The column must be `json` or `jsonb`.
 - `run` and `export` take `{"definition", "parameters", "values"}` and answer as the routes for SQL do.

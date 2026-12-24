@@ -51,6 +51,7 @@ A value goes into the address of the page, like one that somebody typed, and is 
 - For a group of each element of a list, a row counts if its list has the element.
 - The filters of the question stay, with the values that the card had. They are in parentheses if one of them is enough.
 - **It is the group that counts**, also for a running total or a share: these are the rows of July, and not of all months before it.
+- **The history has the query with `{{clicked_1}}` in the place of the value**, because a value that somebody pressed can be a name or an address. The history has no values of parameters either.
 - At most 1,000 rows are shown. The table says if there are more, and the file has them all, up to the limits of an export.
 
 **It needs the level `explore`**, as the preview of a table does, whatever the card says. The rows have columns that no question shows, such as the address of a customer. A viewer would see them because of a click that an editor did not think through. Whoever wants to show rows to everybody makes a question that lists them, with the columns that are meant for it, and opens that with the value.

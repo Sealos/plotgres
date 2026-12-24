@@ -73,6 +73,7 @@ export default function ChartCanvas({ chart, hidden, averaged }: ChartCanvasProp
     latest.current = (place, at) => {
       const part = place && partOfPlace(chart, place);
       if (part !== undefined) {
+        instance.current?.dispatchAction({ type: "hideTip" });
         handler?.choose(part, at);
       }
     };
@@ -102,18 +103,24 @@ export default function ChartCanvas({ chart, hidden, averaged }: ChartCanvasProp
         : chart.type === "line" || chart.type === "area" ? placeBeside(created, chart, hidden, x, y) : { index: dataIndex, series: seriesOfId(chart, seriesId) };
       latest.current?.(place, { x: left + x, y: top + y });
     };
+    /** A line is too thin to say by itself that it can be pressed. */
+    const point = ({ offsetX, offsetY }: { offsetX: number; offsetY: number }) => {
+      if (chart.type !== "pie" && chart.type !== "scatter" && placeBeside(created, chart, hidden, offsetX, offsetY) !== undefined) {
+        canvas.setCursorStyle("pointer");
+      }
+    };
     const canvas = created.getZr();
+    canvas.on("mousemove", point);
     canvas.on("click", press);
     created.on("click", pressMark);
     return () => {
+      canvas.off("mousemove", point);
       canvas.off("click", press);
       created.off("click", pressMark);
     };
   }, [chart, hidden, isActive]);
 
-  if (!isActive) {
-    return <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
-  }
+  const canvas = <div ref={container} role="img" aria-label={describeChart(chart, hidden)} className={styles.canvas} />;
   /** Shows the tooltip of a part, as pointing at it does. */
   const show = (place: PartPlace | undefined) => {
     const created = instance.current;
@@ -139,21 +146,16 @@ export default function ChartCanvas({ chart, hidden, averaged }: ChartCanvasProp
       latest.current?.(current, { x: left + placeOnScreen(instance.current, chart, current), y: top + Math.min(height / 3, 80) });
     }
   };
+  // The same elements with and without parts, because the drawing lives in one of them.
   return (
-    <>
-      <div
-        ref={container}
-        role="application"
-        aria-roledescription="chart"
-        aria-label={`${describeChart(chart, hidden)} The arrow keys go through its parts, and Enter does: ${handler.action}.`}
-        tabIndex={0}
-        className={styles.canvas}
-        data-parts
-        onKeyDown={onKeyDown}
-        onBlur={() => { show(undefined); }}
-      />
-      <span className="visually-hidden" role="status">{current === undefined ? "" : describePlace(chart, current)}</span>
-    </>
+    <div
+      className={styles.canvas}
+      data-parts={isActive || undefined}
+      {...(isActive ? { role: "application", "aria-roledescription": "parts of a chart", "aria-label": `Parts of the chart. The arrow keys go through them, and Enter does this: ${handler.action}.`, tabIndex: 0, onKeyDown, onBlur: () => { show(undefined); } } : {})}
+    >
+      {canvas}
+      {isActive && <span className="visually-hidden" role="status">{current === undefined ? "" : describePlace(chart, current)}</span>}
+    </div>
   );
 }
 

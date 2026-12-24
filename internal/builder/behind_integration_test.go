@@ -4,6 +4,7 @@ package builder
 
 import (
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -49,14 +50,23 @@ func idsBehind(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition, p
 	}
 	bound := ids(statement.SQL, statement.Values)
 	if len(values) == len(d.Parameters) {
-		sql, texts := question(t, query.SQL(), values)
+		all := maps.Clone(values)
+		if all == nil {
+			all = map[string]string{}
+		}
+		for _, g := range part.Groups {
+			for _, value := range g.Values {
+				all[fmt.Sprintf("clicked_%d", len(all)-len(values)+1)] = value
+			}
+		}
+		sql, texts := question(t, query.SQL(), all)
 		if shown := ids(sql, texts); !slices.Equal(shown, bound) {
 			t.Errorf("the SQL that people see gives %v, and what runs %v:\n%s", shown, bound, query.SQL())
 		}
 	}
 	for _, g := range part.Groups {
 		for _, value := range g.Values {
-			if len(value) > 3 && strings.Contains(statement.SQL, value) {
+			if len(value) > 4 && strings.Contains(statement.SQL+query.SQL(), value) {
 				t.Errorf("%q is a part of the SQL: %s", value, statement.SQL)
 			}
 		}

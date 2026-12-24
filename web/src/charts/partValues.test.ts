@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { ClickValue } from "../api/types";
-import type { ChartPart } from "../charts/part";
-import { prepareChart } from "../charts/model";
-import type { ChartSpec } from "../charts/model";
 import { type ResultColumn, resultFromColumns, type ResultSet, type Value } from "../results/resultSet";
-import { addressWith, clickedValues, daysFrom, groupsOf, labelOfPart, valueText } from "./values";
+import { type ChartSpec, prepareChart } from "./model";
+import type { ChartPart } from "./part";
+import { addressWith, clickedValues, daysFrom, groupsOf, labelOfPart, valueText } from "./partValues";
 
 const column = (name: string, type = "text", changes: Partial<ResultColumn> = {}): ResultColumn => ({ name, type, ...changes });
 const rowsOf = (columns: readonly ResultColumn[], rows: readonly (readonly Value[])[]) => resultFromColumns(columns, columns.map((_, index) => rows.map((row) => row[index] ?? null)));

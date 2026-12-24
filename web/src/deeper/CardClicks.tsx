@@ -10,7 +10,7 @@ import { toSentValue } from "../sql/several";
 import { useToast } from "../ui";
 import { type Chosen, NextSteps } from "./NextSteps";
 import { askedQuestion } from "./steps";
-import { addressWith, clickedValues, labelOfPart } from "./values";
+import { addressWith, clickedValues, labelOfPart } from "../charts/partValues";
 
 /** The values that filters get, by their names. An empty list takes a filter out. */
 export type FilterChange = Readonly<Record<string, readonly string[]>>;
@@ -30,6 +30,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
   const toast = useToast();
   const navigate = usePageNavigate();
   const [chosen, setChosen] = useState<Chosen & { key: number }>();
+  const [said, setSaid] = useState("");
   const kind = click?.kind ?? "steps";
   // Only a courtesy: the server decides who may see the rows of a table.
   const canExplore = question?.kind === "builder" && canEdit("builder", question.access);
@@ -58,7 +59,8 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
     const { values: given } = found;
     if (kind === "filter") {
       const label = labelOfPart(part, []);
-      toast("success", onFilter(given) === "set" ? `Filtered by ${label}. The same again takes the filter out.` : "The filter is out again.");
+      // Whoever sees the page sees the filter change.
+      setSaid(onFilter(given) === "set" ? `Filtered by ${label}. The same again takes the filter out.` : "The filter is out again.");
       return;
     }
     void navigate(addressWith(kind === "dashboard" ? `/dashboards/${click?.dashboard_id ?? ""}` : `/questions/${click?.question_id ?? ""}`, given));
@@ -73,6 +75,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
   return (
     <PartContext value={handler}>
       {children}
+      <span className="visually-hidden" role="status">{said}</span>
       {chosen !== undefined && <NextSteps key={chosen.key} chosen={chosen} onClose={() => { setChosen(undefined); }} />}
     </PartContext>
   );

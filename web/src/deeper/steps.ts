@@ -6,7 +6,7 @@ import { type NamedChartSpec, toChartSpec } from "../questions/visualization";
 import { isDate, type PeriodDays } from "../sql/periods";
 import { fromSentValue, type SentValue } from "../sql/several";
 import type { Period } from "../results/resultSet";
-import { valueText } from "./values";
+import { valueText } from "../charts/partValues";
 
 /** A question made without SQL whose result is on the screen, with the values that it was asked with. */
 export interface AskedQuestion {

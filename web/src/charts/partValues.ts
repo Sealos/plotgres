@@ -3,10 +3,10 @@
  * reasons. Where the rows of the part do not tell it exactly, there is a sentence that says so, and never a guess.
  */
 import type { ClickValue } from "../api/types";
-import type { ChartPart } from "../charts/part";
 import { writePeriod } from "../results/readable";
 import { displayText, headingOf, isTemporal, type Period, type ResultSet, type Value } from "../results/resultSet";
 import { problemWithValue } from "../sql/parameters";
+import type { ChartPart } from "./part";
 
 /** What a column of the definition has in a part, as the server takes it. */
 export interface PartGroup {

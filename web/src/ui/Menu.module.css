@@ -33,6 +33,10 @@
   overflow-y: auto;
 }
 
+.at:focus {
+  outline: none;
+}
+
 @media (width < 48rem) {
   .at {
     inset: auto 0 0;

@@ -129,18 +129,31 @@ export function MenuAt({ label, at, onClose, children }: MenuAtProps) {
       return;
     }
     element.togglePopover(true);
-    const { width, height } = element.getBoundingClientRect();
     const fit = (start: number, size: number, room: number) => `${String(Math.max(8, Math.min(start, room - size - 8)))}px`;
-    element.style.setProperty("--menu-x", fit(at.x, width, window.innerWidth));
-    element.style.setProperty("--menu-y", fit(at.y + 4, height, window.innerHeight));
-    itemsOf(element)[0]?.focus();
+    const place = () => {
+      element.style.setProperty("--menu-x", fit(at.x, element.offsetWidth, window.innerWidth));
+      element.style.setProperty("--menu-y", fit(at.y + 4, element.offsetHeight, window.innerHeight));
+    };
+    place();
+    // Its items can come later.
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    element.focus();
+    return () => { observer.disconnect(); };
   }, [at]);
+  // Until there is an item, the menu itself has the focus.
+  useEffect(() => {
+    if (menu.current !== null && document.activeElement === menu.current) {
+      itemsOf(menu.current)[0]?.focus();
+    }
+  });
   return (
     <div
       ref={menu}
       role="menu"
       aria-label={label}
       popover="auto"
+      tabIndex={-1}
       className={cx(styles.menu, styles.at)}
       onKeyDown={(event) => { moveInMenu(event, menu.current, close); }}
       onToggle={(event) => {

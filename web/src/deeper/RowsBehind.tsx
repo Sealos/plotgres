@@ -11,7 +11,7 @@ import { resultOf } from "../workspace/execution";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./NextSteps.module.css";
 import type { AskedQuestion } from "./steps";
-import type { PartGroup } from "./values";
+import type { PartGroup } from "../charts/partValues";
 
 /** As many as the server sends to the screen, see behindRows in internal/runs. */
 const mostRows = 1000;

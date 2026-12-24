@@ -15,25 +15,50 @@ import (
 
 func clickTo(kind string, changes ...any) object { return with(object{"kind": kind}, changes...) }
 
-// setClick changes what a click on the first card does, and nothing else.
+// setClick changes what a click on the first card with a question does, and nothing else.
 func (p *person) setClick(board string, click any) answer {
 	p.a.t.Helper()
 	dashboard := p.open("dashboards", board)
-	cards := []object{}
-	for i, card := range cardsOf(dashboard) {
+	cards, isSet := []object{}, false
+	for _, card := range cardsOf(dashboard) {
 		kept := keep(card)
-		if i == 0 {
-			kept["click"] = click
+		if card["kind"] == "question" && !isSet {
+			kept["click"], isSet = click, true
 		}
 		cards = append(cards, kept)
 	}
 	return p.send("PUT", "/api/dashboards/"+board, object{"name": dashboard["name"], "description": dashboard["description"], "refresh_seconds": dashboard["refresh_seconds"], "version": dashboard["version"], "cards": cards})
 }
 
-// clickOf is what somebody reads of the click of the first card.
+// clickOf is what somebody reads of the click of that card.
 func (p *person) clickOf(board string) any {
 	p.a.t.Helper()
-	return cardsOf(p.open("dashboards", board))[0]["click"]
+	for _, card := range cardsOf(p.open("dashboards", board)) {
+		if card["kind"] == "question" {
+			return card["click"]
+		}
+	}
+	return nil
+}
+
+// The other product knows nothing of what a click does here.
+func TestImportKeepsClicks(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	board := itemOf(t, o.run(a.admin, nil), "dashboards", "Shop today")["local_id"].(string)
+	first := filtersOf(a.admin.open("dashboards", board))[0]["name"]
+	a.admin.setClick(board, clickTo("filter", "values", []object{{"column": "x", "filter": first}})).want(http.StatusOK)
+	before := encoded(t, a.admin.clickOf(board))
+	o.replace("/api/dashboards/1", `"Shop today"`, `"Shop now"`)
+	id := itemOf(t, o.run(a.admin, nil), "dashboards", "Shop now")["id"]
+	wantAction(t, o.run(a.admin, object{"overwrite": []object{{"kind": "dashboard", "id": id}}}), "dashboards", "Shop now", "update")
+	if name := a.admin.open("dashboards", board)["name"]; name != "Shop now" {
+		t.Fatalf("the dashboard is still %v", name)
+	}
+	if after := encoded(t, a.admin.clickOf(board)); after != before || !strings.Contains(after, `"works":true`) {
+		t.Errorf("the click was %s, and is %s", before, after)
+	}
 }
 
 func TestClicksOfCards(t *testing.T) {
@@ -438,7 +463,7 @@ func TestRowsBehindAValue(t *testing.T) {
 	if strings.Join(shown, "\n") != want || want == "" {
 		t.Errorf("the rows are %v, want %s", shown, want)
 	}
-	if last := author.history("/api/executions")[0]; last["question"] != nil || !strings.Contains(last["sql"].(string), `AND date_trunc('month', made_at) = '2026-02-01 00:00:00+00'`) {
+	if last := author.history("/api/executions")[0]; last["question"] != nil || !strings.Contains(last["sql"].(string), `AND date_trunc('month', made_at) = {{clicked_1}}`) || strings.Contains(last["sql"].(string), "2026-02") {
 		t.Errorf("the history has %v", last)
 	}
 	file := author.send("POST", path+"export", body).want(http.StatusOK).body

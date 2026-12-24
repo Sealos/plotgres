@@ -85,6 +85,13 @@ func (b *compiler) behind(d Definition) []any {
 		return nil
 	}
 	var parts []any
+	written := 0
+	// The history has the SQL that people see, and no values that somebody chose, because they can be personal. So it has
+	// parameters in their places.
+	write := func(value string) operand {
+		written++
+		return operand{value: value, literal: fmt.Sprintf("{{clicked_%d}}", written)}
+	}
 	for i, g := range d.Behind.Part.Groups {
 		part := fmt.Sprintf("behind.groups[%d]", i)
 		if !d.checkGroup(b, part, i, d.Behind.Part) {
@@ -101,13 +108,13 @@ func (b *compiler) behind(d Definition) []any {
 			if e.t.element == catalog.CategoryEnum {
 				list += "::text[]" // As in includesSQL.
 			}
-			condition = append(append([]any{"EXISTS (SELECT FROM unnest(" + list + `) AS "element" ("value") WHERE `}, g.sql(`"element"."value"`)...), ")")
+			condition = append(append([]any{"EXISTS (SELECT FROM unnest(" + list + `) AS "element" ("value") WHERE `}, g.sql(`"element"."value"`, write)...), ")")
 		} else {
 			e := b.column(part, c, true)
 			if e.t.category == catalog.CategoryEnum && e.t.domain {
 				e.sql += "::text" // As in filterSQL.
 			}
-			condition = g.sql(e.sql)
+			condition = g.sql(e.sql, write)
 		}
 		if len(parts) > 0 {
 			parts = append(parts, "\n  AND ")
@@ -118,20 +125,20 @@ func (b *compiler) behind(d Definition) []any {
 }
 
 // sql is the condition for the values of a group. PostgreSQL infers their types from the expression.
-func (g PartGroup) sql(expression string) []any {
+func (g PartGroup) sql(expression string, write func(value string) operand) []any {
 	parts := []any{expression}
 	switch len(g.Values) {
 	case 0:
 		return append(parts, " IS NULL")
 	case 1:
-		parts = append(parts, " = ", literalOperand(g.Values[0]))
+		parts = append(parts, " = ", write(g.Values[0]))
 	default:
 		parts = append(parts, " IN (")
 		for i, value := range g.Values {
 			if i > 0 {
 				parts = append(parts, ", ")
 			}
-			parts = append(parts, literalOperand(value))
+			parts = append(parts, write(value))
 		}
 		parts = append(parts, ")")
 	}
@@ -140,8 +147,6 @@ func (g PartGroup) sql(expression string) []any {
 	}
 	return parts
 }
-
-func literalOperand(value string) operand { return operand{value: value, literal: quoteLiteral(value)} }
 
 func (d Definition) isSummary() bool {
 	return slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })

@@ -88,7 +88,8 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - *Maps of heat or of squares*: a map with points.
 - *Trend lines, stacking to 100 %, sizes of the points of a scatter chart, other forms for some of several groups*: the chart without them.
 - *The trend of a number*: a line.
-- *What happens after a click, frames with other sites, small bars and pictures in cells*: left out.
+- *What happens after a click*: left out. Choose it again with [**What a click does**](daily-use.md#choose-what-a-click-does) in the menu of the card. The next import keeps that.
+- *Frames with other sites, small bars and pictures in cells*: left out.
 - *Rules for colours that Plotgres does not know*: those for a whole row, for a range of colours in a table, and for texts that contain, begin or end with something are left out.
 - *A second axis that nobody chose*: Metabase gives one to numbers of different sizes when it draws them. Here a series is on the first axis if nobody chose one for it there. The report names these charts.
 - *A goal whose number comes from another question*, and *a panel for each series*: the chart without them.
