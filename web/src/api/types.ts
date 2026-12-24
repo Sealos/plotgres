@@ -304,6 +304,53 @@ export interface Visualization {
   number_suffix: string;
   date_style: DateStyle;
   series: readonly { column: string; label: string; color: number | null }[];
+  /** The settings of the table, which a question also has beside a chart. */
+  columns: readonly TableColumn[];
+}
+
+/** How a table shows a column of the result. The order of these is that of the table. */
+export interface TableColumn {
+  column: string;
+  /** What people read in place of the name, or empty. */
+  label: string;
+  hidden: boolean;
+  /** In pixels. */
+  width: number | null;
+  number_style: NumberStyle;
+  decimals: number | null;
+  number_prefix: string;
+  number_suffix: string;
+  date_style: DateStyle;
+  link: TableLink | null;
+  colors: readonly TableRule[];
+}
+
+export interface TableLink {
+  kind: "url" | "dashboard";
+  /** With the names of columns in it, as in https://example.org/{{id}}. If it is empty, the value is the address. */
+  url: string;
+  /** null once the dashboard was deleted. */
+  dashboard_id: string | null;
+  /** There if the dashboard can be opened. */
+  dashboard_name: string | null;
+  filters: readonly TableLinkFilter[];
+}
+
+export interface TableLinkFilter {
+  /** null once the filter was deleted. */
+  filter_id: string | null;
+  column: string;
+  name?: string;
+  type?: ParameterType;
+}
+
+export type RuleOperator = "equals" | "not_equals" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "contains" | "is_empty";
+export type RuleColor = "red" | "orange" | "green" | "blue" | "gray";
+
+export interface TableRule {
+  operator: RuleOperator;
+  value: string;
+  color: RuleColor;
 }
 
 /** Written in SQL, or built visually. */

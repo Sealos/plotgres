@@ -37,14 +37,16 @@ openssl rand -base64 32
 **Make a backup of the key, and keep it apart from the backups of the database.** Someone who has both can read the passwords. Someone who has only one cannot.
 
 - The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres.
-- If you lose the key, you have to enter the password of every connection again, and connect Slack again. Everything else survives.
+- It also protects the addresses for [Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks), and their signing secrets.
+- If you lose the key, you have to enter the password of every connection again, connect Slack again, and enter those addresses again. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack if they were entered in Plotgres. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack and the addresses for Teams and webhooks if they were entered in Plotgres. For an address, choose **Change** and **Save**. If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
 
   ```sql
   SELECT key_id, string_agg(name, ', ') AS connections FROM (
     SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
     UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
+    UNION ALL SELECT address_key_id, '(' || channel || ') ' || name FROM plotgres.webhooks
   ) AS encrypted GROUP BY key_id;
   ```
 
@@ -66,7 +68,7 @@ The key also encrypts the results of questions [with a schedule](daily-use.md#sc
 
 Everyone who may see a question can make an [alert](daily-use.md#alerts) on it, and send it to any address that you allow. So a value can reach people without an account, and stays in their inbox. This is no more than what the person could write in an email of their own, but it happens by itself.
 
-- To limit where email goes, set `PLOTGRES_SMTP_ALLOWED_DOMAINS`. For Slack, an administrator chooses the channels. Both are checked when an alert is saved and again when a message is sent.
+- To limit where email goes, set `PLOTGRES_SMTP_ALLOWED_DOMAINS`. For Slack, an administrator chooses the channels, and for Microsoft Teams and webhooks the addresses. All are checked when an alert is saved and again when a message is sent.
 - A message has a value, the condition and the name of the question only if the owner of the alert chose them.
 - Each check needs the access that the owner has at that time. Without it nothing is sent, also not what was waiting.
 - A value keeps the rules of the connection from which it was read, also after the question moved to another one.
@@ -82,7 +84,8 @@ Everyone who may open a dashboard can send it to any address that you allow, as 
 - Cards that are missing say so, without the names of hidden ones, errors of PostgreSQL or names of connections.
 - What a report found is stored for at most 24 hours, encrypted, and deleted with its last message.
 - Connections that tell the database who runs a query, or where stored results are not allowed, are never in a report.
-- Values are escaped for HTML and for Slack, and files are protected against formulas in spreadsheets as [exports](daily-use.md#export-as-csv) are. An email loads nothing from the web, so nobody learns who opened it.
+- [Links in cells](daily-use.md#links-in-cells) lead to `http`, `https` or a dashboard. A value is only a part behind the host, or the whole address that people read. The address of a dashboard has values of the row, so recipients who forward it pass these on.
+- Values are escaped for HTML and for Slack, are never Markdown in Microsoft Teams, and files are protected against formulas in spreadsheets as [exports](daily-use.md#export-as-csv) are. An email loads nothing from the web, so nobody learns who opened it.
 - The audit log has the recipients of every report that somebody makes or changes, and every test that somebody sends to themselves. Administrators see all reports, and can pause or delete them.
 
 To forbid reports for a connection, choose **Do not store results** there.
@@ -95,7 +98,7 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **You see which tables that concerns.** The dialog lists them before a link is made, and later [a globe marks them](sharing.md#see-which-tables-are-public) in the list of tables.
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
-- **Of a table, all columns can be read.** Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
+- **Of a table, all columns that are not [hidden](daily-use.md#tables) can be read**, and a hidden one too if a visible link has its value in the address. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
 - Filters are not a protection. A visitor can enter any value.
 
 What Plotgres does:
@@ -118,7 +121,7 @@ With an [access token](public-api.md), a program reads data without signing in. 
 
 - **A token is as good as a password for the data that it opens**, and lies in files, scripts and other services. Choose a short longest time, and give each program its own token with only what it needs.
 - **Everyone can then make tokens with their own access**, also viewers. You see all of them in the settings, and can revoke each.
-- Programs that look for secrets in code can find tokens by their beginning, `plotgres_pat_` and `plotgres_svc_`.
+- Programs that look for secrets in code can find tokens by their beginning, `plotgres_pat_` and `plotgres_svc_`. Those of applications that signed in begin with `plotgres_app_` and `plotgres_ref_`.
 
 What Plotgres does:
 
@@ -141,7 +144,15 @@ The [MCP server](public-api.md#the-mcp-server) lets an AI application read data 
 - **What an application reads leaves your network**, unless its model runs there too. Decide who may do that with which data.
 - **A model can follow instructions that somebody wrote into the data.** Plotgres tells it not to, but that is no protection. In Plotgres, it could change questions and dashboards if its token has the scope `library:write`, but publish nothing and delete nothing. The greater danger is what else the application can do with the data. [What to look out for](public-api.md#before-you-connect-an-ai-application).
 
-[ADR 23](adr/0023-public-api.md) and [ADR 27](adr/0027-building-with-tokens.md) have the reasons.
+People can [connect an application by signing in](public-api.md#connect-by-signing-in), once you name its host. What they allow is an access token, so all of the above holds for it. In addition:
+
+- **The hosts are what you trust.** An application is what the document at its host says. The page shows the host, and nobody can use a name such as Claude from a host that you did not allow. Do not add a host where everybody can put files.
+- Plotgres sends the answer only to an address on that host, or to a program on the computer of the person. It cannot tell which program that is, and the page says so.
+- Agreeing needs a click, and the password of people who have one. Nothing happens by opening a link.
+- What the application holds changes at least every hour. A code or a refresh token that comes twice ends the connection, because somebody else has it. The log has a warning then.
+- Plotgres opens only `https://` addresses at the hosts of the list, only for people who are signed in, and only if the name leads to an address of the internet. These hosts need not be in `PLOTGRES_ALLOWED_HOSTS`.
+
+[ADR 23](adr/0023-public-api.md), [ADR 27](adr/0027-building-with-tokens.md) and [ADR 34](adr/0034-sign-in-for-applications.md) have the reasons.
 
 ## A read-only role for your data
 
@@ -403,7 +414,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, access tokens, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
@@ -420,6 +431,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
 - **Messages to Slack** go only to Slack's own hosts, over TLS with a checked certificate and without following redirects. Values in them cannot mention anyone or make links. Whoever is in the channel can read them, also without an account in Plotgres.
+- **Messages to Microsoft Teams and webhooks** go only to the addresses that administrators enter, over TLS with a checked certificate and without following redirects. They follow the same [rules for addresses](configuration.md#allowed-hosts) as connections, checked at each request against what the name leads to then. An error never says what a receiver answered, only its status, so an address cannot be used to read something inside your network. Messages to webhooks are [signed](webhooks.md#check-the-signature).
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
 
 ## Update from version 0.1.0
@@ -437,7 +449,7 @@ Look at these before you update too, because more people can see or send data af
 
 - **The level Explore now lets editors read data.** Before, they saw only the names of tables and columns. Now they can [build questions without SQL](daily-use.md#questions-without-sql), and so read every table that the role of the connection can read. If that is too much for some of them, choose the level View instead, also where Explore is the default access level.
 - **Results can be stored.** Editors can put the questions that they may change on a [schedule](daily-use.md#schedules). The results are then in the database of Plotgres, encrypted. To forbid this, choose [**Do not store results**](#stored-results) in the connection after the update.
-- **Everyone who may open a question can make an [alert](#alerts-leave-plotgres) on it**, also viewers. Nothing is sent until you set up email or Slack.
+- **Everyone who may open a question can make an [alert](#alerts-leave-plotgres) on it**, also viewers. Nothing is sent until you set up email, Slack, Microsoft Teams or a webhook.
 
 After the update:
 

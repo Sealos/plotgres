@@ -1,4 +1,4 @@
-// Package reports sends dashboards to people, by email and to Slack. A report belongs to a
+// Package reports sends dashboards to people, by email and to other channels. A report belongs to a
 // dashboard and to an owner, and runs on a schedule of the package jobs, with the access that
 // the owner has at that time.
 package reports

@@ -120,7 +120,27 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 
-{{- range $path, $file := dict "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile "slack.webhookUrlFile" $slack.webhookUrlFile "slack.botTokenFile" $slack.botTokenFile }}
+{{- $teams := include "plotgres.teams" . | fromYaml }}
+{{- $webhooks := include "plotgres.webhooks" . | fromYaml }}
+{{- $teamsCount := compact (list $teams.webhooks $teams.webhooksSecret.name $teams.webhooksFile) | len }}
+{{- $addressCount := compact (list $webhooks.addresses $webhooks.addressesSecret.name $webhooks.addressesFile) | len }}
+{{- $signingCount := compact (list $webhooks.signingSecrets $webhooks.signingSecretsSecret.name $webhooks.signingSecretsFile) | len }}
+{{- if gt $teamsCount 1 }}
+{{- fail "\n\nSet only one of teams.webhooks, teams.webhooksSecret.name and teams.webhooksFile." }}
+{{- end }}
+{{- if gt $addressCount 1 }}
+{{- fail "\n\nSet only one of webhooks.addresses, webhooks.addressesSecret.name and webhooks.addressesFile." }}
+{{- end }}
+{{- if gt $signingCount 1 }}
+{{- fail "\n\nSet only one of webhooks.signingSecrets, webhooks.signingSecretsSecret.name and webhooks.signingSecretsFile." }}
+{{- end }}
+{{- if ne $addressCount $signingCount }}
+{{- fail "\n\nThe addresses and the signing secrets below webhooks belong together: set both, or neither." }}
+{{- end }}
+{{- if and (or $teamsCount $addressCount) (not .Values.settings.publicUrl) }}
+{{- fail "\n\nteams and webhooks also need settings.publicUrl, because the links in the messages start with it." }}
+{{- end }}
+{{- range $path, $file := dict "teams.webhooksFile" $teams.webhooksFile "webhooks.addressesFile" $webhooks.addressesFile "webhooks.signingSecretsFile" $webhooks.signingSecretsFile "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile "slack.webhookUrlFile" $slack.webhookUrlFile "slack.botTokenFile" $slack.botTokenFile }}
 {{- /* A key can begin with a slash too, but always ends with an equals sign. */}}
 {{- if and $file (not (regexMatch "^/[^=,\\s]+$" $file)) }}
 {{- fail (printf "\n\n%s must be the absolute path of a file in the container, without = , or spaces, and not the key itself." $path) }}
@@ -188,6 +208,9 @@ What the schema cannot check, or could only report by printing a secret value.
   "smtp.passwordSecret" (list $smtp.passwordSecret "PLOTGRES_SMTP_PASSWORD")
   "slack.webhookUrlSecret" (list $slack.webhookUrlSecret "PLOTGRES_SLACK_WEBHOOK_URL")
   "slack.botTokenSecret" (list $slack.botTokenSecret "PLOTGRES_SLACK_BOT_TOKEN")
+  "teams.webhooksSecret" (list $teams.webhooksSecret "PLOTGRES_TEAMS_WEBHOOKS")
+  "webhooks.addressesSecret" (list $webhooks.addressesSecret "PLOTGRES_WEBHOOKS")
+  "webhooks.signingSecretsSecret" (list $webhooks.signingSecretsSecret "PLOTGRES_WEBHOOK_SECRETS")
 }}
 {{- $secret := index $given 0 | default dict }}
 {{- if and (not $secret.name) $secret.key (ne $secret.key (index $given 1)) }}

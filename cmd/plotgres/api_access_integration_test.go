@@ -214,6 +214,12 @@ var policies = map[string]policy{
 	"DELETE /api/slack":                    {server.Administrator, "", 204, at("/api/slack", nil)},
 	"POST /api/slack/test":                 {server.Administrator, "", 409, at("/api/slack/test", object{})},
 	"GET /api/slack/channels":              {server.SignedIn, "", 200, at("/api/slack/channels", nil)},
+	"GET /api/webhooks":                    {server.Administrator, "", 200, at("/api/webhooks", nil)},
+	"POST /api/webhooks":                   {server.Administrator, "", 409, at("/api/webhooks", hook("Stock"))},
+	"PUT /api/webhooks/{id}":               {server.Administrator, "", 404, at("/api/webhooks/00000000-0000-0000-0000-000000000000", object{})},
+	"DELETE /api/webhooks/{id}":            {server.Administrator, "", 404, at("/api/webhooks/00000000-0000-0000-0000-000000000000", nil)},
+	"POST /api/webhooks/test":              {server.Administrator, "", 409, at("/api/webhooks/test", object{"channel": "webhook", "name": "Stock"})},
+	"GET /api/webhooks/names":              {server.SignedIn, "", 200, at("/api/webhooks/names", nil)},
 	"GET /api/schedules":                   {server.Administrator, "", 200, at("/api/schedules", nil)},
 	"GET /api/schedule-runs":               {server.Administrator, "", 200, at("/api/schedule-runs", nil)},
 	"POST /api/schedules/{id}/pause":       {server.Administrator, "", 204, at("/api/schedules/{schedule}/pause", nil)},
@@ -259,6 +265,12 @@ var policies = map[string]policy{
 	"DELETE /api/tokens/{id}":         {server.Administrator, "", 404, at("/api/tokens/{session}", nil)},
 	"GET /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", nil)},
 	"PUT /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", object{"mcp": false})},
+	// Nobody can connect an application here. What happens if somebody can is in api_applications_integration_test.go.
+	"GET /.well-known/oauth-protected-resource/api/mcp": {server.Public, "", 404, at("/.well-known/oauth-protected-resource/api/mcp", nil)},
+	"GET /.well-known/oauth-authorization-server":       {server.Public, "", 404, at("/.well-known/oauth-authorization-server", nil)},
+	"POST /api/oauth/check":                             {server.SignedIn, "", 403, at("/api/oauth/check", object{"query": "a=b"})},
+	"POST /api/oauth/agree":                             {server.SignedIn, "", 403, at("/api/oauth/agree", object{"query": "a=b"})},
+	"POST /api/oauth/token":                             {server.Public, "", 415, at("/api/oauth/token", object{})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
