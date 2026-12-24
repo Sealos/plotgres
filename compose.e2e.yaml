@@ -31,6 +31,8 @@ services:
       MP_SMTP_REQUIRE_STARTTLS: "true"
       MP_SMTP_AUTH: "plotgres:smtp-password"
     ports: ["127.0.0.1::8025"]
+    # It also passes on what e2e/recorded.ts answers on this machine.
+    extra_hosts: ["application.localhost:host-gateway"]
 
   server:
     build: .

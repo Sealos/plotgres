@@ -15,7 +15,7 @@ async function look(page: Page, { address, key }: { address: string; key: string
     await earlier.selectOption("Another one");
   }
   await page.getByLabel("Address", { exact: true }).fill(address);
-  await page.getByLabel("Key of an administrator").fill(key);
+  await page.getByLabel("Key of an administrator", { exact: true }).fill(key);
   await page.getByRole("button", { name: "Look at what is there" }).click();
   await expect(page.getByRole("heading", { name: "What was found" })).toBeVisible();
 }
@@ -44,7 +44,7 @@ test("an administrator imports from Metabase, and nothing is there twice", async
     await look(page, metabase);
     await expect(page.getByText(/^Not changed: \d+ questions and 2 dashboards$/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Import", exact: true })).toBeDisabled();
-    // The countries there are those of the sample shop too.
+    // The sample shop has customers with a country too, so this one runs.
     await items.getByRole("link", { name: "Places" }).click();
     await expect(page.getByRole("application", { name: /places?\. The arrow keys move the map/ })).toBeVisible();
   } finally {

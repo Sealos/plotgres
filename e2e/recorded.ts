@@ -1,8 +1,12 @@
 // A Metabase that gives the answers of a real one, which `make import-examples` recorded.
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { promisify } from "node:util";
+
+import { mailContainer } from "./environment.ts";
 
 const key = "made-up-import-key";
 
@@ -23,10 +27,13 @@ export async function startRecordedMetabase() {
   });
   // The server of Plotgres is in a container, so it does not reach an address of only this machine.
   await new Promise<void>((resolve) => { server.listen(0, () => { resolve(); }); });
+  // Plotgres refuses the address that this machine has for containers with some Docker programs, because it is a reserved
+  // one. So a container of the same network, which any database could be, passes everything on.
+  const port = String((server.address() as AddressInfo).port);
+  await promisify(execFile)("docker", ["exec", "--detach", mailContainer, "nc", "-lk", "-p", port, "-e", "nc", "application.localhost", port]);
   return {
     key,
-    /** compose.e2e.yaml has the name. */
-    address: `http://application.localhost:${String((server.address() as AddressInfo).port)}`,
+    address: `http://mail:${port}`,
     stop: () => new Promise<void>((resolve) => {
       server.closeAllConnections();
       server.close(() => { resolve(); });
