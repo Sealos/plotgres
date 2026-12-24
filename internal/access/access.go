@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -208,12 +209,12 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 	return found, nil
 }
 
-// WithSources is an expression for an array with questions and with those that they read, also through others. ids is one
-// for the array of the first ones.
+// WithSources is an expression for an array with questions and with those that they read, also through others. ids is the
+// parameter with the array of the first ones, see store.Array.
 func WithSources(ids string) string {
 	return `ARRAY (
 		WITH RECURSIVE needed (id) AS (
-			SELECT unnest(` + ids + `::uuid[])
+			SELECT unnest(` + store.Array(ids, "uuid") + `)
 			UNION
 			SELECT b.source_question_id FROM needed JOIN plotgres.builder_sources b ON b.question_id = needed.id WHERE b.source_question_id IS NOT NULL)
 		SELECT id FROM needed)`
@@ -474,6 +475,15 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	return ended(), nil
 }
 
+// useArrays are the parameters of queueEnded.
+var useArrays = func() string {
+	arrays := []string{"text", "uuid", "uuid", "uuid", "uuid", "boolean", "uuid", "uuid", "boolean", "integer", "boolean", "boolean", "uuid"}
+	for i, elements := range arrays {
+		arrays[i] = store.Array("$"+strconv.Itoa(i+1), elements)
+	}
+	return strings.Join(arrays, ", ")
+}()
+
 // queueEnded is Ended in a batch. The function that it returns is for after the batch.
 func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 	var (
@@ -519,7 +529,7 @@ func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 				WHERE n.archived_at IS NOT NULL
 					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
 						OR coalesce(n.owner_id <> u.id AND u.role <> 'administrator', false))))
-		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[], $12::boolean[], $13::uuid[])
+		FROM unnest(`+useArrays+`)
 			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on, embed_key_id)
 		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off", "use.applications_on"})+` = '`+string(tokenWorks)+`'
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`

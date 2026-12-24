@@ -25,6 +25,11 @@ const (
 	// defaultConnections does not depend on the number of processors, as that of pgx does: these connections mostly
 	// wait for the network, and a server with one processor would get four.
 	defaultConnections = 20
+	// idleInURL is the parameter with which pgx takes how long a connection stays that nobody needs.
+	idleInURL = "pool_max_conn_idle_time"
+	// defaultIdle is shorter than that of pgx, which is 30 minutes. A connection takes about 8 MB of the server of
+	// PostgreSQL once it has its plans, and most are only needed while many people come at once.
+	defaultIdle = 5 * time.Minute
 )
 
 // Store gives access to the metadata database.
@@ -51,6 +56,9 @@ func Open(ctx context.Context, databaseURL, schemaName string, connections ...in
 	} else if !NamesConnections(databaseURL) {
 		cfg.MaxConns = defaultConnections
 	}
+	if !names(databaseURL, idleInURL) {
+		cfg.MaxConnIdleTime = defaultIdle
+	}
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = connectTimeout
 	}
@@ -69,9 +77,11 @@ func Open(ctx context.Context, databaseURL, schemaName string, connections ...in
 }
 
 // NamesConnections reports whether the URL of a database says how many connections there can be.
-func NamesConnections(databaseURL string) bool {
+func NamesConnections(databaseURL string) bool { return names(databaseURL, ConnectionsInURL) }
+
+func names(databaseURL, parameter string) bool {
 	parsed, err := url.Parse(databaseURL)
-	return err == nil && parsed.Query().Has(ConnectionsInURL)
+	return err == nil && parsed.Query().Has(parameter)
 }
 
 // Migrate brings the schema up to date, waiting for other instances that are

@@ -99,7 +99,7 @@ func queueGoals(batch *pgx.Batch, questionID string, goals []Goal) {
 func queueFindGoals(batch *pgx.Batch, ids []string, add func(id string, part func(*Question))) {
 	batch.Queue(`
 		SELECT question_id, label, value, column_name, right_axis
-		FROM plotgres.visualization_goals WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		FROM plotgres.visualization_goals WHERE question_id = ANY (`+string(onlyThese)+`) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
 		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 			var (
 				id   string

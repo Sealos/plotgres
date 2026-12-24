@@ -204,10 +204,11 @@ This database is for Plotgres itself. You connect the databases that you want to
 
 ## Connections to the database of Plotgres
 
-Plotgres opens connections to its own database when it needs them, up to 20. They are not those to the databases that you analyse, which each have [a limit of their own](security.md#what-plotgres-does). Every page and every card asks Plotgres's database a few short questions, so 20 are enough for hundreds of people, also on a server with one processor.
+Plotgres opens connections to its own database when it needs them, up to 20, and closes those that nobody needed for 5 minutes. They are not those to the databases that you analyse, which each have [a limit of their own](security.md#what-plotgres-does). Every page and every card asks Plotgres's database a few short questions, so 20 are enough for hundreds of people, also on a server with one processor.
 
 - `PLOTGRES_DATABASE_CONNECTIONS` changes the number, from 1 to 1,000. A server of PostgreSQL usually allows 100 in all. Count each instance of Plotgres, and one more during an update.
 - Raise it if the database is far away, so that each question takes long, and pages become slow when many people come at once.
+- Lower it, for example to 8, if the database is on the same machine and has little memory. Each connection takes about 8 MB there once it was used for dashboards.
 - Visitors with [public links](sharing.md) get at most half of them.
 - `pool_max_conns` in `DATABASE_URL` does the same. Set only one of the two.
 

@@ -399,7 +399,7 @@ func queueFindColumns(batch *pgx.Batch, ids []string, add func(id string, part f
 		FROM plotgres.visualization_columns c
 		JOIN plotgres.questions q ON q.id = c.question_id
 		LEFT JOIN plotgres.dashboards d ON d.id = c.link_dashboard_id AND `+usableDashboard+`
-		WHERE c.question_id = ANY ($1) ORDER BY c.question_id, c.position`, ids).Query(func(rows pgx.Rows) error {
+		WHERE c.question_id = ANY (`+string(onlyThese)+`) ORDER BY c.question_id, c.position`, ids).Query(func(rows pgx.Rows) error {
 		var (
 			at   key
 			c    Column
@@ -423,7 +423,7 @@ func queueFindColumns(batch *pgx.Batch, ids []string, add func(id string, part f
 	batch.Queue(`
 		SELECT l.question_id::text, l.column_position, l.filter_id::text, l.value_column, f.name, f.type
 		FROM plotgres.visualization_column_filters l LEFT JOIN plotgres.dashboard_filters f ON f.id = l.filter_id
-		WHERE l.question_id = ANY ($1) ORDER BY l.question_id, l.column_position, l.position`, ids).Query(func(rows pgx.Rows) error {
+		WHERE l.question_id = ANY (`+string(onlyThese)+`) ORDER BY l.question_id, l.column_position, l.position`, ids).Query(func(rows pgx.Rows) error {
 		var (
 			at     key
 			filter LinkFilter
@@ -444,7 +444,7 @@ func queueFindColumns(batch *pgx.Batch, ids []string, add func(id string, part f
 	})
 	batch.Queue(`
 		SELECT question_id::text, column_position, operator, value, color
-		FROM plotgres.visualization_column_colors WHERE question_id = ANY ($1) ORDER BY question_id, column_position, position`, ids).Query(func(rows pgx.Rows) error {
+		FROM plotgres.visualization_column_colors WHERE question_id = ANY (`+string(onlyThese)+`) ORDER BY question_id, column_position, position`, ids).Query(func(rows pgx.Rows) error {
 		var (
 			at   key
 			rule Rule
