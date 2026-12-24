@@ -393,7 +393,7 @@ PLOTGRES_MAP_ATTRIBUTION=© OpenStreetMap contributors https://www.openstreetmap
 
 - **The browsers of everybody who sees a map ask this server**, also those of visitors with a public link or on [other sites](embedding.md). So it learns their addresses and which places they look at. A server of your own, for example with [your own tiles of OpenStreetMap](https://switch2osm.org/serving-tiles/), keeps that to yourself.
 - **Do not use `tile.openstreetmap.org`.** It is [not meant for this](https://operations.osmfoundation.org/policies/tiles/), and refuses pages that do not say where they come from, as those of Plotgres.
-- **The address is not secret** among those who see maps. Everybody who is signed in and every visitor whose public link or token works can read it, with a key that is in it. Others cannot. Browsers do not tell the server which page asks, so a key that is bound to a website does not work.
+- **The address is not secret** among those who see maps. Everybody who is signed in and every visitor whose public link or token works can read it, with a key that is in it. Others are not told the path and the key. The host is no secret at all: it is in the content security policy of every page, also of the one for signing in. Browsers do not tell the server which page asks, so a key that is bound to a website does not work.
 - The address needs `{z}`, `{x}` and `{y}`, and can have `{r}` for sharper pictures. They have to be images of 256 pixels in the usual projection of web maps, not vector tiles. The host cannot have a placeholder.
 - The attribution names the makers, as the licence of the map asks. An address in it becomes a link on the words before it.
 - Plotgres adds this one host to the images that its pages may load.
