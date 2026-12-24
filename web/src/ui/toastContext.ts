@@ -1,12 +1,17 @@
 import { createContext, use } from "react";
 
-export type ShowToast = (tone: "success" | "error", message: string) => void;
+export interface ToastOptions {
+  /** For an error that the screen also shows in another way: it disappears like a success. */
+  passes?: boolean;
+}
+
+export type ShowToast = (tone: "success" | "error", message: string, options?: ToastOptions) => void;
 
 export const ToastContext = createContext<ShowToast | undefined>(undefined);
 
 /**
  * Reports the outcome of an action that leaves no other trace on the screen.
- * Successes disappear by themselves, errors stay until they are dismissed.
+ * Successes disappear by themselves, errors stay until they are dismissed. The same message is there only once.
  */
 export function useToast(): ShowToast {
   const show = use(ToastContext);

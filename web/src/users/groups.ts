@@ -1,4 +1,4 @@
-import type { AccessLevel, GroupGrant, GroupProblem, ProviderGroup } from "../api/types";
+import type { AccessLevel, AnyGroup, GroupGrant, GroupProblem } from "../api/types";
 import { cappedBy } from "../connections/access";
 import { useSignInMethods } from "../session/useSignInMethods";
 import type { Role } from "../shell/navigation";
@@ -9,8 +9,8 @@ export function useProviderName(): (id: string) => string {
   return (id) => providers?.find((provider) => provider.id === id)?.name ?? id;
 }
 
-/** Such as “Data Team” at Example Inc. The name is text of the provider. */
-export const describeGroup = ({ group, provider }: ProviderGroup, nameOf: (id: string) => string) => `“${group}” at ${nameOf(provider)}`;
+/** Such as “Data Team” at Example Inc., where the name is text of the provider, or only “Sales” if it was made here. */
+export const describeGroup = ({ group, provider }: AnyGroup, nameOf: (id: string) => string) => (provider === null ? `“${group}”` : `“${group}” at ${nameOf(provider)}`);
 
 /** Why the groups of a person could not be read, as the end of a sentence. */
 const problems: Record<GroupProblem, string> = {

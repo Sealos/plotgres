@@ -46,7 +46,7 @@ test.describe("as an administrator", () => {
     await section.getByLabel("Allow access tokens").check();
     await section.getByLabel("Allow the MCP server").check();
     await section.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("Saved. Access tokens are allowed.")).toBeVisible();
+    await expect(page.getByText("Saved. Access tokens are allowed.").first()).toBeVisible();
 
     await section.getByRole("button", { name: "New service token" }).click();
     const dialog = page.getByRole("dialog");

@@ -20,6 +20,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/runs"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -38,6 +39,7 @@ type Service struct {
 	logger  *slog.Logger
 	recheck access.Recheck
 	runner  Runner
+	tables  questions.TableReader
 	// fixed is what the environment decides.
 	fixed  config.Sharing
 	limits *limits
@@ -65,8 +67,8 @@ func (e *embedders) forget() {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, runner Runner, fixed config.Sharing) *Service {
-	return &Service{db: db, logger: logger, recheck: recheck, runner: runner, fixed: fixed, limits: newLimits()}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, runner Runner, tables questions.TableReader, fixed config.Sharing) *Service {
+	return &Service{db: db, logger: logger, recheck: recheck, runner: runner, tables: tables, fixed: fixed, limits: newLimits()}
 }
 
 // Routes returns the endpoints of this package.
@@ -78,6 +80,9 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/share-links/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.revoke)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/share-links", Access: server.Editor, Handler: http.HandlerFunc(s.listOfDashboard)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/share-links", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
+		{Method: http.MethodGet, Path: "/api/share-links/{id}/tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfLink)},
+		{Method: http.MethodGet, Path: "/api/dashboards/{id}/public-tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfDashboard)},
+		{Method: http.MethodGet, Path: "/api/connections/{id}/public-tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfConnection)},
 
 		{Method: http.MethodGet, Path: "/api/public/dashboard", Access: server.PublicLink, Handler: s.forVisitor(s.show)},
 		{Method: http.MethodPost, Path: "/api/public/cards/{key}/run", Access: server.PublicLink, Handler: s.forVisitor(s.run)},

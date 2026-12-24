@@ -61,6 +61,23 @@ export function withValuesIn(address: URLSearchParams, filters: readonly Address
   return next;
 }
 
+/** The values of the filters for the page of the question of a card, as `valuesIn` reads them there by the names of its parameters. */
+export function addressOfQuestion({ question, mappings = [] }: Mapped, values: ParameterInput, filters: readonly Filter[]): string {
+  const address = new URLSearchParams();
+  for (const mapping of question === undefined ? [] : mappings) {
+    const from = filters.find(({ name }) => name === mapping.filter);
+    if (from === undefined || parameterOf(mapping, question, filters) === undefined) {
+      continue;
+    }
+    const value = (Object.hasOwn(values, from.name) ? values[from.name] : undefined) ?? toSeveral(from).defaultValue ?? "";
+    for (const each of from.multiple === true ? readList(value) : value === "" ? [] : [value]) {
+      address.append(mapping.parameter, each);
+    }
+  }
+  const search = address.toString();
+  return `/questions/${question?.id ?? ""}${search === "" ? "" : `?${search}`}`;
+}
+
 /** The values that a card needs. The server refuses the others. */
 export const valuesFor = (mappings: readonly FilterMapping[] = [], values: ParameterInput, filters: readonly Addressed[]): Readonly<Record<string, SentValue>> =>
   Object.fromEntries(mappings.flatMap(({ filter }) =>

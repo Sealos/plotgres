@@ -117,7 +117,7 @@ In SQL, write `{{name}}` where a value goes, without quotes. A field for it appe
 - **It does nothing inside quotes.** Write `now() - {{days}} * interval '1 day'`, not `interval '{{days}} days'`. To search in a text, write `name ILIKE '%' || {{word}} || '%'`.
 - **A field that you leave empty** uses the default. Without a default, the value is `NULL`, and a comparison with `NULL` finds no rows. If nothing is found for this reason, a note above the result says so. If empty should mean "everything", make the condition an [optional part](#optional-parts).
 - **If PostgreSQL cannot determine the type** of a parameter, write it behind the parameter, as in `{{country}}::text` or `{{limit}}::int`.
-- **Required** means that the query does not run without a value.
+- **Required** means that the query does not run without a value. A parameter that is only in [optional parts](#optional-parts) cannot be required.
 - **On a dashboard**, a parameter has its default, unless a [filter](#filters-of-a-dashboard) gives it a value.
 
 ### Optional parts
@@ -132,7 +132,7 @@ WHERE paid
 ```
 
 - **Each part has at least one parameter.** With several, it is there only if all of them have a value.
-- **The rest must be valid SQL without it.** So start with a condition that is always there. If there is none, write `WHERE true`.
+- **The rest must be valid SQL without it.** So start with a condition that is always there. If there is none, write `WHERE true`. If you forget it, the editor offers the corrected SQL.
 - **A part cannot be inside of another one.**
 - **Arrays mean what they always do.** `ARRAY[[1, 2], [3, 4]]` and `a[b[1]]` are no optional parts, and neither is what is in quotes or in a comment.
 
@@ -193,6 +193,7 @@ A filter is a field above the cards. Its value goes to parameters of the questio
 An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parameters that have no filter yet. Choose which ones get the value.
 
 - **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
+- **The title of a card leads to its question**, which opens with the values of the filters.
 - **What you choose counts at once.** What you type counts when you press Enter or leave the field. If a card of the dashboard took more than 5 seconds, there is a button **Apply**, so that you can change several filters first. A [public link](sharing.md) always has it.
 - **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
 - **A filter with several values** fits only parameters that can have several. The address has them one after the other: `?country=IT&country=DE`.

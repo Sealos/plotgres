@@ -17,6 +17,10 @@ export const levelsFor = (role: Role | undefined, current?: AccessLevel) =>
     .filter((level) => role !== "viewer" || level === "none" || level === "view" || level === current)
     .map((value) => ({ value, label: accessNames[value] }));
 
+/** What a group can give. It never takes anything away, so there is no None. */
+const given: readonly AccessLevel[] = ["view", "explore", "sql"];
+export const givenLevels = given.map((value) => ({ value, label: accessNames[value] }));
+
 /** What is left of a level: viewers never get more than View. */
 export const cappedBy = (role: Role, level: AccessLevel): AccessLevel => (role === "viewer" && level !== "none" ? "view" : level);
 

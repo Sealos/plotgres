@@ -22,6 +22,14 @@ func (o *Outbox) hold(ctx context.Context, channel string, wait time.Duration) e
 		ON CONFLICT (channel) DO UPDATE SET until = greatest(p.until, excluded.until)`, channel, wait)
 }
 
+// postpone keeps the other messages to a recipient for a while, without giving up the last attempt of any.
+func (o *Outbox) postpone(ctx context.Context, d claimed, wait time.Duration) error {
+	return o.update(ctx, `
+		UPDATE plotgres.deliveries SET next_attempt_at = greatest(next_attempt_at, least(now() + $4::interval, expires_at - $5::interval))
+		WHERE channel = $1 AND recipient = $2 AND id <> $3 AND status = 'waiting' AND NOT sending`,
+		d.To.Channel, d.To.Recipient, d.id, wait, lastChance)
+}
+
 // EndPause lets messages go again, because the channel is another one now or not there any more.
 func EndPause(ctx context.Context, tx pgx.Tx, channel string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.delivery_pauses WHERE channel = $1", channel); err != nil {

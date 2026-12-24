@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/secret"
 )
@@ -29,5 +30,16 @@ func TestCancelledStartIsDiscarded(t *testing.T) {
 	}
 	if !r.started {
 		t.Error("Discard would leave the row")
+	}
+}
+
+// A view can be another one after the query than it was while that ran.
+func TestTablesFoundAfterTheQueryDoNotEndADoubtFromBefore(t *testing.T) {
+	t.Parallel()
+	r := &Recorder{}
+	r.Reads(catalog.Reads{Doubt: catalog.DoubtUnavailable})
+	r.Reads(catalog.Reads{})
+	if r.doubt != catalog.DoubtUnavailable {
+		t.Errorf("the doubt is %q", r.doubt)
 	}
 }

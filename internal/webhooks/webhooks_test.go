@@ -145,7 +145,7 @@ func TestAnswers(t *testing.T) {
 			server.Say(&test.answer)
 			before := len(server.Requests())
 			failure := failureOf(t, send(t, serviceFor(server, nil, hookAddress), channel, delivery.Message{ID: "1", Title: "A"}))
-			if failure.Permanent != test.permanent || failure.RetryAfter != test.retryAfter || failure.RetryAfter > 0 && !failure.OnlyThis ||
+			if failure.Permanent != test.permanent || failure.RetryAfter != test.retryAfter || failure.RetryAfter > 0 && !failure.OnlyRecipient ||
 				!strings.Contains(failure.Reason, fmt.Sprint(test.answer.Status)) {
 				t.Errorf("%s, %+v: %+v", channel, test.answer, failure)
 			}

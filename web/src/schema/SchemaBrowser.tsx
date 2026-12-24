@@ -5,6 +5,9 @@ import { type Catalog, type CatalogTable, estimate, foreignSource, indexCatalog,
 import { quoteName, quoteTable } from "../sql/quoting";
 import { Button, cx, EmptyState, ErrorState, Icon, IconButton, type IconName, LoadingState } from "../ui";
 import { MaterializedViewDetails } from "./MaterializedView";
+import { PublicMark } from "./PublicMark";
+import { PublicDetails, PublicSummary } from "./PublicPlaces";
+import type { PublicTables, PublicStatus } from "./publicTables";
 import styles from "./SchemaBrowser.module.css";
 import { isPrimaryKey, isUnique, levels, referencesOf, type SchemaRow, visibleRows } from "./tree";
 
@@ -22,6 +25,8 @@ export interface SchemaBrowserProps {
   onInsert?: ((name: string) => void) | undefined;
   /** Shows the first rows of a table. */
   onPreview?: ((schema: string, table: CatalogTable) => void) | undefined;
+  /** Which tables public links use. Without it, nothing is said about that. */
+  publicTables?: PublicTables | undefined;
   /** Buttons at the end of the search line. */
   actions?: ReactNode;
 }
@@ -46,14 +51,20 @@ function nameToInsert(row: SchemaRow, catalog: Catalog): string {
  * tree itself keeps the focus and names its active row, so that scrolling cannot
  * lose it. It fills the height of its container.
  */
-export function SchemaBrowser({ connectionId, catalog, loading = false, error, onRefresh, onInsert, onPreview, actions }: SchemaBrowserProps) {
+export function SchemaBrowser({ connectionId, catalog, loading = false, error, onRefresh, onInsert, onPreview, publicTables, actions }: SchemaBrowserProps) {
   const [query, setQuery] = useState("");
   const search = useDeferredValue(query);
+  const [isFiltered, setIsFiltered] = useState(false);
+  const publicCount = useMemo(
+    () => (publicTables === undefined ? 0 : (catalog?.schemas ?? []).reduce((sum, { name, tables }) => sum + tables.filter((table) => publicTables.statusOf(name, table.name) === "yes").length, 0)),
+    [catalog, publicTables],
+  );
+  const onlyPublic = isFiltered && publicCount > 0;
 
   let content;
   if (catalog !== undefined) {
     // A search has its own open rows, and leaves those from before as they were.
-    content = <Tree connectionId={connectionId} catalog={catalog} query={search} onInsert={onInsert} onPreview={onPreview} />;
+    content = <Tree connectionId={connectionId} catalog={catalog} query={search} onInsert={onInsert} onPreview={onPreview} publicTables={publicTables} onlyPublic={onlyPublic} />;
   } else if (error === undefined) {
     content = <LoadingState>Reading the schema</LoadingState>;
   }
@@ -87,12 +98,15 @@ export function SchemaBrowser({ connectionId, catalog, loading = false, error, o
           This schema is too large to show all of it.
         </p>
       )}
+      {catalog !== undefined && publicTables !== undefined && (
+        <PublicSummary tables={publicTables} count={publicCount} filtered={onlyPublic} onFilter={setIsFiltered} />
+      )}
       {content}
     </section>
   );
 }
 
-function Tree({ connectionId, catalog, query, onInsert, onPreview }: Pick<SchemaBrowserProps, "connectionId" | "onInsert" | "onPreview"> & { catalog: Catalog; query: string }) {
+function Tree({ connectionId, catalog, query, onInsert, onPreview, publicTables, onlyPublic }: Pick<SchemaBrowserProps, "connectionId" | "onInsert" | "onPreview" | "publicTables"> & { catalog: Catalog; query: string; onlyPublic: boolean }) {
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -103,7 +117,22 @@ function Tree({ connectionId, catalog, query, onInsert, onPreview }: Pick<Schema
     () => (query.trim() === "" ? opened : openedInSearch.query === query ? openedInSearch.rows : new Map<string, boolean>()),
     [query, opened, openedInSearch],
   );
-  const rows = useMemo(() => visibleRows(catalog, query, toggled), [catalog, query, toggled]);
+  const statusOf = publicTables?.statusOf;
+  const rows = useMemo(
+    () => visibleRows(catalog, query, toggled, onlyPublic && statusOf !== undefined ? (schema, table) => statusOf(schema, table) === "yes" : undefined),
+    [catalog, query, toggled, onlyPublic, statusOf],
+  );
+  /** A schema that is closed says it for its tables. */
+  const publicStatus = (row: SchemaRow): PublicStatus => {
+    if (statusOf === undefined || row.kind === "column") {
+      return "no";
+    }
+    if (row.kind === "table") {
+      return statusOf(row.schema, row.name);
+    }
+    const found = row.expanded ? [] : (catalog.schemas.find(({ name }) => name === row.name)?.tables ?? []).map((table) => statusOf(row.name, table.name));
+    return found.includes("yes") ? "yes" : found.includes("maybe") ? "maybe" : "no";
+  };
   const found = rows.findIndex(({ key }) => key === activeKey);
   const activeIndex = Math.max(found, 0);
   const active = rows[activeIndex];
@@ -210,7 +239,7 @@ function Tree({ connectionId, catalog, query, onInsert, onPreview }: Pick<Schema
     return query.trim() === "" ? (
       <EmptyState title="No tables">The role of this connection cannot read any table.</EmptyState>
     ) : (
-      <EmptyState title="Nothing found">No table or column has “{query.trim()}” in its name.</EmptyState>
+      <EmptyState title="Nothing found">{onlyPublic ? "No table that public links use" : "No table or column"} has “{query.trim()}” in its name.</EmptyState>
     );
   }
 
@@ -239,6 +268,7 @@ function Tree({ connectionId, catalog, query, onInsert, onPreview }: Pick<Schema
                   top={start}
                   height={height}
                   active={row === active}
+                  publicStatus={publicStatus(row)}
                   onPress={() => {
                     setActiveKey(row.key);
                     if (row.kind !== "column") {
@@ -259,7 +289,7 @@ function Tree({ connectionId, catalog, query, onInsert, onPreview }: Pick<Schema
         The right and left arrow keys open and close.{onInsert !== undefined && " Enter puts the name into the query."}
       </p>
       {found >= 0 && (
-        <Details row={active} connectionId={connectionId} loadedAt={catalog.loaded_at} servers={catalog.foreign_servers}>
+        <Details row={active} connectionId={connectionId} loadedAt={catalog.loaded_at} servers={catalog.foreign_servers} publicTables={publicTables}>
           {onPreview !== undefined && active.kind === "table" && (
             <Button icon="table" variant="quiet" onClick={() => { onPreview(active.schema, active.table); }}>
               Preview
@@ -282,11 +312,12 @@ interface RowProps {
   top: number;
   height: number;
   active: boolean;
+  publicStatus: PublicStatus;
   onPress: () => void;
   onInsert: (() => void) | undefined;
 }
 
-function Row({ id, row, top, height, active, onPress, onInsert }: RowProps) {
+function Row({ id, row, top, height, active, publicStatus, onPress, onInsert }: RowProps) {
   const { kind, name, position, siblings } = row;
   return (
     <div
@@ -309,6 +340,8 @@ function Row({ id, row, top, height, active, onPress, onInsert }: RowProps) {
       {kind === "schema" && <Icon name="schema" size={14} />}
       {kind === "table" && <Icon name={tableIcons[row.table.kind]} size={14} />}
       <span className={styles.name} title={name}>{name}</span>
+      {kind === "table" && <PublicMark status={publicStatus} />}
+      {kind === "schema" && <PublicMark status={publicStatus} text={publicStatus === "yes" ? "has tables used by public links" : "has tables that may be used by public links"} />}
       {kind === "table" && (
         <>
           {row.table.kind !== "table" && <span className="visually-hidden">, {kindNames[row.table.kind]}</span>}
@@ -359,11 +392,12 @@ function Row({ id, row, top, height, active, onPress, onInsert }: RowProps) {
 }
 
 /** What does not fit into the line of the active row. */
-function Details({ row, connectionId, loadedAt, servers, children }: {
+function Details({ row, connectionId, loadedAt, servers, publicTables, children }: {
   row: SchemaRow;
   connectionId: string | undefined;
   loadedAt: string;
   servers: Catalog["foreign_servers"];
+  publicTables: PublicTables | undefined;
   children: ReactNode;
 }) {
   const facts: string[] = [];
@@ -399,6 +433,7 @@ function Details({ row, connectionId, loadedAt, servers, children }: {
         {children}
       </div>
       {facts.map((fact) => <p key={fact}>{fact}</p>)}
+      {row.kind === "table" && publicTables !== undefined && <PublicDetails tables={publicTables} schema={row.schema} name={row.name} />}
       {row.kind === "table" && row.table.kind === "materialized_view" && connectionId !== undefined && (
         <MaterializedViewDetails key={loadedAt} connectionId={connectionId} schema={row.schema} name={row.name} />
       )}

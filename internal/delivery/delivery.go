@@ -114,9 +114,9 @@ type Error struct {
 	// RetryAfter is how long the channel takes no message from anyone. It is 0 if the
 	// channel did not say.
 	RetryAfter time.Duration
-	// OnlyThis means that RetryAfter is about this message and not about the channel, because
+	// OnlyRecipient means that RetryAfter is about this recipient and not about the channel, because
 	// its recipients have nothing to do with each other. The usual delay is then the least.
-	OnlyThis bool
+	OnlyRecipient bool
 }
 
 func (e *Error) Error() string { return e.Reason }
@@ -440,8 +440,14 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 		level = slog.LevelError
 	}
 	o.logger.LogAttrs(ctx, level, "message not sent", append(d.attrs(), slog.Any("error", cause))...)
-	if failure.RetryAfter > 0 && !failure.OnlyThis {
-		if err := o.hold(ctx, d.To.Channel, failure.RetryAfter); err != nil {
+	if failure.RetryAfter > 0 {
+		var err error
+		if failure.OnlyRecipient {
+			err = o.postpone(ctx, d, failure.RetryAfter)
+		} else {
+			err = o.hold(ctx, d.To.Channel, failure.RetryAfter)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -458,7 +464,7 @@ func (o *Outbox) fail(ctx context.Context, d claimed, cause error) error {
 			status = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN 'failed' ELSE 'waiting' END,
 			finished_at = CASE WHEN $3 OR now() >= expires_at - $6::interval THEN now() END
 		WHERE id = $1 AND attempts = $2 AND status = 'waiting' RETURNING status`,
-		failure.Permanent, reason, delay, lastChance, failure.RetryAfter, failure.OnlyThis)
+		failure.Permanent, reason, delay, lastChance, failure.RetryAfter, failure.OnlyRecipient)
 }
 
 // sent records what cannot be undone, so it does not matter whether the message was

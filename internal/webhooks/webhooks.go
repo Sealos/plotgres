@@ -143,7 +143,7 @@ func judge(response *http.Response) error {
 	case status >= 300 && status < 400:
 		return &delivery.Error{Reason: said + ", a redirect, which Plotgres does not follow.", Permanent: true}
 	case status == http.StatusTooManyRequests, status == http.StatusServiceUnavailable:
-		return &delivery.Error{Reason: said + ", so it takes no messages for a moment.", RetryAfter: outbound.RetryAfter(response.Header), OnlyThis: true}
+		return &delivery.Error{Reason: said + ", so it takes no messages for a moment.", RetryAfter: outbound.RetryAfter(response.Header), OnlyRecipient: true}
 	case status == http.StatusRequestTimeout, status == http.StatusTooEarly, status >= 500:
 		return &delivery.Error{Reason: said + "."}
 	case status == http.StatusUnauthorized, status == http.StatusForbidden, status == http.StatusNotFound, status == http.StatusGone:

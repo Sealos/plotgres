@@ -54,4 +54,7 @@ export interface ShareLinkPage {
 
 export const sharingPath = "/api/sharing";
 export const linksPath = "/api/share-links";
+/** Which tables a link to it would use. */
+export const dashboardTablesPath = (dashboardId: string) => `/api/dashboards/${dashboardId}/public-tables`;
+export const linkTablesPath = (linkId: string) => `${linksPath}/${linkId}/tables`;
 export const dashboardLinksPath = (dashboardId: string) => `/api/dashboards/${dashboardId}/share-links`;
