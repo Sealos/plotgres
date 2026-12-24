@@ -268,6 +268,10 @@ func (l *Link) validate() error {
 		for i := range l.Filters {
 			f := &l.Filters[i]
 			f.Name, f.Type = "", ""
+			// Once a dashboard was deleted, so were its filters. Nothing else would check whose filter it is.
+			if l.DashboardID == nil && f.FilterID != nil {
+				return invalidVisualization("A link that sets a filter must name the dashboard of the filter.")
+			}
 			if err := server.CheckText("column", f.Column, 1, maxColumnName); err != nil {
 				return err
 			}

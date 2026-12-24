@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/testsmtp"
 )
@@ -120,6 +121,47 @@ func TestTablesKeepTheirSettings(t *testing.T) {
 		t.Errorf("after the dashboard was deleted: %v", got)
 	}
 	save().want(http.StatusOK)
+}
+
+// Every way to save a question says what is wrong with the filter of a link.
+func TestLinksNeedFiltersOfTheirDashboard(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	token := owner.issue("Assistant", allScopes...)
+	dashboard := func(name string) object {
+		return a.admin.send("POST", "/api/dashboards", object{"name": name, "cards": []object{}, "filters": []object{{"name": "city", "label": "", "type": "text"}}}).want(http.StatusCreated).decode()
+	}
+	own, other := dashboard("Own"), dashboard("Other")
+	const notThere, noDashboard = "is not on its dashboard", "must name the dashboard"
+	for name, test := range map[string]struct {
+		link  object
+		words string
+	}{
+		"no identifier":                   {linkTo(own["id"], "zebra", "n"), notThere},
+		"a filter that is missing":        {linkTo(own["id"], missingID, "n"), notThere},
+		"a filter of another dashboard":   {linkTo(own["id"], filterOf(other, 0), "n"), notThere},
+		"no identifier and no dashboard":  {linkTo(nil, "zebra", "n"), noDashboard},
+		"a missing filter, no dashboard":  {linkTo(nil, missingID, "n"), noDashboard},
+		"an existing one, no dashboard":   {linkTo(nil, filterOf(own, 0), "n"), noDashboard},
+		"a dashboard without an identity": {linkTo("zebra", filterOf(own, 0), "n"), "does not exist"},
+	} {
+		shown := table(object{"column": "n", "link": test.link})
+		draft := object{"connection_id": connection, "name": "New", "sql": "SELECT 1 AS n", "folder_id": library.Personal, "visualization": shown}
+		for from, got := range map[string]answer{
+			"the app":        owner.send("POST", "/api/questions", questionOn(connection, "SELECT 1 AS n", "folder_id", "personal", "visualization", shown)),
+			"the public API": token.send("POST", "/api/v1/questions", draft),
+		} {
+			if got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "invalid_visualization") || !strings.Contains(got.body, test.words) {
+				t.Errorf("%s, from %s: %d %s", name, from, got.status, got.body)
+			}
+		}
+		token.refused("create_question", draft, test.words)
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions"); n != 0 {
+		t.Errorf("%d questions were saved", n)
+	}
 }
 
 // A link never says that a dashboard exists which its readers cannot open.
