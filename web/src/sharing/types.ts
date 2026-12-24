@@ -38,6 +38,8 @@ export interface DashboardSharing {
   public: boolean;
   /** Whether there cannot be one, because the dashboard is in a personal folder. */
   private: boolean;
+  /** What visitors of a new link could not change, because it takes only the values of a list: also if the link shows the lists? */
+  fixed_filters: readonly { name: string; with_lists: boolean }[];
   /** Those of the person. Administrators get all. */
   links: readonly ShareLink[];
 }

@@ -155,7 +155,7 @@ test.describe("as an editor", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     await page.getByRole("button", { name: "Share" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByText("They cannot change what takes only the values of its list: Country.")).toBeVisible();
+    await expect(dialog.getByText("Visitors cannot change this filter: Country.")).toBeVisible();
     await screenshot(page, "sharing-dialog-strict-list");
     const share = async () => {
       await dialog.getByRole("button", { name: "Make public link" }).click();

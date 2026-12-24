@@ -6,7 +6,6 @@ import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { nameOf } from "../dashboards/CardFrame";
-import { titleOfFilter } from "../dashboards/filters";
 import { inDemo } from "../demo";
 import { useSession } from "../session/session";
 import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
@@ -95,7 +94,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
       )}
       {sharing.private && <p>This dashboard is in a personal folder, so nobody can open it with a public link. Move it to a folder of the team first.</p>}
       {enabled && !sharing.private && (created === undefined
-        ? <NewLink dashboard={dashboard} onCreated={(link) => { onCreated(link); onChanged(); }} />
+        ? <NewLink dashboard={dashboard} fixedFilters={sharing.fixed_filters} onCreated={(link) => { onCreated(link); onChanged(); }} />
         : (
           <NewestLink
             key={created.link.id}
@@ -150,7 +149,7 @@ function useTablesToShow(dashboardId: string, shown: { card: string | undefined;
   return { tables, isKnown, isWaiting: tables.loading && answer === undefined && !isLate };
 }
 
-function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (created: CreatedLink) => void }) {
+function NewLink({ dashboard, fixedFilters, onCreated }: { dashboard: Dashboard; fixedFilters: DashboardSharing["fixed_filters"]; onCreated: (created: CreatedLink) => void }) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -163,7 +162,7 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
   if (isKnown && asked !== undefined) {
     setAsked(undefined); // The answer came meanwhile, and is to be read first.
   }
-  const strict = dashboard.filters.filter(({ choices }) => choices?.only === true).map(titleOfFilter);
+  const fixed = fixedFilters.filter((filter) => filter.with_lists || !showsLists).map(({ name }) => name);
   const cards = dashboard.cards.filter(({ kind, status }) => kind === "question" && status === "ready");
 
   async function create(values: FormData) {
@@ -211,10 +210,16 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
             checked={showsLists}
             onChange={({ target }) => { setShowsLists(target.checked); }}
             label="Visitors may see the lists of the filters"
-            hint={`A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value.${strict.length === 0 ? "" : ` They cannot change what takes only the values of its list: ${strict.join(", ")}.`}`}
+            hint="A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value."
           />
         )}
       </FormFields>
+      {fixed.length > 0 && (
+        <p>
+          <strong>Visitors cannot change {fixed.length === 1 ? "this filter" : "these filters"}: {fixed.join(", ")}.</strong> {fixed.length === 1 ? "It takes" : "They take"} only
+          the values of a list that the link does not show, so the default stays.
+        </p>
+      )}
       <ShownTables
         resource={tables}
         {...shown}

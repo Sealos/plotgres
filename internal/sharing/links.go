@@ -14,6 +14,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
@@ -134,8 +135,10 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 		// Public is whether some link works now.
 		Public bool `json:"public"`
 		// Private is whether there cannot be one, because the dashboard is in a personal folder.
-		Private bool   `json:"private"`
-		Links   []link `json:"links"`
+		Private bool `json:"private"`
+		// FixedFilters are those that visitors of a new link could not change.
+		FixedFilters []dashboards.FixedFilter `json:"fixed_filters"`
+		Links        []link                   `json:"links"`
 	}{Links: []link{}}
 	id, err := access.PathID(r, "id")
 	if err == nil {
@@ -152,6 +155,9 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			answer.Enabled, answer.EmbedOrigins = now.Enabled, now.EmbedOrigins
+			if answer.FixedFilters, err = dashboards.FixedForVisitors(ctx, tx, user, id); err != nil {
+				return err
+			}
 			rows, _ := tx.Query(ctx, selectLink()+"WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC, l.id DESC", id)
 			links, err := pgx.CollectRows(rows, scanLink)
 			for _, l := range links {

@@ -224,6 +224,9 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 	// This one has a list of its own, whatever the filter has.
 	own := a.question(id, "SELECT coalesce({{city}}::text, 'Nowhere'), {{country}}::text", "parameters", []object{
 		parameter("city", "text", "default_value", "Bonn", "choices", strict("city", "depends_on", on("country", "country"))), parameter("country", "text")})
+	// Its list depends on a parameter that the SQL does not use, so it never has a value.
+	loose := a.question(id, "SELECT {{city}}::text", "parameters", []object{
+		parameter("city", "text", "choices", strict("city", "depends_on", on("country", "country"))), parameter("country", "text")})
 	needs := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "required", true)})
 	byColumn := func(more ...any) object { return strict("city", append([]any{"connection_id", id}, more...)...) }
 	onQuestion := object{"from": "question", "question_id": places, "only": true}
@@ -249,6 +252,7 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 		{"of the question, and others are shown", own, object{"choices": onQuestion}, object{"show_lists": true}, fixed, fixed, true},
 		{"of the question, narrowed", own, object{"choices": byColumn()}, object{"show_lists": true}, fixed, fixed, true},
 		{"of the question, and it is shown", own, object{"choices": byColumn("depends_on", on("country", "country"))}, object{"show_lists": true}, open, "value_not_listed", false},
+		{"narrowed by nothing, and it is shown", loose, object{"choices": byColumn()}, object{"show_lists": true}, open, "value_not_listed", false},
 		{"that is shown", free, object{"choices": byColumn()}, object{"show_lists": true}, open, "value_not_listed", false},
 	} {
 		mappings := feeds("city", "city")
@@ -261,6 +265,11 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 		}
 		board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{with(cardFor(test.question), "mappings", mappings)},
 			"filters": []object{city, filter("country", "text")}}).want(http.StatusCreated).decode()
+		sharing := a.admin.send("GET", "/api/dashboards/"+board["id"].(string)+"/share-links", nil).want(http.StatusOK).decode()["fixed_filters"].([]any)
+		named := len(sharing) == 1 && sharing[0].(object)["name"] == "city" && (test.body["show_lists"] != true || sharing[0].(object)["with_lists"] == true)
+		if named != test.isFixed {
+			t.Errorf("%s: whoever shares it reads %v", test.name, sharing)
+		}
 		link, _ := a.admin.share(board["id"].(string), test.body)
 		shown, cards := link.cards()
 		if got := shown["filters"].([]any)[0].(object)["fixed"] == true; got != test.isFixed {

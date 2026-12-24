@@ -50,7 +50,7 @@ func showsListOf(f filter, p parameters.Parameter, connectionID string, all []pa
 	for _, d := range asked.DependsOn {
 		i := slices.IndexFunc(all, func(other parameters.Parameter) bool { return other.Name == d.On })
 		if i < 0 {
-			return false // The question does not use it, but its default can narrow the list.
+			return false // It should be there. Its default could narrow the list.
 		}
 		from, isFed := fed[d.On]
 		isFed = isFed && from.feedsInto(all[i])
@@ -124,19 +124,48 @@ func fixedFilters(ctx context.Context, tx pgx.Tx, link server.Link, dashboardID 
 	return fixed, nil
 }
 
+// FixedFilter is a filter that visitors of a link could not change.
+type FixedFilter struct {
+	// Name is what people know it by.
+	Name string `json:"name"`
+	// WithLists is whether that is so even if the link shows the lists.
+	WithLists bool `json:"with_lists"`
+}
+
+// FixedForVisitors returns them for a link to the whole dashboard, of those that act on a card that the user sees. tx must
+// be a snapshot.
+func FixedForVisitors(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string) ([]FixedFilter, error) {
+	found := []FixedFilter{}
+	dashboard, err := open(ctx, tx, user, dashboardID)
+	if err != nil {
+		return nil, err
+	}
+	without, err := fixedFilters(ctx, tx, server.Link{}, dashboardID, dashboard.Cards)
+	if err != nil {
+		return nil, err
+	}
+	with, err := fixedFilters(ctx, tx, server.Link{ShowLists: true}, dashboardID, dashboard.Cards)
+	for _, f := range dashboard.Filters {
+		if without[f.Name] {
+			found = append(found, FixedFilter{f.title(), with[f.Name]})
+		}
+	}
+	return found, err
+}
+
 // CheckFixed refuses every value for a filter that a visitor cannot choose on this card, except for its default. It says the
-// same about each of them. declared are the parameters that the question uses, with their lists.
-func (c CardQuery) CheckFixed(link server.Link, given FilterValues, declared []parameters.Parameter) error {
+// same about each of them. used are the parameters that the question uses, out of all that it has, with their lists.
+func (c CardQuery) CheckFixed(link server.Link, given FilterValues, used, all []parameters.Parameter) error {
 	for _, name := range slices.Sorted(maps.Keys(c.fed)) {
 		f := c.fed[name]
-		i := slices.IndexFunc(declared, func(p parameters.Parameter) bool { return p.Name == name })
-		if i < 0 || !f.feedsInto(declared[i]) {
+		i := slices.IndexFunc(used, func(p parameters.Parameter) bool { return p.Name == name })
+		if i < 0 || !f.feedsInto(used[i]) {
 			continue // Every value is refused, because the question changed.
 		}
-		p, value := declared[i], given[f.Name].WithoutEmpty()
+		p, value := used[i], given[f.Name].WithoutEmpty()
 		isDefault := len(value) == 0 || slices.Equal(value, f.parameter().Default())
 		isMissing := f.value(given) == nil && p.Required && p.Default() == nil
-		if isDefault && !isMissing || !isFixed(link, f, p, c.connectionID, declared, c.fed) {
+		if isDefault && !isMissing || !isFixed(link, f, p, c.connectionID, all, c.fed) {
 			continue
 		}
 		if isMissing {

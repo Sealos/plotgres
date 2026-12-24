@@ -20,7 +20,7 @@ const dashboard: Dashboard = {
   folder_id: "f1", owner: { id: "u1", name: "Ada" }, tags: [],
   filters: [], cards: [card],
 };
-const off: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, links: [] };
+const off: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, fixed_filters: [], links: [] };
 const path = "/api/dashboards/d1/share-links";
 
 function open(address: string, role: string, more: Record<string, Handler> = {}) {
@@ -183,10 +183,10 @@ it("lists the tables of the lists of filters once visitors may see these", async
   open("/dashboards/d1", "editor", {
     "GET /api/dashboards/d1": () => Response.json({
       ...dashboard, cards: [card, { ...card, id: "b", title: "Salaries", y: 4 }],
-      filters: [{ id: "f", name: "city", label: "City", type: "text", default_value: null, locked: false, choices: { from: "", hidden: true, only: true } }],
+      filters: [{ id: "f", name: "city", label: "City", type: "text", default_value: null, locked: false, choices: { from: "", hidden: true } }],
     }),
     "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
-    [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true, fixed_filters: [{ name: "City", with_lists: false }, { name: "Status", with_lists: true }] }),
     "GET /api/dashboards/d1/public-tables": () => Response.json({
       connections: [
         { connection: { id: "c1", name: "Shop" }, tables: [{ schema: "public", name: "orders" }], cards: [{ id: "a", tables: [0], doubt: "" }, { id: "b", tables: [0], doubt: "" }], lists: [] },
@@ -197,9 +197,10 @@ it("lists the tables of the lists of filters once visitors may see these", async
   await share();
   const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
   expect(tables.queryByText("cities")).toBeNull();
-  expect(screen.getByText(/They cannot change what takes only the values of its list: City\.$/)).toBeDefined();
+  expect(screen.getByText("Visitors cannot change these filters: City, Status.")).toBeDefined();
   fireEvent.click(screen.getByLabelText("Visitors may see the lists of the filters"));
   expect(tables.getByText("cities")).toBeDefined();
+  expect(screen.getByText("Visitors cannot change this filter: Status.")).toBeDefined();
   expect(tables.getByText("There can be more: the list of the filter “City” does not work now, so PostgreSQL does not say what it reads.")).toBeDefined();
   expect(screen.getByText(/^The link uses these tables/).textContent).toContain("2 tables, and there can be more.");
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });

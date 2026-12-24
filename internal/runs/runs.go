@@ -431,7 +431,7 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 // questionWith finds a question for these values.
 func questionWith(id string, values parameters.Values) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (given, error) { return given{chosen: values}, nil }, nil
+		return id, func(_, _ []parameters.Parameter) (given, error) { return given{chosen: values}, nil }, nil
 	}
 }
 
@@ -473,9 +473,9 @@ type given struct {
 	written parameters.Values
 }
 
-// valuesFor gives the parameters that a question uses their values. It is called only after the
+// valuesFor gives the parameters that a question uses, out of all that it has, their values. It is called only after the
 // access to the question was checked.
-type valuesFor func(declared []parameters.Parameter) (given, error)
+type valuesFor func(used, all []parameters.Parameter) (given, error)
 
 // cardToRun finds the question of a card, and gives it the values of the filters once their lists
 // allow them.
@@ -486,13 +486,13 @@ func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int)
 		return "", nil, err
 	}
 	filters, err := found.Listed(r.Context(), tx, card.DashboardID)
-	return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
+	return found.QuestionID, func(used, all []parameters.Parameter) (given, error) {
 		if user.Link != nil { // Before anything is looked up in a list, so that the time says nothing either.
-			if err := found.CheckFixed(*user.Link, card.Filters, declared); err != nil {
+			if err := found.CheckFixed(*user.Link, card.Filters, used, all); err != nil {
 				return given{}, err
 			}
 		}
-		values, err := found.ValuesForVisitor(card.Filters, declared)
+		values, err := found.ValuesForVisitor(card.Filters, used)
 		if err != nil {
 			return given{}, err
 		}
@@ -535,7 +535,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if err != nil {
 		return job{}, false, err
 	}
-	from, err := resolve(used)
+	from, err := resolve(used, q.Parameters)
 	if err != nil {
 		return job{}, false, err
 	}
