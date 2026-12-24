@@ -172,6 +172,9 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, c record, in *inp
 				slog.String("category", string(dial.Category)), slog.Any("error", dial.Unwrap()))
 		}
 		if known := FailureFor(server.CurrentUser(ctx), err); known != nil {
+			if advice := connection.Target.Advice(err); advice != "" {
+				known.Message += " " + advice // Only administrators test connections.
+			}
 			err = known
 		}
 		s.fail(w, r, err)

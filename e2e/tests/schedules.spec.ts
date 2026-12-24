@@ -166,6 +166,7 @@ test.describe("as an administrator", () => {
     const question = await library.question(connection, "select 1 as one");
     await library.send("PUT", `/api/questions/${question.id}/schedule`, daily);
     await page.goto(`/connections/${connection.id}`);
+    await page.getByText("More rules", { exact: true }).click();
     await page.getByLabel("Do not store results").check();
     await page.getByRole("button", { name: "Save connection" }).click();
     await expect(page.getByText(/saved/).first()).toBeVisible();

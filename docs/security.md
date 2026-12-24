@@ -136,7 +136,7 @@ The key also encrypts the results of questions [with a schedule](daily-use.md#sc
 - If the key is lost or replaced, results that cannot be read count as missing. The questions run again, so there is nothing to do.
 - The access to the connection is checked each time a result is shown, and until its last row is sent. Results are deleted when the question, its defaults or the database of the connection change.
 - **Tell the database who runs a query** and stored results exclude each other, because each person can get other rows.
-- To have none, choose **Do not store results** in a connection. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Reports leave out the cards of the connection. Pausing a schedule is not enough: an editor can remove it and make a new one.
+- To have none, choose **Do not store results** in a connection, under **More rules**. This forbids schedules there, and deletes the results that are there. Alerts are still possible, but neither their history nor their messages have a value. Reports leave out the cards of the connection. Pausing a schedule is not enough: an editor can remove it and make a new one.
 
 [ADR 14](adr/0014-stored-results.md) describes this.
 
@@ -405,7 +405,7 @@ A superuser, and a role that can run programs or write files on the database ser
 - members of `pg_execute_server_program` or `pg_write_server_files`, and roles that may run `lo_export`
 - on PostgreSQL 14 and 15, roles with `CREATEROLE`, because they can make themselves a member
 
-If you cannot use another role, turn on **Allow a user that can control the database server** for this connection. The test still warns. This does not help on the server that has the data of Plotgres: there, these roles are always refused.
+If you cannot use another role, turn on **Allow a user that can control the database server** for this connection, under **More rules**. The test still warns. This does not help on the server that has the data of Plotgres: there, these roles are always refused.
 
 **The role that a managed service gives you** often has `CREATEROLE`, so Plotgres refuses it on PostgreSQL 14 and 15. Some providers stop such a role from joining `pg_execute_server_program`, but Plotgres cannot know that. Do not enter that role. Use it to [create one that can only read](#a-read-only-role-for-your-data), and enter the new one.
 

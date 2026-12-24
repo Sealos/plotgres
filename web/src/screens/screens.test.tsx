@@ -97,13 +97,50 @@ describe("connection form", () => {
   it.each([
     ["Port", "70000", "Enter a whole number from 1 to 65,535."],
     ["Host", "db:5432", "Enter only the host, without a port, user or postgres:// in front."],
-    ["Host", "postgres://db/shop", "Enter only the host, without a port, user or postgres:// in front."],
+    ["Host", "postgres://db/shop", "Enter only the host. A whole address can be pasted here, which fills in all fields."],
   ])("explains a wrong %s", (label, value, message) => {
     const { onSave } = setUp();
     type(label, value);
     press("Save connection");
     expect(screen.getByText(message)).toBeDefined();
     expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it.each(["Address (optional)", "Host"])("takes a whole address in %s, and shows its password nowhere else", (label) => {
+    const { onSave } = setUp({ initial: newConnection });
+    const paste = (text: string) => fireEvent.paste(screen.getByLabelText(label), { clipboardData: { getData: () => text } });
+    type(/^Password/, "for another server");
+    paste("postgres://reader:s3cret@db.example.com:6432/shop?sslmode=require");
+    expect(screen.getByText("The fields below are filled in.")).toBeDefined();
+    const shown = [...document.querySelectorAll("input")].filter(({ value }) => value.includes("s3cret"));
+    expect(shown.map(({ name, type }) => [name, type])).toEqual([["password", "password"]]);
+    expect(document.body.textContent).not.toContain("s3cret");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledWith({ ...newConnection, name: "shop", host: "db.example.com", port: 6432, database: "shop", username: "reader", password: "s3cret", tlsMode: "require" });
+
+    type("Host", "postgres://typed:s3cret@db.example.com/shop");
+    fireEvent.blur(screen.getByLabelText("Host"));
+    expect(screen.getByLabelText<HTMLInputElement>("User").value).toBe("typed");
+    expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("db.example.com");
+
+    // The password goes with the server.
+    paste("postgres://reader@other.example.com/shop");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Password/).value).toBe("");
+    paste("postgres://reader:hun/ter@other.example.com/shop");
+    expect(screen.getByText(/must be written with a percent sign/)).toBeDefined();
+    expect(document.body.innerHTML).not.toContain("hun");
+  });
+
+  it("opens what is folded away if it is set or wrong", () => {
+    setUp();
+    const isOpen = (label: string | RegExp) => screen.getByLabelText(label).closest("details")?.open;
+    expect([isOpen("Do not store results"), isOpen("Rows in one result")]).toEqual([false, false]);
+    type("Rows in one result", "0");
+    press("Save connection");
+    expect(isOpen("Rows in one result")).toBe(true);
+    cleanup();
+    setUp({ initial: { ...stored, forbidPublicLinks: true } });
+    expect([isOpen("Do not store results"), isOpen("Rows in one result")]).toEqual([true, false]);
   });
 
   it("keeps the certificate while another TLS mode is tried, but sends it only if it is used", () => {

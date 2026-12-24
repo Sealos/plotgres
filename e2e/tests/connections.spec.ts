@@ -1,3 +1,4 @@
+import { sample } from "../environment.ts";
 import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
 
 test.use({ role: "administrator" });
@@ -74,6 +75,28 @@ test("only an administrator learns why an address is refused", async ({ page, li
   await context.close();
 });
 
+test("a whole address fills in the form, and a failed test says what to do", async ({ page, browserErrors }) => {
+  browserErrors.expect(/status of 422/);
+  await page.goto("/connections/new");
+  await page.getByLabel(/^Address/).fill("postgres://reader:made-up-secret@localhost:1/shop?sslmode=disable");
+  await expect(page.getByText("The fields below are filled in.")).toBeVisible();
+  await expect(page.getByLabel(/^Address/)).toHaveValue("");
+  await expect(page.getByLabel("Host", { exact: true })).toHaveValue("localhost");
+  await expect(page.getByLabel(/^Password/)).toHaveValue("made-up-secret");
+  await expect(page.getByLabel("TLS mode")).toHaveValue("disable");
+  await expect(page.getByLabel("Rows in one result")).toBeHidden();
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText(/enter host\.docker\.internal, or the name of its service/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /a-database-on-the-same-machine/ })).toBeVisible();
+  await screenshot(page, "connection-advice");
+
+  await page.getByLabel("Host", { exact: true }).fill(sample.host);
+  await page.getByLabel("Port", { exact: true }).fill("5432");
+  await page.getByLabel("TLS mode").selectOption("verify-full");
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText(/An authority that this machine does not know signed the certificate/)).toBeVisible();
+});
+
 test("a connection with questions cannot be deleted", async ({ page, library, browserErrors }) => {
   browserErrors.expect(/status of 409/);
   const connection = await library.connection();
@@ -111,6 +134,7 @@ test("a user that controls the server needs a decision", async ({ page, library,
   const connection = await library.connection();
   const allow = page.getByLabel("Allow a user that can control the database server");
   await page.goto(`/connections/${connection.id}`);
+  await page.getByText("More rules", { exact: true }).click();
   await expect(allow).not.toBeChecked();
   await allow.check();
   await screenshot(page, "connection-server-programs");
