@@ -139,6 +139,7 @@ func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 	c.askTokens()
 	c.askTags()
 	c.askJobs()
+	c.askEmbeds() // It changes what the questions ask.
 
 	questions, dashboards := 0, 0
 	for _, o := range c.things {
@@ -151,7 +152,7 @@ func TestEveryPartAgreesWhoSeesWhat(t *testing.T) {
 	if questions != (3*5+len(inGroups))*3*2 || dashboards != questions {
 		t.Errorf("%d questions and %d dashboards", questions, dashboards)
 	}
-	if len(c.asked) < 44+2*13 {
+	if len(c.asked) < 48+2*13 {
 		t.Errorf("only %d parts were asked", len(c.asked))
 	}
 	for part, n := range c.asked {
@@ -421,6 +422,73 @@ func (c *comparison) askGo() {
 	})
 	if err != nil {
 		c.t.Fatal(err)
+	}
+}
+
+// askEmbeds lets another site show everything, with a value that it signed, and the access of the observer.
+func (c *comparison) askEmbeds() {
+	c.t.Helper()
+	insert := func(sql string, args ...any) string { return scan[string](c.t, c.metadata, sql, args...) }
+	key := insert("INSERT INTO plotgres.embed_keys (name, ciphertext, key_id) VALUES ('Portal', '', '') RETURNING id::text")
+	embeds := make([]string, len(c.things))
+	filters := make([]string, len(c.things))
+	for i, o := range c.things {
+		dashboard := o.id
+		if o.kind == "question" {
+			dashboard = o.frame
+		}
+		filters[i] = insert("INSERT INTO plotgres.dashboard_filters (dashboard_id, name, position, label, type) VALUES ($1, 'who', 1, '', 'text') RETURNING id::text", dashboard)
+		if o.kind == "question" {
+			c.exec("UPDATE plotgres.questions SET sql = 'SELECT {{who}} AS n' WHERE id = $1", o.id)
+			c.exec("INSERT INTO plotgres.question_parameters (question_id, position, name, label, type, required) VALUES ($1, 1, 'who', '', 'text', false)", o.id)
+			c.exec("INSERT INTO plotgres.filter_mappings (card_id, parameter_name, dashboard_id, filter_id) SELECT id, 'who', dashboard_id, $2 FROM plotgres.cards WHERE dashboard_id = $1", dashboard, filters[i])
+		}
+		embeds[i] = insert("INSERT INTO plotgres.embeds (dashboard_id, created_by) VALUES ($1, $2) RETURNING id::text", dashboard, o.of.id)
+		c.exec("INSERT INTO plotgres.embed_filters (embed_id, is_signed, name, filter_id) VALUES ($1, true, 'who', $2)", embeds[i], filters[i])
+	}
+	works := map[any]bool{}
+	for _, embed := range c.admin.send("GET", "/api/embedding", nil).want(http.StatusOK).decode()["embeds"].([]any) {
+		works[embed.(object)["id"]] = embed.(object)["works"].(bool)
+	}
+	uses := map[string]access.Use{}
+	for i, o := range c.things {
+		dashboard := o.id
+		if o.kind == "question" {
+			dashboard = o.frame
+		}
+		link := server.Link{ID: embeds[i], AlwaysOn: true, Signed: &server.Signed{KeyID: key, Values: map[string][]string{filters[i]: {"ada"}}, Digest: "ada"}}
+		maker, shown := server.User{ID: o.of.id, Role: o.of.role}, false
+		err := store.InTx(c.t.Context(), c.pool, func(tx pgx.Tx) error {
+			ctx := server.WithVisitor(c.t.Context(), maker, link)
+			err := access.CheckLink(ctx, tx, maker.ID, link)
+			if err == nil {
+				var view dashboards.VisitorView
+				view, err = dashboards.OpenForVisitor(ctx, tx, dashboard, nil)
+				shown = len(view.Cards) == 1
+			}
+			if errors.Is(err, access.ErrLinkGone) || errors.Is(err, access.ErrNotFound) {
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		c.say("another site with a "+o.kind, o, shown, o.public())
+		if o.kind == "question" {
+			uses[embeds[i]] = access.Use{OwnerID: o.of.id, Link: &link, Need: access.Need{ConnectionID: c.connection, Level: access.View, QuestionID: o.id}}
+		} else {
+			c.say("the list of what other sites show", o, works[embeds[i]], o.public())
+		}
+	}
+	ended, err := access.Ended(c.t.Context(), c.pool, uses)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	for i, o := range c.things {
+		if o.kind == "question" {
+			c.say("what runs for another site", o, !slices.Contains(ended, embeds[i]), o.public())
+		}
 	}
 }
 

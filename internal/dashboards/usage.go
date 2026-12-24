@@ -90,6 +90,8 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 	var answer struct {
 		Reports     []questions.Named `json:"reports"`
 		PublicLinks int               `json:"public_links"`
+		// Embedded is whether other sites show it with signed tokens.
+		Embedded bool `json:"embedded"`
 	}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if err := library.RequireDashboard(ctx, tx, user, id); err != nil {
@@ -101,8 +103,10 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		err = tx.QueryRow(ctx, `
-			SELECT count(*) FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
-			WHERE l.dashboard_id = $1 AND `+access.ValidLink("true"), id).Scan(&answer.PublicLinks)
+			SELECT (SELECT count(*) FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
+					WHERE l.dashboard_id = $1 AND `+access.ValidLink("true")+`),
+				EXISTS (SELECT FROM plotgres.embeds e JOIN plotgres.users u ON u.id = e.created_by WHERE e.dashboard_id = $1 AND `+access.ValidEmbed("true")+`)`,
+			id).Scan(&answer.PublicLinks, &answer.Embedded)
 		if err != nil {
 			return fmt.Errorf("count the public links of a dashboard: %w", err)
 		}

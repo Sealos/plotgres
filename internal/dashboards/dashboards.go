@@ -307,7 +307,7 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 			return err
 		}
 		// Also if the change removes the card that a link is for.
-		public, err := isPublic(ctx, tx, id)
+		shownTo, err := shownOutside(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -332,12 +332,15 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 		if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
 			return err
 		}
-		if saved, err = open(ctx, tx, user, id); err != nil || !public {
+		if saved, err = open(ctx, tx, user, id); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Event{
-			Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name),
-		})
+		for _, action := range shownTo {
+			if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return body{}, fmt.Errorf("save dashboard: %w", err)
@@ -346,15 +349,23 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 	return saved, nil
 }
 
-// isPublic reports whether a dashboard has a public link, and is neither private nor in the
-// archive. Its changes are then in the audit log, because people without an account see them.
-func isPublic(ctx context.Context, tx pgx.Tx, id string) (public bool, err error) {
-	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.dashboards d ON d.id = l.dashboard_id
-		WHERE d.id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL)`, id).Scan(&public); err != nil {
-		return false, fmt.Errorf("find the public links of a dashboard: %w", err)
+// shownOutside returns how to record a change of a dashboard that has a public link or an embed, and is neither
+// private nor in the archive. Its changes are in the audit log, because people without an account see them.
+func shownOutside(ctx context.Context, tx pgx.Tx, id string) (actions []audit.Action, err error) {
+	var public, embedded bool
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id), EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id)
+		FROM plotgres.dashboards d WHERE d.id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL`, id).Scan(&public, &embedded)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("find who sees a dashboard from outside: %w", err)
 	}
-	return public, nil
+	if public {
+		actions = append(actions, audit.PublicDashboardChanged)
+	}
+	if embedded {
+		actions = append(actions, audit.EmbeddedDashboardChanged)
+	}
+	return actions, nil
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {

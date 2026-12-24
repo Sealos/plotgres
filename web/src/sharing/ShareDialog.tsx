@@ -12,6 +12,7 @@ import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFie
 import { Audience } from "./Audience";
 import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
+import { EmbedSection } from "./EmbedSection";
 import { LinkTable } from "./LinkTable";
 import styles from "./sharing.module.css";
 import { isUnanswered, ShownTables, type ShownTablesAnswer } from "./ShownTables";
@@ -61,6 +62,12 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
               {(data) => <PublicLinks dashboard={dashboard} sharing={data} created={created} onCreated={setCreated} onChanged={sharing.reload} />}
             </ResourceView>
           )}
+        </section>
+      )}
+      {sharing !== undefined && !inDemo && open && (
+        <section className={styles.section} aria-labelledby="share-embed">
+          <h3 id="share-embed">People who sign in at another site</h3>
+          <EmbedSection dashboard={dashboard} onChanged={sharing.reload} />
         </section>
       )}
     </Dialog>

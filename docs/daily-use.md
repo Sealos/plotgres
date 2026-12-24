@@ -246,7 +246,7 @@ Edit a dashboard and choose **Add tab**. The cards that are there go onto the fi
 - If a filter does not fit a card any more, because its question changed, the card of the copy says so too.
 - **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one.
 - A private question cannot be on a copy that others see. Copy the questions too, or share it first. If you may not change the question, only sharing it helps.
-- Public links, reports, schedules and alerts stay with the original.
+- Public links, reports, schedules and alerts stay with the original. Other sites do not show the copy.
 
 ## Show a dashboard on a screen on the wall
 
@@ -293,7 +293,7 @@ If a badge says "Rows of an earlier query" or "Rows of earlier values", you chan
 - **Press the name of a column** for the rest: its heading, its width, how its numbers and dates are written, where it leads, and its colours. While the settings are open, a width that you change in the table is saved too. Otherwise it is only on your screen.
 - **Colours** depend on the value. The first rule that is true counts. "Is less than" and its like compare numbers and dates. If you write only a day, the time of a value does not matter. "Contains" does not distinguish capitals, and "Is" does.
 - **The settings belong to the name of a column.** If you change the name in the SQL, the column loses them, and shows if it was hidden. A question without SQL takes care of that. Columns that share a name are one entry in the list, and can only be hidden, all together.
-- **Hiding is not a protection.** Whoever may open the question can still read the column, for example in a CSV file. Visitors with a public link do not get it, unless a link needs its value. The CSV files of reports do not have it.
+- **Hiding is not a protection.** Whoever may open the question can still read the column, for example in a CSV file. Visitors with a public link or of another site do not get it, unless a link needs its value. The CSV files of reports do not have it.
 
 A single row with up to 6 numbers is shown as large numbers on a dashboard and in reports. They have the same settings.
 
@@ -310,7 +310,7 @@ A single row with up to 6 numbers is shown as large numbers on a dashboard and i
 - A cell without a value has no link, and neither has one whose link needs a column that is `NULL`.
 - A filter for a date takes the day of a time. A filter for a period cannot be set.
 - If the dashboard is deleted, archived or becomes private, or if one of the filters is deleted, there is no link until you change it. Otherwise it would show more than you meant. A new name of the filter changes nothing.
-- Visitors with a public link see links to other sites only, because they cannot open anything in Plotgres.
+- Visitors with a public link or of another site see links to other sites only, because they cannot open anything in Plotgres.
 - With the keyboard, go to the cell. **Open link** is below the table then.
 
 ## Charts
@@ -498,7 +498,7 @@ Only you and administrators see your reports. Administrators see all of them und
 
 ## Share a dashboard
 
-**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md).
+**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md). Another site can also show each of its visitors [only their own rows](embedding.md).
 
 ## Export as CSV
 

@@ -49,6 +49,8 @@ type Options struct {
 	// EmbedOrigins returns the sites that may show public links in a frame now, as
 	// config.Origin writes them. Nil means none, ever.
 	EmbedOrigins func(context.Context) []string
+	// SignedEmbedOrigins returns the same for dashboards with signed tokens.
+	SignedEmbedOrigins func(context.Context) []string
 	// Routes are the endpoints of the other modules.
 	Routes []Route
 

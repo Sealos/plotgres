@@ -106,7 +106,11 @@ settings:
   # account, and false forbids them. Default: an administrator decides in Plotgres, where
   # they are off at first.
   publicLinks: null
-  # PLOTGRES_EMBED_ORIGINS: sites that may show public links in a frame, for example
+  # PLOTGRES_SIGNED_EMBEDDING: true allows other sites to show dashboards with tokens that they
+  # sign, so that each visitor sees only their own rows, and false forbids it. Default: an
+  # administrator decides in Plotgres, where it is off at first.
+  signedEmbedding: null
+  # PLOTGRES_EMBED_ORIGINS: sites that may show dashboards in a frame, for example
   # https://intranet.example.com, or only "none" to forbid it. Default: an administrator
   # decides in Plotgres.
   embedOrigins: []

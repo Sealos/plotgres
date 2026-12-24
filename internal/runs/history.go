@@ -192,9 +192,9 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list)
-			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13)`,
-			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList)
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list, embedded)
+			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13, $14)`,
+			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList, user.Link != nil && user.Link.Signed != nil)
 		if err != nil || !j.export {
 			return err
 		}
@@ -440,6 +440,8 @@ type entry struct {
 	Scheduled bool `json:"scheduled"`
 	// Public is whether a visitor ran it through a public link of the user.
 	Public bool `json:"public"`
+	// Embedded is whether that visitor came from another site, see package sharing. Public is true then too.
+	Embedded bool `json:"embedded,omitempty"`
 	// ForList is whether it read the values that people can choose from, for the list of a parameter or a filter.
 	ForList bool `json:"for_list"`
 }
@@ -623,7 +625,7 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.for_list, e.question_version, e.private_to::text, e.token_id::text, e.token_name
+			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.embedded, e.for_list, e.question_version, e.private_to::text, e.token_id::text, e.token_name
 		FROM plotgres.executions e
 		LEFT JOIN plotgres.users u ON u.id = e.user_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
@@ -663,7 +665,7 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		userID, userName, tokenID, tokenName                               *string
 	)
 	err := row.Scan(&e.ID, &userID, &userName, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &e.ForList, &version, &privateTo, &tokenID, &tokenName)
+		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &e.Embedded, &e.ForList, &version, &privateTo, &tokenID, &tokenName)
 	if err != nil {
 		return entry{}, err
 	}

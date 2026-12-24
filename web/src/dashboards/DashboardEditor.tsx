@@ -52,6 +52,8 @@ export interface DashboardEditorProps {
   onShow?: (ids: ReadonlySet<string>) => void;
   /** Whether people without an account see what is saved, through a public link. */
   isPublic?: boolean;
+  /** Whether another site shows it to its visitors. */
+  isEmbedded?: boolean;
 }
 
 /** The rows that a new text probably needs. Three lines fit into one. */
@@ -99,7 +101,7 @@ const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
   );
 
 /** Arranges the cards of a dashboard. Nothing is saved until the person says so. */
-export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose, tab: firstTab, onShow, isPublic = false }: DashboardEditorProps) {
+export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose, tab: firstTab, onShow, isPublic = false, isEmbedded = false }: DashboardEditorProps) {
   const { api, user } = useSession();
   const toast = useToast();
   const [before] = useState(() => ({ details: detailsOf(dashboard), cards: arrangeCards(dashboard.cards.map(toEdited)) }));
@@ -448,7 +450,8 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         title={details.name}
         {...(details.description === "" ? {} : { description: details.description })}
         compact
-        {...(isPublic && { status: <Badge tone="warning">Public: everybody with the link sees what you save</Badge> })}
+        {...(isPublic ? { status: <Badge tone="warning">Public: everybody with the link sees what you save</Badge> }
+          : isEmbedded && { status: <Badge tone="warning">In another site: its visitors see what you save</Badge> })}
         actions={
           <>
             <Button variant="quiet" onClick={() => { void onClose(open?.id); }}>Cancel</Button>

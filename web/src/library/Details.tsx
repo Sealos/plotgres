@@ -71,6 +71,7 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
           )}
           {dashboardUsage.data !== undefined && <Scheduled kind="report" items={dashboardUsage.data.reports} onClose={onClose} />}
           {dashboardUsage.data !== undefined && dashboardUsage.data.public_links > 0 && <><dt>Public links</dt><dd>{`${String(dashboardUsage.data.public_links)}, which stop if it becomes private`}</dd></>}
+          {dashboardUsage.data?.embedded === true && <><dt>Other sites</dt><dd>Can show it, until it becomes private</dd></>}
           {dashboardUsage.error !== undefined && <><dt>Reports</dt><dd>{dashboardUsage.error.message}</dd></>}
         </dl>
       )}

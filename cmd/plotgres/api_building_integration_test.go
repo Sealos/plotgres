@@ -449,7 +449,7 @@ func TestAChangeKeepsWhatIsHidden(t *testing.T) {
 func TestATokenPublishesNothing(t *testing.T) {
 	t.Parallel()
 	mail := (&testsmtp.Server{}).Start(t)
-	a := newAPI(t, withMail(mail), publicLinksOn, tokensOn)
+	a := newAPI(t, withMail(mail), publicLinksOn, embeddingOn, tokensOn)
 	connection := a.connection()
 	owner := a.sql(connection, "Owner")
 	token := owner.issue("Assistant", allScopes...)
@@ -491,6 +491,10 @@ func TestATokenPublishesNothing(t *testing.T) {
 	token.send("PATCH", "/api/v1/questions/"+linked.question, object{"version": 1, "tags": []string{"a"}}).want(200)
 	owner.send("DELETE", "/api/share-links/"+link, nil).want(204)
 	token.send("PATCH", "/api/v1/dashboards/"+linked.board, object{"version": 2, "name": "Inside"}).want(200)
+
+	embedded := scene(library.Top)
+	a.exec("INSERT INTO plotgres.embeds (dashboard_id, created_by) VALUES ($1, $2)", embedded.board, owner.id)
+	goesOut("an embed", embedded)
 
 	reported := scene(library.Top)
 	owner.report(reported.board, weekly())

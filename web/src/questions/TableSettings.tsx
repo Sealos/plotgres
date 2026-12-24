@@ -123,7 +123,7 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
         </div>
       )}
       {settings.length > 0 && <div><Button variant="quiet" onClick={() => { onChange([]); }}>Reset all columns</Button></div>}
-      <p className={styles.hint}>Hiding a column does not protect it: whoever may open the question can still read it. Visitors with a public link do not get it, unless a link needs it.</p>
+      <p className={styles.hint}>Hiding a column does not protect it: whoever may open the question can still read it. Visitors with a public link or of another site do not get it, unless a link needs it.</p>
     </form>
   );
 }
@@ -320,7 +320,7 @@ function DashboardFields({ link, column, columns, names, onChange }: LinkFieldsP
           <div><Button onClick={() => { onChange({ ...link, filters: link.filters.filter((filter) => !isLost(filter)) }); }}>Remove it</Button></div>
         </>
       )}
-      {leadsToDashboard(link) && <p className={styles.hint}>A value that is NULL has no link. Neither does a table behind a public link.</p>}
+      {leadsToDashboard(link) && <p className={styles.hint}>A value that is NULL has no link. Neither does a table behind a public link or in another site.</p>}
     </>
   );
 }

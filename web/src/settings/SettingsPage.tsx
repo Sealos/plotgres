@@ -18,6 +18,7 @@ import { usePageTitle } from "../ui/usePageTitle";
 import { type DeliveryPage, describeKind, describeRecipient, statusNames } from "./deliveries";
 import { type EmailAnswer, emailPath } from "./email";
 import { ApiSettings } from "./ApiSettings";
+import { EmbeddingSettings } from "./EmbeddingSettings";
 import { GroupSettings } from "./GroupSettings";
 import { PublicLinkSettings } from "./PublicLinkSettings";
 import styles from "./settings.module.css";
@@ -36,7 +37,7 @@ function Settings() {
   const email = useResource<EmailAnswer>(emailPath);
   return (
     <>
-      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. How long groups last, Slack, Microsoft Teams, webhooks, public links and the API can also be set here." />
+      <PageHeader title="Settings" description="Set by the environment variables of the server. To change them, change those and start it again. How long groups last, Slack, Microsoft Teams, webhooks, public links, other sites and the API can also be set here." />
       <SignInSettings />
       {!inDemo && <GroupSettings />}
       <ResourceView resource={email} loading="Loading the settings for email" failed="The settings for email could not be loaded">
@@ -58,6 +59,7 @@ function Settings() {
       <SlackSettings />
       {!inDemo && <WebhookSettings />}
       {!inDemo && <PublicLinkSettings />}
+      {!inDemo && <EmbeddingSettings />}
       {!inDemo && <ApiSettings />}
       <h2 className={styles.heading}>Messages</h2>
       <Messages />
