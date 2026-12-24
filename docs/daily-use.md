@@ -428,6 +428,7 @@ Excel cannot keep everything that PostgreSQL has. If a file has something of thi
 - **Time zones.** Excel has none. Times are those of a clock in the time zone of the connection. Fractions below a millisecond can get lost.
 - **More than 1,048,575 rows** go on in another sheet.
 - **A text** with more than 32,767 characters is cut.
+- **Many formats.** If more than 150 different ones have a text before or after the number, such as `€`, the columns after these show only the number.
 
 ## Query plans
 

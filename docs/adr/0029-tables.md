@@ -33,6 +33,7 @@ A table showed what PostgreSQL returned: every column, in the order and with the
 - Texts are cells of the type text, which are never a formula, and the ones that look like one are marked so that they stay texts when somebody edits them. Links are not in the file, because Excel has them only as formulas or as a list that would have to stay in memory.
 - A number becomes one of Excel only if Excel keeps it: it has 15 digits. A longer whole number is most often an identifier, so it stays a text. Fractions are rounded, because an average of PostgreSQL has more digits than anybody needs, and as a text it would be useless.
 - Dates before March 1900 stay texts. Excel has a 29 February 1900 that never was, and programs disagree about the days before.
+- Excel has room for about 200 formats in a file. Each is written once, and if too many have a text before or after the number, the rest lose that text, but not their digits.
 - What was changed is counted and said on a sheet of its own. A note in the documentation alone would not reach the person who gets the file.
 - The file has the columns of the table, and a CSV file those of the query. One is for reading and the other for programs.
 

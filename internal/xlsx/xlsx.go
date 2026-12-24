@@ -10,6 +10,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"regexp"
 	"strconv"
@@ -28,6 +29,18 @@ const (
 	maxNumber = 9.99999999999999e307
 	minNumber = 2.2250738585072014e-308
 )
+
+// Excel has room for 200 to 250 formats in a file besides its own, and can call a file with more damaged.
+const (
+	// firstFormat is the first number of a format that is not one of Excel itself.
+	firstFormat = 164
+	// maxTexts is how many of them can have a text before or after the number. All others together are fewer than
+	// what is left: at most 11 numbers of digits for each way to write a number, and a few for dates and times.
+	maxTexts = 150
+)
+
+// ownFormats are those that every Excel has, and that mean the same everywhere.
+var ownFormats = map[string]int{"General": 0, "0": 1, "0.00": 2, "#,##0": 3, "#,##0.00": 4, "0%": 9, "0.00%": 10}
 
 // flushAfter is how long a row can wait for others while the database is slow. A proxy often gives up after a
 // minute without any data.
@@ -83,6 +96,7 @@ type Writer struct {
 	timeZone                                string
 	hasZones                                bool
 	longNumbers, fractions, oldDates, texts int64
+	bareColumns                             int64 // without the texts around their numbers
 }
 
 // The styles of cells. Those of the columns follow.
@@ -126,9 +140,28 @@ const mainSpace = `xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/m
 
 func (x *Writer) styles() string {
 	var formats, cells strings.Builder
+	known, count, texts := maps.Clone(ownFormats), 0, 0
 	for i, column := range x.columns {
-		fmt.Fprintf(&formats, `<numFmt numFmtId="%d" formatCode="%s"/>`, 164+i, escape(formatOf(column, x.kinds[i])))
-		id := 164 + i
+		format := formatOf(column, x.kinds[i])
+		if _, isKnown := known[format]; !isKnown {
+			bare := column
+			bare.Prefix, bare.Suffix = "", ""
+			if plain := formatOf(bare, x.kinds[i]); plain != format {
+				if texts < maxTexts {
+					texts++
+				} else {
+					format = plain
+					x.bareColumns++
+				}
+			}
+		}
+		id, isKnown := known[format]
+		if !isKnown {
+			id = firstFormat + count
+			count++
+			known[format] = id
+			fmt.Fprintf(&formats, `<numFmt numFmtId="%d" formatCode="%s"/>`, id, escape(format))
+		}
 		if column.Dates == "short" { // Both are written as the computer of the reader writes dates.
 			switch x.kinds[i] {
 			case asDate:
@@ -141,8 +174,8 @@ func (x *Writer) styles() string {
 		fmt.Fprintf(&cells, `<xf numFmtId="%d" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`, id)
 	}
 	numberFormats := ""
-	if len(x.columns) > 0 {
-		numberFormats = fmt.Sprintf(`<numFmts count="%d">%s</numFmts>`, len(x.columns), formats.String())
+	if count > 0 {
+		numberFormats = fmt.Sprintf(`<numFmts count="%d">%s</numFmts>`, count, formats.String())
 	}
 	return `<styleSheet ` + mainSpace + `>` + numberFormats +
 		`<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>` +
@@ -550,6 +583,8 @@ func (x *Writer) notes() []string {
 		"dates are texts, because Excel counts days only from March 1900 to the year 9999.")
 	add(x.texts, "text is longer than the 32,767 characters of a cell, and was cut.",
 		"texts are longer than the 32,767 characters of a cell, and were cut.")
+	add(x.bareColumns, "column shows its numbers without the text before or after them, because a file has room for only so many formats.",
+		"columns show their numbers without the text before or after them, because a file has room for only so many formats.")
 	if x.hasZones {
 		zone := "the time zone of the connection"
 		if x.timeZone != "" {

@@ -213,6 +213,81 @@ func TestFormatsAreThoseOfTheTable(t *testing.T) {
 	}
 }
 
+// Excel can call a file with more than 200 formats damaged.
+func TestWideTablesHaveFewFormats(t *testing.T) {
+	formatOfColumn := func(b *book, column int) string {
+		id := b.styles.Cells[firstStyle+column].Format
+		for _, format := range b.styles.Formats {
+			if format.ID == id {
+				return format.Code
+			}
+		}
+		for code, own := range ownFormats {
+			if own == id {
+				return code
+			}
+		}
+		return ""
+	}
+	check := func(b *book, count int) {
+		t.Helper()
+		seen := map[string]bool{}
+		for _, format := range b.styles.Formats {
+			if _, isOwn := ownFormats[format.Code]; isOwn || seen[format.Code] {
+				t.Errorf("%d columns: the format %s is there twice", count, format.Code)
+			}
+			seen[format.Code] = true
+		}
+		if len(seen) > 200 || len(b.styles.Cells) != firstStyle+count {
+			t.Errorf("%d columns have %d formats and %d styles", count, len(seen), len(b.styles.Cells))
+		}
+	}
+	numbers, dates := []string{"auto", "plain", "percent"}, []string{"auto", "short", "long", "month", "year"}
+	for _, count := range []int{300, 1600} {
+		// Of the same few formats, none is lost.
+		columns, row := make([]Column, count), make([]string, count)
+		for i := range columns {
+			digits := i % 11
+			columns[i], row[i] = Column{Type: "numeric", Numbers: numbers[i%3], Decimals: &digits, Prefix: []string{"", "€"}[i%2]}, "1"
+			if i%5 == 0 {
+				columns[i], row[i] = Column{Type: []string{"date", "timestamp without time zone"}[i%2], Dates: dates[i/5%5]}, "2026-01-31"
+			}
+		}
+		b := write(t, columns, row)
+		check(b, count)
+		for i, column := range columns {
+			if got := formatOfColumn(b, i); column.Dates != "short" && got != formatOf(column, kinds[column.Type]) {
+				t.Errorf("column %d of %d has the format %q", i, count, got)
+			}
+		}
+		if len(b.names) != 1 {
+			t.Errorf("%d columns have notes: %v", count, b.sheets["Notes"])
+		}
+
+		// If each has a text of its own, some lose it, but never their digits, and the file says so.
+		for i := range columns {
+			columns[i].Suffix = fmt.Sprintf(" u%d", i)
+		}
+		b = write(t, columns, row)
+		check(b, count)
+		bare := 0
+		for i, column := range columns {
+			whole := formatOf(column, kinds[column.Type])
+			column.Prefix, column.Suffix = "", ""
+			switch got := formatOfColumn(b, i); {
+			case column.Dates == "short", got == whole:
+			case got == formatOf(column, kinds[column.Type]):
+				bare++
+			default:
+				t.Errorf("column %d of %d has the format %q, want %q", i, count, got, whole)
+			}
+		}
+		if want := fmt.Sprintf("%d columns show their numbers without the text", bare); bare == 0 || !strings.Contains(fmt.Sprint(b.sheets["Notes"]), want) {
+			t.Errorf("no note says %q: %v", want, b.sheets["Notes"])
+		}
+	}
+}
+
 func TestNotesSayWhatIsDifferent(t *testing.T) {
 	long := strings.Repeat("🐘", maxText)
 	b := write(t, []Column{{Heading: "id", Type: "bigint"}, {Heading: "at", Type: "timestamp with time zone"}, {Heading: "text", Type: "text"}, {Heading: "average", Type: "numeric"}},
