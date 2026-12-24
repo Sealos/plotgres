@@ -8,12 +8,12 @@ import { combineOf, type Combine } from "../charts/decimal";
 import { chartTypes, kindOf } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
-import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
+import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField } from "../ui";
 import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
 import { withOptional } from "./optional";
-import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, hasColumnsOf, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -36,8 +36,9 @@ interface ChartPaneProps {
 /** A chart with its settings beside it. */
 export function ChartPane({ result, label, chart, onChange, columns }: ChartPaneProps) {
   const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
-  const wide = useWide();
   const [open, setOpen] = useState(false);
+  /** What fits the result, if the chart that was chosen does not any more. */
+  const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);
   if (spec === undefined) {
     return (
       <EmptyState title="Nothing to draw">
@@ -46,19 +47,27 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
     );
   }
   return (
-    <div className={styles.pane} data-settings={open || undefined}>
-      {/* A phone has room for one of them. */}
-      {!wide && (
-        <Button icon={open ? "chart" : "administration"} className={styles.turn ?? ""} onClick={() => { setOpen(!open); }}>
-          {open ? "Show the chart" : "Chart settings"}
-        </Button>
-      )}
-      <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
-        <Data result={result} spec={spec} onChange={onChange} />
-        <Details result={result} spec={spec} onChange={onChange} />
-      </form>
-      <div className={styles.chart}>
-        <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
+    <div className={styles.room}>
+      <div className={styles.pane} data-settings={open || undefined}>
+        {/* Only shown where there is room for one of them: on a phone, or beside other panes in a narrow window. */}
+        <div className={styles.turn}>
+          <Button icon={open ? "chart" : "administration"} onClick={() => { setOpen(!open); }}>
+            {open ? "Show the chart" : "Chart settings"}
+          </Button>
+        </div>
+        <form className={styles.settings} aria-label="Chart settings" onSubmit={(event) => { event.preventDefault(); }}>
+          <Data result={result} spec={spec} onChange={onChange} />
+          <Details result={result} spec={spec} onChange={onChange} />
+        </form>
+        <div className={styles.chart}>
+          {fitting !== undefined && (
+            <div className={styles.fitting}>
+              <p>The result does not have the columns of this chart any more.</p>
+              <Button onClick={() => { onChange(fitting); }}>Suggest a new chart</Button>
+            </div>
+          )}
+          <Chart result={result} spec={spec} label={label} columns={columns} onGroup={canGroup(spec.type) ? (group) => { onChange(withoutHidden({ ...spec, group, combine: "sum" })); } : undefined} />
+        </div>
       </div>
     </div>
   );

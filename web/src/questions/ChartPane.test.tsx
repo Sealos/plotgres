@@ -19,10 +19,10 @@ const result = (names: Record<string, string>, ...rows: Value[][]) =>
 const orders = result({ day: "date", channel: "text", orders: "integer", costs: "numeric" }, ["2026-01-01", "Online", "5", "1.5"], ["2026-01-01", "Online", "6", "2.5"]);
 
 /** Shows the pane, and returns what would be saved. */
-function show(rows = orders) {
+function show(rows = orders, initial?: NamedChartSpec) {
   let latest: NamedChartSpec | undefined;
   function Page() {
-    const [chart, setChart] = useState<NamedChartSpec>();
+    const [chart, setChart] = useState(initial);
     return <ChartPane result={rows} label="Orders" chart={chart} columns={[]} onChange={(next) => { latest = next; setChart(next); }} />;
   }
   render(<Page />);
@@ -54,6 +54,15 @@ it("changes to a pivot table that adds up, with totals", async () => {
   expect(saved()).toMatchObject({ type: "pivot", x_column: "day", group_column: "channel", combine: "sum", show_totals: true });
   set("Rows for the same place", "none");
   expect(screen.getByLabelText<HTMLInputElement>("Totals").disabled).toBe(true);
+});
+
+it("suggests its settings again once the columns are gone, and changes nothing by itself", () => {
+  const chart: NamedChartSpec = { type: "bar", x: "city", series: [{ column: "sales", label: "Sold" }] };
+  const saved = show(orders, chart);
+  expect(screen.getByLabelText<HTMLSelectElement>("Horizontal axis").value).toBe("city");
+  fireEvent.click(screen.getByRole("button", { name: "Suggest a new chart" }));
+  expect(saved()).toMatchObject({ type: "line", x_column: "day", series: [{ column: "orders" }, { column: "costs" }] });
+  expect(screen.queryByRole("button", { name: "Suggest a new chart" })).toBeNull();
 });
 
 it("starts with a card for a number alone, and asks for an axis after it", () => {
