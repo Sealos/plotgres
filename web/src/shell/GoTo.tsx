@@ -5,7 +5,7 @@ import { nameOfFolder, topFolder } from "../app/folders";
 import { iconOf, isQuestion, type LibraryItem, pathOfItem, useFolders } from "../app/library";
 import { useFirst, useNamed, usePages } from "../app/pages";
 import { readRecent, recentKey } from "../app/recent";
-import { begins, matches } from "../app/search";
+import { fit, matches } from "../app/search";
 import { useFound } from "../app/useFound";
 import { Dialog, Icon, type IconName } from "../ui";
 import type { CreateAction } from "./AppShell";
@@ -53,7 +53,7 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
   const isComplete = dashboards.isComplete && questions.isComplete;
   const byServer = useFound(isComplete ? text : "");
   // What is not loaded is found by the server, a moment later than the rest.
-  const { items: others, loading } = usePages(isComplete || text.trim() === "" ? undefined : { search: text, limit: mostShown });
+  const { items: others, loading } = usePages(isComplete || text.trim() === "" ? undefined : { search: text, order: "fit", limit: mostShown });
   const list = useRef<HTMLUListElement>(null);
   const [recent] = useState(() => readRecent(userId));
   const to = (path: string) => () => { void navigate(path); };
@@ -87,7 +87,7 @@ function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
   ].filter(({ key, name, detail, tags = [] }) => matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")) || foundThere.has(key));
   /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
   const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : mostShown);
-  const rest = found.filter((choice) => !opened.includes(choice)).sort((a, b) => Number(begins(text, b.name)) - Number(begins(text, a.name)));
+  const rest = found.filter((choice) => !opened.includes(choice)).sort((a, b) => fit(text, a.name) - fit(text, b.name));
   const choices = [...opened, ...rest].slice(0, mostShown);
   const at = Math.min(active, choices.length - 1);
 

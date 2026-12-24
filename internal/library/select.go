@@ -23,6 +23,7 @@ type Order string
 const (
 	ByName   Order = "name"
 	ByFolder Order = "folder" // as the tree of folders shows them, and then what is personal
+	ByFit    Order = "fit"    // how well the name fits the search, see fitOf
 )
 
 // Filter narrows a selection. What is empty narrows nothing.
@@ -55,6 +56,14 @@ func (f *Filter) validate() (err error) {
 		}
 	}
 	return server.CheckText("search", f.Search, 0, maxSearch)
+}
+
+// fitOf is SQL for how well a name fits a search, the best first: it is the text, begins with it, has words that begin
+// with each of its words, or anything else. The arguments are SQL for the name, for the text and for its words. The
+// function fit in web/src/app/search.ts does the same.
+func fitOf(name, text, words string) string {
+	return `CASE WHEN lower(` + name + `) = lower(` + text + `) THEN 0 WHEN starts_with(lower(` + name + `), lower(` + text + `)) THEN 1
+		WHEN NOT EXISTS (SELECT FROM unnest(` + words + `) word WHERE position(' ' || lower(word) IN ' ' || lower(` + name + `)) = 0) THEN 2 ELSE 3 END`
 }
 
 // position is where an item is in a selection. It names the item by what it is sorted by, so that the next page is
@@ -139,8 +148,8 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 	if f.Favourite {
 		conditions = append(conditions, "i.favourite")
 	}
-	with := ""
-	if words := strings.Fields(f.Search); len(words) > 0 {
+	with, words := "", strings.Fields(f.Search)
+	if len(words) > 0 {
 		with = "WITH " + texts(args.add(f.Search), me, viewed, args.add(levels.Allowing(access.SQL))) + " "
 		conditions = append(conditions, `(
 			NOT EXISTS (SELECT FROM unnest(`+args.add(words)+`::text[]) word
@@ -149,8 +158,14 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 	}
 	// The folders have their places in the tree, and what is personal comes after them.
 	place := ""
-	if order == ByFolder {
+	fit := func(string) string { return "" }
+	switch {
+	case order == ByFolder:
 		place = "coalesce(p.place, 1000000), "
+	case order == ByFit && len(words) > 0:
+		text, each := args.add(strings.Join(words, " "))+"::text", args.add(words)+"::text[]"
+		fit = func(name string) string { return fitOf(name, text, each) + ", " }
+		place = fit("i.name")
 	}
 	allFolders, allNames := args.add(ids), args.add(names)
 	if after != "" {
@@ -158,7 +173,8 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 		if err != nil {
 			return nil, "", err
 		}
-		at := ""
+		name := args.add(last.name) + "::text"
+		at := fit(name)
 		if order == ByFolder {
 			// One that was deleted meanwhile is as if it was before all others: something comes twice then, and nothing is left out.
 			position := slices.Index(ids, last.folder) + 1
@@ -167,7 +183,7 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 			}
 			at = args.add(position) + "::bigint, "
 		}
-		conditions = append(conditions, fmt.Sprintf("(%slower(i.name), i.id) > (%slower(%s), %s)", place, at, args.add(last.name), args.add(last.id)))
+		conditions = append(conditions, fmt.Sprintf("(%slower(i.name), i.id) > (%slower(%s), %s)", place, at, name, args.add(last.id)))
 	}
 	rows, _ := db.Query(ctx, with+`
 		SELECT i.kind, i.id::text, i.name, coalesce(i.folder_id::text, '`+Personal+`')

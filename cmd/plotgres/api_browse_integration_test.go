@@ -171,6 +171,38 @@ func TestPagesOfTheLibrary(t *testing.T) {
 	reader.send("GET", "/api/library/facets?kind=folder", nil).wantError(http.StatusUnprocessableEntity, "invalid_kind")
 }
 
+// "Go to" shows only the first items, so what somebody typed the name of has to be among them.
+func TestPagesInTheOrderOfTheFit(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection("default_access", "sql")
+	reader := a.person("Reader", server.RoleEditor)
+	names := map[string]string{}
+	for _, name := range []string{"A sales report", "All sales reports", "B report on sales", "Sales", "Presales reporting", "Sales report", "sales REPORT 2", "Sales reports", "Zebra"} {
+		description := ""
+		if name == "Zebra" {
+			description = "sales report"
+		}
+		names[a.question(connection, "SELECT 1", "name", name, "description", description)] = name
+	}
+	for query, want := range map[string]string{
+		"order=fit&q=sales+report":     "Sales report, sales REPORT 2, Sales reports, A sales report, All sales reports, B report on sales, Presales reporting, Zebra",
+		"order=fit&q=++SALES++report+": "Sales report, sales REPORT 2, Sales reports, A sales report, All sales reports, B report on sales, Presales reporting, Zebra",
+		"order=fit&q=zeb":              "Zebra",
+		"order=fit":                    "A sales report, All sales reports, B report on sales, Presales reporting, Sales, Sales report, sales REPORT 2, Sales reports, Zebra",
+	} {
+		for _, limit := range []int{1, 2, 200} {
+			got := []string{}
+			for _, id := range reader.pages(query, limit) {
+				got = append(got, names[id])
+			}
+			if found := strings.Join(got, ", "); found != want {
+				t.Errorf("%q in pages of %d: %s, want %s", query, limit, found, want)
+			}
+		}
+	}
+}
+
 func TestFacetsOfTheLibrary(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

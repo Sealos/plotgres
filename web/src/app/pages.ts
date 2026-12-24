@@ -26,7 +26,8 @@ export interface ItemQuery extends Pick<Facets, "author" | "connection" | "type"
   own?: boolean;
   favourite?: boolean;
   search?: string;
-  order?: "name" | "folder";
+  /** By "fit", the names that fit the search best come first. */
+  order?: "name" | "folder" | "fit";
   /** Only these. */
   items?: readonly ItemReference[];
   /** How many a page has. */

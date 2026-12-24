@@ -126,9 +126,9 @@ func parse(r *http.Request) (filter library.Filter, order library.Order, limit i
 	switch order = library.Order(query.Get("order")); order {
 	case "":
 		order = library.ByName
-	case library.ByName, library.ByFolder:
+	case library.ByName, library.ByFolder, library.ByFit:
 	default:
-		return filter, "", 0, server.Invalid("invalid_order", "The order must be name or folder.")
+		return filter, "", 0, server.Invalid("invalid_order", "The order must be name, folder or fit.")
 	}
 	if named, ok := query["item"]; ok {
 		if len(named) > maxNamed {

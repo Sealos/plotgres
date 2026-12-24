@@ -7,6 +7,7 @@ import { routes as pages } from "../routes";
 import { testQuestion } from "../test/api";
 import { serve } from "../test/server";
 import { topFolder } from "./folders";
+import { fit } from "./search";
 import { facetsOf, isQuestion, type LibraryItem } from "./library";
 
 /*
@@ -35,7 +36,7 @@ beforeEach(() => {
 /** What the server does with the parameters of a page. */
 function pageOf(address: string) {
   const query = new URLSearchParams(address.split("?")[1]);
-  const { kind, folder, q, after, limit, type } = Object.fromEntries(query);
+  const { kind, folder, q, after, limit, type, order } = Object.fromEntries(query);
   const only = query.getAll("item").map((item) => item.replace(/^\w+\//, ""));
   const found = [...dashboards, ...questions].filter((item) =>
     (kind === undefined || isQuestion(item) === (kind === "question")) &&
@@ -45,6 +46,9 @@ function pageOf(address: string) {
     query.getAll("tag").every((tag) => item.tags.includes(tag)) &&
     (!query.has("favourite") || item.favourite === true) &&
     (q ?? "").toLowerCase().split(" ").every((word) => `${item.name} ${item.tags.join(" ")}`.toLowerCase().includes(word)));
+  if (order === "fit") {
+    found.sort((a, b) => fit(q ?? "", a.name) - fit(q ?? "", b.name));
+  }
   const start = Number(after ?? 0);
   const end = start + Number(limit ?? 100);
   return { items: found.slice(start, end), next_after: end < found.length ? String(end) : null };
@@ -152,6 +156,22 @@ describe("a large library", () => {
     type(await screen.findByRole("combobox", { name: "Go to" }), "board 0299");
     fireEvent.click(await screen.findByRole("option", { name: /Board 0299/ }));
     await waitFor(() => { expect(router.state.location.pathname).toBe(`/dashboards/${idOf("b", 299)}`); });
+  });
+
+  it("has what is called as somebody typed first in Go to, however many others have the words", async () => {
+    const last = questions.at(-1);
+    if (last !== undefined) {
+      questions[questions.length - 1] = { ...last, name: "Board" };
+    }
+    dashboards = dashboards.map((item, n) => (n === 299 ? { ...item, name: "board plan" } : { ...item, name: `The ${item.name}` }));
+    const { router } = open("/account");
+    fireEvent.click(await screen.findByRole("button", { name: "Go to" }));
+    const field = await screen.findByRole("combobox", { name: "Go to" });
+    type(field, "board");
+    await screen.findByRole("option", { name: /^BoardQuestion/ });
+    expect(screen.getAllByRole("option").slice(0, 3).map(({ textContent }) => textContent)).toEqual(["BoardQuestion on Shop in Sales", "board planDashboard", "The Board 0000Dashboard"]);
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => { expect(router.state.location.pathname).toBe(`/questions/${idOf("a", 999)}`); });
   });
 
   it("names the open tabs, and drops those of what is gone", async () => {
