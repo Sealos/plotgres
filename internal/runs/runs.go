@@ -143,6 +143,8 @@ type job struct {
 	forList bool
 	// export is whether the result becomes a file.
 	export bool
+	// exact is whether places are as PostgreSQL writes them, for files and programs. Everybody else gets GeoJSON.
+	exact bool
 	// scheduled is whether nobody waits for it, see RunForJob.
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
@@ -626,7 +628,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end()
-	j.export = true
+	j.export, j.exact = true, true
 	if s.deliverStored(w, r, &j, func() output { return &csv{w: w, r: r, name: j.name, batches: b} }) {
 		return
 	}
@@ -812,7 +814,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		},
 		Admitted:      admitted,
 		Began:         j.began,
-		ConvertPlaces: !j.export, // A file has the values as PostgreSQL writes them.
+		ConvertPlaces: !j.exact,
 	}
 	to, recorder := s.recorded(ctx, j, f)
 	if recorder != nil {
@@ -1137,7 +1139,7 @@ func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *fai
 	}
 	f.Detail, f.Hint = sql.Detail, sql.Hint
 	if sql.InPlaces && f.Hint == "" {
-		f.Hint = "Plotgres asks PostGIS for the longitude and latitude of each place. If that failed, look for places outside of the area of their reference system, or return the column with ST_AsText."
+		f.Hint = "Plotgres asks PostGIS for the longitude and latitude of each place, and that failed after the first rows were sent. Look for places outside of the area of their reference system, or return the column with ST_AsEWKT."
 	}
 	if j.kind == questions.KindSQL { // Nobody wrote the SQL of the others.
 		f.Position = statement.Position(sql.Position)
