@@ -79,7 +79,7 @@ The data is a shop with 1,000,000 orders, 10,000 customers and 500 products, mad
 
 One round, for each product:
 
-1. **Start.** The application starts with a database that is already set up, and with no file of the program in memory, as after a restart of the server. For that, the kernel drops all files that it keeps in memory, also those of other programs on the machine, or on a Mac in the virtual machine of Docker. This only makes them slower for a moment. It is the time until it says that it is ready, and until somebody who is signed in gets the answer to `SELECT 1`.
+1. **Start.** The application starts with a database that is already set up, and with no file of the program in memory, as after a restart of the server. For that, the kernel drops all files that it keeps in memory, also those of other programs on the machine, which makes them slower for a moment. On a Mac this had no effect when we tried it, so it is left out there: a start is not cold, and the memory that `docker stats` shows is too low. It is the time until it says that it is ready, and until somebody who is signed in gets the answer to `SELECT 1`.
 2. **Idle.** After a pause, nobody does anything. Memory is taken at the end, and processor time over the whole period.
 3. **Team.** After a warm-up, ten people open a dashboard with eight cards, wait 1 to 4 seconds, run a query with up to 2,000 rows in the editor, wait 1 to 3 seconds, and begin again. The pauses come from a fixed seed.
 4. **Without pauses.** The same ten people do not wait. This is as much as the product can do here.
