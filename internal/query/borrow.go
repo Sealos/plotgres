@@ -100,14 +100,17 @@ func (m *Manager) lend(ctx context.Context, c Connection, session *conn, use fun
 	if err = session.pg.Exec(limited, fmt.Sprintf("SET statement_timeout = %d", c.StatementTimeout.Milliseconds())).Close(); err == nil {
 		err = use(limited, session.pg)
 	}
-	if err != nil {
+	refused := new(RefusedError)
+	if errors.As(err, &refused) {
+		err = refused
+	} else if err != nil {
 		err = classify(limited, err)
 		if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
 			sql.timedOut = true // Nobody else knows of these statements.
 		}
 	}
 	dead = session.pg.IsClosed()
-	usable = session.reset()
+	usable = session.reset() && refused.Reason == ""
 	settled = true
 	usable = settle() && usable
 	return dead, err

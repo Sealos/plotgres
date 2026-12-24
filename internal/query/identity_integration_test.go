@@ -347,6 +347,12 @@ func TestSignedIdentityIsRefusedIfItWouldNotHold(t *testing.T) {
 		"a policy believes anyone": {func(d *database) {
 			d.exec("CREATE POLICY plain ON orders USING (owner = current_setting('plotgres.user', true))")
 		}, RefusedIdentityPlain},
+		"a policy reads the signature without checking it": {func(d *database) {
+			d.exec("CREATE POLICY plain ON orders USING (owner = substr(current_setting('plotgres.signed_user', true), 66))")
+		}, RefusedIdentityPlain},
+		"a function reads the signature without checking it": {func(d *database) {
+			d.exec(`CREATE FUNCTION me() RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN substr(current_setting('plotgres.signed_user', true), 66); END $$`)
+		}, RefusedIdentityPlain},
 		"a view believes anyone": {func(d *database) {
 			d.exec("CREATE VIEW own AS SELECT * FROM orders WHERE owner = current_setting('plotgres.user', true)", "GRANT SELECT ON own TO "+d.reader)
 		}, RefusedIdentityPlain},
@@ -430,6 +436,91 @@ func TestIdentityKeysOfOneDatabase(t *testing.T) {
 	d.exec(renewed.IdentitySetup(first.ID()))
 	if works(first) || !works(second) || !works(renewed) {
 		t.Error("a new key does not replace only the one that it names")
+	}
+}
+
+// A session is checked when it is opened. If the key of the database changes afterwards, a query must not succeed with the
+// rows that are left without a name: a policy that also shows public rows would give a total that looks right.
+func TestSignedIdentityFailsWithoutItsKey(t *testing.T) {
+	t.Parallel()
+	everyWay(t, func(t *testing.T, d *database) {
+		d.exec("ALTER TABLE orders ADD is_public boolean DEFAULT false", "INSERT INTO orders VALUES ('carol', 'public', true)",
+			"ALTER POLICY own ON orders USING (owner = (SELECT plotgres_identity.email()) OR is_public)")
+		m := newManager(t, nil)
+		count := func() Request { return d.as("alice", "SELECT count(*) FROM orders") }
+		if got := value(t, m, count()); got != "2" {
+			t.Fatalf("alice sees %s rows", got)
+		}
+		renewed, _ := ParseIdentityKey(NewIdentityKeyText())
+		old := d.conn.IdentityKey
+		d.exec(renewed.IdentitySetup(old.ID()))
+		result, _, err := execute(t, m, count())
+		if refusal(err) != RefusedIdentityKey || result.calls != 0 {
+			t.Errorf("a query with the old key: %v, %v", result.rows, err)
+		}
+		// Statements of Plotgres that read rows for somebody.
+		err = m.Borrow(t.Context(), "alice", d.conn, func(ctx context.Context, pg *pgconn.PgConn) error {
+			if err := pg.Exec(ctx, "BEGIN READ ONLY").Close(); err != nil {
+				return err
+			}
+			return d.conn.ApplySettings(ctx, pg, "alice")
+		})
+		if refusal(err) != RefusedIdentityKey {
+			t.Errorf("a borrowed session with the old key: %v", err)
+		}
+		d.conn.IdentityKey = renewed
+		if got := value(t, m, count()); got != "2" {
+			t.Errorf("with the new key alice sees %s rows", got)
+		}
+		awaitSlots(t, m, 0)
+		d.exec("REVOKE EXECUTE ON FUNCTION plotgres_identity.email() FROM PUBLIC")
+		if _, _, err := execute(t, m, count()); refusal(err) != RefusedIdentityMissing {
+			t.Errorf("a query without the function: %v", err)
+		}
+	})
+}
+
+// The same if a session that is in the pool already is lent.
+func TestABorrowedSessionFailsWithoutItsKey(t *testing.T) {
+	t.Parallel()
+	d := signedDatabase(t)
+	m := newManager(t, nil)
+	_ = value(t, m, d.as("alice", "SELECT 1"))
+	awaitSlots(t, m, 0)
+	d.exec("DELETE FROM plotgres_identity.keys")
+	err := m.Borrow(t.Context(), "alice", d.conn, func(ctx context.Context, pg *pgconn.PgConn) error {
+		if err := pg.Exec(ctx, "BEGIN READ ONLY").Close(); err != nil {
+			return err
+		}
+		return d.conn.ApplySettings(ctx, pg, "alice")
+	})
+	if refusal(err) != RefusedIdentityKey {
+		t.Errorf("error = %v", err)
+	}
+	d.await("the end of the session", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
+}
+
+// The key can also go between the check and the statement of the person, which have one snapshot.
+func TestSignedIdentityHasOneSnapshot(t *testing.T) {
+	t.Parallel()
+	d := signedDatabase(t)
+	m := newManager(t, nil)
+	r := d.as("alice", "SELECT count(*) FROM orders")
+	r.Began = func(time.Time) { d.exec("DELETE FROM plotgres_identity.keys") }
+	if got := value(t, m, r); got != "1" {
+		t.Errorf("alice sees %s rows", got)
+	}
+}
+
+func TestIdentityKeysThatNobodyHereUses(t *testing.T) {
+	t.Parallel()
+	d := signedDatabase(t)
+	m := newManager(t, nil)
+	forgotten, _ := ParseIdentityKey(NewIdentityKeyText())
+	d.exec(forgotten.IdentitySetup(), "INSERT INTO plotgres_identity.keys VALUES ('not one of ours', '', '')")
+	report, err := m.Check(t.Context(), d.conn)
+	if want := []string{d.conn.IdentityKey.ID(), forgotten.ID()}; err != nil || !slices.Equal(report.IdentityKeys, want) {
+		t.Errorf("%v, %v, want %v", report.IdentityKeys, err, want)
 	}
 }
 

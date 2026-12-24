@@ -155,6 +155,12 @@ describe("connection form", () => {
     expect(screen.getByText(/It checks who runs a query/)).toBeDefined();
   });
 
+  it("names the keys of the database that nobody here uses", () => {
+    setUp({ test: { state: "succeeded", serverVersion: "18.1", checksIdentity: true, unusedKeys: ["0123456789abcdef"], warnings: [] } });
+    expect(screen.getByText(/If no other Plotgres uses this database/)).toBeDefined();
+    expect(screen.getByText(/WHERE id IN \('0123456789abcdef'\)/)).toBeDefined();
+  });
+
   it("asks for the stored password again when it would go elsewhere", () => {
     const { onSave } = setUp({ editing: "with-password" });
     type("Name", "Shop database");

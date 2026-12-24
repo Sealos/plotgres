@@ -8,12 +8,15 @@
 set -eu
 name=$1 network=$2 target=$3 user=$4 port=${5:-}
 
+# The same version and content every time. Docker fetches it once, before the wait below begins.
+image=ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:9f648625e11f67f5171f1edd31648c7d02a1a4a5e1b8adf7d4a9db30dce8c22b
+docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image" >/dev/null
+
 docker rm --force "$name" >/dev/null 2>&1 || true
 # It asks PostgreSQL for the password of each role, so it knows those that the tests make. The pool is small, so that
 # people get the sessions of each other.
 docker run --detach --name "$name" --network "$network" ${port:+--publish "127.0.0.1:$port:6432"} \
-	--env HOST="${target%:*}" --env PORT="${target##*:}" --env NAME="$user" alpine:3 sh -euc '
-		apk add --quiet --no-progress pgbouncer
+	--env HOST="${target%:*}" --env PORT="${target##*:}" --env NAME="$user" --entrypoint sh "$image" -euc '
 		mkdir -p /tmp/pooler
 		printf "\"%s\" \"%s\"\n" "$NAME" "$NAME" >/tmp/pooler/users.txt
 		cat >/tmp/pooler/pooler.ini <<-INI
@@ -32,10 +35,10 @@ docker run --detach --name "$name" --network "$network" ${port:+--publish "127.0
 			server_idle_timeout = 5
 			max_client_conn = 500
 		INI
-		exec su -s /bin/sh nobody -c "exec pgbouncer /tmp/pooler/pooler.ini"' >/dev/null
+		exec pgbouncer /tmp/pooler/pooler.ini' >/dev/null
 
 tries=0
-until docker exec "$name" nc -z 127.0.0.1 6432 2>/dev/null; do
+until docker logs "$name" 2>&1 | grep -q "process up"; do
 	tries=$((tries + 1))
 	if [ "$tries" -gt 60 ]; then
 		docker logs "$name"

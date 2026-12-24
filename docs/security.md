@@ -338,11 +338,12 @@ With **Let the database check it**, Plotgres signs the email, and a function in 
 4. Choose **Test connection**. It says whether the database checks who runs a query, and what is still missing. Then save.
 
 - **Keep the `SELECT` around the function.** Without it, PostgreSQL checks the signature again for every row, which is hundreds of times slower.
-- **Nothing may read `plotgres.user` any more**, because everyone who writes SQL can set it. Plotgres refuses the connection while a policy, a view or a function in the database does, and names it. So all connections to this database that tell who runs a query have to change together.
+- **Nothing may read `plotgres.user` any more**, because everyone who writes SQL can set it. The same is true for `plotgres.signed_user`, which only `plotgres_identity.email()` checks. Plotgres refuses the connection while a policy, a view or a function in the database does, and names it. So all connections to this database that tell who runs a query have to change together.
 - Without a right signature the function gives null, so people who use the database in another way see no rows of such a policy. Give them a policy of their own.
 - Plotgres refuses the connection if its user, or a role that this user belongs to, could get the key: by reading its table or the files of the server, by running programs there, or by seeing the statements of others, as with `pg_monitor`. It also refuses an owner of tables with row-level security. [A read-only role](#a-read-only-role-for-your-data) has none of this.
 - Another connection to the same database gets a key of its own, and does not disturb the first one.
-- **To replace the key**, write the SQL again, let the owner run it, and save. In between, the connection does not work. The new SQL takes the old key away. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too.
+- **To replace the key**, write the SQL again, let the owner run it, and save. In between, queries on the connection fail, and show nothing. The new SQL takes the old key away. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too.
+- **Keys that no connection here uses** are named when you test the connection: from SQL that was run but never saved, from a deleted connection, or of another Plotgres. Whoever has such a key can act as anybody. Remove those that no other Plotgres needs.
 - **To remove a key** of a connection that you deleted, or on which you turned this off: `DELETE FROM plotgres_identity.keys WHERE id = '...'`. The settings of a connection show the identifier of its key, and the audit log has it when a key was added, replaced or removed. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
 
 What it does not cover:

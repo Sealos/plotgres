@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -69,6 +70,34 @@ const challengeSQL = `pg_catalog.pg_backend_pid()::pg_catalog.text OPERATOR(pg_c
 	EXTRACT(epoch FROM pg_catalog.transaction_timestamp())::pg_catalog.text`
 
 const signedIdentitySQL = `SELECT pg_catalog.set_config('` + SignedIdentitySetting + `', $1, true)`
+
+// acceptedIdentitySQL asks the function of the policies whom it takes the person for.
+const acceptedIdentitySQL = "SELECT plotgres_identity.email()"
+
+// accepted returns a *RefusedError unless the answer to acceptedIdentitySQL is identity. Without that, a query would
+// succeed with the rows that are left when the policies know nobody.
+func accepted(reader *pgconn.ResultReader, identity string) error {
+	known := false
+	for first := true; reader.NextRow(); first = false {
+		values := reader.Values()
+		known = first && len(values) == 1 && string(values[0]) == identity
+	}
+	if _, err := reader.Close(); err != nil {
+		return refusedFunction(err)
+	}
+	if !known {
+		return &RefusedError{Reason: RefusedIdentityKey}
+	}
+	return nil
+}
+
+// refusedFunction is for an error of the function: it is not there any more, or something else has its name.
+func refusedFunction(err error) error {
+	if failed := new(pgconn.PgError); errors.As(err, &failed) && failed.Code != queryCanceled && !pgdial.Fatal(failed) {
+		return &RefusedError{Reason: RefusedIdentityMissing}
+	}
+	return err
+}
 
 // sign returns the value of SignedIdentitySetting for one transaction. The identity comes last, so that no other
 // one leads to the same text.
@@ -135,8 +164,13 @@ RETURN (
         || ' ' || substr(signed.value, 66), 'UTF8'))))
       = sha256(decode(CASE WHEN signed.value ~ '^[0-9a-f]{64} ' THEN left(signed.value, 64) ELSE '' END, 'hex')))
 );
+
+-- The names of the keys, so that Plotgres can show those that nobody uses. They say nothing about the keys.
+CREATE OR REPLACE FUNCTION plotgres_identity.key_ids() RETURNS text[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+RETURN (SELECT array_agg(k.id ORDER BY k.added_at, k.id) FROM plotgres_identity.keys k);
 GRANT USAGE ON SCHEMA plotgres_identity TO PUBLIC;
-GRANT EXECUTE ON FUNCTION plotgres_identity.email() TO PUBLIC;
+GRANT EXECUTE ON FUNCTION plotgres_identity.email(), plotgres_identity.key_ids() TO PUBLIC;
 COMMIT;
 `
 
@@ -172,10 +206,11 @@ SELECT ` + firstRole(`r.rolsuper OR r.rolbypassrls OR r.rolreplication OR `+runs
 		OR `+importsFiles+` OR `+memberOf("pg_read_all_stats")+` OR EXISTS (SELECT FROM setup s WHERE r.oid IN (s.proowner, s.nspowner, s.relowner)
 			OR has_any_column_privilege(r.oid, s.keys, 'SELECT, INSERT, UPDATE') OR has_table_privilege(r.oid, s.keys, 'DELETE, TRUNCATE, TRIGGER'))`) + ", " +
 	firstRole("r.oid IN (SELECT c.relowner FROM pg_class c WHERE c.relrowsecurity)") + `,
-	EXISTS (SELECT FROM setup s WHERE has_function_privilege(s.oid, 'EXECUTE') AND has_schema_privilege(s.schema, 'USAGE'))::text`
+	EXISTS (SELECT FROM setup s JOIN pg_proc p ON p.pronamespace = s.schema AND p.proname = 'key_ids' AND p.pronargs = 0
+		WHERE has_function_privilege(s.oid, 'EXECUTE') AND has_function_privilege(p.oid, 'EXECUTE') AND has_schema_privilege(s.schema, 'USAGE'))::text`
 
-// plainIdentitySQL finds something in the database that reads IdentitySetting: a policy, a view or a function. Everyone
-// who writes SQL can change that, so nobody would be kept from the rows of others. It does not ask who uses what,
+// plainIdentitySQL finds something in the database that reads IdentitySetting, or SignedIdentitySetting without its
+// signature: a policy, a view or a function. The only one that may is that of the setup. Everyone who writes SQL can change both, so nobody would be kept from the rows of others. It does not ask who uses what,
 // because a view can lead to the policies of other people, and nothing records what a function calls. A name that is put together
 // while it runs cannot be found. Temporary objects of other sessions do not count: nobody else can use them, and whoever may
 // make some could keep the connection from working.
@@ -190,19 +225,22 @@ const plainIdentitySQL = `SELECT coalesce(
 		WHERE c.oid >= 16384 AND NOT pg_is_other_temp_schema(c.relnamespace) AND w.ev_action::text ~ $1 ORDER BY 1 LIMIT 1),
 	(SELECT 'function ' || p.oid::regprocedure::text FROM pg_proc p
 		WHERE p.oid >= 16384 AND NOT pg_is_other_temp_schema(p.pronamespace)
+			AND NOT (p.proname = 'email' AND p.pronargs = 0 AND p.pronamespace = (SELECT oid FROM pg_namespace WHERE nspname = 'plotgres_identity'))
 			AND (p.prosqlbody::text ~ $1 OR p.proargdefaults::text ~ $1 OR p.prosrc ~* $2) ORDER BY 1 LIMIT 1))`
 
-const plainInText = `\mplotgres\."?user\M`
+const plainInText = `\mplotgres\."?(signed_)?user\M`
 
-// plainInTree is IdentitySetting as the bytes of a constant, in any case, as PostgreSQL ignores that. A constant begins
-// with the four bytes of its length.
-var plainInTree = func() string {
-	pattern := ` \[ \d+ \d+ \d+ \d+ `
-	for _, letter := range []byte(IdentitySetting) {
+// plainInTree is one of the two settings as the bytes of a constant, in any case, as PostgreSQL ignores that. A constant
+// begins with the four bytes of its length.
+var plainInTree = ` \[ \d+ \d+ \d+ \d+ (` + inTree(IdentitySetting) + "|" + inTree(SignedIdentitySetting) + `)\]`
+
+func inTree(name string) string {
+	pattern := ""
+	for _, letter := range []byte(name) {
 		pattern += fmt.Sprintf("(%d|%d) ", letter, bytes.ToUpper([]byte{letter})[0])
 	}
-	return pattern + `\]`
-}()
+	return pattern
+}
 
 // checkIdentity returns a *RefusedError unless the database accepts the signatures of k and no others, and the role
 // cannot get around them. It leaves the setting behind in the transaction.
@@ -234,12 +272,9 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 		if _, err := in.row(ctx, signedIdentitySQL, 1, try.value); err != nil {
 			return err
 		}
-		got, err := in.row(ctx, "SELECT plotgres_identity.email()", 1)
-		if failed := new(pgconn.PgError); errors.As(err, &failed) && failed.Code != queryCanceled && !pgdial.Fatal(failed) {
-			return &RefusedError{Reason: RefusedIdentityMissing} // Something else has this name.
-		}
+		got, err := in.row(ctx, acceptedIdentitySQL, 1)
 		if err != nil {
-			return err
+			return refusedFunction(err)
 		}
 		if got[0] != try.want {
 			return &RefusedError{Reason: RefusedIdentityKey}
@@ -253,4 +288,13 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 		return &RefusedError{RefusedIdentityPlain, plain[0]}
 	}
 	return nil
+}
+
+// identityKeys returns the IDs of the keys in the database. What is no ID is not from Plotgres and left out.
+func (in inspector) identityKeys(ctx context.Context) ([]string, error) {
+	found, err := in.row(ctx, "SELECT array_to_string(plotgres_identity.key_ids(), ' ')", 1)
+	if err != nil {
+		return nil, refusedFunction(err)
+	}
+	return slices.DeleteFunc(strings.Fields(found[0]), func(id string) bool { return !IdentityKeyID.MatchString(id) }), nil
 }

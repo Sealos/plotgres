@@ -56,6 +56,9 @@ type Report struct {
 	Warnings      []Warning
 	// ChecksIdentity means that the database accepted a signature of the IdentityKey, and refused wrong ones.
 	ChecksIdentity bool
+	// IdentityKeys are the IDs of all keys in the database, the oldest first. Some can belong to other connections or
+	// to another Plotgres.
+	IdentityKeys []string
 }
 
 // RefusalReason says why a connection cannot be used at all.
@@ -102,11 +105,11 @@ func (e *RefusedError) Error() string {
 	case RefusedIdentityMissing:
 		return "the database cannot check yet who runs a query. Its owner has to run the SQL that the form of the connection shows"
 	case RefusedIdentityKey:
-		return "the database has another key for checking who runs a query. Make the SQL again in the form of the connection, and let the owner of the database run it before you save"
+		return "the database does not accept the key with which Plotgres proves who runs a query, so nothing was read. An administrator has to make the SQL again in the form of the connection, let the owner of the database run it, and save"
 	case RefusedIdentityOpen:
 		return fmt.Sprintf("role %q could get the key with which the database checks who runs a query, or give itself that right. "+advice, e.Role)
 	case RefusedIdentityPlain:
-		return fmt.Sprintf("the %s in this database reads plotgres.user, which everyone who writes SQL can change. Use plotgres_identity.email() there", e.Role)
+		return fmt.Sprintf("the %s in this database reads plotgres.user or plotgres.signed_user itself, which everyone who writes SQL can change. Use plotgres_identity.email() there", e.Role)
 	case RefusedIdentityOwner:
 		return fmt.Sprintf("role %q owns tables with row-level security, so it can turn their policies off. "+advice, e.Role)
 	case RefusedVersion:

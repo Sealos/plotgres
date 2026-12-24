@@ -51,7 +51,7 @@ export interface ConnectionWarning {
 
 export type ConnectionTest =
   | { state: "running" }
-  | { state: "succeeded"; serverVersion: string; checksIdentity?: boolean; warnings: readonly ConnectionWarning[] }
+  | { state: "succeeded"; serverVersion: string; checksIdentity?: boolean; unusedKeys?: readonly string[]; warnings: readonly ConnectionWarning[] }
   | { state: "failed"; message: string };
 
 const warningTexts: Record<WarningCode, (role: string) => string> = {

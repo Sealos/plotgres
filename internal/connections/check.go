@@ -181,10 +181,17 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *in
 	for i, warning := range report.Warnings {
 		warnings[i] = warningBody(warning)
 	}
+	unused, err := s.unusedIdentityKeys(ctx, report.IdentityKeys, connection.IdentityKey.ID())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		ServerVersion string        `json:"server_version"`
 		Warnings      []warningBody `json:"warnings"`
 		// ChecksIdentity is whether the database checks who runs a query, and it works.
 		ChecksIdentity bool `json:"checks_identity"`
-	}{report.ServerVersion, warnings, report.ChecksIdentity})
+		// UnusedIdentityKeys are in the database, but no connection here has them.
+		UnusedIdentityKeys []string `json:"unused_identity_keys"`
+	}{report.ServerVersion, warnings, report.ChecksIdentity, unused})
 }

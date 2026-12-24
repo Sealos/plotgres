@@ -21,12 +21,12 @@ export function useConnectionTest(initial: ConnectionValues, id?: string) {
     const signal = latest.begin();
     setTest({ state: "running" });
     try {
-      const report = await api.request<{ server_version: string; checks_identity?: boolean; warnings: readonly ConnectionWarning[] }>(
+      const report = await api.request<{ server_version: string; checks_identity?: boolean; unused_identity_keys?: readonly string[]; warnings: readonly ConnectionWarning[] }>(
         id === undefined ? "/api/connections/test" : `/api/connections/${id}/test`,
         { method: "POST", body: toConnectionInput(values, initial), signal },
       );
       if (!signal.aborted) {
-        setTest({ state: "succeeded", serverVersion: report.server_version, checksIdentity: report.checks_identity === true, warnings: report.warnings });
+        setTest({ state: "succeeded", serverVersion: report.server_version, checksIdentity: report.checks_identity === true, unusedKeys: report.unused_identity_keys ?? [], warnings: report.warnings });
       }
     } catch (error) {
       if (!isAborted(error, signal)) {

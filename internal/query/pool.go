@@ -34,6 +34,8 @@ type conn struct {
 	opened   time.Time
 	idle     time.Time // when it was last returned
 	reused   bool
+	// refused is set when the database does not accept the signature of an identity any more.
+	refused bool
 }
 
 // pool holds the idle connections of one connection record and one version of

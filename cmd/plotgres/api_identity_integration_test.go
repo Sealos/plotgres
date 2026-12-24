@@ -103,6 +103,26 @@ func TestSettingUpTheSignedIdentity(t *testing.T) {
 	}
 }
 
+// SQL that somebody ran but never saved leaves a key that works. The test names it, and not those of other connections.
+func TestUnusedIdentityKeysAreNamed(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection, _ := a.signedConnection()
+	_, _ = a.signedConnection("name", "Another")
+	unused := func() string {
+		t.Helper()
+		return fmt.Sprint(a.admin.send("POST", "/api/connections/"+connection+"/test", object{}).want(http.StatusOK).decode()["unused_identity_keys"])
+	}
+	if got := unused(); got != "[]" {
+		t.Errorf("unused = %s", got)
+	}
+	forgotten := a.admin.send("POST", "/api/connections/identity-setup", object{}).want(http.StatusOK).decode()
+	a.execData(forgotten["sql"].(string))
+	if got, want := unused(), fmt.Sprintf("[%v]", forgotten["identity_key_id"]); got != want {
+		t.Errorf("unused = %s, want %s", got, want)
+	}
+}
+
 func TestSignedIdentityOfPeople(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

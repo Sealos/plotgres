@@ -142,6 +142,18 @@ func readIdentityKeyID(ctx context.Context, tx pgx.Tx, c *record) error {
 	return nil
 }
 
+// unusedIdentityKeys returns those of the keys in a database that no connection has, except for the tested one. They are
+// from SQL that somebody ran and never saved, from a connection that is gone, or of another Plotgres.
+func (s *Service) unusedIdentityKeys(ctx context.Context, found []string, tested string) ([]string, error) {
+	rows, _ := s.db.Query(ctx, `SELECT id FROM unnest($1::text[]) WITH ORDINALITY found (id, place)
+		WHERE id <> $2 AND NOT EXISTS (SELECT FROM plotgres.connection_identity_keys k WHERE k.name = id) ORDER BY place LIMIT 20`, found, tested)
+	unused, err := pgx.AppendRows([]string{}, rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find the unused identity keys: %w", err)
+	}
+	return unused, nil
+}
+
 // saveIdentityKey stores what the request says about the key, for a connection that exists. What it does not send
 // stays, and is encrypted again if the encryption key was replaced.
 func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID string, in *input) error {

@@ -35,6 +35,10 @@ const (
 // default could make a query fail that only reads.
 const beginSQL = "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
 
+// beginSignedSQL has one snapshot for the whole transaction. So a key that the database has when Plotgres checks its
+// signature is also there for the policies of the statement that follows.
+const beginSignedSQL = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+
 // settingsSQL pins what changes the text of a value or bounds the execution. As
 // it is a query, it also takes the transaction's snapshot, after which PostgreSQL
 // no longer lets the statement make the transaction writable.
@@ -102,7 +106,10 @@ func (c Connection) ApplySettings(ctx context.Context, pg *pgconn.PgConn, identi
 		return errUnwanted
 	}
 	signed := c.IdentityKey.sign(challenge(result.Rows[0]), identity)
-	return pg.ExecParams(ctx, signedIdentitySQL, [][]byte{signed}, nil, nil, nil).Read().Err
+	if err := pg.ExecParams(ctx, signedIdentitySQL, [][]byte{signed}, nil, nil, nil).Read().Err; err != nil {
+		return err
+	}
+	return accepted(pg.ExecParams(ctx, acceptedIdentitySQL, nil, nil, nil, nil), identity)
 }
 
 // setupError is a failure before the user's statement was looked at.
@@ -123,9 +130,14 @@ func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.Statem
 
 	settings, values := r.Connection.settings("plotgres "+r.ID, r.UserIdentity)
 	pipeline := c.pg.StartPipeline(ctx)
-	pipeline.SendQueryParams(beginSQL, nil, nil, nil, nil)
+	begin := beginSQL
+	if r.Connection.signs() {
+		begin = beginSignedSQL
+	}
+	pipeline.SendQueryParams(begin, nil, nil, nil, nil)
 	pipeline.SendQueryParams(settings, values, nil, nil, nil)
 	before := 2 // statements whose rows nobody needs
+	var identity *string
 	if r.Connection.signs() {
 		named, err := readChallenge(pipeline)
 		if closeErr := pipeline.Close(); err == nil {
@@ -136,7 +148,8 @@ func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.Statem
 		}
 		pipeline = c.pg.StartPipeline(ctx)
 		pipeline.SendQueryParams(signedIdentitySQL, [][]byte{r.Connection.IdentityKey.sign(named, r.UserIdentity)}, nil, nil, nil)
-		before = 1
+		pipeline.SendQueryParams(acceptedIdentitySQL, nil, nil, nil, nil)
+		before, identity = 1, &r.UserIdentity
 	}
 	if r.Began != nil {
 		pipeline.SendQueryParams(clockSQL, nil, nil, nil, nil)
@@ -145,9 +158,16 @@ func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.Statem
 	if err := pipeline.Sync(); err != nil {
 		return nil, now, errors.Join(&setupError{err}, pipeline.Close())
 	}
-	description, now, err = readSetup(pipeline, before, r.Began != nil)
+	description, now, err = readSetup(pipeline, before, identity, r.Began != nil)
 	if closeErr := pipeline.Close(); err == nil {
 		err = closeErr
+	}
+	if refused := new(RefusedError); errors.As(err, &refused) {
+		if c.canceled.Load() {
+			return nil, now, &setupError{ctx.Err()} // The deadline stopped it, which says nothing about the signature.
+		}
+		// The next execution gets another session, and with it the reason of the whole check.
+		c.refused = true
 	}
 	return description, now, c.setupResult(ctx, err)
 }
@@ -184,7 +204,7 @@ func readChallenge(pipeline *pgconn.Pipeline) (string, error) {
 	return named, nil
 }
 
-func readSetup(pipeline *pgconn.Pipeline, before int, hasClock bool) (description *pgconn.StatementDescription, now time.Time, err error) {
+func readSetup(pipeline *pgconn.Pipeline, before int, identity *string, hasClock bool) (description *pgconn.StatementDescription, now time.Time, err error) {
 	for range before {
 		result, err := pipeline.GetResults()
 		if reader, ok := result.(*pgconn.ResultReader); ok && err == nil {
@@ -192,6 +212,19 @@ func readSetup(pipeline *pgconn.Pipeline, before int, hasClock bool) (descriptio
 		}
 		if err != nil {
 			return nil, now, &setupError{err}
+		}
+	}
+	if identity != nil {
+		result, err := pipeline.GetResults()
+		if err == nil {
+			reader, ok := result.(*pgconn.ResultReader)
+			if !ok {
+				return nil, now, fmt.Errorf("unexpected answer %T", result)
+			}
+			err = accepted(reader, *identity)
+		}
+		if err != nil {
+			return nil, now, &setupError{refusedFunction(err)}
 		}
 	}
 	if hasClock {
@@ -339,7 +372,7 @@ func (c *conn) reset() bool {
 	// A cancel request can reach the server after the query ended. It would then
 	// stop the next one, so a session never outlives a cancel request. The deadline
 	// below can send one too, even if every statement succeeds.
-	if c.pg.IsClosed() || c.canceled.Load() || c.input.copying {
+	if c.pg.IsClosed() || c.canceled.Load() || c.input.copying || c.refused {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), resetTimeout)

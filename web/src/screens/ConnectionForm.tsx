@@ -384,7 +384,7 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
       </div>
     );
   }
-  const { serverVersion, checksIdentity = false, warnings } = test;
+  const { serverVersion, checksIdentity = false, unusedKeys = [], warnings } = test;
   return (
     <>
       <div className={styles.result} data-tone="success">
@@ -395,6 +395,16 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
           {note}
         </div>
       </div>
+      {unusedKeys.length > 0 && (
+        <div className={styles.result} data-tone="warning">
+          <Icon name="warning" />
+          <div>
+            <h3>This database has keys that no connection here uses</h3>
+            <p>They are from SQL that was run but never saved, from a connection that was deleted, or of another Plotgres. Whoever has one can act as anybody. If no other Plotgres uses this database, its owner can remove them:</p>
+            <pre className={styles.example}><code>{`DELETE FROM plotgres_identity.keys\nWHERE id IN (${unusedKeys.map((id) => `'${id}'`).join(", ")});`}</code></pre>
+          </div>
+        </div>
+      )}
       {warnings.length > 0 && (
         <div className={styles.result} data-tone="warning">
           <Icon name="warning" />

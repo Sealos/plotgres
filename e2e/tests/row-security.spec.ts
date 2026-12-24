@@ -48,6 +48,11 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
     await page.goto(`/connections/${connection.id}`);
     await expect(page.getByText(/^This connection has the key/)).toBeVisible();
     await screenshot(page, "row-security-stored");
+    // As if somebody ran SQL that was never saved.
+    await owner.client.query("INSERT INTO plotgres_identity.keys VALUES ('00112233aabbccdd', '', '')");
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByText(/WHERE id IN \('00112233aabbccdd'\)/)).toBeVisible();
+    await screenshot(page, "row-security-unused-key");
     const size = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByLabel("Let the database check it").scrollIntoViewIfNeeded();
