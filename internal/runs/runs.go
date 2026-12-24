@@ -157,8 +157,8 @@ type job struct {
 	timeZone string
 	// collected is whether the result goes into memory for a program, see Collect.
 	collected bool
-	// enough is after how many rows Collect has enough.
-	enough int
+	// enough is how much Collect keeps.
+	enough query.Enough
 	// deadline is when it ends then, whether it runs or waits. It is zero for everything else.
 	deadline time.Time
 	// visualization is how the question is drawn.
@@ -883,7 +883,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		Admitted:      admitted,
 		Began:         j.began,
 		ConvertPlaces: !j.exact,
-		EnoughRows:    j.enough,
+		Enough:        j.enough,
 	}
 	to, recorder := s.recorded(ctx, j, f)
 	if recorder != nil {
