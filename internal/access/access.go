@@ -113,18 +113,44 @@ func ValidLink(alwaysOn string) string {
 		" AND (" + alwaysOn + " OR (SELECT public_links_enabled FROM plotgres.instance_settings)))"
 }
 
+// ValidEmbed is ValidLink for a row e of plotgres.embeds, with the row u of the person who saved it. A signed filter that was
+// deleted stops it: without that value, everybody would see everything.
+func ValidEmbed(alwaysOn string) string {
+	return "(e.created_by = u.id AND u.active AND u.role IN ('administrator', 'editor')" +
+		" AND EXISTS (SELECT FROM plotgres.dashboards shared WHERE shared.id = e.dashboard_id AND shared.folder_id IS NOT NULL AND shared.archived_at IS NULL)" +
+		" AND EXISTS (SELECT FROM plotgres.embed_filters f WHERE f.embed_id = e.id AND f.is_signed)" +
+		" AND NOT EXISTS (SELECT FROM plotgres.embed_filters f WHERE f.embed_id = e.id AND f.is_signed AND f.filter_id IS NULL)" +
+		" AND (" + alwaysOn + " OR (SELECT embedding_enabled FROM plotgres.instance_settings)))"
+}
+
+// validVisit is the condition that what a visitor came with works now. key is null for a public link, and otherwise the
+// key that signed the token for an embed. id and alwaysOn are expressions too, and u is the row of its maker.
+func validVisit(id, key, alwaysOn string) string {
+	return "CASE WHEN " + key + " IS NULL THEN EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = " + id + " AND " + ValidLink(alwaysOn) + ")" +
+		" ELSE EXISTS (SELECT FROM plotgres.embeds e WHERE e.id = " + id + " AND " + ValidEmbed(alwaysOn) + ")" +
+		" AND EXISTS (SELECT FROM plotgres.embed_keys k WHERE k.id = " + key + ") END"
+}
+
+// keyID is nil for a public link.
+func keyID(link server.Link) *string {
+	if link.Signed == nil {
+		return nil
+	}
+	return &link.Signed.KeyID
+}
+
 // ErrLinkGone answers alike for every link that does not work, whatever the reason, and for
 // one that never existed.
 var ErrLinkGone = &server.APIError{Status: http.StatusNotFound, Code: "link_not_found",
 	Message: "This link does not work. It can be incomplete, too old or withdrawn. Ask the person who gave it to you."}
 
-// CheckLink returns ErrLinkGone if the link does not work now, or not for this user. The
+// CheckLink returns ErrLinkGone if the link, or the embed, does not work now, or not for this user. The
 // caller has locked the user.
 func CheckLink(ctx context.Context, tx pgx.Tx, userID string, link server.Link) error {
 	var valid bool
 	err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
-			WHERE l.id = $1 AND u.id = $2 AND `+ValidLink("$3::boolean")+`)`, link.ID, userID, link.AlwaysOn).Scan(&valid)
+		SELECT coalesce((SELECT `+validVisit("$1::uuid", "$4::uuid", "$3::boolean")+` FROM plotgres.users u WHERE u.id = $2), false)`,
+		link.ID, userID, link.AlwaysOn, keyID(link)).Scan(&valid)
 	if err != nil {
 		return fmt.Errorf("check a public link: %w", err)
 	}
@@ -404,7 +430,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	var (
 		keys, connections []string
 		sessions, owners  []*string
-		links             []*string
+		links, embedKeys  []*string
 		alwaysOn          []bool
 		questions         []*string
 		tokens            []*string
@@ -425,6 +451,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 			token = *use.Token
 		}
 		links, alwaysOn = append(links, orNil(link.ID)), append(alwaysOn, link.AlwaysOn || token.AlwaysOn)
+		embedKeys = append(embedKeys, keyID(link))
 		tokens, needsMCP = append(tokens, orNil(token.ID)), append(needsMCP, token.NeedsMCP)
 		signInDays, passwordsOff = append(signInDays, token.SignInDays), append(passwordsOff, token.PasswordsOff)
 		applicationsOn = append(applicationsOn, token.ApplicationAlwaysOn)
@@ -432,7 +459,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access),
 			`+throughGroups("u.id")+`, coalesce(`+closedToVisitors+`, true),
-			use.link_id IS NULL OR EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = use.link_id AND `+ValidLink("use.always_on")+`),
+			use.link_id IS NULL OR `+validVisit("use.link_id", "use.embed_key_id", "use.always_on")+`,
 			use.question_id IS NOT NULL AND (q.id IS NULL OR EXISTS (
 				WITH RECURSIVE needed (id) AS (
 					SELECT q.id
@@ -442,15 +469,15 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 				WHERE n.archived_at IS NOT NULL
 					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
 						OR coalesce(n.owner_id <> u.id AND u.role <> 'administrator', false))))
-		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[], $12::boolean[])
-			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on)
+		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[], $12::boolean[], $13::uuid[])
+			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on, embed_key_id)
 		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off", "use.applications_on"})+` = '`+string(tokenWorks)+`'
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
 		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.token_id IS NOT NULL THEN t.user_id WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
 		LEFT JOIN plotgres.api_token_grants tg ON tg.connection_id = c.id AND tg.token_id = t.id AND t.role IS NOT NULL
-		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff, applicationsOn)
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff, applicationsOn, embedKeys)
 	var (
 		ended     []string
 		key       string

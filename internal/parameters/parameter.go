@@ -233,6 +233,15 @@ func (t Template) isInPart(at place) bool {
 	return slices.ContainsFunc(t.parts, func(part optionalPart) bool { return part.start < at.start && at.end < part.end })
 }
 
+// Drops reports whether a parameter with this name loses some of the places that use it, because an optional part there
+// is left out: another parameter in it has no value. A condition for the parameter can be gone then. has says which
+// parameters have a value, also by their default.
+func (t Template) Drops(name string, has func(name string) bool) bool {
+	return slices.ContainsFunc(t.parts, func(part optionalPart) bool {
+		return slices.Contains(part.names, name) && slices.ContainsFunc(part.names, func(other string) bool { return !has(other) })
+	})
+}
+
 // Bind returns the statements to try, in this order. The template must have been
 // checked with the same declarations. An optional part is there only if each of its
 // parameters has a value.

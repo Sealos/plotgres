@@ -276,6 +276,7 @@ function OpenDashboard({
           onSaved={resource.replace}
           onGone={resource.reload}
           isPublic={sharing.data?.public === true}
+          isEmbedded={sharing.data?.embedded === true}
           tab={tab}
           onShow={setEdited}
           onClose={(open) => {
@@ -325,6 +326,7 @@ function OpenDashboard({
         status={
           <span className={styles.updated}>
             {sharing.data?.public === true && <><Badge tone="warning">Public</Badge> </>}
+            {sharing.data?.embedded === true && <><Badge tone="warning">In another site</Badge> </>}
             {refreshing ? "Refreshing" : updatedAt !== undefined && `Updated ${clock.format(updatedAt)}`}
             {/* A phone has no room for it, and each card says it too. */}
             {wide && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}

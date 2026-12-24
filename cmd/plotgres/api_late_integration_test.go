@@ -103,6 +103,14 @@ func onDashboard(path string, body any) func(*lateScene, *person) request {
 	}
 }
 
+// filtered makes a dashboard whose only card has a filter, and returns both identifiers.
+func (l *lateScene) filtered() (board, filter string) {
+	question := l.question(l.connection, "SELECT {{a}} AS a", "parameters", textParameters("a"))
+	made := l.admin.send("POST", "/api/dashboards", object{"name": "Filtered", "filters": []object{{"name": "a", "label": "", "type": "text"}},
+		"cards": []object{with(cardFor(question), "mappings", []object{{"parameter": "a", "filter": "a"}})}}).want(http.StatusCreated).decode()
+	return made["id"].(string), made["filters"].([]any)[0].(object)["id"].(string)
+}
+
 // onAlert is about an alert of the person, on a question of an administrator.
 func onAlert(path string, body any) func(*lateScene, *person) request {
 	return func(l *lateScene, who *person) request {
@@ -428,6 +436,25 @@ var lateRequests = map[string]lateRequest{
 		l.exec("UPDATE plotgres.instance_settings SET group_session_hours = NULL")
 		return request{"/api/group-settings", object{"session_hours": 700}}
 	}},
+	"PUT /api/dashboards/{id}/embed": {private: true, more: noCards, change: embeddingOn, make: func(l *lateScene, _ *person) request {
+		board, filter := l.filtered()
+		return request{"/api/dashboards/" + board + "/embed", object{"signed": []string{filter}}}
+	}},
+	"DELETE /api/dashboards/{id}/embed": {private: true, change: embeddingOn, make: func(l *lateScene, who *person) request {
+		board, filter := l.filtered()
+		who.send("PUT", "/api/dashboards/"+board+"/embed", object{"signed": []string{filter}}).want(http.StatusOK)
+		return request{"/api/dashboards/" + board + "/embed", nil}
+	}},
+	"PUT /api/embedding": {make: func(l *lateScene, _ *person) request {
+		l.admin.send("PUT", "/api/embedding", object{"enabled": false}).want(http.StatusOK)
+		return request{"/api/embedding", object{"enabled": true}}
+	}},
+	"POST /api/embedding/keys": {make: ask("/api/embedding/keys", object{"name": "New"})},
+	"DELETE /api/embedding/keys/{id}": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/embedding/keys/" + l.site("Portal").id, nil}
+	}},
+	"POST /api/embed/cards/{key}/run":        {not: "It has no session: see TestWhatStopsAnEmbed."},
+	"POST /api/embed/filters/{name}/choices": {not: "It has no session: see TestWhatStopsAnEmbed."},
 	"PUT /api/sharing": {make: func(l *lateScene, _ *person) request {
 		l.admin.send("PUT", "/api/sharing", object{"embed_origins": []string{}}).want(http.StatusOK)
 		return request{"/api/sharing", object{"embed_origins": []string{"https://example.com"}}}

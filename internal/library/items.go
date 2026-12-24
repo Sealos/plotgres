@@ -438,6 +438,8 @@ type staying struct {
 	Alerts  []named `json:"alerts"`
 	// PublicLinks is how many links the dashboards have, whoever made them.
 	PublicLinks int `json:"public_links"`
+	// Embeds is how many of the dashboards other sites show with signed tokens.
+	Embeds int `json:"embeds"`
 }
 
 // findStaying looks for what depends on items that get another owner. The questions that are copied do not.
@@ -456,7 +458,9 @@ func findStaying(ctx context.Context, tx pgx.Tx, user server.User, items []item,
 			return found, fmt.Errorf("find what stays with its maker: %w", err)
 		}
 	}
-	err = tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.share_links WHERE dashboard_id = ANY ($1) AND (expires_at IS NULL OR expires_at > now())", ids[Dashboard]).Scan(&found.PublicLinks)
+	err = tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM plotgres.share_links WHERE dashboard_id = ANY ($1) AND (expires_at IS NULL OR expires_at > now())),
+			(SELECT count(*) FROM plotgres.embeds WHERE dashboard_id = ANY ($1))`, ids[Dashboard]).Scan(&found.PublicLinks, &found.Embeds)
 	if err != nil {
 		return found, fmt.Errorf("count the public links of dashboards: %w", err)
 	}

@@ -62,7 +62,7 @@ export function CopyForm({ item, onClose }: { item: Chosen; onClose: () => void 
       validate={(values) => requireFields(values, { name: "Give the copy a name." })}
       onSubmit={(values) => { void submit(values); }}
     >
-      <p>The copy belongs to you. It has the cards, texts, tabs and filters that you can see. Public links and reports stay with the original.</p>
+      <p>The copy belongs to you. It has the cards, texts, tabs and filters that you can see. Public links and reports stay with the original, and other sites do not show the copy.</p>
       <FormFields saving={pending}>
         {/* A name that is as long as allowed has no room for more. */}
         <TextField name="name" label="Name" autoComplete="off" maxLength={200} defaultValue={`${item.name.slice(0, 190)} (copy)`} data-autofocus />

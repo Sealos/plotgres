@@ -819,3 +819,40 @@ func TestPreviewOfNothing(t *testing.T) {
 		}
 	}
 }
+
+// A condition that decides whose rows somebody sees must hold for every row.
+func TestAlwaysFilters(t *testing.T) {
+	filter := func(parameter string, group int) Filter {
+		return Filter{Operator: Equals, Parameter: parameter, Group: group}
+	}
+	for name, test := range map[string]struct {
+		filters  []Filter
+		matchAny bool
+		want     bool
+	}{
+		"alone":                     {[]Filter{filter("a", 0)}, false, true},
+		"alone, any":                {[]Filter{filter("a", 0)}, true, true},
+		"alone in a group":          {[]Filter{filter("a", 1), filter("b", 0)}, false, true},
+		"all":                       {[]Filter{filter("a", 0), filter("b", 0)}, false, true},
+		"any":                       {[]Filter{filter("a", 0), filter("b", 0)}, true, false},
+		"beside a group":            {[]Filter{filter("a", 0), filter("b", 1), filter("", 1)}, false, true},
+		"in a group":                {[]Filter{filter("a", 1), filter("b", 1)}, false, false},
+		"in the only group, any":    {[]Filter{filter("a", 1), filter("b", 1)}, true, true},
+		"in one of two groups, any": {[]Filter{filter("a", 1), filter("b", 1), filter("", 2), filter("", 2)}, true, false},
+		"beside a filter, any":      {[]Filter{filter("a", 1), filter("b", 1), filter("", 0)}, true, false},
+		"twice, once in a group":    {[]Filter{filter("a", 0), filter("a", 1), filter("b", 1)}, false, false},
+		"twice, in all":             {[]Filter{filter("a", 0), filter("a", 0), filter("b", 0)}, false, true},
+	} {
+		if got := (Definition{Filters: test.filters, MatchAny: test.matchAny}).AlwaysFilters("a"); got != test.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+	for operator, want := range map[Operator]bool{
+		Equals: true, In: true, Includes: true, Less: true, LessOrEqual: true, Greater: true, GreaterOrEqual: true, Between: true, InPeriod: true,
+		NotEquals: false, NotIn: false, NotIncludes: false, Contains: false, NotContains: false, StartsWith: false, EndsWith: false,
+	} {
+		if got := (Definition{Filters: []Filter{{Operator: operator, Parameter: "a"}}}).AlwaysFilters("a"); got != want {
+			t.Errorf("%s: %t", operator, got)
+		}
+	}
+}

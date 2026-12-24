@@ -89,7 +89,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
 | `internal/publicapi` | The versioned API for programs, and its OpenAPI description |
 | `internal/mcp` | The MCP server, and its tools |
-| `internal/sharing` | Public links: the settings, the links, and what visitors can ask for |
+| `internal/sharing` | Public links, and dashboards inside of other sites: the settings, links, keys and embeds, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
 | `internal/foreign` | Combining databases: the SQL for `postgres_fdw` and its check |
@@ -116,7 +116,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
 | `web/src/connections`, `web/src/questions`, `web/src/dashboards` | The pages of each area, connected to the API |
 | `web/src/library` | The page with all folders, and the dialogs for moving and deleting |
-| `web/src/sharing` | The dialog to share a dashboard, and the list of public links |
+| `web/src/sharing` | The dialog to share a dashboard, the list of public links, and what other sites show |
 | `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
 | `web/src/groups` | The list of the groups of both kinds, and their pages |
@@ -232,6 +232,8 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.
 - If a dashboard, a card or a connection gets a new rule for who may see it, visitors have to follow it. `api_sharing_integration_test.go` has a test for each way in which a link ends.
 - [Which tables are public](adr/0028-public-tables.md) goes down from the link to the table. If a link can show something new, add it to `linkedOn` and `cardsShown` in `internal/sharing/tables.go`. If a question can read data in a new way, add it to `questions.Source`. `internal/catalog/reads.go` asks PostgreSQL about the rest. Whatever it cannot know has to be a `Doubt`, and never an answer without that table.
+- **An embed is a link with `Signed`.** [ADR 40](adr/0040-signed-embedding.md) has the reasons. What asks only whether `User.Link` is there holds for both. What differs is in `internal/sharing/embed_*.go` and `internal/dashboards/embed.go`.
+- A signed value decides whose rows somebody sees. Whatever gives values to a question goes through `CardQuery.SignedParameters`, and `given.needed` in `internal/runs` names the parameters that must not get lost. If SQL gets another way to leave a part out, `parameters.Template.Drops` has to know it. What is kept for visitors uses `User.Principal`, which has the signed values. `api_embedding_integration_test.go` has a test for each attack: add new ones there.
 - What `web/src/shared` imports gets into the page for visitors. The build fails if that is the router, the session, the shell or the editor.
 
 ## The public API
@@ -250,6 +252,7 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - Whoever can save a question that asks something new, and run it, can read everything. So all that does this needs `sql:run`: call `server.RequireScope`.
 - The tag `input` is for the schema of a tool: `optional` for what only answers always have, and `-` for what a program cannot send.
 - A tool of the MCP server needs its scopes, what it `does` and the sentence `asData` in its description. It returns an `answer` made of parts, with `long` or `list` for whatever can be long. `answer.encode` marks it as data and keeps the limit in bytes, for every tool. `encodeError` does so for errors.
+- The end-to-end tests also run the site in `docs/embedding.md` as it stands there, in `e2e/tests/sharing.spec.ts`.
 - The end-to-end tests run every example of `docs/public-api.md` with `curl` and `python3`, in `e2e/tests/tokens.spec.ts`. They replace the address, the token and the identifier of the question that stand there.
 - **Applications that sign in** are in `internal/oauth`, which has the rules of the protocol and no database, and `internal/tokens/applications.go`. [ADR 34](adr/0034-sign-in-for-applications.md) has the reasons. Their tokens work only on routes with `ForApplications`. A route with `Form` takes a form from a program. To try it with `make dev`, set `PLOTGRES_PUBLIC_URL=http://localhost:5173`: then an application can be on your computer too, with an address such as `http://localhost:9000/client.json`. `e2e/application.ts` is a small one.
 - `TestTokensWorkNowhereElse` sends a token to every other route. The rest of what must not be possible is in the tests that begin with `Attack`.

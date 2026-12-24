@@ -91,6 +91,12 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   share_link_created: (target) => `Made a public link to ${target ?? ""}`,
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
+  embedding_changed: () => "Changed whether other sites can show dashboards with signed tokens",
+  embed_key_created: () => "Made a key for another site",
+  embed_key_deleted: () => "Deleted a key of another site",
+  embed_saved: (target) => `Let other sites show ${target ?? ""} with signed tokens`,
+  embed_removed: (target) => `Stopped other sites from showing ${target ?? ""}`,
+  embedded_dashboard_changed: (target) => `Changed ${target ?? ""}, which other sites can show`,
   api_settings_changed: () => "Changed the settings for the API",
   token_created: (target) => `Made the access token ${target ?? ""}`,
   token_revoked: (target) => `Revoked the access token ${target ?? ""}`,
@@ -132,10 +138,15 @@ const fieldNames: Record<string, string> = {
   first_weekday: "First day of the week",
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
-  forbid_public_links: "Never in public links",
+  forbid_public_links: "Never in public links and other sites",
   forbid_value_suggestions: "Not suggesting values of the data",
   public_links: "Public links",
-  embed_origins: "Sites that may show them",
+  embed_origins: "Sites that may show dashboards",
+  signed_embedding: "Allowed",
+  embed_key: "Key",
+  embed_key_id: "Identifier",
+  embed: "Identifier",
+  signed_filters: "Signed filters",
   share_link: "Link",
   share_link_maker: "Made by",
   share_card: "Only the card",
@@ -172,7 +183,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts"].includes(field)) {
+  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {
@@ -184,7 +195,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

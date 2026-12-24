@@ -23,8 +23,8 @@ const (
 	Editor
 	// Administrator routes accept administrators only.
 	Administrator
-	// PublicLink routes are for visitors with a public link, which the handler checks. They
-	// never look at the session.
+	// PublicLink routes are for visitors with a public link, or of an embed, which the handler
+	// checks. They never look at the session.
 	PublicLink
 )
 

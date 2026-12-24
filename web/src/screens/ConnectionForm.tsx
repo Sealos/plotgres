@@ -278,7 +278,7 @@ export function ConnectionForm({
             />
             <Checkbox
               name="forbidPublicLinks"
-              label="Never show it in public links"
+              label="Never show it in public links and other sites"
               defaultChecked={initial.forbidPublicLinks}
               hint="Cards of this connection are left out for people without an account, also in links that exist."
             />

@@ -32,7 +32,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Card** | A question or a text block placed on a dashboard. |
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
 | **Public link** | A revocable secret URL that shows one dashboard, or one card of it, without signing in. |
-| **Visitor** | Someone who opened a public link. |
+| **Visitor** | Someone who opened a public link, or an embed. |
+| **Embed** | A dashboard that another site shows to its visitors, each with the filter values that the site signed for them. |
 | **Access token** | A secret with which a program uses the API. It belongs to a person, or is a **service token**, which belongs to the instance and is nobody. |
 | **Scope** | Something that an access token may be used for. |
 | **Execution** | One run of a query. The history is a list of executions. |
@@ -75,6 +76,9 @@ erDiagram
     FILTER ||--o{ FILTER_MAPPING : feeds
     CARD ||--o{ FILTER_MAPPING : receives
     DASHBOARD ||--o{ SHARE_LINK : "exposed by"
+    DASHBOARD ||--o| EMBED : "shown in other sites by"
+    EMBED ||--o{ EMBED_FILTER : "signs or opens"
+    FILTER |o--o{ EMBED_FILTER : "is chosen in"
     CONNECTION ||--o{ EXECUTION : runs
     QUESTION ||--o{ ALERT : "is watched by"
     USER ||--o{ ALERT : owns
@@ -140,7 +144,10 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_values` | list_id, position, value, label |
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
-| `embed_origins` | origin, position. The sites that may show public links |
+| `embed_origins` | origin, position. The sites that may show public links and embeds |
+| `embeds` | dashboard_id, created_by. One for each dashboard that other sites can show with signed tokens |
+| `embed_filters` | embed_id, is_signed, name in the token, filter_id. Null for a filter that was deleted: the embed stops then |
+| `embed_keys` | name, ciphertext, key_id, created_by, last_used_at. What other sites sign with |
 | `api_tokens` | token_hash (null for an application), application_host (only of an application for which its person signed in), user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
 | `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run or schedule:write |
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
@@ -246,6 +253,10 @@ The effective access level of a user on a connection is the grant if there is on
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, an editor who owns the dashboard, or an administrator |
+| Let other sites show a dashboard with signed tokens | if the dashboard is not private, editor with `view` on every connection of its cards, when that is enabled |
+| See that | editor who may see the dashboard |
+| Stop that | whoever saved it last, the owner of the dashboard, or an administrator |
+| Allow it, and make and delete keys of other sites | administrator |
 | Copy a dashboard | editor who may open it. The copy has the cards for whose questions they have `view`, and copies of the questions that they may edit |
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
@@ -263,6 +274,7 @@ Further rules:
 - History shows the SQL of an execution only if the user's current level allows it for that execution's `kind`: `explore` for builder runs, `sql` for SQL runs. The question's name is shown only with `view`. Otherwise the entry shows just its time, duration and outcome. If the question is private to someone else now, its name and its SQL are hidden, also after it was deleted for good. The search in the own history finds only what is shown.
 - Every request through a public link checks that public links are enabled, the link has not ended, its dashboard is neither private nor in the archive, and its creator is still an active editor or administrator. Turning the setting off therefore stops existing links.
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
+- A visitor of an embed is one of a public link, except that the token of another site is checked in place of the link: the key, the time, the embed, and a value for each signed filter. Only the filters that the embed opens can be set by them. A card on which a signed filter does not act is never shown to them.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
 - The token of a person who has no password, cannot use it, or had something from a group at a provider after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
