@@ -562,7 +562,7 @@ func (c *collection) include(card dashboards.ShownCard, connectionID string, sec
 func sizeOf(section delivery.Section) int {
 	size := len(section.Title) + len(section.Text)
 	for _, f := range section.Figures {
-		size += len(f.Name) + len(f.Value) + len(f.Detail)
+		size += len(f.Name) + len(f.Value) + len(f.Detail) + len(f.Look.Address)
 	}
 	if section.Table != nil {
 		for _, column := range section.Table.Columns {

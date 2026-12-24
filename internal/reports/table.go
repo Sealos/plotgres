@@ -476,13 +476,13 @@ func (t *table) figures() []delivery.Figure {
 	if v.Type != questions.Table || t.count != 1 || len(t.shown) > maxFigures || slices.ContainsFunc(t.shown, func(c questions.Shown) bool { return !timeline.IsNumeric(t.columns[c.Position].Type) }) {
 		return nil
 	}
-	figures := make([]delivery.Figure, len(t.shown))
+	figures, looks := make([]delivery.Figure, len(t.shown)), t.looksOf(first, t.shown)
 	for i, c := range t.shown {
 		style := styleOfColumn(t.columns[c.Position].Name, false)
 		if c.Settings != nil && c.Settings.HasNumberFormat() {
 			style = styleOfSettings(c.Settings)
 		}
-		if figures[i] = (delivery.Figure{Name: t.headingOf(c), Value: nullText}); first[c.Position] != nil {
+		if figures[i] = (delivery.Figure{Name: t.headingOf(c), Value: nullText, Look: looks[i]}); first[c.Position] != nil {
 			figures[i].Value = delivery.Shorten(style.write(*first[c.Position]), maxCell)
 		}
 	}

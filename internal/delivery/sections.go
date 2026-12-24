@@ -33,6 +33,8 @@ type Figure struct {
 	Name   string
 	Value  string
 	Detail string
+	// Look is that of the value. Only an email shows it, as for a table.
+	Look Look
 }
 
 // Table has the first rows of a result. No cell has a line break.
@@ -57,7 +59,7 @@ type Table struct {
 	Later int64
 }
 
-// Look is what a cell has beside its text.
+// Look is what a cell or a figure has beside its text.
 type Look struct {
 	// Address is complete, with http or https, or empty.
 	Address string

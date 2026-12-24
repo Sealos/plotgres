@@ -223,7 +223,7 @@ If a badge says "Rows of an earlier query" or "Rows of earlier values", you chan
 - **The settings belong to the name of a column.** If you change the name in the SQL, the column loses them, and shows if it was hidden. A question without SQL takes care of that. Columns that share a name are one entry in the list, and can only be hidden, all together.
 - **Hiding is not a protection.** Whoever may open the question can still read the column, for example in a CSV file. Visitors with a public link do not get it, unless a link needs its value. The CSV files of reports do not have it.
 
-A single row with up to 6 numbers is shown as large numbers on a dashboard. They have the same settings.
+A single row with up to 6 numbers is shown as large numbers on a dashboard and in reports. They have the same settings.
 
 ### Links in cells
 

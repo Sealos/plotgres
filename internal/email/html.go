@@ -48,7 +48,13 @@ func writeSection(b *strings.Builder, s delivery.Section) {
 	text(`<p style="margin:0;white-space:pre-wrap">`, s.Text)
 	for _, f := range s.Figures {
 		b.WriteString(`<div style="display:inline-block;margin:0 32px 8px 0;vertical-align:top"><div class="quiet" style="color:#6b6759;font-size:14px">` +
-			html.EscapeString(f.Name) + `</div><div style="font-size:30px;line-height:1.25;font-weight:600">` + html.EscapeString(f.Value) + `</div>`)
+			html.EscapeString(f.Name) + `</div><div`)
+		ground := ""
+		if color := grounds[f.Look.Color]; color != "" {
+			b.WriteString(` class="` + f.Look.Color + `"`)
+			ground = ";padding:0 6px;background:" + color
+		}
+		b.WriteString(` style="font-size:30px;line-height:1.25;font-weight:600` + ground + `">` + valueOf(f.Value, f.Look) + `</div>`)
 		if f.Detail != "" {
 			b.WriteString(`<div class="quiet" style="color:#6b6759;font-size:14px">` + html.EscapeString(f.Detail) + `</div>`)
 		}
@@ -80,8 +86,16 @@ func writeTrend(b *strings.Builder, trend string) {
 	b.WriteString("</tr></table>")
 }
 
-// grounds are the colours of cells, the same as in the app. The class changes them on a dark ground.
+// grounds are the colours of cells and figures, the same as in the app. The class changes them on a dark ground.
 var grounds = map[string]string{"red": "#fbe9e6", "orange": "#fde8d8", "green": "#e2f1e6", "blue": "#e1ebfb", "gray": "#e6e3db"}
+
+// valueOf is a value with its link, if it has one.
+func valueOf(text string, look delivery.Look) string {
+	if look.Address == "" {
+		return html.EscapeString(text)
+	}
+	return `<a class="cell-link" style="color:#6b5200" href="` + html.EscapeString(look.Address) + `">` + html.EscapeString(text) + `</a>`
+}
 
 func writeTable(b *strings.Builder, t *delivery.Table) {
 	cell := func(name, text string, right bool, look delivery.Look) {
@@ -95,12 +109,7 @@ func writeTable(b *strings.Builder, t *delivery.Table) {
 			b.WriteString(` align="left"`)
 		}
 		b.WriteString(` style="border-top:1px solid #e3decd">`)
-		if look.Address != "" {
-			b.WriteString(`<a class="cell-link" style="color:#6b5200" href="` + html.EscapeString(look.Address) + `">` + html.EscapeString(text) + `</a>`)
-		} else {
-			b.WriteString(html.EscapeString(text))
-		}
-		b.WriteString("</" + name + ">")
+		b.WriteString(valueOf(text, look) + "</" + name + ">")
 	}
 	b.WriteString(`<div style="overflow-x:auto"><table class="line" cellpadding="6" cellspacing="0" style="font-size:14px;line-height:1.4"><tr valign="bottom">`)
 	for _, column := range t.Columns {
