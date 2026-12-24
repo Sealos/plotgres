@@ -27,7 +27,7 @@ func (t Target) Advice(err error) string {
 	case Unreachable, TimedOut:
 		if t.isLocal() {
 			return t.Host + " is the machine or the container in which Plotgres itself runs. If the database runs beside it in Docker, " +
-				"enter host.docker.internal, or the name of its service if both are in one Compose file. See " + guide
+				"enter host.docker.internal, or the name of its service if both are in one Compose file. Otherwise check the port, and that PostgreSQL runs. See " + guide
 		}
 		if failure.Category == TimedOut {
 			return "Usually a firewall drops the connection. Let the server of Plotgres in, and check the host and the port."

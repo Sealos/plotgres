@@ -112,7 +112,8 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 			}
-			if q.MaySee(user, level) {
+			// As in the lists: administrators are not told either what is private to others.
+			if q.MaySee(user, level) && (q.FolderID != library.Personal || q.Owner.ID == user.ID) {
 				answer.Questions = append(answer.Questions, questions.Named{ID: q.ID, Name: q.Name})
 			}
 		}

@@ -62,7 +62,7 @@ func TestSearch(t *testing.T) {
 		// Short words and numbers have to be right, and so has at least the most of a long one.
 		"mnoey": dashboard, "zor4": "", "ue": "", "undertow": "", "overveiw nothing": "",
 		// Nobody learns which words there are elsewhere: these are in SQL, on another connection and private.
-		"totla": "", "hiddne": "", "privaet": "", "nubmers": "",
+		"totla": "", "hiddne": "", "privaet": "", "nmubers": "",
 	} {
 		if got := reader.find(text); got != want {
 			t.Errorf("%q finds %s, want %s", text, got, want)

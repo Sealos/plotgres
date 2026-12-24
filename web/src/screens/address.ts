@@ -19,8 +19,8 @@ const tlsModes: Readonly<Record<string, TlsMode | undefined>> = { disable: "disa
 /** What says who this is, or how to connect, in the address itself or behind the question mark. */
 const known = ["host", "port", "dbname", "user", "password", "sslmode"];
 
-/** Whether a text is meant to be an address, right or wrong. Then it can have a password, and must not be shown. */
-export const looksLikeAddress = (text: string) => /postgres(ql)?:\/\//i.test(text);
+/** Whether a text is meant to be an address, right or wrong and of whatever kind. Then it can have a password, and must not be shown. */
+export const looksLikeAddress = (text: string) => /postgres(ql)?(\+\w+)?:\/\/|:\/\/[^\s/]*:.*@|\bpassword\s*=/i.test(text);
 
 const wrongCharacter = "A special character in the user or the password must be written with a percent sign, for example @ as %40, / as %2F and # as %23. Or fill in the fields below.";
 
@@ -30,14 +30,14 @@ const wrongCharacter = "A special character in the user or the password must be 
  */
 export function readAddress(given: string): DatabaseAddress | { problem: string } {
   // People copy it with the command or the quotes around it.
-  const text = /(jdbc:)?postgres(ql)?:\/\/[^\s"'`]*/i.exec(given)?.[0] ?? "";
+  const text = /(jdbc:)?postgres(ql)?(\+\w+)?:\/\/[^\s"'`]*/i.exec(given)?.[0] ?? "";
   if (text === "") {
     return { problem: "This is no address of a PostgreSQL database. It begins with postgres:// and looks like postgres://user:password@host:5432/database." };
   }
   const [, authority = "", path = "", query = "", rest = ""] = /^[^/?#]*\/\/([^/?#]*)(?:\/([^?#]*))?(?:\?([^#]*))?(.*)$/.exec(text) ?? [];
   const after = given.slice(given.indexOf(text) + text.length);
   // Nothing after the host has an @ or a #. If there is one, a character of the password looked like the end of it.
-  if ([path, query, after].some((part) => part.includes("@")) || rest !== "") {
+  if ([path, query, after].some((part) => part.includes("@")) || rest !== "" || (/password=/i.test(query) && after.replace(/^["'`]/, "").trim() !== "")) {
     return { problem: wrongCharacter };
   }
   const at = authority.lastIndexOf("@");

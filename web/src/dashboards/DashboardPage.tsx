@@ -449,7 +449,7 @@ function OpenDashboard({
             resource.reload();
           }
         }}
-        onUndo={() => { undo([{ kind: "dashboard", id: dashboard.id, name: dashboard.name }]); }}
+        onUndo={() => { undo([{ kind: "dashboard", id: dashboard.id, name: dashboard.name }], resource.reload); }}
       >
         <ArchiveNote questions={0} dashboards={1} />
         {deleting && <Dependents items={[{ kind: "dashboard", id: dashboard.id, name: dashboard.name }]} />}

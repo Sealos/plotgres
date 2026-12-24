@@ -59,7 +59,10 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
   const [kind, setKind] = useState<ConditionKind>(alert?.condition.kind ?? "above");
   /** Those of the last try, or of the result on the page. */
   const [fields, setFields] = useState<readonly ResultColumn[]>(result?.columns ?? []);
-  const [column, setColumn] = useState(alert?.condition.column ?? onlyNumber(fields));
+  /** Until somebody chooses, a new alert has the only number of the result. */
+  const [chosenColumn, setColumn] = useState(alert?.condition.column);
+  const [suggestedColumn, setSuggestedColumn] = useState(() => onlyNumber(fields));
+  const column = chosenColumn ?? suggestedColumn;
   /** The column by which the result is a time series, if it is one. */
   const [series, setSeries] = useState(() => result && seriesBy(result, axis));
   /** Until somebody chooses, a new alert reads the latest row of a time series, and the first one of anything else. */
@@ -78,7 +81,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
-  const entered = JSON.stringify([name, kind, column, row, isFirstMeant, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
+  const entered = JSON.stringify([name, kind, chosenColumn, row, isFirstMeant, lower, upper, repeat, pause, include, recipients.addresses, recipients.chosen, timing.times]);
   const [initial] = useState(entered);
   const changed = entered !== initial;
   useEffect(() => {
@@ -172,7 +175,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
               setSeries(by);
               setOldestBy(oldest);
               if (column === "") {
-                setColumn(onlyNumber(next));
+                setSuggestedColumn(onlyNumber(next));
               }
             }} />
         )}

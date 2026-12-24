@@ -497,11 +497,19 @@ describe("the list of alerts", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
     fireEvent.click(await screen.findByRole("option", { name: /^Stock/ }));
-    const dialog = within(await screen.findByRole("dialog", { name: "New alert" }));
+    let dialog = within(await screen.findByRole("dialog", { name: "New alert" }));
     // The question runs once without a click, because no result is on this page.
     await waitFor(() => { expect(dialog.getByLabelText<HTMLSelectElement>("Column").value).toBe("pieces"); });
     expect(server.sent("POST /api/questions/q1/alerts/test")).toEqual([{ condition: { kind: "rows" } }]);
     expect(dialog.getByRole("button", { name: "Use “Stock”" })).toBeDefined();
+    // Nobody entered anything yet, so nothing can be lost.
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New alert" })).toBeNull(); });
+    fireEvent.click(screen.getByRole("button", { name: "New alert" }));
+    fireEvent.click(await screen.findByRole("option", { name: /^Stock/ }));
+    dialog = within(await screen.findByRole("dialog", { name: "New alert" }));
+    await waitFor(() => { expect(dialog.getByLabelText<HTMLSelectElement>("Column").value).toBe("pieces"); });
     fill("Upper limit", "20");
     // The name goes to everyone who gets a message, so it is only suggested.
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("");

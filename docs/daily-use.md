@@ -473,7 +473,7 @@ Administrators see all schedules under **Activity**, with their runs and failure
 
 ## Alerts
 
-An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: press the bell on its page. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
+An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: press the bell on its page. On a phone, **Alerts** can be in the menu. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
 
 **Choose what to look for:**
 

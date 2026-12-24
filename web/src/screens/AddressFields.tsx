@@ -32,7 +32,9 @@ export function AddressFields({ offered, onRead, children }: AddressFieldsProps)
   }
   const takeFrom = (event: SyntheticEvent, data: DataTransfer) => {
     const given = data.getData("text");
-    if (looksLikeAddress(given)) {
+    const { name, type } = event.target as Partial<HTMLInputElement>;
+    // The field for the address shows nothing that is pasted, and that for the password hides what is in it.
+    if (name === "address" || (name !== "password" && type !== "password" && looksLikeAddress(given))) {
       event.preventDefault();
       take(given);
     }
@@ -45,7 +47,7 @@ export function AddressFields({ offered, onRead, children }: AddressFieldsProps)
       onDropCapture={(event) => { takeFrom(event, event.dataTransfer); }}
       onBlurCapture={({ target }) => {
         // It was typed, or inserted by a keyboard, into one of the other fields.
-        if (target instanceof HTMLInputElement && target.name !== "address" && target.type !== "password" && looksLikeAddress(target.value)) {
+        if (target instanceof HTMLInputElement && target.name !== "address" && target.name !== "password" && looksLikeAddress(target.value)) {
           const given = target.value;
           target.value = "";
           take(given);
@@ -67,7 +69,7 @@ export function AddressFields({ offered, onRead, children }: AddressFieldsProps)
             value={text}
             onChange={({ target }) => {
               // Some keyboards insert what was copied as if it was typed.
-              if (target.value.length > text.length + 1 && looksLikeAddress(target.value)) {
+              if (target.value.length > text.length + 1) {
                 take(target.value);
               } else {
                 setText(target.value);

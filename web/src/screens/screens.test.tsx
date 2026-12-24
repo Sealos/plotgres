@@ -97,7 +97,7 @@ describe("connection form", () => {
   it.each([
     ["Port", "70000", "Enter a whole number from 1 to 65,535."],
     ["Host", "db:5432", "Enter only the host, without a port, user or postgres:// in front."],
-    ["Host", "postgres://db/shop", "Enter only the host. A whole address can be pasted here, which fills in all fields."],
+    ["Host", "postgres://db/shop", "This looks like a whole address, which can have a password. Paste it here to fill in all fields."],
   ])("explains a wrong %s", (label, value, message) => {
     const { onSave } = setUp();
     type(label, value);
@@ -129,6 +129,19 @@ describe("connection form", () => {
     paste("postgres://reader:hun/ter@other.example.com/shop");
     expect(screen.getByText(/must be written with a percent sign/)).toBeDefined();
     expect(document.body.innerHTML).not.toContain("hun");
+  });
+
+  it("never keeps an address of another kind in a field that everybody reads", () => {
+    const { onSave } = setUp({ initial: newConnection });
+    const name = screen.getByLabelText<HTMLInputElement>("Name");
+    fireEvent.paste(name, { clipboardData: { getData: () => "mysql://reader:s3cret@db/shop" } });
+    expect(name.value).toBe("");
+    expect(screen.getByText(/This is no address of a PostgreSQL database/)).toBeDefined();
+    type("Name", "host=db password=s3cret");
+    press("Save connection");
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.blur(name);
+    expect(document.body.innerHTML).not.toContain("s3cret");
   });
 
   it("opens what is folded away if it is set or wrong", () => {

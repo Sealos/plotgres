@@ -10,17 +10,17 @@ func TestTypingErrors(t *testing.T) {
 		word, lexeme string
 		most, want   int
 	}{
-		{"revnue", "revenue", 1, 1},         // one is missing
-		{"revennue", "revenue", 2, 1},       // one too many
-		{"revemue", "revenue", 1, 1},        // another one
-		{"reveneu", "revenue", 1, 1},        // two swapped
-		{"costumer", "customers", 2, 2},     // only its beginning counts
-		{"revn", "revenue", 1, 1},           // while it is still typed
-		{"übersicth", "übersicht", 2, 1},    // letters, and not bytes
-		{"profit", "revenue", 1, 2},         // more than that is not counted
-		{"revenues", "rev", 1, 2},           // too short
-		{"orders", "orders", 1, 0},          // none
-		{"abcdefgh", "badcfehg", 2, 3},      // each pair is one
+		{"revnue", "revenue", 1, 1},      // one is missing
+		{"revennue", "revenue", 2, 1},    // one too many
+		{"revemue", "revenue", 1, 1},     // another one
+		{"reveneu", "revenue", 1, 1},     // two swapped
+		{"costumer", "customers", 2, 2},  // only its beginning counts
+		{"revn", "revenue", 1, 1},        // while it is still typed
+		{"übersicth", "übersicht", 2, 1}, // letters, and not bytes
+		{"profit", "revenue", 1, 2},      // more than that is not counted
+		{"revenues", "rev", 1, 2},        // too short
+		{"orders", "orders", 1, 0},       // none
+		{"abcdefgh", "badcfehg", 2, 3},   // each pair is one
 	} {
 		if got := typingErrors([]rune(test.word), []rune(test.lexeme), test.most); got != test.want {
 			t.Errorf("%s and %s: %d, want %d", test.word, test.lexeme, got, test.want)

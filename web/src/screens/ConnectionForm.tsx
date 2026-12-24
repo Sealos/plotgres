@@ -145,9 +145,12 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
       problems[name] = `Enter a whole number from ${min.toLocaleString("en")} to ${max.toLocaleString("en")}.`;
     }
   }
-  if (looksLikeAddress(values.host)) {
-    problems.host = "Enter only the host. A whole address can be pasted here, which fills in all fields.";
-  } else if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
+  for (const field of ["name", "host", "database", "username"] as const) {
+    if (looksLikeAddress(values[field])) {
+      problems[field] = "This looks like a whole address, which can have a password. Paste it here to fill in all fields.";
+    }
+  }
+  if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
     problems.host = "Enter only the host, without a port, user or postgres:// in front.";
   }
   if (values.exposeUserIdentity && form.has("signUserIdentity") && values.identityKey === "") {
@@ -417,11 +420,7 @@ export function ConnectionForm({
           <Section title="Time and limits" description="How dates are read, and how much one query may do.">
             <TimeZoneField
               value={timeZone}
-              onChange={(zone) => {
-                setTimeZone(zone);
-                // The form does not notice a choice by itself.
-                fields.current?.dispatchEvent(new Event("input", { bubbles: true }));
-              }}
+              onChange={setTimeZone}
               hint="Used to show times, to group them by day, and for periods such as “today”."
             />
             <Select

@@ -154,11 +154,6 @@
   }
 }
 
-.fields .fields {
-  max-width: none;
-  margin-top: 0;
-}
-
 /* The bar of the page is the line above it. */
 .section:first-of-type {
   padding-top: var(--space-2);
@@ -192,4 +187,11 @@
 
 .read[data-tone="danger"] {
   color: var(--color-danger);
+}
+
+/* Those that an address fills in are a group of their own, in the same column. */
+.fields .fields {
+  grid-area: auto;
+  max-width: none;
+  margin-top: 0;
 }

@@ -70,7 +70,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback<ShowToast>((tone, message, { passes = tone === "success", action } = {}) => {
     nextId.current += 1;
     const toast = { id: nextId.current, countDown: createCountdown(action === undefined ? duration : durationWithAction), tone, message, passes, action };
-    const others = (current: readonly Toast[]) => current.filter((other) => other.tone !== tone || other.message !== message);
+    const others = (current: readonly Toast[]) => current.filter((other) => other.tone !== tone || other.message !== message || other.action !== undefined);
     setToasts((current) => [...others(current), toast]);
     setWaiting((current) => [...others(current), toast]);
     setAnnounced(others);
@@ -102,7 +102,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       .map((toast) => <ToastMessage key={toast.id} toast={toast} onDismiss={dismiss} />);
   // The key makes the same message count as a change when it is shown again.
   const announcements = (tone: Toast["tone"]) =>
-    announced.filter((toast) => toast.tone === tone).map(({ id, message }) => <p key={id}>{message}</p>);
+    announced.filter((toast) => toast.tone === tone).map(({ id, message, action }) => <p key={id}>{message}{action !== undefined && ` ${action.label} is at the end of the page.`}</p>);
 
   const regions = (
     <>

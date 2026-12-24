@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
 
 import { Picker, type PickerGroup, type PickerOption } from "../builder/Picker";
 import periodStyles from "../editor/PeriodField.module.css";
@@ -48,32 +48,40 @@ function groupsFor(chosen: string): readonly PickerGroup[] {
 
 /** A time zone, found by its city, its region, its usual name or its distance from UTC. */
 export function TimeZoneField({ value, hint, onChange }: { value: string; hint?: ReactNode; onChange: (zone: string) => void }) {
+  const field = useRef<HTMLInputElement>(null);
   const groups = useMemo(() => groupsFor(value), [value]);
   return (
     <Field name="timeZone" label="Time zone" hint={hint}>
       {({ className, "aria-invalid": isInvalid, name, ...control }) => (
         <>
-          <input type="hidden" name={name} value={value} />
-          <Picker
-            label="Search time zones"
-            groups={groups}
-            empty="Loading the time zones"
-            onChoose={onChange}
-            trigger={(props) => (
-              <button
-                {...control}
-                {...props}
-                type="button"
-                // The label alone would hide the value from screen readers.
-                aria-label={`Time zone: ${labelOf(value)}`}
-                data-invalid={isInvalid}
-                className={cx(className, periodStyles.value)}
-              >
-                <span>{labelOf(value)}</span>
-                <Icon name="chevron-down" />
-              </button>
-            )}
-          />
+          <input ref={field} type="hidden" name={name} value={value} />
+          {/* What is searched is no change of the form. */}
+          <span style={{ display: "contents" }} onInput={(event) => { event.stopPropagation(); }}>
+            <Picker
+              label="Search time zones"
+              groups={groups}
+              empty="Loading the time zones"
+              onChoose={(zone) => {
+                onChange(zone);
+                // The form takes back an error about it, and knows that something changed.
+                field.current?.dispatchEvent(new Event("input", { bubbles: true }));
+              }}
+              trigger={(props) => (
+                <button
+                  {...control}
+                  {...props}
+                  type="button"
+                  // The label alone would hide the value from screen readers.
+                  aria-label={`Time zone: ${labelOf(value)}`}
+                  data-invalid={isInvalid}
+                  className={cx(className, periodStyles.value)}
+                >
+                  <span>{labelOf(value)}</span>
+                  <Icon name="chevron-down" />
+                </button>
+              )}
+            />
+          </span>
         </>
       )}
     </Field>

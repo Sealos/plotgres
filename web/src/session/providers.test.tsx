@@ -279,7 +279,7 @@ it("shows administrators the settings of the server, without secrets, and with t
       }],
     }),
   });
-  expect((await screen.findByRole("row", { name: /PLOTGRES_GOOGLE_CLIENT_SECRET/ })).textContent).toBe("PLOTGRES_GOOGLE_CLIENT_SECRETSet");
+  expect((await screen.findByRole("row", { name: /PLOTGRES_GOOGLE_CLIENT_SECRET/ })).textContent).toBe("Secret for the providerPLOTGRES_GOOGLE_CLIENT_SECRETSet");
   expect(screen.getByRole("row", { name: /PLOTGRES_GOOGLE_CLIENT_ID/ }).textContent).toContain("abc");
   expect(screen.getByText("https://plotgres.example/sign-in/google/callback")).toBeDefined();
   expect(screen.queryByRole("textbox")).toBeNull();
