@@ -16,6 +16,7 @@ import {
   textOf,
 } from "../ui";
 import type { AccessLevel, FirstWeekday, TlsMode } from "../api/types";
+import { TimeZoneField } from "../schedules/TimeZoneField";
 import { AddressFields } from "./AddressFields";
 import { type DatabaseAddress, looksLikeAddress } from "./address";
 import {
@@ -136,7 +137,6 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
     host: "Enter the host name or IP address of the server.",
     database: "Enter the name of the database.",
     username: "Enter the database user.",
-    timeZone: "Enter a time zone, for example UTC or Europe/Rome.",
   });
   const values = readValues(form, initial, editing === undefined);
   for (const [name, { min, max }] of Object.entries(numbers)) {
@@ -221,6 +221,7 @@ export function ConnectionForm({
   errors,
 }: ConnectionFormProps) {
   const [tlsMode, setTlsMode] = useState(initial.tlsMode);
+  const [timeZone, setTimeZone] = useState(initial.timeZone);
   const [changedSinceTest, setChangedSinceTest] = useState(false);
   const passwordStored = editing === "with-password";
   const [removesPassword, setRemovesPassword] = useState(false);
@@ -414,12 +415,13 @@ export function ConnectionForm({
           </Section>
 
           <Section title="Time and limits" description="How dates are read, and how much one query may do.">
-            <TextField
-              name="timeZone"
-              label="Time zone"
-              autoComplete="off"
-              spellCheck={false}
-              defaultValue={initial.timeZone}
+            <TimeZoneField
+              value={timeZone}
+              onChange={(zone) => {
+                setTimeZone(zone);
+                // The form does not notice a choice by itself.
+                fields.current?.dispatchEvent(new Event("input", { bubbles: true }));
+              }}
               hint="Used to show times, to group them by day, and for periods such as “today”."
             />
             <Select

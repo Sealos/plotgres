@@ -32,7 +32,10 @@ test.describe("as an editor", () => {
     await page.getByRole("menuitem", { name: "Schedule" }).click();
     const dialog = page.getByRole("dialog", { name: "Schedule" });
     await dialog.getByLabel("Run it").selectOption("On chosen days");
-    await dialog.getByLabel("Time zone").selectOption("Europe/Rome");
+    await dialog.getByRole("button", { name: /^Time zone:/ }).click();
+    await page.getByRole("combobox", { name: "Search time zones" }).fill("rome");
+    await screenshot(page, "time-zone-search");
+    await page.keyboard.press("Enter");
     await expect(dialog.getByText("Every weekday at 07:00, Europe/Rome")).toBeVisible();
     await screenshot(page, "schedule-dialog");
     await dialog.getByRole("button", { name: "Save schedule" }).click();

@@ -1,6 +1,7 @@
 import { Checkbox, Select, TextField } from "../ui";
 import styles from "./schedules.module.css";
 import type { Choice, Timing } from "./timing";
+import { TimeZoneField } from "./TimeZoneField";
 import { dayNames, describeSchedule } from "./words";
 
 const choices: readonly { value: Choice; label: string }[] = [
@@ -15,9 +16,6 @@ const minutes = [5, 10, 15, 30];
 /** Those that the server accepts, with the chosen one, which can come from the API. */
 const intervalsFrom = (least: number, chosen: number) =>
   [...new Set([...minutes, chosen])].filter((value) => value >= least).sort((a, b) => a - b);
-
-/** Those that the browser knows, and the chosen one. */
-const timeZones = (chosen: string) => [...new Set(["UTC", ...Intl.supportedValuesOf("timeZone"), chosen])].sort();
 
 export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed }, label = "Run it", autoFocus = false, leastMinutes = 5 }: {
   timing: Timing;
@@ -76,13 +74,7 @@ export function TimingFields({ timing: { choice, setChoice, fields, set, isTimed
       {isTimed && (
         <>
           <TextField name="time" label="Time" type="time" value={fields.time} onChange={(event) => { set({ time: event.target.value.slice(0, 5) }); }} />
-          <Select
-            name="timeZone"
-            label="Time zone"
-            value={fields.time_zone}
-            onChange={(event) => { set({ time_zone: event.target.value }); }}
-            options={timeZones(fields.time_zone).map((value) => ({ value, label: value.replaceAll("_", " ") }))}
-          />
+          <TimeZoneField value={fields.time_zone} onChange={(zone) => { set({ time_zone: zone }); }} />
         </>
       )}
     </>
