@@ -20,7 +20,7 @@ SELECT id, placed_at, status FROM orders WHERE customer_id = {{customer}} ORDER 
 
 - **Plotgres never shows a card on which the filter does not act.** If you add one later, visitors do not get it, and the dialog says so.
 - Do not put the condition into an [optional part](daily-use.md#optional-parts) together with another parameter. `[[ AND customer_id = {{customer}} AND status = {{status}} ]]` disappears when the status is empty. Plotgres refuses such a card.
-- In a question without SQL, the filter for the customer must not be joined with another one by **or**. Rows of others would match too, so Plotgres refuses such a card.
+- In a question without SQL, the filter for the customer must not be joined with another one by **or**. Rows of others would match too, so Plotgres refuses such a card. It also refuses filters that match a part of a value, such as **contains**, because `Ann` is in `Joanna`, and those that leave a value out, such as **is not**. Use **is** or **is any of**.
 - **If a question starts from another one**, put the filter for the customer into the one on the dashboard. It then narrows what the source returns. What the source calculates over all rows, such as a rank or a percentage of the total, is still about all customers.
 - **Plotgres cannot check what your SQL does with the value.** `SELECT {{customer}}, * FROM orders` uses it and shows everything. Look at the dashboard with two different customers.
 
