@@ -99,7 +99,7 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("gridcell").first()).toBeVisible();
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export to Excel" }).click();
-    expect((await downloading).suggestedFilename()).toMatch(/^(result|Orders .+)\.xlsx$/);
+    expect((await downloading).suggestedFilename()).toBe(`${orders.name}.xlsx`);
   });
 });
 

@@ -268,8 +268,8 @@ var explainPrefix = regexp.MustCompile(`^EXPLAIN \([A-Z, ]+\) `)
 // withoutExplain is what the web app asks the plan of, see web/src/questions/explain.ts.
 func withoutExplain(sql string) string { return explainPrefix.ReplaceAllString(sql, "") }
 
-// recordAs names the saved question in the history, if the user may see it and it asks the same as the job.
-// Otherwise the query is one that belongs to no question, and nothing says why.
+// recordAs names the saved question in the history and in the name of a file, if the user may see it and it asks the
+// same as the job. Otherwise the query is one that belongs to no question, and nothing says why.
 func (s *Service) recordAs(r *http.Request, j *job, id string, same func(questions.Question) bool) error {
 	id, err := access.ParseID(id)
 	if err != nil {
@@ -278,7 +278,7 @@ func (s *Service) recordAs(r *http.Request, j *job, id string, same func(questio
 	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
 		q, _, err := questions.Open(r.Context(), tx, server.CurrentUser(r.Context()), id)
 		if err == nil && q.Connection.ID == j.connectionID && same(q) {
-			j.recordedAs = &id
+			j.recordedAs, j.name = &id, q.Name
 		}
 		return err
 	})
