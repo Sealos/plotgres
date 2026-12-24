@@ -21,8 +21,10 @@ trap 'compose down --volumes --timeout 3 >/dev/null 2>&1' EXIT
 
 # The first number of the version, without the 0 with which those of the free Metabase begin.
 major() { sed -E 's/^v?(0\.)?([0-9]+).*/\2/' <<<"$1"; }
+# With the arguments for docker run before the image. The key is in the environment of fill.mjs, and is not shown.
 run() {
-	docker run --rm --network "${project}_default" --volume "$PWD:/src" --workdir /src \
+	node e2e/import/fill.mjs "$product" "http://localhost:$port" "PLOTGRES_TEST_${name}_KEY" \
+		docker run --rm --network "${project}_default" --volume "$PWD:/src" --workdir /src \
 		--volume "$prefix-go-mod:/go/pkg/mod" --volume "$prefix-go-build:/root/.cache/go-build" --env CGO_ENABLED=0 \
 		--env "PLOTGRES_TEST_DATABASE_URL=postgres://reader:reader@shop:5432/shop?sslmode=disable" "$@" \
 		"golang:$(sed -n 's/^go //p' go.mod)-alpine" go test -count=1 -v -run '^TestLive$' ./internal/importing
@@ -34,8 +36,7 @@ for product in ${IMPORT_PRODUCTS:-metabase redash}; do
 	*) echo "IMPORT_PRODUCTS can have metabase and redash, and not $product" >&2 && exit 1 ;;
 	esac
 	compose up --detach --quiet-pull "$product"
-	key=$(node e2e/import/fill.mjs "$product" "http://localhost:$port")
-	run --env "PLOTGRES_TEST_${name}_URL=http://$host" --env "PLOTGRES_TEST_${name}_KEY=$key" --env "PLOTGRES_IMPORT_RECORD=$product-$(major "$version")"
+	run --env "PLOTGRES_TEST_${name}_URL=http://$host" --env "PLOTGRES_TEST_${name}_KEY" --env "PLOTGRES_IMPORT_RECORD=$product-$(major "$version")"
 	compose rm --stop --force "$product" >/dev/null 2>&1
 done
 echo "Done. Look at the changes in internal/importing/testdata."
