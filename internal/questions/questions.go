@@ -616,7 +616,7 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 			return "", errNobodyToName
 		}
 	}
-	if err := s.versions.Keep(ctx, tx, library.Question, q.ID, contentOf(q)); err != nil {
+	if err := s.versions.Keep(ctx, tx, library.Question, q.ID, contentOf(q).withoutNames()); err != nil {
 		return "", err
 	}
 	_, err = tx.Exec(ctx, `

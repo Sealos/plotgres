@@ -421,7 +421,7 @@ The rows that arrived before stay with the person. While Plotgres cannot reach i
 
 ## Earlier versions
 
-Plotgres keeps what questions and dashboards were before each change, with their SQL. Who may change one sees its [earlier versions](daily-use.md#earlier-versions), if their present access allows it: a version on another connection needs the access there, and what was replaced in a personal folder stays with whoever owned it then and the administrators.
+Plotgres keeps what questions and dashboards were before each change, with their SQL. Who may change one sees its [earlier versions](daily-use.md#earlier-versions), if their present access allows it: a version on another connection needs the access there, and what was replaced in a personal folder stays with whoever owned it then and the administrators. A card in an earlier version of a dashboard needs access to its question as it is now, and to the connection that the question had then. Visitors with a public link, and those of a site that embeds a dashboard, get no versions.
 
 If something secret was written into SQL or a description, changing it is not enough, because the version before still has it. Change the secret itself. To remove the versions, delete the question for good and save it as a new one, or wait until they are [too old](configuration.md#all-settings).
 

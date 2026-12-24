@@ -338,6 +338,9 @@ func TestLinksOfEarlierVersions(t *testing.T) {
 		change()
 	}
 	a.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", id))).want(http.StatusNoContent)
+	if stored := scan[string](t, a.metadata, "SELECT string_agg(content::text, '') FROM plotgres.question_versions"); strings.Contains(stored, "Okapi") || strings.Contains(stored, "Zebra") {
+		t.Errorf("a version has the name of a dashboard: %s", stored)
+	}
 	if page := shown(editor); strings.Contains(page, "Okapi") || strings.Contains(page, `"order"`) {
 		t.Errorf("it tells of a private dashboard: %s", page)
 	}

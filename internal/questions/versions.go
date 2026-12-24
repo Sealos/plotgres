@@ -27,6 +27,24 @@ func contentOf(q Question) input {
 	}
 }
 
+// withoutNames leaves out what the dashboards of links and their filters are called. nameLinks adds the names that they
+// have when somebody looks.
+func (in input) withoutNames() input {
+	in.Visualization.Columns = slices.Clone(in.Visualization.Columns)
+	for i, c := range in.Visualization.Columns {
+		if c.Link == nil {
+			continue
+		}
+		link := *c.Link
+		link.DashboardName, link.Filters = nil, slices.Clone(link.Filters)
+		for n := range link.Filters {
+			link.Filters[n].Name, link.Filters[n].Type = "", ""
+		}
+		in.Visualization.Columns[i].Link = &link
+	}
+	return in
+}
+
 // readContent reads what contentOf wrote, maybe in an older version of Plotgres. A setting that did not exist
 // then has the value for whoever leaves it out. testdata/versions has a document of each release that changed them.
 func readContent(document []byte) (in input, err error) {
@@ -96,7 +114,7 @@ func readContents(ctx context.Context, tx pgx.Tx, id string, kept []versions.Kep
 }
 
 // nameLinks gives the links to dashboards the names of now, by the rule for the question as it is, and forgets the
-// dashboards and filters that are gone. What a version says about their names is never shown.
+// dashboards and filters that are gone.
 func nameLinks(ctx context.Context, tx pgx.Tx, id string, all []input) error {
 	links, dashboards, filters := []*Link{}, []string{}, []string{}
 	for _, in := range all {

@@ -186,7 +186,7 @@ Earlier versions have to have it too. [ADR 39](adr/0039-versions.md) has the rea
 
 1. Read it from the database into `questions.Question`, or into the card, filter or `content` of the package `dashboards`. `contentOf` in `versions.go` of each package makes the document of a version. If the setting is a new field of the question itself, add it there.
 2. For a dashboard, `restoring.input` in `internal/dashboards/versions.go` says what comes back, and `restoring.card` does for a card. A filter and a tab come back as a whole.
-3. If it refers to something that can be deleted, forget that in `readContents` or `forgetDeleted`, as the foreign key does. If somebody can restore it who may not see it, treat it as the list of a filter.
+3. If it refers to something that can be deleted, forget that in `readContents` or `forgetDeleted`, as the foreign key does. Never store the name of what it refers to: add it in `nameLinks` or `show`, for whoever may see it now. If saving refuses it, leave it out in `input.leaveOut` or `restoring`, and say so. If somebody can restore it who may not see it, treat it as the list of a filter.
 4. Use it in `everySetting` in `cmd/plotgres/api_versions_integration_test.go`, with a value that is not the default, and twice if it has an order. If a request that leaves it out keeps what is there, empty it in `emptied`. `TestEveryColumnIsInTheVersions` fails until it is in the versions, and `TestEverythingComesBack` until it can be restored. What is no part of a version goes into `notInVersions`, with the reason.
 5. Give it words in `web/src/versions/question.ts` or `dashboard.ts`. The types ask for them.
 
