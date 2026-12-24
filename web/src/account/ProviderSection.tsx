@@ -6,9 +6,9 @@ import { holdFocus } from "../app/late";
 import { PageSection } from "../app/PageSection";
 import { TimeAgo } from "../app/TimeAgo";
 import { goTo, rememberStart } from "../session/goTo";
-import { OwnProof, proofErrorFields, proofRequired } from "../secondFactor/OwnProof";
+import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, ListTable, requireFields, textOf, useToast } from "../ui";
+import { Button, Dialog, Form, type FormErrors, ListTable, requireFields, useToast } from "../ui";
 import { identityName } from "./identityName";
 import styles from "./ProviderSection.module.css";
 
@@ -96,10 +96,10 @@ function ConnectForm({ provider: { id, name }, needsCode }: { provider: SignInPr
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
-  async function start(proof: { password: string; code?: string }) {
+  async function start(values: FormData) {
     setPending(true);
     try {
-      const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, { method: "POST", body: proof });
+      const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, { method: "POST", body: proofOf(values) });
       rememberStart("/account");
       goTo(url);
     } catch (error) {
@@ -113,8 +113,8 @@ function ConnectForm({ provider: { id, name }, needsCode }: { provider: SignInPr
     <Form
       pending={pending}
       errors={errors}
-      validate={(values) => requireFields(values, proofRequired(needsCode))}
-      onSubmit={(values) => { void start({ password: textOf(values, "password"), ...(needsCode ? { code: textOf(values, "code") } : {}) }); }}
+      validate={(values) => requireFields(values, proofRequired(values))}
+      onSubmit={(values) => { void start(values); }}
     >
       <p>You go to {name} and sign in there. From then on, that account opens yours here too.</p>
       <OwnProof needsCode={needsCode} autoFocus />

@@ -5,7 +5,7 @@ import type { ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
 import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
-import { OwnProof, proofErrorFields } from "../secondFactor/OwnProof";
+import { OwnProof, proofErrorFields, proofOf } from "../secondFactor/OwnProof";
 import { goTo } from "../session/goTo";
 import { useSession } from "../session/session";
 import { Button, Form, type FormErrors, FormFields, LoadingState, Select, textOf } from "../ui";
@@ -135,7 +135,7 @@ function Consent({ asked, query, onDone }: AnswerProps) {
         method: "POST",
         body: {
           query, scopes: chosenScopes(values), expires_in_days: Number(textOf(values, "expires")),
-          ...(asked.needs_password ? { password: textOf(values, "password"), ...(asked.needs_code === true ? { code: textOf(values, "code") } : {}) } : {}),
+          ...proofOf(values),
         },
       });
       onDone(url);

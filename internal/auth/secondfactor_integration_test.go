@@ -393,3 +393,44 @@ func TestSecondFactorsAfterAChangeOfTheKey(t *testing.T) {
 	advance(codePeriod)
 	a.client().signInWith(adminEmail, adminPassword, p.code()).wantError(http.StatusConflict, "second_factor_unreadable")
 }
+
+// Whoever signs in to allow an application is asked for a code again a moment later, and the app still shows the same one.
+func TestACodeThatWasJustUsedIsNoWrongOne(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	advance := a.clock()
+	p, _ := a.administrator().protect(adminPassword)
+	advance(codePeriod)
+	c := a.client()
+	used := p.code()
+	c.signInWith(adminEmail, adminPassword, used).want(http.StatusOK)
+	confirm := func(code string) response {
+		return c.send("POST", secondFactorPath, object{"password": adminPassword, "code": code})
+	}
+	for range freeFailures + 2 { // More than would stop all codes.
+		confirm(used).wantError(http.StatusForbidden, "code_used")
+	}
+	if n := a.actions("sign_in_failed"); n != 0 {
+		t.Errorf("%d failed sign-ins are recorded", n)
+	}
+	if n := a.count("second_factors WHERE failures <> 0 OR stopped_until IS NOT NULL"); n != 0 {
+		t.Error("a used code counts as a wrong one")
+	}
+
+	// Nobody learns without a session that the code was right, and there it is a warning.
+	a.client().signInWith(adminEmail, adminPassword, used).wantError(http.StatusForbidden, "wrong_code")
+	if a.count("audit_event_changes WHERE field = 'second_factor'") != 1 || a.count("second_factors WHERE failures = 1") != 1 {
+		t.Error("a used code at the sign-in is not recorded and counted")
+	}
+	confirm(p.wrongCode()).wantError(http.StatusForbidden, "wrong_code")
+	if a.count("second_factors WHERE failures = 2") != 1 {
+		t.Error("a wrong code in the account does not count")
+	}
+
+	advance(codePeriod)
+	confirm(p.code()).want(http.StatusOK)
+	confirm(p.code()).wantError(http.StatusForbidden, "code_used")
+	// One that is too old is a wrong one again.
+	advance(2 * codePeriod)
+	confirm(used).wantError(http.StatusForbidden, "wrong_code")
+}

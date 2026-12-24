@@ -42,6 +42,9 @@ var (
 		Message: "This server asks everyone with a password for a second factor. Set up an authenticator app first."}
 	errWrongCode = &server.APIError{Status: http.StatusForbidden, Code: "wrong_code",
 		Message: "This code is wrong, or it was used already. Wait for the next one, and check that the clock of your phone is right."}
+	// errCodeUsed is only for somebody who is signed in. Anyone else gets errWrongCode, which does not say that the code was right.
+	errCodeUsed = &server.APIError{Status: http.StatusForbidden, Code: "code_used",
+		Message: "This code was used already, and each works once. Wait until the app shows the next one, and enter that."}
 	errCodesStopped = &server.APIError{Status: http.StatusTooManyRequests, Code: "codes_stopped",
 		Message: "Too many wrong codes. Codes of the app do not work for a while, up to an hour. A recovery code works at once. " +
 			"If this was not you, somebody knows your password: change it."}
@@ -97,8 +100,8 @@ func deleteFactor(ctx context.Context, tx pgx.Tx, userID string) (deleted bool, 
 // passSecondFactor checks and uses up a code, for someone whose password was just checked. passed
 // is false if they have no second factor. It has a transaction of its own, because a wrong code
 // has to be counted although nothing else happens. check runs before a code is used up, once the
-// user is locked.
-func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwordHash, code string, check func(pgx.Tx) error) (passed bool, err error) {
+// user is locked. signedIn is whether it is for somebody with a session, see errCodeUsed.
+func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwordHash, code string, signedIn bool, check func(pgx.Tx) error) (passed bool, err error) {
 	var refusal error
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		passed, refusal = false, nil // It can run again.
@@ -126,7 +129,7 @@ func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwo
 		case recoveryCode.MatchString(code):
 			refusal, err = s.useRecoveryCode(ctx, tx, user, code)
 		case appCode.MatchString(code):
-			refusal, err = s.useAppCode(ctx, tx, user.ID, *found, code)
+			refusal, err = s.useAppCode(ctx, tx, user.ID, *found, code, signedIn)
 		default:
 			refusal = errWrongCode // It can be neither, so it is no guess to count.
 		}
@@ -158,7 +161,7 @@ func (s *Service) useRecoveryCode(ctx context.Context, tx pgx.Tx, user accountBo
 	return nil, audit.Record(ctx, tx, audit.Event{Action: audit.RecoveryCodeUsed, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 }
 
-func (s *Service) useAppCode(ctx context.Context, tx pgx.Tx, userID string, f factor, code string) (refusal, err error) {
+func (s *Service) useAppCode(ctx context.Context, tx pgx.Tx, userID string, f factor, code string, signedIn bool) (refusal, err error) {
 	now := s.now()
 	if f.stoppedUntil != nil && now.Before(*f.stoppedUntil) {
 		return errCodesStopped, nil
@@ -168,6 +171,11 @@ func (s *Service) useAppCode(ctx context.Context, tx pgx.Tx, userID string, f fa
 		return errSecondFactorUnreadable, nil
 	}
 	period, ok := matchCode(secret, code, now, f.lastPeriod)
+	if !ok && signedIn && wasUsed(secret, code, now, f.lastPeriod) {
+		// Usually they signed in with it a moment ago, for example to allow an application. It is no guess, so it does
+		// not count, and is no sign that somebody else has the password.
+		return errCodeUsed, nil
+	}
 	if !ok {
 		_, err := tx.Exec(ctx, "UPDATE plotgres.second_factors SET failures = failures + 1, stopped_until = $2 WHERE user_id = $1", userID, stopAfter(f.failures+1, now))
 		return errWrongCode, err
@@ -390,7 +398,7 @@ func (s *Service) confirmBoth(w http.ResponseWriter, r *http.Request, what, pass
 		err = errInvalidCredentials // Someone else has got the email since the request started.
 	}
 	if err == nil {
-		passed, err = s.passSecondFactor(ctx, owner, passwordHash, code, func(tx pgx.Tx) error { return s.CheckOwnSession(tx, r) })
+		passed, err = s.passSecondFactor(ctx, owner, passwordHash, code, true, func(tx pgx.Tx) error { return s.CheckOwnSession(tx, r) })
 	}
 	attempt.outcome(ctx, err)
 	if asksForFactor(err) {

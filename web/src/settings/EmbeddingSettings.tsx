@@ -6,7 +6,7 @@ import { useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
-import { OwnProof, proofErrorFields, proofRequired } from "../secondFactor/OwnProof";
+import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
 import { CopyField } from "../sharing/CopyField";
 import sharingStyles from "../sharing/sharing.module.css";
@@ -184,10 +184,7 @@ function NewKey({ needsPassword, needsCode, onCreated }: { needsPassword: boolea
     try {
       onCreated(await api.request<CreatedEmbedKey>(embedKeysPath, {
         method: "POST",
-        body: {
-          name: textOf(values, "name"),
-          ...(needsPassword ? { password: textOf(values, "password"), ...(needsCode ? { code: textOf(values, "code") } : {}) } : {}),
-        },
+        body: { name: textOf(values, "name"), ...proofOf(values) },
       }));
     } catch (error) {
       setErrors(toFormErrors(error, { invalid_name: "name", ...proofErrorFields }));
@@ -196,7 +193,7 @@ function NewKey({ needsPassword, needsCode, onCreated }: { needsPassword: boolea
   }
 
   return (
-    <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { name: "Enter a name.", ...(needsPassword ? proofRequired(needsCode) : {}) })} onSubmit={(values) => { void create(values); }}>
+    <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { name: "Enter a name.", ...proofRequired(values) })} onSubmit={(values) => { void create(values); }}>
       <p>
         <strong>Whoever has this key can see everything that the dashboards for other sites can show</strong>, for every customer. Give it only to the server of the site, never to a browser.
       </p>

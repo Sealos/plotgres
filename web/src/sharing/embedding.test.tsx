@@ -161,3 +161,18 @@ it("describes the events of the audit log", () => {
   expect(describeChange({ field: "signed_embedding", old: "false", new: "true" })).toBe("Allowed: from no to yes");
   expect(describeChange({ field: "signed_filters", old: null, new: "customer" })).toBe("Signed filters: customer");
 });
+
+it("asks for a code for a new key when the second factor was set up after the page was loaded", async () => {
+  const settings: EmbeddingSettings = { enabled: true, enabled_source: "app", embed_origins: [], keys: [], embeds: [], needs_password: true, needs_code: false };
+  const { sent } = open("/settings", "administrator", {
+    "GET /api/embedding": () => Response.json(settings),
+    "POST /api/embedding/keys": () => Response.json({ error: { code: "second_factor_required", message: "Enter the code too." } }, { status: 403 }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "New key" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Portal" } });
+  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), { target: { value: "a long password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  fireEvent.input(await screen.findByLabelText("Code from your authenticator app"), { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  await waitFor(() => { expect(sent("POST /api/embedding/keys")).toEqual([{ name: "Portal", password: "a long password" }, { name: "Portal", password: "a long password", code: "123456" }]); });
+});
