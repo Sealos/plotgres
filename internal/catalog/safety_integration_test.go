@@ -286,9 +286,9 @@ func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
 			COMMIT`)
 		exec(t, conn, begin)
 		loaded := 0
-		// On a busy machine, the first consistent catalog can take longer.
-		start := time.Now()
-		for time.Since(start) < 2*time.Second || loaded == 0 && time.Since(start) < 30*time.Second {
+		// For a while, and on a busy machine until there was a consistent catalog, however long it takes. It fails if the
+		// changes stop.
+		for start := time.Now(); (time.Since(start) < 2*time.Second || loaded == 0) && !t.Failed(); {
 			c, err := Load(t.Context(), conn.PgConn())
 			if begin != "" && errors.Is(err, errChanged) {
 				// Without one snapshot for all statements, it may give up but not be wrong.
@@ -305,9 +305,6 @@ func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
 			loaded++
 		}
 		stop()
-		if loaded == 0 {
-			t.Errorf("%q: the catalog was never loaded", begin)
-		}
 		if begin != "" {
 			exec(t, conn, "ROLLBACK")
 		}
