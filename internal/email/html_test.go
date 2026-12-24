@@ -49,6 +49,17 @@ func TestSectionsAsHTML(t *testing.T) {
 	}
 }
 
+func TestFiguresHaveTheirLook(t *testing.T) {
+	page := HTML(delivery.Message{Title: "x", Sections: []delivery.Section{{Figures: []delivery.Figure{
+		{Name: "a", Value: "5", Look: delivery.Look{Color: "red", Address: `https://example.org/?a=1&b="`}}, {Name: "b", Value: "6"}, {Name: "c", Value: "7", Look: delivery.Look{Color: hostile}},
+	}}}})
+	for _, want := range []string{`class="red" style="font-size:30px;line-height:1.25;font-weight:600;padding:0 6px;background:#fbe9e6"><a `, `href="https://example.org/?a=1&amp;b=&#34;">5</a></div>`, `font-weight:600">6</div>`, `font-weight:600">7</div>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q in %s", want, page)
+		}
+	}
+}
+
 func TestSectionsAsText(t *testing.T) {
 	text := Text(longMessage())
 	for _, want := range []string{"Table\n=====\n", "\nsecond line", "The first 2 of 3 rows.", "\nx" + strings.Repeat(" ", 35) + "5\n"} {

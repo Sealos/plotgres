@@ -75,47 +75,13 @@ jobs:
           - { postgres: 18, part: 'program, 1 of 3', race: -race }
           - { postgres: 18, part: 'program, 2 of 3', race: -race }
           - { postgres: 18, part: 'program, 3 of 3', race: -race }
-    services:
-      postgres:
-        image: postgres:${{ matrix.postgres }}-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["127.0.0.1:54329:5432"]
-        # The tests make and drop hundreds of databases. Without these, most of their
-        # time is waiting for the disk, for data that nobody needs after a crash. The
-        # packages run at the same time and share the connections. Compiling queries
-        # (jit) takes longer than it saves with so little data.
-        command: >-
-          -c fsync=off
-          -c synchronous_commit=off
-          -c full_page_writes=off
-          -c max_connections=300
-          -c jit=off
-        # The runner prints the log of the server at the end. The tests make it so
-        # long that this took more time than the tests, so only the end is kept.
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
-          --health-interval 1s
-          --health-retries 60
-          --log-opt max-size=1m
-      # For tests of foreign tables, with the other version, so that each asks the other.
-      # The tests look for this name in answers that must not have it, so it is no usual word.
-      postgres-elsewhere:
-        image: postgres:${{ matrix.postgres == 14 && 18 || 14 }}-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["127.0.0.1:54330:5432"]
-        command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
-          --health-interval 1s
-          --health-retries 60
-          --log-opt max-size=1m
     env:
       PLOTGRES_TEST_FOREIGN_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:54330/postgres?sslmode=disable
-      # How the server of the tests reaches it, in the network of the services.
+      # How the server of the tests reaches it, in the network of both.
       PLOTGRES_TEST_FOREIGN_ADDRESS: postgres-elsewhere:5432
       PLOTGRES_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:54329/postgres?sslmode=disable
+      # Otherwise the tests with PostGIS are skipped if it is missing.
+      PLOTGRES_TEST_NEEDS_POSTGIS: "true"
       PLOTGRES_TEST_OIDC_ISSUER: http://localhost:5556/dex
       PLOTGRES_TEST_SAML_METADATA_URL: http://localhost:5557/api/saml/metadata
     steps:
@@ -125,6 +91,20 @@ jobs:
           fetch-depth: 2
       - id: changes
         run: scripts/changes.sh >>"$GITHUB_OUTPUT"
+      # Not services, because the automatic updates do not read those.
+      - name: Start PostgreSQL
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          servers=("tested-$TESTED" "elsewhere-$ELSEWHERE")
+          # Docker Hub sometimes refuses a download. If it still does, the last command says so.
+          for wait in 5 15; do
+            docker compose --file compose.test.yaml pull --quiet "${servers[@]}" && break
+            sleep "$wait"
+          done
+          docker compose --file compose.test.yaml up --detach --wait --quiet-pull "${servers[@]}"
+        env:
+          TESTED: ${{ matrix.postgres }}
+          ELSEWHERE: ${{ matrix.postgres == 14 && 18 || 14 }}
       - if: steps.changes.outputs.code == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -157,6 +137,9 @@ jobs:
           RACE: ${{ matrix.race }}
           # A name of the metadata schema that needs quotes.
           PLOTGRES_TEST_DATABASE_SCHEMA: ${{ endsWith(matrix.part, 'another schema') && 'My "BI" data' || '' }}
+      - name: Show the end of the log of PostgreSQL
+        if: failure() && steps.changes.outputs.code == 'true'
+        run: docker compose --file compose.test.yaml logs --tail 500
 
   # Fails if any part failed, was cancelled or did not run. It must always run itself,
   # because GitHub takes a skipped job for a success.

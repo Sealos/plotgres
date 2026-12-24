@@ -27,11 +27,14 @@ const (
 	typeReal        = "real"
 	typeDouble      = "double precision"
 	typeNumeric     = "numeric"
+	typeBigint      = "bigint"
 	typeText        = "text"
 	typeVarchar     = "character varying"
 	typeCharacter   = "character"
 	typeTimestamptz = "timestamp with time zone"
 	typeTimetz      = "time with time zone"
+	typeTimestamp   = "timestamp without time zone"
+	typeTime        = "time without time zone"
 )
 
 var typeModifiers = regexp.MustCompile(`\(-?\d+(,-?\d+)?\)`)
@@ -177,7 +180,7 @@ func OptionsForTables(c *catalog.Catalog, d Definition) map[uint32]Options {
 			}
 		}
 	}
-	add(d.Source.Schema, d.Source.Table)
+	add(d.Source.place())
 	for _, join := range d.Joins[:min(len(d.Joins), maxJoins)] {
 		add(join.Schema, join.Table)
 	}

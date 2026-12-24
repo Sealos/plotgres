@@ -188,6 +188,28 @@
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;
+  background: currentcolor;
+}
+
+.key[data-mark="bar"] {
+  border-radius: 2px;
+}
+
+.key[data-mark="line"],
+.key[data-mark="dotted"] {
+  width: 1rem;
+  height: 0;
+  border-top: 2px solid;
+  border-radius: 0;
+  background: none;
+}
+
+.key[data-mark="dotted"] {
+  border-top-style: dotted;
+}
+
+.detail {
+  flex: none;
 }
 
 .tooltip {

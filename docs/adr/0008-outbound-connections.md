@@ -15,6 +15,9 @@ Administrators enter hosts that the server then contacts, which is a server-side
 - Private and loopback addresses are allowed by default. `PLOTGRES_ALLOWED_HOSTS` restricts destinations to listed exact names and networks. Listing a name trusts whatever address it resolves to, apart from the addresses that are always refused.
 - The hosts in `DATABASE_URL` and `PLOTGRES_SMTP_HOST` come from whoever runs the server, who also writes the list, so they need not be on it. The SMTP host still cannot be an address that is always refused.
 - Slack has two fixed hosts, `slack.com` and `hooks.slack.com`, so nobody can point Plotgres elsewhere with its settings. They need not be on the list. Requests follow no redirect and use no proxy.
+- [Microsoft Teams](0012-messages.md) has hosts only below `api.powerplatform.com`, so they count as listed too.
+- **Administrators enter webhooks, so their hosts have to follow the policy like connections.** Those that the environment sets count as listed. HTTPS with a valid certificate is required. Most services inside a network that trust everyone who reaches them, above all those with the credentials of cloud providers, have none, so a request does not get that far. Redirects are not followed, each message resolves and checks the name again, and an error has only the status of the answer. So nobody can read anything with a webhook. An administrator can still learn whether a port is open, as with a connection.
+- An address of a webhook is a secret, so its errors name neither the host nor where it leads. They name the setting that helps.
 - The name is resolved once, every address is checked, and the checked address is the one dialled. TLS still verifies the original name.
 - Connection tests are rate limited and return a small set of error categories.
 - The hosts of a [sign-in provider](0013-sign-in-providers.md) that the operator configured count as listed. Addresses that are always refused stay refused.

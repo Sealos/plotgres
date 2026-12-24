@@ -93,6 +93,11 @@ type Request struct {
 	// all visitors together get at most a quarter of the slots of the connection.
 	Visitor bool
 	SQL     string
+	// ConvertPlaces gives the values of PostGIS as GeoJSON in longitude and latitude, see places.go. Other
+	// values, and a result without any of PostGIS, stay as they are.
+	ConvertPlaces bool
+	// EnoughRows is after how many rows the consumer ends the execution, or 0. It then gets them without waiting for more.
+	EnoughRows int
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
@@ -128,7 +133,11 @@ func (r Request) validate() error {
 type Column struct {
 	Name    string // not necessarily unique
 	TypeOID uint32
-	Type    string // as PostgreSQL writes it, for example "timestamp with time zone"
+	// Type is as PostgreSQL writes it, for example "timestamp with time zone". Those of PostGIS have no schema.
+	Type string
+
+	// postgis is the schema of PostGIS if the type belongs to it.
+	postgis string
 
 	// Title and Period are for people. This package leaves them empty, and only built questions
 	// have them. See builder.Heading.
@@ -547,7 +556,7 @@ func (e *Execution) Run(ctx context.Context, r Request, consumer Consumer) (Summ
 	ctx, cancel := context.WithCancelCause(ctx)
 	clean := make(chan struct{})
 	e.clean = clean
-	run := &run{manager: m, request: r, consumer: consumer, cancel: cancel}
+	run := &run{manager: m, request: r, consumer: consumer, cancel: cancel, before: -1}
 	// Resetting the session can take a while and nobody has to wait for it. The
 	// slot stays taken until then, so there are never more sessions than slots.
 	// It is deferred because a consumer can panic, as net/http makes handlers do.
@@ -643,6 +652,8 @@ type run struct {
 	release func()      // of the deadline
 	settle  func() bool // see abandonLater
 	summary Summary
+	// before is how many characters of Plotgres are before the SQL of the request, or -1 if it runs as it is.
+	before int
 }
 
 func (r *run) execute(ctx context.Context) error {
@@ -657,14 +668,45 @@ func (r *run) execute(ctx context.Context) error {
 		}
 		return err
 	}
-	ctx, r.release = context.WithTimeoutCause(ctx, timeout+deadlineGrace, errDeadline)
-	r.settle = abandonLater(ctx, r.conn.pg)
-
-	started := time.Now()
-	err = r.stream(ctx, columns, description)
-	if err == nil {
-		return nil
+	for {
+		attempt, release := context.WithTimeoutCause(ctx, timeout+deadlineGrace, errDeadline)
+		r.release, r.settle = release, abandonLater(attempt, r.conn.pg)
+		started := time.Now()
+		to := &holder{to: r.consumer, enough: r.request.EnoughRows, passes: r.before < 0}
+		err := r.stream(attempt, to, columns, description)
+		if err == nil {
+			err = deliver(to.pass(attempt))
+		}
+		if err == nil {
+			return nil
+		}
+		if !to.passes {
+			if r.canGoWithoutConverting(attempt, err) {
+				r.settle()
+				r.release()
+				r.settle, r.release = nil, nil
+				r.summary = Summary{} // Nobody got the rows.
+				if description, err = r.withoutConverting(ctx); err != nil {
+					return classifySetup(ctx, err)
+				}
+				continue
+			}
+			// Another error, such as a time limit. People get the rows from before it, as without places.
+			if len(to.rows) > 0 && attempt.Err() == nil {
+				if failed := deliver(to.pass(attempt)); failed != nil {
+					err = failed
+				}
+			} else {
+				r.summary = Summary{}
+			}
+		}
+		return r.explain(attempt, err, time.Since(started) >= timeout)
 	}
+}
+
+// explain makes the error of an attempt one of those that Execute returns. late is whether the time of the statement
+// was over.
+func (r *run) explain(ctx context.Context, err error, late bool) error {
 	// The consumer usually fails because the client left, which also ends ctx.
 	if failed := new(ConsumerError); errors.As(err, &failed) && ctx.Err() == nil {
 		return failed
@@ -672,10 +714,10 @@ func (r *run) execute(ctx context.Context) error {
 	if errors.Is(err, ErrCopy) || errors.As(err, new(*SQLError)) {
 		return err
 	}
-	err = classify(ctx, err)
+	err = r.locate(classify(ctx, err))
 	if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
 		// Others can cancel a query too. The message that tells is translated.
-		sql.timedOut = sql.Foreign == ForeignTimedOut || time.Since(started) >= timeout
+		sql.timedOut = sql.Foreign == ForeignTimedOut || late
 	}
 	return err
 }
@@ -718,6 +760,10 @@ func (r *run) prepare(ctx context.Context) ([]Column, *pgconn.StatementDescripti
 				r.request.Began(now)
 			}
 			columns, err := r.manager.pools.columns(ctx, c, description, r.request.SQL)
+			if err != nil || !r.request.ConvertPlaces {
+				return columns, description, err
+			}
+			description, err = r.convertPlaces(ctx, columns, description)
 			return columns, description, err
 		}
 		if !c.reused || !c.pg.IsClosed() || ctx.Err() != nil {
@@ -728,7 +774,7 @@ func (r *run) prepare(ctx context.Context) ([]Column, *pgconn.StatementDescripti
 	}
 }
 
-func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.StatementDescription) error {
+func (r *run) stream(ctx context.Context, to Consumer, columns []Column, description *pgconn.StatementDescription) error {
 	parameters := make([][]byte, len(r.request.Parameters))
 	for i, parameter := range r.request.Parameters {
 		if parameter != nil {
@@ -744,7 +790,7 @@ func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.
 			return err
 		}
 	}
-	if err := deliver(r.consumer.Columns(ctx, columns)); err != nil || !hasRow {
+	if err := deliver(to.Columns(ctx, columns)); err != nil || !hasRow {
 		return err
 	}
 	for ; hasRow; hasRow = r.reader.NextRow() {
@@ -764,7 +810,7 @@ func (r *run) stream(ctx context.Context, columns []Column, description *pgconn.
 			r.summary.Truncation = TruncatedBytes
 			return nil
 		}
-		if err := deliver(r.consumer.Row(ctx, values)); err != nil {
+		if err := deliver(to.Row(ctx, values)); err != nil {
 			return err
 		}
 		r.summary.Rows++

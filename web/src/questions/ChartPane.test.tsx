@@ -97,7 +97,8 @@ it("drops the values that another type does not show", () => {
   const saved = show();
   choose("KPI card");
   choose("Line chart");
-  expect(saved().series).toEqual([{ column: "orders", label: "", color: null }]);
+  expect(saved().series).toMatchObject([{ column: "orders", label: "", color: null }]);
+  expect(saved().series).toHaveLength(1);
 });
 
 it("never compares the number of a card with itself", () => {
@@ -108,4 +109,105 @@ it("never compares the number of a card with itself", () => {
   set("Value", "costs");
   expect(saved()).toMatchObject({ series: [{ column: "costs" }], compare_column: null });
   expect(screen.getByLabelText<HTMLSelectElement>("Compare with").value).toBe("");
+});
+
+it("makes a map of numbers and of whole places, and forgets its columns afterwards", async () => {
+  vi.doMock("../charts/MapCanvas", () => ({ default: () => null }));
+  const saved = show(result({ name: "text", north: "numeric", east: "numeric", sales: "integer", place: "geometry" }, ["Shop", "52", "4", "5", null], ["Depot", "51", "5", "6", '{"type":"Point","coordinates":[1,2]}']));
+  expect(await screen.findByText("1 row has no place.")).toBeDefined();
+  set("Size by", "sales");
+  expect(saved()).toMatchObject({ type: "map", x_column: "place", group_column: "name", size_column: "sales", latitude_column: null });
+  set("Places", "");
+  set("Latitude", "north");
+  set("Longitude", "east");
+  expect(saved()).toMatchObject({ type: "map", x_column: null, latitude_column: "north", longitude_column: "east", size_column: "sales" });
+  fireEvent.click(screen.getByLabelText("name", { selector: "input" }));
+  expect(saved().series.map(({ column }) => column)).toEqual(["north", "east", "sales"]);
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "name", latitude_column: null, longitude_column: null, size_column: null });
+});
+
+it("asks for the places of a map if no column obviously has them", () => {
+  show();
+  choose("Map");
+  expect(optionsOf("Latitude")).toEqual(["Choose a column", "orders", "costs"]);
+  expect(screen.getByText(/^Choose the column with the places/)).toBeDefined();
+});
+
+it("takes no place for the axis after a card", () => {
+  const saved = show(result({ name: "text", place: "geometry", sales: "integer" }, ["Shop", null, "5"]));
+  choose("KPI card");
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "name" });
+});
+
+it("forgets goals and the second axis when it becomes a map, and keeps the table", () => {
+  const saved = show();
+  set("Axis of costs", "right");
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
+  set("Value of goal", "7");
+  expect(saved()).toMatchObject({ goals: [{ value: 7 }], series: [{ right_axis: false }, { right_axis: true }] });
+  choose("Map");
+  set("Latitude", "orders");
+  set("Longitude", "costs");
+  expect(saved()).toMatchObject({ type: "map", goals: [], right_title: "", latitude_column: "orders", longitude_column: "costs" });
+  expect(saved().series.some(({ right_axis: right }) => right)).toBe(false);
+  expect(screen.queryByRole("button", { name: "Add a goal" })).toBeNull();
+  expect(screen.queryByText("Second axis")).toBeNull();
+});
+
+it("puts a series on the right axis, among bars as a line, and never the last one", () => {
+  const saved = show();
+  choose("Line chart");
+  set("Axis of costs", "right");
+  expect(optionsOf("Axis of orders")).toEqual(["Left"]);
+  expect(screen.getByText(/^Both axes have the same unit/)).toBeDefined();
+  set("Before, right", "€");
+  expect(screen.queryByText(/^Both axes have the same unit/)).toBeNull();
+  set("Title of the right axis", "Costs in euros");
+  choose("Bar chart");
+  expect(screen.getByLabelText<HTMLSelectElement>("Draw costs as").value).toBe("right");
+  expect(saved()).toMatchObject({ type: "bar", series: [{ as_line: false, right_axis: false }, { as_line: true, right_axis: true }], right_title: "Costs in euros", right_number_prefix: "€" });
+  set("Draw costs as", "line");
+  expect(saved()).toMatchObject({ series: [{ as_line: false }, { as_line: true, right_axis: false }], right_title: "", right_number_prefix: "" });
+});
+
+it("adds goals with a number or a column, and removes them", () => {
+  const saved = show();
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
+  expect(saved().goals).toEqual([]);
+  set("Value of goal", "7.5");
+  set("Name of goal", "Target");
+  fireEvent.click(screen.getByRole("button", { name: "Add another goal" }));
+  set("Number of goal 2", "costs");
+  expect(saved().goals).toEqual([{ label: "Target", value: 7.5, column: null, right_axis: false }, { label: "", value: null, column: "costs", right_axis: false }]);
+  fireEvent.click(screen.getByRole("button", { name: "Remove goal 1" }));
+  expect(saved().goals).toEqual([{ label: "", value: null, column: "costs", right_axis: false }]);
+});
+
+it("draws the only series that is left as bars, because nothing could change a line back", () => {
+  const saved = show();
+  choose("Bar chart");
+  set("Draw costs as", "line");
+  fireEvent.click(screen.getByRole("checkbox", { name: "orders" }));
+  expect(screen.queryByLabelText("Draw costs as")).toBeNull();
+  expect(saved().series).toMatchObject([{ column: "costs", as_line: false }]);
+});
+
+it("keeps one of the series that are drawn on the left", () => {
+  const names = Array.from({ length: 9 }, (_, index) => `n${String(index)}`);
+  const saved = show(result({ day: "date", ...Object.fromEntries(names.map((name) => [name, "integer"])) }, ["2026-01-01", ...names.map(() => "1")]));
+  fireEvent.click(screen.getByRole("checkbox", { name: "n8" }));
+  for (const name of names.slice(0, 7)) {
+    set(`Axis of ${name}`, "right");
+  }
+  expect(optionsOf("Axis of n7")).toEqual(["Left"]);
+  expect(optionsOf("Axis of n8")).toEqual(["Left", "Right"]);
+  expect(saved().series.map(({ right_axis: right }) => right)).toEqual([true, true, true, true, true, true, true, false, false]);
+});
+
+it("says when two axes do not share zero", () => {
+  show();
+  set("Axis of costs", "right");
+  expect(screen.getByText(/zero at the same height, unless fixed ends/)).toBeDefined();
 });

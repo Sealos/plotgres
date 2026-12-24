@@ -49,6 +49,10 @@ type Options struct {
 	// EmbedOrigins returns the sites that may show public links in a frame now, as
 	// config.Origin writes them. Nil means none, ever.
 	EmbedOrigins func(context.Context) []string
+	// ImageOrigin is another origin from which pages may load images, as config.Origin writes it, or empty.
+	ImageOrigin string
+	// SignedEmbedOrigins returns the same for dashboards with signed tokens.
+	SignedEmbedOrigins func(context.Context) []string
 	// Routes are the endpoints of the other modules.
 	Routes []Route
 
@@ -124,7 +128,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 	}
 	handler = withStartup(options.Started, handler)
 	handler = withBodyLimit(maxBodySize, handler)
-	handler = withSecurityHeaders(options.PublicOrigin, handler)
+	handler = withSecurityHeaders(options.PublicOrigin, allowImages(contentSecurityPolicy, options.ImageOrigin), handler)
 	handler = withRecovery(options.Logger, handler)
 	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
 	handler = withErrorPages(routes, handler)

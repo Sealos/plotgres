@@ -104,15 +104,16 @@ func (b *compiler) filling(expressions []expression, names []string) filling {
 // period with rows and the next one, and periods also those between two that are near. The
 // limit is only there to stop: with so many, none is added.
 func (q *Query) fillPeriods(f filling) {
-	q.head = "WITH result AS (\n" + q.head
+	line := "\n" + q.outer
+	q.head = q.outer + "WITH result AS (\n" + q.head
 	columns := strings.Join(append([]string{f.bucket}, f.others...), ", ")
 	from, others, groups := "periods", "", ""
 	if len(f.others) > 0 {
 		from = "periods CROSS JOIN others"
-		others = "\n), others AS (\n  SELECT DISTINCT " + strings.Join(f.others, ", ") + " FROM result"
+		others = line + "), others AS (" + line + "  SELECT DISTINCT " + strings.Join(f.others, ", ") + " FROM result"
 		groups = " * (SELECT count(*) FROM others)"
 	}
-	q.tail += others + fmt.Sprintf(`
+	q.tail += others + fmt.Sprintf(strings.ReplaceAll(`
 ), found AS (
   SELECT period, next, next - %[1]d * %[2]s <= period AS is_near
   FROM (SELECT %[3]s AS period, lead(%[3]s) OVER (ORDER BY %[3]s) AS next FROM result WHERE isfinite(%[3]s) GROUP BY %[3]s) AS starts
@@ -134,15 +135,15 @@ func (q *Query) fillPeriods(f filling) {
   SELECT %[11]s FROM missing
 )
 SELECT
-  %[12]s`,
+  %[12]s`, "\n", line),
 		maxGap, f.steps.interval, f.bucket, fmt.Sprintf(f.steps.start, "step"), f.steps.clock, maxFilled+1, groups, columns, from, maxFilled,
-		strings.Join(f.missing, ", "), strings.Join(f.outer, ",\n  "))
+		strings.Join(f.missing, ", "), strings.Join(f.outer, ","+line+"  "))
 	name := "has_gaps"
 	for slices.Contains(q.Columns, name) {
 		name += "_"
 	}
 	// With too many rows nothing is added, but nothing is missing either if all are there.
-	q.gaps = fmt.Sprintf(",\n  (SELECT amount FROM size) > greatest(%d, (SELECT count(*) FROM result WHERE isfinite(%s))) OR EXISTS (SELECT FROM found WHERE NOT is_near) AS %s",
+	q.gaps = fmt.Sprintf(","+line+"  (SELECT amount FROM size) > greatest(%d, (SELECT count(*) FROM result WHERE isfinite(%s))) OR EXISTS (SELECT FROM found WHERE NOT is_near) AS %s",
 		maxFilled, f.bucket, name)
-	q.end = "\nFROM complete"
+	q.end = line + "FROM complete"
 }

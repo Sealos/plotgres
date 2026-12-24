@@ -170,11 +170,12 @@ func (s *Service) ListForVisitor(w http.ResponseWriter, r *http.Request, visited
 	err := visited.Search.validate()
 	if err == nil {
 		var (
-			p   parameters.Parameter
-			all []parameters.Parameter
+			p      parameters.Parameter
+			all    []parameters.Parameter
+			values parameters.Values
 		)
 		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
-			p, all, err = dashboards.ListForVisitor(r.Context(), tx, visited.DashboardID, visited.CardID, visited.Filter)
+			p, all, values, err = dashboards.ListForVisitor(r.Context(), tx, visited.DashboardID, visited.CardID, visited.Filter, visited.Filters)
 			return err
 		})
 		if errors.Is(err, access.ErrNotFound) {
@@ -182,7 +183,7 @@ func (s *Service) ListForVisitor(w http.ResponseWriter, r *http.Request, visited
 		}
 		if err == nil {
 			visited.Search.Refresh = false // They could make the database work again and again.
-			answer, err = s.search(r, listOwner{level: access.View}, p, all, visited.Filters.Given(), visited.Search)
+			answer, err = s.search(r, listOwner{level: access.View}, p, all, values, visited.Search)
 		}
 	}
 	if err != nil {
@@ -613,13 +614,20 @@ func (s *Service) questionList(r *http.Request, p parameters.Parameter, parents 
 	if _, err := access.ParseID(c.QuestionID); err != nil {
 		return nil, errListHidden // The one of a draft can be anything.
 	}
-	values := parameters.Values{}
+	values, needed := parameters.Values{}, []string(nil)
+	isSigned := server.CurrentUser(r.Context()).Link != nil && server.CurrentUser(r.Context()).Link.Signed != nil
 	for _, on := range parents {
+		if _, twice := values[on.target]; twice && isSigned {
+			return nil, errNotNeeded // The other value could be the signed one.
+		}
 		values[on.target] = on.value
+		if isSigned { // Otherwise the list could have what belongs to others.
+			needed = append(needed, on.target)
+		}
 	}
 	// Its own lists are not asked, because two of them could ask each other.
 	j, _, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
-		return c.QuestionID, func([]parameters.Parameter) (given, error) { return given{chosen: values}, nil }, nil
+		return c.QuestionID, func([]parameters.Parameter) (given, error) { return given{chosen: values, needed: needed}, nil }, nil
 	}, false)
 	if errors.Is(err, access.ErrNotFound) {
 		return nil, errListHidden

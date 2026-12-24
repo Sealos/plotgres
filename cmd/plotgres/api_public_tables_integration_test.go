@@ -298,6 +298,29 @@ func TestMarksThroughAnSSHTunnel(t *testing.T) {
 	a.admin.wantMarks("another port", second, "")
 }
 
+// The same for what another site shows, and for a question that reads another one.
+func TestMarksOfEmbedsThroughAnSSHTunnel(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t)
+	second := p.connection("name", "Second")
+	list := object{"source": embedOrders, "columns": []object{column("o", "customer"), column("o", "item")}, "filters": []object{}}
+	source := p.admin.build(p.orders, list, "name", "Source")
+	reader := p.admin.build(p.orders, ordersOf(readingFrom(source)), "name", "Reader", "parameters", textParameters("customer"))
+	p.make(with(cardFor(reader), "mappings", p.mappings[:1]))
+	p.admin.wantMarks("both are direct", second, "embed_orders")
+
+	key, signer := testssh.NewKey(t)
+	p.admin.send("PUT", "/api/connections/"+p.orders, with(p.settings, "name", "Orders", "host", "db.internal", "ssh_host", "bastion", "ssh_port", 1, "ssh_username", "tunnel",
+		"ssh_key", string(key.Reveal()), "ssh_host_key", testssh.PublicLine(signer.PublicKey()))).want(http.StatusOK)
+	p.admin.wantMarks("one is behind a tunnel", second, "?connection")
+	places := p.admin.send("GET", "/api/connections/"+second+"/public-tables", nil).want(http.StatusOK).decode()["places"].([]any)
+	for _, place := range places {
+		if place.(object)["embedded"] != true {
+			t.Errorf("an embed looks like a public link: %v", place)
+		}
+	}
+}
+
 func TestTablesOfALinkWhoseDashboardBecamePrivate(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)

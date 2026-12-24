@@ -60,6 +60,34 @@
   overflow-wrap: anywhere;
 }
 
+.figures dd[data-color] {
+  justify-self: start;
+  align-self: flex-start;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-control);
+}
+
+.figures dd[data-color="red"] {
+  background: var(--color-danger-soft);
+}
+
+.figures dd[data-color="orange"] {
+  background: var(--color-warning-soft);
+}
+
+.figures dd[data-color="green"] {
+  background: var(--color-success-soft);
+}
+
+.figures dd[data-color="blue"] {
+  background: var(--color-info-soft);
+}
+
+.figures dd a {
+  color: inherit;
+}
+
 /* Two beside each other, however many there are. */
 @media (width < 48rem) {
   .figures {

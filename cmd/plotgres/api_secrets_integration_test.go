@@ -12,14 +12,17 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testdb"
 	"github.com/Sealos/plotgres/internal/testssh"
 )
 
@@ -249,18 +252,29 @@ func TestReadingTheHostKeyOfAnSSHServer(t *testing.T) {
 
 func TestANewWayInNeedsTheSecondFactorToo(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, tokensOn, withGroups)
+	a, app := withApplications(t, withGroups)
 	ada := a.person("Ada", server.RoleAdministrator)
+	needs := func(what string, answer answer, code bool) {
+		t.Helper()
+		if got := answer.want(http.StatusOK).decode(); got["needs_password"] != true || got["needs_code"] != code {
+			t.Errorf("%s: needs_password is %v and needs_code %v", what, got["needs_password"], got["needs_code"])
+		}
+	}
+	forms := func(code bool) {
+		t.Helper()
+		for _, path := range []string{"/api/account/tokens", "/api/api-settings", "/api/embedding"} {
+			needs(path, ada.send("GET", path, nil), code)
+		}
+		needs("an application", ada.send("POST", "/api/oauth/check", object{"query": app.query()}), code)
+	}
 	a.admin.send("PUT", "/api/users/"+ada.id+"/password", object{"password": latePassword}).want(http.StatusNoContent)
 	*ada = *ada.again("another session")
+	forms(false)
+	ada.send("POST", "/api/embedding/keys", object{"name": "Portal"}).wantError(http.StatusForbidden, "wrong_password")
 	begun := ada.send("POST", "/api/account/second-factor", object{"password": latePassword}).want(http.StatusOK).decode()
 	secret := begun["secret"].(string)
 	recovery := ada.send("PUT", "/api/account/second-factor", object{"ticket": begun["ticket"], "code": appCode(t, secret, 0)}).want(http.StatusOK).decode()["recovery_codes"].([]any)
-	for path, key := range map[string]string{"/api/account/tokens": "needs_code", "/api/api-settings": "needs_code"} {
-		if ada.send("GET", path, nil).want(http.StatusOK).decode()[key] != true {
-			t.Errorf("%s does not say that a code is needed", path)
-		}
-	}
+	forms(true)
 	token := object{"name": "Program", "scopes": []string{"library:read"}, "expires_in_days": 30, "password": latePassword}
 	for i, way := range []struct {
 		path   string
@@ -269,6 +283,8 @@ func TestANewWayInNeedsTheSecondFactorToo(t *testing.T) {
 	}{
 		{"/api/account/tokens", token, http.StatusCreated},
 		{"/api/tokens", with(token, "role", "viewer"), http.StatusCreated},
+		{"/api/embedding/keys", object{"name": "Portal", "password": latePassword}, http.StatusCreated},
+		{"/api/oauth/agree", with(app.agreement("library:read"), "password", latePassword), http.StatusOK},
 	} {
 		ada.send("POST", way.path, way.body).wantError(http.StatusForbidden, "second_factor_required")
 		ada.send("POST", way.path, with(way.body, "code", "aaaa-aaaa-aaaa-aaaa")).wantError(http.StatusForbidden, "wrong_code")
@@ -276,4 +292,112 @@ func TestANewWayInNeedsTheSecondFactorToo(t *testing.T) {
 	}
 	// The way to a provider begins only after that.
 	ada.send("POST", "/api/account/identities/oidc", object{"password": latePassword}).wantError(http.StatusForbidden, "second_factor_required")
+	// Nothing was left behind by those that were refused.
+	for table, want := range map[string]int{"api_tokens": 3, "api_token_applications": 1, "embed_keys": 1} {
+		if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres."+table); n != want {
+			t.Errorf("%d rows in %s, want %d", n, table, want)
+		}
+	}
+	// The log tells it from a change of the second factor.
+	if logs := a.logs.String(); !strings.Contains(logs, "a new way in, such as a token or a provider, was refused") || strings.Contains(logs, "a change of the second factor was refused") {
+		t.Error("the log does not say what was refused")
+	}
+}
+
+// Requiring a second factor ends the sessions that began without one. What an application holds is like every token: it
+// goes on, and connecting again needs a new sign-in.
+func TestApplicationsWhenASecondFactorIsRequired(t *testing.T) {
+	t.Parallel()
+	a, app := withApplications(t)
+	ada := a.person("Ada", server.RoleEditor)
+	held := app.connect(ada, "library:read")
+	a.exec("UPDATE plotgres.sessions SET password_only = user_id = $1", ada.id)
+	a.admin.send("PUT", "/api/sign-in/settings", object{"second_factor_required": true}).want(http.StatusOK)
+	ada.send("POST", "/api/oauth/check", object{"query": app.query()}).wantError(http.StatusUnauthorized, "sign_in_required")
+	ada.send("POST", "/api/oauth/agree", app.agreement("library:read")).wantError(http.StatusUnauthorized, "sign_in_required")
+	if !held.works() {
+		t.Error("the application stopped")
+	}
+	next := app.hold(app.fetch(app.refreshForm(held.refresh)))
+	if !next.works() {
+		t.Error("the application cannot go on")
+	}
+}
+
+// What another site shows, and the places of a map, come through a tunnel as they come directly.
+func TestEmbedsAndMapsThroughAnSSHTunnel(t *testing.T) {
+	t.Parallel()
+	testdb.NeedPostGIS(t)
+	p := newPortal(t)
+	p.execData("CREATE EXTENSION postgis")
+	bastion := testssh.New(t)
+	p.admin.send("PUT", "/api/connections/"+p.orders, with(p.settings, append(through(bastion), "name", "Orders")...)).want(http.StatusOK)
+	if got := p.ada().rows(nil); got != `["a1"] ["a2"]` {
+		t.Errorf("Ada sees %s", got)
+	}
+	place := p.api.question(p.orders, "SELECT ST_SetSRID(ST_MakePoint(4.9, 52.37), 4326) AS place", "visualization", object{"type": "map", "x_column": "place", "series": []object{}})
+	isMap := func(what string) {
+		t.Helper()
+		if got := p.admin.send("POST", "/api/questions/"+place+"/run", object{}).want(http.StatusOK).body; !strings.Contains(got, `{\"type\":\"Point\",\"coordinates\":[4.9,52.37]}`) {
+			t.Errorf("%s: %s", what, got)
+		}
+	}
+	isMap("a map")
+	if _, asked := bastion.Seen(); len(asked) == 0 {
+		t.Error("nothing went through the tunnel")
+	}
+	bastion.Drop()
+	isMap("after the tunnel broke")
+}
+
+// The guide has a statement that shows what still needs an earlier key. Every column with the name of a key belongs there.
+func TestTheGuideFindsWhatNeedsAnEncryptionKey(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	guide, err := os.ReadFile("../../docs/security.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, statement, _ := strings.Cut(string(guide), "SELECT key_id, string_agg")
+	statement, _, found := strings.Cut(statement, "```")
+	if !found {
+		t.Fatal("the statement is not in the guide")
+	}
+	statement = "SELECT key_id, string_agg" + statement
+
+	certificate, key := newClientPair(t)
+	bastion := testssh.New(t)
+	id := a.connection("name", "Tunnel")
+	a.admin.send("PUT", "/api/connections/"+id, with(a.settings, append(through(bastion), "name", "Tunnel", "tls_mode", "require", "client_certificate", certificate, "client_key", key)...)).want(http.StatusOK)
+	a.site("Portal")
+	ada := a.person("Ada", server.RoleViewer)
+	_, setup := (&lateScene{api: a}).beginFactor(ada)
+	ada.send("PUT", "/api/account/second-factor", setup).want(http.StatusOK)
+	rows, _ := a.metadata.Query(t.Context(), statement)
+	type shared struct{ key, names string }
+	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s shared, err error) { return s, row.Scan(&s.key, &s.names) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 {
+		t.Fatalf("one key, and the rows are %v", all)
+	}
+	for _, name := range []string{"Tunnel (client key)", "Tunnel (SSH key)", "(second factor of " + ada.email + ")", "(key of the site Portal)"} {
+		if !strings.Contains(all[0].names, name) {
+			t.Errorf("%q is not in %q", name, all[0].names)
+		}
+	}
+	rows, _ = a.metadata.Query(t.Context(), "SELECT DISTINCT table_name || '.' || column_name FROM information_schema.columns WHERE column_name LIKE '%key\\_id' AND table_name <> 'question_results' ORDER BY 1")
+	columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(columns)
+	for _, column := range columns {
+		table, name, _ := strings.Cut(column, ".")
+		// The signing secret of a webhook is stored together with its address, always with the same key.
+		if column != "webhooks.secret_key_id" && (!strings.Contains(statement, "plotgres."+table) || !strings.Contains(statement, name)) {
+			t.Errorf("the guide does not have %s", column)
+		}
+	}
 }

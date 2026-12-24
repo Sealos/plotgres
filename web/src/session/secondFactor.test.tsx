@@ -171,3 +171,30 @@ it("connects a provider only with a code too", async () => {
   expect(await screen.findByText("Refused: wrong_code")).toBeDefined();
   expect(sent(connect)).toEqual([{ password: "secret words", code: "123456" }]);
 });
+
+it("asks for a code for a new token as soon as the second factor is on", async () => {
+  let hasFactor = false;
+  start("/account", {
+    "GET /api/account/identities": () => Response.json({
+      password: true, has_password: true, providers: [], identities: [],
+      second_factor: { since: hasFactor ? "2026-12-01T12:00:00Z" : null, recovery_codes: hasFactor ? 10 : 0, required: false },
+    }),
+    "GET /api/account/tokens": () => Response.json({ enabled: true, mcp: false, application_hosts: [], max_days: 90, needs_password: true, needs_code: hasFactor, tokens: [] }),
+    "POST /api/account/second-factor": () => Response.json(setup),
+    "PUT /api/account/second-factor": () => {
+      hasFactor = true;
+      return Response.json({ recovery_codes: ["aaaa-bbbb"] });
+    },
+  }, true);
+  fireEvent.click(await screen.findByRole("button", { name: "Set up an app" }));
+  type("Your password", "secret words");
+  press("Continue");
+  fireEvent.input(await screen.findByLabelText("Code that the app shows"), { target: { value: "222222" } });
+  press("Turn on");
+  await screen.findByText("aaaa-bbbb");
+  fireEvent.click(screen.getByLabelText("I have stored the codes"));
+  press("Continue");
+  await screen.findByText(/You have 10 recovery codes left/);
+  fireEvent.click(await screen.findByRole("button", { name: "New token" }));
+  expect(await screen.findByLabelText(appCode)).toBeDefined();
+});

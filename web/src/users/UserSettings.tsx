@@ -143,7 +143,7 @@ function WhyRole({ user, providerName }: { user: UserAccount; providerName: (id:
   }
   if (held) {
     return forGood
-      ? `A group at ${providerName(held)} gave this role, but Plotgres cannot read the groups of that account any more. No sign-in ends it. It stays until you give them another role, or remove the group in the settings.${before}`
+      ? `A group at ${providerName(held)} gave this role, but Plotgres cannot read the groups of that account any more. No sign-in ends it. It stays until you give them another role, or remove the group from the list of groups.${before}`
       : `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you give them another role, so that nobody gets a higher role by signing in another way.${before}`;
   }
   // A lower role is held after another sign-in: see docs/adr/0024-groups-of-providers.md.

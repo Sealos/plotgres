@@ -1,11 +1,12 @@
 # Share a dashboard
 
-There are two ways to share a dashboard. Open it and press **Share**.
+There are three ways to share a dashboard. Open it and press **Share**.
 
 | With | How | They see |
 |---|---|---|
 | People who have an account | Send them the address of the page | The cards whose data they have access to |
 | Everybody else | Make a public link | What the maker of the link has access to. Nobody has to sign in |
+| People who sign in at another site, such as your customers | [Let that site sign what each of them sees](embedding.md) | Only their own rows |
 
 **Share** says how many people with an account will not see some of the cards, because they have no access to a connection. It also names the filters whose [list of values](daily-use.md#lists-to-choose-from) these people do not get. Only administrators read who they are, and can give them access there.
 
@@ -24,14 +25,16 @@ Read [what a public link means for your data](security.md#public-links) first.
 Editors and administrators can make one, if they have access to every card that it would show. Under **Share**, choose the whole dashboard or one card, and when the link ends. Then copy the link. **It is shown only once**, because Plotgres keeps only a hash of it. If you lose it, make a new one.
 
 - Everybody who has the link sees the texts, the charts and the tables, and can change the filters. They see later changes of the dashboard too, so it is marked as **Public** for everyone who can edit it.
-- **Of a table they can read all columns.** Of a chart, a key figure and a pivot table they get only the columns that it draws, but all rows of them, except that a key figure has only its first row. So leave out of the question of a table what is not for everybody. A chart that names a column which its result does not have shows nothing.
+- **Of a table they can read all columns that are not [hidden](daily-use.md#tables).** Of a chart, a map, a key figure and a pivot table they get only the columns that it draws, but all rows of them, except that a key figure has only its first row. If a link in the table has the value of a hidden column in its address, they get that column too. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. A chart that names a column which its result does not have shows nothing.
+- **Links in tables** to other sites work. Those to pages of Plotgres are left out, and nothing says that they exist.
 - They do not see the SQL, the names of your databases or who made what, and cannot export. Descriptions of questions are left out too.
 - **The link runs with your access**, as it is at that time. Cards that you lose access to disappear. The link stops if nothing is left, if you are deactivated, or if you are not an editor any more. If that is given back to you, it works again, unless somebody withdrew it.
 - **A private dashboard has no public link.** If the dashboard is moved to a personal folder or to the archive, its links stop at once, and work again when it is shared or restored. A question in the archive disappears from it without a word.
 - **Lists of filters** are not shown unless you turn on **Visitors may see the lists of the filters**. A list shows all of its values, also those that no card shows. Without it, visitors type a value.
-- Cards of some connections are always left out: those that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), and those that an administrator set to **Never show it in public links**.
-- To withdraw a link, press **Withdraw** beside it. It stops within a second, and what runs for a visitor ends. What is on a screen already stays there until the page loads something again. You see the links that you made. Administrators see all of them in the settings.
+- Cards of some connections are always left out: those that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), and those that an administrator set to **Never show it in public links and other sites**.
+- To withdraw a link, press **Withdraw** beside it. It stops within a second, and what runs for a visitor ends. What is on a screen already stays there until the page loads something again. You see the links that you made and, if you own the dashboard, also those of others. Administrators see all of them in the settings.
 - You can preset filters. Add them after the link, as in `https://plotgres.example.com/shared#<link>?country=Italy`. This is not a protection: everybody can remove them.
+- **Tabs** that show nothing to visitors are left out. To begin with another tab than the first, open the link, choose the tab, and copy the address. A link to one card has no tabs, and goes on working when the card moves to another one.
 
 Many people can look at the same time, so their queries have [small limits](#limits). If a card is slow, give its question a [schedule](daily-use.md#schedules). Then visitors see the stored result at once, and your database does nothing.
 
@@ -43,6 +46,7 @@ Many people can look at the same time, so their queries have [small limits](#lim
 
 - **"Used by a public link" does not mean that all of a table is public.** People see what the cards show. Plotgres does not name the columns, because it could not do so for every question, and a list that is not complete would make the others look safe.
 - **A question mark means that Plotgres cannot tell.** A question that calls a function of your database can read any table through it, and nobody sees that from outside. The same holds for a question that does not work at the moment. The line above the tables says which question it is. If you repaired something in the database, press **Read the schema again**: otherwise a question that failed is looked at again only after half an hour. PostgreSQL writes each attempt into its log.
+- **A table can also be used in a dashboard of another site**, where [a signed token](embedding.md) says whose rows each visitor sees. It has a mark of its own, two arrows in place of the globe. If a public link uses the table too, it has the globe. If Plotgres cannot tell whether one does, there is a question mark beside the arrows.
 - The globe disappears when the last link ends or is withdrawn, or when the question changes. If a link only stands still, for example because an administrator turned public links off, there is no globe, but the details of the table name it.
 - If somebody changes a view in the database, Plotgres notices it after 5 to 10 minutes, or when you press **Read the schema again**.
 - **A stored result counts with the tables that it was made of.** If a view changes, a question with a [schedule](daily-use.md#schedules) still shows what it read before, so these tables keep the globe until the next run.
@@ -50,7 +54,9 @@ Many people can look at the same time, so their queries have [small limits](#lim
 
 ## Show it inside of another site
 
-1. An administrator adds the address of the site to **Sites that may show them in a frame**, for example `https://intranet.example.com`. It has no path, and a `*` is not possible. Each host counts by itself, also a subdomain. `PLOTGRES_EMBED_ORIGINS` does the same outside of the app.
+This is about a dashboard that everybody may see. If each visitor should see only their own rows, read [Show each customer their own data in your site](embedding.md).
+
+1. An administrator adds the address of the site to **Sites that may show dashboards in a frame**, for example `https://intranet.example.com`. It has no path, and a `*` is not possible. Each host counts by itself, also a subdomain. `PLOTGRES_EMBED_ORIGINS` does the same outside of the app.
 2. Make a public link. Below it is the **Code for another site**. Put it into the page.
 
 The host can have no underscore and be no IPv6 address, because browsers do not accept these in such a list.

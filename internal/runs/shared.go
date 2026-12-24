@@ -93,7 +93,7 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 	hash := sha256.New()
 	target := c.Target.Fingerprint() // It has the secrets, which are not printed.
 	c.Target = pgdial.Target{}
-	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t", principal, identity, c, target, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL)
+	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t %t", principal, identity, c, target, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL, j.exact)
 	for _, statement := range j.statements {
 		_, _ = fmt.Fprintf(hash, " %q", statement.SQL)
 		for _, value := range statement.Values {

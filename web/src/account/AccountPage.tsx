@@ -27,7 +27,7 @@ export function AccountPage() {
   const { user } = useSession();
   const sessions = useResource<{ sessions: readonly OwnSession[] }>("/api/account/sessions");
   const signIn = useResource<OwnSignIn>("/api/account/identities");
-  const [passwords, setPasswords] = useState(0); // A new one ends the tokens.
+  const [proofs, setProofs] = useState(0); // A new password ends the tokens, and the second factor decides what a new one needs.
   return (
     <>
       <PageHeader title="Your account" description={`${user.email}, ${roleNames[user.role].toLowerCase()}`} />
@@ -38,14 +38,14 @@ export function AccountPage() {
         </PageSection>
         {signIn.data?.password !== false && signIn.data?.has_password !== false && (
           <PageSection title="Password" description="Changing it signs you out in every other browser, and ends your access tokens.">
-            <PasswordForm connected={signIn.data?.identities ?? []} onChanged={() => { sessions.reload(); setPasswords((count) => count + 1); }} />
+            <PasswordForm connected={signIn.data?.identities ?? []} onChanged={() => { sessions.reload(); setProofs((count) => count + 1); }} />
           </PageSection>
         )}
         {!inDemo && signIn.data?.password === true && signIn.data.has_password && signIn.data.second_factor !== undefined && (
-          <SecondFactorSection factor={signIn.data.second_factor} onChanged={() => { signIn.reload(); sessions.reload(); }} />
+          <SecondFactorSection factor={signIn.data.second_factor} onChanged={() => { signIn.reload(); sessions.reload(); setProofs((count) => count + 1); }} />
         )}
         {signIn.data !== undefined && <ProviderSection signIn={signIn.data} onChanged={signIn.reload} />}
-        <TokenSection key={passwords} />
+        <TokenSection key={proofs} />
         <Sessions sessions={sessions} />
       </div>
     </>

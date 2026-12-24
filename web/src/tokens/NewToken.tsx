@@ -14,19 +14,19 @@ import { type CreatedToken, endsWithin, type Scope, scopes, usualEnd } from "./t
 
 const fieldOf = { invalid_name: "name", invalid_scopes: "scopes", invalid_expires_in_days: "expires", ...proofErrorFields };
 
-const chosenScopes = (values: FormData): Scope[] => scopes.map(({ value }) => value).filter((scope) => values.has(scope));
+export const chosenScopes = (values: FormData): Scope[] => scopes.map(({ value }) => value).filter((scope) => values.has(scope));
 
-function validate(values: FormData) {
-  const problems = requireFields(values, { name: "Enter a name.", ...(values.has("password") ? proofRequired(values.has("code")) : {}) });
+export function validateToken(values: FormData) {
+  const problems = requireFields(values, { ...(values.has("name") ? { name: "Enter a name." } : {}), ...(values.has("password") ? proofRequired(values.has("code")) : {}) });
   return chosenScopes(values).length === 0 ? { ...problems, scopes: "Choose what the token may be used for." } : problems;
 }
 
-/** What it may be used for. Nothing more than reading is chosen at first. Without any choice, Form says so at the top. */
-function ScopeFields({ role, service = false }: { role: Role; service?: boolean }) {
+/** What it may be used for, at most what is offered. Nothing more than reading is chosen at first. Without any choice, Form says so at the top. */
+export function ScopeFields({ role, service = false, offered }: { role: Role; service?: boolean; offered?: readonly string[] }) {
   return (
     <fieldset className={styles.scopes}>
       <legend>What it may be used for</legend>
-      {scopes.filter(({ forViewers, onlyForPeople }) => (forViewers || role !== "viewer") && !(service && onlyForPeople)).map(({ value, label, hint }) => (
+      {scopes.filter(({ value, forViewers, onlyForPeople }) => (offered?.includes(value) ?? true) && (forViewers || role !== "viewer") && !(service && onlyForPeople)).map(({ value, label, hint }) => (
         <Checkbox key={value} name={value} label={label} hint={hint} defaultChecked={value === "library:read"} />
       ))}
     </fieldset>
@@ -65,7 +65,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, needsCode, onCr
   }
 
   return (
-    <Form pending={pending} errors={errors} validate={validate} onSubmit={(values) => { void create(values); }}>
+    <Form pending={pending} errors={errors} validate={validateToken} onSubmit={(values) => { void create(values); }}>
       <p>
         A program with this token can do what you choose here, with your access at that time, and never more than you. It does not work for your account, users or settings.
       </p>
@@ -109,7 +109,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, needsCode, conne
   }
 
   return (
-    <Form pending={pending} errors={errors} validate={validate} onSubmit={(values) => { void create(values); }}>
+    <Form pending={pending} errors={errors} validate={validateToken} onSubmit={(values) => { void create(values); }}>
       <p>For a program that belongs to nobody. It goes on when the person who made it leaves, and sees nothing that is private to someone.</p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" hint="What uses it, such as Data warehouse. It is in the history of its queries." maxLength={100} data-autofocus />
@@ -157,7 +157,7 @@ export function NewestToken({ created: { token, secret }, mcp, onDone }: { creat
         />
       </div>
       <p>Programs send it in the header <code>Authorization: Bearer</code> to addresses below <code>{origin}/api/v1</code>.</p>
-      {mcp && <McpConnection titled secret={secret} />}
+      {mcp && <McpConnection titled secret={secret} hosts={[]} />}
       <div><Button onClick={onDone}>Done</Button></div>
     </>
   );

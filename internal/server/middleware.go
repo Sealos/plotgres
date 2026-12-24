@@ -203,11 +203,11 @@ func withRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 // hosts of the domain are not Plotgres's business.
 const strictTransportSecurity = "max-age=31536000"
 
-func withSecurityHeaders(publicOrigin string, next http.Handler) http.Handler {
+func withSecurityHeaders(publicOrigin, policy string, next http.Handler) http.Handler {
 	https := strings.HasPrefix(publicOrigin, "https://")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Content-Security-Policy", policy)
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=()")

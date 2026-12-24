@@ -340,6 +340,17 @@ function TablePage() {
 
 const channels = [{ column: "Online" }, { column: "In store" }, { column: "Partners" }];
 
+const conversions = resultFromColumns(
+  [{ name: "month", type: "date" }, ...["revenue", "costs", "profit", "rate", "plan"].map((name) => ({ name, type: "numeric" }))],
+  [
+    ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"],
+    ["41200", "38900", "47300", "52100", "49800", "58400"],
+    ["30100", "42000", "31000", "36400", "33900", "35200"],
+    ["11100", "-3100", "16300", "15700", "15900", "23200"],
+    ["0.021", "0.019", "0.026", "0.031", "0.028", "0.034"],
+    ["40000", "40000", "45000", "45000", "50000", "50000"],
+  ],
+);
 const revenue = [{ column: "revenue" }];
 const totals = resultFromColumns(
   ["revenue", "last_year", "large"].map((name) => ({ name, type: "numeric" })),
@@ -363,6 +374,11 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "Lines with values", result: monthlyOrders(2), spec: { type: "line", x: "month", group: "channel", combine: "sum", labels: true, series: revenue, format: { dates: "long", decimals: 0 } } },
     { title: "Slices with values", result: products, spec: { type: "pie", x: "product", labels: true, series: [{ column: "orders" }] } },
     { title: "Dots by region", result: monthlyOrders(8), spec: { type: "scatter", x: "month", group: "region", series: revenue } },
+    { title: "Bars, and a line on the right axis", result: conversions, spec: { type: "bar", x: "month", series: [{ column: "revenue", label: "Revenue" }, { column: "rate", label: "Conversion", asLine: true, rightAxis: true }], format: { prefix: "€", dates: "month" }, right: { format: { numbers: "percent" } }, goals: [{ label: "Target", value: 50_000 }] } },
+    { title: "Lines on two axes, some below zero", result: conversions, spec: { type: "line", x: "month", series: [{ column: "profit", label: "Profit" }, { column: "rate", label: "Conversion", rightAxis: true }], format: { prefix: "€" }, right: { title: "Orders of 100 visits", format: { numbers: "percent" } } } },
+    { title: "A goal from a column, and a limit", result: conversions, spec: { type: "bar", x: "month", series: [{ column: "revenue" }], format: { prefix: "€", dates: "month" }, goals: [{ label: "Plan", column: "plan" }, { label: "Limit", value: 70_000 }] } },
+    { title: "Stacked bars and a line", result: conversions, spec: { type: "bar", x: "month", stacked: true, series: [{ column: "revenue" }, { column: "costs" }, { column: "plan", asLine: true }] } },
+    { title: "Pivot table, shaded", result: monthlyOrders(12), spec: { type: "pivot", x: "month", group: "channel", series: revenue, shading: true, format: { dates: "month", decimals: 0 } } },
     { title: "Several rows for one place", result: monthlyOrders(4), spec: { type: "line", x: "month", group: "channel", series: revenue } },
     { title: "Fixed ends", result: daily(30), spec: { type: "line", x: "day", series: channels, yMin: 200, yMax: 400 } },
     { title: "KPI card", result: totals, spec: { type: "kpi", x: "", series: [{ column: "revenue" }], compare: "last_year", format: { prefix: "€", decimals: 0 } } },

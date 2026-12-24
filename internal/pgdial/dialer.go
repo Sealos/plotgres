@@ -27,9 +27,11 @@ const (
 type Dialer struct {
 	names    []string
 	networks []netip.Prefix
-	lookup   func(ctx context.Context, host string) ([]netip.Addr, error)
-	dial     func(ctx context.Context, network, address string) (net.Conn, error)
-	tunnels  *tunnels
+	// onlyPublic refuses everything that is not an address of the internet.
+	onlyPublic bool
+	lookup     func(ctx context.Context, host string) ([]netip.Addr, error)
+	dial       func(ctx context.Context, network, address string) (net.Conn, error)
+	tunnels    *tunnels
 }
 
 // NewDialer restricts destinations to exact host names and to networks. Without
@@ -53,12 +55,23 @@ func NewDialer(names []string, networks []netip.Prefix) *Dialer {
 	return d
 }
 
+// NewPublicDialer reaches only what is on the internet, whatever a name leads to. It is for hosts that nobody who
+// runs the server has named.
+func NewPublicDialer() *Dialer {
+	d := NewDialer(nil, nil)
+	d.onlyPublic = true
+	return d
+}
+
 func normalizeHost(host string) string { return strings.ToLower(strings.TrimSuffix(host, ".")) }
 
 // check returns an error unless address may be contacted for host.
 func (d *Dialer) check(host string, address netip.Addr) error {
 	if kind := alwaysRefused(address); kind != "" {
 		return &Error{Category: NotAllowed, err: &refusal{host: host, address: address, always: kind}}
+	}
+	if d.onlyPublic && !isPublic(address) {
+		return &Error{Category: NotAllowed, err: &refusal{host: host, address: address, always: notPublic}}
 	}
 	address = address.WithZone("").Unmap()
 	reserved := thisNetwork.Contains(address)

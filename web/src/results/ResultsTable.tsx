@@ -11,14 +11,15 @@ import {
   useState,
 } from "react";
 
-import { Badge, Button, cx, Dialog, ErrorBoundary } from "../ui";
+import type { TableColumn } from "../api/types";
+import { Badge, Button, cx, Dialog, EmptyState, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
 import styles from "./ResultsTable.module.css";
-import { dateWriter } from "./readable";
-import { displayText, gapsText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
-import { nextSort, sorted, type TableSort } from "./sorting";
-import { numberWriter } from "./writeNumber";
+import { CellLink } from "./links";
+import { arrangement, colorOf, type View, viewOf, writerFor } from "./looks";
+import { gapsText, headingOf, isNumeric, isRightAligned, type ResultColumn, type ResultSet, type Value } from "./resultSet";
+import { nextSort, type TableSort } from "./sorting";
 
 const rowHeight = 28;
 const headerHeight = 30;
@@ -39,6 +40,10 @@ interface ResultsTableProps {
   label: string;
   /** Without the numbers of the rows and without a ground of its own, for a card. */
   bare?: boolean;
+  /** Which columns it shows, and how. */
+  settings?: readonly TableColumn[] | undefined;
+  /** Keeps a width as a setting, and returns whether it did. Without it, a width that somebody chose lasts as long as the table. */
+  onWidth?: ((column: ResultColumn, width: number) => boolean) | undefined;
   /** Sorts the question itself, so that the database looks at every row. Absent where that is not simple. */
   onSort?: ((column: ResultColumn, descending: boolean) => void) | undefined;
   /** Whether the database can sort by a column. Every one is, unless this says no. */
@@ -65,15 +70,15 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 const count = (n: number, noun: string) => `${n.toLocaleString("en")} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Wide enough for the longest text among the first rows. */
-function fittingWidth(result: ResultSet, column: number, sample: number, maxWidth: number): number {
-  const { name = "", title, period } = result.columns[column] ?? {};
-  const write = dateWriter(period);
+function fittingWidth(result: ResultSet, column: number, write: (text: string) => string, sample: number, maxWidth: number): number {
+  const { name = "", title, type = "" } = result.columns[column] ?? {};
   let longest = Math.max((title ?? name).length * 1.05, 4);
   for (let row = 0; row < Math.min(sample, result.rowCount); row++) {
     const value = result.value(row, column);
-    longest = Math.max(longest, (value === null || write === undefined ? value : write(value))?.length ?? 0);
+    // A long text is as wide as a column can be, whatever is made of it.
+    longest = Math.max(longest, (value === null || value.length > maxCellText ? value : write(value))?.length ?? 0);
   }
-  const commas = isNumeric(result.columns[column]?.type ?? "") ? longest / 6 : 0;
+  const commas = isNumeric(type) ? 1 : 0;
   return clamp(Math.ceil((longest + commas) * 7.2) + 26, 64, maxWidth);
 }
 
@@ -99,7 +104,7 @@ function including(index: number) {
  * The snapshots of one ResultBuilder share their columns, so the position and the
  * widths survive while rows arrive. Other columns are another result: it starts anew.
  */
-export function ResultsTable({ result, label, bare = false, onSort, canSort = () => true }: ResultsTableProps) {
+export function ResultsTable({ result, label, bare = false, settings = noSettings, onWidth, onSort, canSort = () => true }: ResultsTableProps) {
   const [shown, setShown] = useState({ columns: result.columns, key: 0 });
   if (shown.columns !== result.columns) {
     setShown({ columns: result.columns, key: shown.key + 1 });
@@ -108,8 +113,12 @@ export function ResultsTable({ result, label, bare = false, onSort, canSort = ()
   const [chosen, setChosen] = useState<TableSort & ResultColumn>();
   const present = chosen && result.columns[chosen.column];
   const sort = present?.name === chosen?.name && present?.type === chosen?.type ? chosen : undefined;
+  const arranged = useMemo(() => arrangement(result.columns, settings), [result.columns, settings]);
   // While rows arrive, each batch would move those that somebody reads.
-  const view = useMemo(() => (sort === undefined || result.partial === true ? result : sorted(result, sort)), [result, sort]);
+  const view = useMemo(() => viewOf(result, arranged, result.partial === true ? undefined : sort), [result, arranged, sort]);
+  if (view.columns.length === 0 && result.columns.length > 0) {
+    return <EmptyState title="Every column is hidden">The settings of this table hide all that the query returns.</EmptyState>;
+  }
   return (
     <ErrorBoundary title="The table cannot be shown" resetKey={result}>
       <Grid
@@ -118,6 +127,7 @@ export function ResultsTable({ result, label, bare = false, onSort, canSort = ()
         label={label}
         bare={bare}
         sort={sort}
+        onWidth={onWidth}
         onHeading={(column) => {
           const next = nextSort(sort, column);
           const described = result.columns[column];
@@ -132,7 +142,11 @@ export function ResultsTable({ result, label, bare = false, onSort, canSort = ()
   );
 }
 
-interface GridProps extends Omit<ResultsTableProps, "onSort" | "canSort"> {
+const noSettings: readonly TableColumn[] = [];
+
+interface GridProps extends Omit<ResultsTableProps, "settings" | "onSort" | "canSort"> {
+  result: View;
+  /** Its column is that of the result, and not of the table, here and below. */
   sort: TableSort | undefined;
   /** Called when a heading was pressed. */
   onHeading: (column: number) => void;
@@ -140,21 +154,26 @@ interface GridProps extends Omit<ResultsTableProps, "onSort" | "canSort"> {
   onKeep: (() => void) | undefined;
 }
 
-function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProps) {
-  const { columns, rowCount } = result;
+function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }: GridProps) {
+  const { columns, rowCount, placed } = result;
   const id = useId();
   const scroller = useRef<HTMLDivElement>(null);
-  const fit = () => ({
-    toRows: rowCount > 0,
-    writers: columns.map(({ name, type, period }) => (isNumeric(type) ? numberWriter(name, true) : dateWriter(period) ?? ((value: string) => displayText(value, type)))),
-    widths: columns.map((_, column) => fittingWidth(result, column, 100, 360)),
-  });
+  const fit = () => {
+    const writers = columns.map((column, index) => writerFor(column, placed[index]?.settings, true));
+    return { toRows: rowCount > 0, columns, writers, widths: writers.map((write, column) => fittingWidth(result, column, write, 100, 360)) };
+  };
   const [fitted, setFitted] = useState(fit);
-  if (!fitted.toRows && rowCount > 0) {
-    // The columns were shown before the first rows arrived.
+  if ((!fitted.toRows && rowCount > 0) || fitted.columns !== columns) {
+    // The columns were shown before the first rows arrived, or have other settings now.
     setFitted(fit);
   }
+  /** By the place of the column in the result, because it can move. */
   const [resized, setResized] = useState<ReadonlyMap<number, number>>(new Map());
+  const placeOf = (column: number) => placed[column]?.position ?? -1;
+  const chosenWidth = (column: number) => {
+    const [saved, own] = [placed[column]?.settings?.width ?? undefined, resized.get(placeOf(column))];
+    return onWidth === undefined ? own ?? saved : saved ?? own;
+  };
   // Few columns share what is left of the width, so that they do not stand together at one side.
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
@@ -170,8 +189,14 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
   const firstColumn = bare ? 1 : 2;
   const gutterWidth = bare ? 0 : Math.max(String(rowCount).length * 7 + 20, 40);
   // Not too far apart, or a line is hard to follow.
-  const stretch = Math.min(Math.max((room - gutterWidth) / fitted.widths.reduce((sum, width) => sum + width, 0), 1), 2.2);
-  const widthOf = (column: number) => resized.get(column) ?? Math.floor((fitted.widths[column] ?? 120) * stretch);
+  const [fixed, flexible] = fitted.widths.reduce(([set, free], width, column) => {
+    const saved = placed[column]?.settings?.width ?? undefined;
+    return saved === undefined ? [set, free + width] : [set + saved, free];
+  }, [0, 0]);
+  const stretch = Math.min(Math.max((room - gutterWidth - fixed) / Math.max(flexible, 1), 1), 2.2);
+  const widths = columns.map((_, column) => chosenWidth(column) ?? Math.floor((fitted.widths[column] ?? 120) * stretch));
+  const widthOf = (column: number) => widths[column] ?? 120;
+  const allWidths = widths.join(" ");
 
   const [position, setActive] = useState<Position>({ row: rowCount > 0 ? 0 : headerRow, column: 0 });
   const [anchorPosition, setAnchor] = useState<Position>({ row: 0, column: 0 });
@@ -186,9 +211,10 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
   const focusActive = useRef(false);
   const hasFocus = useRef(false);
 
-  // A newer view of the same result can have fewer rows.
-  const active = { row: Math.min(position.row, rowCount - 1), column: position.column };
-  const anchor = { row: clamp(anchorPosition.row, 0, Math.max(rowCount - 1, 0)), column: anchorPosition.column };
+  // A newer view of the same result can have fewer rows, and other settings fewer columns.
+  const lastColumn = Math.max(columns.length - 1, 0);
+  const active = { row: Math.min(position.row, rowCount - 1), column: Math.min(position.column, lastColumn) };
+  const anchor = { row: clamp(anchorPosition.row, 0, Math.max(rowCount - 1, 0)), column: Math.min(anchorPosition.column, lastColumn) };
   const selection = intent && rangeOf(intent, rowCount, columns.length);
   const setSelection = (next: Selection | undefined) => {
     setIntent(next);
@@ -220,7 +246,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
   // The virtualizer keeps the sizes it has seen until it is told to look again.
   useLayoutEffect(() => {
     cells.measure();
-  }, [cells, resized, fitted, stretch]);
+  }, [cells, allWidths]);
 
   useLayoutEffect(() => {
     if (focusActive.current) {
@@ -274,7 +300,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
     setAnchor({ row: 0, column });
     // The cells that were selected are at other places now.
     setSelection(undefined);
-    onHeading(column);
+    onHeading(placeOf(column));
   }
 
   function selectRow(row: number, extend: boolean) {
@@ -286,7 +312,11 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
   }
 
   function resize(column: number, width: number) {
-    setResized(new Map(resized).set(column, clamp(Math.round(width), minColumnWidth, 1200)));
+    const next = clamp(Math.round(width), minColumnWidth, 1200);
+    const described = columns[column];
+    if (described === undefined || onWidth?.(described, next) !== true) {
+      setResized(new Map(resized).set(placeOf(column), next));
+    }
   }
 
   const selected: CellRange | undefined =
@@ -424,6 +454,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
     }
   }
 
+  const activeLink = active.row === headerRow ? undefined : result.link(active.row, active.column);
   const visibleColumns = cells.getVirtualItems();
   const width = cells.getTotalSize();
   const isSelected = (row: number, column: number) =>
@@ -464,6 +495,8 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
           const target = positionOf(event);
           if (target?.row === headerRow && !event.shiftKey) {
             sortBy(target.column);
+          } else if (event.shiftKey) {
+            event.preventDefault(); // It selects cells, and must not open their links.
           }
         }}
         onDoubleClick={(event) => {
@@ -494,12 +527,12 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
                     width={size}
                     tabStop={active.row === headerRow && active.column === index}
                     marked={used}
-                    sorted={sort?.column === index ? (sort.descending ? "descending" : "ascending") : undefined}
+                    sorted={sort?.column === placeOf(index) ? (sort.descending ? "descending" : "ascending") : undefined}
                     onResize={(next) => {
                       resize(index, next);
                     }}
                     onFit={() => {
-                      resize(index, fittingWidth(result, index, 1000, 800));
+                      resize(index, fittingWidth(result, index, fitted.writers[index] ?? ((text) => text), 1000, 800));
                     }}
                   />
                 )
@@ -531,6 +564,8 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
               {visibleColumns.map(({ index: column, start: left, size }) => {
                 const type = columns[column]?.type ?? "";
                 const isActive = active.row === row && active.column === column;
+                const value = result.value(row, column);
+                const address = result.link(row, column);
                 return (
                   <div
                     key={column}
@@ -541,10 +576,14 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
                     tabIndex={isActive ? 0 : -1}
                     data-row={row}
                     data-column={column}
+                    data-color={colorOf(placed[column]?.settings, { text: value, type })}
                     className={cx(styles.cell, isRightAligned(type) && styles.right, isActive && used && styles.active)}
                     style={{ left, width: size }}
                   >
-                    <CellText value={result.value(row, column)} write={fitted.writers[column]} />
+                    {/* The keys of the grid lead to it too: it is also below the table. */}
+                    {address === undefined ? <CellText value={value} write={fitted.writers[column]} /> : (
+                      <CellLink address={address} className={styles.link} tabIndex={-1}><CellText value={value} write={fitted.writers[column]} /></CellLink>
+                    )}
                   </div>
                 );
               })}
@@ -571,6 +610,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
         {/* They act on what is selected, so they come with it. */}
         {selected !== undefined && (
           <>
+            {activeLink !== undefined && <CellLink address={activeLink} className={styles.follow}>Open link</CellLink>}
             {active.row !== headerRow && <Button variant="quiet" keys="Enter" onClick={() => { setDetail(active); }}>Open cell</Button>}
             <Button variant="quiet" keys="Mod+C" onClick={copy}>Copy</Button>
           </>
@@ -599,10 +639,11 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep }: GridProp
         </Dialog>
       )}
       {/* Outside the grid, which would otherwise react to keys pressed in it. */}
-      {detail !== undefined && detail.row < rowCount && (
+      {detail !== undefined && detail.row < rowCount && detail.column < columns.length && (
         <CellDetail
           result={result}
           {...detail}
+          address={result.link(detail.row, detail.column)}
           onClose={() => {
             setDetail(undefined);
           }}

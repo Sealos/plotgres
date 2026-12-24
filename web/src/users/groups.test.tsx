@@ -52,7 +52,7 @@ it.each([
 
 it("says that no sign-in ends a role whose groups are not read any more", async () => {
   open("/users/2", { role_groups: [], role_held: "oidc", role_held_for_good: true });
-  expect(await screen.findByText(/No sign-in ends it\. It stays until you give them another role, or remove the group in the settings\./)).toBeDefined();
+  expect(await screen.findByText(/No sign-in ends it\. It stays until you give them another role, or remove the group from the list of groups\./)).toBeDefined();
   expect(screen.queryByText(/until they sign in there again/)).toBeNull();
 });
 

@@ -1,12 +1,13 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import { useLocation, useNavigate } from "react-router";
+import { matchPath, useLocation, useNavigate } from "react-router";
 
 import { type ApiClient, createApiClient } from "../api/client";
 import { type ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
 import type { Account } from "../api/types";
 import { useLatest } from "../app/late";
+import { useRetry } from "../app/useRetry";
 import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
 import { EntryLayout } from "../screens/EntryLayout";
@@ -133,6 +134,14 @@ export function SessionGate({ children }: { children: ReactNode }) {
       },
     );
   }, [anyone, checks, clock, followSignOut, settingUp]);
+
+  const tryAgain = useCallback(() => {
+    setStatus({ state: "loading" });
+    setAttempt((count) => count + 1);
+  }, []);
+  // Nobody stands beside a computer at the wall that started before the server.
+  const { pathname } = useLocation();
+  useRetry(status.state === "unknown" && matchPath("/dashboards/:id/screen", pathname) !== null, tryAgain);
 
   const user = status.state === "signed-in" ? status.user : undefined;
   const userId = user?.id;
@@ -285,16 +294,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           <ErrorState
             title="Plotgres cannot be opened"
             requestId={status.error.requestId}
-            action={
-              <Button
-                onClick={() => {
-                  setStatus({ state: "loading" });
-                  setAttempt(attempt + 1);
-                }}
-              >
-                Try again
-              </Button>
-            }
+            action={<Button onClick={tryAgain}>Try again</Button>}
           >
             {status.error.message}
           </ErrorState>

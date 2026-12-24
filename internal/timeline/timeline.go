@@ -70,7 +70,7 @@ type Aware interface{ About(run Run) }
 // only column besides amounts. A pie and a key figure have no axis. A text or a boolean beside the date can
 // belong to a series as well as to a list, such as that of servers with when each was last seen, so it is none.
 func Column(v questions.Visualization, columns []query.Column) int {
-	if v.XColumn != nil && slices.Contains([]questions.ChartType{questions.Line, questions.Area, questions.Bar, questions.Scatter, questions.Pivot}, v.Type) {
+	if v.XColumn != nil && v.Type.Kind().InOrder {
 		if at := only(columns, *v.XColumn); at >= 0 && IsTemporal(columns[at].Type) {
 			return at
 		}

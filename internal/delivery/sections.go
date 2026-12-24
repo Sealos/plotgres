@@ -5,14 +5,21 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Sealos/plotgres/internal/richtext"
 )
 
-// Section is a part of a long message, such as a card of a dashboard. Everything in it is
+// Section is a part of a long message, such as a card of a dashboard. Everything in it but Text is
 // plain text, as in the rest of a Message.
 type Section struct {
+	// Group is the name of what begins with this section, such as a tab of a dashboard. It is mostly empty.
+	Group string
 	Title string
-	// Text is what somebody wrote, with its line breaks.
-	Text string
+	// Text is what somebody wrote, with its line breaks. If it is Formatted, package richtext reads it, and its links to
+	// pages of Plotgres begin at Origin.
+	Text      string
+	Formatted bool
+	Origin    string
 	// Figures are a few numbers that are read at once.
 	Figures []Figure
 	// Trend is a line of TrendMarks that shows how a number went, and TrendNote says from where
@@ -25,6 +32,14 @@ type Section struct {
 	FileNote string
 }
 
+// PlainText is Text for where nothing can be formatted.
+func (s Section) PlainText() string {
+	if s.Formatted {
+		return richtext.Plain(s.Text, s.Origin)
+	}
+	return s.Text
+}
+
 // TrendMarks are what a trend is made of, from the lowest to the highest.
 const TrendMarks = "▁▂▃▄▅▆▇█"
 
@@ -33,6 +48,8 @@ type Figure struct {
 	Name   string
 	Value  string
 	Detail string
+	// Look is that of the value. Only an email shows it, as for a table.
+	Look Look
 }
 
 // Table has the first rows of a result. No cell has a line break.
@@ -41,6 +58,9 @@ type Table struct {
 	Rows    [][]string
 	// Bars has a part of 1 for each row, to compare them at a glance. It can be empty.
 	Bars []float64
+	// Looks has a link or a colour for some cells. If it is not empty, it has one for each cell of Rows. Only an email
+	// shows them.
+	Looks [][]Look
 	// Total is how many rows the result has, and HiddenColumns how many columns are not here.
 	Total         int64
 	HiddenColumns int
@@ -52,6 +72,14 @@ type Table struct {
 	// Later is how many rows come from the first one after now on, so that they are not the latest. They are at the end of Rows, or
 	// left out if there is no room for all.
 	Later int64
+}
+
+// Look is what a cell or a figure has beside its text.
+type Look struct {
+	// Address is complete, with http or https, or empty.
+	Address string
+	// Color is that of a rule for the column, such as red, or empty.
+	Color string
 }
 
 // shown returns the rows for a channel that has room for this many.

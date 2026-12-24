@@ -4,6 +4,7 @@ import { Button, Dialog, ErrorBoundary } from "../ui";
 import styles from "./CellDetail.module.css";
 import { copyText } from "./clipboard";
 import { formatJson } from "./formatJson";
+import { CellLink } from "./links";
 import { dateWriter } from "./readable";
 import { displayText, type ResultSet, type Value } from "./resultSet";
 
@@ -11,11 +12,13 @@ interface CellDetailProps {
   result: ResultSet;
   row: number;
   column: number;
+  /** Where the cell leads. */
+  address?: string | undefined;
   onClose: () => void;
 }
 
 /** Shows one value in full. JSON is indented; the copy is the original. */
-export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
+export function CellDetail({ result, row, column, address, onClose }: CellDetailProps) {
   const [copied, setCopied] = useState<"copied" | "failed">();
   const { name, type, title, period } = result.columns[column] ?? { name: "", type: "" };
   const heading = (title ?? name);
@@ -55,6 +58,7 @@ export function CellDetail({ result, row, column, onClose }: CellDetailProps) {
     >
       <ErrorBoundary title="This value cannot be shown">
         <CellValue row={row} value={value} type={type} name={title === undefined ? undefined : name} written={value === null ? undefined : dateWriter(period)?.(value)} />
+        {address !== undefined && <p className={styles.address}>Leads to <CellLink address={address}>{address}</CellLink></p>}
       </ErrorBoundary>
     </Dialog>
   );

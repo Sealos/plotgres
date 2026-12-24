@@ -26,6 +26,10 @@ const (
 	freeFailures = 4
 	firstStop    = time.Minute
 	longestStop  = time.Hour
+
+	// What a password is asked for, in the log.
+	changeOfFactor = "a change of the second factor"
+	newWayIn       = "a new way in, such as a token or a provider,"
 )
 
 var (
@@ -369,8 +373,8 @@ func (s *Service) beginRequiredSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 // confirmBoth checks the password of the current user, and a code if they have a second factor.
-// It answers a request that fails.
-func (s *Service) confirmBoth(w http.ResponseWriter, r *http.Request, password, code string) (passwordHash string, passed, ok bool) {
+// what says in the log what it was for. It answers a request that fails.
+func (s *Service) confirmBoth(w http.ResponseWriter, r *http.Request, what, password, code string) (passwordHash string, passed, ok bool) {
 	if err := errors.Join(s.checkPasswordsOn(), checkPasswordSize(password)); err != nil {
 		s.fail(w, r, err)
 		return "", false, false
@@ -399,7 +403,7 @@ func (s *Service) confirmBoth(w http.ResponseWriter, r *http.Request, password, 
 		err = errWrongPassword
 	}
 	if err != nil {
-		s.warn(r, "a change of the second factor was refused", slog.String("user_id", user.ID), slog.String("reason", reasonOf(err)))
+		s.warn(r, what+" was refused", slog.String("user_id", user.ID), slog.String("reason", reasonOf(err)))
 		s.fail(w, r, err)
 		return "", false, false
 	}
@@ -415,7 +419,7 @@ func (s *Service) beginSetup(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &input) {
 		return
 	}
-	passwordHash, _, ok := s.confirmBoth(w, r, input.Password, input.Code)
+	passwordHash, _, ok := s.confirmBoth(w, r, changeOfFactor, input.Password, input.Code)
 	if !ok {
 		return
 	}
@@ -487,7 +491,7 @@ func (s *Service) removeOwnSecondFactor(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
-	_, passed, ok := s.confirmBoth(w, r, input.Password, input.Code)
+	_, passed, ok := s.confirmBoth(w, r, changeOfFactor, input.Password, input.Code)
 	if !ok {
 		return
 	}

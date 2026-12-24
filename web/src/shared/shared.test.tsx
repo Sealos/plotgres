@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { use, useEffect, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MapBackgroundContext, type Tiles } from "../charts/mapBackground";
 import { tableVisualization } from "../questions/visualization";
 import { columnsLine, ndjson } from "../test/api";
 import { serve } from "../test/server";
@@ -42,6 +44,33 @@ it("shows the cards, and sends the token only in a header", async () => {
   // There is nothing that leads into the app.
   expect(screen.queryAllByRole("link")).toEqual([]);
   expect(screen.queryByRole("navigation")).toBeNull();
+});
+
+/** Nothing draws on a canvas here. A map is the makers of its pictures. */
+const showMakers = () => {
+  vi.doMock("../charts/MapCanvas", () => ({
+    default: function Makers() {
+      const load = use(MapBackgroundContext);
+      const [tiles, setTiles] = useState<Tiles | null>(null);
+      useEffect(() => { void load().then(setTiles); }, [load]);
+      return <p>{tiles?.makers.map(({ text }) => text)}</p>;
+    },
+  }));
+};
+
+it("asks for the pictures below a map with the link", async () => {
+  showMakers();
+  const visualization = { ...tableVisualization, type: "map" as const, x_column: "place" };
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, cards: [{ ...card, visualization }] }),
+    [run]: () => ndjson([columnsLine(["place", "geometry"]), ['{"type":"Point","coordinates":[1,2]}'], { row_count: 1, truncated: false }]),
+    "GET /api/public/map": () => Response.json({ tiles_url: "/tiles/{z}/{x}/{y}.png", attribution: "© Example" }),
+  });
+  expect(await screen.findByText(/© Example/)).toBeDefined();
+  expect(sent("GET /api/public/map")).toHaveLength(1);
+  for (const [, options] of vi.mocked(fetch).mock.calls) {
+    expect(new Headers(options?.headers).get("Plotgres-Link")).toBe("the-token");
+  }
 });
 
 it("keeps the filters in the part of the address that nobody gets", async () => {
@@ -146,9 +175,189 @@ it("tells its height only to sites that are listed", () => {
   expect(parent.postMessage).not.toHaveBeenCalled();
 });
 
+it("runs only the open tab, and keeps it in the address", async () => {
+  const other = "POST /api/public/cards/k3/run";
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({
+      ...dashboard, tabs: [{ key: "x", name: "Orders" }, { key: "y", name: "More" }],
+      cards: [{ ...card, tab: "x" }, { ...card, key: "k3", title: "Costs", tab: "y" }, { ...note, tab: "y", format: "markdown", body: "**Paid** [orders](/dashboards/1)" }],
+    } satisfies SharedDashboard),
+    [other]: () => rows("8"),
+  }, { hash: "#the-token?city=Oslo" });
+  expect(await screen.findByText("7")).toBeDefined();
+  expect(sent(other)).toEqual([]);
+  fireEvent.click(screen.getByRole("tab", { name: "More" }));
+  expect(await screen.findByText("8")).toBeDefined();
+  expect(screen.getByRole("link", { name: "orders" }).getAttribute("target")).toBe("_blank");
+  expect(readAddress(window.location.hash).values).toEqual({ city: ["Oslo"], "tab-id": ["y"] });
+  // The filters are for all tabs, and leave the open one alone.
+  fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Rome" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => { expect(sent(other)).toHaveLength(2); });
+  expect(readAddress(window.location.hash).values).toEqual({ city: ["Rome"], "tab-id": ["y"] });
+  expect(sent(run)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("tab", { name: "Orders" }));
+  await waitFor(() => { expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }, { version: 4, filters: { city: "Rome" } }]); });
+});
+
 it("writes and reads addresses", () => {
   for (const address of [{ token: "t", values: {} }, { token: "t", values: { a: ["1"], b: ["x?y#z&=%"], c: ['["a","b"]'], d: ["a", "b"] } }]) {
     expect(readAddress(writeAddress(address))).toEqual(address);
   }
   expect(readAddress("")).toEqual({ token: "", values: {} });
+});
+
+describe("with a token of another site", () => {
+  const signedRun = "POST /api/embed/cards/k1/run";
+  const encode = (value: object) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  const tokenFor = (customer: string, mark: string) => `${encode({ alg: "HS256" })}.${encode({ embed: "e1", filters: { customer }, iat: 1000, exp: 1300 })}.${mark}`;
+  const expired = () => Response.json({ error: { code: "embed_expired", message: "Too long." } }, { status: 401 });
+  const tokenOf = (options: RequestInit | undefined) => new Headers(options?.headers).get("Plotgres-Embed") ?? "";
+  const around = { postMessage: vi.fn() };
+  const say = (data: unknown, { origin = "https://portal.example", source = around }: { origin?: string; source?: object } = {}) => {
+    act(() => { window.dispatchEvent(Object.assign(new Event("message"), { data, origin, source })); });
+  };
+
+  function openSigned(changes: Parameters<typeof serve>[0] = {}, hash = `#${tokenFor("Zoë", "one")}`) {
+    window.history.replaceState(null, "", `/embed/signed${hash}`);
+    const server = serve({
+      "GET /api/embed/dashboard": () => Response.json({ ...dashboard, embed_origins: ["https://portal.example"] }), [signedRun]: () => rows("7"), ...changes,
+    });
+    return { ...server, ...render(<SharedPage embedded signed />) };
+  }
+
+  beforeEach(() => {
+    around.postMessage.mockClear();
+    vi.spyOn(window, "parent", "get").mockReturnValue(around as unknown as Window);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("sends the token only in its own header", async () => {
+    openSigned({}, `#${tokenFor("Zoë", "one")}?city=Oslo&customer=Bob`);
+    expect(await screen.findByText("7")).toBeDefined();
+    for (const [path, options] of vi.mocked(fetch).mock.calls) {
+      expect(path).toMatch(/^\/api\/embed\//);
+      expect(tokenOf(options)).toBe(tokenFor("Zoë", "one"));
+      expect(new Headers(options?.headers).has("Plotgres-Link")).toBe(false);
+      expect(typeof options?.body === "string" ? options.body : "").not.toContain("Bob");
+    }
+  });
+
+  it("asks for the pictures below a map with its token, and again with a new one", async () => {
+    showMakers();
+    const good = tokenFor("Zoë", "two");
+    const visualization = { ...tableVisualization, type: "map" as const, x_column: "place" };
+    const { sent } = openSigned({
+      "GET /api/embed/dashboard": () => Response.json({ ...dashboard, embed_origins: ["https://portal.example"], cards: [{ ...card, visualization }] }),
+      [signedRun]: () => ndjson([columnsLine(["place", "geometry"]), ['{"type":"Point","coordinates":[1,2]}'], { row_count: 1, truncated: false }]),
+      "GET /api/embed/map": () => (tokenOf(vi.mocked(fetch).mock.lastCall?.[1]) === good ? Response.json({ tiles_url: "/tiles/{z}/{x}/{y}.png", attribution: "© Example" }) : expired()),
+    });
+    await waitFor(() => { expect(around.postMessage).toHaveBeenCalledWith({ type: "plotgres:token-needed" }, "*"); });
+    say({ type: "plotgres:token", token: good });
+    expect(await screen.findByText(/© Example/)).toBeDefined();
+    expect(sent("GET /api/embed/map")).toHaveLength(2);
+    expect(sent("GET /api/public/map")).toHaveLength(0);
+  });
+
+  it("asks the page around it for a new token, and goes on with that", async () => {
+    let good = tokenFor("Zoë", "one");
+    const server = openSigned({ [signedRun]: () => (tokenOf(vi.mocked(fetch).mock.lastCall?.[1]) === good ? rows("7") : expired()) });
+    expect(await screen.findByText("7")).toBeDefined();
+    good = tokenFor("Zoë", "two");
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Rome" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => { expect(around.postMessage).toHaveBeenCalledWith({ type: "plotgres:token-needed" }, "*"); });
+    const loaded = server.sent("GET /api/embed/dashboard").length;
+    say({ type: "plotgres:token", token: tokenFor("Zoë", "stranger") }, { origin: "https://evil.example" });
+    say({ type: "plotgres:token", token: tokenFor("Zoë", "sibling") }, { source: window });
+    say({ type: "plotgres:token", token: 7 });
+    expect(server.sent(signedRun)).toHaveLength(2);
+    say({ type: "plotgres:token", token: good });
+    await waitFor(() => { expect(server.sent(signedRun)).toHaveLength(3); });
+    expect(server.sent(signedRun).at(-1)).toEqual({ version: 4, filters: { city: "Rome" } });
+    // The dashboard stays as it is.
+    expect(server.sent("GET /api/embed/dashboard")).toHaveLength(loaded);
+  });
+
+  it("keeps the open tab with a new token for the same visitor, and forgets it for another one", async () => {
+    const other = "POST /api/embed/cards/k3/run";
+    const { sent } = openSigned({
+      "GET /api/embed/dashboard": () => Response.json({
+        ...dashboard, embed_origins: ["https://portal.example"], tabs: [{ key: "x", name: "Orders" }, { key: "y", name: "More" }],
+        cards: [{ ...card, tab: "x" }, { ...card, key: "k3", title: "Costs", tab: "y" }],
+      } satisfies SharedDashboard),
+      [other]: () => rows("8"),
+    });
+    expect(await screen.findByText("7")).toBeDefined();
+    expect(sent(other)).toEqual([]);
+    say({ type: "plotgres:token", token: tokenFor("Zoë", "two") });
+    fireEvent.click(screen.getByRole("tab", { name: "More" }));
+    expect(await screen.findByText("8")).toBeDefined();
+    expect(sent(other)).toEqual([{ version: 4, filters: {} }]);
+    expect(tokenOf(vi.mocked(fetch).mock.lastCall?.[1])).toBe(tokenFor("Zoë", "two"));
+    expect(readAddress(window.location.hash)).toEqual({ token: tokenFor("Zoë", "two"), values: { "tab-id": ["y"] } });
+    say({ type: "plotgres:token", token: tokenFor("Bob", "three") });
+    await waitFor(() => { expect(readAddress(window.location.hash)).toEqual({ token: tokenFor("Bob", "three"), values: {} }); });
+    expect(await screen.findByText("7")).toBeDefined();
+    expect(screen.queryByText("8")).toBeNull();
+  });
+
+  it("throws everything away if the new token is for somebody else", async () => {
+    let release: () => void = () => undefined;
+    let count = 0;
+    openSigned({
+      "GET /api/embed/dashboard": async () => {
+        if (++count > 1) {
+          await new Promise<void>((resolve) => { release = resolve; });
+        }
+        return Response.json({ ...dashboard, embed_origins: ["https://portal.example"] });
+      },
+      [signedRun]: () => rows(count > 1 ? "8" : "7"),
+    });
+    expect(await screen.findByText("7")).toBeDefined();
+    say({ type: "plotgres:token", token: tokenFor("Bob", "two") });
+    await waitFor(() => { expect(count).toBe(2); });
+    expect(screen.queryByText("7")).toBeNull();
+    expect(readAddress(window.location.hash)).toEqual({ token: tokenFor("Bob", "two"), values: {} });
+    release();
+    expect(await screen.findByText("8")).toBeDefined();
+  });
+
+  it("shows nothing once the token has ended and no other comes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let ended = false;
+      openSigned({ "GET /api/embed/dashboard": () => (ended ? expired() : Response.json({ ...dashboard, refresh_seconds: 60, embed_origins: ["https://portal.example"] })), [signedRun]: () => (ended ? expired() : rows("7")) });
+      expect(await screen.findByText("7")).toBeDefined();
+      ended = true;
+      await act(() => vi.advanceTimersByTimeAsync(80_000));
+      expect(await screen.findByText("This has been open for too long")).toBeDefined();
+      expect(screen.queryByText("7")).toBeNull();
+      // A token that comes later helps.
+      ended = false;
+      say({ type: "plotgres:token", token: tokenFor("Zoë", "late") });
+      expect(await screen.findByText("7")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks before the token ends", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      openSigned();
+      expect(await screen.findByText("7")).toBeDefined();
+      expect(around.postMessage).not.toHaveBeenCalledWith({ type: "plotgres:token-needed" }, "*");
+      await act(() => vi.advanceTimersByTimeAsync(151_000));
+      expect(around.postMessage).toHaveBeenCalledWith({ type: "plotgres:token-needed" }, "*");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not speak of a link when it cannot be shown", async () => {
+    openSigned({ "GET /api/embed/dashboard": gone });
+    expect(await screen.findByText("This cannot be shown")).toBeDefined();
+    expect(screen.queryByText(/link/i)).toBeNull();
+  });
 });

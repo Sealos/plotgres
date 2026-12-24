@@ -58,6 +58,8 @@
   --color-success-soft: light-dark(#e2f1e6, #1c3424);
   --color-warning: light-dark(#a04400, #ffa25c);
   --color-warning-soft: light-dark(#fde8d8, #40270f);
+  /* Only a ground, for cells of a table. */
+  --color-info-soft: light-dark(#e1ebfb, #1d2d47);
   --color-danger: light-dark(#a92318, #ff9d8f);
   --color-danger-hover: light-dark(#8a1a11, #ffb5aa);
   --color-danger-soft: light-dark(#fbe9e6, #3d221f);
@@ -76,6 +78,15 @@
   --chart-6: light-dark(#2e6b4d, #4c856d);
   --chart-7: light-dark(#74913a, #92ae60);
   --chart-8: light-dark(#a53921, #b34c35);
+  /* Numbers on a map, from low to high. High ones are furthest from the ground. */
+  --chart-step-1: light-dark(#a3c0ef, #34487c);
+  --chart-step-2: light-dark(#6f9be5, #4b68b3);
+  --chart-step-3: light-dark(#3671d5, #6892f1);
+  --chart-step-4: light-dark(#2453a3, #9ab7f7);
+  --chart-step-5: light-dark(#143468, #d3e0fe);
+  /* Below the places of a map. The sea is the ground. */
+  --map-land: light-dark(#efede6, #2e2b26);
+  --map-border: light-dark(#c4bfb2, #57524a);
   /* What the longest bar would fill, behind the others. */
   --color-track: light-dark(#f0eee8, #312e29);
   --chart-other: light-dark(#827d72, #837e73);

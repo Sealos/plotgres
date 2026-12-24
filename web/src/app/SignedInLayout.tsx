@@ -6,6 +6,7 @@ import type { ConnectionSummary, DashboardSummary, Folder, QuestionSummary } fro
 import { type Resource, useResource } from "../api/useResource";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
+import { type InnerLinks, InnerLinksContext } from "../results/links";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { hasUnsavedPage } from "../session/unsaved";
@@ -49,6 +50,7 @@ export function SignedInLayout() {
   const { pathname } = useLocation();
   const wide = useWide();
   const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
+  const isScreen = /^\/dashboards\/[^/]+\/screen$/.test(pathname);
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
   const dashboards = useResource<{ dashboards: readonly DashboardSummary[] }>("/api/dashboards");
   const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
@@ -153,15 +155,21 @@ export function SignedInLayout() {
     b: side === undefined ? undefined : toggleSide,
   });
 
+  const innerLinks = useMemo<InnerLinks>(() => ({
+    // The demo on the website is not at the root of its address.
+    hrefOf: (path) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`,
+    go: (path) => { void navigate(path); },
+  }), [navigate]);
   return (
     <ConnectionsContext value={connections}>
       <LibraryContext value={library}>
+      <InnerLinksContext value={innerLinks}>
       <WorkspaceListContext value={workspaceList}>
       <AppShell
         user={user}
         create={create}
-        layout={workspace ? "workspace" : "page"}
-        side={sideShown ? side : undefined}
+        layout={workspace ? "workspace" : isScreen ? "screen" : "page"}
+        side={sideShown && !isScreen ? side : undefined}
         strip={({ title, startRef }) => (
           <Strip
             library={library}
@@ -197,6 +205,7 @@ export function SignedInLayout() {
         </ErrorBoundary>
       </AppShell>
       </WorkspaceListContext>
+      </InnerLinksContext>
       </LibraryContext>
       <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} library={library} create={create} pages={navigationFor(user.role)} />
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={close} />

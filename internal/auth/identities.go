@@ -400,11 +400,11 @@ func addIdentity(ctx context.Context, tx pgx.Tx, person Person, provider string,
 }
 
 // ConfirmPassword checks the password of the current user before they add another way in,
-// such as a provider or a token, and a code if they have a second factor, which the new way does
+// such as a provider, a token or the key of another site, and a code if they have a second factor, which the new way does
 // not ask for. Otherwise a stolen session could open the account for ever. It answers a request
 // that fails.
 func (s *Service) ConfirmPassword(w http.ResponseWriter, r *http.Request, password, code string) bool {
-	_, _, ok := s.confirmBoth(w, r, password, code)
+	_, _, ok := s.confirmBoth(w, r, newWayIn, password, code)
 	return ok
 }
 
