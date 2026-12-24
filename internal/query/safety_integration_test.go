@@ -291,3 +291,99 @@ func TestRowSecurityIdentity(t *testing.T) {
 		t.Errorf("%s rows after the identity was turned off", got)
 	}
 }
+
+// stubborn ignores every request to cancel it.
+const stubborn = "DO $$ BEGIN LOOP BEGIN PERFORM pg_sleep(60); EXCEPTION WHEN query_canceled THEN NULL; END; END LOOP; END $$"
+
+func (d *database) active() string {
+	d.t.Helper()
+	return d.scalar("SELECT count(*) FROM pg_stat_activity WHERE state <> 'idle' AND usename = '" + d.reader + "'")
+}
+
+// The slot of a query is free only when PostgreSQL does not run it any more, also if it ignores that it is cancelled.
+func TestStubbornQueriesEnd(t *testing.T) {
+	t.Parallel()
+	for name, stop := range map[string]func(*Manager, string){
+		"time limit": nil,
+		"cancelled":  func(m *Manager, id string) { m.Cancel(id) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := newDatabase(t)
+			d.conn.MaxConnections = 2
+			m := newManager(t, nil)
+			// Somebody else's query of the same role has to go on.
+			other := d.request("SELECT pg_sleep(120)")
+			other.Principal, other.Connection.StatementTimeout = "other", 3*time.Minute
+			ended := background(t.Context(), m, other, new(table))
+			d.awaitActive(other.ID)
+
+			r := d.request(stubborn)
+			if stop == nil {
+				r.Connection.StatementTimeout = time.Second
+			}
+			done := background(t.Context(), m, r, new(table))
+			want := ErrTimedOut
+			if stop != nil {
+				d.awaitActive(r.ID)
+				stop(m, r.ID)
+				want = ErrCanceled
+			}
+			if err := wait(t, done); !errors.Is(err, want) {
+				t.Errorf("ended with %v, want %v", err, want)
+			}
+			awaitSlots(t, m, 1)
+			if got := d.active(); got != "1" {
+				t.Errorf("%s queries are active once the slot is free, want the other one", got)
+			}
+			select {
+			case err := <-ended:
+				t.Errorf("the query of somebody else ended: %v", err)
+			default:
+			}
+		})
+	}
+}
+
+// Behind a pooler, the server has another process than the one that the session was told.
+func TestStubbornSignedQueriesEnd(t *testing.T) {
+	t.Parallel()
+	everyWay(t, func(t *testing.T, d *database) {
+		m := newManager(t, nil)
+		r := d.as("alice", stubborn)
+		done := background(t.Context(), m, r, new(table))
+		d.awaitActive(r.ID)
+		m.Cancel(r.ID)
+		if err := wait(t, done); !errors.Is(err, ErrCanceled) {
+			t.Errorf("ended with %v, want %v", err, ErrCanceled)
+		}
+		awaitSlots(t, m, 0)
+		if got := d.scalar("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND application_name = 'plotgres " + r.ID + "'"); got != "0" {
+			t.Errorf("%s queries still run", got)
+		}
+	})
+}
+
+// A process can have the identifier of one that ended. Only the transaction tells them apart.
+func TestEndingLeavesOtherTransactions(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	d.conn.MaxConnections = 2
+	m := newManager(t, nil)
+	r := d.request("SELECT pg_sleep(60)")
+	done := background(t.Context(), m, r, new(table))
+	d.awaitActive(r.ID)
+	of := " FROM pg_stat_activity WHERE application_name = 'plotgres " + r.ID + "'"
+	pid := d.scalar("SELECT pid" + of)
+	m.end(d.conn, backend{pid: pid, transaction: "1.000000"})
+	if got := d.active(); got != "1" {
+		t.Fatalf("%s active queries, want 1", got)
+	}
+	m.end(d.conn, backend{pid: pid, transaction: d.scalar("SELECT extract(epoch FROM xact_start)" + of)})
+	if got := d.active(); got != "0" {
+		t.Errorf("%s active queries, want none", got)
+	}
+	if err := wait(t, done); err == nil {
+		t.Error("the query succeeded")
+	}
+}
