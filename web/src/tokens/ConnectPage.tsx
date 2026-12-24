@@ -5,11 +5,12 @@ import type { ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
 import { LinkButton } from "../app/LinkButton";
 import { EntryLayout } from "../screens/EntryLayout";
+import { OwnProof, proofErrorFields, proofOf } from "../secondFactor/OwnProof";
 import { goTo } from "../session/goTo";
 import { useSession } from "../session/session";
 import { Button, Form, type FormErrors, FormFields, LoadingState, Select, textOf } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
-import { chosenScopes, OwnPassword, ScopeFields, validateToken } from "./NewToken";
+import { chosenScopes, ScopeFields, validateToken } from "./NewToken";
 import { forgetRequest } from "./request";
 import styles from "./tokens.module.css";
 import { type AskedAccess, endsWithin, throughProvider, usualEnd } from "./types";
@@ -134,12 +135,12 @@ function Consent({ asked, query, onDone }: AnswerProps) {
         method: "POST",
         body: {
           query, scopes: chosenScopes(values), expires_in_days: Number(textOf(values, "expires")),
-          ...(asked.needs_password ? { password: textOf(values, "password") } : {}),
+          ...proofOf(values),
         },
       });
       onDone(url);
     } catch (error) {
-      setErrors(toFormErrors(error, { invalid_scopes: "scopes", invalid_expires_in_days: "expires", wrong_password: "password" }));
+      setErrors(toFormErrors(error, { invalid_scopes: "scopes", invalid_expires_in_days: "expires", ...proofErrorFields }));
       setPending(false);
     }
   }
@@ -158,7 +159,7 @@ function Consent({ asked, query, onDone }: AnswerProps) {
         <FormFields saving={pending}>
           <ScopeFields role={user.role} offered={asked.scopes} />
           <Select name="expires" label="It ends" defaultValue={usualEnd(asked.max_days)} options={endsWithin(asked.max_days)} />
-          {asked.needs_password && <OwnPassword />}
+          {asked.needs_password && <OwnProof needsCode={asked.needs_code === true} />}
         </FormFields>
         <div className={styles.answers}>
           <Button type="submit" variant="primary" pending={pending}>Connect</Button>

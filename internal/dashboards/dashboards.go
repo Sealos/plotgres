@@ -106,20 +106,34 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 	return found, nil
 }
 
-// List returns the dashboards that belong into the lists of a user.
+// List returns all dashboards that belong into the lists of a user.
 func (s *Service) List(ctx context.Context, user server.User) ([]Summary, error) {
 	return selectSummaries(ctx, s.db, library.Listed("d", "$1"), user.ID)
 }
 
+// ListOnly returns those of them that have one of the identifiers.
+func ListOnly(ctx context.Context, db access.DB, user server.User, ids []string) ([]Summary, error) {
+	return selectSummaries(ctx, db, library.Listed("d", "$1")+" AND d.id = ANY ($2)", user.ID, ids)
+}
+
+// list answers with the first dashboards, and whether there are more. Those are in the pages of /api/library/items.
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	found, err := s.List(r.Context(), server.CurrentUser(r.Context()))
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	// The condition also limits how many there are.
+	first := library.Listed("d", "$1") + ` AND d.id IN (SELECT d.id FROM plotgres.dashboards d WHERE ` + library.Listed("d", "$1") + ` ORDER BY lower(d.name), d.id LIMIT $2)`
+	found, err := selectSummaries(ctx, s.db, first, user.ID, library.FirstPage+1)
+	var rest library.Rest
+	if err == nil {
+		found, rest, err = library.CutFirstPage(ctx, s.db, user, nil, library.Dashboard, found)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, struct {
+	server.WriteUnlessKnown(w, r, struct {
 		Dashboards []Summary `json:"dashboards"`
-	}{found})
+		library.Rest
+	}{found, rest})
 }
 
 // open returns a dashboard as this user may see it. tx must be a snapshot, or have
@@ -303,64 +317,73 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 		if err != nil {
 			return err
 		}
-		user, in := server.CurrentUser(ctx), given
-		id, err := write(ctx, tx, &in)
-		if err != nil {
-			return err
-		}
-		if in.Tags != nil {
-			if err := library.WriteTags(ctx, tx, library.Dashboard, id, isNew, *in.Tags, in.KnownTags); err != nil {
-				return err
-			}
-		}
-		// Also before the first look at the questions, so that they stay the same from then on.
-		if err := lockQuestions(ctx, tx, id); err != nil {
-			return err
-		}
-		// Also if the change removes the card that a link is for.
-		shownTo, err := shownOutside(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		old, err := findFilterState(ctx, tx, user, id)
-		if err != nil {
-			return err
-		}
-		tabs, err := writeTabs(ctx, tx, id, in.Tabs, in.restores != nil)
-		if err != nil {
-			return err
-		}
-		ids, err := writeCards(ctx, tx, user, id, in.Cards, tabs)
-		if err != nil {
-			return err
-		}
-		if err := removeTabs(ctx, tx, id, tabs); err != nil {
-			return err
-		}
-		if err := lockQuestions(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
-			return err
-		}
-		if saved, err = open(ctx, tx, user, id); err != nil {
-			return err
-		}
-		for _, action := range shownTo {
-			if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
-				return err
-			}
-		}
-		if in.after != nil {
-			return in.after(ctx, tx, saved)
-		}
-		return nil
+		saved, _, err = put(ctx, tx, isNew, given, write)
+		return err
 	})
 	if err != nil {
 		return body{}, fmt.Errorf("save dashboard: %w", err)
 	}
 	s.info(r, event, saved.ID)
 	return saved, nil
+}
+
+// put writes a dashboard in a transaction, after the user was checked. It also returns the identifiers of the cards, in the
+// order of the input.
+func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (saved body, ids []string, err error) {
+	user := server.CurrentUser(ctx)
+	id, err := write(ctx, tx, &in)
+	if err != nil {
+		return body{}, nil, err
+	}
+	if in.Tags != nil {
+		if err := library.WriteTags(ctx, tx, library.Dashboard, id, isNew, *in.Tags, in.KnownTags); err != nil {
+			return body{}, nil, err
+		}
+	}
+	// Also before the first look at the questions, so that they stay the same from then on.
+	if err := lockQuestions(ctx, tx, id); err != nil {
+		return body{}, nil, err
+	}
+	// Also if the change removes the card that a link is for.
+	shownTo, err := shownOutside(ctx, tx, id)
+	if err != nil {
+		return body{}, nil, err
+	}
+	old, err := findFilterState(ctx, tx, user, id)
+	if err != nil {
+		return body{}, nil, err
+	}
+	tabs, err := writeTabs(ctx, tx, id, in.Tabs, in.restores != nil)
+	if err != nil {
+		return body{}, nil, err
+	}
+	ids, err = writeCards(ctx, tx, user, id, in.Cards, tabs)
+	if err != nil {
+		return body{}, nil, err
+	}
+	if err := removeTabs(ctx, tx, id, tabs); err != nil {
+		return body{}, nil, err
+	}
+	if err := lockQuestions(ctx, tx, id); err != nil {
+		return body{}, nil, err
+	}
+	if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
+		return body{}, nil, err
+	}
+	if saved, err = open(ctx, tx, user, id); err != nil {
+		return body{}, nil, err
+	}
+	for _, action := range shownTo {
+		if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
+			return body{}, nil, err
+		}
+	}
+	if in.after != nil {
+		if err := in.after(ctx, tx, saved); err != nil {
+			return body{}, nil, err
+		}
+	}
+	return saved, ids, nil
 }
 
 // shownOutside returns how to record a change of a dashboard that has a public link or an embed, and is neither

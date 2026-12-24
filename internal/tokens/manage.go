@@ -172,7 +172,7 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	password, err := s.passwordOf(ctx, s.db, user.ID)
+	needs, err := s.proof.Needs(ctx, s.db, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -188,28 +188,12 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 		Enabled bool `json:"enabled"`
 		MCP     bool `json:"mcp"`
 		// ApplicationHosts are the hosts whose applications can connect by signing in now.
-		ApplicationHosts []string `json:"application_hosts"`
-		MaxDays          int      `json:"max_days"`
-		// NeedsPassword is whether a new token needs the password of the user.
-		NeedsPassword bool        `json:"needs_password"`
-		Tokens        []tokenBody `json:"tokens"`
-	}{now.Enabled, now.Enabled && now.MCP, hosts, now.MaxDays, password != nil, found}, err
+		ApplicationHosts []string    `json:"application_hosts"`
+		MaxDays          int         `json:"max_days"`
+		access.Needs                 // for a new token
+		Tokens           []tokenBody `json:"tokens"`
+	}{now.Enabled, now.Enabled && now.MCP, hosts, now.MaxDays, needs, found}, err
 }
-
-// passwordOf returns the hash of the password that a new token needs. It is nil for people who have
-// none, or while nobody uses one.
-func (s *Service) passwordOf(ctx context.Context, db access.DB, userID string) (hash *string, err error) {
-	if !s.passwords {
-		return nil, nil
-	}
-	rows, _ := db.Query(ctx, "SELECT password_hash FROM plotgres.users WHERE id = $1", userID)
-	if hash, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[*string]); err != nil {
-		return nil, fmt.Errorf("find whether a user has a password: %w", err)
-	}
-	return hash, nil
-}
-
-var errPasswordChanged = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "Your password has changed meanwhile. Try again."}
 
 // listAll answers with a page of the tokens of everybody.
 func (s *Service) listAll(r *http.Request) (any, error) {
@@ -251,6 +235,8 @@ type input struct {
 	// Password is that of the user, if they have one. So nobody can turn a session that they stole into
 	// something that lasts.
 	Password string `json:"password"`
+	// Code is that of their second factor, if they have one: programs are not asked for it.
+	Code string `json:"code"`
 }
 
 func (in *input) validate(role server.Role) error {
@@ -401,18 +387,18 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefi
 func (s *Service) add(w http.ResponseWriter, r *http.Request, in input, hash []byte, insert func(context.Context, pgx.Tx, newRow) error) (token tokenBody, ok bool) {
 	userID := server.CurrentUser(r.Context()).ID
 	known, err := s.current(r.Context(), s.db)
-	var password *string
+	var needs access.Needs
 	if err == nil && !known.Enabled {
 		err = errOff
 	}
 	if err == nil {
-		password, err = s.passwordOf(r.Context(), s.db, userID)
+		needs, err = s.proof.Needs(r.Context(), s.db, userID)
 	}
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
 		return token, false
 	}
-	if password != nil && !s.confirm(w, r, in.Password) {
+	if !s.proof.Confirm(w, r, needs, in.Password, in.Code) {
 		return token, false
 	}
 	err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
@@ -420,12 +406,8 @@ func (s *Service) add(w http.ResponseWriter, r *http.Request, in input, hash []b
 		if err != nil {
 			return err
 		}
-		// Someone who changes their password wants to end what others could make with the old one. Recheck has
-		// locked the user, so that comes before or after this.
-		if present, err := s.passwordOf(ctx, tx, userID); err != nil {
+		if err := s.proof.StillHolds(ctx, tx, userID, needs); err != nil {
 			return err
-		} else if (present == nil) != (password == nil) || present != nil && *present != *password {
-			return errPasswordChanged
 		}
 		// So that nobody gets more than the limit with several requests at once.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres tokens', 0))"); err != nil {

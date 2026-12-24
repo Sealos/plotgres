@@ -6,6 +6,7 @@ import { useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
+import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
 import { CopyField } from "../sharing/CopyField";
 import sharingStyles from "../sharing/sharing.module.css";
@@ -43,7 +44,7 @@ export function EmbeddingSettings() {
               {...(created === undefined ? {} : { loses: "The secret is not shown again. You can make a new key." })}
               onClose={close}
             >
-              {created === undefined ? <NewKey onCreated={(key) => { setCreated(key); embedding.reload(); }} /> : <NewestKey created={created} onDone={close} />}
+              {created === undefined ? <NewKey needsPassword={settings.needs_password} needsCode={settings.needs_code === true} onCreated={(key) => { setCreated(key); embedding.reload(); }} /> : <NewestKey created={created} onDone={close} />}
             </Dialog>
           </PageSection>
         </div>
@@ -173,7 +174,7 @@ function Embeds({ settings: { embeds, enabled } }: { settings: Settings }) {
   );
 }
 
-function NewKey({ onCreated }: { onCreated: (created: CreatedEmbedKey) => void }) {
+function NewKey({ needsPassword, needsCode, onCreated }: { needsPassword: boolean; needsCode: boolean; onCreated: (created: CreatedEmbedKey) => void }) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -181,20 +182,24 @@ function NewKey({ onCreated }: { onCreated: (created: CreatedEmbedKey) => void }
   async function create(values: FormData) {
     setPending(true);
     try {
-      onCreated(await api.request<CreatedEmbedKey>(embedKeysPath, { method: "POST", body: { name: textOf(values, "name") } }));
+      onCreated(await api.request<CreatedEmbedKey>(embedKeysPath, {
+        method: "POST",
+        body: { name: textOf(values, "name"), ...proofOf(values) },
+      }));
     } catch (error) {
-      setErrors(toFormErrors(error, { invalid_name: "name" }));
+      setErrors(toFormErrors(error, { invalid_name: "name", ...proofErrorFields }));
       setPending(false);
     }
   }
 
   return (
-    <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { name: "Enter a name." })} onSubmit={(values) => { void create(values); }}>
+    <Form pending={pending} errors={errors} validate={(values) => requireFields(values, { name: "Enter a name.", ...proofRequired(values) })} onSubmit={(values) => { void create(values); }}>
       <p>
         <strong>Whoever has this key can see everything that the dashboards for other sites can show</strong>, for every customer. Give it only to the server of the site, never to a browser.
       </p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" hint="Which site uses it, such as Customer portal." maxLength={200} data-autofocus />
+        {needsPassword && <OwnProof needsCode={needsCode} />}
       </FormFields>
       <div><Button type="submit" variant="primary" pending={pending}>Create key</Button></div>
     </Form>

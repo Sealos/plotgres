@@ -36,3 +36,4 @@ Administrators enter hosts that the server then contacts, which is a server-side
 - `PLOTGRES_ALLOWED_HOSTS` is a complete list. Someone who sets it for `host.docker.internal` has to list their other databases too, which the message says.
 - An administrator can learn the address of an internal name if that address is refused.
 - A database can itself reach other hosts through `dblink` or foreign tables. Only its role's privileges prevent that. [ADR 25](0025-combined-databases.md) is about foreign tables.
+- Behind an SSH tunnel, the SSH server resolves the name of the database. [ADR 36](0036-safer-sign-in-and-connections.md) says what is checked then.

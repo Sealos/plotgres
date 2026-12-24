@@ -24,7 +24,9 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make import-examples` | Tests the [import](#import-from-other-products) with a real Metabase and Redash |
 | `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
+| `make measure BEFORE=image AFTER=image` | [Compares two versions](#how-quick-it-is) with a large library and many people |
 | `make benchmark` | Measures what Plotgres needs, beside its last release or beside other products. See [benchmarks](benchmarks.md) |
 | `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
 | `make site` | Builds the public website. See [Website](#website) |
@@ -93,17 +95,19 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/sharing` | Public links, and dashboards inside of other sites: the settings, links, keys and embeds, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
+| `internal/importing` | Import from Metabase and Redash: a reader for each, and the plan that both share |
 | `internal/foreign` | Combining databases: the SQL for `postgres_fdw` and its check |
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords and stored results |
-| `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
+| `internal/pgdial` | Connections to data servers: allowed addresses, SSH tunnels, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
 | `internal/store/storetest` | The same with every migration, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
 | `internal/testslack` | The same for Slack, and with other hosts for Microsoft Teams and webhooks. No test may reach the real one |
+| `internal/testssh` | The same for SSH tunnels |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |
@@ -121,9 +125,11 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/sharing` | The dialog to share a dashboard, the list of public links, and what other sites show |
 | `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
+| `web/src/secondFactor` | Setting up an authenticator app, its codes and the recovery codes, for the sign-in and the account |
 | `web/src/groups` | The list of the groups of both kinds, and their pages |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
+| `web/src/importing` | The page for an import, with its report |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/alerts` | The list of alerts, the form for one, and its history |
 | `web/src/reports` | The list of reports, the form for one with its preview, and its history |
@@ -162,6 +168,7 @@ server.Route{
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
 - Read something that is spread over tables with `store.InSnapshot`. Use `store.InTx` for changes. It works the same whatever isolation level the database defaults to.
+- The answers to `GET` are compressed, and others only with `OnlyReads`. Never set it on a route that changes something, or whose answer has a secret beside what somebody typed. `TestCompressedRoutes` has a list of both. [ADR 31](adr/0031-many-questions-and-small-servers.md) says why.
 - `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body. `FormFromAnySite` lifts both for one route. Only the answers of SAML have it: such a handler must change nothing. With `ErrorPage`, a refusal is a page in place of JSON.
 - Never remove or extend the time limit for reading a request while its body is not complete, also not after an error: the server would wait for the rest without a limit. `net/http` ends the limit itself at the end of a body.
 - A body can arrive half a minute after the session was checked. A change therefore calls `access.Recheck` first in its transaction, and goes on with the context that it returns. Changes to users and connections have their own `asAdministrator` and `asOneself`. What changes nothing in the metadata, such as sending a test message, calls `Recheck.Again` once the body is there. `TestLateRequestsDoNothing` takes the access away while a request is on its way, for every route that is not a `GET`: describe a new one there, or say why it cannot be tried.
@@ -257,12 +264,29 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws, from [the description of its kind](#add-a-kind-of-visualization). Change it together with `prepareChart` in `web/src/charts/model.ts`.
 - `internal/access` decides what that means. If you check access in the usual ways, with `access.Recheck`, `Recheck.Read` or the levels, it holds for visitors too.
 - Everything that a visitor gets is a field of `dashboards.VisitorView` or a line of `runs/visitor.go`. Before you add one, think of a stranger who reads it. `TestPublicAnswersContainNothingElse` lists all of them.
+- A link never tells whether a value is in a list that it does not show. `internal/dashboards/fixed.go` refuses such values before anything is looked up, and an embed does not ask the list, see [ADR 43](adr/0043-lists-that-a-link-does-not-show.md).
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.
 - If a dashboard, a card or a connection gets a new rule for who may see it, visitors have to follow it. `api_sharing_integration_test.go` has a test for each way in which a link ends.
 - [Which tables are public](adr/0028-public-tables.md) goes down from the link to the table. If a link can show something new, add it to `linkedOn` and `cardsShown` in `internal/sharing/tables.go`. If a question can read data in a new way, add it to `questions.Source`. `internal/catalog/reads.go` asks PostgreSQL about the rest. Whatever it cannot know has to be a `Doubt`, and never an answer without that table.
 - **An embed is a link with `Signed`.** [ADR 40](adr/0040-signed-embedding.md) has the reasons. What asks only whether `User.Link` is there holds for both. What differs is in `internal/sharing/embed_*.go` and `internal/dashboards/embed.go`.
 - A signed value decides whose rows somebody sees. Whatever gives values to a question goes through `CardQuery.SignedParameters`, and `given.needed` in `internal/runs` names the parameters that must not get lost. If SQL gets another way to leave a part out, `parameters.Template.Drops` has to know it. What is kept for visitors uses `User.Principal`, which has the signed values. `api_embedding_integration_test.go` has a test for each attack: add new ones there.
 - What `web/src/shared` imports gets into the page for visitors. The build fails if that is the router, the session, the shell or the editor.
+
+## Import from other products
+
+[ADR 41](adr/0041-import-from-other-products.md) has the reasons.
+
+- `metabase*.go` and `redash*.go` in `internal/importing` read a product and make a `found`, which knows neither. `plan.go` compares it with what is here, and `write.go` carries out the plan. Only `source.go` opens a connection.
+- **When Plotgres learns something**, such as another chart or tabs, change the function that converts it, and remove its note. What was imported before is updated with the next import, because its hash is another one.
+- Say with `approximate` what is different, and with `skip` what would give other numbers without an error.
+- What a plan has must be the same each time that it is made, or the import refuses. So never let the order of a map decide something.
+- `testdata` has answers of real installations, with only the fields that Plotgres reads. The tests replay them, also in `cmd/plotgres/api_import_integration_test.go`. If a reader asks for something new, record them again:
+
+```sh
+make import-examples
+```
+
+This starts Metabase, Redash and a sample database, fills them through their APIs, reads them, runs every question that was converted, and writes `testdata`. It needs 4 GB of memory and a few minutes, and is not a part of CI. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
 
 ## The public API
 
@@ -372,6 +396,8 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 Most of the time of these tests is waiting, so what they wait for counts:
 
 - `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
+- `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of what depends on a transaction or a session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
+- The SQL of `internal/query/identity.go` runs in the databases of others and has to hold against any SQL. Add each new idea to get around it to `TestSignedIdentityCannotBeChanged`.
 - `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
 - PostgreSQL sends rows when it has 8 kB of them. A slow query with short rows seems to hang until then: add `repeat('x', 9000)`.
@@ -489,6 +515,16 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
 - `make quick-start PARTS=without-docker PROGRAMS=bin/programs` follows only one part, with programs that you built. Without `PROGRAMS` it takes those of the newest release. Nobody follows the part about macOS, which needs a Mac.
 - `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
+
+## How quick it is
+
+`make measure BEFORE=image AFTER=image` compares two versions of Plotgres, by default the newest release and `plotgres:dev`. It fills each one with 10,000 questions, 500 dashboards and 41 people, and prints a table. It takes about five minutes, and removes its containers at the end.
+
+- `PARTS="pages cards crowd turns"` chooses what is measured: what a page loads in a browser, how often a card waits for the database of Plotgres, 40 people who open a dashboard at the same moment, and how long somebody new waits.
+- **Bytes, elements of the page, files, round trips and the order of queries** are the same on every computer, so these are what to compare. The seconds are not. For them both versions take turns, `REPEATS` times (5), and only the two medians of one run can be compared.
+- Both servers have one processor. In the part with 40 people, each round trip to the database of Plotgres takes 5 ms longer, as if it was on another machine.
+- It uses three ports from `MEASURE_PORT` (8092) on, and the browser of Playwright, or the one at `BROWSER_PATH`.
+- Nothing in CI runs it. `TestCardNeedsFewRoundTrips` has a limit for the round trips of a card, and `TestCardOfVisitorNeedsFewRoundTrips` for one of a visitor, so that they do not become more unnoticed. If it fails, look for a statement that could go with others: a `pgx.Batch`, and `store.SendLast` for the last one of a transaction.
 
 ## Known vulnerabilities
 

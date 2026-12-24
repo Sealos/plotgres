@@ -20,6 +20,7 @@ export interface Account {
 /** For administrators only. */
 export interface UserAccount extends Account {
   active: boolean;
+  has_second_factor?: boolean;
   /** False until the person has chosen one with a link. */
   has_password: boolean;
   /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
@@ -100,6 +101,15 @@ export interface OwnSignIn extends SignInMethods {
   providers: readonly (SignInProvider & { can_connect: boolean })[];
   has_password: boolean;
   identities: readonly Identity[];
+  /** `since` is null without one. */
+  second_factor?: { since: string | null; recovery_codes: number; required: boolean };
+}
+
+/** What brings a new secret into an authenticator app. With the ticket and a code of the app, the server stores it. */
+export interface SecondFactorSetup {
+  secret: string;
+  address: string;
+  ticket: string;
 }
 
 /** For administrators only. The settings are environment variables of the server. */
@@ -115,6 +125,9 @@ export interface SignInSettings {
     /** `value` is null for a secret. */
     settings: readonly { variable: string; value: string | null }[];
   })[];
+  /** Whether everyone with a password needs one. */
+  second_factor_required?: boolean;
+  second_factor_set_by_environment?: boolean;
 }
 
 /** Shown once. With the token, a person chooses a password. */
@@ -235,12 +248,27 @@ export interface ConnectionSettings {
   forbid_public_links?: boolean;
   forbid_value_suggestions?: boolean;
   allow_server_programs?: boolean;
+  client_certificate?: string;
+  /** Empty without an SSH tunnel, as the others about it. */
+  ssh_host?: string;
+  ssh_port?: number;
+  ssh_username?: string;
+  ssh_host_key?: string;
 }
 
 export interface ConnectionInput extends ConnectionSettings {
   name: string;
   /** null keeps the stored one, and an empty text removes it. */
   password: string | null;
+  /** Left out, it keeps the stored one. An empty text removes it. */
+  identity_key?: string;
+  /** Whether the page counts on a key. The server refuses it if there is none, because someone removed it since. */
+  sign_user_identity?: boolean;
+  /** null keeps the stored one. Without a certificate there is none. */
+  client_key: string | null;
+  /** null keeps the stored one. Without an SSH host there is none. */
+  ssh_key: string | null;
+  ssh_key_passphrase: string;
 }
 
 /** For administrators only. */
@@ -248,6 +276,18 @@ export type FirstWeekday = "monday" | "saturday" | "sunday";
 
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
+  /** null without a client certificate. */
+  client_certificate_expires_at?: string | null;
+  ssh_host_key_fingerprint?: string;
+  /** Names the key with which the database checks who runs a query. Empty without one. */
+  identity_key_id?: string;
+}
+
+/** What makes a database check who runs a query. The key is on the page only until it is saved. */
+export interface IdentitySetup {
+  identity_key: string;
+  identity_key_id: string;
+  sql: string;
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */
@@ -381,6 +421,29 @@ export interface TableRule {
 }
 
 /** Written in SQL, or built visually. */
+/** What the first page of the questions or the dashboards says about the others. */
+export interface Rest {
+  /** Whether there are others. They are in the pages of /api/library/items. */
+  more?: boolean;
+  total?: number;
+}
+
+/** A value that things in the library have in common, and how many have it. */
+export interface Facet extends Named {
+  count: number;
+}
+
+/** By what the library can be narrowed, the most frequent first. */
+export interface LibraryFacets {
+  total: number;
+  /** Without what is in the folders inside. They and the types have no names. */
+  folders: readonly Facet[];
+  tags: readonly Facet[];
+  types: readonly Facet[];
+  connections: readonly Facet[];
+  authors: readonly Facet[];
+}
+
 export type QuestionKind = "sql" | "builder";
 
 export interface QuestionSummary extends Named, Filed {
@@ -614,7 +677,7 @@ export interface HistoryEntry {
   kind: QuestionKind | null;
   connection: Named | null;
   question: Named | null;
-  /** Also null if a visitor ran it. Then it is the SQL of `question_version` of the question. */
+  /** Also null if a visitor or a refresh ran it. Then it is the SQL of `question_version` of the question. */
   sql: string | null;
   question_version?: number | null;
   /** Whether `sql` is only the beginning, which only happens in the list of running queries. */
@@ -627,6 +690,8 @@ export interface HistoryEntry {
   embedded?: boolean;
   /** Whether it read the values of a list to choose from. */
   for_list?: boolean;
+  /** Whether a dashboard ran it because it refreshes by itself. */
+  refreshed?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */
@@ -651,6 +716,8 @@ export interface AuditEvent {
 /** Where a question is used, as far as the person may see it. */
 export interface QuestionUsage {
   dashboards: readonly Named[];
+  /** The filters whose list it gives. */
+  filters: readonly { dashboard: Named; name: string }[];
   /** Those of the person, or all for an administrator. */
   alerts: readonly Named[];
   /** Those that read it, also through others. */

@@ -28,6 +28,28 @@
   margin-top: var(--space-3);
 }
 
+.fold > summary {
+  width: fit-content;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fold p {
+  color: var(--color-text-muted);
+}
+
+.fold .problem {
+  color: var(--color-danger);
+}
+
+.compare {
+  margin-bottom: var(--space-2);
+}
+
+.fold code {
+  overflow-wrap: anywhere;
+}
+
 .host {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 6rem;
@@ -136,4 +158,24 @@
 .section:first-of-type {
   padding-top: var(--space-2);
   border-top: 0;
+}
+
+.identity {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.identity[hidden],
+.identity:empty {
+  display: none;
+}
+
+.failed {
+  color: var(--color-danger);
+}
+
+.example {
+  overflow-x: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
 }

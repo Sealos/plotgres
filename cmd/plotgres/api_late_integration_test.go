@@ -4,7 +4,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base32"
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"net/http"
@@ -22,6 +26,7 @@ import (
 	"github.com/Sealos/plotgres/internal/testdb"
 	"github.com/Sealos/plotgres/internal/testslack"
 	"github.com/Sealos/plotgres/internal/testsmtp"
+	"github.com/Sealos/plotgres/internal/testssh"
 )
 
 // lateRequest is a request that changes something, sent by someone who may do it until it
@@ -206,6 +211,32 @@ func onTool(name string, arguments object) func(*lateScene, *person) request {
 	}
 }
 
+const latePassword = "a long enough password"
+
+// beginFactor gives a person a password, and returns what stores their second factor.
+func (l *lateScene) beginFactor(who *person) (secret string, setup object) {
+	l.t.Helper()
+	l.admin.send("PUT", "/api/users/"+who.id+"/password", object{"password": latePassword}).want(http.StatusNoContent)
+	*who = *who.again(rand.Text()) // That ended the first session.
+	begun := who.send("POST", "/api/account/second-factor", object{"password": latePassword}).want(http.StatusOK).decode()
+	secret = begun["secret"].(string)
+	return secret, object{"ticket": begun["ticket"], "code": appCode(l.t, secret, 0)}
+}
+
+// appCode is what an authenticator app shows some periods from now.
+func appCode(t *testing.T, secret string, later int64) string {
+	t.Helper()
+	key, err := base32.StdEncoding.DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha1.New, key)
+	_ = binary.Write(mac, binary.BigEndian, time.Now().Unix()/30+later)
+	sum := mac.Sum(nil)
+	start := sum[len(sum)-1] & 15
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[start:])&0x7fffffff)%1_000_000)
+}
+
 const nobodySignedIn = "Nobody is signed in there, so there is no access to lose."
 
 // lateRequests has every route that changes something. If one does different things, there is another request
@@ -217,6 +248,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/password-link/check":           {not: nobodySignedIn},
 	"POST /api/password-link":                 {not: nobodySignedIn},
 	"POST /api/password-reset":                {not: nobodySignedIn},
+	"POST /api/second-factor":                 {not: nobodySignedIn},
+	"POST /api/account/second-factor":         {not: "It stores nothing. The session is checked when somebody uses the ticket that it answers with."},
 	"POST /api/sign-in/{provider}":            {not: nobodySignedIn},
 	"POST /api/sign-in/saml":                  {not: nobodySignedIn},
 	"POST /api/sign-in/saml/acs":              {not: nobodySignedIn},
@@ -236,6 +269,25 @@ var lateRequests = map[string]lateRequest{
 		l.admin.send("PUT", "/api/users/"+who.id+"/password", object{"password": password}).want(http.StatusNoContent)
 		*who = *who.again(rand.Text()) // That ended the first session.
 		return request{"/api/account/password", object{"current_password": password, "new_password": "another long password"}}
+	}},
+	"PUT /api/account/second-factor": {password: true, make: func(l *lateScene, who *person) request {
+		_, setup := l.beginFactor(who)
+		return request{"/api/account/second-factor", setup}
+	}},
+	"DELETE /api/account/second-factor": {password: true, make: func(l *lateScene, who *person) request {
+		secret, setup := l.beginFactor(who)
+		who.send("PUT", "/api/account/second-factor", setup).want(http.StatusOK)
+		// That of the next period, because each works once.
+		return request{"/api/account/second-factor", object{"password": latePassword, "code": appCode(l.t, secret, 1)}}
+	}},
+	"PUT /api/sign-in/settings": {make: func(l *lateScene, _ *person) request {
+		l.exec("UPDATE plotgres.instance_settings SET second_factor_required = true")
+		return request{"/api/sign-in/settings", object{"second_factor_required": false}}
+	}},
+	"DELETE /api/users/{id}/second-factor": {make: func(l *lateScene, _ *person) request {
+		bo := l.person("Bo", server.RoleViewer)
+		l.exec("INSERT INTO plotgres.second_factors (user_id, secret, last_period) VALUES ($1, 'x', 0)", bo.id)
+		return request{"/api/users/" + bo.id + "/second-factor", nil}
 	}},
 	"DELETE /api/account/sessions": {make: func(_ *lateScene, who *person) request {
 		who.again(rand.Text())
@@ -263,8 +315,12 @@ var lateRequests = map[string]lateRequest{
 		return request{"/api/users/" + bo.id + "/identities/" + l.identity(bo), nil}
 	}},
 
-	"POST /api/connections":      {make: func(l *lateScene, _ *person) request { return request{"/api/connections", l.settings} }},
-	"POST /api/connections/test": {make: func(l *lateScene, _ *person) request { return request{"/api/connections/test", l.settings} }},
+	"POST /api/connections":                {make: func(l *lateScene, _ *person) request { return request{"/api/connections", l.settings} }},
+	"POST /api/connections/test":           {make: func(l *lateScene, _ *person) request { return request{"/api/connections/test", l.settings} }},
+	"POST /api/connections/identity-setup": {make: ask("/api/connections/identity-setup", object{})},
+	"POST /api/connections/ssh-host-key": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/connections/ssh-host-key", object{"host": "127.0.0.1", "port": int(testssh.New(l.t).Port)}}
+	}},
 	"PUT /api/connections/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/connections/" + l.api.connection(), with(l.settings, "name", "Changed")}
 	}},
@@ -286,12 +342,21 @@ var lateRequests = map[string]lateRequest{
 		"host": "db.example.com", "port": 5432, "database": "x", "tls_mode": "disable", "server": "x", "local_schema": "x", "schemas": []object{{"name": "x"}},
 	})},
 	"POST /api/connections/{id}/foreign-servers/check": {make: ask("/api/connections/{connection}/foreign-servers/check", object{"server": "x"})},
-	"POST /api/connections/{id}/builder/compile":       {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/choices":       {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/run":           {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/export":        {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
-	"POST /api/connections/{id}/column-values":         {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
-	"POST /api/connections/{id}/builder/json-keys":     {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
+	"POST /api/imports/preview": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/imports/preview", newOther(l.t, "redash-26").body(nil)}
+	}},
+	"POST /api/imports": {make: func(l *lateScene, _ *person) request {
+		o := newOther(l.t, "redash-26")
+		body := o.body(nil)
+		body["plan"] = o.preview(l.admin, nil)["plan"]
+		return request{"/api/imports", body}
+	}},
+	"POST /api/connections/{id}/builder/compile":   {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/choices":   {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/run":       {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/column-values":     {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
+	"POST /api/connections/{id}/builder/json-keys": {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 
 	"POST /api/questions": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/questions", questionOn(l.connection, "SELECT 2", "name", "New")}
@@ -457,7 +522,10 @@ var lateRequests = map[string]lateRequest{
 		l.admin.send("PUT", "/api/embedding", object{"enabled": false}).want(http.StatusOK)
 		return request{"/api/embedding", object{"enabled": true}}
 	}},
-	"POST /api/embedding/keys": {make: ask("/api/embedding/keys", object{"name": "New"})},
+	"POST /api/embedding/keys": {make: func(l *lateScene, who *person) request {
+		l.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", who.id) // Otherwise it needs the password.
+		return request{"/api/embedding/keys", object{"name": "New"}}
+	}},
 	"DELETE /api/embedding/keys/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/embedding/keys/" + l.site("Portal").id, nil}
 	}},
@@ -555,7 +623,17 @@ type loss struct {
 	// throughGroup is whether the access comes from a group at a provider in place of a grant, and
 	// throughPeopleGroup the same for one that was made in Plotgres.
 	throughGroup, throughPeopleGroup bool
+	// remove is there in place of sql if an administrator takes it away with a request, which writes to the tables written.
+	remove  func(l *lateScene, who *person) request
+	written []string
 }
+
+// takenOut is the real removal from a group that was made in Plotgres.
+var takenOut = loss{name: "taken out of the group", statuses: []int{http.StatusNotFound}, throughPeopleGroup: true,
+	remove: func(l *lateScene, who *person) request {
+		group := scan[string](l.t, l.metadata, "SELECT group_id::text FROM plotgres.people_group_members WHERE user_id = $1", who.id)
+		return request{"/api/people-groups/" + group + "/members/" + who.id, nil}
+	}, written: []string{"people_group_members", "audit_events", "audit_event_changes"}}
 
 // losesToken is what ends a token, in the place of a session.
 var losesToken = []loss{
@@ -597,8 +675,7 @@ func (request lateRequest) losses(p policy, isForTokens bool) []loss {
 		all = append(all, loss{name: "lower role", sql: demote, statuses: []int{refused}})
 	}
 	if level != "" {
-		all = append(all, loss{name: "no access", sql: noGrant, statuses: []int{hidden}}, loss{name: "no group", sql: leaveGroups, statuses: []int{hidden}, throughGroup: true},
-			loss{name: "taken out of the group", sql: leavePeopleGroups, statuses: []int{hidden}, throughPeopleGroup: true})
+		all = append(all, loss{name: "no access", sql: noGrant, statuses: []int{hidden}}, loss{name: "no group", sql: leaveGroups, statuses: []int{hidden}, throughGroup: true}, takenOut)
 	}
 	if level != "" && level != access.View {
 		all = append(all, loss{name: "lower level", sql: lowGrant, statuses: []int{refused}})
@@ -674,6 +751,8 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	l.connection = l.api.connection()
 	l.other = l.sql(l.connection, "Other")
 	l.second = connectLike(t, l.metadata)
+	// Otherwise a request of the administrator notes once a minute that the session is used, which is a change.
+	l.exec("UPDATE plotgres.sessions SET last_seen_at = now() + interval '1 day' WHERE user_id = $1", l.admin.id)
 	return l
 }
 
@@ -714,7 +793,7 @@ func (l *lateScene) try(name string) {
 	p, isForTokens := policyOf(name)
 	method, _, _ := strings.Cut(name, " ")
 	messages := l.messages()
-	check := func(how string, end loss, got answer, before string) {
+	check := func(how string, end loss, got answer, before string, except ...string) {
 		l.t.Helper()
 		if late.tool && got.status == http.StatusOK && strings.Contains(got.body, `"isError":true`) {
 			got.status = end.statuses[0]
@@ -722,8 +801,9 @@ func (l *lateScene) try(name string) {
 		if !slices.Contains(end.statuses, got.status) {
 			l.t.Errorf("%s, %s %s: status %d, want %d: %s", name, end.name, how, got.status, end.statuses, got.body)
 		}
-		if after := l.everything(l.metadata); after != before {
-			l.t.Errorf("%s, %s %s: it changed something", name, end.name, how)
+		if after := l.everything(l.metadata, except...); after != before {
+			left := strings.Split(before, " ")
+			l.t.Errorf("%s, %s %s: it changed %v", name, end.name, how, slices.DeleteFunc(strings.Split(after, " "), func(table string) bool { return slices.Contains(left, table) }))
 		}
 		if l.messages() != messages {
 			l.t.Errorf("%s, %s %s: it sent a message", name, end.name, how)
@@ -736,7 +816,11 @@ func (l *lateScene) try(name string) {
 			// The body arrives after the end.
 			before := ""
 			got := who.sendLate(method, r.path, r.body, func() {
-				l.exec(end.sql, who.id)
+				if end.remove != nil {
+					l.admin.send("DELETE", end.remove(l, who).path, nil).want(http.StatusNoContent)
+				} else {
+					l.exec(end.sql, who.id)
+				}
 				before = l.everything(l.metadata)
 			})
 			if before == "" {
@@ -751,6 +835,11 @@ func (l *lateScene) try(name string) {
 			r = late.make(l, who)
 		}
 		// The end is not visible yet when the request arrives, so the request has to wait for it.
+		if end.remove != nil {
+			got, before := l.duringRemoval(end, who, method, r)
+			check("while it is taken away", end, got, before, end.written...)
+			continue
+		}
 		got, before := l.during(end.sql, who, method, r)
 		check("in a transaction", end, got, before)
 	}
@@ -790,19 +879,56 @@ func (l *lateScene) during(end string, who *person, method string, r request) (g
 	return <-done, before
 }
 
-// everything is a hash of all rows that Plotgres has.
-func (a *api) everything(conn *pgx.Conn) string {
+// duringRemoval is during for a removal with a request. That has done all but note it in the audit log, which waits here.
+// The hash is without what the removal writes, and the events of the sender are counted instead.
+func (l *lateScene) duringRemoval(end loss, who *person, method string, r request) (got answer, before string) {
+	l.t.Helper()
+	events := func() int {
+		return scan[int](l.t, l.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE actor_id = $1", who.id)
+	}
+	path, noted := end.remove(l, who).path, events()
+	before = l.everything(l.metadata, end.written...)
+	tx, err := l.second.Begin(l.t.Context())
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(l.t.Context(), "LOCK TABLE plotgres.audit_events IN SHARE MODE"); err != nil {
+		l.t.Fatal(err)
+	}
+	waiting := func(count int) bool {
+		return scan[int](l.t, l.metadata, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") >= count
+	}
+	removed, done := make(chan answer, 1), make(chan answer, 1)
+	go func() { removed <- l.admin.send("DELETE", path, nil) }()
+	l.await("the removal to wait", func() bool { return len(removed) > 0 || waiting(1) })
+	go func() { done <- who.send(method, r.path, r.body) }()
+	l.await("an answer or a wait for the removal", func() bool { return len(done) > 0 || waiting(2) })
+	if err := tx.Commit(l.t.Context()); err != nil {
+		l.t.Fatal(err)
+	}
+	(<-removed).want(http.StatusNoContent)
+	got = <-done
+	if after := events(); after != noted {
+		l.t.Errorf("%s %s: %d events of the sender", method, r.path, after-noted)
+	}
+	return got, before
+}
+
+// everything has a hash of all rows of each table that Plotgres has, except for some.
+func (a *api) everything(conn *pgx.Conn, except ...string) string {
 	a.t.Helper()
 	rows, _ := conn.Query(a.t.Context(), "SELECT tablename FROM pg_tables WHERE schemaname = $1 ORDER BY 1", testdb.Schema())
 	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil || len(tables) == 0 {
 		a.t.Fatalf("%d tables: %v", len(tables), err)
 	}
+	tables = slices.DeleteFunc(tables, func(table string) bool { return slices.Contains(except, table) })
 	hashes := make([]string, len(tables))
 	for i, table := range tables {
-		hashes[i] = "(SELECT md5(coalesce(string_agg(i::text, ',' ORDER BY i::text), '')) FROM plotgres." + table + " i)"
+		hashes[i] = "(SELECT '" + table + ":' || md5(coalesce(string_agg(i::text, ',' ORDER BY i::text), '')) FROM plotgres." + table + " i)"
 	}
-	return scan[string](a.t, conn, "SELECT concat("+strings.Join(hashes, ", ")+")")
+	return scan[string](a.t, conn, "SELECT concat_ws(' ', "+strings.Join(hashes, ", ")+")")
 }
 
 // A higher role in the meantime does no harm.

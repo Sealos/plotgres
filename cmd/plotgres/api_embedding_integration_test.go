@@ -31,7 +31,10 @@ type site struct {
 
 func (a *api) site(name string) *site {
 	a.t.Helper()
-	made := a.admin.send("POST", "/api/embedding/keys", object{"name": name}).want(http.StatusCreated).decode()
+	var made object
+	a.admin.withoutPassword(func() {
+		made = a.admin.send("POST", "/api/embedding/keys", object{"name": name}).want(http.StatusCreated).decode()
+	})
 	return &site{a, made["key"].(object)["id"].(string), made["secret"].(string)}
 }
 
@@ -500,7 +503,7 @@ func TestListsOfEmbeds(t *testing.T) {
 	ada := p.ada()
 	hidden := func(what string) {
 		t.Helper()
-		if got := ada.open().want(http.StatusOK); strings.Contains(got.body, "choices") {
+		if got := ada.open().want(http.StatusOK); strings.Contains(got.body, "choices") || strings.Contains(got.body, "fixed") {
 			t.Errorf("%s: %s", what, got.body)
 		}
 		if got := ask(ada, "city", object{}); got.status == http.StatusOK || strings.Contains(got.body, "Paris") {
@@ -518,6 +521,11 @@ func TestListsOfEmbeds(t *testing.T) {
 	hidden("a list of all")
 	set(object{"from": "values", "values": []object{{"value": "Paris", "label": "Bob in Paris"}}})
 	hidden("a list by hand")
+	set(object{"from": "values", "only": true, "values": []object{{"value": "Oslo", "label": ""}}})
+	hidden("a list by hand that takes nothing else")
+	if got := ada.rows(object{"city": "Rome"}); got != `["a2"]` {
+		t.Errorf("a value that is not in the list gives %s", got)
+	}
 
 	set(with(column, "depends_on", []object{{"on": "customer", "target": "customer"}}))
 	if got := ask(ada, "city", object{}).want(http.StatusOK); !strings.Contains(got.body, "Oslo") || !strings.Contains(got.body, "Rome") || strings.Contains(got.body, "Paris") {
@@ -571,6 +579,67 @@ func TestListsOfEmbeds(t *testing.T) {
 	}
 }
 
+// A parameter can have a list of its own, and a list can come from a question that reads another one. Visitors learn nothing of
+// either, and whoever changes the question behind it learns which filter needs it.
+func TestListsBehindAnEmbed(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t)
+	cities := object{"source": embedOrders, "columns": []object{column("o", "city")}}
+	source := p.admin.build(p.orders, cities, "name", "Source")
+	reader := p.admin.build(p.orders, object{"source": readingFrom(source), "columns": []object{column("s", "city")}}, "name", "Reader")
+	declared := textParameters("customer", "city")
+	declared[1]["choices"] = object{"from": "values", "only": true, "values": []object{{"value": "Oslo", "label": ""}}}
+	question := p.api.question(p.orders, customerRows, "name", "Strict", "parameters", declared)
+	p.filters[1]["choices"] = object{"from": "question", "question_id": reader, "only": true}
+	p.make(with(cardFor(question), "mappings", p.mappings))
+
+	ada := p.ada()
+	dashboard := ada.open().want(http.StatusOK)
+	if strings.Contains(dashboard.body, "fixed") || strings.Contains(dashboard.body, "choices") {
+		t.Errorf("the page has %s", dashboard.body)
+	}
+	for city, want := range map[string]string{"Oslo": `["a1"]`, "Rome": `["a2"]`, "Paris": "", "Atlantis": ""} {
+		if got := ada.rows(object{"city": city}); got != want {
+			t.Errorf("%s gives %s", city, got)
+		}
+	}
+	// A public link of the same dashboard keeps the default.
+	p.allowLinks()
+	link, _ := p.admin.share(p.board, object{})
+	shown, cards := link.cards()
+	for _, city := range []string{"Oslo", "Atlantis"} {
+		link.run(shown, cards[0], object{"city": city}).wantError(http.StatusUnprocessableEntity, "filter_fixed")
+	}
+
+	uses := func(who *person, question string) (names []string) {
+		for _, one := range who.send("GET", "/api/questions/"+question+"/usage", nil).want(http.StatusOK).decode()["filters"].([]any) {
+			names = append(names, fmt.Sprint(one.(object)["name"], " on ", one.(object)["dashboard"].(object)["name"]))
+		}
+		return names
+	}
+	colleague := p.api.sql(p.orders, "Colleague")
+	for _, id := range []string{source, reader} {
+		for _, who := range []*person{p.admin, colleague} {
+			if got := uses(who, id); !slices.Equal(got, []string{"City on Items"}) {
+				t.Errorf("the list is used by %v", got)
+			}
+		}
+	}
+	p.admin.send("PUT", "/api/questions/"+source, builtOn(p.orders, with(cities, "row_limit", 3), "name", "Source", "version", 1)).want(http.StatusOK)
+	for _, action := range []string{"embedded_dashboard_changed", "public_dashboard_changed"} {
+		if events := p.admin.events("?kind=sharing"); !slices.ContainsFunc(events, func(e object) bool {
+			return e["action"] == action && strings.Contains(fmt.Sprint(e["changes"]), "Source")
+		}) {
+			t.Errorf("%s is not in the audit log: %v", action, events)
+		}
+	}
+	// Whoever may not know the question between them does not learn that there is one.
+	p.exec("UPDATE plotgres.questions SET folder_id = NULL, owner_id = created_by WHERE id = $1", reader)
+	if got := uses(colleague, source); len(got) > 0 {
+		t.Errorf("a colleague learns of %v", got)
+	}
+}
+
 // What visitors see stops with each thing that it needs, also what is running.
 func TestWhatStopsAnEmbed(t *testing.T) {
 	t.Parallel()
@@ -590,6 +659,11 @@ func TestWhatStopsAnEmbed(t *testing.T) {
 		"they lost the access": func(p *portal) { p.grant(p.orders, p.editor, access.None) },
 		"the connection was closed": func(p *portal) {
 			p.exec("UPDATE plotgres.connections SET forbid_public_links = true")
+		},
+		"the connection names the person": func(p *portal) {
+			setup := p.admin.send("POST", "/api/connections/identity-setup", object{}).want(http.StatusOK).decode()
+			p.execData(setup["sql"].(string))
+			p.admin.send("PUT", "/api/connections/"+p.orders, with(p.settings, "name", "Orders", "expose_user_identity", true, "identity_key", setup["identity_key"])).want(http.StatusOK)
 		},
 		"it went to the archive": func(p *portal) { p.admin.send("DELETE", "/api/dashboards/"+p.board, nil).want(http.StatusNoContent) },
 		"it became private": func(p *portal) {
@@ -697,7 +771,9 @@ func TestEmbedKeys(t *testing.T) {
 	for range 18 {
 		p.api.site("More")
 	}
-	p.admin.send("POST", "/api/embedding/keys", object{"name": "Too many"}).wantError(http.StatusUnprocessableEntity, "too_many_keys")
+	p.admin.withoutPassword(func() {
+		p.admin.send("POST", "/api/embedding/keys", object{"name": "Too many"}).wantError(http.StatusUnprocessableEntity, "too_many_keys")
+	})
 }
 
 func TestWhoSavesAnEmbed(t *testing.T) {

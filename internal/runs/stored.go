@@ -207,7 +207,7 @@ func AsOwner(ctx context.Context, owner server.User) *http.Request {
 // wholeQuestion finds a question for its default values.
 func wholeQuestion(id string) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (given, error) { return given{}, nil }, nil
+		return id, func(_, _ []parameters.Parameter) (given, error) { return given{}, nil }, nil
 	}
 }
 
@@ -361,6 +361,8 @@ func isUnreachable(code string) bool {
 	category, found := strings.CutPrefix(code, "data_server_")
 	return found && slices.Contains([]pgdial.Category{
 		pgdial.NameResolution, pgdial.Unreachable, pgdial.TimedOut, pgdial.TLS, pgdial.Authentication, pgdial.NoDatabase,
+		pgdial.ClientCertificateRefused, pgdial.ClientCertificateExpired, pgdial.ClientCertificateEarly,
+		pgdial.SSHUnreachable, pgdial.SSHHostKey, pgdial.SSHAuthentication, pgdial.SSHForwarding, pgdial.SSHTarget,
 		pgdial.TooMany, pgdial.Unavailable, pgdial.Lost, pgdial.Rejected,
 	}, pgdial.Category(category))
 }

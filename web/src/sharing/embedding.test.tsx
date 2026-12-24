@@ -14,7 +14,7 @@ const dashboard: Dashboard = {
   id: "d1", name: "Orders", description: "", refresh_seconds: null, version: 1, created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z",
   folder_id: "f1", owner: { id: "u1", name: "Ada" }, tags: [], filters: [], cards: [card],
 };
-const links: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, links: [] };
+const links: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, fixed_filters: [], blocked_cards: [], links: [] };
 const none: DashboardEmbedding = {
   enabled: true, embed_origins: ["https://portal.example"], private: false, embed: null,
   filters: [{ id: "f-customer", name: "customer", title: "Customer" }, { id: "f-city", name: "city", title: "City" }, { id: "f-status", name: "status", title: "Status" }],
@@ -123,7 +123,7 @@ it("marks a dashboard that another site shows", async () => {
 
 it("lets an administrator make a key, shows its secret once, and deletes it", async () => {
   const key = { id: "k1", name: "Portal", created_by: { id: "u1", name: "Ada" }, created_at: "2026-01-31T12:00:00Z", last_used_at: null, readable: true };
-  let settings: EmbeddingSettings = { enabled: true, enabled_source: "app", embed_origins: ["https://portal.example"], keys: [], embeds: [{ id: "e1", dashboard: { id: "d1", name: "Orders" }, saved_by: { id: "u1", name: "Ada" }, saved_at: "2026-01-31T12:00:00Z", works: false }] };
+  let settings: EmbeddingSettings = { enabled: true, enabled_source: "app", embed_origins: ["https://portal.example"], keys: [], embeds: [{ id: "e1", dashboard: { id: "d1", name: "Orders" }, saved_by: { id: "u1", name: "Ada" }, saved_at: "2026-01-31T12:00:00Z", works: false }], needs_password: true, needs_code: true };
   const { sent } = open("/settings", "administrator", {
     "GET /api/embedding": () => Response.json(settings),
     "POST /api/embedding/keys": () => {
@@ -137,12 +137,19 @@ it("lets an administrator make a key, shows its secret once, and deletes it", as
   });
   fireEvent.click(await screen.findByRole("button", { name: "New key" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Portal" } });
+  // The key works without a session, so making one takes the same as a token.
+  fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  expect(await screen.findByText("Enter your password.")).toBeDefined();
+  expect(screen.getByText("Enter a code.")).toBeDefined();
+  expect(sent("POST /api/embedding/keys")).toEqual([]);
+  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), { target: { value: "a long password" } });
+  fireEvent.change(screen.getByLabelText("Code from your authenticator app"), { target: { value: "123456" } });
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
   expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe("plotgres_embed_secret");
   expect(screen.getByLabelText<HTMLInputElement>("Identifier").value).toBe("k1");
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() => { expect(screen.queryByLabelText("Secret")).toBeNull(); });
-  expect(sent("POST /api/embedding/keys")).toEqual([{ name: "Portal" }]);
+  expect(sent("POST /api/embedding/keys")).toEqual([{ name: "Portal", password: "a long password", code: "123456" }]);
   expect(screen.getByRole("link", { name: "Orders" }).parentElement?.textContent).toContain("Does not work");
   fireEvent.click(await screen.findByRole("button", { name: "Delete the key Portal" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
@@ -153,4 +160,19 @@ it("describes the events of the audit log", () => {
   expect(describeEvent({ action: "embed_saved", target: { kind: "dashboard", id: "d1", name: "Orders" } } as Parameters<typeof describeEvent>[0])).toContain("Let other sites show Orders");
   expect(describeChange({ field: "signed_embedding", old: "false", new: "true" })).toBe("Allowed: from no to yes");
   expect(describeChange({ field: "signed_filters", old: null, new: "customer" })).toBe("Signed filters: customer");
+});
+
+it("asks for a code for a new key when the second factor was set up after the page was loaded", async () => {
+  const settings: EmbeddingSettings = { enabled: true, enabled_source: "app", embed_origins: [], keys: [], embeds: [], needs_password: true, needs_code: false };
+  const { sent } = open("/settings", "administrator", {
+    "GET /api/embedding": () => Response.json(settings),
+    "POST /api/embedding/keys": () => Response.json({ error: { code: "second_factor_required", message: "Enter the code too." } }, { status: 403 }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "New key" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Portal" } });
+  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), { target: { value: "a long password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  fireEvent.input(await screen.findByLabelText("Code from your authenticator app"), { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+  await waitFor(() => { expect(sent("POST /api/embedding/keys")).toEqual([{ name: "Portal", password: "a long password" }, { name: "Portal", password: "a long password", code: "123456" }]); });
 });

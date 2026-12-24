@@ -17,9 +17,11 @@ export interface Chosen extends ItemReference {
   owner: Named;
   /** Where it is. Absent in a list of what is private to others. */
   folder_id?: string;
+  /** Whether this person marked it, if that is known. */
+  favourite?: boolean;
 }
 
-export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name, owner: item.owner, folder_id: item.folder_id });
+export const chosenFrom = (item: LibraryItem): Chosen => ({ kind: isQuestion(item) ? "question" : "dashboard", id: item.id, name: item.name, owner: item.owner, folder_id: item.folder_id, favourite: item.favourite === true });
 
 /** For a request, which accepts nothing else. */
 export const referTo = ({ kind, id }: ItemReference): ItemReference => ({ kind, id });

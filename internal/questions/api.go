@@ -2,6 +2,7 @@ package questions
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -170,4 +171,28 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
 		}
 		return id, err
 	})
+}
+
+// Put saves a draft in SQL within a larger change, for the person of the request. id is empty for a new question. The one
+// with an id must still have this version, and keeps its folder, its owner and its tags. It returns the question as it is then.
+func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft) (Question, error) {
+	in, err := d.input()
+	if err != nil {
+		return Question{}, err
+	}
+	if in.Kind != KindSQL {
+		return Question{}, errors.New("only questions in SQL can be saved within a larger change")
+	}
+	if err := in.validate(); err != nil {
+		return Question{}, err
+	}
+	write := insert
+	if id != "" {
+		in.Tags, in.Version = nil, version
+		write = func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
+			return s.replace(ctx, tx, id, in)
+		}
+	}
+	saved, _, err := put(ctx, tx, id, in, write)
+	return saved, err
 }

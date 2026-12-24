@@ -120,6 +120,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.publicUrl` | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres |
 | `settings.trustedProxies` | `PLOTGRES_TRUSTED_PROXIES` | none | Addresses or networks whose `X-Forwarded-For` is believed |
 | `settings.allowedHosts` | `PLOTGRES_ALLOWED_HOSTS` | every host | Host names, addresses and networks that connections may go to. [Some addresses](configuration.md#allowed-hosts) have to be listed or are always refused |
+| `settings.databaseConnections` | `PLOTGRES_DATABASE_CONNECTIONS` | 20 | [Connections](configuration.md#connections-to-the-database-of-plotgres) of one pod to the database of Plotgres |
 | `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one export, as CSV or to Excel |
 | `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one export |
 | `settings.historyDays` | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the history of queries is kept |
@@ -146,6 +147,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 | `signIn.passwords` | `PLOTGRES_PASSWORD_SIGN_IN` | true | `false` turns off passwords |
+| `signIn.requireSecondFactor` | `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too |
 | `signIn.oidc.issuer` | `PLOTGRES_OIDC_ISSUER` | none | Address of the provider |
 | `signIn.oidc.clientId` | `PLOTGRES_OIDC_CLIENT_ID` | none | Client ID |
 | `signIn.oidc.clientSecret` or `signIn.oidc.existingSecret` | `PLOTGRES_OIDC_CLIENT_SECRET` | none | Client secret |

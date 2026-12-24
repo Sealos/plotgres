@@ -43,10 +43,15 @@ type Connection struct {
 	TimeZone         string
 	// ExposeUserIdentity makes IdentitySetting available to the statement.
 	ExposeUserIdentity bool
+	// IdentityKey signs the identity, if ExposeUserIdentity is set too. SignedIdentitySetting then
+	// takes the place of IdentitySetting.
+	IdentityKey IdentityKey
 	// AllowServerPrograms accepts a role that can run programs or write files on the
 	// database server.
 	AllowServerPrograms bool
 }
+
+func (c Connection) signs() bool { return c.ExposeUserIdentity && c.IdentityKey.id != "" }
 
 func (c Connection) validate() error {
 	switch {
@@ -101,7 +106,7 @@ type Request struct {
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
-	// UserIdentity is the value of IdentitySetting.
+	// UserIdentity is the value of IdentitySetting, or what SignedIdentitySetting proves.
 	UserIdentity string
 }
 
@@ -280,6 +285,11 @@ func NewManager(options Options) (*Manager, error) {
 	return m, nil
 }
 
+// SSHHostKey is pgdial.Dialer.HostKey, under the policy for connections.
+func (m *Manager) SSHHostKey(ctx context.Context, host string, port uint16) (key, fingerprint string, err error) {
+	return m.options.Dialer.HostKey(ctx, host, port)
+}
+
 func setDefault[T int | time.Duration](value *T, fallback T) {
 	if *value <= 0 {
 		*value = fallback
@@ -374,7 +384,7 @@ func (m *Manager) forget(id string, e *execution) {
 // Check opens a new session for c and describes the server. It returns a
 // *RefusedError if Plotgres would refuse to run queries there, and ErrTimeZone if
 // the server does not know the time zone. Of c it uses only the target, the time
-// zone, ExposeUserIdentity, AllowServerPrograms and, if the connection is saved, its ID and
+// zone, ExposeUserIdentity, IdentityKey, AllowServerPrograms and, if the connection is saved, its ID and
 // MaxConnections, within which the session counts.
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -410,6 +420,12 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	err = inspect(ctx, session.pg, m.options.Metadata, func(ctx context.Context, in inspector) (err error) {
 		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
 			return err
+		}
+		if c.signs() {
+			report.ChecksIdentity = true // Connecting tried it.
+			if report.IdentityKeys, err = in.identityKeys(ctx); err != nil {
+				return err
+			}
 		}
 		return in.checkTimeZone(ctx, c.TimeZone)
 	})
@@ -635,11 +651,11 @@ func (m *Manager) backgroundDemands(c Connection) []demand {
 func visitorShare(slots int) int { return max(1, slots/4) }
 
 // turn is zero until it had a slot. It can be called without an execution.
-func (e *Execution) turn() uint64 {
+func (e *Execution) turn() turn {
 	if e == nil || e.place == nil {
-		return 0
+		return turn{}
 	}
-	return e.place.turn
+	return turn{arrival: e.place.turn.arrival}
 }
 
 // run is the state of an execution that has a slot.
@@ -724,6 +740,12 @@ func (r *run) explain(ctx context.Context, err error, late bool) error {
 		return err
 	}
 	err = r.locate(classify(ctx, err))
+	if r.request.Connection.signs() {
+		if refused := refusedSignature(err); refused != nil {
+			r.conn.refused = true
+			return refused
+		}
+	}
 	if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
 		// Others can cancel a query too. The message that tells is translated.
 		sql.timedOut = sql.Foreign == ForeignTimedOut || late

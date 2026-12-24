@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -324,14 +325,25 @@ func checkJSONPath(path []string) error {
 // makes room for others.
 func cacheKey(c engine.Connection) string {
 	t := c.Target
-	return fmt.Sprintf("%s %q %d %q %q %q %q %t %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate,
-		c.ExposeUserIdentity, c.AllowServerPrograms)
+	return fmt.Sprintf("%s %q %d %q %q %q %d %q %q %q %q %q %t %t %s", c.ID, t.Tunnel.Host, t.Tunnel.Port, t.Tunnel.Username, t.Tunnel.HostKey, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate, t.ClientCertificate,
+		c.ExposeUserIdentity, c.AllowServerPrograms, c.IdentityKey.ID())
 }
 
 // databaseOf names the database of a connection. Several can lead to the same one, for example with another role. The SQL
 // of sharing.linkedOn compares them in the same way.
+//
+// Behind an SSH tunnel, a host is as that server knows it. Most names mean the same everywhere, and localhost is the SSH server.
 func databaseOf(c engine.Connection) string {
-	return fmt.Sprintf("%q %d %q", strings.ToLower(c.Target.Host), c.Target.Port, c.Target.Database)
+	host := c.Target.Host
+	if tunnel := c.Target.Tunnel; tunnel.Used() && isOneself(host) {
+		host = tunnel.Host
+	}
+	return fmt.Sprintf("%q %d %q", strings.ToLower(host), c.Target.Port, c.Target.Database)
+}
+
+func isOneself(host string) bool {
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.IsLoopback() || strings.EqualFold(host, "localhost")
 }
 
 // explain turns the failure of a data server into an answer.
@@ -345,9 +357,7 @@ func (s *Service) explain(r *http.Request, connectionID string, err error) error
 	case errors.Is(err, engine.ErrTimedOut):
 		return server.Invalid("query_timed_out", "Reading the schema took longer than this connection allows.")
 	case errors.As(err, &refused) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator:
-		// The reason names the database user, which only administrators may know.
-		known = server.Invalid("connection_refused",
-			"Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why.")
+		known = connections.Refused()
 	case errors.As(err, new(*engine.SQLError)):
 		known = server.Invalid("schema_not_readable", "The database did not let Plotgres read its schema. The server log has the details.")
 	case known == nil:

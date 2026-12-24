@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, memo, Suspense, useMemo } from "react";
 
 import { Chart } from "../charts/Chart";
 import type { ChartSpec } from "../charts/model";
@@ -13,19 +13,29 @@ const ResultsTable = lazy(async () => ({ default: (await import("../results/Resu
 
 const noColumns: readonly TableColumn[] = [];
 
-/** The rows of a card: as a chart, as large numbers or as a table. Visitors with a public link see the same. */
-export function CardResult({ result, spec, columns = noColumns, title }: {
+interface CardResultProps {
   result: ResultSet;
   spec: ChartSpec | undefined;
-  /** The settings of the table. */
+  /** The settings of the table, also of the one behind a chart. Visitors get none for a chart. */
   columns?: readonly TableColumn[] | undefined;
   title: string;
-}) {
+}
+
+/** The settings come anew each time that the dashboard is loaded, most often the same ones. */
+const isSame = (before: CardResultProps, now: CardResultProps) =>
+  before.result === now.result && before.spec === now.spec && before.title === now.title &&
+  (before.columns === now.columns || JSON.stringify(before.columns) === JSON.stringify(now.columns));
+
+/**
+ * The rows of a card: as a chart, as large numbers or as a table. Visitors with a public link see the same.
+ * It is drawn again only for other rows or settings, and not for each answer of another card.
+ */
+export const CardResult = memo(function CardResult({ result, spec, columns = noColumns, title }: CardResultProps) {
   const arranged = useMemo(() => arrangement(result.columns, columns), [result.columns, columns]);
   if (spec !== undefined) {
     return (
       <div className={styles.chart}>
-        <Chart result={result} spec={spec} label={title} />
+        <Chart result={result} spec={spec} label={title} columns={columns} />
       </div>
     );
   }
@@ -41,4 +51,4 @@ export function CardResult({ result, spec, columns = noColumns, title }: {
       </div>
     </Suspense>
   );
-}
+}, isSame);

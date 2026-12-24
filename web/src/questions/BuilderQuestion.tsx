@@ -409,7 +409,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
           />
         )}
         chart={(rows) => (
-          <ChartPane result={rows} label={title} chart={shownChart} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
+          <ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
         )}
         sql={
           definition === undefined ? undefined : (

@@ -20,10 +20,13 @@ type Action string
 // The values are stored in the metadata database. Each one also needs a kind below,
 // and words in web/src/activity/audit.ts.
 const (
-	SignedIn      Action = "signed_in"
-	SignInFailed  Action = "sign_in_failed"
-	SignedOut     Action = "signed_out"
-	SessionsEnded Action = "sessions_ended"
+	SignedIn     Action = "signed_in"
+	SignInFailed Action = "sign_in_failed"
+	SignedOut    Action = "signed_out"
+	// SecondFactorAsked is for a right password that is not enough. It is a part of every sign-in with a
+	// second factor. Without a sign-in after it, somebody has the password and nothing else.
+	SecondFactorAsked Action = "second_factor_asked"
+	SessionsEnded     Action = "sessions_ended"
 
 	// AccountStarted is for someone who got an account by signing in through a provider.
 	AccountStarted  Action = "account_started"
@@ -41,6 +44,13 @@ const (
 	PasswordForgotten   Action = "password_forgotten"   // someone asked for a link at the sign-in
 	PasswordReset       Action = "password_reset"       // removed by an administrator
 	PasswordChosen      Action = "password_chosen"      // with a link
+
+	// These are about the second factor for a password. An administrator resets that of others.
+	SecondFactorAdded     Action = "second_factor_added"
+	SecondFactorRemoved   Action = "second_factor_removed"
+	SecondFactorReset     Action = "second_factor_reset"
+	RecoveryCodeUsed      Action = "recovery_code_used"
+	SignInSettingsChanged Action = "sign_in_settings_changed"
 
 	AccessGranted Action = "access_granted"
 	AccessRemoved Action = "access_removed"
@@ -140,14 +150,18 @@ const (
 	LibraryMadePrivate Action = "library_made_private" // the other way
 	LibraryTransferred Action = "library_transferred"
 
+	// LibraryImported is for what came from another product. Its connections have events of their own.
+	LibraryImported Action = "library_imported"
+
 	FolderDeleted Action = "folder_deleted"
 	TagRenamed    Action = "tag_renamed" // or became one with another
 )
 
 // kinds group the actions, to filter by them.
 var kinds = map[string][]Action{
-	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded},
+	"sign_in": {SignedIn, SignInFailed, SecondFactorAsked, SignedOut, SessionsEnded, RecoveryCodeUsed, SignInSettingsChanged},
 	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
+		SecondFactorAdded, SecondFactorRemoved, SecondFactorReset, RecoveryCodeUsed, SignInSettingsChanged,
 		AccountStarted, IdentityAdded, IdentityRemoved, GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},
 	"access": {AccessGranted, AccessRemoved, GroupMappingCreated, GroupMappingChanged, GroupMappingDeleted, GroupSettingsChanged, GroupJoined, GroupLeft,
 		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned,
@@ -163,7 +177,7 @@ var kinds = map[string][]Action{
 	"api":      {APISettingsChanged, TokenCreated, TokenRevoked},
 	"export":   {ResultExported},
 	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
-	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, FolderDeleted, TagRenamed},
+	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.

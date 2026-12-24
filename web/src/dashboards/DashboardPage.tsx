@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router";
 
 import type { Dashboard } from "../api/types";
@@ -13,11 +13,9 @@ import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
 import { listsOfDashboard } from "../lists/load";
 import { NotFoundPage } from "../pages/NotFoundPage";
-import { ReportsDialog } from "../reports/ReportsDialog";
 import { hasNewerDraft, readDraft } from "../session/drafts";
 import { describeAge, withinSentence } from "../schedules/words";
 import { useSession } from "../session/session";
-import { ShareDialog } from "../sharing/ShareDialog";
 import { dashboardLinksPath, type DashboardSharing } from "../sharing/types";
 import { PageHeader } from "../shell/AppShell";
 import { useShortcuts } from "../shell/shortcuts";
@@ -35,7 +33,7 @@ import { givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from 
 import { FullScreen } from "./FullScreen";
 import { cardsOn, tabFor, tabParameter, toEditedTabs, withTab } from "./tabs";
 import { UnsavedDashboard } from "./UnsavedDashboard";
-import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
+import { asFresh, asRepeated, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
 import { useLastGood } from "./useLastGood";
 import { enterFullScreen, useFullScreen } from "./useFullScreen";
@@ -45,6 +43,9 @@ import type { DashboardContent } from "../versions/types";
 import { VersionsDialog } from "../versions/VersionsDialog";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
+// Most people only look at a dashboard, so these come when somebody opens them.
+const ReportsDialog = lazy(async () => ({ default: (await import("../reports/ReportsDialog")).ReportsDialog }));
+const ShareDialog = lazy(async () => ({ default: (await import("../sharing/ShareDialog")).ShareDialog }));
 
 /** /dashboards/:id, /dashboards/:id/edit and /dashboards/:id/screen, which share the answers they already have. */
 export function DashboardPage() {
@@ -153,7 +154,8 @@ function OpenDashboard({
     resource.reload();
     sharing.reload(); // A private dashboard has no public links.
   });
-  const [isSharing, setIsSharing] = useState(false);
+  /** undefined until it is opened for the first time. */
+  const [isSharing, setIsSharing] = useState<boolean>();
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
   /** What was unsaved when somebody confirmed the deletion. */
@@ -182,11 +184,14 @@ function OpenDashboard({
   }, [allJobs, editing, edited, onTab]);
   const latestRuns = useRef(runs);
   useEffect(() => { latestRuns.current = runs; }, [runs]);
+  /** Whether the page loads the dashboard again by itself, and nobody asked for it. */
+  const repeats = useRef(false);
   /** What ran last. */
   const started = useRef<{ dashboard: Dashboard; jobs: readonly CardJob[] }>(undefined);
   useEffect(() => () => { started.current = undefined; }, []);
   useEffect(() => {
-    const last = started.current?.dashboard === dashboard ? started.current.jobs : [];
+    const isNew = started.current?.dashboard !== dashboard;
+    const last = started.current === undefined || isNew ? [] : started.current.jobs;
     started.current = { dashboard, jobs: [...last.filter(({ key }) => !jobs.some((job) => job.key === key)), ...jobs] };
     // All of them each time the dashboard arrives, also after a refresh, so that cards that
     // others added or whose questions changed are right. Otherwise those with other values, and those of
@@ -195,10 +200,17 @@ function OpenDashboard({
       const before = last.find((job) => job.key === key);
       return before === undefined || !sameValues(before.values, next);
     });
+    const isRepeated = repeats.current && isNew;
     if (due.length > 0) {
-      start(due);
+      start(isRepeated ? due.map(asRepeated) : due);
     }
   }, [dashboard, jobs, start]);
+  // Also when it could not be loaded: the next time, somebody can have asked for it.
+  useEffect(() => {
+    if (!resource.loading) {
+      repeats.current = false;
+    }
+  }, [resource.loading, dashboard]);
   // Such as those that were added and then discarded, or that this person may not see any more. Those on
   // other tabs stop too, unless they have their answer already.
   useEffect(() => {
@@ -244,7 +256,10 @@ function OpenDashboard({
   useAutoRefresh({
     seconds: editing ? null : dashboard.refresh_seconds,
     busy: refreshing,
-    refresh: resource.reload,
+    refresh: useCallback(() => {
+      repeats.current = true;
+      reload();
+    }, [reload]),
   });
 
   const cancelAll = () => {
@@ -399,7 +414,6 @@ function OpenDashboard({
         </div>
       )}
       {dialogs}
-      {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
       <VersionsDialog<DashboardContent, Dashboard>
         open={comparing}
         path={`/api/dashboards/${dashboard.id}`}
@@ -412,7 +426,10 @@ function OpenDashboard({
           library?.dashboards.reload(); // Its name is there too.
         }}
       />
-      <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />
+      <Suspense>
+        {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
+        {isSharing !== undefined && <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />}
+      </Suspense>
       <DeleteDialog
         kind="dashboard"
         done="is in the archive now."

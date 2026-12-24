@@ -51,6 +51,8 @@ type visitorFilter struct {
 	DefaultValues []string `json:"default_values,omitempty"`
 	// Required is whether some card shows nothing without a value.
 	Required bool `json:"required"`
+	// Fixed is whether every card refuses all other values than the default, see fixed.go.
+	Fixed bool `json:"fixed,omitempty"`
 	// Choices are there if the link shows lists. It says nothing about where they come from.
 	Choices *parameters.Choices `json:"choices,omitempty"`
 }
@@ -133,12 +135,18 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	if len(shown) == 0 && cardID != nil || questionCards > 0 && shownQuestions == 0 {
 		return VisitorView{}, access.ErrLinkGone
 	}
+	known, err := findLists(ctx, tx, dashboardID, shown)
+	if err != nil {
+		return VisitorView{}, err
+	}
+	fixed := known.fixed(*visitor.Link, shown...)
 	for _, f := range dashboard.Filters {
 		if visitor.Link.Signed != nil && !slices.Contains(visitor.Link.Signed.Open, f.ID) {
 			continue
 		}
 		if acts, required := actsOn(f.filter, shown); acts {
-			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues, required, nil})
+			view.Filters = append(view.Filters, visitorFilter{Name: f.Name, Label: f.Label, Type: f.Type, DefaultValue: f.DefaultValue,
+				Multiple: f.Multiple, DefaultValues: f.DefaultValues, Required: required && !fixed[f.Name], Fixed: fixed[f.Name]})
 		}
 	}
 	if visitor.Link.ShowLists || visitor.Link.Signed != nil {
@@ -150,7 +158,7 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 					continue
 				}
 			}
-			if list != nil {
+			if list != nil && !view.Filters[i].Fixed {
 				// The names of other filters are nobody's business.
 				view.Filters[i].Choices = list.Without(func(d parameters.Dependency) bool {
 					return !slices.ContainsFunc(view.Filters, func(f visitorFilter) bool { return f.Name == d.On })

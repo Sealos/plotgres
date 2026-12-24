@@ -10,6 +10,18 @@ export interface ConnectionValues {
   password: string | null;
   tlsMode: TlsMode;
   caCertificate: string;
+  /** Empty if the database asks for none. */
+  clientCertificate: string;
+  /** null keeps what is stored. */
+  clientKey: string | null;
+  /** Empty for a database that is reached directly. The others about SSH are then empty too. */
+  sshHost: string;
+  sshPort: number;
+  sshUsername: string;
+  sshHostKey: string;
+  /** null keeps what is stored. */
+  sshKey: string | null;
+  sshKeyPassphrase: string;
   defaultAccess: AccessLevel;
   maxConnections: number;
   statementTimeoutSeconds: number;
@@ -18,6 +30,10 @@ export interface ConnectionValues {
   timeZone: string;
   firstWeekday: FirstWeekday;
   exposeUserIdentity: boolean;
+  /** The key with which the database checks who runs a query. null keeps the stored one, and an empty text is none. */
+  identityKey: string | null;
+  /** Names the stored key. Not a choice. */
+  identityKeyId: string;
   forbidStoredResults: boolean;
   forbidPublicLinks: boolean;
   forbidValueSuggestions: boolean;
@@ -47,7 +63,7 @@ export interface ConnectionWarning {
 
 export type ConnectionTest =
   | { state: "running" }
-  | { state: "succeeded"; serverVersion: string; warnings: readonly ConnectionWarning[] }
+  | { state: "succeeded"; serverVersion: string; checksIdentity?: boolean; unusedKeys?: readonly string[]; warnings: readonly ConnectionWarning[] }
   | { state: "failed"; message: string };
 
 const warningTexts: Record<WarningCode, (role: string) => string> = {
@@ -80,10 +96,17 @@ export function describeWarning({ code, role }: ConnectionWarning): string {
  * redirect it. Changing one of them needs the password again.
  */
 export function needsPasswordAgain(before: ConnectionValues, after: ConnectionValues): boolean {
-  return (["host", "port", "username", "tlsMode", "caCertificate"] as const).some(
+  return needsSshKey(before, after) || after.sshHost !== before.sshHost || (["host", "port", "username", "tlsMode", "caCertificate"] as const).some(
     (field) => before[field] !== after[field],
   );
 }
+
+/** The SSH key is bound to the server where it is used. */
+export function needsSshKey(before: ConnectionValues, after: ConnectionValues): boolean {
+  return after.sshHost !== "" && (["sshHost", "sshPort", "sshUsername", "sshHostKey"] as const).some((field) => before[field] !== after[field]);
+}
+
+export const withoutTunnel = { sshHost: "", sshPort: 22, sshUsername: "", sshHostKey: "", sshKey: null, sshKeyPassphrase: "" } as const;
 
 export const newConnection: ConnectionValues = {
   name: "",
@@ -94,6 +117,9 @@ export const newConnection: ConnectionValues = {
   password: "",
   tlsMode: "verify-full",
   caCertificate: "",
+  clientCertificate: "",
+  clientKey: null,
+  ...withoutTunnel,
   defaultAccess: "none",
   maxConnections: 5,
   statementTimeoutSeconds: 60,
@@ -102,11 +128,18 @@ export const newConnection: ConnectionValues = {
   timeZone: "UTC",
   firstWeekday: "monday",
   exposeUserIdentity: false,
+  identityKey: "",
+  identityKeyId: "",
   forbidStoredResults: false,
   forbidPublicLinks: false,
   forbidValueSuggestions: false,
   allowServerPrograms: false,
 };
+
+/** The key of a client certificate belongs to it, and is bound to the same fields as the password. */
+export function needsClientKey(before: ConnectionValues, after: ConnectionValues): boolean {
+  return after.clientCertificate !== "" && (before.clientCertificate !== after.clientCertificate || needsPasswordAgain(before, after));
+}
 
 /** What to save or test. `before` is what is stored, or a new connection. */
 export function toConnectionInput(values: ConnectionValues, before: ConnectionValues): ConnectionInput {
@@ -119,6 +152,14 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     password: values.password,
     tls_mode: values.tlsMode,
     ca_certificate: values.caCertificate,
+    client_certificate: values.clientCertificate,
+    client_key: values.clientKey,
+    ssh_host: values.sshHost,
+    ssh_port: values.sshPort,
+    ssh_username: values.sshUsername,
+    ssh_host_key: values.sshHostKey,
+    ssh_key: values.sshKey,
+    ssh_key_passphrase: values.sshKeyPassphrase,
     max_connections: values.maxConnections,
     statement_timeout_seconds: values.statementTimeoutSeconds,
     row_limit: values.rowLimit,
@@ -126,6 +167,8 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     time_zone: values.timeZone,
     default_access: values.defaultAccess,
     expose_user_identity: values.exposeUserIdentity,
+    ...(values.identityKey === before.identityKey ? {} : { identity_key: values.identityKey ?? "" }),
+    ...(values.identityKey === "" ? {} : { sign_user_identity: true }),
     // Left out if they stay, because older servers refuse what they do not know.
     ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
     ...(values.firstWeekday === before.firstWeekday ? {} : { first_weekday: values.firstWeekday }),
@@ -145,6 +188,14 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     password: null,
     tlsMode: connection.tls_mode,
     caCertificate: connection.ca_certificate,
+    clientCertificate: connection.client_certificate ?? "",
+    clientKey: null,
+    sshHost: connection.ssh_host ?? "",
+    sshPort: connection.ssh_port ?? 22,
+    sshUsername: connection.ssh_username ?? "",
+    sshHostKey: connection.ssh_host_key ?? "",
+    sshKey: null,
+    sshKeyPassphrase: "",
     defaultAccess: connection.default_access,
     maxConnections: connection.max_connections,
     statementTimeoutSeconds: connection.statement_timeout_seconds,
@@ -153,6 +204,8 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     timeZone: connection.time_zone,
     firstWeekday: connection.first_weekday ?? "monday",
     exposeUserIdentity: connection.expose_user_identity,
+    identityKey: (connection.identity_key_id ?? "") === "" ? "" : null,
+    identityKeyId: connection.identity_key_id ?? "",
     forbidStoredResults: connection.forbid_stored_results ?? false,
     forbidPublicLinks: connection.forbid_public_links ?? false,
     forbidValueSuggestions: connection.forbid_value_suggestions ?? false,
@@ -170,6 +223,21 @@ export const connectionErrorFields: Readonly<Record<string, string>> = {
   password_required: "password",
   password_unreadable: "password",
   invalid_ca_certificate: "caCertificate",
+  invalid_identity_key: "signUserIdentity",
+  identity_key_required: "signUserIdentity",
+  identity_key_unreadable: "signUserIdentity",
+  invalid_client_certificate: "clientCertificate",
+  invalid_client_key: "clientKey",
+  client_key_required: "clientKey",
+  client_key_unreadable: "clientKey",
+  invalid_ssh_port: "sshPort",
+  invalid_ssh_username: "sshUsername",
+  invalid_ssh_host_key: "sshHostKey",
+  ssh_host_key_required: "sshHostKey",
+  invalid_ssh_key: "sshKey",
+  ssh_key_required: "sshKey",
+  ssh_key_unreadable: "sshKey",
+  invalid_ssh_key_passphrase: "sshKeyPassphrase",
   invalid_max_connections: "maxConnections",
   invalid_statement_timeout_seconds: "statementTimeoutSeconds",
   invalid_row_limit: "rowLimit",

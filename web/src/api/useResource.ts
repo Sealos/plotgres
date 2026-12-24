@@ -74,12 +74,16 @@ export function useResource<T>(path: string | undefined): Resource<T> {
     }
   }, [loads, path, attempt, role, isWanted]);
 
+  /** The last answer, so that the server need not send it again. */
+  const last = useRef(answer);
+  useEffect(() => { last.current = answer; }, [answer]);
+
   useEffect(() => {
     if (path === undefined) {
       return;
     }
     const signal = loads.begin();
-    api.request<T>(path, { signal }).then(
+    api.request<T>(path, { signal, known: isShown(last.current, path, role) ? last.current.data : undefined }).then(
       (data) => {
         if (!signal.aborted) {
           setAnswer({ path, attempt, role, data });

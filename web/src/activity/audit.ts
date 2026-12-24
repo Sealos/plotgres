@@ -28,6 +28,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   account_started: () => "Got an account by signing in through a provider",
   identity_added: () => "Connected their account to a provider",
   identity_removed: (target) => (target === undefined ? "Disconnected their account from a provider" : `Disconnected ${target} from a provider`),
+  second_factor_asked: (target) => `Someone entered the right password of ${target ?? ""}, and was asked for a second factor`,
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
   setup_completed: () => "Completed the setup",
@@ -41,6 +42,11 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   invitation_requested: (target) => `Asked for an email that tells ${target ?? ""} how to sign in`,
   password_forgotten: (target) => `Someone asked for a new password for ${target ?? ""}`,
   password_chosen: () => "Chose a password with a link",
+  second_factor_added: () => "Set up a second factor",
+  second_factor_removed: () => "Turned off their second factor",
+  second_factor_reset: (target) => `Reset the second factor of ${target ?? ""}`,
+  recovery_code_used: () => "Signed in with a recovery code, or used one to change their second factor",
+  sign_in_settings_changed: () => "Changed whether everyone needs a second factor",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
   group_mapping_created: (target) => `Added the group ${target ?? ""} of a sign-in provider`,
@@ -111,6 +117,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   library_shared: (target) => `Shared ${target ?? ""}, which was private`,
   library_made_private: (target) => `Moved ${target ?? ""} to their personal folder`,
   library_transferred: (target) => `Gave ${target ?? ""} to another owner`,
+  library_imported: () => "Imported questions and dashboards from another product",
   folder_deleted: (target) => `Deleted the folder ${target ?? ""}`,
   tag_renamed: () => "Renamed a tag",
 };
@@ -118,6 +125,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
 export function describeEvent({ action, target, connection, changes }: AuditEvent): string {
   if (action === "sign_in_failed" && target === null && changes.some(({ field }) => field === "provider")) {
     return "Refused someone who came from a provider";
+  }
+  if (action === "sign_in_failed" && target !== null && changes.some(({ field }) => field === "second_factor")) {
+    return `Failed sign-in as ${target.name}, with the right password but no valid code`;
   }
   const sentence = sentences[action];
   // Another instance can already have a newer version, with events that this page does not know.
@@ -127,16 +137,26 @@ export function describeEvent({ action, target, connection, changes }: AuditEven
 /** The names of the fields in the forms where they are changed. */
 const fieldNames: Record<string, string> = {
   active: "Active",
+  second_factor: "Second factor",
+  second_factor_required: "Second factor for everyone with a password",
   access: "Access",
   default_access: "Default access",
   username: "Database user",
   tls_mode: "TLS mode",
   ca_certificate: "CA certificate",
+  client_certificate: "Client certificate",
+  client_key: "Key of the client certificate",
+  ssh_host: "SSH host",
+  ssh_port: "SSH port",
+  ssh_username: "SSH user",
+  ssh_host_key: "Public key of the SSH server",
+  ssh_key: "SSH key",
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
   connect_by_email: "Connecting to a provider by email",
   first_weekday: "First day of the week",
   expose_user_identity: "Telling the database who runs a query",
+  identity_key: "Key for checking who runs a query",
   forbid_stored_results: "Not storing results",
   forbid_public_links: "Never in public links and other sites",
   forbid_value_suggestions: "Not suggesting values of the data",
@@ -183,7 +203,10 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (field === "identity_key") {
+    return value === "" ? "none" : value;
+  }
+  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {

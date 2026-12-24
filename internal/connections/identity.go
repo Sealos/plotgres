@@ -1,0 +1,188 @@
+package connections
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/query"
+	"github.com/Sealos/plotgres/internal/secret"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+var (
+	errInvalidIdentityKey    = server.Invalid("invalid_identity_key", "Make the SQL for the database again.")
+	errInvalidReplacedKeys   = server.Invalid("invalid_replaces", "The SQL can replace at most 20 keys, by their identifiers.")
+	errIdentityKeyRequired   = server.Invalid("identity_key_required", "Someone removed the key of this connection since. Write the SQL again, and let the owner of the database run it.")
+	errIdentityKeyUnreadable = &server.APIError{Status: http.StatusConflict, Code: "identity_key_unreadable",
+		Message: "The stored key that proves who runs a query cannot be read. An administrator has to make the SQL for the database again."}
+)
+
+const maxReplacedKeys = 20
+
+// identityKeyColumns are of a query on the connections. The key comes with its connection, without another round trip.
+const identityKeyColumns = `(SELECT k.name FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id),
+	(SELECT k.ciphertext FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id),
+	(SELECT k.key_id FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id)`
+
+// identityKeyRow has the values of identityKeyColumns. Without a key, all are null.
+type identityKeyRow struct {
+	name, keyID *string
+	ciphertext  []byte
+}
+
+func (r *identityKeyRow) targets() []any { return []any{&r.name, &r.ciphertext, &r.keyID} }
+
+func (r *identityKeyRow) into(c *record) {
+	c.identityKeyID, c.identityKey = "", nil
+	if r.name != nil && r.keyID != nil {
+		c.identityKeyID, c.identityKey = *r.name, &secret.Encrypted{KeyID: *r.keyID, Ciphertext: r.ciphertext}
+	}
+}
+
+// identityBinding is what the key of a connection is encrypted with. The host is not in it, because the key is never
+// sent there.
+func identityBinding(connectionID string) secret.Binding {
+	return secret.Binding{Kind: "identity key", ConnectionID: connectionID}
+}
+
+// setUpIdentity makes a key and the SQL for whoever owns the database. It stores neither: the form sends the key back
+// when the connection is tested and saved.
+func (s *Service) setUpIdentity(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		// Replaces has the keys that the SQL takes away: that of the connection, and those of earlier SQL that was not
+		// saved.
+		Replaces []string `json:"replaces"`
+	}
+	if !server.ReadJSON(w, r, &in) {
+		return
+	}
+	if len(in.Replaces) > maxReplacedKeys || slices.ContainsFunc(in.Replaces, func(id string) bool { return !query.IdentityKeyID.MatchString(id) }) {
+		s.fail(w, r, errInvalidReplacedKeys)
+		return
+	}
+	// The body can have arrived long after the session was checked.
+	if err := s.asAdministrator(r, func(pgx.Tx) error { return nil }); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	text := query.NewIdentityKeyText()
+	key, ok := query.ParseIdentityKey(text)
+	if !ok {
+		s.fail(w, r, errors.New("a new identity key cannot be read"))
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, struct {
+		IdentityKey   string `json:"identity_key"`
+		IdentityKeyID string `json:"identity_key_id"`
+		SQL           string `json:"sql"`
+	}{text, key.ID(), key.IdentitySetup(in.Replaces...)})
+}
+
+func (in *input) checkIdentityKey() error {
+	if in.IdentityKey == nil || *in.IdentityKey == "" {
+		return nil
+	}
+	if _, ok := query.ParseIdentityKey(*in.IdentityKey); !ok {
+		return errInvalidIdentityKey
+	}
+	return nil
+}
+
+// identityKeyFor returns the key of a request, or that of c, which is what is stored, if it sends none. The request was
+// validated.
+func (s *Service) identityKeyFor(c record, in *input) (query.IdentityKey, error) {
+	key := query.IdentityKey{}
+	switch {
+	case !in.ExposeUserIdentity:
+	case in.IdentityKey != nil:
+		key, _ = query.ParseIdentityKey(*in.IdentityKey) // The zero value is none.
+	case c.identityKey != nil:
+		text, err := s.reveal(nil, c.identityKey, identityBinding(c.ID), errIdentityKeyUnreadable)
+		if err != nil {
+			return key, err
+		}
+		var ok bool
+		if key, ok = query.ParseIdentityKey(string(text.Reveal())); !ok {
+			return key, errIdentityKeyUnreadable
+		}
+	}
+	return key, in.checkSigning(key.ID())
+}
+
+// checkSigning refuses a request that counts on a key which is not there, for example because somebody else removed it
+// while the form was open. Otherwise the connection would look safer than it is.
+func (in *input) checkSigning(keyID string) error {
+	if in.SignUserIdentity != nil && *in.SignUserIdentity && keyID == "" {
+		return errIdentityKeyRequired
+	}
+	return nil
+}
+
+// readIdentityKey reads the key again, once the connection is locked. The statement that waited for the lock can have
+// the one from before.
+func readIdentityKey(ctx context.Context, tx pgx.Tx, c *record) error {
+	var row identityKeyRow
+	err := tx.QueryRow(ctx, "SELECT "+identityKeyColumns+" FROM plotgres.connections WHERE id = $1", c.ID).Scan(row.targets()...)
+	if err != nil {
+		return fmt.Errorf("find the identity key: %w", err)
+	}
+	row.into(c)
+	return nil
+}
+
+// unusedIdentityKeys returns those of the keys in a database that no connection has, except for the tested one. They are
+// from SQL that somebody ran and never saved, from a connection that is gone, or of another Plotgres.
+func (s *Service) unusedIdentityKeys(ctx context.Context, found []string, tested string) ([]string, error) {
+	rows, _ := s.db.Query(ctx, `SELECT id FROM unnest($1::text[]) WITH ORDINALITY found (id, place)
+		WHERE id <> $2 AND NOT EXISTS (SELECT FROM plotgres.connection_identity_keys k WHERE k.name = id) ORDER BY place LIMIT 20`, found, tested)
+	unused, err := pgx.AppendRows([]string{}, rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find the unused identity keys: %w", err)
+	}
+	return unused, nil
+}
+
+// saveIdentityKey stores what the request says about the key of c, which exists and is locked. What it does not send
+// stays, and is encrypted again if the encryption key was replaced.
+func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, c record, in *input) error {
+	if !in.ExposeUserIdentity || in.IdentityKey != nil && *in.IdentityKey == "" {
+		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connection_identity_keys WHERE connection_id = $1", c.ID); err != nil {
+			return fmt.Errorf("delete the identity key: %w", err)
+		}
+		return nil
+	}
+	if in.IdentityKey == nil && (c.identityKey == nil || !s.keys.Outdated(*c.identityKey)) {
+		return nil
+	}
+	text, err := s.reveal(in.IdentityKey, c.identityKey, identityBinding(c.ID), errIdentityKeyUnreadable)
+	if err != nil {
+		return err
+	}
+	key, ok := query.ParseIdentityKey(string(text.Reveal()))
+	if !ok {
+		return errInvalidIdentityKey
+	}
+	encrypted := s.keys.Encrypt(text, identityBinding(c.ID))
+	_, err = tx.Exec(ctx, `INSERT INTO plotgres.connection_identity_keys (connection_id, name, ciphertext, key_id) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (connection_id) DO UPDATE SET name = excluded.name, ciphertext = excluded.ciphertext, key_id = excluded.key_id`,
+		c.ID, key.ID(), encrypted.Ciphertext, encrypted.KeyID)
+	if err != nil {
+		return fmt.Errorf("store the identity key: %w", err)
+	}
+	return nil
+}
+
+// identityChanges is the entry of the audit log about the key. It has only its name, which whoever owns the database
+// needs to remove it there.
+func identityChanges(before, after record) []audit.Change {
+	if before.identityKeyID != after.identityKeyID {
+		return []audit.Change{audit.Changed("identity_key", before.identityKeyID, after.identityKeyID)}
+	}
+	return nil
+}

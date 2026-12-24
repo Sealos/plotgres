@@ -17,7 +17,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
-	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
@@ -44,6 +43,9 @@ type probe struct {
 
 // place is what a test can learn something about.
 func (c settings) place() string {
+	if c.SSHHost != "" {
+		return net.JoinHostPort(strings.ToLower(c.SSHHost), strconv.Itoa(c.SSHPort)) + " " + net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port))
+	}
 	return net.JoinHostPort(strings.ToLower(c.Host), strconv.Itoa(c.Port))
 }
 
@@ -95,11 +97,7 @@ func (s *Service) testUnsaved(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.complete(settings{})
-	password := ""
-	if in.Password != nil {
-		password = *in.Password
-	}
-	s.test(w, r, "", &in, config.NewSecret([]byte(password)))
+	s.test(w, r, record{}, &in)
 }
 
 // testSaved tests a saved connection with the changes in the request, if any.
@@ -125,17 +123,7 @@ func (s *Service) testSaved(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.complete(c.settings)
-	var password config.Secret
-	if in.Password != nil {
-		password = config.NewSecret([]byte(*in.Password))
-	} else if err = checkBinding(c, in.settings); err == nil {
-		password, err = s.decrypt(c)
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	s.test(w, r, id, &in, password)
+	s.test(w, r, c, &in)
 }
 
 type warningBody struct {
@@ -143,8 +131,21 @@ type warningBody struct {
 	Role string            `json:"role"`
 }
 
-func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *input, password config.Secret) {
+// test tries the settings of a request. c is what is stored, or empty.
+func (s *Service) test(w http.ResponseWriter, r *http.Request, c record, in *input) {
 	ctx := r.Context()
+	var found secrets
+	err := in.normalize()
+	if err == nil {
+		err = in.reusable(c)
+	}
+	if err == nil {
+		found, err = s.secretsFor(c, *in)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	// The body can have arrived long after the session was checked.
 	if err := s.asAdministrator(r, func(pgx.Tx) error { return nil }); err != nil {
 		s.fail(w, r, err)
@@ -158,11 +159,16 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *in
 		s.fail(w, r, err)
 		return
 	}
-	report, err := s.queries.Check(ctx, in.connection(id, password))
+	connection := in.connection(c.ID, found)
+	if connection.IdentityKey, err = s.identityKeyFor(c, in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	report, err := s.queries.Check(ctx, connection)
 	if err != nil {
 		if dial := new(pgdial.Error); errors.As(err, &dial) {
 			// Only the log says exactly what happened.
-			s.info(r, "connection test failed", slog.String("connection_id", id),
+			s.info(r, "connection test failed", slog.String("connection_id", c.ID),
 				slog.String("category", string(dial.Category)), slog.Any("error", dial.Unwrap()))
 		}
 		if known := FailureFor(server.CurrentUser(ctx), err); known != nil {
@@ -175,8 +181,17 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *in
 	for i, warning := range report.Warnings {
 		warnings[i] = warningBody(warning)
 	}
+	unused, err := s.unusedIdentityKeys(ctx, report.IdentityKeys, connection.IdentityKey.ID())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		ServerVersion string        `json:"server_version"`
 		Warnings      []warningBody `json:"warnings"`
-	}{report.ServerVersion, warnings})
+		// ChecksIdentity is whether the database checks who runs a query, and it works.
+		ChecksIdentity bool `json:"checks_identity"`
+		// UnusedIdentityKeys are in the database, but no connection here has them.
+		UnusedIdentityKeys []string `json:"unused_identity_keys"`
+	}{report.ServerVersion, warnings, report.ChecksIdentity, unused})
 }

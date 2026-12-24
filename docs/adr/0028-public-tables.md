@@ -114,7 +114,7 @@ Columns are not named. PostgreSQL does not tell them after parsing, so they woul
 - One function of the customer in one public question gives every other table of the connection a question mark. That is true, and the summary above the tree names the question.
 - A view that changes in the database is noticed after 5 minutes, on an open page after up to 10, or when the schema is read again.
 - Answers that visitors share in memory live for one minute, and those of lists for two. After a view changed, they can have rows of a table without a mark for that time. So can a page that somebody left open.
-- A list that accepts no other values tells a visitor whether a value is in it, also if the link shows no lists ([ADR 26](0026-filters-and-parameters.md)). Its table has no mark for that: nobody can read it, only try values one at a time.
+- A list that the link does not show has no mark, and visitors learn nothing of it, also not whether a value is in it ([ADR 43](0043-lists-that-a-link-does-not-show.md)).
 - Somebody who can create functions in the database can call one like a function of a trusted extension, but not make it a part of that extension.
 - A new version of PostgreSQL can bring another function that reads a table by its name. `readingFunctions` in `internal/catalog/reads.go` has them.
 - If `pg_locks` is not readable for a role, everything is unknown.

@@ -16,7 +16,7 @@ To decide it outside of Plotgres, set [`PLOTGRES_API_TOKENS`, `PLOTGRES_MCP`, `P
 
 ## Make a token
 
-Open **your account**, then **Access tokens**, and press **New token**. Choose what it may be used for, and enter your password. The token is shown once: copy it to where your program finds it, such as a store for secrets.
+Open **your account**, then **Access tokens**, and press **New token**. Choose what it may be used for, and enter your password, and a code if you have a [second factor](security.md#a-second-factor). The token is shown once: copy it to where your program finds it, such as a store for secrets.
 
 | Used for | Scope | What it allows |
 |---|---|---|
@@ -62,7 +62,7 @@ Two things go on when a person leaves, so look at them too:
 
 ### Service tokens
 
-A service token does not depend on a person who can leave. An administrator makes one in the settings, under **API and MCP server**, also with their password. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection and groups do not count for it.
+A service token does not depend on a person who can leave. An administrator makes one in the settings, under **API and MCP server**, also with their password and code. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection and groups do not count for it.
 
 Like everybody, it sees the names and texts of the shared dashboards, and of their questions only those on connections that it may use. It sees nothing that is private to a person, and cannot create questions, dashboards, schedules or alerts, because these need an owner. It can change shared ones. On connections that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), it runs nothing, and cannot change the SQL of a question. It can still find questions there, and change their names.
 
@@ -202,7 +202,7 @@ The address is that of your Plotgres with `/api/mcp`. An application connects in
 
 ### Connect by signing in
 
-You enter only the address in the application. It opens Plotgres in your browser, you sign in as always, and see which application asks. Then you choose what it may do and when that ends, and enter your password if you have one. This works with every way to sign in.
+You enter only the address in the application. It opens Plotgres in your browser, you sign in as always, and see which application asks. Then you choose what it may do and when that ends, and enter your password if you have one, and a code if you have a [second factor](security.md#a-second-factor). This works with every way to sign in.
 
 An administrator has to allow it first, in the settings under **API and MCP server**: in **Applications that people connect by signing in**, enter the hosts of the applications, one in each line.
 

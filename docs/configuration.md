@@ -10,6 +10,7 @@ Two settings are required: the address of its database and the encryption key. I
 |---|---|---|
 | `DATABASE_URL` | required | Database where Plotgres keeps its own data. PostgreSQL 14 or later |
 | `PLOTGRES_DATABASE_SCHEMA` | `plotgres` | [Schema](#the-schema) of that database for the tables of Plotgres |
+| `PLOTGRES_DATABASE_CONNECTIONS` | 20 | [Connections](#connections-to-the-database-of-plotgres) to that database at the same time |
 | `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
 | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#the-encryption-key) |
@@ -35,13 +36,14 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures, as their licence asks. Needed with the variable above |
 | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, for people without an account. `false` forbids them, and stops those that exist |
 | `PLOTGRES_SIGNED_EMBEDDING` | an administrator decides, off at first | `true` allows other sites to show dashboards [with tokens that they sign](embedding.md), so that each visitor sees only their own rows. `false` forbids it, and stops those that exist |
-| `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links and embedded dashboards in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
+| `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links and embedded dashboards in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. At most 50. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
 | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens, with which [programs use the API](public-api.md). `false` forbids them, and stops those that exist |
 | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest, from 1 to 3650 |
 | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | [The tokens of people without a password, or with something from a group,](public-api.md#when-people-leave) pause after this many days without a sign-in, from 0 to 3650. **With 0 they pause only when [the time for groups](sign-in.md#when-changes-apply) is over, if there is one**, and whoever leaves keeps their access through a token until you deactivate them in Plotgres |
 | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows [the MCP server](public-api.md#the-mcp-server), with which AI applications read data with an access token. It also needs access tokens. `false` forbids it |
 | `PLOTGRES_MCP_APPLICATION_HOSTS` | an administrator decides, none at first | Comma-separated hosts whose applications people can [connect to the MCP server by signing in](public-api.md#connect-by-signing-in), for example `claude.ai, vscode.dev`. No `https://`, no path and no `*`. It needs `PLOTGRES_PUBLIC_URL` with `https://`, and access tokens and the MCP server. `none` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
+| `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too. `false` asks only those who set one up |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
 | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
@@ -79,7 +81,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
 | `PLOTGRES_OIDC_GROUPS_CLAIM` | none | Claim with [the groups](sign-in.md#groups) of a person, such as `groups`, or `/realm_access/roles` for one inside of another. Without it, groups are not read |
 | `PLOTGRES_OIDC_GROUPS_SCOPE` | none | A scope that the provider needs to send groups. Dex, for example, needs `groups` |
-| `PLOTGRES_OIDC_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_OIDC_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers. This and the next three need `PLOTGRES_OIDC_GROUPS_CLAIM` |
 | `PLOTGRES_OIDC_EDITOR_GROUPS` | none | Names of groups, separated by semicolons. Their people are editors |
 | `PLOTGRES_OIDC_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
 | `PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
@@ -95,7 +97,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Comma-separated domains. Only people with a verified email there can sign in, and the email connects them to their account. [Set it if the directory has guests](sign-in.md#microsoft) |
 | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
 | `PLOTGRES_MICROSOFT_GROUPS_CLAIM` | none | `groups` or `roles`: the claim with [the groups](sign-in.md#groups) of a person. Without it, groups are not read |
-| `PLOTGRES_MICROSOFT_VIEWER_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_MICROSOFT_VIEWER_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are viewers. This and the next three need `PLOTGRES_MICROSOFT_GROUPS_CLAIM` |
 | `PLOTGRES_MICROSOFT_EDITOR_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are editors |
 | `PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
 | `PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
@@ -109,7 +111,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with an email there can sign in |
 | `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
 | `PLOTGRES_SAML_GROUPS_ATTRIBUTE` | none | Name of the attribute with [the groups](sign-in.md#groups) of a person. Without it, groups are not read |
-| `PLOTGRES_SAML_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_SAML_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers. This and the next three need `PLOTGRES_SAML_GROUPS_ATTRIBUTE` |
 | `PLOTGRES_SAML_EDITOR_GROUPS` | none | Names of groups, separated by semicolons. Their people are editors |
 | `PLOTGRES_SAML_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
 | `PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
@@ -200,6 +202,15 @@ The image contains the public certificate authorities. If your server uses a pri
 
 This database is for Plotgres itself. You connect the databases that you want to explore in Plotgres itself, with another role: see [a read-only role](security.md#a-read-only-role-for-your-data).
 
+## Connections to the database of Plotgres
+
+Plotgres opens connections to its own database when it needs them, up to 20. They are not those to the databases that you analyse, which each have [a limit of their own](security.md#what-plotgres-does). Every page and every card asks Plotgres's database a few short questions, so 20 are enough for hundreds of people, also on a server with one processor.
+
+- `PLOTGRES_DATABASE_CONNECTIONS` changes the number, from 1 to 1,000. A server of PostgreSQL usually allows 100 in all. Count each instance of Plotgres, and one more during an update.
+- Raise it if the database is far away, so that each question takes long, and pages become slow when many people come at once.
+- Visitors with [public links](sharing.md) get at most half of them.
+- `pool_max_conns` in `DATABASE_URL` does the same. Set only one of the two.
+
 ## The schema
 
 Plotgres keeps its tables in a schema of its own, called `plotgres`. Most people never need another name. Set `PLOTGRES_DATABASE_SCHEMA` if your server has rules for names, or if two installations share one database. Each then needs its own name, and nothing else has to be done.
@@ -250,12 +261,14 @@ The address must not have a path. Plotgres cannot run below a path such as `http
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) that administrators enter have to follow it.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) that administrators enter have to follow it.
 
 Two kinds of addresses are special:
 
 - `0.0.0.0`, link-local and multicast addresses, and those where cloud providers keep credentials, are always refused.
 - Other addresses that start with `0.` have to be listed. OrbStack gives such an address to `host.docker.internal`, which leads to your own computer. See [a database on the same machine](#a-database-on-the-same-machine). A network counts only if it is within `0.0.0.0/8`, so `0.0.0.0/0` is not enough.
+
+With an [SSH tunnel](security.md#ssh-tunnels), both hosts have to be in the list. Plotgres does not learn which address the database has behind the tunnel, so the list needs its name, or the address itself if you enter one. A name that can be read as an address, such as `2852039166`, is refused there.
 
 If an address is refused, the message tells administrators why and what helps.
 
@@ -367,7 +380,8 @@ Set `PLOTGRES_TRUSTED_PROXIES` when a reverse proxy is in front of Plotgres, and
 
 Plotgres stores every query that somebody runs, and what people do: who signed in, who changed users, access or connections, who started an export or deleted something. Administrators see both under **Activity**. Old entries are deleted once an hour, also after Plotgres was stopped for a while.
 
-- **The history** is kept for 90 days, and has at most 500,000 queries. A dashboard with 10 cards that refreshes every minute for 8 hours a day writes 4,800 a day, so it reaches both limits at about the same time. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
+- **The history** is kept for 90 days, and has at most 500,000 queries. 500,000 queries of 400 characters take about 400 MB in the database of Plotgres. Whichever limit is stricter counts. The SQL of all queries together can take 2,000 bytes for each query of the second limit, so 1 GB by default. If long queries need more, the oldest ones are deleted earlier. Between two rounds of deleting, the history can grow beyond its limits.
+- **Dashboards that refresh by themselves** can fill a fifth of the history, so they do not push the queries of people out of it. A dashboard with 20 cards that refreshes every 10 seconds writes 172,800 a day, and with the default the newest 100,000 stay. These entries name the question and its version, and have no SQL. The same limit applies to visitors with [public links](sharing.md), and to lists of values, each counted separately.
 - **The audit log** is kept for a year, because people often ask only months later who changed something. It has no limit on its size, except that only the newest 100,000 failed sign-ins stay: strangers can cause those.
 - Runs of [schedules](adr/0011-scheduled-jobs.md), checks of [alerts](daily-use.md#alerts) and runs of [reports](daily-use.md#reports) have the same limits as the history, each counted separately. 20 alerts that are checked every 5 minutes write 5,760 of the first two a day.
 - To keep days practically for ever, set 36500, which is 100 years. 0 is refused.

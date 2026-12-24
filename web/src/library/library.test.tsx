@@ -8,7 +8,8 @@ import { withFacet } from "../app/library";
 import { droppedItems } from "../app/moving";
 import { TagsField } from "../app/TagsField";
 import { routes } from "../routes";
-import { testQuestion } from "../test/api";
+import { SessionContext } from "../session/session";
+import { testQuestion, testSession } from "../test/api";
 import { Dialog } from "../ui";
 
 const id = (digit: number) => `${String(digit).repeat(8)}-0000-4000-8000-000000000000`;
@@ -59,7 +60,7 @@ beforeEach(() => {
       "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
       "/api/library/archive": { items: archive },
       [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" }, updated_with_token: true }),
-      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], alerts: [{ id: "a1", name: "No orders" }], questions: [{ id: id(5), name: "Average order" }] },
+      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], filters: [{ dashboard: { id: id(5), name: "Rome" }, name: "Town" }], alerts: [{ id: "a1", name: "No orders" }], questions: [{ id: id(5), name: "Average order" }] },
       [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
       [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], public_links: 2 },
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
@@ -441,7 +442,17 @@ describe("a question in the library", () => {
     expect(dialog.getByText("Last change").nextElementSibling?.textContent).toMatch(/ by Bo with a token$/);
     expect(dialog.getByText("Sales")).toBeDefined();
     expect(dialog.getByText("Alerts").nextElementSibling?.textContent).toBe("No orders");
+    expect(dialog.getByText("List of filters").nextElementSibling?.textContent).toBe("Town on Rome");
+    expect(dialog.getByRole("link", { name: "Rome" }).getAttribute("href")).toBe(`/dashboards/${id(5)}`);
     expect(dialog.getByText("Read by").nextElementSibling?.textContent).toBe("Average order");
+  });
+
+  it("says before it goes to the archive which filters have their list from it", async () => {
+    open("/questions");
+    await table("Questions");
+    press("Actions for Orders");
+    press("Delete", "menuitem");
+    expect(await within(await screen.findByRole("alertdialog")).findByText("Orders gives the list of a filter, which has no list until then: Town on Rome.")).toBeDefined();
   });
 
   it("is duplicated beside the original", async () => {
@@ -493,7 +504,7 @@ describe("tags", () => {
   });
 
   it("that are removed count as entered before the dialog closes", async () => {
-    render(<Dialog open title="Rename" onClose={() => undefined}><TagsField defaultValue={["daily", "money"]} /></Dialog>);
+    render(<SessionContext value={testSession()}><Dialog open title="Rename" onClose={() => undefined}><TagsField defaultValue={["daily", "money"]} /></Dialog></SessionContext>);
     const dialog = screen.getByRole("dialog", { name: "Rename" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove the tag daily" }));
     fireEvent.pointerDown(dialog, { clientX: 5, clientY: 5 });

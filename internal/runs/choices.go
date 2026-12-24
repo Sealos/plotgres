@@ -252,6 +252,16 @@ func (s *Service) checkListed(r *http.Request, owner listOwner, all []parameters
 		if err := p.CheckValue(value); err != nil {
 			return err
 		}
+		if owner.questionID != "" && values.written == nil {
+			// Somebody can come from a card, which says so itself.
+			isWritten, err := dashboards.IsWrittenDefault(r.Context(), s.db, server.CurrentUser(r.Context()), owner.questionID, p, value)
+			if err != nil {
+				return err
+			}
+			if isWritten {
+				continue
+			}
+		}
 		l, err := s.openList(r, owner, p, all, values.chosen, false)
 		var (
 			found     []parameters.Choice
@@ -627,7 +637,7 @@ func (s *Service) questionList(r *http.Request, p parameters.Parameter, parents 
 	}
 	// Its own lists are not asked, because two of them could ask each other.
 	j, _, err := s.saved(r, func(pgx.Tx) (string, valuesFor, error) {
-		return c.QuestionID, func([]parameters.Parameter) (given, error) { return given{chosen: values, needed: needed}, nil }, nil
+		return c.QuestionID, func(_, _ []parameters.Parameter) (given, error) { return given{chosen: values, needed: needed}, nil }, nil
 	}, false)
 	if errors.Is(err, access.ErrNotFound) {
 		return nil, errListHidden

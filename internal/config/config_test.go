@@ -100,6 +100,21 @@ func TestLoadExportLimits(t *testing.T) {
 	}
 }
 
+func TestLoadDatabaseConnections(t *testing.T) {
+	const name, withPool = "PLOTGRES_DATABASE_CONNECTIONS", "postgres://db/plotgres?pool_max_conns=3"
+	// Without the setting, the store knows how many there are, or the URL says it.
+	for want, settings := range map[int]map[string]string{0: {"DATABASE_URL": withPool}, 7: {name: "7"}} {
+		if cfg, err := Load(env(settings)); err != nil || cfg.DatabaseConnections != want {
+			t.Errorf("%v gives %d, %v", settings, cfg.DatabaseConnections, err)
+		}
+	}
+	for _, settings := range []map[string]string{{name: "0"}, {name: "1001"}, {name: "many"}, {name: "7", "DATABASE_URL": withPool}} {
+		if _, err := Load(env(settings)); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%v gives %v", settings, err)
+		}
+	}
+}
+
 func TestLoadRetention(t *testing.T) {
 	cfg, err := Load(env(nil))
 	if err != nil || cfg.HistoryDays != 90 || cfg.HistoryRows != 500_000 || cfg.AuditDays != 365 {
@@ -331,6 +346,7 @@ func TestLoadRejectsSignIn(t *testing.T) {
 		"new people of a tenant":   {tenants, "PLOTGRES_MICROSOFT_DEFAULT_ROLE", "viewer", ""},
 		"domains of nobody":        {personal, "PLOTGRES_MICROSOFT_ALLOWED_DOMAINS", "example.com", "needs the tenant of an organization"},
 		"not a boolean":            {nil, "PLOTGRES_PASSWORD_SIGN_IN", "no", "PLOTGRES_PASSWORD_SIGN_IN must be true or false"},
+		"not a choice":             {nil, "PLOTGRES_REQUIRE_SECOND_FACTOR", "yes", "PLOTGRES_REQUIRE_SECOND_FACTOR must be true or false"},
 		"no way to sign in":        {nil, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},
 		"nobody can be found":      {google, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},
 	} {

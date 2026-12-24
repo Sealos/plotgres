@@ -12,14 +12,14 @@ Plotgres stands between people and your databases. These are the borders that it
 | Another website and the browser of your people | it cannot act in their name |
 | A person and a connection | they do only what their role and [access level](getting-started.md#roles-and-access-levels) allow. It is checked again for every request, and while a query runs |
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
-| A copy of Plotgres's database and your databases | the passwords in it are encrypted |
+| A copy of Plotgres's database and your databases | the passwords and keys in it are encrypted |
 
 It does not protect against these. Plan for them:
 
 - **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, and connect to every host that [you allow](configuration.md#allowed-hosts).
-- **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords of your databases.
+- **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords and keys of your databases.
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
-- **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else.
+- **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else, unless you let the database [check who asks](#let-the-database-check-it). Also then, a question that somebody wrote can pass the rows of whoever opens it on to its author.
 - **What the role may do in PostgreSQL.** Plotgres does not judge SQL by its text. If the role may do harm, someone with the level SQL can do it.
 - **Heavy queries.** The limits of a connection bound them, but a few heavy ones can still slow down a small server.
 - **What someone has already seen.** A result that is on a screen, or in an exported file, stays there when you take the access away.
@@ -38,13 +38,19 @@ openssl rand -base64 32
 
 - The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres, and the [keys of other sites](embedding.md).
 - It also protects the addresses for [Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks), and their signing secrets.
-- If you lose the key, you have to enter the password of every connection again, connect Slack again, enter those addresses again, and make new keys for other sites. Everything else survives.
+- It also protects the [second factors](#a-second-factor) of people. If you replace it, keep the old one as a previous key until everyone has signed in with a code from the app again. Without it, they need a recovery code or a reset.
+- If you lose the key, you have to enter the password, the client key and the SSH key of every connection again, connect Slack again, enter those addresses again, and make new keys for other sites. People with a second factor need a recovery code or a reset. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). A stored password gets the new key when its connection is saved again. Keep the old key until you saved every connection, and the settings for Slack and the addresses for Teams and webhooks if they were entered in Plotgres. For an address, choose **Change** and **Save**. Keep it also until you [replaced the keys of other sites](embedding.md#stop-it). If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks. This command, in the database of Plotgres, shows which connections share a key. When it gives one row, no password needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
+- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). What is stored for a connection gets the new key when it is saved again, and a second factor when the person signs in with a code from the app. Keep the old key until you saved every connection, and the settings for Slack and the addresses for Teams and webhooks if they were entered in Plotgres. For an address, choose **Change** and **Save**. Keep it also until you [replaced the keys of other sites](embedding.md#stop-it). If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks. This command, in the database of Plotgres, shows what shares a key. When it gives one row, nothing there needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
 
   ```sql
   SELECT key_id, string_agg(name, ', ') AS connections FROM (
     SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
+    UNION ALL SELECT k.key_id, c.name || ' (key for who runs a query)' FROM plotgres.connection_identity_keys k JOIN plotgres.connections c ON c.id = k.connection_id
+    UNION ALL SELECT client_key_key_id, name || ' (client key)' FROM plotgres.connections WHERE client_key_key_id IS NOT NULL
+    UNION ALL SELECT ssh_key_key_id, name || ' (SSH key)' FROM plotgres.connections WHERE ssh_key_key_id IS NOT NULL
+    UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || ')'
+      FROM plotgres.second_factors JOIN plotgres.users ON users.id = user_id
     UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
     UNION ALL SELECT key_id, '(key of the site ' || name || ')' FROM plotgres.embed_keys
     UNION ALL SELECT address_key_id, '(' || channel || ') ' || name FROM plotgres.webhooks
@@ -100,12 +106,12 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of the tabs that show something, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
 - **Of a table, all columns that are not [hidden](daily-use.md#tables) can be read**, and a hidden one too if a visible link has its value in the address. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. Of a chart, a map or a pivot table only those that it draws, but with all of their rows. A map draws the places, and what is chosen to be shown of them. Of a key figure only its number, and the one that it is compared with.
-- Filters are not a protection. A visitor can enter any value.
+- Filters are not a protection. A visitor can enter any value, unless the filter takes only those of a list. Then they have the values of that list if the link shows it, and only the default if it does not.
 
 What Plotgres does:
 
 - The link has 256 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log, and browsers do not tell it to other sites. A proxy could still log it if you make it write down all headers.
-- The list of a filter can have more than the cards show, such as the names of all customers. So visitors get no lists, unless whoever makes the link allows it. The lists then need the access of that person too.
+- The list of a filter can have more than the cards show, such as the names of all customers. So visitors get no lists, unless whoever makes the link allows it. The lists then need the access of that person too. Visitors also do not learn whether a value is in a list that they do not see: a filter that takes only the values of such a list [cannot be changed](adr/0043-lists-that-a-link-does-not-show.md) with the link.
 - It runs only the queries of that dashboard, with the access that its maker has at that time. It stops within a second when it is withdrawn or too old, when its maker is deactivated or loses the access, when the dashboard is deleted or moved to a personal folder, and when an administrator turns public links off. A question that is deleted or private disappears from it. If a question reads another one, [both have to be visible](daily-use.md#start-from-another-question).
 - Answers have no SQL, no names of connections, databases or people, no identifiers and no details of errors. A link that was withdrawn, one that is too old and one that never existed get the same answer.
 - Visitors get [a small part](sharing.md#limits) of what a connection allows, after everybody who is signed in.
@@ -152,7 +158,7 @@ What Plotgres does:
 - It stops within a second, also what it runs, when it is revoked or expires, when its person is deactivated or loses the access, and when an administrator turns tokens off. All tokens of a person end when their password changes or is reset, because someone else could have made one. **Ending the sessions of a person does not end their tokens**: revoke those too if someone else used the account.
 - **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres, or with something from [a group](#groups-at-a-sign-in-provider), [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net, except for the time that you chose for groups. It does not exist for other people with a password.
 - It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
-- Making one needs the password. People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
+- Making one needs the password, and a code if the person has a [second factor](#a-second-factor). People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
 - Pages of other sites cannot use the API, also not with a token.
 - **A token cannot publish.** It cannot change a dashboard with a public link or a report, a question on it, or one with an alert, unless the report or alert is of its person and tells only them. Its own alerts tell only its person. So a program that was misled, such as an AI application, does not send your data out in this way. See [what it builds](public-api.md#what-it-builds).
 - It can overwrite the shared questions and dashboards that its person can edit, and write data into texts that others read. It takes away nothing that others depend on. The log has the `token_id` of each change.
@@ -320,7 +326,7 @@ An administrator opens **Connections**, then **New connection**, and enters the 
 - **Keep your data in another database than Plotgres.** It can be on the same server. In the database of Plotgres, a function marked `SECURITY DEFINER` can show what the role cannot read itself. Plotgres cannot know what a function does, so the test only warns that there is one.
 - **Default access level** starts at **None**, so that only administrators can use the connection. Give access to each person, or choose a level for everybody.
 - **Limits** protect the database: the time, the rows and the size of one query, and the number of connections. One person can have about half of these connections at once, and at least one.
-- The password is never shown again. If you change the host, the port, the user or the encryption, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
+- The password is never shown again. If you change the host, the port, the user, the encryption or the SSH tunnel, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
 
 #### Roles that control the server
 
@@ -344,15 +350,87 @@ With the TLS modes `require` and `disable`, someone in the network can pretend t
 - If your server or your connection pooler asks for the password in clear text, for example with LDAP, PAM or `auth_type = plain` of PgBouncer, the connection fails with an explanation. Use `verify-full`, or `verify-ca` with the certificate of your own authority.
 - With `verify-ca` and without a certificate of your own, every public authority is trusted, for any host. Then someone else with a valid certificate can pretend to be your server.
 
+#### SSH tunnels
+
+If only another server can reach the database, open **SSH tunnel** and enter that server. Plotgres signs in there with SSH, and reaches the database through it. The host of the database is then as the SSH server knows it: `localhost` is that server itself.
+
+Prepare the SSH server first:
+
+1. Make a key only for Plotgres: `ssh-keygen -t ed25519 -f plotgres_tunnel`.
+2. Make a user without a shell, for example with `useradd --create-home --shell /usr/sbin/nologin plotgres-tunnel`.
+3. Put the public key into the `.ssh/authorized_keys` of that user, with this in front of it. Then the key is good for this database and nothing else:
+
+   ```text
+   restrict,port-forwarding,permitopen="db.internal:5432" ssh-ed25519 AAAA...
+   ```
+
+   The host has to be exactly as in the form.
+
+Then enter the SSH host, the user and the private key in the form. If the key has a passphrase, enter it too: it is used once, and the key is stored without it, encrypted.
+
+**Compare the key of the SSH server.** Plotgres connects only to a server with the public key that is in the form, and never accepts one by itself. **Read the key from the server** fills it in and shows its fingerprint. Whoever answers at that moment can be someone else, so compare it on the server, with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. If the server gets another key later, every query of the connection fails and says so. Find out why before you enter the new one.
+
+- If you change the SSH host, its port, its user or its key, you have to enter the private key and the password of the database again.
+- The tunnel protects the way to the SSH server. Behind it, the TLS mode decides, and `verify-full` still checks the name of the database.
+- Several queries share one tunnel. It closes with the last session of the database, after at most 5 minutes without a query. If it breaks, the queries in it fail, and the next one opens a new tunnel.
+- Passwords for SSH, agents, certificates of SSH and ways over several SSH servers are not supported.
+- [`PLOTGRES_ALLOWED_HOSTS`](configuration.md#allowed-hosts) has to list both hosts. Plotgres cannot see which address the name of the database has behind the tunnel, so a name counts only if the list has this name, and not because of a network.
+
+#### Client certificates
+
+Some databases want a certificate from whoever connects, in place of the password or in addition to it. In PostgreSQL that is `cert` or `clientcert=verify-full` in `pg_hba.conf`. Open **Client certificate** under **Encryption**, and paste the certificate and its key, both in PEM form.
+
+- The TLS mode has to be one that encrypts. A client certificate says nothing about the server, so keep `verify-full` if you can.
+- If an authority in between signed the certificate, paste that one below it.
+- The key must not have a passphrase. `openssl pkey -in client.key -out client-plain.key` writes one without. Delete that file afterwards: Plotgres stores the key encrypted, and never shows it again.
+- If you change the certificate, the host, the port, the user or the encryption, you have to enter the key again.
+- The form shows until when the certificate is valid. After that, every query of the connection fails and says why. Plotgres does not renew it, and sends no reminder.
+
 #### Tell the database who runs a query
 
 With this setting, policies for row-level security can read the email of the person with `current_setting('plotgres.user', true)`.
 
-**It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read.
+**It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read, or let the database check who asks.
 
 **Materialized views have no policies.** They contain the rows that their owner could see when they were filled. Do not let the role read one that has rows of several people.
 
 Plotgres refuses every role that row-level security does not apply to: superusers and roles with `BYPASSRLS` or `REPLICATION`, on any server.
+
+##### Let the database check it
+
+With **Let the database check it**, Plotgres signs the email, and a function in the database checks the signature. Then nobody can act as someone else in the SQL that they write. It works on PostgreSQL 14 and later, without an extension, and through a pooler in transaction mode.
+
+1. In the settings of the connection, turn on both settings and choose **Write the SQL**.
+2. Let the owner of the database run it there, **as another user than the one of the connection**. It creates the schema `plotgres_identity`. The SQL has a secret key, so send it like a password. Plotgres never runs it, and shows it only once. If your server logs all statements, the key is in that log too.
+3. Write the policies with the function, and change those that read `plotgres.user`:
+
+   ```sql
+   ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+   CREATE POLICY own_rows ON orders TO plotgres_reader
+     USING (owner = (SELECT plotgres_identity.email()));
+   ```
+
+4. Choose **Test connection**. It says whether the database checks who runs a query, and what is still missing. Then save.
+
+- **Keep the `SELECT` around the function.** Without it, PostgreSQL checks the signature again for every row, which is hundreds of times slower.
+- **Nothing may read `plotgres.user` any more**, because everyone who writes SQL can set it. The same is true for `plotgres.signed_user`, which only `plotgres_identity.email()` checks. Plotgres refuses the connection while a policy, a view or a function in the database does, and names it. So all connections to this database that tell who runs a query have to change together.
+- Without a signature the function gives null, so people who use the database in another way see no rows of such a policy. Give them a policy of their own.
+- Plotgres refuses the connection if its user, or a role that this user belongs to, could get the key: by reading its table or the files of the server, by running programs there, or by seeing the statements of others, as with `pg_monitor`. It also refuses an owner of tables with row-level security. [A read-only role](#a-read-only-role-for-your-data) has none of this.
+- Another connection to the same database gets a key of its own, and does not disturb the first one.
+- **To replace the key**, write the SQL again, let the owner run it, and save. In between, queries on the connection fail. The new SQL takes the old key away. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too.
+- **Keys that no connection here uses** are named when you test the connection: from SQL that was run but never saved, from a deleted connection, or of another Plotgres. Whoever has such a key can act as anybody. Remove those that no other Plotgres needs.
+- **To remove a key** of a connection that you deleted, or on which you turned this off: `DELETE FROM plotgres_identity.keys WHERE id = '...'`. The settings of a connection show the identifier of its key, and the audit log has it when a key was added, replaced or removed. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
+
+What it does not cover:
+
+- **SQL that somebody else wrote.** A question runs as the person who opens it. Whoever wrote it can make it pass on what that person sees, for example through the list of running queries. PostgreSQL cannot tell that from an honest question, also not with a role for each person. So give the level SQL only to people whom the others can trust with their rows, and look at the SQL of a question before you open it if you are not sure.
+- **Functions that catch every error.** If a function in the database has `EXCEPTION WHEN OTHERS` and the key goes in just the moment in which it runs, it can hide the refusal, and the query can succeed with a wrong number.
+- **Estimates.** With `EXPLAIN`, somebody can find out whether a frequent value exists in rows that they do not see. All row-level security in PostgreSQL is like that.
+- Views and functions that have the rights of the owner of a table, who is exempt from its policies. From PostgreSQL 15 on, create such views with `security_invoker`.
+
+Schedules, alerts, reports, stored results, public links, dashboards on other sites and service tokens stay impossible on such a connection, because they have no person to name. Personal access tokens and AI applications act as their person.
+
+[ADR 44](adr/0044-firm-row-level-security.md) has what was tried, and the reasons.
 
 #### Hosts
 
@@ -371,6 +449,21 @@ An administrator adds users. With a [default role for a sign-in provider](sign-i
 **Create a second administrator, and check that they can sign in.** Without email, nobody can reset their own password. If the only administrator forgets it then, someone who can run commands on the server has to [make a link](sign-in.md#if-no-administrator-can-sign-in). Plotgres refuses to deactivate the last administrator who can sign in, or to take away their role.
 
 People can also sign in [through Google, Microsoft or another provider](sign-in.md). Then whoever administers the provider can sign in as anyone of the domains that you listed.
+
+### A second factor
+
+Everyone with a password can add a code from an authenticator app on their phone, in their account under **Second factor**. From then on, the sign-in asks for the code after the password, so a password that leaked is not enough. People who sign in through a [provider](sign-in.md) are not asked: set it up at the provider.
+
+- **To require it from everybody with a password**, open **Settings**, or set [`PLOTGRES_REQUIRE_SECOND_FACTOR`](configuration.md#all-settings) to `true`, which nobody can then change in Plotgres. Whoever signed in with only a password is signed out. They set up an app during the next sign-in, before they see anything. An administrator who turns it on needs a second factor first.
+- **Whoever knows the password of an account without a second factor can add their own.** Require it early, and look for **Set up a second factor** in the activity log.
+- **Recovery codes.** Setting it up shows ten codes, once. Each signs in once in place of the app. New ones come with setting up the app again.
+- **Somebody lost their phone and the codes.** An administrator opens them under **Users** and chooses **Reset second factor**. Check that the request really comes from this person. A new password alone does not remove it.
+- **The last administrator lost both.** Run `plotgres password-link` on the server, as in [If no administrator can sign in](sign-in.md#if-no-administrator-can-sign-in). It gives a new password and removes the second factor.
+- **Wrong codes.** The fifth in a row stops all codes of the app for a minute, and each one after that for twice as long, up to an hour. A recovery code still works. Each code of the app works once: if you are asked for one again right after signing in, wait for the next. If you see a failed sign-in **with the right password but no valid code** in the activity log, somebody has the password: reset it.
+- **A right password without a code** is in the activity log too: **Someone entered the right password, and was asked for a second factor**. It is the first step of every such sign-in. If the person did not sign in right after it, somebody else can have the password.
+- **What ends.** Setting it up or turning it off signs the person out in every other browser. Access tokens go on, because programs cannot enter a code. Each has its own rights and end, and the account lists them. Making one, connecting a provider or an application, and making a key for another site needs a code too.
+- **The clock of the server has to be right**, to about 30 seconds. Otherwise no code works.
+- Someone who shows a false sign-in page can pass on a code while it is valid. Look at the address before you enter one. A provider with passkeys protects against that.
 
 ### Groups at a sign-in provider
 
@@ -443,9 +536,9 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, access tokens, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
-These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
+These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public or in another site, or the question gives a card or the list of a filter on one, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
 Old entries of both are deleted. [How long they are kept](configuration.md#history-and-audit-log) is a setting.
 
@@ -458,9 +551,11 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **Guessing passwords** gets slower after several failed attempts, for each address and for each account. No account is ever locked. An attacker with very many addresses can still keep sign-in busy. The limits are in [Development](development.md#users-and-sessions).
 - **The first administrator** needs a one-time token from the log.
 - **Requests from other sites** are refused, and the browser may load only files that come from Plotgres itself.
+- **Answers are compressed**, except those that can have a new secret, such as an access token or a link: their size would tell something about it. If your reverse proxy compresses too, turn that off for `/api/`. [ADR 31](adr/0031-many-questions-and-small-servers.md) has the reasons.
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
 - **Messages to Slack** go only to Slack's own hosts, over TLS with a checked certificate and without following redirects. Values in them cannot mention anyone or make links. Whoever is in the channel can read them, also without an account in Plotgres.
 - **Messages to Microsoft Teams and webhooks** go only to the addresses that administrators enter, over TLS with a checked certificate and without following redirects. They follow the same [rules for addresses](configuration.md#allowed-hosts) as connections, checked at each request against what the name leads to then. An error never says what a receiver answered, only its status, so an address cannot be used to read something inside your network. Messages to webhooks are [signed](webhooks.md#check-the-signature).
+- **An import** from [Metabase or Redash](import.md) is only for administrators. It follows the [allowed hosts](configuration.md#allowed-hosts) and no redirects, reads and changes nothing there, and never stores the key. What it brings is private at first, and a new connection has no password and is only for administrators.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
 
 ## Update from version 0.1.0

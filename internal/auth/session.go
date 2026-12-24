@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
@@ -75,16 +76,17 @@ func (s *Service) clearSession(w http.ResponseWriter) {
 // createSession starts a session if the user is still active and still has the
 // password that was checked. Updating the row, which locks it, makes a concurrent password change
 // or deactivation either prevent the session or revoke it.
-func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) (token string, err error) {
+// passwordOnly is set if nothing else was proven.
+func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string, passwordOnly bool) (token string, err error) {
 	token = newToken()
 	tag, err := tx.Exec(ctx, `
 		WITH signed_in AS (
 			UPDATE plotgres.users SET last_sign_in_at = now()
 			WHERE id = $3 AND active AND password_hash = $4
 			RETURNING id)
-		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
-		SELECT $1, id, now() + $2::interval FROM signed_in`,
-		hashToken(token), sessionLifetime, userID, passwordHash)
+		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at, password_only)
+		SELECT $1, id, now() + $2::interval, $5 FROM signed_in`,
+		hashToken(token), sessionLifetime, userID, passwordHash, passwordOnly)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
@@ -100,8 +102,8 @@ func createSessionWithoutPassword(ctx context.Context, tx pgx.Tx, userID string)
 	token = newToken()
 	_, err = tx.Exec(ctx, `
 		WITH signed_in AS (UPDATE plotgres.users SET last_sign_in_at = now() WHERE id = $3 AND active RETURNING id)
-		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
-		SELECT $1, id, now() + $2::interval FROM signed_in`, hashToken(token), sessionLifetime, userID)
+		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at, password_only)
+		SELECT $1, id, now() + $2::interval, false FROM signed_in`, hashToken(token), sessionLifetime, userID)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
@@ -163,55 +165,85 @@ func (s *Service) CheckOwnSession(tx pgx.Tx, r *http.Request) error {
 
 // checkSession is the same for a public route, which finds the user itself.
 func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
-	if user.SessionID == "" { // For example a visitor with a public link.
+	if user.SessionID == "" {
 		return server.ErrSignInRequired
 	}
-	// Not by the token: it changes with the password, see renewSession.
-	tag, err := tx.Exec(ctx, `
-		SELECT FROM plotgres.sessions s JOIN plotgres.users u ON u.id = s.user_id
-		WHERE s.id = $1 AND u.id = $2 AND u.active AND `+access.ValidSession, user.SessionID, user.ID)
-	if err != nil {
+	batch := &pgx.Batch{}
+	check := queueSession(batch, user)
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("check session: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return server.ErrSignInRequired
-	}
-	return nil
+	return check()
 }
 
-// Recheck is an access.Recheck.
+// queueSession is checkSession in a batch, after a statement that locks the user. The function that it returns is
+// for after the batch.
+func queueSession(batch *pgx.Batch, user server.User) (check func() error) {
+	valid := false
+	if user.SessionID != "" { // A visitor with a public link has none, for example.
+		// Not by the token: it changes with the password, see renewSession.
+		batch.Queue(`
+			SELECT FROM plotgres.sessions s JOIN plotgres.users u ON u.id = s.user_id
+			WHERE s.id = $1 AND u.id = $2 AND u.active AND `+access.ValidSession, user.SessionID, user.ID).
+			Exec(func(tag pgconn.CommandTag) error {
+				valid = tag.RowsAffected() > 0
+				return nil
+			})
+	}
+	return func() error {
+		if !valid {
+			return server.ErrSignInRequired
+		}
+		return nil
+	}
+}
+
+// Recheck is an access.Recheck. It asks everything in one round trip. That is the same as one after the other: each
+// statement sees what was committed when it begins, and the ones after the first begin once that has the lock.
 func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	ctx := r.Context()
 	asked := server.CurrentUser(ctx)
 	user := server.User{SessionID: asked.SessionID, Scheduled: asked.Scheduled, Link: asked.Link, Token: asked.Token}
+	batch := &pgx.Batch{}
 	if asked.IsService() {
-		role, err := access.CheckToken(ctx, tx, asked)
+		check := access.QueueToken(batch, asked)
+		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+			return nil, fmt.Errorf("check a token: %w", err)
+		}
+		role, err := check()
 		if err != nil {
 			return nil, err
 		}
 		user.ID, user.Name, user.Role = asked.ID, asked.Name, role
 		return server.WithCurrentUser(ctx, user)
 	}
-	err := tx.QueryRow(ctx, "SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.ID).
-		Scan(&user.ID, &user.Email, &user.Name, &user.Role)
-	if errors.Is(err, pgx.ErrNoRows) {
+	batch.Queue("SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.ID).Query(func(rows pgx.Rows) error {
+		_, err := pgx.ForEachRow(rows, []any{&user.ID, &user.Email, &user.Name, &user.Role}, func() error { return nil })
+		return err
+	})
+	check := func() error { return nil }
+	switch {
+	case asked.Link != nil:
+		check = access.QueueLink(batch, asked.ID, *asked.Link)
+	case asked.Token != nil:
+		role := access.QueueToken(batch, asked)
+		check = func() error {
+			_, err := role()
+			return err
+		}
+	case !asked.Scheduled:
+		check = queueSession(batch, asked)
+	}
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return nil, fmt.Errorf("check user: %w", err)
+	}
+	if user.ID == "" { // There is no such person, or not any more.
 		if asked.Token != nil {
 			return nil, server.ErrTokenRequired
 		}
 		return nil, server.ErrSignInRequired
 	}
-	if err != nil {
-		return nil, fmt.Errorf("check user: %w", err)
-	}
-	switch {
-	case user.Link != nil:
-		err = access.CheckLink(ctx, tx, user.ID, *user.Link)
-	case user.Token != nil:
-		_, err = access.CheckToken(ctx, tx, user)
-	case !user.Scheduled:
-		err = s.CheckOwnSession(tx, r)
-	}
-	if err != nil {
+	if err := check(); err != nil {
 		return nil, err
 	}
 	return server.WithCurrentUser(ctx, user)
@@ -295,6 +327,9 @@ func (s *Service) CleanUp(ctx context.Context) {
 			s.logger.LogAttrs(ctx, slog.LevelError, "session cleanup failed", slog.Any("error", err))
 		} else if deleted > 0 {
 			s.logger.LogAttrs(ctx, slog.LevelInfo, "ended sessions deleted", slog.Int64("count", deleted))
+		}
+		if err := s.endWeakSessions(ctx); err != nil && ctx.Err() == nil {
+			s.logger.LogAttrs(ctx, slog.LevelError, "sessions without a second factor not ended", slog.Any("error", err))
 		}
 		if err := s.deleteExpiredLinks(ctx); err != nil && ctx.Err() == nil {
 			s.logger.LogAttrs(ctx, slog.LevelError, "password link cleanup failed", slog.Any("error", err))

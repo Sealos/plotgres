@@ -162,6 +162,9 @@ func (s *Service) settlePrivate(ctx context.Context, tx pgx.Tx, items []item, ch
 			if _, err := tx.Exec(ctx, "UPDATE plotgres.questions SET folder_id = $2 WHERE id = $1", i.ID, folders[i.ID]); err != nil {
 				return fmt.Errorf("share a restored question: %w", err)
 			}
+			if _, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET was_private = false WHERE question_id = $1", i.ID); err != nil {
+				return fmt.Errorf("remember that an imported question was shared: %w", err)
+			}
 			if err := record(ctx, tx, audit.LibraryShared, i); err != nil {
 				return err
 			}

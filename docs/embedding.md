@@ -32,7 +32,7 @@ An administrator does this once, under **Settings**:
 
 1. Under **Public links**, add your site to **Sites that may show dashboards in a frame**, for example `https://portal.example.com`. The list is for both. Public links themselves can stay off. All other pages of Plotgres still refuse to be shown in a frame.
 2. Under **Dashboards inside of other sites**, turn on **Allow other sites to show dashboards with signed tokens**. [`PLOTGRES_SIGNED_EMBEDDING`](configuration.md#all-settings) does the same outside of the app.
-3. Press **New key**. You get a secret and an identifier. **The secret is shown only once.** Give both to the server of your site, for example as environment variables. Never put the secret into a page or an app: whoever has it can see the data of all customers.
+3. Press **New key**, and enter your password, and a code if you have a [second factor](security.md#a-second-factor). You get a secret and an identifier. **The secret is shown only once.** Give both to the server of your site, for example as environment variables. Never put the secret into a page or an app: whoever has it can see the data of all customers.
 
 ## Choose what is signed
 
@@ -193,6 +193,6 @@ A proxy before Plotgres must pass on the header `Plotgres-Embed`, and must [not 
 - Connections that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query) are never shown, because a visitor is nobody there.
 - **For a second line of defence**, use a connection with a role of its own that can read only what customers may see, such as views without internal columns.
 
-Visitors have the same [limits](sharing.md#limits) as those of public links. What one link gets there, all visitors with the same signed values get here together, so one customer does not slow down the others. Lists of values are shown only if they [depend on](daily-use.md#lists-to-choose-from) every signed filter. All others would have the names of other customers. Then visitors type a value.
+Visitors have the same [limits](sharing.md#limits) as those of public links. What one link gets there, all visitors with the same signed values get here together, so one customer does not slow down the others. Lists of values are shown only if they [depend on](daily-use.md#lists-to-choose-from) every signed filter. All others would have the names of other customers. Then visitors type a value. An open filter takes every value here, also if it accepts only those of its list elsewhere: a refusal would tell what is in the list.
 
 [ADR 40](adr/0040-signed-embedding.md) has the reasons.

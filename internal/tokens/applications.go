@@ -137,12 +137,12 @@ func (s *Service) checkApplication(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := s.identify(r, in.Query)
 	var (
-		userID   = server.CurrentUser(r.Context()).ID
-		password *string
-		pauses   map[string]pause
+		userID = server.CurrentUser(r.Context()).ID
+		needs  access.Needs
+		pauses map[string]pause
 	)
 	if err == nil {
-		password, err = s.passwordOf(r.Context(), s.db, userID)
+		needs, err = s.proof.Needs(r.Context(), s.db, userID)
 	}
 	if err == nil {
 		pauses, err = s.pausesOf(r.Context(), s.db, userID)
@@ -155,10 +155,10 @@ func (s *Service) checkApplication(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		Host string `json:"host"`
 		// OnComputer is whether the answer goes to a program on the computer of the person. It could be any.
-		OnComputer    bool           `json:"on_computer"`
-		Scopes        []server.Scope `json:"scopes"`
-		MaxDays       int            `json:"max_days"`
-		NeedsPassword bool           `json:"needs_password"`
+		OnComputer bool           `json:"on_computer"`
+		Scopes     []server.Scope `json:"scopes"`
+		MaxDays    int            `json:"max_days"`
+		access.Needs
 		// Paused is whether the person has to sign in again before they can agree, see errSignInAgain.
 		Paused bool `json:"paused"`
 		// HasGroups is as for a token.
@@ -167,7 +167,7 @@ func (s *Service) checkApplication(w http.ResponseWriter, r *http.Request) {
 		Problem *string `json:"problem"`
 		// DeclineURL leads back to the application, without anything allowed.
 		DeclineURL string `json:"decline_url"`
-	}{Name: a.client.Name, Host: a.client.Host, OnComputer: a.onComputer, Scopes: a.Scopes, MaxDays: a.settings.MaxDays, NeedsPassword: password != nil,
+	}{Name: a.client.Name, Host: a.client.Host, OnComputer: a.onComputer, Scopes: a.Scopes, MaxDays: a.settings.MaxDays, Needs: needs,
 		Paused: pauses[userID].paused, HasGroups: pauses[userID].hasGroups}
 	refusal := &oauth.Error{Code: "access_denied", Description: "The person did not agree."}
 	if a.Problem != nil {
@@ -189,12 +189,13 @@ func (s *Service) agree(w http.ResponseWriter, r *http.Request) {
 		Scopes        []server.Scope `json:"scopes"`
 		ExpiresInDays int            `json:"expires_in_days"`
 		Password      string         `json:"password"`
+		Code          string         `json:"code"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
 	a, err := s.identify(r, in.Query)
-	wanted := input{Name: a.client.Name, Scopes: in.Scopes, ExpiresInDays: in.ExpiresInDays, Password: in.Password}
+	wanted := input{Name: a.client.Name, Scopes: in.Scopes, ExpiresInDays: in.ExpiresInDays, Password: in.Password, Code: in.Code}
 	if err == nil && a.Problem != nil {
 		err = server.Invalid("invalid_request", a.Problem.Description)
 	}

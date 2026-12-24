@@ -7,6 +7,8 @@ export interface RequestOptions {
   /** Sent as JSON. */
   body?: unknown;
   signal?: AbortSignal;
+  /** What this client got from the same path before. If nothing changed since, it is not sent again, and this is the answer. */
+  known?: unknown;
 }
 
 export interface ApiClient {
@@ -40,8 +42,10 @@ interface ApiClientOptions {
  * have signed in again since.
  */
 export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientOptions): ApiClient {
+  /** What the server calls the state of the answers that it can compare. */
+  const states = new WeakMap<object, string>();
   async function send(path: string, options: RequestOptions, accept: string): Promise<Response> {
-    const { method = "GET", body, signal } = options;
+    const { method = "GET", body, signal, known } = options;
     const headers: Record<string, string> = { Accept: accept };
     if (accept === ndjson) {
       headers["Plotgres-Result-States"] = "1"; // This app knows the lines about the state.
@@ -52,6 +56,10 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
     if (method !== "GET") {
       // Required even without a body: an HTML form of another site cannot send it.
       headers["Content-Type"] = "application/json";
+    }
+    const state = typeof known === "object" && known !== null ? states.get(known) : undefined;
+    if (state !== undefined) {
+      headers["If-None-Match"] = state;
     }
     const sentAt = performance.now();
     let response: Response;
@@ -71,7 +79,7 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
       }
       throw new ApiError("unreachable", "Plotgres does not answer. Check your network and try again.", { cause });
     }
-    if (!response.ok) {
+    if (!response.ok && response.status !== 304) {
       const error = await errorFromResponse(response, signal);
       if (error.code === "sign_in_required") {
         onSignedOut(sentAt);
@@ -92,8 +100,16 @@ export function createApiClient({ userId, onSignedOut, onOtherUser }: ApiClientO
       if (response.status === 204) {
         return undefined as T;
       }
+      if (response.status === 304) {
+        return options.known as T;
+      }
       try {
-        return (await response.json()) as T;
+        const answer = (await response.json()) as T;
+        const state = response.headers.get("ETag");
+        if (state !== null && typeof answer === "object" && answer !== null) {
+          states.set(answer, state);
+        }
+        return answer;
       } catch (cause) {
         if (isAborted(cause, options.signal)) {
           throw cause;

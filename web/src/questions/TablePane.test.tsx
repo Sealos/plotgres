@@ -163,3 +163,27 @@ it("selects cells with Shift and does not open their links", async () => {
   expect(fireEvent.click(cell, { shiftKey: true })).toBe(false);
   expect(fireEvent.click(cell)).toBe(true);
 });
+
+it("finds a dashboard that is not among the first ones of a large library", async () => {
+  const far = { id: "d9", name: "Far away", tags: [], description: "" };
+  const first = { id: "d1", name: "One city", tags: [], description: "" };
+  const small = answers["/api/dashboards"];
+  answers["/api/dashboards"] = { dashboards: [first], more: true, total: 300 };
+  answers["/api/library/items?kind=dashboard"] = { items: [first], next_after: "x" };
+  answers["/api/library/items?kind=dashboard&q=far"] = { items: [far], next_after: null };
+  answers["/api/dashboards/d9"] = { filters: [] };
+  try {
+    const { settings } = await show();
+    press("city");
+    enter("Leads to", "dashboard");
+    const button = await screen.findByRole("button", { name: "Dashboard: Choose a dashboard" });
+    const popover = document.getElementById(button.getAttribute("popovertarget") ?? "");
+    act(() => { popover?.dispatchEvent(Object.assign(new Event("toggle"), { newState: "open" })); });
+    fireEvent.change(screen.getByRole("combobox", { name: "Search dashboards", hidden: true }), { target: { value: "far" } });
+    fireEvent.click(await screen.findByRole("option", { name: "Far away", hidden: true }));
+    expect(settings()).toMatchObject([{ column: "city", link: { dashboard_id: "d9", dashboard_name: "Far away" } }]);
+    expect(await screen.findByRole("button", { name: "Dashboard: Far away" })).toBeDefined();
+  } finally {
+    answers["/api/dashboards"] = small;
+  }
+});

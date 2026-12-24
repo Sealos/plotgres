@@ -80,6 +80,7 @@ jobs:
       # How the server of the tests reaches it, in the network of both.
       PLOTGRES_TEST_FOREIGN_ADDRESS: postgres-elsewhere:5432
       PLOTGRES_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:54329/postgres?sslmode=disable
+      PLOTGRES_TEST_POOLER: 127.0.0.1:6432
       # Otherwise the tests with PostGIS are skipped if it is missing.
       PLOTGRES_TEST_NEEDS_POSTGIS: "true"
       PLOTGRES_TEST_OIDC_ISSUER: http://localhost:5556/dex
@@ -111,9 +112,12 @@ jobs:
           go-version-file: go.mod
           # As in the job "unit" with -race, and as in "lint" without.
           cache-dependency-path: ${{ matrix.race != '' && 'go.sum' || 'go.mod' }}
-      # Not a service, because its configuration is in the repository.
+      # Not services, because their configuration is in the repository.
       - if: steps.changes.outputs.code == 'true' && startsWith(matrix.part, 'packages')
-        run: make oidc-up saml-up
+        run: |
+          scripts/pooler.sh plotgres-pooler host 127.0.0.1:54329 postgres &
+          make oidc-up saml-up
+          wait $!
       - if: steps.changes.outputs.code == 'true'
         # Most tests wait, for PostgreSQL or for a time limit, so more of them than there
         # are processors run at once in each package.

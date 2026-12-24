@@ -22,6 +22,8 @@ export interface ApiSettings {
   can_sign_in: boolean;
   /** Whether a new service token needs the password of the administrator. */
   needs_password: boolean;
+  /** Whether it also needs a code of their second factor. */
+  needs_code?: boolean;
 }
 
 export type Scope = "library:read" | "library:write" | "schema:read" | "sql:run" | "schedule:write";
@@ -71,6 +73,8 @@ export interface OwnTokens {
   max_days: number;
   /** Whether a new token needs the password of the person. */
   needs_password: boolean;
+  /** Whether it also needs a code of their second factor. */
+  needs_code?: boolean;
   tokens: readonly Token[];
 }
 
@@ -96,6 +100,8 @@ export interface AskedAccess {
   scopes: readonly string[];
   max_days: number;
   needs_password: boolean;
+  /** Whether it also needs a code of their second factor. */
+  needs_code?: boolean;
   /** Whether the person has to sign in again before they can agree. */
   paused: boolean;
   /** Whether the person has something from groups, which a sign-in with a password ends. */

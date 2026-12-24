@@ -37,6 +37,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Embed** | A dashboard that another site shows to its visitors, each with the filter values that the site signed for them. |
 | **Access token** | A secret with which a program uses the API. It belongs to a person, or is a **service token**, which belongs to the instance and is nobody. |
 | **Scope** | Something that an access token may be used for. |
+| **Source** of an import | An installation of Metabase or Redash from which something was imported. |
 | **Execution** | One run of a query. The history is a list of executions. |
 | **Schedule** | When a job runs, and the user whose access it has: its **owner**. |
 | **Job** | Work that Plotgres does on a schedule: it runs a question to store its result, checks an alert, or sends a report. |
@@ -96,7 +97,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | Table | Main columns |
 |---|---|
 | `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at, groups_confirmed_at |
-| `sessions` | token_hash, user_id, expires_at, last_seen_at |
+| `sessions` | token_hash, user_id, expires_at, last_seen_at, password_only (whether it began with a password and nothing else) |
+| `second_factors` | user_id (at most one for each), id, secret (encrypted), last_period, failures, stopped_until |
+| `recovery_codes` | user_id, code_hash. Deleted when they are used |
 | `password_links` | user_id (one link each), token_hash, expires_at |
 | `password_reset_links` | the same, for links that someone asked for at the sign-in. A user can have several |
 | `delivery_pauses` | channel, until |
@@ -114,7 +117,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
+| `connection_identity_keys` | connection_id, name, ciphertext, key_id. The key with which the database checks who runs a query, encrypted. At most one for each connection |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
@@ -146,6 +150,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
 | `choice_values` | list_id, position, value, label |
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
+| `import_sources` | product, instance (what the installation calls itself, or its address), address, last_imported_at |
+| `imported_items` | source_id, kind (`connection`, `question`, `dashboard` or `card`), external_id, connection_id, question_id, dashboard_id or card_id (null once it was deleted), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links and embeds |
 | `embeds` | dashboard_id, created_by. One for each dashboard that other sites can show with signed tokens |
@@ -156,7 +162,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
 | `api_token_applications` | token_id, client_id, code_hash, code_expires_at, code_used_at, code_challenge, redirect_uri, access_hash, access_expires_at, family_hash, refresh_hash, previous_hash, refreshed_at. Only of applications |
 | `application_hosts` | host, position. Those whose applications people can connect by signing in |
-| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, private_to (the owner of a private question that was deleted) |
+| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
@@ -174,7 +180,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address, token_id, token_name |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
-| `instance_settings` | one row: public_links_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours |
+| `instance_settings` | one row: public_links_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours, second_factor_required |
 
 Rules that the schema alone does not express:
 
@@ -266,6 +272,7 @@ The effective access level of a user on a connection is the grant if there is on
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |
+| Import from Metabase or Redash | administrator |
 | Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
 
 Further rules:

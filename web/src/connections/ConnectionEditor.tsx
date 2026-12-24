@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { toFormErrors } from "../api/failures";
-import type { ConnectionDetails } from "../api/types";
+import type { ConnectionDetails, IdentitySetup } from "../api/types";
 import { useConnections } from "../app/connections";
 import { usePageNavigate } from "../app/late";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
@@ -13,6 +13,7 @@ import {
   toConnectionValues,
 } from "../screens/connection";
 import { ConnectionForm } from "../screens/ConnectionForm";
+import type { HostKey } from "../screens/TunnelFields";
 import { useSession } from "../session/session";
 import { type FormErrors, useToast } from "../ui";
 import { useConnectionTest } from "./useConnectionTest";
@@ -52,11 +53,15 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
       <ConnectionForm
         initial={initial}
         {...(connection === undefined ? {} : { editing: connection.has_password ? "with-password" : "without-password" })}
+        certificateExpires={connection?.client_certificate_expires_at}
+        hostKeyFingerprint={connection?.ssh_host_key_fingerprint}
+        readHostKey={(host, port) => api.request<HostKey>("/api/connections/ssh-host-key", { method: "POST", body: { host, port } })}
         test={test}
         onTest={start}
         saving={saving}
         errors={errors}
         onSave={(values) => { void save(values); }}
+        onPrepareIdentity={(replaces) => api.request<IdentitySetup>("/api/connections/identity-setup", { method: "POST", body: { replaces } })}
         onCancel={() => { void navigate("/connections"); }}
       />
       {dialog}

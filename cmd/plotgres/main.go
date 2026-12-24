@@ -71,7 +71,7 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 	}
 	logger := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: cfg.LogLevel}))
 
-	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema)
+	metadata, err := store.Open(ctx, string(cfg.DatabaseURL.Reveal()), cfg.DatabaseSchema, int32(cfg.DatabaseConnections)) //nolint:gosec // It has a limit.
 	if err != nil {
 		return err
 	}
@@ -155,6 +155,9 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 	}
 	if err == nil && len(recovery.Disconnected) > 0 {
 		_, err = fmt.Fprintf(output, "Disconnected from the account: %s. Connect them again after signing in.\n", strings.Join(recovery.Disconnected, ", "))
+	}
+	if err == nil && recovery.SecondFactor {
+		_, err = fmt.Fprintln(output, "Removed the second factor of the account. Set it up again after signing in.")
 	}
 	return err
 }

@@ -22,7 +22,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 **What was allowed is an access token of the person**
 
 - It is a row of `api_tokens`, with the name and the host of the application in place of a hash. So everything that holds for a token holds for it, without a second set of rules: the present access of the person, the limits, the pause, the end when a password changes or somebody is deactivated, the history, the list in the account and that of administrators, and revoking.
-- Agreeing needs the password, as making a token does, for people who have one. A session that somebody stole does not become something that lasts. It is asked for also right after signing in, because a rule about how long ago that was would be one more thing that can be wrong.
+- Agreeing needs the password, as making a token does, for people who have one, and a code if they have a [second factor](0036-safer-sign-in-and-connections.md). A session that somebody stole does not become something that lasts. It is asked for also right after signing in, because a rule about how long ago that was would be one more thing that can be wrong.
 - The person chooses when it ends, up to the limit of the administrator. Refreshing does not move the end.
 - It works only at `/api/mcp`, and not at `/api/v1`. That is the resource for which the application asked. A route has to say that it takes these tokens, so a new one does not by mistake.
 - The secrets that change are in a table of their own, `api_token_applications`, all as hashes.
@@ -67,7 +67,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 | Give a person the code of the attacker, so that they work in the wrong account | PKCE: the application has another secret. The application checks `state` |
 | Send somebody a link with which they connect the application of the attacker | The application has to notice that another browser comes back, by `state`. Plotgres cannot see it. The page says to go on only if you just started this, and only applications of listed hosts are possible |
 | Let the application send a code to the wrong server (mix-up) | The answer names this server in `iss`, and the description says that it does. The application compares |
-| Let a person agree without knowing: in a frame, or with a request from another site | No other site can show the page in a frame. Agreeing is a request with JSON from the same origin, and needs the password if there is one |
+| Let a person agree without knowing: in a frame, or with a request from another site | No other site can show the page in a frame. Agreeing is a request with JSON from the same origin, and needs the password if there is one, and the code of a second factor |
 | A program on the computer of the person says that it is Claude Code | It cannot be told apart, because everybody can use the identifier and any port. The page says so, and asks whether the person just started this |
 | Let Plotgres open addresses inside the network | It opens only `https://` addresses on hosts of the list, for people who are signed in. The name must lead to public addresses, which are checked before it connects. It follows no redirect, uses no proxy, waits five seconds, reads 5 KB, and shows nothing of an answer that is not a document |
 | Make Plotgres store something without signing in | Nothing is stored before somebody agreed. There is no registration |

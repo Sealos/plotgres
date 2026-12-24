@@ -20,7 +20,7 @@ const dashboard: Dashboard = {
   folder_id: "f1", owner: { id: "u1", name: "Ada" }, tags: [],
   filters: [], cards: [card],
 };
-const off: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, links: [] };
+const off: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, fixed_filters: [], blocked_cards: [], links: [] };
 const path = "/api/dashboards/d1/share-links";
 
 function open(address: string, role: string, more: Record<string, Handler> = {}) {
@@ -49,7 +49,7 @@ const makeLink = async () => {
 it("gives a viewer only the address for people with an account", async () => {
   const { sent } = open("/dashboards/d1", "viewer");
   await share();
-  expect(screen.getByLabelText("Address")).toBeDefined();
+  expect(await screen.findByLabelText("Address")).toBeDefined();
   expect(screen.queryByText("Everybody with a public link")).toBeNull();
   expect(sent(`GET ${path}`)).toEqual([]);
 });
@@ -186,7 +186,7 @@ it("lists the tables of the lists of filters once visitors may see these", async
       filters: [{ id: "f", name: "city", label: "City", type: "text", default_value: null, locked: false, choices: { from: "", hidden: true } }],
     }),
     "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
-    [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true, fixed_filters: [{ name: "City", card_id: null, with_lists: false }, { name: "Status", card_id: null, with_lists: true }, { name: "Region", card_id: "b", with_lists: true }], blocked_cards: [{ card_id: "a", with_lists: false }, { card_id: "b", with_lists: true }] }),
     "GET /api/dashboards/d1/public-tables": () => Response.json({
       connections: [
         { connection: { id: "c1", name: "Shop" }, tables: [{ schema: "public", name: "orders" }], cards: [{ id: "a", tables: [0], doubt: "" }, { id: "b", tables: [0], doubt: "" }], lists: [] },
@@ -197,12 +197,18 @@ it("lists the tables of the lists of filters once visitors may see these", async
   await share();
   const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
   expect(tables.queryByText("cities")).toBeNull();
+  expect(screen.getByText("Visitors cannot change these filters: City, Status.").parentElement?.textContent).toContain("so they stay as the dashboard has them.");
+  expect(screen.getByText(/^Visitors never see the data of .+, Salaries\.$/)).toBeDefined();
+  expect(screen.getByText(/visitors type a value, except where only the values of a list are accepted\.$/)).toBeDefined();
   fireEvent.click(screen.getByLabelText("Visitors may see the lists of the filters"));
   expect(tables.getByText("cities")).toBeDefined();
+  expect(screen.getByText("Visitors cannot change this filter: Status.")).toBeDefined();
+  expect(screen.getByText("Visitors never see the data of Salaries.")).toBeDefined();
   expect(tables.getByText("There can be more: the list of the filter “City” does not work now, so PostgreSQL does not say what it reads.")).toBeDefined();
   expect(screen.getByText(/^The link uses these tables/).textContent).toContain("2 tables, and there can be more.");
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
   expect(tables.queryByText("cities")).toBeNull();
+  expect(screen.getByText("Visitors cannot change this filter: Region.")).toBeDefined();
 });
 
 it("asks before it makes a link without knowing the tables", async () => {

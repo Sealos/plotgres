@@ -119,12 +119,12 @@ func (s *Service) ForMCP(ctx context.Context) (context.Context, error) {
 // settingsBody also says what the administrator who asks needs for a service token.
 type settingsBody struct {
 	settings
-	NeedsPassword bool `json:"needs_password"`
+	access.Needs
 }
 
 func (s *Service) describe(r *http.Request, now settings) (settingsBody, error) {
-	password, err := s.passwordOf(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
-	return settingsBody{now, password != nil}, err
+	needs, err := s.proof.Needs(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
+	return settingsBody{now, needs}, err
 }
 
 func (s *Service) getSettings(r *http.Request) (any, error) {

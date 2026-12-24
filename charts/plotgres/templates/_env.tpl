@@ -54,6 +54,10 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ join "," . | quote }}
 {{- end }}
 {{- /* Without int64, Helm writes large numbers as 1e+06. */}}
+{{- with .databaseConnections }}
+- name: PLOTGRES_DATABASE_CONNECTIONS
+  value: {{ int64 . | quote }}
+{{- end }}
 {{- with .exportMaxRows }}
 - name: PLOTGRES_EXPORT_MAX_ROWS
   value: {{ int64 . | quote }}
@@ -160,6 +164,10 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- if kindIs "bool" $signIn.passwords }}
 - name: PLOTGRES_PASSWORD_SIGN_IN
   value: {{ $signIn.passwords | quote }}
+{{- end }}
+{{- if kindIs "bool" $signIn.requireSecondFactor }}
+- name: PLOTGRES_REQUIRE_SECOND_FACTOR
+  value: {{ $signIn.requireSecondFactor | quote }}
 {{- end }}
 {{- with $signIn.oidc }}
 {{- with .issuer }}
@@ -439,6 +447,7 @@ PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE: previousEncryptionKeys.file
 PLOTGRES_PUBLIC_URL: settings.publicUrl
 PLOTGRES_TRUSTED_PROXIES: settings.trustedProxies
 PLOTGRES_ALLOWED_HOSTS: settings.allowedHosts
+PLOTGRES_DATABASE_CONNECTIONS: settings.databaseConnections
 PLOTGRES_EXPORT_MAX_ROWS: settings.exportMaxRows
 PLOTGRES_EXPORT_MAX_MEGABYTES: settings.exportMaxMegabytes
 PLOTGRES_HISTORY_DAYS: settings.historyDays
@@ -465,6 +474,7 @@ PLOTGRES_MCP_APPLICATION_HOSTS: settings.mcpApplicationHosts
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords
+PLOTGRES_REQUIRE_SECOND_FACTOR: signIn.requireSecondFactor
 PLOTGRES_OIDC_ISSUER: signIn.oidc.issuer
 PLOTGRES_OIDC_CLIENT_ID: signIn.oidc.clientId
 PLOTGRES_OIDC_NAME: signIn.oidc.name

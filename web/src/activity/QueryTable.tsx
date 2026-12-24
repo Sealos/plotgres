@@ -21,6 +21,11 @@ const ofVisitor = ({ question, question_version, embedded }: HistoryEntry) => {
     : `${who} ran it. The history does not keep the SQL of visitors: it is that of version ${String(question_version)} of the question.`;
 };
 
+const ofRefresh = ({ question, question_version }: HistoryEntry) =>
+  `A dashboard ran it because it refreshes by itself. ${question === null || typeof question_version !== "number"
+    ? "The history does not keep the SQL of these."
+    : `The history does not keep the SQL of these: it is that of version ${String(question_version)} of the question.`}`;
+
 /** Who ran a query. A service token is no person. */
 export const whoRan = ({ user, token }: HistoryEntry) => user?.name ?? `the service token ${token?.name ?? ""}`;
 
@@ -65,12 +70,12 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
   );
 }
 
-function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, embedded, for_list: isForList }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, embedded, for_list: isForList, refreshed }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
   const query = sql === null ? undefined : withoutExplain(sql);
   return (
     <>
       <button type="button" className={styles.query} aria-haspopup="dialog" onClick={onOpen}>
-        {query === undefined ? (isPublic === true ? "Query of a visitor" : "SQL hidden") : <code><SqlText text={query.sql} /></code>}
+        {query === undefined ? (isPublic === true ? "Query of a visitor" : refreshed === true ? "Refresh of a dashboard" : "SQL hidden") : <code><SqlText text={query.sql} /></code>}
       </button>
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
@@ -104,7 +109,7 @@ function Details({ entry }: { entry: HistoryEntry }) {
       <dl className={styles.facts}>
         {facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>
-      {sql === null ? <p>{entry.public === true ? ofVisitor(entry) : hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL"><SqlText text={withoutExplain(sql).sql} /></pre>}
+      {sql === null ? <p>{entry.public === true ? ofVisitor(entry) : entry.refreshed === true ? ofRefresh(entry) : hidden}</p> : <pre className={styles.sql} tabIndex={0} role="region" aria-label="SQL"><SqlText text={withoutExplain(sql).sql} /></pre>}
       {entry.for_list === true && <p>It read the values of a list from which people choose. They do not find it among their own queries.</p>}
       {sql_cut && <p>This is only the beginning of the SQL.</p>}
     </>

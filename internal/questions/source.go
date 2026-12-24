@@ -20,9 +20,35 @@ import (
 // maxNested is how many questions can stand on each other below one. Each makes the SQL longer.
 const maxNested = 5
 
-// findNested adds the question that a definition reads, as the user may see it, and those below. Whoever may not see
-// one of them gets the same as if it did not exist. above has the questions that lead here, to find a circle. For db, see
-// Open.
+// family is a question together with those that it reads, also through others, and what a user may do with them. One batch
+// reads all of it, however many they are.
+type family struct {
+	user        server.User
+	questions   map[string]Question
+	definitions definitions
+	levels      access.Levels
+}
+
+func queueFamily(batch *pgx.Batch, user server.User, withSQL bool, id string) family {
+	// What decides who may see them comes last, see access.Recheck.Now.
+	read := family{user: user, definitions: queueDefinitions(batch, withSources, id)}
+	read.questions = queueFind(batch, withSources, withSQL, id)
+	read.levels = access.QueueOfQuestion(batch, user, id)
+	return read
+}
+
+// visible returns one of them, or access.ErrNotFound if the user may not see it.
+func (f family) visible(id string) (Question, access.Level, error) {
+	q, ok := f.questions[id]
+	level := f.levels.Of(q.Connection.ID)
+	if !ok || !q.MaySee(f.user, level) {
+		return Question{}, access.None, access.ErrNotFound
+	}
+	return q, level, nil
+}
+
+// findNested adds the question that a definition reads, as the user may see it, and those below. above has the questions
+// that lead here, to find a circle. For db, see Open.
 func findNested(ctx context.Context, db access.DB, user server.User, connectionID string, d *builder.Definition, above ...string) error {
 	d.Source.Nested = nil
 	if d.Source.QuestionID == "" {
@@ -33,20 +59,25 @@ func findNested(ctx context.Context, db access.DB, user server.User, connectionI
 		return nil //nolint:nilerr // There is no such question.
 	}
 	d.Source.QuestionID = id
-	found, err := Find(ctx, db, id)
-	if err != nil {
-		return err
+	batch := &pgx.Batch{}
+	read := queueFamily(batch, user, false, id)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
+		return fmt.Errorf("find what a question reads: %w", err)
 	}
-	q, ok := found[id]
-	if !ok {
+	return read.nest(connectionID, d, above...)
+}
+
+// nest is findNested for a definition whose source belongs to the family. Whoever may not see one of them gets the same
+// as if it did not exist.
+func (f family) nest(connectionID string, d *builder.Definition, above ...string) error {
+	d.Source.Nested = nil
+	id := d.Source.QuestionID
+	if id == "" {
 		return nil
 	}
-	level, err := access.On(ctx, db, user, q.Connection.ID)
+	q, _, err := f.visible(id)
 	if err != nil {
-		return err
-	}
-	if !q.MaySee(user, level) {
-		return nil
+		return nil //nolint:nilerr // For this user, there is no such question.
 	}
 	nested := &builder.Nested{Name: q.Name, Values: map[string][]string{}}
 	d.Source.Nested = nested
@@ -63,21 +94,21 @@ func findNested(ctx context.Context, db access.DB, user server.User, connectionI
 	if nested.Problem != "" {
 		return nil
 	}
-	definition, err := findDefinition(ctx, db, id)
+	definition, err := f.definitions.of(id)
 	if err != nil {
 		return err
 	}
-	definition.Parameters = builderParameters(q.Parameters)
+	nested.Definition = *definition
+	nested.Definition.Parameters = builderParameters(q.Parameters)
 	for _, p := range q.Parameters {
 		switch value := p.Default(); {
 		case value != nil:
 			nested.Values[p.Name] = value
-		case p.Required && uses(*definition, p.Name):
+		case p.Required && uses(nested.Definition, p.Name):
 			nested.Problem = "asks for " + strconv.Quote(p.Name) + ", which has no default value"
 		}
 	}
-	nested.Definition = *definition
-	return findNested(ctx, db, user, connectionID, &nested.Definition, append(above, id)...)
+	return f.nest(connectionID, &nested.Definition, append(above, id)...)
 }
 
 func uses(d builder.Definition, parameter string) bool {

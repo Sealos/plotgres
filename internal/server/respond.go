@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +20,28 @@ func WriteJSON(w http.ResponseWriter, status int, value any) {
 	// An error here means the client is gone, or value cannot be encoded, which
 	// the tests of each route catch.
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// WriteUnlessKnown is WriteJSON for a list that clients ask for again and again. If it is still what the client has, as it
+// says with If-None-Match, the answer is 304 without a body.
+func WriteUnlessKnown(w http.ResponseWriter, r *http.Request, value any) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		panic(err) // The tests of each route catch it.
+	}
+	sum := sha256.Sum256(body)
+	// Weak, because the answer can be compressed.
+	tag := `W/"` + base64.RawURLEncoding.EncodeToString(sum[:16]) + `"`
+	h := w.Header()
+	h.Set("ETag", tag)
+	h.Set("Cache-Control", "no-store")
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(body, '\n')) // An error means that the client is gone.
 }
 
 type errorBody struct {

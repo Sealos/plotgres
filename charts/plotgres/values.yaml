@@ -76,6 +76,9 @@ settings:
   # connections may go to. Default: every host, except addresses that start with 0.,
   # which have to be listed.
   allowedHosts: []
+  # PLOTGRES_DATABASE_CONNECTIONS: how many connections one pod opens to the database
+  # of Plotgres. During an update there are two pods. Default: 20.
+  databaseConnections: null
   # PLOTGRES_EXPORT_MAX_ROWS: rows in one CSV export. Default: 1000000.
   exportMaxRows: null
   # PLOTGRES_EXPORT_MAX_MEGABYTES: size of one CSV export. Default: 1000.
@@ -162,6 +165,10 @@ settings:
 signIn:
   # PLOTGRES_PASSWORD_SIGN_IN: false turns passwords off. Default: true.
   passwords: null
+  # PLOTGRES_REQUIRE_SECOND_FACTOR: true asks everyone who signs in with a password for a code
+  # from an authenticator app too, and false asks only those who set one up. If it is null, an
+  # administrator decides, and only those are asked at first.
+  requireSecondFactor: null
   # Any provider with OpenID Connect, such as Keycloak or Okta.
   oidc:
     # PLOTGRES_OIDC_ISSUER: for example https://login.example.com/realms/example

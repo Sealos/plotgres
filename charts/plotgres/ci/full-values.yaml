@@ -22,6 +22,7 @@ settings:
   publicUrl: https://plotgres.example.com
   trustedProxies: [10.0.0.0/8, "fd00::/8"]
   allowedHosts: [db.example.com, 10.1.0.0/16]
+  databaseConnections: 30
   exportMaxRows: 2000000
   exportMaxMegabytes: 500
   historyDays: 30
@@ -49,6 +50,7 @@ settings:
   listenAddress: ":9000"
 signIn:
   passwords: false
+  requireSecondFactor: true
   oidc:
     issuer: https://login.example.com
     clientId: plotgres

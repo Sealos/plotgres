@@ -1,10 +1,10 @@
 import { Link, useNavigate } from "react-router";
 
-import type { Folder } from "../api/types";
+import type { Folder, LibraryFacets } from "../api/types";
 import { Icon, type IconName, Select } from "../ui";
 import styles from "./ActiveFilters.module.css";
 import { folderOptions, nameOfFolder, topFolder } from "./folders";
-import { type Facets, type LibraryItem, withFacet } from "./library";
+import { type Facets, withFacet } from "./library";
 
 interface ActiveFiltersProps {
   facets: Facets;
@@ -38,10 +38,10 @@ export function ActiveFilters({ facets, folders, address, withFolder = true }: A
 }
 
 /** Chooses a folder and tags where there is no room for the column beside the page. */
-export function PhoneFilters({ items, folders, address, withFolder = true }: Pick<ActiveFiltersProps, "folders" | "address" | "withFolder"> & { items: readonly LibraryItem[] }) {
+export function PhoneFilters({ offered, folders, address, withFolder = true }: Pick<ActiveFiltersProps, "folders" | "address" | "withFolder"> & { offered: LibraryFacets | undefined }) {
   const navigate = useNavigate();
   const go = (search: string) => { void navigate({ search }, { replace: true }); };
-  const tags = [...new Set(items.flatMap((item) => item.tags))].filter((tag) => !address.getAll("tag").includes(tag)).sort();
+  const tags = (offered?.tags ?? []).map(({ name }) => name).filter((tag) => !address.getAll("tag").includes(tag)).sort();
   const fields = [
     withFolder && folders.length > 1 && (
       <Select

@@ -201,7 +201,7 @@ SAML has no way to say it. With `PLOTGRES_SAML_ALLOWED_DOMAINS`, you say that th
 
 ### When the certificate changes
 
-If the metadata has an address, there is nothing to do. Plotgres reads it every hour, and also when a signature does not fit. It accepts all certificates in it, so nobody notices the change if the provider lists the new one beside the old one.
+If the metadata has an address, there is nothing to do. Plotgres reads it every hour, and also when a signature does not fit. It accepts all certificates in it, so nobody notices the change if the provider lists the new one beside the old one. If it cannot be read again, Plotgres uses what it read last for at most 24 hours. After that, nobody can sign in with this provider until it can be read.
 
 With a file, replace the file. It can have both certificates. Plotgres reads it again in the same way, without a restart.
 
@@ -426,7 +426,7 @@ For example because the provider is down or its secret expired. Whoever can chan
 
    With `docker run`, write `docker exec plotgres` in place of `docker compose exec plotgres`, and with Kubernetes `kubectl --namespace plotgres exec deployment/plotgres --`. Without Docker, see [the service](installation.md#install-the-service).
 
-The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. It works only for active administrators, and the audit log has it.
+The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. If they had a [second factor](security.md#a-second-factor), it is removed too. It works only for active administrators, and the audit log has it.
 
 ## Sessions go on when settings change
 

@@ -164,6 +164,8 @@ test.describe("as an administrator", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("link", { name })).toBeVisible(); });
     await page.goto("/settings");
     await expectAccessible(page, heading(page, "Settings"));
+    await page.goto("/import");
+    await expectAccessible(page, async () => { await expect(page.getByRole("button", { name: "Look at what is there" })).toBeVisible(); });
     await page.goto("/activity/queries");
     await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Queries" })).toBeVisible(); });
     await page.goto("/account");
@@ -175,7 +177,7 @@ test.describe("as an administrator", () => {
     await page.goto("/connections");
     await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeVisible(); });
     await page.goto(`/connections/${connection.id}`);
-    await expectAccessible(page, async () => { await expect(page.getByLabel("Host")).toBeVisible(); });
+    await expectAccessible(page, async () => { await expect(page.getByLabel("Host", { exact: true })).toBeVisible(); });
     await page.goto(`/connections/${connection.id}/schema`);
     await expectAccessible(page, async () => { await expect(page.getByRole("treeitem", { name: /^orders/ })).toBeVisible(); });
   });

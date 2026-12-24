@@ -96,6 +96,23 @@
   overflow-wrap: anywhere;
 }
 
+.picker {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.picker > span {
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.picker > button {
+  justify-content: space-between;
+  width: 100%;
+  overflow: hidden;
+}
+
 .group {
   display: grid;
   gap: var(--space-2);

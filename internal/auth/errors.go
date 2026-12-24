@@ -63,7 +63,8 @@ var (
 
 // isRejection reports whether err means that a wrong secret was given.
 func isRejection(err error) bool {
-	return errors.Is(err, errInvalidCredentials) || errors.Is(err, errInvalidSetupToken) || errors.Is(err, errInvalidPasswordLink) || refusesPerson(err)
+	return errors.Is(err, errInvalidCredentials) || errors.Is(err, errInvalidSetupToken) || errors.Is(err, errInvalidPasswordLink) ||
+		errors.Is(err, errWrongCode) || errors.Is(err, errCodesStopped) || refusesPerson(err)
 }
 
 // refusesPerson reports whether err means that someone came from an identity provider and

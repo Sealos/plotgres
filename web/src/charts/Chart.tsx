@@ -1,5 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import type { TableColumn } from "../api/types";
 import { gapsText, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { isDotted, isMixed, withGoals } from "./axes";
@@ -46,6 +47,8 @@ interface ChartProps {
   spec: ChartSpec;
   /** Names the chart for screen readers, for example the name of the question. */
   label: string;
+  /** The settings of the table behind the chart. What is hidden there stays so, also if the chart draws it. */
+  columns?: readonly TableColumn[] | undefined;
   /** Groups the values by a column. Absent where the chart cannot be changed. */
   onGroup?: ((column: string) => void) | undefined;
 }
@@ -54,7 +57,7 @@ interface ChartProps {
  * Draws a result, or shows it as a table on request. It fills the height of its
  * container. Memoise `spec`: a new object redraws the chart.
  */
-export function Chart({ result, spec, label, onGroup }: ChartProps) {
+export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const [asTable, setAsTable] = useState(false);
   const [switchedOff, setSwitchedOff] = useState<ReadonlySet<string>>(new Set());
   // What a filter leaves keeps its colour.
@@ -104,7 +107,7 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
   const table = useMemo(() => (asTable ? withGoals(result, spec) : result), [asTable, result, spec]);
   let content;
   if (asTable) {
-    content = <ResultsTable result={table} label={label} />;
+    content = <ResultsTable result={table} label={label} settings={columns} />;
   } else if (prepared.state === "empty") {
     content = (
       <EmptyState title="No rows to draw">
