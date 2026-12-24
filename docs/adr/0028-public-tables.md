@@ -86,7 +86,7 @@ It is found out when somebody looks, and kept in memory: by the connection with 
 
 The mark is there while somebody without an account can see something of the table: a link that works, to a whole dashboard or to one card, whose question is neither private nor in the archive, on a connection that is open to links, with the access that the maker has now. This is what `access.ValidLink`, the levels of a visitor and `library.MaySee` say, and nothing else decides it. It never waits for a click or a filter.
 
-**A dashboard inside of another site** ([ADR 40](0040-signed-embedding.md)) is found in the same way, by `sharing.embedsOn`, and has words and a mark of its own: people without an account see something of the table, but only the rows for a value that the other site signed. If a public link shows the table too, the mark is that of the link.
+**A dashboard inside of another site** ([ADR 40](0040-signed-embedding.md)) is found in the same way, by `sharing.embedsOn`, and has words and a mark of its own: people without an account see something of the table, but only the rows for a value that the other site signed. If a public link shows the table too, the mark is that of the link. If a public link only may show it, the question mark stays beside that of the other site, and a question that only another site shows is never called a public link.
 
 **All connections to one database count together.** Often there is one with more rights and one with less. A question on either reads the same tables, so both have the mark. They are the same if host, port and name of the database are. The tree of one never names a table that only the other can read, nor a question that the person cannot see. Two names of one host are not recognised.
 

@@ -37,8 +37,8 @@ function Places({ label, places, children }: { label: string; places: readonly P
 
 const countLinks = ({ links }: PublicPlace) => (links === 1 ? "" : `, ${links.toLocaleString("en")} links`);
 
-const Doubts = ({ tables }: { tables: PublicTables }) => (
-  <Places label="What Plotgres cannot tell" places={tables.doubtful}>
+const Doubts = ({ places, label = "What Plotgres cannot tell" }: { places: readonly PublicPlace[]; label?: string }) => (
+  <Places label={label} places={places}>
     {({ doubt, functions }) => ` ${explainDoubt(doubt, functions)}`}
   </Places>
 );
@@ -70,7 +70,13 @@ export function PublicSummary({ tables, count, filtered, onFilter }: {
       {tables.state === "known" && tables.doubtful.length > 0 && (
         <details className={styles.notice}>
           <summary>Public links may use {count === 0 ? "any table" : "other tables too"}</summary>
-          <Doubts tables={tables} />
+          <Doubts places={tables.doubtful} />
+        </details>
+      )}
+      {tables.state === "known" && tables.doubtfulEmbeds.length > 0 && (
+        <details className={styles.notice}>
+          <summary>Other sites may show {count === 0 ? "any table" : "other tables too"}</summary>
+          <Doubts places={tables.doubtfulEmbeds} label="What Plotgres cannot tell about other sites" />
         </details>
       )}
     </>
@@ -98,10 +104,16 @@ export function PublicDetails({ tables, schema, name }: { tables: PublicTables; 
         </div>
       )}
       {status === "unknown" && <p>Plotgres is looking whether a public link uses it.</p>}
-      {status === "maybe" && (
+      {(status === "maybe" || status === "embedded-maybe") && (
         <div className={styles.details}>
           <p><strong>May be used by a public link.</strong>{tables.state === "known" ? " Plotgres cannot tell what these questions read:" : " Plotgres does not know it now."}</p>
-          {tables.state === "known" && <Doubts tables={tables} />}
+          {tables.state === "known" && <Doubts places={tables.doubtful} />}
+        </div>
+      )}
+      {status === "maybe-embedded" && (
+        <div className={styles.details}>
+          <p><strong>May be used in a dashboard of another site.</strong> Plotgres cannot tell what these questions read:</p>
+          <Doubts places={tables.doubtfulEmbeds} label="What Plotgres cannot tell about other sites" />
         </div>
       )}
       {paused.length > 0 && (
