@@ -91,8 +91,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
               : <><Icon name="questions" size={14} /><strong>{sourceName ?? "A question that is not there"}</strong><small className={styles.kind}>question</small></>}<PublicMark status={publicTables?.statusOf(source.schema, source.table) ?? "no"} />{source.alias !== source.table && source.table !== "" && <small>{source.alias}</small>}</span>
             <Picker
               label="Search tables"
-              groups={sources}
-              empty="The connection cannot read any table."
+              {...sources}
               onChoose={chooseSource}
               trigger={(props) => <Button {...props} variant="quiet">Change<span className="visually-hidden"> the table</span></Button>}
             />

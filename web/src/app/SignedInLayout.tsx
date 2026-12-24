@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate, useSearchParams } from "react-router";
 
 import { toApiError } from "../api/failures";
-import type { ConnectionSummary, DashboardSummary, Folder, QuestionSummary } from "../api/types";
+import type { ConnectionSummary, Folder } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
@@ -22,7 +22,8 @@ import { Strip } from "../shell/Strip";
 import { ConfirmDialog, ErrorBoundary, IconButton, useToast, useWide } from "../ui";
 import { WorkspaceListContext } from "../workspace/listContext";
 import { ConnectionsContext } from "./connections";
-import { hasChoice, type Library, LibraryContext, readFacets } from "./library";
+import { type DashboardList, FacetsContext, hasChoice, type Library, LibraryContext, type QuestionList, readFacets } from "./library";
+import { useFacets } from "./pages";
 import { noteRecent } from "./recent";
 
 /** What a route can say about itself in `handle`. */
@@ -39,36 +40,20 @@ const readSide = () => {
   }
 };
 
-const failureOf = ({ error, reload }: Pick<Resource<unknown>, "error" | "reload">) => error && { message: error.message, onRetry: reload };
-
 const noFolders: readonly Folder[] = [];
 
-/** The shell around every screen of a signed-in person. */
+/** The shell around every screen of a signed-in person, with the lists that all of them share. */
 export function SignedInLayout() {
-  const { user, signOut } = useSession();
-  const toast = useToast();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
-  const wide = useWide();
-  const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
-  const isScreen = /^\/dashboards\/[^/]+\/screen$/.test(pathname);
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
-  const dashboards = useResource<{ dashboards: readonly DashboardSummary[] }>("/api/dashboards");
-  const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
+  const dashboards = useResource<DashboardList>("/api/dashboards");
+  const questions = useResource<QuestionList>("/api/questions");
   const folders = useResource<{ folders: readonly Folder[] }>("/api/folders");
-  const library = { dashboards, questions, folders } satisfies Library;
-  const tree = folders.data?.folders ?? noFolders;
-  const [search] = useSearchParams();
-  const [sideShown, setSideShown] = useState(readSide);
-  const [dialog, setDialog] = useState<"dashboard" | "sign-out" | "go-to" | "shortcuts">();
-  const close = () => { setDialog(undefined); };
-  const leave = () => {
-    signOut().catch((error: unknown) => { toast("error", `You are still signed in. ${toApiError(error).message}`); });
-  };
+  const [changes, setChanges] = useState(0);
 
-  // The names and what exists can have changed since the last page.
+  // The names and what exists can have changed since the last page. The server sends only a list that did.
   const { reload: reloadDashboards } = dashboards;
-  const { reload: reloadQuestions, error: questionsError } = questions;
+  const { reload: reloadQuestions } = questions;
   const { reload: reloadFolders } = folders;
   const listed = useRef(pathname);
   useEffect(() => {
@@ -79,6 +64,40 @@ export function SignedInLayout() {
       reloadFolders();
     }
   }, [pathname, reloadDashboards, reloadQuestions, reloadFolders]);
+
+  // Whoever asks for a list has changed something, which can be on any page of it.
+  const note = () => { setChanges((count) => count + 1); };
+  const library: Library = {
+    dashboards: { ...dashboards, reload: () => { note(); reloadDashboards(); } },
+    questions: { ...questions, reload: () => { note(); reloadQuestions(); } },
+    folders,
+    changes,
+  };
+  return (
+    <ConnectionsContext value={connections}>
+      <LibraryContext value={library}>
+        <Shell connections={connections} library={library} />
+      </LibraryContext>
+    </ConnectionsContext>
+  );
+}
+
+function Shell({ connections, library }: { connections: Resource<{ connections: readonly ConnectionSummary[] }>; library: Library }) {
+  const { user, signOut } = useSession();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const wide = useWide();
+  const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
+  const isScreen = /^\/dashboards\/[^/]+\/screen$/.test(pathname);
+  const tree = library.folders.data?.folders ?? noFolders;
+  const [search] = useSearchParams();
+  const [sideShown, setSideShown] = useState(readSide);
+  const [dialog, setDialog] = useState<"dashboard" | "sign-out" | "go-to" | "shortcuts">();
+  const close = () => { setDialog(undefined); };
+  const leave = () => {
+    signOut().catch((error: unknown) => { toast("error", `You are still signed in. ${toApiError(error).message}`); });
+  };
 
   const toggleSide = useCallback(() => {
     const next = !sideShown;
@@ -125,26 +144,22 @@ export function SignedInLayout() {
   const canCreate = user.role !== "viewer";
   const isList = pathname === "/dashboards" || pathname === "/questions" || pathname === "/library";
   const newDashboard = canCreate && <IconButton icon="plus" label="New dashboard" onClick={() => { setDialog("dashboard"); }} />;
+  const listKind = !isList ? undefined : pathname === "/dashboards" ? "dashboards" : pathname === "/questions" ? "questions" : "library";
+  const offered = useFacets(listKind);
   let side: ReactNode;
-  if (isList) {
-    const kind = pathname === "/dashboards" ? "dashboards" : pathname === "/questions" ? "questions" : "library";
-    const items = {
-      dashboards: dashboards.data?.dashboards,
-      questions: questions.data?.questions,
-      library: dashboards.data && questions.data && [...dashboards.data.dashboards, ...questions.data.questions],
-    }[kind];
+  if (listKind !== undefined) {
     const facets = readFacets(search);
-    if (items !== undefined && (kind === "library" || hasChoice(items) || Object.keys(facets).length > 0)) {
-      side = <SideFilters kind={kind} items={items} folders={tree} facets={facets} address={search} canDrop={canCreate} more={kind === "library" && <LibraryViews role={user.role} current={search.get("view")} />} />;
+    if (offered !== undefined && (listKind === "library" || hasChoice(offered) || Object.keys(facets).length > 0)) {
+      side = <SideFilters kind={listKind} offered={offered} folders={tree} facets={facets} address={search} canDrop={canCreate} more={listKind === "library" && <LibraryViews role={user.role} current={search.get("view")} />} />;
     }
   } else if (open?.kind === "dashboards") {
-    side = <SideList kind="dashboards" items={dashboards.data?.dashboards} folders={tree} failure={failureOf(dashboards)} current={open.id} action={newDashboard} />;
+    side = <SideList kind="dashboards" folders={tree} current={open.id} action={newDashboard} />;
   }
   // A question has its own pane, which holds the list too.
   const [listSearch, setListSearch] = useState("");
   const workspaceList = useMemo(
-    () => <SideList kind="questions" heading={false} items={questions.data?.questions} folders={tree} failure={failureOf({ error: questionsError, reload: reloadQuestions })} current={open?.id} search={[listSearch, setListSearch]} />,
-    [questions.data, tree, questionsError, reloadQuestions, open?.id, listSearch],
+    () => <SideList kind="questions" heading={false} folders={tree} current={open?.id} search={[listSearch, setListSearch]} />,
+    [tree, open?.id, listSearch],
   );
 
   useHints();
@@ -163,8 +178,8 @@ export function SignedInLayout() {
     go: (path) => { void navigate(keepingTab(path, pathname, tab)); },
   }), [navigate, pathname, tab]);
   return (
-    <ConnectionsContext value={connections}>
-      <LibraryContext value={library}>
+    <>
+      <FacetsContext value={offered}>
       <InnerLinksContext value={innerLinks}>
       <WorkspaceListContext value={workspaceList}>
       <AppShell
@@ -174,7 +189,6 @@ export function SignedInLayout() {
         side={sideShown && !isScreen ? side : undefined}
         strip={({ title, startRef }) => (
           <Strip
-            library={library}
             userId={user.id}
             title={title}
             startRef={startRef}
@@ -208,8 +222,8 @@ export function SignedInLayout() {
       </AppShell>
       </WorkspaceListContext>
       </InnerLinksContext>
-      </LibraryContext>
-      <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} library={library} create={create} pages={navigationFor(user.role)} />
+      </FacetsContext>
+      <GoTo open={dialog === "go-to"} onClose={close} userId={user.id} create={create} pages={navigationFor(user.role)} />
       <ShortcutsDialog open={dialog === "shortcuts"} onClose={close} />
       <ScrollRestoration />
       <ConfirmDialog
@@ -226,6 +240,6 @@ export function SignedInLayout() {
         <p>Something you wrote or changed in this tab is not saved. Signing out discards it, also in your other tabs.</p>
       </ConfirmDialog>
       <DashboardDialog open={dialog === "dashboard"} onClose={close} />
-    </ConnectionsContext>
+    </>
   );
 }

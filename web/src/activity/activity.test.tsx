@@ -196,6 +196,14 @@ describe("the queries of everybody", () => {
     expect(screen.getByText(/^It read the values of a list from which people choose/)).toBeDefined();
   });
 
+  it("says that a dashboard ran something by itself, and where the SQL is", async () => {
+    openAt("/activity/queries", {
+      "GET /api/executions/all": executions([entry({ status: "succeeded", duration_ms: 20, row_count: 1, sql: null, refreshed: true, question: { id: "q1", name: "Orders" }, question_version: 3 })]),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh of a dashboard" }));
+    expect(screen.getByText(/^A dashboard ran it because it refreshes by itself.*version 3 of the question/)).toBeDefined();
+  });
+
   it("says where the SQL of a visitor is", async () => {
     openAt("/activity/queries", {
       "GET /api/executions/all": executions([entry({ status: "succeeded", duration_ms: 20, row_count: 1, sql: null, public: true, question: { id: "q1", name: "Orders" }, question_version: 3 })]),

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ApiError } from "../api/errors";
 import { describeError } from "../api/failures";
 import { useLatest } from "../app/late";
-import { useQuestions } from "../app/library";
 import type { PublicTables } from "../schema/publicTables";
 import type { Catalog, CatalogTable } from "../sql/catalog";
 import type { ParameterDeclaration } from "../sql/parameters";
@@ -13,12 +12,13 @@ import type { Choices, Compiled } from "./choices";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
 import { type Building, BuildingContext, type Focus } from "./context";
 import { changeSource, type Definition, isSummary, startWith, type Tables, tablesOf, withSource } from "./definition";
-import { questionGroups, questionOf, tableGroups, tableOf } from "./fields";
+import { questionOf, tableOf } from "./fields";
 import { FilterSection } from "./FilterSection";
 import { FormulaSection } from "./FormulaSection";
 import { OptionList } from "./Picker";
 import { TablesSection } from "./TablesSection";
 import { useSourceQuestion } from "./useBuilder";
+import { useNameOf, useSources } from "./useSources";
 
 interface BuilderPanelProps {
   connectionId: string;
@@ -61,13 +61,10 @@ export function BuilderPanel(props: BuilderPanelProps) {
   const { catalog } = schema;
   const { connectionId, questionId, choices } = props;
   const toast = useToast();
-  const { data: library } = useQuestions();
+  const readName = useNameOf(definition?.source.question_id);
   const loadSource = useSourceQuestion(connectionId, questionId);
   const [isLoading, setLoading] = useState(false);
-  const sources = useMemo(
-    () => [...tableGroups(catalog, schema.publicTables), ...questionGroups(library?.questions ?? [], connectionId, questionId)],
-    [catalog, schema.publicTables, library, connectionId, questionId],
-  );
+  const sources = useSources(catalog, schema.publicTables, connectionId, questionId);
   const latest = useLatest();
   // People go on changing the question while the columns of another one are on their way.
   const now = useRef({ definition, onChange });
@@ -108,7 +105,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
         definition={definition}
         takesFocus={hasChosen}
         sources={sources}
-        sourceName={choices?.source?.table.name === definition.source.question_id ? choices.source.name : library?.questions.find(({ id }) => id === definition.source.question_id)?.name}
+        sourceName={choices?.source?.table.name === definition.source.question_id ? choices.source.name : readName}
         onSource={(key, tables) => { choose(key, (found, table, question) => { now.current.onChange(changeSource(now.current.definition ?? definition, found, table, tables, question)); }); }}
       />
     );
@@ -119,8 +116,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
         <div className={styles.tables}>
           <OptionList
             label="Search tables"
-            groups={sources}
-            empty="The connection cannot read any table."
+            {...sources}
             autoFocus
             onChoose={(key) => {
               choose(key, (found, table, question) => {

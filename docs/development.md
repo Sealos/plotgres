@@ -26,6 +26,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make import-examples` | Tests the [import](#import-from-other-products) with a real Metabase and Redash |
 | `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
+| `make measure BEFORE=image AFTER=image` | [Compares two versions](#how-quick-it-is) with a large library and many people |
 | `make benchmark` | Measures what Plotgres needs, beside its last release or beside other products. See [benchmarks](benchmarks.md) |
 | `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
 | `make site` | Builds the public website. See [Website](#website) |
@@ -165,6 +166,7 @@ server.Route{
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
 - `server.CurrentUser(r.Context())` is the user who sent the request. It panics on a `Public` route, which has no user.
 - Read something that is spread over tables with `store.InSnapshot`. Use `store.InTx` for changes. It works the same whatever isolation level the database defaults to.
+- The answers to `GET` are compressed, and others only with `OnlyReads`. Never set it on a route that changes something, or whose answer has a secret beside what somebody typed. `TestCompressedRoutes` has a list of both. [ADR 31](adr/0031-many-questions-and-small-servers.md) says why.
 - `GET` handlers must not change anything. Every other method is refused with 403 when it comes from another site, and with 415 unless its content type is `application/json`, even without a body. `FormFromAnySite` lifts both for one route. Only the answers of SAML have it: such a handler must change nothing. With `ErrorPage`, a refusal is a page in place of JSON.
 - Never remove or extend the time limit for reading a request while its body is not complete, also not after an error: the server would wait for the rest without a limit. `net/http` ends the limit itself at the end of a body.
 - A body can arrive half a minute after the session was checked. A change therefore calls `access.Recheck` first in its transaction, and goes on with the context that it returns. Changes to users and connections have their own `asAdministrator` and `asOneself`. What changes nothing in the metadata, such as sending a test message, calls `Recheck.Again` once the body is there. `TestLateRequestsDoNothing` takes the access away while a request is on its way, for every route that is not a `GET`: describe a new one there, or say why it cannot be tried.
@@ -495,6 +497,16 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - A machine has all rights on your computer. So its Docker has only a socket and does not listen on the network, and a process of its own removes the machine however the run ends, also with Ctrl-C or with its terminal. The run checks both.
 - `make quick-start PARTS=without-docker PROGRAMS=bin/programs` follows only one part, with programs that you built. Without `PROGRAMS` it takes those of the newest release. Nobody follows the part about macOS, which needs a Mac.
 - `quick-start.yml` runs it once a week, and by hand: `gh workflow run quick-start.yml`. No pull request waits for it. Run it yourself when you change one of the two documents.
+
+## How quick it is
+
+`make measure BEFORE=image AFTER=image` compares two versions of Plotgres, by default the newest release and `plotgres:dev`. It fills each one with 10,000 questions, 500 dashboards and 41 people, and prints a table. It takes about five minutes, and removes its containers at the end.
+
+- `PARTS="pages cards crowd turns"` chooses what is measured: what a page loads in a browser, how often a card waits for the database of Plotgres, 40 people who open a dashboard at the same moment, and how long somebody new waits.
+- **Bytes, elements of the page, files, round trips and the order of queries** are the same on every computer, so these are what to compare. The seconds are not. For them both versions take turns, `REPEATS` times (5), and only the two medians of one run can be compared.
+- Both servers have one processor. In the part with 40 people, each round trip to the database of Plotgres takes 5 ms longer, as if it was on another machine.
+- It uses three ports from `MEASURE_PORT` (8092) on, and the browser of Playwright, or the one at `BROWSER_PATH`.
+- Nothing in CI runs it. `TestCardNeedsFewRoundTrips` has a limit for the round trips of a card, and `TestCardOfVisitorNeedsFewRoundTrips` for one of a visitor, so that they do not become more unnoticed. If it fails, look for a statement that could go with others: a `pgx.Batch`, and `store.SendLast` for the last one of a transaction.
 
 ## Known vulnerabilities
 

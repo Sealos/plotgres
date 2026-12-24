@@ -68,7 +68,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/library/move`, `POST /api/library/transfer` | editor. The owner or an administrator for what is or becomes private, and for a transfer | the level to edit each question |
 | `POST /api/library/archive`, `.../restore`, `.../delete` | editor. The owner or an administrator to delete for good | the level to edit each question |
 | `GET /api/library/archive`, `GET /api/library/owners` | editor | |
-| `GET /api/library/search` | any | |
+| `GET /api/library/search`, `GET /api/library/items`, `GET /api/library/facets` | any | `view` for each question |
 | `POST /api/library/favourite`, `GET /api/questions/{id}/usage` | any | `view` |
 | `GET /api/dashboards/{id}/usage` | any | |
 | `GET /api/dashboards/{id}/audience` | editor | |
@@ -332,6 +332,10 @@ Some filters act on cards that a person cannot see:
 - `GET /api/dashboards/{id}/audience` says who will not see all of a dashboard. `connections` has each connection of its cards without which some active people are, with the ids of those `cards`, the `count` of the people and, only for administrators, the first 100 of them as `people`. `filters` has the ids of the filters whose list of values comes from that connection, which these people do not get; `cards` can then be empty. Connections that the editor may not use are left out, and it is empty for a private dashboard.
 - A dashboard has `ask` if the person has no access to one of its cards: the names of up to three administrators.
 - `GET /api/library/search?q=…` has the `kind` and the `id` of what you may see and has all words of `q`, the best first, at most 1,000. A word can be the beginning of one. It looks at names, descriptions, tags, authors, owners, connections and, on connections where you have the level `sql`, at the SQL.
+- `GET /api/questions` and `GET /api/dashboards` have the first 200, by their names. `more` says whether there are others, and `total` how many there are.
+- `GET /api/library/items` has all of them, in pages of 100, or of `limit`, which is at most 200. `next_after` is the value of `after` for the next page, and has no other meaning. `items` are as in the lists, and only a question has a `visualization_type`. `order` is `name`, `folder`, which is the order of the tree, or `fit`: first the name that is `q`, then those that begin with it, and then those of which words begin with each word of `q`. These narrow it, and all of them have to fit: `kind` (`question` or `dashboard`), `folder`, with `inside=true` also what is in the folders inside, `author`, `connection`, `type`, `question_kind` (`sql` or `builder`), `tag`, which can be there several times, `own=true`, `favourite=true`, and `q`, which finds what the search does and what has each word anywhere in its name, description, tags, connection or folder. `item=question/…` or `item=dashboard/…`, up to 200 times, looks only at these.
+- `GET /api/library/facets` counts by what the items can be narrowed: `folders`, `tags`, `types`, `connections` and `authors`, each with `id`, `name` and `count`, and the `total`. `kind` is for one of the two kinds.
+- These lists and `GET /api/folders` have an `ETag`. With it in `If-None-Match`, the answer is 304 if nothing changed.
 - An item has at most 20 tags, of at most 50 characters. They are stored in lower case. `POST /api/tags/rename` takes `from` and `to`. If something has the tag `to` already, it answers 409 `tag_exists`, unless `merge` is true.
 
 ## Public links
@@ -529,11 +533,13 @@ Entries come newest first, at most 50 at a time, and fewer if they have more tha
 
 `run` and `export` on a connection, also those of the builder, take a `question_id`. If the user may see that question, and it asks exactly what was sent, apart from an `EXPLAIN` before it, the history names it. Otherwise the field changes nothing.
 
+The run of a card takes `"refresh": true`, for a dashboard that refreshes by itself and not because somebody asked for it. The history has those apart, without their SQL, and keeps fewer of them.
+
 `status` is `running`, `succeeded`, `failed`, `canceled`, `timed_out` or `interrupted`. The last one means that the instance running the query stopped without recording its end. This is noticed after two minutes.
 
 `GET /api/executions/all` has the queries of everyone. It takes `user_id`, `connection_id` and `status`, and `order=slowest` for those that took longest, which leaves out the ones without a duration. `status=running&order=oldest` has all running queries at once, the oldest first. Their SQL is cut after 10,000 characters, and after 200 once the entries before have more than 1 MB of it together. `sql_cut` says so. An administrator sees the SQL of everyone, because their level is `sql` on every connection.
 
-`public` is true if a visitor ran the query through a public link of the user, or in [another site](#other-sites): then `embedded` is true too. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `scheduled` is true if a schedule of the user ran the query. `for_list` is true if the query read the values of a [list to choose from](#lists-of-values). `GET /api/executions` leaves all three out.
+`public` is true if a visitor ran the query through a public link of the user, or in [another site](#other-sites): then `embedded` is true too. It has no `sql` then, but `question_version`, the version of the question whose SQL ran. `refreshed` is true if a dashboard ran it because it refreshes by itself. Then it has no `sql` either, but `question_version`. `scheduled` is true if a schedule of the user ran the query. `for_list` is true if the query read the values of a [list to choose from](#lists-of-values). `GET /api/executions` leaves all of these out.
 
 `token` has the `id` and the `name` of the access token that ran the query, and is null otherwise. `user` is null for a service token, which is nobody. `GET /api/executions` also has what the tokens of the user ran.
 

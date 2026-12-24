@@ -7,8 +7,8 @@ import { nameOfFolder, personalFolder } from "../app/folders";
 import { LinkButton } from "../app/LinkButton";
 import { useDashboards, useFolders, useLibrary } from "../app/library";
 import { useMove } from "../app/moving";
+import { useSearched } from "../app/pages";
 import { ResourceView } from "../app/ResourceView";
-import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
 import { useSession } from "../session/session";
 import { Badge, Button, Dialog, TextField } from "../ui";
@@ -64,7 +64,10 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
   const { folders } = useFolders();
   const move = useMove();
   const [search, setSearch] = useState("");
+  const { items: found = [], onMore, loading, error: missing } = useSearched("dashboards", search);
   const [chosen, setChosen] = useState<string>();
+  /** The folder of the chosen dashboard, which a search can take off the list. */
+  const [folder, setFolder] = useState<string>();
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
@@ -121,10 +124,8 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
   return (
     <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
       {({ dashboards: all }) => {
-        const found = all.filter((dashboard) => matches(search, dashboard.name, dashboard.description, ...dashboard.tags));
         const submit = (event: SyntheticEvent) => {
           event.preventDefault();
-          const folder = all.find(({ id }) => id === chosen)?.folder_id;
           if (chosen === undefined || pending) {
             setProblem(chosen === undefined ? "Choose a dashboard." : "");
           } else if (chosen === newOne && name.trim() === "") {
@@ -135,12 +136,12 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
             void add();
           }
         };
-        const choice = (id: string, label: string, isPrivate: boolean) => (
+        const choice = (id: string, label: string, within?: string) => (
           <li key={id}>
             <label>
-              <input type="radio" name="dashboard" value={id} checked={chosen === id} onChange={() => { setChosen(id); setProblem(""); }} />
+              <input type="radio" name="dashboard" value={id} checked={chosen === id} onChange={() => { setChosen(id); setFolder(within); setProblem(""); }} />
               <span className={styles.name}>{label}</span>
-              {isPrivate && <Badge>Private</Badge>}
+              {within === personalFolder && <Badge>Private</Badge>}
             </label>
           </li>
         );
@@ -149,9 +150,11 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
             {isChanged && <p>The dashboard shows the question as it was saved, without your changes on this page.</p>}
             {all.length > 0 && <SearchField label="Search dashboards" value={search} onChange={setSearch} autoFocus />}
             <ul className={styles.list} aria-label="Dashboards">
-              {choice(newOne, "New dashboard", false)}
-              {found.map((dashboard) => choice(dashboard.id, dashboard.name, dashboard.folder_id === personalFolder))}
+              {choice(newOne, "New dashboard")}
+              {found.map((dashboard) => choice(dashboard.id, dashboard.name, dashboard.folder_id))}
+              {onMore !== undefined && <li><Button variant="quiet" pending={loading} onClick={onMore}>Load more</Button></li>}
             </ul>
+            {missing !== undefined && <p>{`The dashboards could not be loaded. ${missing.message}`}</p>}
             {chosen === newOne && <TextField name="name" label="Name of the new dashboard" autoComplete="off" maxLength={200} value={name} onChange={(event) => { setName(event.target.value); }} />}
             <div role="alert" className={styles.problem}>{problem !== "" && <p>{problem}</p>}</div>
             <div>

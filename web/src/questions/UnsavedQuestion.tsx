@@ -3,6 +3,8 @@ import { useState } from "react";
 import type { QuestionKind } from "../api/types";
 import { useConnections } from "../app/connections";
 import { LinkButton } from "../app/LinkButton";
+import { useNamed } from "../app/pages";
+import { recentKey } from "../app/recent";
 import { UnsavedWork } from "../app/UnsavedWork";
 import { describeDefinition } from "../builder/words";
 import { canEdit, newQuestionPath } from "../connections/access";
@@ -59,16 +61,17 @@ export function UnsavedQuestion({ name }: { name: string }) {
 }
 
 /** The unsaved work that no entry in the list of questions leads to. */
-export function UnlistedQuestions({ listed }: { listed: readonly { id: string }[] }) {
+export function UnlistedQuestions() {
   const { user } = useSession();
   const { data } = useConnections();
-  const known = new Set(listed.map(({ id }) => id));
+  const names = draftNames(user.id).filter((name) => dashboardOfDraft(name) === undefined);
+  const find = useNamed(names.filter((name) => newKindOf(name) === undefined).map((name) => recentKey("questions", name)));
   const isReachable = (name: string) => {
     const kind = newKindOf(name);
     // People who may make such a question reach their new one with the button that creates it.
-    return kind === undefined ? known.has(name) : data?.connections.some(({ access }) => canEdit(kind, access)) === true;
+    return kind === undefined ? find(recentKey("questions", name)) !== null : data?.connections.some(({ access }) => canEdit(kind, access)) === true;
   };
-  return draftNames(user.id)
-    .filter((name) => dashboardOfDraft(name) === undefined && !isReachable(name))
+  return names
+    .filter((name) => !isReachable(name))
     .map((name) => <UnsavedQuestion key={name} name={name} />);
 }

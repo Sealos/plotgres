@@ -24,6 +24,18 @@ describe("requests", () => {
     });
   });
 
+  it("keeps what it knows if nothing changed since", async () => {
+    const state = 'W/"one"';
+    const { api, fetch } = setUp((_, { headers }) => Promise.resolve(new Headers(headers).get("If-None-Match") === state
+      ? new Response(null, { status: 304 })
+      : Response.json({ id: "1" }, { headers: { ETag: state } })));
+    const known = await api.request("/api/things");
+    expect(await api.request("/api/things", { known })).toBe(known);
+    // What did not come from the server has no state that it could compare.
+    expect(await api.request("/api/things", { known: { id: "2" } })).toEqual({ id: "1" });
+    expect(fetch.mock.calls.map(([, { headers }]) => new Headers(headers).get("If-None-Match"))).toEqual([null, state, null]);
+  });
+
   it("asks for the lines about the state of a query, but only with a stream", async () => {
     const { api, fetch } = setUp(() => Promise.resolve(Response.json({ row_count: 0 })));
     await api.stream("/api/rows").next();

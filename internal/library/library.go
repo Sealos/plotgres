@@ -73,17 +73,36 @@ func require(ctx context.Context, db access.DB, user server.User, kind Kind, id 
 }
 
 func requireAs(ctx context.Context, db access.DB, kind Kind, id string, allows func(folder, owner string) bool) error {
-	table, _ := kind.table()
-	var folder, owner string
-	rows, _ := db.Query(ctx, "SELECT "+FolderOf("i")+", "+OwnerOf("i")+"::text FROM "+table+" i WHERE i.id = $1 AND i.archived_at IS NULL", id)
-	tag, err := pgx.ForEachRow(rows, []any{&folder, &owner}, func() error { return nil })
-	if err != nil {
+	batch := &pgx.Batch{}
+	check := queueRequired(batch, kind, id, allows)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
 		return fmt.Errorf("find who may see a %s: %w", kind, err)
 	}
-	if tag.RowsAffected() == 0 || !allows(folder, owner) {
-		return access.ErrNotFound
+	return check()
+}
+
+// QueueRequireDashboard is RequireDashboard in a batch. The function that it returns is for after the batch.
+func QueueRequireDashboard(batch *pgx.Batch, user server.User, id string) (check func() error) {
+	return queueRequired(batch, Dashboard, id, func(folder, owner string) bool { return MaySee(user, folder, owner) })
+}
+
+func queueRequired(batch *pgx.Batch, kind Kind, id string, allows func(folder, owner string) bool) (check func() error) {
+	table, _ := kind.table()
+	allowed := false
+	batch.Queue("SELECT "+FolderOf("i")+", "+OwnerOf("i")+"::text FROM "+table+" i WHERE i.id = $1 AND i.archived_at IS NULL", id).Query(func(rows pgx.Rows) error {
+		var folder, owner string
+		_, err := pgx.ForEachRow(rows, []any{&folder, &owner}, func() error {
+			allowed = allows(folder, owner)
+			return nil
+		})
+		return err
+	})
+	return func() error {
+		if !allowed {
+			return access.ErrNotFound
+		}
+		return nil
 	}
-	return nil
 }
 
 // MaySend reports whether what somebody sees of an item may go to other people because of them. It is

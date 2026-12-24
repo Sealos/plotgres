@@ -382,87 +382,84 @@ func queueColumns(batch *pgx.Batch, questionID string, columns []Column) {
 	}
 }
 
-// findColumns adds the settings of tables to questions. Their Columns are empty before.
-func findColumns(ctx context.Context, db access.DB, ids []string, found map[string]Question) error {
+// queueFindColumns reads in a batch the settings of the tables of questions, whose Columns are empty before. add is that
+// of queueFind.
+func queueFindColumns(batch *pgx.Batch, ids []string, add func(id string, part func(*Question))) {
 	type key struct {
 		question string
 		position int
 	}
 	var (
-		at     key
-		c      Column
-		link   Link
 		all    = map[key]*Column{}
 		inTurn []key
 	)
-	rows, _ := db.Query(ctx, `
+	batch.Queue(`
 		SELECT c.question_id::text, c.position, c.column_name, c.label, c.hidden, c.width, c.number_style, c.decimals, c.number_prefix, c.number_suffix, c.date_style,
 			c.link_kind, c.link_url, c.link_dashboard_id::text, d.name
 		FROM plotgres.visualization_columns c
 		JOIN plotgres.questions q ON q.id = c.question_id
 		LEFT JOIN plotgres.dashboards d ON d.id = c.link_dashboard_id AND `+usableDashboard+`
-		WHERE c.question_id = ANY ($1) ORDER BY c.question_id, c.position`, ids)
-	_, err := pgx.ForEachRow(rows, []any{&at.question, &at.position, &c.Column, &c.Label, &c.Hidden, &c.Width, &c.NumberStyle, &c.Decimals, &c.NumberPrefix, &c.NumberSuffix, &c.DateStyle,
-		&link.Kind, &link.URL, &link.DashboardID, &link.DashboardName}, func() error {
-		column := c
-		column.Colors = []Rule{}
-		if link.Kind != noLink {
-			own := link
-			own.Filters = []LinkFilter{}
-			column.Link = &own
-		}
-		all[at] = &column
-		inTurn = append(inTurn, at)
-		return nil
+		WHERE c.question_id = ANY ($1) ORDER BY c.question_id, c.position`, ids).Query(func(rows pgx.Rows) error {
+		var (
+			at   key
+			c    Column
+			link Link
+		)
+		_, err := pgx.ForEachRow(rows, []any{&at.question, &at.position, &c.Column, &c.Label, &c.Hidden, &c.Width, &c.NumberStyle, &c.Decimals, &c.NumberPrefix, &c.NumberSuffix, &c.DateStyle,
+			&link.Kind, &link.URL, &link.DashboardID, &link.DashboardName}, func() error {
+			column := c
+			column.Colors = []Rule{}
+			if link.Kind != noLink {
+				own := link
+				own.Filters = []LinkFilter{}
+				column.Link = &own
+			}
+			all[at] = &column
+			inTurn = append(inTurn, at)
+			return nil
+		})
+		return err
 	})
-	if err != nil {
-		return fmt.Errorf("find the columns of tables: %w", err)
-	}
-	if len(all) == 0 { // As with most questions.
-		return nil
-	}
-	var (
-		filter LinkFilter
-		name   *string
-		kind   *parameters.Type
-		rule   Rule
-	)
-	rows, _ = db.Query(ctx, `
+	batch.Queue(`
 		SELECT l.question_id::text, l.column_position, l.filter_id::text, l.value_column, f.name, f.type
 		FROM plotgres.visualization_column_filters l LEFT JOIN plotgres.dashboard_filters f ON f.id = l.filter_id
-		WHERE l.question_id = ANY ($1) ORDER BY l.question_id, l.column_position, l.position`, ids)
-	_, err = pgx.ForEachRow(rows, []any{&at.question, &at.position, &filter.FilterID, &filter.Column, &name, &kind}, func() error {
-		if column := all[at]; column != nil && column.Link != nil {
-			own := filter
-			if column.Link.DashboardName != nil && name != nil && kind != nil { // Otherwise its names are nobody's business.
-				own.Name, own.Type = *name, *kind
+		WHERE l.question_id = ANY ($1) ORDER BY l.question_id, l.column_position, l.position`, ids).Query(func(rows pgx.Rows) error {
+		var (
+			at     key
+			filter LinkFilter
+			name   *string
+			kind   *parameters.Type
+		)
+		_, err := pgx.ForEachRow(rows, []any{&at.question, &at.position, &filter.FilterID, &filter.Column, &name, &kind}, func() error {
+			if column := all[at]; column != nil && column.Link != nil {
+				own := filter
+				if column.Link.DashboardName != nil && name != nil && kind != nil { // Otherwise its names are nobody's business.
+					own.Name, own.Type = *name, *kind
+				}
+				column.Link.Filters = append(column.Link.Filters, own)
 			}
-			column.Link.Filters = append(column.Link.Filters, own)
-		}
-		return nil
+			return nil
+		})
+		return err
 	})
-	if err != nil {
-		return fmt.Errorf("find the filters of links: %w", err)
-	}
-	rows, _ = db.Query(ctx, `
+	batch.Queue(`
 		SELECT question_id::text, column_position, operator, value, color
-		FROM plotgres.visualization_column_colors WHERE question_id = ANY ($1) ORDER BY question_id, column_position, position`, ids)
-	_, err = pgx.ForEachRow(rows, []any{&at.question, &at.position, &rule.Operator, &rule.Value, &rule.Color}, func() error {
-		if column := all[at]; column != nil {
-			column.Colors = append(column.Colors, rule)
+		FROM plotgres.visualization_column_colors WHERE question_id = ANY ($1) ORDER BY question_id, column_position, position`, ids).Query(func(rows pgx.Rows) error {
+		var (
+			at   key
+			rule Rule
+		)
+		_, err := pgx.ForEachRow(rows, []any{&at.question, &at.position, &rule.Operator, &rule.Value, &rule.Color}, func() error {
+			if column := all[at]; column != nil {
+				column.Colors = append(column.Colors, rule)
+			}
+			return nil
+		})
+		for _, at := range inTurn { // Now they are complete.
+			add(at.question, func(q *Question) { q.Visualization.Columns = append(q.Visualization.Columns, *all[at]) })
 		}
-		return nil
+		return err
 	})
-	if err != nil {
-		return fmt.Errorf("find the colours of tables: %w", err)
-	}
-	for _, at := range inTurn {
-		if q, ok := found[at.question]; ok {
-			q.Visualization.Columns = append(q.Visualization.Columns, *all[at])
-			found[at.question] = q
-		}
-	}
-	return nil
 }
 
 // withoutBrokenLinks is for people who cannot repair them.

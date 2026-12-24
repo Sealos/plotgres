@@ -486,6 +486,9 @@ func (p *person) waiting(ctx context.Context, path string, body object) func() s
 		}
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+		for name, value := range p.header {
+			r.Header.Set(name, value)
+		}
 		response, err := http.DefaultClient.Do(r)
 		if err != nil {
 			return
@@ -581,6 +584,7 @@ func TestSlowClientsDoNotHarmOthers(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
 	id := a.connection("statement_timeout_seconds", 5, "row_limit", 100_000, "byte_limit_megabytes", 100)
+	a.admin.header = map[string]string{"Accept-Encoding": "identity"} // All of it would fit into the buffers if it was compressed.
 	for name, test := range map[string]struct {
 		sql        string
 		rows       int

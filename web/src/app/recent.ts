@@ -31,10 +31,13 @@ export function noteRecent(userId: string, kind: LibraryKind, id: string) {
 /** So many are still found at once. */
 const shown = 5;
 
-/** For a list: what was opened last, and then the others in their order. undefined if there is nothing to split. */
-export function groupByRecent<Item extends { id: string }>(items: readonly Item[], kind: LibraryKind, recent: Recent) {
-  const byKey = new Map(items.map((item) => [recentKey(kind, item.id), item]));
+/**
+ * For a list: what was opened last, and then the others in their order. undefined if there is nothing to split. If not all of the
+ * list is loaded, `known` has what was opened, wherever it is in the list.
+ */
+export function groupByRecent<Item extends { id: string }>(items: readonly Item[], kind: LibraryKind, recent: Recent, known = items) {
+  const byKey = new Map(known.map((item) => [recentKey(kind, item.id), item]));
   const opened = recent.flatMap((key) => byKey.get(key) ?? []).slice(0, shown);
-  const others = items.filter((item) => !opened.includes(item));
+  const others = items.filter(({ id }) => !opened.some((item) => item.id === id));
   return opened.length === 0 || others.length === 0 ? undefined : [{ title: "Opened last", items: opened }, { title: "Others", items: others }];
 }
