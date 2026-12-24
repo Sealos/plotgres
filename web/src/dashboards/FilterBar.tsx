@@ -2,11 +2,10 @@ import { useId, useState } from "react";
 
 import { ParameterInputs } from "../editor/Parameters";
 import type { LoadList } from "../sql/choices";
-import { labelOf, type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
-import { describeValue } from "../sql/values";
+import { type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
 import { Button, Icon, useWide } from "../ui";
 import styles from "./FilterBar.module.css";
-import { sameValues } from "./values";
+import { sameValues, summaryOf } from "./values";
 
 interface FilterBarProps {
   filters: readonly ParameterDeclaration[];
@@ -83,10 +82,7 @@ export function FilterBar({ filters, values, expensive, hints, loadList, onApply
   };
 
   const collapses = !wide && filters.length > mostOnPhone;
-  const summary = filters.flatMap((filter) => {
-    const value = of(values, filter.name) || (filter.defaultValue ?? "");
-    return value === "" ? [] : [`${labelOf(filter)}: ${describeValue(filter, value)}`];
-  }).join(" · ");
+  const summary = summaryOf(filters, values);
   return (
     <div className={styles.bar}>
       {collapses && (

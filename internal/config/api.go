@@ -1,8 +1,14 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 )
 
 // MaxTokenDays is the longest time for which an administrator can allow access tokens.
@@ -20,9 +26,79 @@ type API struct {
 	// TokenSignInDays is for how many days after a sign-in the tokens of somebody without a password, or with
 	// something from groups, work. 0 is for ever.
 	TokenSignInDays *int
+	// ApplicationHosts are the hosts whose applications people can connect to the MCP server by signing in. It is
+	// nil if the environment does not say it, and can be empty for none.
+	ApplicationHosts []string
 }
 
-func api(getenv func(string) string) (a API, err error) {
+// MaxApplicationHosts is how many of them there can be.
+const MaxApplicationHosts = 50
+
+// ErrNoApplicationHost is why ApplicationHost does not accept a value.
+var ErrNoApplicationHost = errors.New("each must be the name of a host such as claude.ai, without https://, a path or a *")
+
+var applicationHostForm = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$`)
+
+// ApplicationHost returns the host of an application as addresses have it: in lower case, and with a port only if it
+// is not the usual one. Numbers are no names.
+func ApplicationHost(value string) (string, error) {
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ":443")
+	name, _, _ := strings.Cut(host, ":")
+	_, err := netip.ParseAddr(name)
+	if err == nil || len(name) > 253 || !applicationHostForm.MatchString(host) || !strings.Contains(name, ".") && !IsLocalhost(name) {
+		return "", ErrNoApplicationHost
+	}
+	return host, nil
+}
+
+// ApplicationHosts checks a list of them, and leaves out what is there twice.
+func ApplicationHosts(values []string) ([]string, error) {
+	hosts := []string{}
+	for _, value := range values {
+		host, err := ApplicationHost(value)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	if len(hosts) > MaxApplicationHosts {
+		return nil, fmt.Errorf("there can be at most %d", MaxApplicationHosts)
+	}
+	return hosts, nil
+}
+
+// CanSignInApplications reports whether applications can send people to a public address to sign in: with TLS, or on
+// the own machine.
+func CanSignInApplications(publicOrigin string) bool {
+	parsed, err := url.Parse(publicOrigin)
+	return err == nil && (parsed.Scheme == "https" && parsed.Host != "" || parsed.Scheme == "http" && IsLocalhost(parsed.Hostname()))
+}
+
+func applicationHosts(getenv func(string) string, publicOrigin string) ([]string, error) {
+	const name = "PLOTGRES_MCP_APPLICATION_HOSTS"
+	switch value := getenv(name); value {
+	case "":
+		return nil, nil
+	case "none":
+		return []string{}, nil
+	default:
+		hosts, err := ApplicationHosts(strings.Split(value, ","))
+		if err != nil {
+			return nil, fmt.Errorf("%s must be none, or a comma-separated list of hosts: %w", name, err)
+		}
+		if !CanSignInApplications(publicOrigin) {
+			return nil, fmt.Errorf("%s needs PLOTGRES_PUBLIC_URL with https://", name)
+		}
+		return hosts, nil
+	}
+}
+
+func api(getenv func(string) string, publicOrigin string) (a API, err error) {
+	if a.ApplicationHosts, err = applicationHosts(getenv, publicOrigin); err != nil {
+		return a, err
+	}
 	if a.Tokens, err = choice(getenv, "PLOTGRES_API_TOKENS"); err != nil {
 		return a, err
 	}

@@ -132,6 +132,7 @@ func (q Question) For(level access.Level) Question {
 	q.Access = level
 	if !level.Allows(q.Kind.Editing()) {
 		q.SQL, q.Definition = nil, nil
+		q.Visualization.Columns = withoutBrokenLinks(q.Visualization.Columns)
 	}
 	if !level.Allows(access.Explore) { // The names of tables are not for everybody.
 		q.Parameters = slices.Clone(q.Parameters)
@@ -214,7 +215,8 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	withOptional := map[string]string{}
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
 		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
-		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
+		q.Parameters = []parameters.Parameter{}
+		q.Visualization.Series, q.Visualization.Goals, q.Visualization.Columns = []Series{}, []Goal{}, []Column{}
 		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		found[q.ID] = q
 		if optional != nil {
@@ -261,7 +263,13 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 			}
 		}
 	}
-	return found, findSeries(ctx, db, ids, found)
+	if err := findSeries(ctx, db, ids, found); err != nil {
+		return nil, err
+	}
+	if err := findGoals(ctx, db, ids, found); err != nil {
+		return nil, err
+	}
+	return found, findColumns(ctx, db, ids, found)
 }
 
 // Open returns a question that the user may see and run, and their level on its
@@ -630,6 +638,50 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 	return copied, nil
 }
 
+// Duplicate saves a question once more for the current user, in a folder or, with nil, in their personal one. The copy has a
+// name that tells it apart, and neither a schedule nor alerts. It leaves out lists of values from questions that the user
+// cannot see, and returns how many. The caller has locked the question, and checked that the user may change it.
+func Duplicate(ctx context.Context, tx pgx.Tx, id string, folderID *string) (copied string, lists int, err error) {
+	user := server.CurrentUser(ctx)
+	q, _, err := findWith(ctx, tx, user, id, func(q Question) access.Level { return q.Kind.Editing() })
+	if err != nil {
+		return "", 0, err
+	}
+	for i, p := range q.Parameters {
+		if p.Choices == nil || p.Choices.From != parameters.FromQuestion || p.Choices.QuestionID == "" {
+			continue
+		}
+		if _, _, err := Open(ctx, tx, user, p.Choices.QuestionID); errors.Is(err, access.ErrNotFound) {
+			q.Parameters[i].Choices = nil
+			lists++
+		} else if err != nil {
+			return "", 0, err
+		}
+	}
+	// A name that is as long as allowed has no room for more.
+	name := []rune(q.Name)
+	in := input{ConnectionID: q.Connection.ID, Name: string(name[:min(len(name), 190)]) + " (copy)", Description: q.Description, Kind: q.Kind, SQL: q.SQL,
+		Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization, FolderID: library.Personal}
+	if folderID != nil {
+		in.FolderID = *folderID
+	}
+	copied, err = insert(ctx, tx, in)
+	if err == nil {
+		err = writeParts(ctx, tx, copied, in)
+	}
+	if err == nil {
+		err = library.WriteTags(ctx, tx, library.Question, copied, true, q.Tags, nil)
+	}
+	if err == nil {
+		// It can be in a folder of the team, and what it starts from is still private.
+		err = library.CheckReaders(ctx, tx, user, copied)
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("duplicate a question: %w", err)
+	}
+	return copied, lists, nil
+}
+
 // lockForEditing returns a question if the user may change it. It
 // makes other changes wait until the transaction ends.
 func lockForEditing(ctx context.Context, tx pgx.Tx, id string) (Question, error) {
@@ -700,6 +752,9 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			}
 			savedID, err := write(ctx, tx, in)
 			if err != nil {
+				return err
+			}
+			if err := checkLinks(ctx, tx, savedID, in.Visualization.Columns); err != nil {
 				return err
 			}
 			if err := writeParts(ctx, tx, savedID, in); err != nil {

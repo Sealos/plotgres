@@ -8,10 +8,11 @@ An administrator opens **Settings**, then **API and MCP server**:
 
 - **Allow access tokens** turns on the API.
 - **Allow the MCP server** also lets [AI applications](#the-mcp-server) use Plotgres. It is a switch of its own, and needs the first one.
+- **Applications that people connect by signing in** are the hosts of [applications that need no token](#connect-by-signing-in). At first there are none.
 - **Longest time of a token** is after how many days a new token expires at the latest. At first it is 90.
 - **Pause tokens after days without a sign-in** is for [people who leave](#when-people-leave). At first it is 30.
 
-To decide it outside of Plotgres, set [`PLOTGRES_API_TOKENS`, `PLOTGRES_MCP`, `PLOTGRES_API_TOKEN_MAX_DAYS` and `PLOTGRES_API_TOKEN_SIGN_IN_DAYS`](configuration.md#all-settings). Then it cannot be changed in the app.
+To decide it outside of Plotgres, set [`PLOTGRES_API_TOKENS`, `PLOTGRES_MCP`, `PLOTGRES_MCP_APPLICATION_HOSTS`, `PLOTGRES_API_TOKEN_MAX_DAYS` and `PLOTGRES_API_TOKEN_SIGN_IN_DAYS`](configuration.md#all-settings). Then it cannot be changed in the app.
 
 ## Make a token
 
@@ -141,13 +142,13 @@ curl --fail-with-body --header "Authorization: Bearer $TOKEN" --json '{
     "name": "Sales", "folder_id": "personal",
     "filters": [{"name": "since", "label": "Since", "type": "date", "default_value": "2026-01-01"}],
     "cards": [
-      {"text": "Revenue of each month."},
+      {"text": "## Revenue\nOf each month. [How we count](https://example.com/revenue)"},
       {"question_id": "9d2b1c1e-5a57-4b0f-8a3e-0f1f6d3c2b1a", "width": "full", "parameters": {"since": "since"}}
     ]}' \
   "$PLOTGRES/api/v1/dashboards"
 ```
 
-The answer has the `url` of its page, its `version` and the `id` of each card. A change needs the version that you read, and has only what should change: `add_cards`, `change_cards`, `remove_cards`, `order_cards`, `set_filters`, `remove_filters` and the rest. If somebody else changed it meanwhile, the answer is 409 `version_conflict`: read it again.
+The answer has the `url` of its page, its `version` and the `id` of each card. A change needs the version that you read, and has only what should change: `add_cards`, `change_cards`, `remove_cards`, `order_cards`, `set_filters`, `remove_filters` and the rest. `tabs` names the tabs of a dashboard, if it needs any, and each card says its `tab`. If somebody else changed it meanwhile, the answer is 409 `version_conflict`: read it again.
 
 A new question or dashboard needs a `folder_id`: `personal`, or a folder from `GET /folders`, where others see it. Without one, the answer is 422 `folder_required`. If the server has no [`PLOTGRES_PUBLIC_URL`](configuration.md#all-settings), `url` is only the path of the page.
 
@@ -197,7 +198,40 @@ A new question or dashboard needs a `folder_id`: `personal`, or a folder from `G
 
 AI applications that speak the [Model Context Protocol](https://modelcontextprotocol.io) can look for questions and run them. If the token allows it, they also write SQL, and build questions and dashboards for you: "Make a dashboard with the sales of this year by country."
 
-The address is that of your Plotgres with `/api/mcp`, with the same tokens. While the MCP server is on, **your account** shows it under **Connect an AI application**, with everything to copy. Right after you made a token, it is filled in. For Claude Code it is one command: `claude mcp add --transport http plotgres https://plotgres.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"`. The token then stays in the history of your shell. In bash and zsh, this avoids it: `read -rs TOKEN && claude mcp add --transport http plotgres https://plotgres.example.com/api/mcp --header "Authorization: Bearer $TOKEN"`. Run it, paste the token, which stays invisible, and press Enter. Claude Code keeps the token in its configuration in both cases.
+The address is that of your Plotgres with `/api/mcp`. An application connects in one of two ways: [you sign in](#connect-by-signing-in), or you [give it a token](#connect-with-a-token).
+
+### Connect by signing in
+
+You enter only the address in the application. It opens Plotgres in your browser, you sign in as always, and see which application asks. Then you choose what it may do and when that ends, and enter your password if you have one. This works with every way to sign in.
+
+An administrator has to allow it first, in the settings under **API and MCP server**: in **Applications that people connect by signing in**, enter the hosts of the applications, one in each line.
+
+| Application | Host |
+|---|---|
+| Claude on the web, on phones and for the desktop, and Claude Code | `claude.ai` |
+| Visual Studio Code | `vscode.dev` |
+
+- **For another one, try to connect it.** The page then says which host is missing. If it says that Plotgres does not know the application, it can only register itself in an older way, which Plotgres does not offer. Use a token for it.
+- **Enter only hosts that you trust**, and none where everybody can put files. The host decides what its applications are called.
+- Plotgres needs `PLOTGRES_PUBLIC_URL` with `https://` for this, and has to reach these hosts on port 443, not through an HTTP proxy. It asks them only what an application is.
+
+For Claude, add a custom connector with the address. For Claude Code, run `claude mcp add --transport http plotgres https://plotgres.example.com/api/mcp`, then enter `/mcp` in Claude Code and choose `plotgres`.
+
+**Applications in the cloud must reach your Plotgres from the internet.** Claude on the web, on phones and for the desktop is one: its requests come from the servers of Anthropic, and not from your computer. If your Plotgres is inside a company network, only applications on a computer there can connect, such as Claude Code. To let the cloud in and nothing else, open only [these addresses](reverse-proxy.md#applications-in-the-cloud).
+
+**What you allowed is an access token of yours**, with the name of the application:
+
+- It is in your account under **Access tokens**, where you can revoke it. Administrators see it in the settings, and can revoke it too.
+- Everything about tokens holds for it: [it does no more than you can](#make-a-token), [pauses](#when-people-leave), ends when your password changes, and is in the history. It works only for the MCP server, and not for the API.
+- It ends on the day that you chose. Then connect the application again.
+- It stops when an administrator removes the host. If the host comes back soon, it goes on.
+- If you disconnect it in the application, it is still in your account. Revoke it there.
+
+**Only agree if you just started this in the application.** Somebody can send you a link that opens this page. For an application on your computer, Plotgres cannot tell which program it is: any of them can say that it is Claude Code.
+
+### Connect with a token
+
+While the MCP server is on, **your account** shows it under **Connect an AI application**, with everything to copy. Right after you made a token, it is filled in. For Claude Code it is one command: `claude mcp add --transport http plotgres https://plotgres.example.com/api/mcp --header "Authorization: Bearer YOUR_TOKEN"`. The token then stays in the history of your shell. In bash and zsh, this avoids it: `read -rs TOKEN && claude mcp add --transport http plotgres https://plotgres.example.com/api/mcp --header "Authorization: Bearer $TOKEN"`. Run it, paste the token, which stays invisible, and press Enter. Claude Code keeps the token in its configuration in both cases.
 
 Many other applications take a configuration such as this:
 
@@ -217,8 +251,10 @@ The form of this file is another one in some applications. What they need is the
 
 **Who cannot connect:**
 
-- Applications that only offer to sign in with OAuth. Plotgres does not have that yet.
+- Applications that only offer to sign in, if an administrator did not [allow their host](#connect-by-signing-in), or if they need the older way to register themselves.
 - Applications in the cloud, if your Plotgres has an address inside of a company network. They cannot reach it. An application on your computer can, if your browser can.
+
+### Its tools
 
 | Tool | Scope | What it does |
 |---|---|---|
@@ -232,7 +268,7 @@ The form of this file is another one in some applications. What they need is the
 | `try_question` | `sql:run` | Runs a question that is not saved, and checks whether its chart fits |
 | `create_question` | `library:write` and `sql:run` | Saves a question, in SQL or without |
 | `change_question` | `library:write`, for what it asks also `sql:run` | Changes a question |
-| `create_dashboard`, `change_dashboard` | `library:write` | Saves or changes a dashboard, with cards, texts and filters |
+| `create_dashboard`, `change_dashboard` | `library:write` | Saves or changes a dashboard, with cards, texts, filters and tabs |
 | `create_folder`, `move_items` | `library:write` | Makes a folder, and moves questions and dashboards |
 | `schedule_question` | `schedule:write` | Runs a question on a schedule |
 | `create_alert` | `schedule:write` | Makes an alert that tells only you |

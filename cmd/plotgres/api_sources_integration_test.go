@@ -270,6 +270,12 @@ func TestSourcesStayPrivate(t *testing.T) {
 	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("question", reader))).wantError(http.StatusConflict, "reads_private")
 	owner.send("POST", "/api/library/restore", these(ref("question", private))).want(http.StatusNoContent)
 
+	// A copy of a dashboard brings its questions along, and follows the same rule.
+	board := owner.send("POST", "/api/dashboards", object{"name": "Counts", "folder_id": library.Personal, "cards": []object{cardFor(reader)}}).want(http.StatusCreated).id()
+	copied := object{"name": "Copy", "folder_id": library.Top, "with_questions": true}
+	owner.send("POST", "/api/dashboards/"+board+"/copy", copied).wantError(http.StatusConflict, "reads_private")
+	owner.send("POST", "/api/dashboards/"+board+"/copy", with(copied, "folder_id", library.Personal)).want(http.StatusCreated)
+
 	// Both together can go.
 	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("question", reader), ref("question", private))).want(http.StatusNoContent)
 	colleague.runAt("/api/questions/"+reader+"/run", object{})

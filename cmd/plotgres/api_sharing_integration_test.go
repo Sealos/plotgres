@@ -372,9 +372,9 @@ func TestPublicAnswersContainNothingElse(t *testing.T) {
 	}
 	// Every field is listed, so that another one needs a decision here too.
 	for what, got := range map[string][2]string{
-		"dashboard": {fields(dashboard), "cards description embed_origins filters name refresh_seconds version"},
+		"dashboard": {fields(dashboard), "cards description embed_origins filters name refresh_seconds tabs version"},
 		"card":      {fields(cards[0]), "filters height key kind title visualization width x y"},
-		"text":      {fields(cards[1]), "body filters height key kind title width x y"},
+		"text":      {fields(cards[1]), "body filters format height key kind title width x y"},
 		"filter":    {fields(dashboard["filters"].([]any)[0].(object)), "default_value label name required type"},
 	} {
 		if got[0] != got[1] {

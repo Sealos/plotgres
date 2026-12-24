@@ -1,0 +1,64 @@
+import type { IconName } from "../ui";
+
+/**
+ * What the web app has to know of a kind of visualization. Everything that differs between them, except how they are drawn, is
+ * here, and nothing else lists them. internal/questions/kinds.go is the same for the server, and kinds.json has the
+ * facts that the tests of both check. docs/development.md says how to add one.
+ */
+export interface Kind {
+  name: string;
+  /** Below its icon, where there is little room. */
+  short: string;
+  icon: IconName;
+  /** What the button back from the table calls it. */
+  drawnAs: string;
+  /** What its `x` is called. Undefined if it has none. */
+  places: string | undefined;
+  /** What the column is called that splits its values. Undefined if none can. */
+  groups: string | undefined;
+  /** Whether it shows another number to compare with. */
+  compares: boolean;
+  /** Whether the values are along a vertical axis, which can have goals. */
+  axes: boolean;
+  /** Whether its marks are lengths or areas, which start at zero to be compared. */
+  fromZero: boolean;
+  stacks: boolean;
+  /** Whether some of its series can be drawn as lines instead. */
+  lines: boolean;
+  /** Whether some of its series can have a vertical axis of their own, on the right. */
+  secondAxis: boolean;
+  /** Whether its cells can be shaded by their value. */
+  shades: boolean;
+  /** Whether its places have an order, so that dates among them make a time series of it. */
+  inOrder: boolean;
+  /** When several rows can end up in one place: always, only with groups, or never because each row has a mark of its own. */
+  combines: "always" | "grouped" | "never";
+  totals: boolean;
+  /** How many series are drawn at most. With groups, a kind with axes draws one. */
+  series: number;
+}
+
+/** Those that can be told apart by their colour. */
+const drawnSeries = 8;
+
+const chart = { drawnAs: "chart", places: "Horizontal axis", groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
+
+/** In the order in which people choose them. */
+export const kinds = {
+  table: { ...chart, name: "Table", short: "Table", icon: "table", drawnAs: "table", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0 },
+  line: { ...chart, name: "Line chart", short: "Line", icon: "chart-line", secondAxis: true },
+  area: { ...chart, name: "Area chart", short: "Area", icon: "chart-area", fromZero: true, stacks: true, secondAxis: true },
+  bar: { ...chart, name: "Bar chart", short: "Bar", icon: "chart-bar", fromZero: true, stacks: true, lines: true, secondAxis: true },
+  pie: { ...chart, name: "Pie chart", short: "Pie", icon: "chart-pie", places: "Slices", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
+  scatter: { ...chart, name: "Scatter chart", short: "Scatter", icon: "chart-scatter", combines: "never" },
+  kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1 },
+  pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },
+} as const satisfies Record<string, Kind>;
+
+export type VisualizationType = keyof typeof kinds;
+/** A table shows the result as it is. Everything else is a chart. */
+export type ChartType = Exclude<VisualizationType, "table">;
+
+export const kindOf = (type: VisualizationType): Kind => kinds[type];
+export const visualizationTypes = Object.keys(kinds) as readonly VisualizationType[];
+export const chartTypes = visualizationTypes.filter((type) => type !== "table");

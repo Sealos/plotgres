@@ -240,6 +240,7 @@ func TestAServiceTokenGetsNothingFromGroups(t *testing.T) {
 	service := a.service("Service", "editor", allScopes)
 	a.exec("INSERT INTO plotgres.users (id, email, name, role, last_sign_in_at) VALUES ($1, 'twin@example.com', 'Twin', 'editor', now() - interval '300 days')", service.id)
 	a.inGroup(connection, &person{a: a, id: service.id}, access.SQL)
+	a.inPeopleGroup(connection, &person{a: a, id: service.id}, access.SQL)
 	if listed := service.send("GET", "/api/v1/connections", nil).want(http.StatusOK).decode()["connections"].([]any); len(listed) != 0 {
 		t.Errorf("the service token has %v", listed)
 	}

@@ -297,6 +297,22 @@ describe("unsaved changes of a dashboard", () => {
     expect(draftNames("u1")).toEqual([]);
   });
 
+  it("says which filters do nothing any more when it is saved as a new one", async () => {
+    const parameter = { name: "city", label: "", type: "text", default_value: null, required: false } as const;
+    const created = { id: "d2", name: "Mine", description: "", refresh_seconds: null, version: 1, filters: [], cards: [], tags: [], updated_at: "" };
+    const filter = { name: "city", label: "City", type: "text", default_value: null, locked: false };
+    sessionStorage.setItem("plotgres.draft.u1.dashboard.gone", JSON.stringify({ version: 1, details: { name: "Mine", description: "", refresh_seconds: null, filters: [filter] },
+      cards: [{ key: "c", kind: "question", status: "ready", title: "", question: testQuestion({ parameters: [parameter] }), mappings: [{ parameter: "city", filter: "city" }], place: { x: 0, y: 0, width: 6, height: 4 } }] }));
+    const { sent } = start("/dashboards", {
+      "GET /api/questions/q1": () => Response.json(testQuestion({ version: 4 })),
+      "POST /api/dashboards": () => Response.json(created, { status: 201 }),
+      "GET /api/dashboards/d2": () => Response.json(created),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Save as a new dashboard" }));
+    expect((await screen.findAllByText(/because its question changed: City on Orders\./)).length).toBeGreaterThan(0);
+    expect(sent("POST /api/dashboards")).toMatchObject([{ cards: [{ question_id: "q1", mappings: [] }] }]);
+  });
+
   it("can be copied by someone who may not edit any more, also from the list", async () => {
     const { state, router } = start("/dashboards/d1/edit");
     await rename("Mine");

@@ -22,7 +22,7 @@ async function otherSite(content: () => string) {
 /** What an editor made to share: a chart, a table and a text, with a filter. */
 async function sales(library: Library) {
   const connection = await library.connection();
-  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", visualization: { ...chart("line", "month", "revenue").visualization, goals: [{ label: "Target", value: 100_000 }] } });
   const cities = await library.question(connection, "select country, count(*) as customers from customers where country = coalesce({{country}}, country) group by 1 order by 2 desc, 1 limit 5", {
     name: "Customers by country", parameters: [{ name: "country", label: "", type: "text", default_value: null, required: false }],
   });
@@ -112,7 +112,7 @@ test.describe("as an editor", () => {
     });
     await visitor.goto(address);
     await expect(visitor.getByRole("heading", { name: dashboard.name })).toBeVisible();
-    await expect(card(visitor, "Revenue by month").getByRole("img")).toBeVisible();
+    await expect(card(visitor, "Revenue by month").getByRole("img", { name: /Target: 100,000/ })).toBeVisible();
     await expect(card(visitor, "Customers by country").getByRole("gridcell").first()).toBeVisible();
     await expect(visitor.getByRole("navigation")).toHaveCount(0);
     await expect(visitor.getByRole("link")).toHaveCount(0);
@@ -138,6 +138,79 @@ test.describe("as an editor", () => {
     await visitor.reload();
     await expect(visitor.getByRole("heading", { name: "This link does not work" })).toBeVisible();
     await screenshot(visitor, "shared-gone");
+    await context.close();
+  });
+
+  test("tabs and formatted texts through a public link, which the owner of the dashboard withdraws", async ({ page, browser, library, browserErrors }) => {
+    browserErrors.expect(/status of 404/);
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const question = await library.question(await library.connection(), "select 7 as seven");
+    // The administrator makes a link for the dashboard of the editor.
+    const mine = await (await page.request.post("/api/dashboards", { data: { name: unique("Tabs"), tabs: [{ name: "Numbers" }, { name: "About" }], cards: [
+      { kind: "question", question_id: question.id, title: "Seven", tab: "Numbers", x: 0, y: 0, width: 6, height: 4 },
+      { kind: "text", title: "", body: "# About\nSee **our** [handbook](https://example.com/handbook).\n\n- one\n- two", tab: "About", x: 0, y: 0, width: 6, height: 4 },
+    ] } })).json() as { id: string; name: string };
+    const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${mine.id}/share-links`, {});
+
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    await visitor.goto(`/shared#${token}`);
+    await expect(card(visitor, "Seven").getByText("7", { exact: true })).toBeVisible();
+    await visitor.getByRole("tab", { name: "Numbers" }).focus();
+    await visitor.keyboard.press("ArrowRight");
+    await expect(visitor.getByRole("heading", { name: "About" })).toBeVisible();
+    const link = visitor.getByRole("link", { name: "handbook" });
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await screenshot(visitor, "shared-tabs");
+    await visitor.reload();
+    await expect(link).toBeVisible();
+    await expectAccessible(visitor, async () => { await expect(link).toBeVisible(); });
+
+    await page.goto(`/dashboards/${mine.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Withdraw the link/ }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("made it.");
+    await page.getByRole("button", { name: "Withdraw link" }).click();
+    await expect(page.getByText("The link does not work any more.").first()).toBeVisible();
+    await visitor.reload();
+    await expect(visitor.getByRole("heading", { name: "This link does not work" })).toBeVisible();
+    await context.close();
+  });
+
+  test("visitors see a table with its settings, without what is hidden and without links into Plotgres", async ({ browser, library }) => {
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const { connection, dashboard: target } = await sales(library);
+    const column = (name: string, changes: object = {}) => ({ column: name, ...changes });
+    const question = await library.question(connection, "select id, name, email, country, id * 100.5 as total from customers order by id limit 10", {
+      visualization: { type: "table", columns: [
+        column("total", { label: "Total", number_prefix: "€", decimals: 2, colors: [{ operator: "less", value: "500", color: "red" }] }),
+        column("name", { link: { kind: "url", url: "https://crm.example/customers/{{id}}" } }),
+        column("country", { link: { kind: "dashboard", dashboard_id: target.id, filters: [{ filter_id: target.filters[0]?.id, column: "country" }] } }),
+        column("email", { hidden: true }),
+        column("id", { hidden: true }),
+      ] },
+    });
+    const dashboard = await library.dashboard([{ question, title: "Customers", width: 12, height: 6 }], { name: unique("Customers") });
+    const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    await visitor.goto(`/shared#${token}`);
+    await expect(visitor.getByRole("gridcell", { name: "€100.50" })).toBeVisible();
+    await expect(visitor.getByRole("columnheader", { name: /^(Total|name|country)/ })).toHaveCount(3);
+    await expect(visitor.getByRole("columnheader", { name: /^(id|email)/ })).toHaveCount(0);
+    const links = visitor.getByRole("gridcell").getByRole("link");
+    await expect(links).toHaveCount(10);
+    await expect(links.first()).toHaveAttribute("href", "https://crm.example/customers/1");
+    // What the page got, which tests of the server look at more closely.
+    const headers = { "Plotgres-Link": token };
+    const shown = await context.request.get("/api/public/dashboard", { headers });
+    const { version, cards } = (await shown.json()) as { version: number; cards: { key: string }[] };
+    const rows = await context.request.post(`/api/public/cards/${cards[0]?.key ?? ""}/run`, { headers, data: { version, filters: {} } });
+    const all = `${await shown.text()}\n${await rows.text()}`;
+    expect(all).toContain("€");
+    expect(all).not.toContain(target.id);
+    expect(all).not.toContain("@");
+    await screenshot(visitor, "table-shared");
     await context.close();
   });
 
@@ -189,7 +262,7 @@ async function joined(library: Library, more: readonly string[] = []) {
   await Promise.all(links.map(({ id }) => library.send("DELETE", `/api/share-links/${id}`)));
   const connection = await library.connection({ default_access: "sql" });
   const orders = await library.question(connection, "select o.id, c.name from orders o left join customers c on c.id = o.customer_id order by o.id limit 5", { name: "Newest orders" });
-  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", visualization: { ...chart("line", "month", "revenue").visualization, goals: [{ label: "Target", value: 100_000 }] } });
   const others = await Promise.all(more.map((sql) => library.question(connection, sql, { name: "Something else" })));
   const dashboard = await library.dashboard([
     { question: orders, width: 6, height: 5 },

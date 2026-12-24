@@ -41,6 +41,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/dashboards", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/copy", Access: server.Editor, Handler: http.HandlerFunc(s.copy)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfQuestion)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfDashboard)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/audience", Access: server.Editor, Handler: http.HandlerFunc(s.listBlind)},
@@ -72,7 +73,9 @@ type Summary struct {
 type body struct {
 	Summary
 	Filters []filterBody `json:"filters"`
-	Cards   []cardBody   `json:"cards"`
+	// Tabs are there for everybody who may open the dashboard, as its name is.
+	Tabs  []tab      `json:"tabs"`
+	Cards []cardBody `json:"cards"` // in reading order
 	// Ask has the names of administrators if the person has no access to a card.
 	Ask []string `json:"ask,omitempty"`
 }
@@ -133,8 +136,12 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 	if err != nil {
 		return body{}, err
 	}
+	tabs, err := findTabs(ctx, tx, id)
+	if err != nil {
+		return body{}, err
+	}
 	filters, err := showFilters(ctx, tx, user, id, shown)
-	b := body{Summary: found[0], Filters: filters, Cards: shown}
+	b := body{Summary: found[0], Filters: filters, Tabs: tabs, Cards: shown}
 	if err == nil && slices.ContainsFunc(shown, func(c cardBody) bool { return c.Status == statusNoAccess }) {
 		b.Ask, err = whomToAsk(ctx, tx)
 	}
@@ -165,8 +172,10 @@ type input struct {
 	// Filters stay as they are if they are left out.
 	Filters *[]filter `json:"filters"`
 	// KnownFilters are the IDs of those that the editor had seen. Without it, none is removed.
-	KnownFilters []string    `json:"known_filters"`
-	Cards        []cardInput `json:"cards"`
+	KnownFilters []string `json:"known_filters"`
+	// Tabs are all of them, in their order. They stay as they are if they are left out.
+	Tabs  *[]tab      `json:"tabs"`
+	Cards []cardInput `json:"cards"`
 	// FolderID is where a new dashboard goes, or empty for the folder at the top. It is ignored for others.
 	FolderID string `json:"folder_id"`
 	// Tags stay as they are if they are left out.
@@ -175,6 +184,11 @@ type input struct {
 	KnownTags []string `json:"known_tags"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
+
+	// tabs are those after the change, for programs whose cards get places.
+	tabs []tab
+	// keepsMappings is for a copy: a filter that stopped to fit its card goes along, so that the card says it there too.
+	keepsMappings bool
 }
 
 func (in *input) validate() error {
@@ -199,6 +213,11 @@ func (in *input) validate() error {
 	}
 	if in.Filters != nil {
 		if err := validateFilters(*in.Filters); err != nil {
+			return err
+		}
+	}
+	if in.Tabs != nil {
+		if err := validateTabs(*in.Tabs); err != nil {
 			return err
 		}
 	}
@@ -296,8 +315,15 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 		if err != nil {
 			return err
 		}
-		ids, err := writeCards(ctx, tx, user, id, in.Cards)
+		tabs, err := writeTabs(ctx, tx, id, in.Tabs)
 		if err != nil {
+			return err
+		}
+		ids, err := writeCards(ctx, tx, user, id, in.Cards, tabs)
+		if err != nil {
+			return err
+		}
+		if err := removeTabs(ctx, tx, id, tabs); err != nil {
 			return err
 		}
 		if err := lockQuestions(ctx, tx, id); err != nil {

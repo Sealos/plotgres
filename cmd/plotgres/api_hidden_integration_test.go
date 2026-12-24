@@ -106,11 +106,12 @@ var quietRoutes = map[string]quiet{
 	"POST /api/questions/{id}/alerts/test":               {hidden: one("question", "/api/questions/ID/alerts/test", object{"condition": object{"kind": "rows"}})},
 	"POST /api/questions/{id}/parameters/{name}/choices": {hidden: one("question", "/api/questions/ID/parameters/city/choices", object{})},
 
-	"GET /api/dashboards":         {lists: []string{"/api/dashboards"}},
-	"POST /api/dashboards":        {hidden: one("question", "/api/dashboards", object{"name": "New", "cards": []object{cardFor("ID")}})},
-	"GET /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", nil), own: []string{"/api/dashboards/{dashboard}"}},
-	"PUT /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", object{"name": "New", "version": 7, "cards": []any{}})},
-	"DELETE /api/dashboards/{id}": {hidden: one("dashboard", "/api/dashboards/ID", nil)},
+	"GET /api/dashboards":            {lists: []string{"/api/dashboards"}},
+	"POST /api/dashboards":           {hidden: one("question", "/api/dashboards", object{"name": "New", "cards": []object{cardFor("ID")}})},
+	"GET /api/dashboards/{id}":       {hidden: one("dashboard", "/api/dashboards/ID", nil), own: []string{"/api/dashboards/{dashboard}"}},
+	"PUT /api/dashboards/{id}":       {hidden: one("dashboard", "/api/dashboards/ID", object{"name": "New", "version": 7, "cards": []any{}})},
+	"POST /api/dashboards/{id}/copy": {hidden: one("dashboard", "/api/dashboards/ID/copy", object{"name": "New", "folder_id": library.Personal})},
+	"DELETE /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {hidden: []naming{
 		{"dashboard", "/api/dashboards/ID/cards/{card}/run", object{}},
 		{"card", "/api/dashboards/{dashboard}/cards/ID/run", object{}},
@@ -148,6 +149,7 @@ var quietRoutes = map[string]quiet{
 	"POST /api/reports/{id}/pause":  {hidden: one("report", "/api/reports/ID/pause", nil)},
 	"POST /api/reports/{id}/resume": {hidden: one("report", "/api/reports/ID/resume", nil)},
 	"GET /api/slack/channels":       {not: "It has the names of channels, which administrators choose."},
+	"GET /api/webhooks/names":       {not: "It has the names of webhooks, which administrators choose."},
 
 	"POST /api/library/move": {hidden: append(both("/api/library/move", object{"folder_id": library.Top}),
 		naming{"dashboard", "/api/library/move", object{"items": []object{ref("dashboard", "ID")}, "folder_id": library.Top, "with_questions": true}})},
@@ -167,6 +169,8 @@ var quietRoutes = map[string]quiet{
 	"GET /api/account/tokens":         {not: oneself},
 	"POST /api/account/tokens":        {not: oneself},
 	"DELETE /api/account/tokens/{id}": {not: oneself},
+	"POST /api/oauth/check":           {not: oneself},
+	"POST /api/oauth/agree":           {not: oneself},
 
 	"GET /api/v1/connections":             {lists: []string{"/api/v1/connections"}},
 	"GET /api/v1/connections/{id}/schema": {not: onlyConnection},

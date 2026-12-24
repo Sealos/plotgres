@@ -10,8 +10,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
-| **Group** | A group at a provider. Administrators, or the settings of the server, say what it gives: a role, and access levels on connections. |
-| **Delivery** | A message to a person or to a channel of Slack, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
+| **Group** | People who get the same. One that is **made in Plotgres** has the people that administrators put into it, and gives access levels on connections. One **at a provider** has the people that the provider names, and administrators, or the settings of the server, say what it gives: a role, and access levels. |
+| **Delivery** | A message to a person, to a channel of Slack or Microsoft Teams, or to a webhook, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
 | **Connection** | A PostgreSQL database Plotgres can query, with its credentials and limits. |
 | **Access level** | What a user may do with a connection: `none`, `view`, `explore` or `sql`. Each level includes the previous ones. |
 | **Grant** | An access level given to one user on one connection, by an administrator. Overrides the connection's default level. What a group gives is no grant. |
@@ -20,7 +20,9 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Source** of a built question | The table that it starts from, or another question that it **reads** like a table. |
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
+| **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
 | **Dashboard** | An arrangement of cards. |
+| **Tab** | A page of a dashboard with cards of its own. Filters are for all of them. |
 | **Library** | All questions and dashboards, in folders. |
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
 | **Personal folder** | What only its owner and administrators can see. Everyone who may create something has one. |
@@ -56,12 +58,15 @@ erDiagram
     GROUP }o--o{ CONNECTION : "gives access to"
     USER ||--o{ PASSWORD_RESET_LINK : "asks for"
     USER ||--o{ DELIVERY : "is told by"
+    USER }o--o{ GROUP : "is in"
     USER ||--o{ GRANT : receives
     CONNECTION ||--o{ GRANT : restricts
     CONNECTION ||--o{ QUESTION : answers
     QUESTION ||--o{ PARAMETER : declares
     QUESTION ||--|| VISUALIZATION : "drawn as"
     DASHBOARD ||--o{ CARD : contains
+    DASHBOARD ||--o{ TAB : "is divided into"
+    TAB |o--o{ CARD : has
     FOLDER |o--o{ FOLDER : contains
     FOLDER ||--o{ QUESTION : holds
     FOLDER ||--o{ DASHBOARD : holds
@@ -92,10 +97,14 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `delivery_pauses` | channel, until |
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
+| `webhooks` | channel (`teams` or `webhook`) and name (unique together, case-insensitive), address_ciphertext, address_key_id, secret_ciphertext, secret_key_id (null for Teams), created_at, updated_at. Alerts, reports and deliveries refer to them by the name |
 | `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at, groups_read_at, group_count, groups_problem, groups_ended_by_password. One for each user and issuer |
 | `group_mappings` | provider, group_name (unique together), role (or null), role_from_environment |
 | `group_mapping_access` | mapping_id, connection_id, access (never `none`) |
+| `people_groups` | name (unique, case-insensitive). The groups that were made in Plotgres |
+| `people_group_members` | group_id, user_id |
+| `people_group_access` | group_id, connection_id, access (never `none`) |
 | `role_holds` | user_id, issuer, subject, mapping_id. Groups that gave a role and ended without the provider saying that the person left them. A lower role from there goes on |
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
@@ -116,10 +125,15 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `builder_filters` | question_id, position, group_number, source_alias, column_name, formula_name, json_path, json_type, operator, parameter_name, json_lenient |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
-| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
-| `visualization_series` | question_id, position, column_name, label, color |
+| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading |
+| `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
+| `visualization_goals` | question_id, position, label, value or column_name, right_axis |
+| `visualization_columns` | question_id, position, column_name (unique together with the question), label, hidden, width, number_style, decimals, number_prefix, number_suffix, date_style, link_kind (`none`, `url` or `dashboard`), link_url, link_dashboard_id. How the table of a question shows a column |
+| `visualization_column_filters` | question_id, column_position, position, filter_id, value_column. The filters that a link to a dashboard sets |
+| `visualization_column_colors` | question_id, column_position, position, operator, value, color |
 | `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
-| `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
+| `dashboard_tabs` | dashboard_id, name (unique in the dashboard), position |
+| `cards` | dashboard_id, tab_id (null if the dashboard has no tabs), kind (`question` or `text`), question_id, title, body, format (only of a text: `markdown` or `plain`), x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
@@ -127,9 +141,11 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links |
-| `api_tokens` | token_hash, user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
+| `api_tokens` | token_hash (null for an application), application_host (only of an application for which its person signed in), user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
 | `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run or schedule:write |
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
+| `api_token_applications` | token_id, client_id, code_hash, code_expires_at, code_used_at, code_challenge, redirect_uri, access_hash, access_expires_at, family_hash, refresh_hash, previous_hash, refreshed_at. Only of applications |
+| `application_hosts` | host, position. Those whose applications people can connect by signing in |
 | `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
@@ -153,6 +169,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 Rules that the schema alone does not express:
 
 - The rows of a pivot table are its `x_column`, and its columns are the values of its `group_column`.
+- A link in a table to a dashboard works only if everybody who may open the question may also open the dashboard: it is in a folder of the team, or both are private to the same person. It also has to have all its filters. Otherwise only those who can edit the question learn that there is one, without its name. See [ADR 29](adr/0029-tables.md).
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
 - A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
@@ -175,6 +192,7 @@ Rules that the schema alone does not express:
 - `query_version` increases when a question asks something else, also because one that it reads does, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
 - The search columns of `questions` and `dashboards` are generated. `sql_search` counts only for people with the level `sql`, because it would tell others what the SQL has.
+- If a dashboard has tabs, each of its cards is on one. The name of a tab is no secret for whoever may open the dashboard. See [ADR 37](adr/0037-richer-dashboards.md).
 - `archived_at` marks what is in the archive. Its schedules, alerts and reports have `suspended_at`, and do not run.
 - What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
 - What questions read makes no circle. If a question that others read is deleted for good, their `source_question_id` is null, and so are the names of a table. See [ADR 32](adr/0032-calculations-and-questions-as-a-source.md).
@@ -184,7 +202,7 @@ Rules that the schema alone does not express:
 
 ## Permissions
 
-The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default. If a group of theirs gives more, it is that. Then it is capped by role:
+The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default. If a group of theirs gives more, of either kind, it is that. Then it is capped by role. See [ADR 33](adr/0033-groups-of-people.md):
 
 | Role | Highest access level | Manages instance |
 |---|---|---|
@@ -222,11 +240,13 @@ The effective access level of a user on a connection is the grant if there is on
 | Add a question to a dashboard | editor with `view` on the question's connection |
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user. A private one its owner or an administrator, for this and everything else |
+| See the names of its tabs | whoever may open the dashboard |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Learn how many people do not see the cards of a dashboard | editor, for the connections with `view`. Only administrators learn who they are |
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
-| List and withdraw public links | the link's creator, or an administrator |
+| List and withdraw public links | the link's creator, an editor who owns the dashboard, or an administrator |
+| Copy a dashboard | editor who may open it. The copy has the cards for whose questions they have `view`, and copies of the questions that they may edit |
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |
@@ -245,7 +265,8 @@ Further rules:
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
-- The token of a person who has no password, cannot use it, or had something from a group after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
+- The token of a person who has no password, cannot use it, or had something from a group at a provider after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
+- What a person allows an application is a token of theirs. It works only at the MCP server, and only while its host is in `application_hosts` or the environment. Until the application fetched it, it is in no list and does not count for the limit of tokens. A person can have 10 of these. If it never does, it is deleted when the next token is made.
 - The default level of a connection and groups do not apply to service tokens.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
 - Cards on a connection that exposes the user's identity are never shown through a public link, because there is no user whose rows they could show. Neither are those of a connection that forbids it.

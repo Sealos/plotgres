@@ -63,6 +63,10 @@ func Check(ctx context.Context, outbox *delivery.Outbox, given []Recipient, what
 // refused has a code for each channel, so that a form can tell them apart.
 func refused(r Recipient) error {
 	switch {
+	case r.Channel == delivery.Teams:
+		return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to "+r.Recipient+" in Teams.")
+	case r.Channel == delivery.Webhook:
+		return server.Invalid("channel_not_allowed", "This Plotgres may not send messages to the webhook "+r.Recipient+".")
 	case r.Channel != delivery.Slack:
 		return server.Invalid("recipient_not_allowed", "This Plotgres may not send messages to "+r.Recipient+".")
 	case r.Recipient == delivery.SlackWebhook:

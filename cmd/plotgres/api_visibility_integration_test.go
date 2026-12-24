@@ -37,8 +37,8 @@ type observer struct {
 	*person
 	role  server.Role
 	grant access.Level // empty for the default of the connection
-	// group is the level that a group at a sign-in provider gives, or empty. Then the role comes from the
-	// group too, and byHand is another one, which must not count.
+	// group is the level that a group gives, or empty. For one at a sign-in provider, the role comes from the
+	// group too, and byHand is another one, which must not count. Without byHand, the group was made in Plotgres.
 	group  access.Level
 	byHand server.Role
 }
@@ -169,6 +169,10 @@ var inGroups = []observer{
 	{role: server.RoleEditor, grant: "", group: access.SQL, byHand: server.RoleViewer},
 	{role: server.RoleEditor, grant: access.SQL, group: access.View, byHand: server.RoleAdministrator},
 	{role: server.RoleAdministrator, grant: access.None, group: access.View, byHand: server.RoleViewer},
+	{role: server.RoleViewer, grant: access.None, group: access.SQL},
+	{role: server.RoleEditor, grant: access.None, group: access.Explore},
+	{role: server.RoleEditor, grant: "", group: access.SQL},
+	{role: server.RoleEditor, grant: access.SQL, group: access.View},
 }
 
 func (c *comparison) build() {
@@ -188,7 +192,9 @@ func (c *comparison) build() {
 		if p.grant != "" {
 			c.grant(c.connection, p.person, p.grant)
 		}
-		if p.group != "" {
+		if p.group != "" && p.byHand == "" {
+			c.inPeopleGroup(c.connection, p.person, p.group)
+		} else if p.group != "" {
 			group := strings.TrimPrefix(c.inGroup(c.connection, p.person, p.group), "/api/groups/")
 			c.exec("UPDATE plotgres.group_mappings SET role = $2 WHERE id = $1", group, p.role)
 			c.exec("UPDATE plotgres.users SET role_by_hand = $2 WHERE id = $1", p.id, p.byHand)
@@ -206,7 +212,7 @@ func (c *comparison) build() {
 							p.id, c.connection, o.id)
 					} else {
 						o.id = insert("INSERT INTO plotgres.dashboards (name, created_by) VALUES ($1, $2) RETURNING id::text", o.name, stranger.id)
-						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, body, title, x, y, width, height) VALUES ($1, 'text', 'Text', '', 0, 0, 6, 4)", o.id)
+						c.exec("INSERT INTO plotgres.cards (dashboard_id, kind, format, body, title, x, y, width, height) VALUES ($1, 'text', 'plain', 'Text', '', 0, 0, 6, 4)", o.id)
 					}
 					owner := stranger.id
 					if where == own {

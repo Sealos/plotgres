@@ -11,6 +11,7 @@ import { useGrantChange } from "../connections/useGrantChange";
 import type { Role } from "../shell/navigation";
 import { Badge, EmptyState, type ListColumn, ListTable } from "../ui";
 import { deciding, describeGroup, useProviderName } from "./groups";
+import { UserGroups } from "./UserGroups";
 import styles from "./users.module.css";
 
 /** What a user may do with each connection, and whether that is its default. */
@@ -73,10 +74,11 @@ export function UserAccess({ user, onRefused }: { user: UserAccount; onRefused: 
       <p>
         {administrator
           ? "Administrators can always do everything, on every connection."
-          : "Each connection has a default access for everyone. Choose another level to make an exception for this user. Groups at a sign-in provider can give more, and the highest counts."}
+          : "Each connection has a default access for everyone. Choose another level to make an exception for this user. Groups can give more, and the highest counts, also if the exception is None."}
         {user.role === "viewer" && " Viewers never get more than View."}
         {!user.active && " While the user is deactivated, none of this applies."}
       </p>
+      <UserGroups user={user} onChanged={connections.reload} />
       <ResourceView resource={connections} loading="Loading the access" failed="The access could not be loaded">
         {({ connections: items }) =>
           items.length === 0 ? (

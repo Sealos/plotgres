@@ -10,12 +10,12 @@ import { draftNames, dropDraft, readDraft, writeDraft } from "../session/drafts"
 import { useSession } from "../session/session";
 import { Button, useToast } from "../ui";
 import { rebase, rebaseFilters, toDashboardInput } from "./cards";
-import { fitted } from "./filters";
+import { fitAll } from "./filters";
 import { type DashboardDraft, dashboardDraftName, dashboardOfDraft, parseDashboardDraft } from "./draft";
 
 /** Everything that a person can have written on a dashboard. */
 const textOf = ({ details, cards }: DashboardDraft) =>
-  [details.name, details.description, ...(details.filters ?? []).map(({ label }) => label), ...cards.map(({ title = "", body = "" }) => [title, body].filter((text) => text !== "").join("\n"))]
+  [details.name, details.description, ...(details.filters ?? []).map(({ label }) => label), ...(details.tabs ?? []).map(({ name }) => name), ...cards.map(({ title = "", body = "" }) => [title, body].filter((text) => text !== "").join("\n"))]
     .filter((text) => text !== "")
     .join("\n\n");
 
@@ -46,14 +46,14 @@ export function UnsavedDashboard({ id }: { id: string }) {
       const kept = all.filter(({ kind, question }) => kind === "text" || (question !== undefined && known.has(question.id)));
       // The questions can have changed since, and a filter that does not fit is refused.
       const filters = rebaseFilters(details, { filters: [] });
-      const fitting = await Promise.all(kept.map((card) => fitted(api, card, filters)));
+      const fitting = await fitAll(api, kept, filters);
       const created = await api.request<Dashboard>("/api/dashboards", { method: "POST", // It could have been private, so it is until somebody shares it.
-        body: toDashboardInput({ ...details, filters, known: [], folder_id: personalFolder }, fitting, 0) });
+        body: toDashboardInput({ ...details, filters, known: [], folder_id: personalFolder }, fitting.cards, 0) });
       dropDraft(user.id, name, draft);
       const lost = cards.length - kept.length;
       const lostTags = noteLostTags(details.tags, created.tags);
       const note = lost === 0 ? "" : ` Without ${lost === 1 ? "a card" : `${String(lost)} cards`} whose question is gone or not yours to see.`;
-      toast("success", `${created.name} was saved as a new dashboard, in your personal folder.${note}${lostTags}`);
+      toast("success", `${created.name} was saved as a new dashboard, in your personal folder.${note}${fitting.note}${lostTags}`);
       await navigate(`/dashboards/${created.id}`);
     } catch (error) {
       toast("error", `The dashboard was not saved. ${describeError(error)}`);

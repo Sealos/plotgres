@@ -505,6 +505,21 @@
   }
 }
 
+/* A screen on the wall. What is hidden is also out of the way of the keyboard. */
+.shell[data-layout="screen"] {
+  display: block;
+
+  > :is(.skip, .rail, .side, .phone),
+  .bar {
+    display: none;
+  }
+
+  .content {
+    padding: 0;
+    border-radius: 0;
+  }
+}
+
 /* With words beside the icons, for whoever does not know these yet. */
 @media (width >= 90rem) {
   .shell[data-words] {

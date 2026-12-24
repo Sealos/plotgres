@@ -25,12 +25,15 @@ interface TokenTableProps {
 const describeOwner = ({ user, role, created_by }: Token) =>
   user !== null ? `Of ${user.name}` : `Service token, ${role === null ? "" : roleNames[role].toLowerCase()}, made by ${created_by?.name ?? "someone who is gone"}`;
 
-const stateOf = ({ expired, paused }: Token, enabled: boolean) => {
+const stateOf = ({ expired, paused, stopped }: Token, enabled: boolean) => {
   if (expired) {
     return <Badge tone="warning">Expired</Badge>;
   }
   if (!enabled) {
     return <Badge>Turned off</Badge>;
+  }
+  if (stopped) {
+    return <Badge tone="warning">Host not allowed</Badge>;
   }
   return paused && <Badge tone="warning">Paused</Badge>;
 };
@@ -51,6 +54,7 @@ export function TokenTable({ label, tokens, path, enabled, isWhole = false, onRe
               <>
                 {token.name} {stateOf(token, enabled)}
                 {isWhole && <span className={styles.detail}>{describeOwner(token)}</span>}
+                {token.application !== null && <span className={styles.detail}>Application of {token.application}, connected {exactTime(token.created_at)}</span>}
                 <span className={styles.detail}>{token.scopes.map(scopeName).join(", ")}</span>
                 {token.grants.length > 0 && <span className={styles.detail}>{token.grants.map(({ connection, access }) => `${connection.name}: ${accessNames[access]}`).join(", ")}</span>}
                 <span className={styles.detail}>{token.expired ? "Expired" : "Expires"} {exactTime(token.expires_at)}</span>
@@ -105,7 +109,7 @@ function RevokeDialog({ token, path, onClose, onRevoked }: { token: Token | unde
       onCancel={close}
       onConfirm={() => { if (token !== undefined) { void revoke(token); } }}
     >
-      It stops working at once, and so does what it runs now. This cannot be undone. Programs that use it need a new one.
+      It stops working at once, and so does what it runs now. This cannot be undone. {token?.application != null ? "To use the application again, connect it again." : "Programs that use it need a new one."}
     </ConfirmDialog>
   );
 }

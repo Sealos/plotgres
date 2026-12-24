@@ -50,27 +50,39 @@ func waysOut(a *api) map[string]func(p *person, connection, group string) {
 	}
 }
 
+// aGroup is a kind of group: how somebody gets into a new one, and how what it gives can end.
+type aGroup struct {
+	in  func(connection string, p *person, level access.Level) string
+	out map[string]func(p *person, connection, group string)
+}
+
+func bothKinds(a *api) map[string]aGroup {
+	return map[string]aGroup{"at a provider": {a.inGroup, waysOut(a)}, "made here": {a.inPeopleGroup, waysOutOfPeopleGroups(a)}}
+}
+
 func TestWhatRunsEndsWithTheGroup(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t, withGroups)
 	a.work()
 	b := a.another()
 	b.work()
-	for how, end := range waysOut(a) {
-		for _, path := range []string{"run", "export"} {
-			person, connection := a.person("Person", server.RoleEditor), a.connection()
-			group := a.inGroup(connection, person, access.SQL)
-			response := person.at(b).start(t.Context(), "POST", "/api/connections/"+connection+"/"+path, object{"sql": "SELECT repeat('x', 9000), pg_sleep(0.05) FROM generate_series(1, 1000)"})
-			if response.StatusCode != http.StatusOK {
-				t.Fatalf("%s: status %d", how, response.StatusCode)
+	for name, kind := range bothKinds(a) {
+		for how, end := range kind.out {
+			for _, path := range []string{"run", "export"} {
+				person, connection := a.person("Person", server.RoleEditor), a.connection()
+				group := kind.in(connection, person, access.SQL)
+				response := person.at(b).start(t.Context(), "POST", "/api/connections/"+connection+"/"+path, object{"sql": "SELECT repeat('x', 9000), pg_sleep(0.05) FROM generate_series(1, 1000)"})
+				if response.StatusCode != http.StatusOK {
+					t.Fatalf("%s, %s: status %d", name, how, response.StatusCode)
+				}
+				a.awaitActive(1)
+				end(person, connection, group)
+				_, _ = io.Copy(io.Discard, response.Body) // An export just breaks off.
+				a.awaitActive(0)
+				a.await("the outcome", func() bool {
+					return scan[string](t, a.metadata, "SELECT status FROM plotgres.executions WHERE user_id = $1", person.id) == "canceled"
+				})
 			}
-			a.awaitActive(1)
-			end(person, connection, group)
-			_, _ = io.Copy(io.Discard, response.Body) // An export just breaks off.
-			a.awaitActive(0)
-			a.await("the outcome", func() bool {
-				return scan[string](t, a.metadata, "SELECT status FROM plotgres.executions WHERE user_id = $1", person.id) == "canceled"
-			})
 		}
 	}
 }
@@ -79,29 +91,31 @@ func TestAlertsReportsAndLinksEndWithTheGroup(t *testing.T) {
 	t.Parallel()
 	mail := (&testsmtp.Server{}).Start(t)
 	a := newAPI(t, withMail(mail), withGroups, publicLinksOn)
-	for how, end := range waysOut(a) {
-		connection := a.connection()
-		question := a.question(connection, "SELECT 1 AS n")
-		board := a.dashboard(cardFor(question))["id"].(string)
-		person := a.person("Person", server.RoleEditor)
-		group := a.inGroup(connection, person, access.View)
-		alert := person.alert(question, alertWhen(object{"kind": "rows"}))
-		if got := a.check(alert); got["problem"] != nil {
-			t.Fatalf("%s: the check found %v", how, got)
+	for name, kind := range bothKinds(a) {
+		for how, end := range kind.out {
+			connection := a.connection()
+			question := a.question(connection, "SELECT 1 AS n")
+			board := a.dashboard(cardFor(question))["id"].(string)
+			person := a.person("Person", server.RoleEditor)
+			group := kind.in(connection, person, access.View)
+			alert := person.alert(question, alertWhen(object{"kind": "rows"}))
+			if got := a.check(alert); got["problem"] != nil {
+				t.Fatalf("%s, %s: the check found %v", name, how, got)
+			}
+			report := person.report(board, weekly())
+			link, _ := person.share(board, object{})
+			if _, cards := link.cards(); len(cards) != 1 {
+				t.Fatalf("%s, %s: the link shows %v", name, how, cards)
+			}
+			end(person, connection, group)
+			if got := a.check(alert); got["problem"] == nil {
+				t.Errorf("%s, %s: the alert goes on: %v", name, how, got)
+			}
+			if run := a.deliver(report); run["problem"] == nil {
+				t.Errorf("%s, %s: the report goes on: %v", name, how, run)
+			}
+			link.send("GET", "/api/public/dashboard", nil).wantError(http.StatusNotFound, "link_not_found")
 		}
-		report := person.report(board, weekly())
-		link, _ := person.share(board, object{})
-		if _, cards := link.cards(); len(cards) != 1 {
-			t.Fatalf("%s: the link shows %v", how, cards)
-		}
-		end(person, connection, group)
-		if got := a.check(alert); got["problem"] == nil {
-			t.Errorf("%s: the alert goes on: %v", how, got)
-		}
-		if run := a.deliver(report); run["problem"] == nil {
-			t.Errorf("%s: the report goes on: %v", how, run)
-		}
-		link.send("GET", "/api/public/dashboard", nil).wantError(http.StatusNotFound, "link_not_found")
 	}
 }
 

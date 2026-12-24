@@ -53,6 +53,11 @@ type Token struct {
 	SignInDays *int
 	// PasswordsOff is whether nobody can sign in with a password, so that nobody counts as having one.
 	PasswordsOff bool
+	// Application is the host of the application that got the token when its person signed in. It is empty for a
+	// token that somebody made. Such a token works only on routes with Route.ForApplications.
+	Application string
+	// ApplicationAlwaysOn is whether the settings of the server allow that host, whatever an administrator chose.
+	ApplicationAlwaysOn bool
 }
 
 // Has reports whether the token has a scope.
@@ -137,6 +142,24 @@ func ChallengeScope(w http.ResponseWriter, needed ...Scope) {
 	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+JoinScopes(needed, " ")+`"`)
 }
 
+// challenge says in a header why there is no access, and to an application where its person can sign in. It names no
+// scopes: the application would ask for exactly these, and the person could not choose others.
+func challenge(w http.ResponseWriter, r *http.Request, route Route, err error) {
+	parts := []string{}
+	if errors.Is(err, ErrTokenPaused) {
+		parts = append(parts, `error="invalid_token"`, `error_description="The token is paused until its owner signs in to Plotgres"`)
+	}
+	if route.ForApplications != nil {
+		if address := route.ForApplications(r.Context()); address != "" {
+			if len(parts) == 0 && r.Header.Get("Authorization") != "" {
+				parts = append(parts, `error="invalid_token"`)
+			}
+			parts = append(parts, `resource_metadata="`+address+`"`)
+		}
+	}
+	w.Header().Set("WWW-Authenticate", strings.TrimSpace("Bearer "+strings.Join(parts, ", ")))
+}
+
 // authorizeToken enforces the policy of a route for tokens. A browser never sends a token by itself,
 // so no other site can use someone's. All the same, pages have no business here: whatever says that
 // a page sent it is refused, unless it is one of Plotgres itself.
@@ -150,11 +173,14 @@ func (o Options) authorizeToken(route Route, next http.Handler) http.Handler {
 		if o.EnterToken != nil {
 			user, leave, err = o.EnterToken(w, r, route.InspectsToken)
 		}
-		if errors.Is(err, ErrTokenPaused) {
-			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="The token is paused until its owner signs in to Plotgres"`)
+		if err == nil && user.Token.Application != "" && route.ForApplications == nil {
+			leave()
+			err = ErrNotSignedIn // It was given for another resource.
+		}
+		if errors.Is(err, ErrTokenPaused) || errors.Is(err, ErrNotSignedIn) {
+			challenge(w, r, route, err)
 		}
 		if errors.Is(err, ErrNotSignedIn) {
-			w.Header().Set("WWW-Authenticate", "Bearer")
 			err = ErrTokenRequired
 		}
 		if err != nil {
