@@ -278,3 +278,48 @@ func TestATokenLosesWhatAGroupOfPeopleGave(t *testing.T) {
 		}
 	}
 }
+
+// Whoever takes something away with a group hears that it is done only once nothing is written with it any more.
+func TestTheEndOfAGroupWaitsForWhatIsBeingWritten(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	second := connectLike(t, a.metadata)
+	for _, lock := range []string{
+		"SELECT FROM plotgres.users WHERE id = $1 AND $2::uuid IS NOT NULL FOR SHARE",       // as each change of a person
+		"SELECT FROM plotgres.connections WHERE id = $2 AND $1::uuid IS NOT NULL FOR SHARE", // as a result of a schedule
+	} {
+		for how, end := range map[string]func(p *person, connection, group string) answer{
+			"taken out": func(p *person, _, group string) answer { return a.admin.send("DELETE", group+"/members/"+p.id, nil) },
+			"deleted":   func(_ *person, _, group string) answer { return a.admin.send("DELETE", group, nil) },
+			"gives nothing": func(_ *person, connection, group string) answer {
+				return a.admin.send("DELETE", group+"/connections/"+connection, nil)
+			},
+			"gives less": func(_ *person, connection, group string) answer {
+				return a.admin.send("PUT", group+"/connections/"+connection, object{"access": "view"})
+			},
+		} {
+			connection, bo := a.connection(), a.person("Bo", server.RoleEditor)
+			group := a.inPeopleGroup(connection, bo, access.SQL)
+			tx, err := second.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(t.Context(), lock, bo.id, connection); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan answer, 1)
+			go func() { done <- end(bo, connection, group) }()
+			a.await("an answer or a wait", func() bool {
+				return len(done) > 0 || scan[bool](t, a.metadata, `SELECT EXISTS (SELECT FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock')`)
+			})
+			if len(done) > 0 {
+				t.Errorf("%s: it did not wait for %s", how, lock)
+			}
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			(<-done).want(http.StatusNoContent)
+		}
+	}
+}
