@@ -1,6 +1,7 @@
 package importing
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -207,8 +208,43 @@ func nearestColor(hex string) string {
 	return "blue"
 }
 
+// rename gives the columns the names that they have in the SQL which Metabase made: its settings call those of joined tables
+// differently. People go on reading the heading of Metabase.
+func (q *mbQuestion) rename(columns []mbColumn) {
+	q.aliases = map[string]string{}
+	headings := map[string]string{}
+	for _, c := range columns {
+		if c.Alias != "" && c.Alias != c.Name {
+			q.aliases[c.Name], headings[c.Name] = c.Alias, cut(oneLine(cmp.Or(c.Heading, c.Name)), 200)
+		}
+	}
+	v := &q.Visualization
+	for _, name := range []**string{&v.XColumn, &v.GroupColumn, &v.CompareColumn, &v.LatitudeColumn, &v.LongitudeColumn, &v.SizeColumn} {
+		if *name != nil && q.aliases[**name] != "" {
+			alias := q.aliases[**name]
+			*name = &alias
+		}
+	}
+	for i := range v.Series {
+		if s := &v.Series[i]; q.aliases[s.Column] != "" {
+			s.Label, s.Column = cmp.Or(s.Label, headings[s.Column]), q.aliases[s.Column]
+		}
+	}
+	for i := range v.Columns {
+		c := &v.Columns[i]
+		if c.Link != nil {
+			c.Link.URL = columnInText.ReplaceAllStringFunc(c.Link.URL, func(match string) string {
+				return "{{" + cmp.Or(q.aliases[match[2:len(match)-2]], match[2:len(match)-2]) + "}}"
+			})
+		}
+		if q.aliases[c.Column] != "" {
+			c.Label, c.Column = cmp.Or(c.Label, headings[c.Column]), q.aliases[c.Column]
+		}
+	}
+}
+
 // checkNames looks whether the SQL that was made of a question without SQL gives its columns the names that the settings use.
-// Those of joined tables can have others.
+// Older versions do not say what those of joined tables are called.
 func (q *foundQuestion) checkNames() {
 	names := q.Visualization.UsedColumns()
 	for _, c := range q.Visualization.Columns {

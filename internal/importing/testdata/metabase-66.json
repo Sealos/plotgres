@@ -2,6 +2,54 @@
  "/api/alert": [],
  "/api/card": [
   {
+   "id": 14,
+   "name": "A combination that nobody changed",
+   "description": "",
+   "type": "question",
+   "display": "combo",
+   "collection_id": 3,
+   "database_id": 1,
+   "archived": false,
+   "dataset_query": {
+    "stages": [
+     {
+      "lib/type": "mbql.stage/native",
+      "native": "SELECT date_trunc('month', created_at)::date AS month, sum(total) AS sold, avg((status = 'paid')::int) AS rate\nFROM orders GROUP BY 1 ORDER BY 1"
+     }
+    ],
+    "lib/type": "mbql/query",
+    "database": 1
+   },
+   "visualization_settings": {
+    "graph.dimensions": [
+     "month"
+    ],
+    "graph.metrics": [
+     "sold",
+     "rate"
+    ]
+   },
+   "result_metadata": [
+    {
+     "name": "month",
+     "base_type": "type/Date",
+     "display_name": "month"
+    },
+    {
+     "name": "sold",
+     "base_type": "type/Decimal",
+     "display_name": "sold"
+    },
+    {
+     "name": "rate",
+     "base_type": "type/Decimal",
+     "semantic_type": "type/Share",
+     "display_name": "rate"
+    }
+   ],
+   "parameters": []
+  },
+  {
    "id": 12,
    "name": "At the top",
    "description": "",
@@ -31,11 +79,14 @@
    "result_metadata": [
     {
      "name": "country",
-     "base_type": "type/Text"
+     "base_type": "type/Text",
+     "semantic_type": "type/Country",
+     "display_name": "country"
     },
     {
      "name": "n",
-     "base_type": "type/BigInteger"
+     "base_type": "type/BigInteger",
+     "display_name": "n"
     }
    ],
    "parameters": []
@@ -58,7 +109,7 @@
         {
          "base-type": "type/DateTimeWithLocalTZ",
          "temporal-unit": "month",
-         "lib/uuid": "4ff92f3a-6e9a-49f3-afcf-39c7800bfc16",
+         "lib/uuid": "b4d45a21-dcab-49ba-bfa9-88bdab29cbe1",
          "effective-type": "type/DateTimeWithLocalTZ"
         },
         9
@@ -70,19 +121,19 @@
        [
         "count",
         {
-         "lib/uuid": "ca80c2f8-e3f1-4618-9668-709c409319ae"
+         "lib/uuid": "36dbb1a5-4bb9-471a-9790-c11fd86821bb"
         }
        ],
        [
         "sum",
         {
-         "lib/uuid": "7e5686c9-3c67-4834-8637-6875b01d676f"
+         "lib/uuid": "67547f26-4f0b-42ec-aa2d-9d169d7c20a7"
         },
         [
          "field",
          {
           "base-type": "type/Decimal",
-          "lib/uuid": "9a7437cc-9e63-47c9-89df-802df60b84b3",
+          "lib/uuid": "e778fb2a-bea6-4e2e-984d-0d821f8bed79",
           "effective-type": "type/Decimal"
          },
          8
@@ -93,13 +144,13 @@
        [
         "=",
         {
-         "lib/uuid": "48e8f206-46b8-4ed0-a725-452fddd542fa"
+         "lib/uuid": "38c4dc0f-bdfc-4e08-bb97-6ebf8c1938fd"
         },
         [
          "field",
          {
           "base-type": "type/Text",
-          "lib/uuid": "0f7a92a6-4ae2-42ed-9a8b-457fcdbb92b6",
+          "lib/uuid": "528efcc1-1406-498b-9b6d-f70d8039c2b0",
           "effective-type": "type/Text"
          },
          7
@@ -125,15 +176,23 @@
     {
      "name": "created_at",
      "base_type": "type/DateTimeWithLocalTZ",
-     "id": 9
+     "id": 9,
+     "semantic_type": "type/CreationTimestamp",
+     "lib/desired-column-alias": "created_at",
+     "display_name": "Created At: Month"
     },
     {
      "name": "count",
-     "base_type": "type/Integer"
+     "base_type": "type/Integer",
+     "semantic_type": "type/Quantity",
+     "lib/desired-column-alias": "count",
+     "display_name": "Count"
     },
     {
      "name": "sum",
-     "base_type": "type/Decimal"
+     "base_type": "type/Decimal",
+     "lib/desired-column-alias": "sum",
+     "display_name": "Sum of Total"
     }
    ],
    "parameters": []
@@ -161,7 +220,8 @@
    "result_metadata": [
     {
      "name": "secret",
-     "base_type": "type/Integer"
+     "base_type": "type/Integer",
+     "display_name": "secret"
     }
    ],
    "parameters": []
@@ -189,27 +249,36 @@
    "result_metadata": [
     {
      "name": "id",
-     "base_type": "type/Integer"
+     "base_type": "type/Integer",
+     "semantic_type": "type/PK",
+     "display_name": "id"
     },
     {
      "name": "customer_id",
-     "base_type": "type/Integer"
+     "base_type": "type/Integer",
+     "display_name": "customer_id"
     },
     {
      "name": "status",
-     "base_type": "type/Text"
+     "base_type": "type/Text",
+     "semantic_type": "type/Category",
+     "display_name": "status"
     },
     {
      "name": "total",
-     "base_type": "type/Decimal"
+     "base_type": "type/Decimal",
+     "display_name": "total"
     },
     {
      "name": "created_at",
-     "base_type": "type/DateTimeWithLocalTZ"
+     "base_type": "type/DateTimeWithLocalTZ",
+     "semantic_type": "type/CreationTimestamp",
+     "display_name": "created_at"
     },
     {
      "name": "shipped_on",
-     "base_type": "type/Date"
+     "base_type": "type/Date",
+     "display_name": "shipped_on"
     }
    ],
    "parameters": []
@@ -237,7 +306,8 @@
    "result_metadata": [
     {
      "name": "mine",
-     "base_type": "type/Integer"
+     "base_type": "type/Integer",
+     "display_name": "mine"
     }
    ],
    "parameters": []
@@ -257,7 +327,7 @@
       "template-tags": [
        {
         "type": "card",
-        "id": "de3ab83d-af58-47f2-87e5-b3d9c342013a",
+        "id": "588eb19a-8f7d-40c5-b339-30699c7aa8c4",
         "name": "#2",
         "display-name": "#2",
         "card-id": 2
@@ -277,11 +347,208 @@
    "result_metadata": [
     {
      "name": "status",
-     "base_type": "type/Text"
+     "base_type": "type/Text",
+     "semantic_type": "type/Category",
+     "display_name": "status"
     },
     {
      "name": "n",
-     "base_type": "type/BigInteger"
+     "base_type": "type/BigInteger",
+     "display_name": "n"
+    }
+   ],
+   "parameters": []
+  },
+  {
+   "id": 17,
+   "name": "Orders as a table",
+   "description": "",
+   "type": "question",
+   "display": "table",
+   "collection_id": 3,
+   "database_id": 1,
+   "archived": false,
+   "dataset_query": {
+    "stages": [
+     {
+      "lib/type": "mbql.stage/native",
+      "native": "SELECT id, status, total, 'https://example.org/orders/' || id AS page, id AS details, created_at, shipped_on, id AS secret, total \u003e 100 AS large FROM orders"
+     }
+    ],
+    "lib/type": "mbql/query",
+    "database": 1
+   },
+   "visualization_settings": {
+    "column_settings": {
+     "[\"name\",\"total\"]": {
+      "column_title": "Sold for",
+      "number_style": "currency",
+      "currency": "EUR",
+      "currency_style": "code",
+      "currency_in_header": false,
+      "decimals": 2
+     },
+     "[\"name\",\"status\"]": {
+      "view_as": "link",
+      "link_url": "https://example.org/states/{{status}}",
+      "link_text": "State {{status}}"
+     },
+     "[\"name\",\"page\"]": {
+      "view_as": "link"
+     },
+     "[\"name\",\"details\"]": {
+      "view_as": "link",
+      "link_url": "/question/1?id={{id}}"
+     },
+     "[\"name\",\"created_at\"]": {
+      "date_style": "YYYY/M/D",
+      "date_separator": "-",
+      "time_enabled": null
+     },
+     "[\"name\",\"shipped_on\"]": {
+      "date_style": "D MMMM, YYYY",
+      "date_abbreviate": true
+     }
+    },
+    "table.column_formatting": [
+     {
+      "columns": [
+       "total"
+      ],
+      "type": "single",
+      "operator": "\u003e",
+      "value": 150,
+      "color": "#84BB4C",
+      "highlight_row": false
+     },
+     {
+      "columns": [
+       "total"
+      ],
+      "type": "single",
+      "operator": "\u003c",
+      "value": 20,
+      "color": "#EF8C8C",
+      "highlight_row": false
+     },
+     {
+      "columns": [
+       "status"
+      ],
+      "type": "single",
+      "operator": "=",
+      "value": "refunded",
+      "color": "#EF8C8C",
+      "highlight_row": true
+     },
+     {
+      "columns": [
+       "status"
+      ],
+      "type": "single",
+      "operator": "starts-with",
+      "value": "o",
+      "color": "#F9D45C",
+      "highlight_row": false
+     },
+     {
+      "columns": [
+       "large"
+      ],
+      "type": "single",
+      "operator": "is-true",
+      "value": "",
+      "color": "#A989C5",
+      "highlight_row": false
+     }
+    ],
+    "table.columns": [
+     {
+      "name": "total",
+      "enabled": true
+     },
+     {
+      "name": "status",
+      "enabled": true
+     },
+     {
+      "name": "page",
+      "enabled": true
+     },
+     {
+      "name": "details",
+      "enabled": true
+     },
+     {
+      "name": "created_at",
+      "enabled": true
+     },
+     {
+      "name": "shipped_on",
+      "enabled": true
+     },
+     {
+      "name": "large",
+      "enabled": true
+     },
+     {
+      "name": "id",
+      "enabled": true
+     },
+     {
+      "name": "secret",
+      "enabled": false
+     }
+    ]
+   },
+   "result_metadata": [
+    {
+     "name": "id",
+     "base_type": "type/Integer",
+     "semantic_type": "type/PK",
+     "display_name": "id"
+    },
+    {
+     "name": "status",
+     "base_type": "type/Text",
+     "semantic_type": "type/Category",
+     "display_name": "status"
+    },
+    {
+     "name": "total",
+     "base_type": "type/Decimal",
+     "display_name": "total"
+    },
+    {
+     "name": "page",
+     "base_type": "type/Text",
+     "display_name": "page"
+    },
+    {
+     "name": "details",
+     "base_type": "type/Integer",
+     "display_name": "details"
+    },
+    {
+     "name": "created_at",
+     "base_type": "type/DateTimeWithLocalTZ",
+     "semantic_type": "type/CreationTimestamp",
+     "display_name": "created_at"
+    },
+    {
+     "name": "shipped_on",
+     "base_type": "type/Date",
+     "display_name": "shipped_on"
+    },
+    {
+     "name": "secret",
+     "base_type": "type/Integer",
+     "display_name": "secret"
+    },
+    {
+     "name": "large",
+     "base_type": "type/Boolean",
+     "display_name": "large"
     }
    ],
    "parameters": []
@@ -301,7 +568,7 @@
       "template-tags": [
        {
         "default": "10",
-        "id": "fcab6e14-d438-424d-93d4-53dda0e4038d",
+        "id": "a1877e39-68dd-4603-9023-ef7a62e19a2a",
         "name": "least",
         "display-name": "least",
         "type": "number",
@@ -309,7 +576,7 @@
        },
        {
         "alias": "c.country",
-        "id": "295d7129-615e-4916-8882-ea123ae3099d",
+        "id": "3c4192d0-a4b9-48dd-b315-599aec66232a",
         "name": "country",
         "display-name": "country",
         "type": "dimension",
@@ -342,15 +609,20 @@
    "result_metadata": [
     {
      "name": "country",
-     "base_type": "type/Text"
+     "base_type": "type/Text",
+     "semantic_type": "type/Country",
+     "display_name": "country"
     },
     {
      "name": "status",
-     "base_type": "type/Text"
+     "base_type": "type/Text",
+     "semantic_type": "type/Category",
+     "display_name": "status"
     },
     {
      "name": "orders",
-     "base_type": "type/BigInteger"
+     "base_type": "type/BigInteger",
+     "display_name": "orders"
     }
    ],
    "parameters": []
@@ -370,7 +642,7 @@
       "template-tags": [
        {
         "default": "month",
-        "id": "a4e897a4-9a3e-4290-899a-d805b353eb76",
+        "id": "3628a8f9-2b12-44bc-bc87-779f52270886",
         "name": "unit",
         "display-name": "unit",
         "type": "temporal-unit",
@@ -395,11 +667,251 @@
    "result_metadata": [
     {
      "name": "at",
-     "base_type": "type/DateTimeWithLocalTZ"
+     "base_type": "type/DateTimeWithLocalTZ",
+     "display_name": "at"
     },
     {
      "name": "n",
-     "base_type": "type/BigInteger"
+     "base_type": "type/BigInteger",
+     "display_name": "n"
+    }
+   ],
+   "parameters": []
+  },
+  {
+   "id": 18,
+   "name": "Orders with their customers",
+   "description": "",
+   "type": "question",
+   "display": "table",
+   "collection_id": 3,
+   "database_id": 1,
+   "archived": false,
+   "dataset_query": {
+    "stages": [
+     {
+      "fields": [
+       [
+        "field",
+        {
+         "base-type": "type/Integer",
+         "lib/uuid": "8c4ea2cc-144a-4269-a397-77b933c52b1d",
+         "effective-type": "type/Integer"
+        },
+        5
+       ],
+       [
+        "field",
+        {
+         "base-type": "type/Text",
+         "lib/uuid": "8f93c347-2cd8-4cd9-8718-1375cc89b047",
+         "effective-type": "type/Text"
+        },
+        7
+       ],
+       [
+        "field",
+        {
+         "base-type": "type/Decimal",
+         "lib/uuid": "ec142f3e-a4ca-43dc-9c74-3cbf0f6bc523",
+         "effective-type": "type/Decimal"
+        },
+        8
+       ]
+      ],
+      "lib/type": "mbql.stage/mbql",
+      "source-table": 2,
+      "limit": 100,
+      "joins": [
+       {
+        "lib/type": "mbql/join",
+        "alias": "Customers",
+        "fields": "all",
+        "strategy": "left-join",
+        "conditions": [
+         [
+          "=",
+          {
+           "lib/uuid": "ac170afa-63c8-4f20-a1c2-0d15b713c77e"
+          },
+          [
+           "field",
+           {
+            "base-type": "type/Integer",
+            "lib/uuid": "cc291df0-e673-4dd2-a735-244755cd6c4e",
+            "effective-type": "type/Integer"
+           },
+           6
+          ],
+          [
+           "field",
+           {
+            "base-type": "type/Integer",
+            "join-alias": "Customers",
+            "lib/uuid": "bd86c4e9-fc07-480c-9652-94d074324f83",
+            "effective-type": "type/Integer"
+           },
+           1
+          ]
+         ]
+        ],
+        "stages": [
+         {
+          "lib/type": "mbql.stage/mbql",
+          "source-table": 1
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "lib/type": "mbql/query",
+    "database": 1
+   },
+   "visualization_settings": {
+    "column_settings": {
+     "[\"ref\",[\"field\",8,null]]": {
+      "suffix": " EUR"
+     }
+    },
+    "table.columns": [
+     {
+      "name": "id",
+      "enabled": true
+     },
+     {
+      "name": "status",
+      "enabled": true
+     },
+     {
+      "name": "total",
+      "enabled": true
+     },
+     {
+      "name": "id_2",
+      "enabled": true
+     },
+     {
+      "name": "name",
+      "enabled": false
+     },
+     {
+      "name": "country",
+      "enabled": true
+     },
+     {
+      "name": "created_at",
+      "enabled": true
+     }
+    ]
+   },
+   "result_metadata": [
+    {
+     "name": "id",
+     "base_type": "type/Integer",
+     "id": 5,
+     "semantic_type": "type/PK",
+     "lib/desired-column-alias": "id",
+     "display_name": "ID"
+    },
+    {
+     "name": "status",
+     "base_type": "type/Text",
+     "id": 7,
+     "semantic_type": "type/Category",
+     "lib/desired-column-alias": "status",
+     "display_name": "Status"
+    },
+    {
+     "name": "total",
+     "base_type": "type/Decimal",
+     "id": 8,
+     "lib/desired-column-alias": "total",
+     "display_name": "Total"
+    },
+    {
+     "name": "id_2",
+     "base_type": "type/Integer",
+     "id": 1,
+     "semantic_type": "type/PK",
+     "lib/desired-column-alias": "Customers__id",
+     "display_name": "Customers → ID"
+    },
+    {
+     "name": "name",
+     "base_type": "type/Text",
+     "id": 2,
+     "semantic_type": "type/Name",
+     "lib/desired-column-alias": "Customers__name",
+     "display_name": "Customers → Name"
+    },
+    {
+     "name": "country",
+     "base_type": "type/Text",
+     "id": 3,
+     "semantic_type": "type/Country",
+     "lib/desired-column-alias": "Customers__country",
+     "display_name": "Customers → Country"
+    },
+    {
+     "name": "created_at",
+     "base_type": "type/DateTimeWithLocalTZ",
+     "id": 4,
+     "semantic_type": "type/CreationTimestamp",
+     "lib/desired-column-alias": "Customers__created_at",
+     "display_name": "Customers → Created At"
+    }
+   ],
+   "parameters": []
+  },
+  {
+   "id": 15,
+   "name": "Places",
+   "description": "",
+   "type": "question",
+   "display": "map",
+   "collection_id": 3,
+   "database_id": 1,
+   "archived": false,
+   "dataset_query": {
+    "stages": [
+     {
+      "lib/type": "mbql.stage/native",
+      "native": "SELECT country, count(*) AS customers, CASE country WHEN 'Italy' THEN 41.9 WHEN 'France' THEN 48.9 ELSE 59.3 END AS lat, CASE country WHEN 'Italy' THEN 12.5 WHEN 'France' THEN 2.4 ELSE 18.1 END AS lng FROM customers GROUP BY 1"
+     }
+    ],
+    "lib/type": "mbql/query",
+    "database": 1
+   },
+   "visualization_settings": {
+    "map.latitude_column": "lat",
+    "map.longitude_column": "lng",
+    "map.pin_type": "markers",
+    "map.type": "pin"
+   },
+   "result_metadata": [
+    {
+     "name": "country",
+     "base_type": "type/Text",
+     "semantic_type": "type/Country",
+     "display_name": "country"
+    },
+    {
+     "name": "customers",
+     "base_type": "type/BigInteger",
+     "display_name": "customers"
+    },
+    {
+     "name": "lat",
+     "base_type": "type/Decimal",
+     "semantic_type": "type/Latitude",
+     "display_name": "lat"
+    },
+    {
+     "name": "lng",
+     "base_type": "type/Decimal",
+     "semantic_type": "type/Longitude",
+     "display_name": "lng"
     }
    ],
    "parameters": []
@@ -419,7 +931,7 @@
       "template-tags": [
        {
         "default": "past30days~",
-        "id": "93664002-1d84-44ec-83b7-000f1c2e60b5",
+        "id": "b0248ecf-58c4-46af-8e63-4406ec454818",
         "name": "created",
         "display-name": "created",
         "type": "dimension",
@@ -428,13 +940,13 @@
        },
        {
         "display-name": "status",
-        "id": "b03f4a81-4089-4535-9c71-f31afd52fb69",
+        "id": "25ce94fa-614d-45b2-a22d-054c9240555d",
         "name": "status",
         "type": "text"
        },
        {
         "snippet-name": "real orders",
-        "id": "eb523be7-414c-4ec9-9b0c-c45f82ec96fa",
+        "id": "71354cc3-8c98-4400-afe6-ea1f2c2b17b3",
         "name": "snippet: real orders",
         "display-name": "snippet: real orders",
         "type": "snippet",
@@ -462,11 +974,189 @@
    "result_metadata": [
     {
      "name": "day",
-     "base_type": "type/Date"
+     "base_type": "type/Date",
+     "display_name": "day"
     },
     {
      "name": "revenue",
-     "base_type": "type/Decimal"
+     "base_type": "type/Decimal",
+     "display_name": "revenue"
+    }
+   ],
+   "parameters": []
+  },
+  {
+   "id": 16,
+   "name": "Shaded",
+   "description": "",
+   "type": "question",
+   "display": "pivot",
+   "collection_id": 3,
+   "database_id": 1,
+   "archived": false,
+   "dataset_query": {
+    "stages": [
+     {
+      "aggregation": [
+       [
+        "count",
+        {
+         "lib/uuid": "38009911-2b3c-4896-a87d-a141aca2c005"
+        }
+       ]
+      ],
+      "lib/type": "mbql.stage/mbql",
+      "source-table": 2,
+      "breakout": [
+       [
+        "field",
+        {
+         "base-type": "type/Text",
+         "lib/uuid": "63555b0a-63d1-4b20-a850-f23319266987",
+         "effective-type": "type/Text"
+        },
+        7
+       ],
+       [
+        "field",
+        {
+         "base-type": "type/DateTimeWithLocalTZ",
+         "temporal-unit": "month",
+         "lib/uuid": "c9d11f79-5fc5-432d-b895-16c843d4c441",
+         "effective-type": "type/DateTimeWithLocalTZ"
+        },
+        9
+       ]
+      ]
+     }
+    ],
+    "lib/type": "mbql/query",
+    "database": 1
+   },
+   "visualization_settings": {
+    "pivot_table.column_split": {
+     "rows": [
+      "status"
+     ],
+     "columns": [
+      "created_at"
+     ],
+     "values": [
+      "count"
+     ]
+    },
+    "table.column_formatting": [
+     {
+      "columns": [
+       "count"
+      ],
+      "type": "range",
+      "colors": [
+       "white",
+       "#509EE3"
+      ],
+      "min_type": null,
+      "max_type": null,
+      "min_value": 0,
+      "max_value": 100
+     }
+    ]
+   },
+   "result_metadata": [
+    {
+     "name": "status",
+     "base_type": "type/Text",
+     "id": 7,
+     "semantic_type": "type/Category",
+     "lib/desired-column-alias": "status",
+     "display_name": "Status"
+    },
+    {
+     "name": "created_at",
+     "base_type": "type/DateTimeWithLocalTZ",
+     "id": 9,
+     "semantic_type": "type/CreationTimestamp",
+     "lib/desired-column-alias": "created_at",
+     "display_name": "Created At: Month"
+    },
+    {
+     "name": "count",
+     "base_type": "type/Integer",
+     "semantic_type": "type/Quantity",
+     "lib/desired-column-alias": "count",
+     "display_name": "Count"
+    }
+   ],
+   "parameters": []
+  },
+  {
+   "id": 13,
+   "name": "Sold and rate",
+   "description": "",
+   "type": "question",
+   "display": "combo",
+   "collection_id": 3,
+   "database_id": 1,
+   "archived": false,
+   "dataset_query": {
+    "stages": [
+     {
+      "lib/type": "mbql.stage/native",
+      "native": "SELECT date_trunc('month', created_at)::date AS month, sum(total) AS sold, avg((status = 'paid')::int) AS rate\nFROM orders GROUP BY 1 ORDER BY 1"
+     }
+    ],
+    "lib/type": "mbql/query",
+    "database": 1
+   },
+   "visualization_settings": {
+    "column_settings": {
+     "[\"name\",\"sold\"]": {
+      "number_style": "currency",
+      "currency": "EUR",
+      "decimals": 0
+     },
+     "[\"name\",\"rate\"]": {
+      "number_style": "percent",
+      "decimals": 1
+     }
+    },
+    "graph.dimensions": [
+     "month"
+    ],
+    "graph.goal_label": "Plan",
+    "graph.goal_value": 4000,
+    "graph.metrics": [
+     "sold",
+     "rate"
+    ],
+    "graph.show_goal": true,
+    "series_settings": {
+     "sold": {
+      "display": "bar",
+      "title": "Sold"
+     },
+     "rate": {
+      "display": "line",
+      "axis": "right"
+     }
+    }
+   },
+   "result_metadata": [
+    {
+     "name": "month",
+     "base_type": "type/Date",
+     "display_name": "month"
+    },
+    {
+     "name": "sold",
+     "base_type": "type/Decimal",
+     "display_name": "sold"
+    },
+    {
+     "name": "rate",
+     "base_type": "type/Decimal",
+     "semantic_type": "type/Share",
+     "display_name": "rate"
     }
    ],
    "parameters": []
@@ -494,7 +1184,9 @@
    "result_metadata": [
     {
      "name": "status",
-     "base_type": "type/Text"
+     "base_type": "type/Text",
+     "semantic_type": "type/Category",
+     "display_name": "status"
     }
    ],
    "parameters": []
@@ -522,11 +1214,14 @@
    "result_metadata": [
     {
      "name": "status",
-     "base_type": "type/Text"
+     "base_type": "type/Text",
+     "semantic_type": "type/Category",
+     "display_name": "status"
     },
     {
      "name": "n",
-     "base_type": "type/BigInteger"
+     "base_type": "type/BigInteger",
+     "display_name": "n"
     }
    ],
    "parameters": []
@@ -546,7 +1241,7 @@
       "template-tags": [
        {
         "type": "date",
-        "id": "a6a4eeed-0be4-456e-adff-6b9c6e5ac168",
+        "id": "1b78a73b-0f34-4fa9-9182-94fee663129e",
         "name": "since",
         "display-name": "since",
         "default": "2026-01-15"
@@ -572,7 +1267,65 @@
    "result_metadata": [
     {
      "name": "total",
-     "base_type": "type/Decimal"
+     "base_type": "type/Decimal",
+     "display_name": "total"
+    }
+   ],
+   "parameters": []
+  },
+  {
+   "id": 19,
+   "name": "Two columns with one name",
+   "description": "",
+   "type": "question",
+   "display": "table",
+   "collection_id": 3,
+   "database_id": 1,
+   "archived": false,
+   "dataset_query": {
+    "stages": [
+     {
+      "lib/type": "mbql.stage/native",
+      "native": "SELECT o.id, c.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id"
+     }
+    ],
+    "lib/type": "mbql/query",
+    "database": 1
+   },
+   "visualization_settings": {
+    "table.columns": [
+     {
+      "name": "id",
+      "enabled": true
+     },
+     {
+      "name": "id_2",
+      "enabled": false
+     },
+     {
+      "name": "name",
+      "enabled": true
+     }
+    ]
+   },
+   "result_metadata": [
+    {
+     "name": "id",
+     "base_type": "type/Integer",
+     "semantic_type": "type/PK",
+     "display_name": "id"
+    },
+    {
+     "name": "id",
+     "base_type": "type/Integer",
+     "semantic_type": "type/PK",
+     "display_name": "id"
+    },
+    {
+     "name": "name",
+     "base_type": "type/Text",
+     "semantic_type": "type/Name",
+     "display_name": "name"
     }
    ],
    "parameters": []
@@ -636,6 +1389,10 @@
   }
  },
  "/api/dashboard": [
+  {
+   "id": 2,
+   "archived": false
+  },
   {
    "id": 1,
    "archived": false
@@ -884,6 +1641,159 @@
    }
   ]
  },
+ "/api/dashboard/2": {
+  "id": 2,
+  "name": "How it looks",
+  "description": "",
+  "collection_id": 4,
+  "archived": false,
+  "parameters": [],
+  "tabs": [
+   {
+    "id": 3,
+    "name": "Charts",
+    "position": 0
+   },
+   {
+    "id": 4,
+    "name": "Tables",
+    "position": 1
+   }
+  ],
+  "dashcards": [
+   {
+    "id": 9,
+    "card_id": 13,
+    "dashboard_tab_id": 3,
+    "row": 0,
+    "col": 0,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {},
+    "series": []
+   },
+   {
+    "id": 10,
+    "card_id": 14,
+    "dashboard_tab_id": 3,
+    "row": 0,
+    "col": 12,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {},
+    "series": []
+   },
+   {
+    "id": 11,
+    "card_id": 15,
+    "dashboard_tab_id": 3,
+    "row": 8,
+    "col": 0,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {},
+    "series": []
+   },
+   {
+    "id": 12,
+    "card_id": 16,
+    "dashboard_tab_id": 3,
+    "row": 8,
+    "col": 12,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {},
+    "series": []
+   },
+   {
+    "id": 13,
+    "card_id": 17,
+    "dashboard_tab_id": 4,
+    "row": 0,
+    "col": 0,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {},
+    "series": []
+   },
+   {
+    "id": 14,
+    "card_id": 18,
+    "dashboard_tab_id": 4,
+    "row": 0,
+    "col": 12,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {
+     "table.columns": [
+      {
+       "name": "id",
+       "enabled": true
+      },
+      {
+       "name": "status",
+       "enabled": true
+      },
+      {
+       "name": "total",
+       "enabled": false
+      }
+     ]
+    },
+    "series": []
+   },
+   {
+    "id": 15,
+    "card_id": null,
+    "dashboard_tab_id": 4,
+    "row": 8,
+    "col": 0,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {
+     "text": "# Rules\n\n* **Green** is good\n* [More](https://example.org/rules), or [there](/dashboard/1)\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+     "virtual_card": {
+      "name": null,
+      "display": "text",
+      "visualization_settings": {},
+      "dataset_query": {},
+      "archived": false
+     }
+    },
+    "series": []
+   },
+   {
+    "id": 16,
+    "card_id": null,
+    "dashboard_tab_id": 4,
+    "row": 8,
+    "col": 12,
+    "size_x": 12,
+    "size_y": 8,
+    "parameter_mappings": [],
+    "visualization_settings": {
+     "link": {
+      "url": "https://example.org/a?b=1"
+     },
+     "virtual_card": {
+      "name": null,
+      "display": "link",
+      "visualization_settings": {},
+      "dataset_query": {},
+      "archived": false
+     }
+    },
+    "series": []
+   }
+  ]
+ },
  "/api/database": {
   "data": [
    {
@@ -933,19 +1843,27 @@
  ],
  "/api/pulse": [],
  "/api/session/properties": {
-  "site-uuid": "9cd95f61-0674-4dee-8b98-b032a37f6ca6",
+  "site-uuid": "2b98bc44-a759-4430-b9c8-160065d4cfa6",
   "version": {
    "tag": "v0.66.3"
   },
   "report-timezone": "",
   "start-of-week": "sunday"
  },
- "POST /api/dataset/native da785e5e10f1": {
+ "POST /api/dataset/native 1cceaa12995d": {
+  "query": "SELECT\n  \"public\".\"orders\".\"status\" AS \"status\",\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") AS \"created_at\",\n  COUNT(*) AS \"count\"\nFROM\n  \"public\".\"orders\"\nGROUP BY\n  \"public\".\"orders\".\"status\",\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\")\nORDER BY\n  \"public\".\"orders\".\"status\" ASC,\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") ASC",
+  "params": null
+ },
+ "POST /api/dataset/native d9521589659e": {
   "query": "SELECT\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") AS \"created_at\",\n  COUNT(*) AS \"count\",\n  SUM(\"public\".\"orders\".\"total\") AS \"sum\"\nFROM\n  \"public\".\"orders\"\nWHERE\n  (\"public\".\"orders\".\"status\" = 'paid')\n  OR (\"public\".\"orders\".\"status\" = 'it''s')\nGROUP BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\")\nORDER BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") ASC",
   "params": null
  },
- "POST /api/dataset/native ef69eb7230ae": {
+ "POST /api/dataset/native e80377a4a2e3": {
   "query": "SELECT\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") AS \"created_at\",\n  COUNT(*) AS \"count\",\n  SUM(\"public\".\"orders\".\"total\") AS \"sum\"\nFROM\n  \"public\".\"orders\"\nWHERE\n  (\n    (\"public\".\"orders\".\"status\" = 'paid')\n    OR (\"public\".\"orders\".\"status\" = 'it''s')\n  )\n  AND (\"public\".\"orders\".\"created_at\" IS NULL)\nGROUP BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\")\nORDER BY\n  DATE_TRUNC('month', \"public\".\"orders\".\"created_at\") ASC",
+  "params": null
+ },
+ "POST /api/dataset/native eca6066920d5": {
+  "query": "SELECT\n  \"public\".\"orders\".\"id\" AS \"id\",\n  \"public\".\"orders\".\"status\" AS \"status\",\n  \"public\".\"orders\".\"total\" AS \"total\",\n  \"Customers\".\"id\" AS \"Customers__id\",\n  \"Customers\".\"name\" AS \"Customers__name\",\n  \"Customers\".\"country\" AS \"Customers__country\",\n  \"Customers\".\"created_at\" AS \"Customers__created_at\"\nFROM\n  \"public\".\"orders\"\n  LEFT JOIN (\n    SELECT\n      \"public\".\"customers\".\"id\" AS \"id\",\n      \"public\".\"customers\".\"name\" AS \"name\",\n      \"public\".\"customers\".\"country\" AS \"country\",\n      \"public\".\"customers\".\"created_at\" AS \"created_at\"\n    FROM\n      \"public\".\"customers\"\n  ) AS \"Customers\" ON \"public\".\"orders\".\"customer_id\" = \"Customers\".\"id\"\nLIMIT\n  100",
   "params": null
  }
 }

@@ -49,6 +49,13 @@ type (
 		Name     string `json:"name"`
 		BaseType string `json:"base_type"`
 		ID       int    `json:"id,omitempty"` // of the field, if it is one
+		Semantic string `json:"semantic_type,omitempty"`
+		// Alias is what the SQL that Metabase makes calls it, such as Customers__name for the name of a joined table, and
+		// Heading what people read.
+		Alias   string `json:"lib/desired-column-alias,omitempty"`
+		Heading string `json:"display_name,omitempty"`
+		// Settings are those of the field for all questions, which an administrator chooses.
+		Settings settings `json:"settings,omitempty"`
 	}
 	mbCard struct {
 		ID           int             `json:"id"`
@@ -151,6 +158,8 @@ type mbQuestion struct {
 	card *mbCard
 	// inputs has the name of the parameter for a target, see targetOf.
 	inputs map[string]string
+	// aliases has the columns whose name in the SQL here is another one, by that there.
+	aliases map[string]string
 	// compares has how the field filter of a tag compares, see operatorOf.
 	compares map[string]string
 }
@@ -402,6 +411,7 @@ func (r *mbReader) question(ctx context.Context, c *mbCard, wanted []fieldTarget
 	q.keepUsed()
 	q.checkStatements()
 	if !query.isSQL() {
+		q.rename(c.Columns)
 		q.checkNames()
 	}
 	return q, nil
