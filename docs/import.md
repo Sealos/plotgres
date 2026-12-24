@@ -81,7 +81,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - *The trend of a number*: a line.
 - *What happens after a click, frames with other sites, small bars and pictures in cells*: left out.
 - *Rules for colours that Plotgres does not know*: those for a whole row, for a range of colours in a table, and for texts that contain, begin or end with something are left out.
-- *A second axis that nobody chose*: Metabase gives one to numbers of different sizes when it draws them. Here all are on one axis until you choose another one. The report names these charts.
+- *A second axis that nobody chose*: Metabase gives one to numbers of different sizes when it draws them. Here a series is on the first axis if nobody chose one for it there. The report names these charts.
 - *A goal whose number comes from another question*, and *a panel for each series*: the chart without them.
 - *A chart that is made of several questions*: the first one. In Metabase, a card of a dashboard can also change how its question looks. Here it looks as the question does.
 - *More than 20 tabs*: the cards of the others are on the last one.

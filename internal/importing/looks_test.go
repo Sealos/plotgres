@@ -3,6 +3,7 @@ package importing
 import (
 	"encoding/json"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -73,10 +74,13 @@ func TestSeriesOfTwoKinds(t *testing.T) {
 		display, options, want, note string
 	}{
 		"a combo that nobody changed": {"combo", `{` + three + `}`, "bar, a line, b, c", "a second axis by itself"},
-		"a combo with choices":        {"combo", `{` + three + `, "series_settings": {"a": {"display": "bar"}, "b": {"display": "line", "axis": "right"}}}`, "bar, a, b line right, c", ""},
+		"a combo with choices":        {"combo", `{` + three + `, "series_settings": {"a": {"display": "bar"}, "b": {"display": "line", "axis": "right"}}}`, "bar, a, b line right, c", "a second axis by itself"},
+		"one on the left":             {"line", `{` + three + `, "series_settings": {"a": {"axis": "left"}}}`, "line, a, b, c", "a second axis by itself"},
+		"all but the first chosen":    {"line", `{` + three + `, "series_settings": {"b": {"axis": "left"}, "c": {"axis": "right"}}}`, "line, a, b, c right", ""},
+		"areas on each other":         {"area", `{` + three + `}`, "area, a, b, c", ""},
 		"a second axis turned off":    {"line", `{` + three + `, "graph.y_axis.auto_split": false}`, "line, a, b, c", ""},
 		"panels":                      {"line", `{` + three + `, "graph.split_panels": true}`, "line, a, b, c", "a panel of its own"},
-		"only lines after all":        {"combo", `{` + three + `, "series_settings": {"b": {"display": "line"}, "c": {"display": "line", "axis": "right"}}}`, "line, a, b, c right", ""},
+		"only lines after all":        {"combo", `{` + three + `, "series_settings": {"b": {"display": "line"}, "c": {"display": "line", "axis": "right"}}}`, "line, a, b, c right", "a second axis by itself"},
 		"bars on the right":           {"bar", `{` + three + `, "series_settings": {"b": {"axis": "right"}}}`, "bar, a, b, c", "bars have a second axis"},
 		"a line in an area":           {"area", `{` + three + `, "series_settings": {"b": {"display": "line"}}}`, "line, a, b, c", "areas are lines"},
 		"everything on the right":     {"line", `{` + three + `, "series_settings": {"a": {"axis": "right"}, "b": {"axis": "right"}, "c": {"axis": "right"}}}`, "line, a, b, c", ""},
@@ -117,6 +121,37 @@ func TestSeriesOfTwoKinds(t *testing.T) {
 	}
 }
 
+// Bars that lie have one axis in Metabase, also if a setting of another kind of chart is left.
+func TestLyingBarsHaveOneAxis(t *testing.T) {
+	q := metabaseChart(t, "row", `{"graph.dimensions": ["day"], "graph.metrics": ["a", "b"], "series_settings": {"b": {"axis": "right", "display": "line"}}}`)
+	if got := lines(q.Visualization); got != "bar, a, b" {
+		t.Errorf("it is %s", got)
+	}
+	if len(q.Notes) != 1 || !strings.Contains(q.Notes[0].Text, "horizontal") {
+		t.Errorf("it says %+v", q.Notes)
+	}
+}
+
+// Metabase writes some numbers as money because of what they mean.
+func TestMoneyByItsMeaning(t *testing.T) {
+	for _, c := range []struct{ semantic, field, own, prefix string }{
+		{"type/Income", `{"currency": "EUR"}`, `{}`, "€"},
+		{"type/Price", `{}`, `{}`, "$"},
+		{"type/Cost", `{"currency": "CHF"}`, `{}`, "CHF "},
+		{"type/Currency", `{"currency": "EUR"}`, `{"number_style": "decimal"}`, ""},
+		{"type/Quantity", `{"currency": "EUR"}`, `{}`, ""},
+	} {
+		card := &mbCard{Display: "table", Settings: raw(t, `{"column_settings": {"[\"name\",\"a\"]": `+c.own+`}}`), Columns: []mbColumn{{Name: "a", Semantic: c.semantic, Settings: raw(t, c.field)}}}
+		got := ""
+		if columns := drawn(t, card.convertChart).Visualization.Columns; len(columns) > 0 {
+			got = columns[0].NumberPrefix
+		}
+		if got != c.prefix {
+			t.Errorf("%s with %s and %s has %q before its numbers", c.semantic, c.field, c.own, got)
+		}
+	}
+}
+
 func TestTables(t *testing.T) {
 	q := metabaseChart(t, "table", `{
 		"table.columns": [{"name": "total", "enabled": true}, {"name": "id", "enabled": false}, {"name": "site", "enabled": true}, {"name": "at", "enabled": true}],
@@ -146,7 +181,6 @@ func TestTables(t *testing.T) {
 		"table.column_formatting": [{"columns": ["id"], "type": "range", "colors": ["white", "red"]}, {"columns": ["id"], "type": "single", "operator": "contains", "value": "x", "color": "#EF8C8C"}]}`, "id", "id_2")
 	odd.says(t, "only what comes after the host")
 	odd.says(t, "rules for the colours")
-	odd.says(t, `"id_2" is hidden there`)
 	if columns := odd.Visualization.Columns; len(columns) != 2 || columns[0].Link != nil || !columns[1].Hidden {
 		t.Errorf("the columns are %+v", columns)
 	}
@@ -373,4 +407,23 @@ func TestRealLooks(t *testing.T) {
 			t.Errorf("%s: the table is %+v", version, table.Visualization.Columns)
 		}
 	}
+}
+
+// Of a joined table, the second id has a name of its own in the SQL, so it is hidden for certain.
+func TestHiddenColumnOfAJoinedTable(t *testing.T) {
+	shown := regexp.MustCompile(`("name":\s*"id_2",\s*"enabled":\s*)true`)
+	f := replay(t, Metabase, "metabase-66", func(answers map[string]json.RawMessage) {
+		if !shown.Match(answers["/api/card"]) {
+			t.Fatal("no table shows id_2")
+		}
+		answers["/api/card"] = shown.ReplaceAll(answers["/api/card"], []byte("${1}false"))
+	})
+	joined := f.question(t, "Orders with their customers")
+	if !slices.ContainsFunc(joined.Visualization.Columns, func(c questions.Column) bool { return c.Column == "Customers__id" && c.Hidden }) {
+		t.Errorf("the columns are %+v", joined.Visualization.Columns)
+	}
+	if slices.ContainsFunc(joined.Notes, func(n note) bool { return strings.Contains(n.Text, "id_2") }) {
+		t.Errorf("it says %+v", joined.Notes)
+	}
+	f.question(t, "Two columns with one name").says(t, `"id_2" is hidden there`)
 }

@@ -410,7 +410,10 @@ func (r *mbReader) question(ctx context.Context, c *mbCard, wanted []fieldTarget
 	}
 	q.keepUsed()
 	q.checkStatements()
-	if !query.isSQL() {
+	if query.isSQL() {
+		names, _ := c.Settings.tableColumns()
+		q.noteRenamed(names, "_")
+	} else { // Here Metabase gives each column a name of its own.
 		q.rename(c.Columns)
 		q.checkNames()
 	}

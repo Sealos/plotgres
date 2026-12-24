@@ -186,13 +186,16 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 		default:
 			form = questions.Bar
 		}
-		layers = append(layers, layer{form, one.text("axis") == "right"})
+		if neverSplit(c.Display) { // What is left of another kind of chart counts for nothing.
+			layers = append(layers, layer{form: v.Type})
+		} else {
+			layers = append(layers, layer{form, one.text("axis") == "right"})
+		}
 	}
 	for _, metric := range metrics {
 		v.Series = append(v.Series, questions.Series{Column: metric, Label: cut(oneLine(series.under(metric).text("title")), 200)})
 	}
 	q.arrange(&v, layers)
-	c.noteOwnAxes(q, v, metrics)
 	switch c.Display {
 	case "combo":
 		if v.GroupColumn != nil {
@@ -211,6 +214,7 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 			q.approximate("It is stacked to 100 %. Plotgres stacks the numbers themselves.", "")
 		}
 	}
+	c.noteOwnAxes(q, v, metrics)
 	if s.flag("graph.show_goal") {
 		if s.text("stackable.stack_type") == "normalized" {
 			q.approximate("Its goal line is left out, because it is about percentages.", "")
@@ -251,21 +255,28 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 	writeNumbers(&q.Visualization, func(column string) numbers { return c.numbersOf(q, column) })
 }
 
-// noteOwnAxes says where Metabase decides about the axes when it draws: only then does it know the numbers.
+// neverSplit is for the charts that have one axis for numbers in Metabase, whatever their settings say.
+func neverSplit(display string) bool { return display == "row" || display == "waterfall" }
+
+// noteOwnAxes says where Metabase decides about the axes when it draws: only then does it know the numbers. It looks for the
+// best way to divide all series, and moves those for which nobody chose an axis. The first series is always on the left then.
 func (c *mbCard) noteOwnAxes(q *foundQuestion, v questions.Visualization, metrics []string) {
 	s := c.Settings
+	if neverSplit(c.Display) {
+		return
+	}
 	if s.flag("graph.split_panels") && len(metrics) > 1 {
 		q.approximate("Each of its series has a panel of its own. Plotgres draws them in one chart.", "")
 		return
 	}
 	isOn := true
 	s.into("graph.y_axis.auto_split", &isOn)
-	if !isOn || s.has("stackable.stack_type") || v.GroupColumn != nil || len(metrics) < 2 || !v.Type.Kind().SecondAxis || c.Display == "smartscalar" {
+	if !isOn || s.has("stackable.stack_type") || v.Stacked || v.GroupColumn != nil || len(metrics) < 2 || !v.Type.Kind().SecondAxis || c.Display == "smartscalar" {
 		return
 	}
 	series := s.under("series_settings")
-	if !slices.ContainsFunc(metrics, func(metric string) bool { return series.under(metric).text("axis") != "" }) {
-		q.approximate("If its numbers are of different sizes, Metabase gives some of them a second axis by itself. Plotgres draws all on one.", "If a line is flat, give it the second axis in the settings of the chart.")
+	if slices.ContainsFunc(metrics[1:], func(metric string) bool { return series.under(metric).text("axis") == "" }) {
+		q.approximate("If its numbers are of different sizes, Metabase gives some of them a second axis by itself. Plotgres draws them on the first one if nobody chose.", "If a line is flat, give it the second axis in the settings of the chart.")
 	}
 }
 
@@ -302,13 +313,19 @@ func (c *mbCard) columnOf(key string) string {
 	return name
 }
 
+// usualStyle is how Metabase writes numbers by their meaning if nobody chose. Money is in dollars unless a setting says more.
+var usualStyle = map[string]string{
+	"type/Percentage": "percent",
+	"type/Currency":   "currency", "type/Income": "currency", "type/Discount": "currency", "type/Price": "currency", "type/GrossMargin": "currency", "type/Cost": "currency",
+}
+
 // settingsOf returns those of a column. What the question does not say is as the administrator chose it for the field.
 func (c *mbCard) settingsOf(column string) settings {
 	next := settings{}
 	if at := slices.IndexFunc(c.Columns, func(one mbColumn) bool { return one.Name == column }); at >= 0 {
 		maps.Copy(next, c.Columns[at].Settings)
-		if c.Columns[at].Semantic == "type/Percentage" && !next.has("number_style") {
-			next["number_style"] = json.RawMessage(`"percent"`)
+		if style := usualStyle[c.Columns[at].Semantic]; style != "" && !next.has("number_style") {
+			next["number_style"] = json.RawMessage(strconv.Quote(style))
 		}
 	}
 	all := c.Settings.under("column_settings")
@@ -429,7 +446,6 @@ func (c *mbCard) convertColumns(q *foundQuestion) {
 		q.approximate("The formats of some of its columns are left out, because it is not clear which columns they are.", "Choose them in the settings of the columns.")
 	}
 	q.dropPlainColumns(inResult)
-	q.noteRenamed(names, "_")
 }
 
 // tableColumn converts how a table shows a column.
