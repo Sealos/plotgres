@@ -14,6 +14,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/versions"
 )
@@ -615,6 +616,10 @@ func Watch(ctx context.Context, tx pgx.Tx, user server.User, dashboardIDs, quest
 	if err != nil {
 		return nil, err
 	}
+	scheduled, err := findSchedules(ctx, tx, questionIDs, words)
+	if err != nil {
+		return nil, err
+	}
 	return func(ctx context.Context, tx pgx.Tx) (dashboards, questions map[string]versions.Effects, err error) {
 		dashboards, questions = map[string]versions.Effects{}, map[string]versions.Effects{}
 		if err := checkShowing(ctx, tx, asked, all); err != nil {
@@ -644,6 +649,10 @@ func Watch(ctx context.Context, tx pgx.Tx, user server.User, dashboardIDs, quest
 		if err != nil {
 			return nil, nil, err
 		}
+		schedules, err := findSchedules(ctx, tx, questionIDs, words)
+		if err != nil {
+			return nil, nil, err
+		}
 		for _, id := range questionIDs {
 			effects := compareAudiences(only(audiences, showing[id]...), only(later, showing[id]...), words, func(a audience) string { return "The dashboard " + a.name })
 			for _, feed := range fitting[id] {
@@ -658,6 +667,9 @@ func Watch(ctx context.Context, tx pgx.Tx, user server.User, dashboardIDs, quest
 				if !slices.Contains(effects.Ends, sentence) {
 					effects.Ends = append(effects.Ends, sentence)
 				}
+			}
+			if trouble, isScheduled := scheduled[id]; isScheduled && trouble == "" && schedules[id] != "" {
+				effects.Ends = append(effects.Ends, "The schedule of this question stops, because "+schedules[id]+".")
 			}
 			effects.Ends = append(effects.Ends, settled.ofQuestion(id, showing[id], audiences, func(b signedBoard) bool { return library.MaySee(user, b.folder, b.owner) })...)
 			effects.Outside = append(effects.Outside, using[id].stillIn(others[id]).say(words)...)
@@ -825,6 +837,47 @@ func findFeeds(ctx context.Context, tx pgx.Tx, questionIDs []string) (map[string
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("find the filters of questions: %w", err)
+	}
+	return found, nil
+}
+
+// findSchedules returns why the schedule of each question that has one cannot run, or "" if it can. The rules are those of the
+// package results, which runs the question with its default values as the owner of the schedule. Whoever may open a question sees
+// that it has a schedule, so this is no secret for those who change it.
+func findSchedules(ctx context.Context, tx pgx.Tx, questionIDs []string, words versions.Wording) (map[string]string, error) {
+	type schedule struct {
+		questionID string
+		owner      server.User
+		isRefused  bool
+	}
+	rows, _ := tx.Query(ctx, `
+		SELECT q.id::text, u.id::text, u.role, c.expose_user_identity OR c.forbid_stored_results
+		FROM plotgres.question_schedules s JOIN plotgres.schedules j ON j.id = s.schedule_id JOIN plotgres.users u ON u.id = j.owner_id
+		JOIN plotgres.questions q ON q.id = s.question_id JOIN plotgres.connections c ON c.id = q.connection_id
+		WHERE q.id = ANY ($1::uuid[]) AND u.active`, questionIDs)
+	schedules, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (s schedule, err error) {
+		return s, row.Scan(&s.questionID, &s.owner.ID, &s.owner.Role, &s.isRefused)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find the schedules of questions: %w", err)
+	}
+	found := make(map[string]string, len(schedules))
+	for _, s := range schedules {
+		q, _, err := questions.Open(ctx, tx, s.owner, s.questionID)
+		if err != nil && !errors.Is(err, access.ErrNotFound) {
+			return nil, err
+		}
+		_, missing := parameters.Resolve(q.Parameters, nil)
+		switch {
+		case err != nil:
+			found[s.questionID] = "its owner cannot see " + words.Version
+		case s.isRefused:
+			found[s.questionID] = "the connection of " + words.Version + " does not allow stored results"
+		case missing != nil:
+			found[s.questionID] = words.Version + " has a required parameter without a default value"
+		default:
+			found[s.questionID] = ""
+		}
 	}
 	return found, nil
 }
