@@ -186,7 +186,7 @@ it("lists the tables of the lists of filters once visitors may see these", async
       filters: [{ id: "f", name: "city", label: "City", type: "text", default_value: null, locked: false, choices: { from: "", hidden: true } }],
     }),
     "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
-    [`GET ${path}`]: () => Response.json({ ...off, enabled: true, fixed_filters: [{ name: "City", with_lists: false }, { name: "Status", with_lists: true }] }),
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true, fixed_filters: [{ name: "City", card_id: null, with_lists: false }, { name: "Status", card_id: null, with_lists: true }, { name: "Region", card_id: "b", with_lists: true }] }),
     "GET /api/dashboards/d1/public-tables": () => Response.json({
       connections: [
         { connection: { id: "c1", name: "Shop" }, tables: [{ schema: "public", name: "orders" }], cards: [{ id: "a", tables: [0], doubt: "" }, { id: "b", tables: [0], doubt: "" }], lists: [] },
@@ -205,6 +205,7 @@ it("lists the tables of the lists of filters once visitors may see these", async
   expect(screen.getByText(/^The link uses these tables/).textContent).toContain("2 tables, and there can be more.");
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
   expect(tables.queryByText("cities")).toBeNull();
+  expect(screen.getByText("Visitors cannot change this filter: Region.")).toBeDefined();
 });
 
 it("asks before it makes a link without knowing the tables", async () => {

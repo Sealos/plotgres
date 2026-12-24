@@ -96,7 +96,7 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
 - **Of a table, all columns can be read.** Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
-- Filters are not a protection. A visitor can enter any value, except in a filter that keeps its default because of its list.
+- Filters are not a protection. A visitor can enter any value, unless the filter takes only those of a list. Then they have the values of that list if the link shows it, and only the default if it does not.
 
 What Plotgres does:
 

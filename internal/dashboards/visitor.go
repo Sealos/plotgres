@@ -105,10 +105,11 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	if len(shown) == 0 && cardID != nil || questionCards > 0 && shownQuestions == 0 {
 		return VisitorView{}, access.ErrLinkGone
 	}
-	fixed, err := fixedFilters(ctx, tx, *visitor.Link, dashboardID, shown)
+	known, err := findLists(ctx, tx, dashboardID, shown)
 	if err != nil {
 		return VisitorView{}, err
 	}
+	fixed := known.fixed(*visitor.Link, shown...)
 	for _, f := range dashboard.Filters {
 		if acts, required := actsOn(f.filter, shown); acts {
 			view.Filters = append(view.Filters, visitorFilter{Name: f.Name, Label: f.Label, Type: f.Type, DefaultValue: f.DefaultValue,

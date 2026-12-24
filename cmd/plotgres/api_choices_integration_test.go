@@ -266,7 +266,7 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 		board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{with(cardFor(test.question), "mappings", mappings)},
 			"filters": []object{city, filter("country", "text")}}).want(http.StatusCreated).decode()
 		sharing := a.admin.send("GET", "/api/dashboards/"+board["id"].(string)+"/share-links", nil).want(http.StatusOK).decode()["fixed_filters"].([]any)
-		named := len(sharing) == 1 && sharing[0].(object)["name"] == "city" && (test.body["show_lists"] != true || sharing[0].(object)["with_lists"] == true)
+		named := len(sharing) == 2 && sharing[0].(object)["card_id"] == nil && sharing[1].(object)["card_id"] == cardsOf(board)[0]["id"] && sharing[0].(object)["name"] == "city" && (test.body["show_lists"] != true || sharing[0].(object)["with_lists"] == true)
 		if named != test.isFixed {
 			t.Errorf("%s: whoever shares it reads %v", test.name, sharing)
 		}
@@ -887,6 +887,23 @@ func TestExactValuesDoNotHoldUpASearch(t *testing.T) {
 	}
 	if took := time.Since(began); took > 20*time.Second {
 		t.Errorf("the search waited %s", took)
+	}
+}
+
+// Whoever shares only one card reads what holds for that card.
+func TestFixedFiltersOfOneCard(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.places()
+	id := a.connection()
+	strict := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "choices", fromColumn("city", "only", true))})
+	free := a.question(id, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "cards": []object{
+		with(cardFor(strict), "mappings", feeds("city", "town")), with(cardFor(free), "y", 5, "mappings", feeds("city", "town"))},
+		"filters": []object{filter("town", "text")}}).want(http.StatusCreated).decode()
+	found := a.admin.send("GET", "/api/dashboards/"+board["id"].(string)+"/share-links", nil).want(http.StatusOK).decode()["fixed_filters"]
+	if want := fmt.Sprintf("[map[card_id:%v name:town with_lists:true]]", cardsOf(board)[0]["id"]); fmt.Sprint(found) != want {
+		t.Errorf("found %v, want %s", found, want)
 	}
 }
 

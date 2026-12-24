@@ -162,7 +162,7 @@ function NewLink({ dashboard, fixedFilters, onCreated }: { dashboard: Dashboard;
   if (isKnown && asked !== undefined) {
     setAsked(undefined); // The answer came meanwhile, and is to be read first.
   }
-  const fixed = fixedFilters.filter((filter) => filter.with_lists || !showsLists).map(({ name }) => name);
+  const fixed = fixedFilters.filter((filter) => (filter.card_id ?? "") === chosen && (filter.with_lists || !showsLists)).map(({ name }) => name);
   const cards = dashboard.cards.filter(({ kind, status }) => kind === "question" && status === "ready");
 
   async function create(values: FormData) {

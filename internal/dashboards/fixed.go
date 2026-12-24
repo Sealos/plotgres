@@ -79,12 +79,16 @@ func valuesOf(c *parameters.Choices) map[string]bool {
 	return values
 }
 
-// fixedFilters returns the names of the filters that a visitor cannot change on any of these cards.
-func fixedFilters(ctx context.Context, tx pgx.Tx, link server.Link, dashboardID string, cards []cardBody) (map[string]bool, error) {
-	fixed := map[string]bool{}
-	filters, err := findFilters(ctx, tx, dashboardID) // Those of the visitor do not say where a list comes from.
-	if err != nil || len(filters) == 0 {
-		return fixed, err
+// knownLists has the filters of a dashboard and the parameters of the questions on some of its cards, all with their lists.
+type knownLists struct {
+	filters    []filter
+	parameters map[choices.Key]*parameters.Choices
+}
+
+func findLists(ctx context.Context, tx pgx.Tx, dashboardID string, cards []cardBody) (known knownLists, err error) {
+	// What a visitor gets does not say where a list comes from.
+	if known.filters, err = findFilters(ctx, tx, dashboardID); err != nil || len(known.filters) == 0 {
+		return known, err
 	}
 	var ids []string
 	for _, c := range cards {
@@ -92,19 +96,21 @@ func fixedFilters(ctx context.Context, tx pgx.Tx, link server.Link, dashboardID 
 			ids = append(ids, c.Question.ID)
 		}
 	}
-	lists, err := choices.OfQuestions(ctx, tx, ids...)
-	if err != nil {
-		return nil, err
-	}
-	free := map[string]bool{}
+	known.parameters, err = choices.OfQuestions(ctx, tx, ids...)
+	return known, err
+}
+
+// fixed returns the names of the filters that a visitor cannot change on any of these cards.
+func (known knownLists) fixed(link server.Link, cards ...cardBody) map[string]bool {
+	fixed, free := map[string]bool{}, map[string]bool{}
 	for _, c := range cards {
 		if c.Question == nil {
 			continue
 		}
 		fed := map[string]filter{}
 		for _, m := range c.Mappings {
-			if i := slices.IndexFunc(filters, func(f filter) bool { return f.Name == m.Filter }); i >= 0 {
-				fed[m.Parameter] = filters[i]
+			if i := slices.IndexFunc(known.filters, func(f filter) bool { return f.Name == m.Filter }); i >= 0 {
+				fed[m.Parameter] = known.filters[i]
 			}
 		}
 		for _, p := range c.Question.Parameters {
@@ -112,7 +118,7 @@ func fixedFilters(ctx context.Context, tx pgx.Tx, link server.Link, dashboardID 
 			if !isFed || !f.feedsInto(p) {
 				continue
 			}
-			p.Choices = lists[choices.Key{QuestionID: c.Question.ID, Parameter: p.Name}]
+			p.Choices = known.parameters[choices.Key{QuestionID: c.Question.ID, Parameter: p.Name}]
 			if isFixed(link, f, p, c.Question.Connection.ID, c.Question.Parameters, fed) {
 				fixed[f.Name] = true
 			} else {
@@ -121,36 +127,44 @@ func fixedFilters(ctx context.Context, tx pgx.Tx, link server.Link, dashboardID 
 		}
 	}
 	maps.DeleteFunc(fixed, func(name string, _ bool) bool { return free[name] })
-	return fixed, nil
+	return fixed
 }
 
 // FixedFilter is a filter that visitors of a link could not change.
 type FixedFilter struct {
 	// Name is what people know it by.
 	Name string `json:"name"`
+	// CardID is the card that the link would be for, or nil for the whole dashboard.
+	CardID *string `json:"card_id"`
 	// WithLists is whether that is so even if the link shows the lists.
 	WithLists bool `json:"with_lists"`
 }
 
-// FixedForVisitors returns them for a link to the whole dashboard, of those that act on a card that the user sees. tx must
-// be a snapshot.
+// FixedForVisitors returns them for a link to the whole dashboard and for one to each card that the user sees. tx must be a
+// snapshot.
 func FixedForVisitors(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string) ([]FixedFilter, error) {
 	found := []FixedFilter{}
 	dashboard, err := open(ctx, tx, user, dashboardID)
 	if err != nil {
 		return nil, err
 	}
-	without, err := fixedFilters(ctx, tx, server.Link{}, dashboardID, dashboard.Cards)
+	known, err := findLists(ctx, tx, dashboardID, dashboard.Cards)
 	if err != nil {
 		return nil, err
 	}
-	with, err := fixedFilters(ctx, tx, server.Link{ShowLists: true}, dashboardID, dashboard.Cards)
-	for _, f := range dashboard.Filters {
-		if without[f.Name] {
-			found = append(found, FixedFilter{f.title(), with[f.Name]})
+	add := func(cardID *string, cards ...cardBody) {
+		without, with := known.fixed(server.Link{}, cards...), known.fixed(server.Link{ShowLists: true}, cards...)
+		for _, f := range dashboard.Filters {
+			if without[f.Name] {
+				found = append(found, FixedFilter{f.title(), cardID, with[f.Name]})
+			}
 		}
 	}
-	return found, err
+	add(nil, dashboard.Cards...)
+	for _, c := range dashboard.Cards {
+		add(&c.ID, c)
+	}
+	return found, nil
 }
 
 // CheckFixed refuses every value for a filter that a visitor cannot choose on this card, except for its default. It says the
