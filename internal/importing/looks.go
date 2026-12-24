@@ -116,6 +116,10 @@ func (q *foundQuestion) addColumn(c questions.Column) {
 	if c.Colors == nil {
 		c.Colors = []questions.Rule{}
 	}
+	if c.Link != nil && strings.HasPrefix(c.Link.URL, "/") {
+		c.Link = nil
+		q.approximate(fmt.Sprintf("The links in the column %s are left out. They have no host, so they led to pages of the other product.", strconv.Quote(cut(c.Column, 63))), "Write the whole address in the settings of the column, or link a page of Plotgres.")
+	}
 	if c.Link != nil && !accepts(c) {
 		c.Link = nil
 		q.approximate(fmt.Sprintf("The links in the column %s are left out. In Plotgres, only what comes after the host of an address can be a value.", strconv.Quote(cut(c.Column, 63))), "Write the address in the settings of the column.")
