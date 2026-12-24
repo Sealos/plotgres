@@ -2,6 +2,7 @@ package query
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -71,6 +72,24 @@ const challengeSQL = `pg_catalog.pg_backend_pid()::pg_catalog.text OPERATOR(pg_c
 
 const signedIdentitySQL = `SELECT pg_catalog.set_config('` + SignedIdentitySetting + `', $1, true)`
 
+// signatureRejected is the SQLSTATE with which plotgres_identity.email() refuses a signature. It is not one of PostgreSQL.
+const signatureRejected = "PLT01"
+
+// refusedSignature returns a *RefusedError if err comes from a statement in which the database did not accept the
+// signature, and nil for others. The key can go after acceptedIdentitySQL asked for it.
+func refusedSignature(err error) *RefusedError {
+	state := ""
+	if known, server := new(SQLError), new(pgconn.PgError); errors.As(err, &known) {
+		state = known.SQLState
+	} else if errors.As(err, &server) {
+		state = server.Code
+	}
+	if state != signatureRejected {
+		return nil
+	}
+	return &RefusedError{Reason: RefusedIdentityKey}
+}
+
 // acceptedIdentitySQL asks the function of the policies whom it takes the person for.
 const acceptedIdentitySQL = "SELECT plotgres_identity.email()"
 
@@ -93,6 +112,9 @@ func accepted(reader *pgconn.ResultReader, identity string) error {
 
 // refusedFunction is for an error of the function: it is not there any more, or something else has its name.
 func refusedFunction(err error) error {
+	if refused := refusedSignature(err); refused != nil {
+		return refused
+	}
 	if failed := new(pgconn.PgError); errors.As(err, &failed) && failed.Code != queryCanceled && !pgdial.Fatal(failed) {
 		return &RefusedError{Reason: RefusedIdentityMissing}
 	}
@@ -125,7 +147,7 @@ func (k IdentityKey) IdentitySetup(replaces ...string) string {
 	}
 	return strings.NewReplacer(
 		"{id}", k.id, "{remove}", remove, "{inner}", hex.EncodeToString(inner[:]), "{outer}", hex.EncodeToString(outer[:]),
-		"{setting}", SignedIdentitySetting, "{version}", identityVersion, "{challenge}", challengeSQL,
+		"{setting}", SignedIdentitySetting, "{version}", identityVersion, "{rejected}", signatureRejected, "{challenge}", challengeSQL,
 	).Replace(identitySetupSQL)
 }
 
@@ -136,6 +158,9 @@ func (k IdentityKey) IdentitySetup(replaces ...string) string {
 //   - No key is ever the value of a variable or a parameter. PostgreSQL would show those to the person who asks, in
 //     the plan that it prints with debug_print_plan.
 //   - PARALLEL RESTRICTED, because another process has another number.
+//   - A signature that is not right is an error and not null. The error comes from the statement that needs the name, so
+//     it sees the same keys as the rows. Null would leave the rows that anyone may see, in a total that looks right.
+//     Without a signature there is no error: others use the database too.
 //   - It compares hashes of the signatures, so the time that this takes says nothing about them.
 const identitySetupSQL = `BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -152,17 +177,23 @@ REVOKE ALL ON plotgres_identity.keys FROM PUBLIC;
   decode('{outer}', 'hex'))
 ON CONFLICT (id) DO NOTHING;
 
--- The email of the person who runs a query in Plotgres, or null.
+CREATE OR REPLACE FUNCTION plotgres_identity.reject() RETURNS text
+LANGUAGE plpgsql PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp
+AS $$ BEGIN RAISE EXCEPTION 'plotgres_identity does not accept this signature' USING ERRCODE = '{rejected}'; END $$;
+
+-- The email of the person who runs a query in Plotgres. It is null for everyone who uses the database in another way.
 CREATE OR REPLACE FUNCTION plotgres_identity.email() RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER PARALLEL RESTRICTED SET search_path = pg_catalog, pg_temp
 RETURN (
-  SELECT substr(signed.value, 66)
-  FROM (SELECT current_setting('{setting}', true) AS value) signed
-  WHERE signed.value ~ '^[0-9a-f]{64} .' AND EXISTS (
+  SELECT CASE WHEN coalesce(signed.value, '') = '' THEN NULL
+  WHEN signed.value ~ '^[0-9a-f]{64} .' AND EXISTS (
     SELECT FROM plotgres_identity.keys k
     WHERE sha256(sha256(k.outer_key || sha256(k.inner_key || convert_to('{version}' || {challenge}
         || ' ' || substr(signed.value, 66), 'UTF8'))))
       = sha256(decode(CASE WHEN signed.value ~ '^[0-9a-f]{64} ' THEN left(signed.value, 64) ELSE '' END, 'hex')))
+  THEN substr(signed.value, 66)
+  ELSE plotgres_identity.reject() END
+  FROM (SELECT current_setting('{setting}', true) AS value) signed
 );
 
 -- The names of the keys, so that Plotgres can show those that nobody uses. They say nothing about the keys.
@@ -170,7 +201,7 @@ CREATE OR REPLACE FUNCTION plotgres_identity.key_ids() RETURNS text[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
 RETURN (SELECT array_agg(k.id ORDER BY k.added_at, k.id) FROM plotgres_identity.keys k);
 GRANT USAGE ON SCHEMA plotgres_identity TO PUBLIC;
-GRANT EXECUTE ON FUNCTION plotgres_identity.email(), plotgres_identity.key_ids() TO PUBLIC;
+GRANT EXECUTE ON FUNCTION plotgres_identity.reject(), plotgres_identity.email(), plotgres_identity.key_ids() TO PUBLIC;
 COMMIT;
 `
 
@@ -243,7 +274,7 @@ func inTree(name string) string {
 }
 
 // checkIdentity returns a *RefusedError unless the database accepts the signatures of k and no others, and the role
-// cannot get around them. It leaves the setting behind in the transaction.
+// cannot get around them.
 func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 	state, err := in.row(ctx, identityStateSQL, 3)
 	if err != nil {
@@ -263,21 +294,26 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 	}
 	const somebody, other = "somebody@example.org", "other@example.org"
 	right := k.sign(challenge[0], somebody)
-	for _, try := range []struct{ value, want string }{
-		{string(right), somebody},
-		{strings.TrimSuffix(string(right), somebody) + other, ""},
-		{string(k.sign("0 "+challenge[0], somebody)), ""},
-		{somebody, ""},
+	if err := in.try(ctx, string(right), somebody); err != nil {
+		return err
+	}
+	for _, wrong := range []string{
+		strings.TrimSuffix(string(right), somebody) + other,
+		string(k.sign("0 "+challenge[0], somebody)),
+		somebody,
 	} {
-		if _, err := in.row(ctx, signedIdentitySQL, 1, try.value); err != nil {
+		// The error would otherwise end the transaction.
+		if err := in.pg.Exec(ctx, "SAVEPOINT plotgres_identity").Close(); err != nil {
 			return err
 		}
-		got, err := in.row(ctx, acceptedIdentitySQL, 1)
-		if err != nil {
-			return refusedFunction(err)
+		err := in.try(ctx, wrong, "")
+		if refused := new(RefusedError); !errors.As(err, &refused) {
+			return cmp.Or(err, error(&RefusedError{Reason: RefusedIdentityKey}))
+		} else if refused.Reason != RefusedIdentityKey {
+			return err
 		}
-		if got[0] != try.want {
-			return &RefusedError{Reason: RefusedIdentityKey}
+		if err := in.pg.Exec(ctx, "ROLLBACK TO SAVEPOINT plotgres_identity; RELEASE SAVEPOINT plotgres_identity").Close(); err != nil {
+			return err
 		}
 	}
 	plain, err := in.row(ctx, plainIdentitySQL, 1, plainInTree, plainInText)
@@ -288,6 +324,14 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 		return &RefusedError{RefusedIdentityPlain, plain[0]}
 	}
 	return nil
+}
+
+// try sets a value and returns a *RefusedError unless the function answers with want, which is never null.
+func (in inspector) try(ctx context.Context, value, want string) error {
+	if _, err := in.row(ctx, signedIdentitySQL, 1, value); err != nil {
+		return err
+	}
+	return accepted(in.pg.ExecParams(ctx, acceptedIdentitySQL, nil, nil, nil, nil), want)
 }
 
 // identityKeys returns the IDs of the keys in the database. What is no ID is not from Plotgres and left out.

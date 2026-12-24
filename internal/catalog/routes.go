@@ -345,9 +345,7 @@ func (s *Service) explain(r *http.Request, connectionID string, err error) error
 	case errors.Is(err, engine.ErrTimedOut):
 		return server.Invalid("query_timed_out", "Reading the schema took longer than this connection allows.")
 	case errors.As(err, &refused) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator:
-		// The reason names the database user, which only administrators may know.
-		known = server.Invalid("connection_refused",
-			"Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why.")
+		known = connections.Refused()
 	case errors.As(err, new(*engine.SQLError)):
 		known = server.Invalid("schema_not_readable", "The database did not let Plotgres read its schema. The server log has the details.")
 	case known == nil:

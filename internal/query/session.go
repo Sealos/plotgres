@@ -35,10 +35,6 @@ const (
 // default could make a query fail that only reads.
 const beginSQL = "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
 
-// beginSignedSQL has one snapshot for the whole transaction. So a key that the database has when Plotgres checks its
-// signature is also there for the policies of the statement that follows.
-const beginSignedSQL = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
-
 // settingsSQL pins what changes the text of a value or bounds the execution. As
 // it is a query, it also takes the transaction's snapshot, after which PostgreSQL
 // no longer lets the statement make the transaction writable.
@@ -130,11 +126,7 @@ func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.Statem
 
 	settings, values := r.Connection.settings("plotgres "+r.ID, r.UserIdentity)
 	pipeline := c.pg.StartPipeline(ctx)
-	begin := beginSQL
-	if r.Connection.signs() {
-		begin = beginSignedSQL
-	}
-	pipeline.SendQueryParams(begin, nil, nil, nil, nil)
+	pipeline.SendQueryParams(beginSQL, nil, nil, nil, nil)
 	pipeline.SendQueryParams(settings, values, nil, nil, nil)
 	before := 2 // statements whose rows nobody needs
 	var identity *string

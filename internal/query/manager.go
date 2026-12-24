@@ -679,6 +679,12 @@ func (r *run) execute(ctx context.Context) error {
 		return err
 	}
 	err = classify(ctx, err)
+	if r.request.Connection.signs() {
+		if refused := refusedSignature(err); refused != nil {
+			r.conn.refused = true
+			return refused
+		}
+	}
 	if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
 		// Others can cancel a query too. The message that tells is translated.
 		sql.timedOut = sql.Foreign == ForeignTimedOut || time.Since(started) >= timeout

@@ -406,7 +406,8 @@ func TestIdentitySetupIgnoresTheObjectsOfOthers(t *testing.T) {
 	}
 	key, _ := ParseIdentityKey(NewIdentityKeyText())
 	d.exec(key.IdentitySetup())
-	if got := d.scalar("SELECT count(*) FROM pg_depend WHERE objid = 'plotgres_identity.email()'::regprocedure AND refclassid = 'pg_proc'::regclass"); got != "0" {
+	if got := d.scalar(`SELECT count(*) FROM pg_depend WHERE objid = 'plotgres_identity.email()'::regprocedure AND refclassid = 'pg_proc'::regclass
+		AND refobjid <> 'plotgres_identity.reject()'::regprocedure`); got != "0" {
 		t.Errorf("the function uses %s functions that are not those of PostgreSQL", got)
 	}
 	d.conn.ExposeUserIdentity, d.conn.IdentityKey = true, key
@@ -500,15 +501,79 @@ func TestABorrowedSessionFailsWithoutItsKey(t *testing.T) {
 	d.await("the end of the session", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
 }
 
-// The key can also go between the check and the statement of the person, which have one snapshot.
-func TestSignedIdentityHasOneSnapshot(t *testing.T) {
+// What happens in the database between the check of the signature and the statement of the person. Began is called there.
+func TestSignedIdentityBetweenTheCheckAndTheStatement(t *testing.T) {
 	t.Parallel()
 	d := signedDatabase(t)
+	d.exec("ALTER TABLE orders ADD is_public boolean DEFAULT false",
+		"ALTER POLICY own ON orders USING (CASE WHEN is_public THEN true ELSE owner = (SELECT plotgres_identity.email()) END)")
 	m := newManager(t, nil)
-	r := d.as("alice", "SELECT count(*) FROM orders")
-	r.Began = func(time.Time) { d.exec("DELETE FROM plotgres_identity.keys") }
-	if got := value(t, m, r); got != "1" {
-		t.Errorf("alice sees %s rows", got)
+	// Preparing the statement locks the tables that it names, but not those of a function in it.
+	d.exec("CREATE FUNCTION visible() RETURNS bigint LANGUAGE plpgsql STABLE AS $$ BEGIN RETURN (SELECT count(*) FROM orders); END $$")
+	count := func(between ...string) Request {
+		r := d.as("alice", "SELECT visible()")
+		r.Began = func(time.Time) { d.exec(between...) }
+		return r
+	}
+	// TRUNCATE does not follow older snapshots, so a transaction with one for everything would see an empty table.
+	const reload = "TRUNCATE orders; INSERT INTO orders SELECT owner, 'new', false FROM unnest(ARRAY['alice', 'alice', 'bob']) owner"
+	if got := value(t, m, count("BEGIN; "+reload+"; COMMIT")); got != "2" {
+		t.Errorf("after a reload of the table alice sees %s rows", got)
+	}
+	if got := value(t, m, count("ALTER TABLE orders ALTER item TYPE varchar(40)")); got != "2" {
+		t.Errorf("after the table was written again alice sees %s rows", got)
+	}
+	awaitSlots(t, m, 0)
+
+	// Without the key, rows that need no name can arrive before one that does. The run fails then.
+	d.exec("TRUNCATE orders", "INSERT INTO orders SELECT 'carol', 'public', true FROM generate_series(1, 500)", "INSERT INTO orders VALUES ('alice', 'hers', false)")
+	keys := d.scalar("SELECT format('INSERT INTO plotgres_identity.keys VALUES (%L, %L, %L)', id, inner_key, outer_key) FROM plotgres_identity.keys")
+	r := count("DELETE FROM plotgres_identity.keys")
+	if result, _, err := execute(t, m, r); refusal(err) != RefusedIdentityKey {
+		t.Errorf("without the key: %v, %v", result.rows, err)
+	}
+	d.await("the end of the session", "SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE usename = '"+d.reader+"')")
+	d.exec(keys)
+	r = count("DELETE FROM plotgres_identity.keys")
+	r.SQL = "SELECT item FROM orders"
+	if result, _, err := execute(t, m, r); refusal(err) != RefusedIdentityKey || slices.ContainsFunc(result.rows, func(row []string) bool { return row[0] != "public" }) {
+		t.Errorf("rows without the key: %d, %v", len(result.rows), err)
+	}
+	// A result that ends at its limit before that has nothing wrong: no row was left out.
+	d.exec(keys)
+	r.ID, r.Connection.RowLimit = r.ID+"2", 100
+	if result, summary, err := execute(t, m, r); err != nil || len(result.rows) != 100 || summary.Truncation != TruncatedRows {
+		t.Errorf("the first rows: %d, %v, %v", len(result.rows), summary, err)
+	}
+}
+
+// The key goes while the statement runs. What has the snapshot of the statement is right until the end, and what
+// takes a new one fails.
+func TestSignedIdentityWhileTheStatementRuns(t *testing.T) {
+	t.Parallel()
+	for volatility, want := range map[string]RefusalReason{"STABLE": "", "VOLATILE": RefusedIdentityKey} {
+		t.Run(volatility, func(t *testing.T) {
+			t.Parallel()
+			d := signedDatabase(t)
+			d.exec("CREATE FUNCTION wait() RETURNS void LANGUAGE sql VOLATILE SET lock_timeout = 0 AS 'SELECT pg_advisory_xact_lock(4711)'",
+				"CREATE FUNCTION visible() RETURNS bigint LANGUAGE plpgsql "+volatility+" AS $$ BEGIN PERFORM wait(); RETURN (SELECT count(*) FROM orders); END $$")
+			d.exec("SELECT pg_advisory_lock(4711)")
+			m := newManager(t, nil)
+			result, done := new(table), make(chan error, 1)
+			go func() {
+				_, err := m.Execute(context.Background(), d.as("alice", "SELECT visible()"), result)
+				done <- err
+			}()
+			d.await("the statement", "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE wait_event = 'advisory' AND usename = '"+d.reader+"')")
+			d.exec("DELETE FROM plotgres_identity.keys", "SELECT pg_advisory_unlock(4711)")
+			err := <-done
+			if refusal(err) != want || (err != nil) != (want != "") {
+				t.Errorf("error = %v, want %q", err, want)
+			}
+			if want == "" && (len(result.rows) != 1 || result.rows[0][0] != "1") {
+				t.Errorf("alice sees %v", result.rows)
+			}
+		})
 	}
 }
 

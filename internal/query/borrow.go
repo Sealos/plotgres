@@ -101,6 +101,9 @@ func (m *Manager) lend(ctx context.Context, c Connection, session *conn, use fun
 		err = use(limited, session.pg)
 	}
 	refused := new(RefusedError)
+	if signature := refusedSignature(err); signature != nil && c.signs() {
+		err = signature
+	}
 	if errors.As(err, &refused) {
 		err = refused
 	} else if err != nil {

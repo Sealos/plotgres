@@ -43,9 +43,9 @@ Each way ran on PostgreSQL 14 and 18, directly and through PgBouncer 1.26 in tra
 
 **A connection can sign who runs a query.** It is an addition to the present setting, off by default.
 
-- Plotgres and the database share a random key of 256 bits. The database has it in the table `plotgres_identity.keys`, as the two blocks of HMAC-SHA-256 (RFC 2104). So it needs only `sha256()`, and no extension.
+- Plotgres and the database share a random key of 256 bits. The database has it in the table `plotgres_identity.keys`, as the two blocks of HMAC-SHA-256 (RFC 2104). So it needs only `sha256()`, and no extension. PL/pgSQL, which every database has unless somebody removed it, raises the error for a wrong signature. That function never sees the key.
 - Plotgres begins the transaction, and the server says its process number and the time of the transaction. Plotgres signs both with the email and puts the result into `plotgres.signed_user`. A value is worth nothing in any other transaction. The process number of the protocol would save the round trip, but a pooler makes that one up.
-- Policies compare with `(SELECT plotgres_identity.email())`. It is null if anything is wrong, so a mistake shows no rows.
+- Policies compare with `(SELECT plotgres_identity.email())`. It is null if there is no signature, for people who use the database in another way. **A signature that is not right is an error**, so the statement fails.
 - `plotgres.user` is not set on such a connection. Whoever writes SQL can still set it, so nothing may believe it any more.
 - **Plotgres writes the SQL and never runs it.** It has the key and the function. The owner of the database runs it, as another user than that of the connection.
 - **A connection that signs is refused unless it holds**: when it is tested, and each time that a session is opened. A session is used for 30 minutes at most. The function has to accept a right signature and to refuse wrong ones. No policy, view or function in the database may read `plotgres.user`, or `plotgres.signed_user` without checking it, whoever uses it: a view can lead to the policies of others, and nothing records what a function calls. The role, and every role that it is a member of in any way, must not:
@@ -93,6 +93,8 @@ All rules of connections that tell the database who runs a query stay as they ar
 - **Refusing SQL that changes the setting**: a statement can put its text together while it runs, so nothing in it shows what it does.
 - **A signature with an end but without the transaction**: saves the round trip. Whoever gets the value of someone else could use it until then.
 - **A pair of keys**, so that the database could check but not sign: PostgreSQL has no function for it without an extension, and managed services limit those.
+- **Asking for the name once more after the statement**: costs a statement for each query, and does not see a key that was away only in between.
+- **One snapshot for the whole transaction**, so that the check and the statement see the same key: was tried, and gave 0 rows when somebody reloaded a table with `TRUNCATE` right after the check. `TRUNCATE` does not follow older snapshots.
 - **Storing the name in a table for the time of the query**: needs a transaction that writes.
 
 ## Consequences
@@ -102,5 +104,5 @@ All rules of connections that tell the database who runs a query stay as they ar
 - One database cannot have a connection that signs and one that uses `plotgres.user`.
 - The conditions are checked when a session is opened. What an administrator of the database changes afterwards counts for sessions that are open only when they are opened again, after 30 minutes at most.
 - Someone who saves a form that was open while somebody else removed the key gets an error, so a connection does not lose the check unnoticed.
-- A new key makes the connection unusable between the SQL and saving, or the other way round. Queries fail then, also in sessions that are open. The round trip that signs asks the function for the name too, and nothing runs if the answer is another one. Without that, a policy that also shows public rows would give a total that looks right. The transaction has one snapshot, so the key cannot go between this and the query.
+- A new key makes the connection unusable between the SQL and saving, or the other way round. Queries fail then, also in sessions that are open. The round trip that signs asks the function for the name too, so usually nothing runs. If the key goes after that, the statement itself fails as soon as a policy needs the name. This is the reason for the error in the place of null: a policy that also shows public rows would otherwise give a total that looks right. Rows that arrived before the error needed no name, and the run counts as failed. A statement that began when the key was there stays right until its end, because it sees the database as it was then.
 - A key from SQL that somebody ran but never saved is valid, and Plotgres did not store it. Testing a signed connection names all keys in the database that no connection of this Plotgres has. It cannot know whether another Plotgres uses one. So the SQL never removes the keys of others, and the owner of the database decides. The names come from the function `plotgres_identity.key_ids()`, and say nothing about the keys.

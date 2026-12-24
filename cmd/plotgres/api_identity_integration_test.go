@@ -187,3 +187,24 @@ func TestIdentityKeyGetsTheNewEncryptionKey(t *testing.T) {
 	d := a.another()
 	d.admin.at(d).send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusConflict, "password_unreadable")
 }
+
+// What is wrong is not always the user of the database, so others only read that the setup has to be checked.
+func TestRefusedSignatureInGeneralWords(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection, _ := a.signedConnection()
+	question := a.question(connection, "SELECT 1")
+	editor := a.person("Ada", server.RoleEditor)
+	a.grant(connection, editor, access.SQL)
+	a.execData("DELETE FROM plotgres_identity.keys")
+	for _, path := range []string{"/api/connections/" + connection + "/schema/refresh", "/api/questions/" + question + "/run"} {
+		got := editor.send("POST", path, object{})
+		if !strings.Contains(got.body, `"connection_refused"`) || !strings.Contains(got.body, "An administrator has to check its setup") ||
+			strings.Contains(got.body, "database user") || strings.Contains(got.body, a.reader) {
+			t.Errorf("%s: an editor reads %s", path, got.body)
+		}
+		if got := a.admin.send("POST", path, object{}).body; !strings.Contains(got, `"refused_identity_key_differs"`) {
+			t.Errorf("%s: an administrator reads %s", path, got)
+		}
+	}
+}
