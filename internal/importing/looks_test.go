@@ -3,6 +3,7 @@ package importing
 import (
 	"encoding/json"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -72,9 +73,14 @@ func TestSeriesOfTwoKinds(t *testing.T) {
 	for name, c := range map[string]struct {
 		display, options, want, note string
 	}{
-		"a combo that nobody changed": {"combo", `{` + three + `}`, "bar, a line, b, c", ""},
-		"a combo with choices":        {"combo", `{` + three + `, "series_settings": {"a": {"display": "bar"}, "b": {"display": "line", "axis": "right"}}}`, "bar, a, b line right, c", ""},
-		"only lines after all":        {"combo", `{` + three + `, "series_settings": {"b": {"display": "line"}, "c": {"display": "line", "axis": "right"}}}`, "line, a, b, c right", ""},
+		"a combo that nobody changed": {"combo", `{` + three + `}`, "bar, a line, b, c", "a second axis by itself"},
+		"a combo with choices":        {"combo", `{` + three + `, "series_settings": {"a": {"display": "bar"}, "b": {"display": "line", "axis": "right"}}}`, "bar, a, b line right, c", "a second axis by itself"},
+		"one on the left":             {"line", `{` + three + `, "series_settings": {"a": {"axis": "left"}}}`, "line, a, b, c", "a second axis by itself"},
+		"all but the first chosen":    {"line", `{` + three + `, "series_settings": {"b": {"axis": "left"}, "c": {"axis": "right"}}}`, "line, a, b, c right", ""},
+		"areas on each other":         {"area", `{` + three + `}`, "area, a, b, c", ""},
+		"a second axis turned off":    {"line", `{` + three + `, "graph.y_axis.auto_split": false}`, "line, a, b, c", ""},
+		"panels":                      {"line", `{` + three + `, "graph.split_panels": true}`, "line, a, b, c", "a panel of its own"},
+		"only lines after all":        {"combo", `{` + three + `, "series_settings": {"b": {"display": "line"}, "c": {"display": "line", "axis": "right"}}}`, "line, a, b, c right", "a second axis by itself"},
 		"bars on the right":           {"bar", `{` + three + `, "series_settings": {"b": {"axis": "right"}}}`, "bar, a, b, c", "bars have a second axis"},
 		"a line in an area":           {"area", `{` + three + `, "series_settings": {"b": {"display": "line"}}}`, "line, a, b, c", "areas are lines"},
 		"everything on the right":     {"line", `{` + three + `, "series_settings": {"a": {"axis": "right"}, "b": {"axis": "right"}, "c": {"axis": "right"}}}`, "line, a, b, c", ""},
@@ -102,11 +108,47 @@ func TestSeriesOfTwoKinds(t *testing.T) {
 	}
 	metabaseChart(t, "bar", `{"graph.dimensions": ["day"], "graph.metrics": ["a"], "graph.show_goal": true, "stackable.stack_type": "normalized"}`).says(t, "goal line is left out")
 
-	redash := redashChart(t, "CHART", `{"globalSeriesType": "column", "columnMapping": {"day": "x", "sold": "y", "rate": "y"},
-		"seriesOptions": {"sold": {"index": 0, "type": "column"}, "rate": {"index": 1, "type": "line", "yAxis": 1}},
+	metabaseChart(t, "bar", `{"graph.dimensions": ["day"], "graph.metrics": ["a"], "graph.show_goal": true, "graph.goal_value": {"type": "card", "id": 7, "column": "plan"}}`).says(t, "another question")
+	if v := metabaseChart(t, "bar", `{"graph.dimensions": ["day"], "graph.metrics": ["a"], "graph.y_axis.auto_range": false, "graph.y_axis.min": 10}`).Visualization; *v.YMin != 10 || *v.YMax != 100 {
+		t.Errorf("the axis is from %v to %v", *v.YMin, *v.YMax)
+	}
+
+	redash := redashChart(t, "CHART", `{"globalSeriesType": "column", "columnMapping": {"day": "x", "rate": "y", "sold": "y"},
+		"seriesOptions": {"rate": {"zIndex": 1, "index": 0, "type": "line", "yAxis": 1}, "sold": {"zIndex": 0, "index": 0, "type": "column"}},
 		"yAxis": [{"type": "linear", "title": {"text": "EUR"}}, {"type": "linear", "title": {"text": "Rate"}}]}`)
 	if got := lines(redash.Visualization); got != "bar, sold, rate line right" || redash.Visualization.RightTitle != "Rate" || len(redash.Notes) > 0 {
 		t.Errorf("it is %s, %+v", got, redash)
+	}
+}
+
+// Bars that lie have one axis in Metabase, also if a setting of another kind of chart is left.
+func TestLyingBarsHaveOneAxis(t *testing.T) {
+	q := metabaseChart(t, "row", `{"graph.dimensions": ["day"], "graph.metrics": ["a", "b"], "series_settings": {"b": {"axis": "right", "display": "line"}}}`)
+	if got := lines(q.Visualization); got != "bar, a, b" {
+		t.Errorf("it is %s", got)
+	}
+	if len(q.Notes) != 1 || !strings.Contains(q.Notes[0].Text, "horizontal") {
+		t.Errorf("it says %+v", q.Notes)
+	}
+}
+
+// Metabase writes some numbers as money because of what they mean.
+func TestMoneyByItsMeaning(t *testing.T) {
+	for _, c := range []struct{ semantic, field, own, prefix string }{
+		{"type/Income", `{"currency": "EUR"}`, `{}`, "€"},
+		{"type/Price", `{}`, `{}`, "$"},
+		{"type/Cost", `{"currency": "CHF"}`, `{}`, "CHF "},
+		{"type/Currency", `{"currency": "EUR"}`, `{"number_style": "decimal"}`, ""},
+		{"type/Quantity", `{"currency": "EUR"}`, `{}`, ""},
+	} {
+		card := &mbCard{Display: "table", Settings: raw(t, `{"column_settings": {"[\"name\",\"a\"]": `+c.own+`}}`), Columns: []mbColumn{{Name: "a", Semantic: c.semantic, Settings: raw(t, c.field)}}}
+		got := ""
+		if columns := drawn(t, card.convertChart).Visualization.Columns; len(columns) > 0 {
+			got = columns[0].NumberPrefix
+		}
+		if got != c.prefix {
+			t.Errorf("%s with %s and %s has %q before its numbers", c.semantic, c.field, c.own, got)
+		}
 	}
 }
 
@@ -139,7 +181,6 @@ func TestTables(t *testing.T) {
 		"table.column_formatting": [{"columns": ["id"], "type": "range", "colors": ["white", "red"]}, {"columns": ["id"], "type": "single", "operator": "contains", "value": "x", "color": "#EF8C8C"}]}`, "id", "id_2")
 	odd.says(t, "only what comes after the host")
 	odd.says(t, "rules for the colours")
-	odd.says(t, `"id_2" is hidden there`)
 	if columns := odd.Visualization.Columns; len(columns) != 2 || columns[0].Link != nil || !columns[1].Hidden {
 		t.Errorf("the columns are %+v", columns)
 	}
@@ -298,4 +339,91 @@ func TestLeftovers(t *testing.T) {
 	if right.YTitle != "Revenue" || right.YMax != nil || *right.YMin != 0 || right.HasRightAxis() {
 		t.Errorf("the axis is %+v", right)
 	}
+}
+
+// What the real products answered for questions that have these settings. e2e/import makes them.
+func TestRealLooks(t *testing.T) {
+	names := func(q *foundQuestion) string {
+		parts := []string{}
+		for _, c := range q.Visualization.Columns {
+			name := c.Column
+			if c.Hidden {
+				name += " hidden"
+			}
+			parts = append(parts, name)
+		}
+		return strings.Join(parts, ", ")
+	}
+	column := func(q *foundQuestion, name string) questions.Column {
+		i := slices.IndexFunc(q.Visualization.Columns, func(c questions.Column) bool { return c.Column == name })
+		if i < 0 {
+			t.Fatalf("there is no column %s in %s", name, names(q))
+		}
+		return q.Visualization.Columns[i]
+	}
+	for _, version := range []string{"metabase-58", "metabase-66"} {
+		f := replay(t, Metabase, version)
+		both := f.question(t, "Sold and rate")
+		if v := both.Visualization; lines(v) != "bar, sold, rate line right" || v.NumberPrefix != "€" || v.RightNumberStyle != "percent" || *v.Goals[0].Value != 4000 || v.Goals[0].Label != "Plan" || len(both.Notes) > 0 {
+			t.Errorf("%s: the chart is %+v, %+v", version, v, both.Notes)
+		}
+		f.question(t, "A combination that nobody changed").says(t, "second axis by itself")
+		if v := f.question(t, "Places").Visualization; v.Type != questions.Map || *v.LatitudeColumn != "lat" || lines(v) != "map, country, customers" {
+			t.Errorf("%s: the map is %+v", version, v)
+		}
+		if v := f.question(t, "Shaded").Visualization; v.Type != questions.Pivot || !v.ShowShading {
+			t.Errorf("%s: the pivot table is %+v", version, v)
+		}
+		table := f.question(t, "Orders as a table")
+		if got := names(table); got != "total, status, page, details, created_at, shipped_on, large, id, secret hidden" {
+			t.Errorf("%s: the columns are %s", version, got)
+		}
+		if total := column(table, "total"); total.Label != "Sold for" || total.NumberPrefix != "EUR " || len(total.Colors) != 2 || column(table, "created_at").DateStyle != "iso" || column(table, "details").Link != nil || column(table, "large").Colors[0].Value != "true" {
+			t.Errorf("%s: the table is %+v", version, table.Visualization.Columns)
+		}
+		// Of a joined table, the settings and the SQL have different names.
+		joined := f.question(t, "Orders with their customers")
+		contains(t, joined.SQL, `AS "Customers__name"`)
+		if got := names(joined); got != "id, status, total, Customers__id, Customers__name hidden, Customers__country, Customers__created_at" || column(joined, "Customers__id").Label != "Customers → ID" || column(joined, "total").NumberSuffix != " EUR" {
+			t.Errorf("%s: the columns are %s", version, got)
+		}
+		f.question(t, "Two columns with one name").says(t, `"id_2" is hidden there`)
+		i := slices.IndexFunc(f.Dashboards, func(d *foundDashboard) bool { return d.Name == "How it looks" })
+		d := f.Dashboards[i]
+		d.says(t, `hides the column "total"`)
+		d.says(t, "without a host")
+		checkPlaces(t, d)
+	}
+	for _, version := range []string{"redash-10", "redash-26"} {
+		f := replay(t, Redash, version)
+		if v := f.question(t, "Sold and rate").Visualization; lines(v) != "bar, sold, rate line right" || v.YTitle != "EUR" || v.RightTitle != "Rate" {
+			t.Errorf("%s: the chart is %+v", version, v)
+		}
+		if v := f.question(t, "Places").Visualization; v.Type != questions.Map || *v.LongitudeColumn != "lng" || *v.GroupColumn != "country" {
+			t.Errorf("%s: the map is %+v", version, v)
+		}
+		table := f.question(t, "Orders as a table")
+		if got := names(table); got != "total, status, page, details, created_at, rate, id, secret hidden" || column(table, "rate").NumberStyle != "percent" || column(table, "created_at").DateStyle != "iso" {
+			t.Errorf("%s: the table is %+v", version, table.Visualization.Columns)
+		}
+	}
+}
+
+// Of a joined table, the second id has a name of its own in the SQL, so it is hidden for certain.
+func TestHiddenColumnOfAJoinedTable(t *testing.T) {
+	shown := regexp.MustCompile(`("name":\s*"id_2",\s*"enabled":\s*)true`)
+	f := replay(t, Metabase, "metabase-66", func(answers map[string]json.RawMessage) {
+		if !shown.Match(answers["/api/card"]) {
+			t.Fatal("no table shows id_2")
+		}
+		answers["/api/card"] = shown.ReplaceAll(answers["/api/card"], []byte("${1}false"))
+	})
+	joined := f.question(t, "Orders with their customers")
+	if !slices.ContainsFunc(joined.Visualization.Columns, func(c questions.Column) bool { return c.Column == "Customers__id" && c.Hidden }) {
+		t.Errorf("the columns are %+v", joined.Visualization.Columns)
+	}
+	if slices.ContainsFunc(joined.Notes, func(n note) bool { return strings.Contains(n.Text, "id_2") }) {
+		t.Errorf("it says %+v", joined.Notes)
+	}
+	f.question(t, "Two columns with one name").says(t, `"id_2" is hidden there`)
 }

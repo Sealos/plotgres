@@ -280,13 +280,13 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - **When Plotgres learns something**, such as another chart or tabs, change the function that converts it, and remove its note. What was imported before is updated with the next import, because its hash is another one.
 - Say with `approximate` what is different, and with `skip` what would give other numbers without an error.
 - What a plan has must be the same each time that it is made, or the import refuses. So never let the order of a map decide something.
-- `testdata` has answers of real installations, with only the fields that Plotgres reads. The tests replay them, also in `cmd/plotgres/api_import_integration_test.go`. If a reader asks for something new, record them again:
+- `testdata` has answers of real installations, with only the fields that Plotgres reads. The tests replay them, also in `cmd/plotgres/api_import_integration_test.go` and, in the browser, in `e2e/tests/import.spec.ts`. If a reader asks for something new, record them again:
 
 ```sh
 make import-examples
 ```
 
-This starts Metabase, Redash and a sample database, fills them through their APIs, reads them, runs every question that was converted, and writes `testdata`. It needs 4 GB of memory and a few minutes, and is not a part of CI. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
+This starts a sample database and first Metabase, then Redash, fills them through their APIs, reads them, runs every question that was converted, and writes `testdata`. It needs 3 GB of memory and a few minutes, and is not a part of CI. `IMPORT_PRODUCTS=redash` takes only one of them. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
 
 ## The public API
 

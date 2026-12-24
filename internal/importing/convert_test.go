@@ -234,8 +234,9 @@ func TestRedash(t *testing.T) {
 				t.Errorf("the fixed value is %+v", d.Filters[2])
 			}
 			checkPlaces(t, d)
-			if last := d.Cards[len(d.Cards)-1]; last.X != 6 || last.Width != 6 {
-				t.Errorf("the last card is at %+v", last)
+			states := slices.IndexFunc(d.Cards, func(c foundCard) bool { return c.QuestionID == f.question(t, "States").ID })
+			if right := d.Cards[states]; right.X != 6 || right.Width != 6 {
+				t.Errorf("the card on the right is at %+v", right)
 			}
 		})
 	}

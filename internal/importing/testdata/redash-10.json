@@ -302,6 +302,335 @@
      },
      "parameterMappings": null
     }
+   },
+   {
+    "id": 8,
+    "text": "",
+    "visualization": {
+     "id": 15,
+     "type": "CHART",
+     "name": "Both",
+     "options": {
+      "columnMapping": {
+       "month": "x",
+       "sold": "y",
+       "rate": "y"
+      },
+      "globalSeriesType": "column",
+      "legend": {
+       "enabled": true
+      },
+      "series": {
+       "stacking": null
+      },
+      "seriesOptions": {
+       "sold": {
+        "zIndex": 0,
+        "index": 0,
+        "type": "column",
+        "yAxis": 0,
+        "name": "Sold"
+       },
+       "rate": {
+        "zIndex": 1,
+        "index": 0,
+        "type": "line",
+        "yAxis": 1
+       }
+      },
+      "xAxis": {
+       "type": "-",
+       "labels": {
+        "enabled": true
+       }
+      },
+      "yAxis": [
+       {
+        "type": "linear",
+        "title": {
+         "text": "EUR"
+        }
+       },
+       {
+        "type": "linear",
+        "opposite": true,
+        "title": {
+         "text": "Rate"
+        }
+       }
+      ]
+     },
+     "query": {
+      "id": 9
+     }
+    },
+    "options": {
+     "position": {
+      "col": 0,
+      "row": 26,
+      "sizeX": 3,
+      "sizeY": 8
+     },
+     "parameterMappings": null
+    }
+   },
+   {
+    "id": 9,
+    "text": "",
+    "visualization": {
+     "id": 17,
+     "type": "MAP",
+     "name": "Map",
+     "options": {
+      "classify": "country",
+      "latColName": "lat",
+      "lonColName": "lng"
+     },
+     "query": {
+      "id": 10
+     }
+    },
+    "options": {
+     "position": {
+      "col": 3,
+      "row": 26,
+      "sizeX": 3,
+      "sizeY": 8
+     },
+     "parameterMappings": null
+    }
+   },
+   {
+    "id": 10,
+    "text": "",
+    "visualization": {
+     "id": 18,
+     "type": "TABLE",
+     "name": "Table",
+     "options": {
+      "columns": [
+       {
+        "name": "total",
+        "type": "float",
+        "displayAs": "number",
+        "visible": true,
+        "order": 100000,
+        "title": "Sold for",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "numberFormat": "0,0.00",
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "{{ @ }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       },
+       {
+        "name": "status",
+        "type": "string",
+        "displayAs": "link",
+        "visible": true,
+        "order": 100000,
+        "title": "status",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "https://example.org/states/{{ @ }}",
+        "linkTextTemplate": "State {{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       },
+       {
+        "name": "page",
+        "type": "string",
+        "displayAs": "link",
+        "visible": true,
+        "order": 100000,
+        "title": "page",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "{{ @ }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       },
+       {
+        "name": "details",
+        "type": "integer",
+        "displayAs": "link",
+        "visible": true,
+        "order": 100000,
+        "title": "details",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "numberFormat": "0,0",
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "/queries/1?p_id={{ id }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       },
+       {
+        "name": "created_at",
+        "type": "datetime",
+        "displayAs": "datetime",
+        "visible": true,
+        "order": 100000,
+        "title": "created_at",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "dateTimeFormat": "YYYY-MM-DD HH:mm",
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "{{ @ }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       },
+       {
+        "name": "rate",
+        "type": "float",
+        "displayAs": "number",
+        "visible": true,
+        "order": 100000,
+        "title": "rate",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "numberFormat": "0.0%",
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "{{ @ }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       },
+       {
+        "name": "id",
+        "type": "integer",
+        "displayAs": "number",
+        "visible": true,
+        "order": 100000,
+        "title": "id",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "numberFormat": "0",
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "{{ @ }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       },
+       {
+        "name": "secret",
+        "type": "integer",
+        "displayAs": "number",
+        "visible": false,
+        "order": 100000,
+        "title": "secret",
+        "alignContent": "left",
+        "description": "",
+        "allowSearch": false,
+        "allowHTML": false,
+        "highlightLinks": false,
+        "numberFormat": "0,0",
+        "booleanValues": [
+         "false",
+         "true"
+        ],
+        "imageUrlTemplate": "{{ @ }}",
+        "imageTitleTemplate": "{{ @ }}",
+        "imageWidth": "",
+        "imageHeight": "",
+        "linkUrlTemplate": "{{ @ }}",
+        "linkTextTemplate": "{{ @ }}",
+        "linkTitleTemplate": "{{ @ }}",
+        "linkOpenInNewTab": true
+       }
+      ],
+      "itemsPerPage": 25
+     },
+     "query": {
+      "id": 11
+     }
+    },
+    "options": {
+     "position": {
+      "col": 0,
+      "row": 34,
+      "sizeX": 6,
+      "sizeY": 8
+     },
+     "parameterMappings": null
+    }
    }
   ]
  },
@@ -345,7 +674,7 @@
   "type": "pg",
   "options": {
    "dbname": "shop",
-   "host": "pg",
+   "host": "shop",
    "password": "--------",
    "port": 5432,
    "sslmode": "disable",
@@ -368,6 +697,292 @@
   "visualizations": [
    {
     "id": 1,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   }
+  ]
+ },
+ "/api/queries/10": {
+  "id": 10,
+  "name": "Places",
+  "description": "",
+  "query": "SELECT country, count(*) AS customers, CASE country WHEN 'Italy' THEN 41.9 WHEN 'France' THEN 48.9 ELSE 59.3 END AS lat, CASE country WHEN 'Italy' THEN 12.5 WHEN 'France' THEN 2.4 ELSE 18.1 END AS lng FROM customers GROUP BY 1",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 16,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   },
+   {
+    "id": 17,
+    "type": "MAP",
+    "name": "Map",
+    "options": {
+     "classify": "country",
+     "latColName": "lat",
+     "lonColName": "lng"
+    }
+   }
+  ]
+ },
+ "/api/queries/11": {
+  "id": 11,
+  "name": "Orders as a table",
+  "description": "",
+  "query": "SELECT id, status, total, 'https://example.org/orders/' || id AS page, id AS details, created_at, id AS secret, 0.5 AS rate FROM orders",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 18,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {
+     "columns": [
+      {
+       "name": "total",
+       "type": "float",
+       "displayAs": "number",
+       "visible": true,
+       "order": 100000,
+       "title": "Sold for",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "numberFormat": "0,0.00",
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "{{ @ }}",
+       "linkTextTemplate": "{{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      },
+      {
+       "name": "status",
+       "type": "string",
+       "displayAs": "link",
+       "visible": true,
+       "order": 100000,
+       "title": "status",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "https://example.org/states/{{ @ }}",
+       "linkTextTemplate": "State {{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      },
+      {
+       "name": "page",
+       "type": "string",
+       "displayAs": "link",
+       "visible": true,
+       "order": 100000,
+       "title": "page",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "{{ @ }}",
+       "linkTextTemplate": "{{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      },
+      {
+       "name": "details",
+       "type": "integer",
+       "displayAs": "link",
+       "visible": true,
+       "order": 100000,
+       "title": "details",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "numberFormat": "0,0",
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "/queries/1?p_id={{ id }}",
+       "linkTextTemplate": "{{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      },
+      {
+       "name": "created_at",
+       "type": "datetime",
+       "displayAs": "datetime",
+       "visible": true,
+       "order": 100000,
+       "title": "created_at",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "dateTimeFormat": "YYYY-MM-DD HH:mm",
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "{{ @ }}",
+       "linkTextTemplate": "{{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      },
+      {
+       "name": "rate",
+       "type": "float",
+       "displayAs": "number",
+       "visible": true,
+       "order": 100000,
+       "title": "rate",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "numberFormat": "0.0%",
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "{{ @ }}",
+       "linkTextTemplate": "{{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      },
+      {
+       "name": "id",
+       "type": "integer",
+       "displayAs": "number",
+       "visible": true,
+       "order": 100000,
+       "title": "id",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "numberFormat": "0",
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "{{ @ }}",
+       "linkTextTemplate": "{{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      },
+      {
+       "name": "secret",
+       "type": "integer",
+       "displayAs": "number",
+       "visible": false,
+       "order": 100000,
+       "title": "secret",
+       "alignContent": "left",
+       "description": "",
+       "allowSearch": false,
+       "allowHTML": false,
+       "highlightLinks": false,
+       "numberFormat": "0,0",
+       "booleanValues": [
+        "false",
+        "true"
+       ],
+       "imageUrlTemplate": "{{ @ }}",
+       "imageTitleTemplate": "{{ @ }}",
+       "imageWidth": "",
+       "imageHeight": "",
+       "linkUrlTemplate": "{{ @ }}",
+       "linkTextTemplate": "{{ @ }}",
+       "linkTitleTemplate": "{{ @ }}",
+       "linkOpenInNewTab": true
+      }
+     ],
+     "itemsPerPage": 25
+    }
+   }
+  ]
+ },
+ "/api/queries/12": {
+  "id": 12,
+  "name": "Two columns with one name",
+  "description": "",
+  "query": "SELECT o.id, c.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 19,
     "type": "TABLE",
     "name": "Table",
     "options": {}
@@ -721,9 +1336,102 @@
    }
   ]
  },
+ "/api/queries/9": {
+  "id": 9,
+  "name": "Sold and rate",
+  "description": "",
+  "query": "SELECT date_trunc('month', created_at)::date AS month, sum(total) AS sold, avg((status = 'paid')::int) AS rate\nFROM orders GROUP BY 1 ORDER BY 1",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 14,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   },
+   {
+    "id": 15,
+    "type": "CHART",
+    "name": "Both",
+    "options": {
+     "columnMapping": {
+      "month": "x",
+      "sold": "y",
+      "rate": "y"
+     },
+     "globalSeriesType": "column",
+     "legend": {
+      "enabled": true
+     },
+     "series": {
+      "stacking": null
+     },
+     "seriesOptions": {
+      "sold": {
+       "zIndex": 0,
+       "index": 0,
+       "type": "column",
+       "yAxis": 0,
+       "name": "Sold"
+      },
+      "rate": {
+       "zIndex": 1,
+       "index": 0,
+       "type": "line",
+       "yAxis": 1
+      }
+     },
+     "xAxis": {
+      "type": "-",
+      "labels": {
+       "enabled": true
+      }
+     },
+     "yAxis": [
+      {
+       "type": "linear",
+       "title": {
+        "text": "EUR"
+       }
+      },
+      {
+       "type": "linear",
+       "opposite": true,
+       "title": {
+        "text": "Rate"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
  "/api/queries?page=1\u0026page_size=100": {
-  "count": 8,
+  "count": 12,
   "results": [
+   {
+    "id": 12,
+    "is_archived": false
+   },
+   {
+    "id": 11,
+    "is_archived": false
+   },
+   {
+    "id": 10,
+    "is_archived": false
+   },
+   {
+    "id": 9,
+    "is_archived": false
+   },
    {
     "id": 8,
     "is_archived": false

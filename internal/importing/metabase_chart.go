@@ -186,7 +186,11 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 		default:
 			form = questions.Bar
 		}
-		layers = append(layers, layer{form, one.text("axis") == "right"})
+		if neverSplit(c.Display) { // What is left of another kind of chart counts for nothing.
+			layers = append(layers, layer{form: v.Type})
+		} else {
+			layers = append(layers, layer{form, one.text("axis") == "right"})
+		}
 	}
 	for _, metric := range metrics {
 		v.Series = append(v.Series, questions.Series{Column: metric, Label: cut(oneLine(series.under(metric).text("title")), 200)})
@@ -210,17 +214,24 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 			q.approximate("It is stacked to 100 %. Plotgres stacks the numbers themselves.", "")
 		}
 	}
+	c.noteOwnAxes(q, v, metrics)
 	if s.flag("graph.show_goal") {
 		if s.text("stackable.stack_type") == "normalized" {
 			q.approximate("Its goal line is left out, because it is about percentages.", "")
 		} else {
-			value := 0.0
-			s.into("graph.goal_value", &value)
+			value, isNumber := 0.0, true
+			if s.has("graph.goal_value") {
+				isNumber = s.into("graph.goal_value", &value)
+			}
 			label := cut(oneLine(s.text("graph.goal_label")), 100)
 			if label == "Goal" { // The usual name, which Plotgres writes in the language of the reader.
 				label = ""
 			}
-			v.Goals = append(v.Goals, questions.Goal{Label: label, Value: &value})
+			if isNumber {
+				v.Goals = append(v.Goals, questions.Goal{Label: label, Value: &value})
+			} else {
+				q.approximate("Its goal line is left out, because its number comes from another question.", "Add the number as a column of the result, and choose that as the goal.")
+			}
 		}
 	}
 	if s.flag("graph.show_trendline") {
@@ -234,11 +245,39 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 	var automatic = true
 	s.into("graph.y_axis.auto_range", &automatic)
 	if !automatic {
-		v.YMin, v.YMax = s.number("graph.y_axis.min"), s.number("graph.y_axis.max")
+		least, most := 0.0, 100.0 // What Metabase uses, and does not store, if nobody changed it.
+		s.into("graph.y_axis.min", &least)
+		s.into("graph.y_axis.max", &most)
+		v.YMin, v.YMax = &least, &most
 	}
 	q.Visualization = v
 	q.fitLimits()
 	writeNumbers(&q.Visualization, func(column string) numbers { return c.numbersOf(q, column) })
+}
+
+// neverSplit is for the charts that have one axis for numbers in Metabase, whatever their settings say.
+func neverSplit(display string) bool { return display == "row" || display == "waterfall" }
+
+// noteOwnAxes says where Metabase decides about the axes when it draws: only then does it know the numbers. It looks for the
+// best way to divide all series, and moves those for which nobody chose an axis. The first series is always on the left then.
+func (c *mbCard) noteOwnAxes(q *foundQuestion, v questions.Visualization, metrics []string) {
+	s := c.Settings
+	if neverSplit(c.Display) {
+		return
+	}
+	if s.flag("graph.split_panels") && len(metrics) > 1 {
+		q.approximate("Each of its series has a panel of its own. Plotgres draws them in one chart.", "")
+		return
+	}
+	isOn := true
+	s.into("graph.y_axis.auto_split", &isOn)
+	if !isOn || s.has("stackable.stack_type") || v.Stacked || v.GroupColumn != nil || len(metrics) < 2 || !v.Type.Kind().SecondAxis || c.Display == "smartscalar" {
+		return
+	}
+	series := s.under("series_settings")
+	if slices.ContainsFunc(metrics[1:], func(metric string) bool { return series.under(metric).text("axis") == "" }) {
+		q.approximate("If its numbers are of different sizes, Metabase gives some of them a second axis by itself. Plotgres draws them on the first one if nobody chose.", "If a line is flat, give it the second axis in the settings of the chart.")
+	}
 }
 
 // convertNumbers takes over the format of the column that is drawn.
@@ -274,15 +313,29 @@ func (c *mbCard) columnOf(key string) string {
 	return name
 }
 
-// settingsOf returns those of a column.
+// usualStyle is how Metabase writes numbers by their meaning if nobody chose. Money is in dollars unless a setting says more.
+var usualStyle = map[string]string{
+	"type/Percentage": "percent",
+	"type/Currency":   "currency", "type/Income": "currency", "type/Discount": "currency", "type/Price": "currency", "type/GrossMargin": "currency", "type/Cost": "currency",
+}
+
+// settingsOf returns those of a column. What the question does not say is as the administrator chose it for the field.
 func (c *mbCard) settingsOf(column string) settings {
+	next := settings{}
+	if at := slices.IndexFunc(c.Columns, func(one mbColumn) bool { return one.Name == column }); at >= 0 {
+		maps.Copy(next, c.Columns[at].Settings)
+		if style := usualStyle[c.Columns[at].Semantic]; style != "" && !next.has("number_style") {
+			next["number_style"] = json.RawMessage(strconv.Quote(style))
+		}
+	}
 	all := c.Settings.under("column_settings")
 	for _, key := range slices.Sorted(maps.Keys(all)) {
 		if c.columnOf(key) == column {
-			return all.under(key)
+			maps.Copy(next, all.under(key))
+			break
 		}
 	}
-	return settings{}
+	return next
 }
 
 func (c *mbCard) numbersOf(q *foundQuestion, column string) numbers {
@@ -296,10 +349,21 @@ func (c *mbCard) numbersOf(q *foundQuestion, column string) numbers {
 			currency = "USD"
 		}
 		signs := map[string]string{"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
-		if n.prefix = signs[currency]; n.prefix == "" {
+		sign, style := signs[currency], s.text("currency_style")
+		if style != "" && style != "symbol" && style != "narrowSymbol" {
+			sign = ""
+		}
+		switch isAfter := style == "name" || s.text("currency_position") == "after"; {
+		case isAfter && sign != "":
+			n.suffix = " " + sign
+		case isAfter:
+			n.suffix = " " + cut(currency, 10)
+		case sign != "":
+			n.prefix = sign
+		default:
 			n.prefix = cut(currency, 10) + " "
 		}
-	case "scientific":
+	case "scientific", "duration":
 		q.approximate("Some of its numbers have another format.", "")
 	}
 	if decimals := s.number("decimals"); decimals != nil && *decimals >= 0 && *decimals <= 10 {
@@ -355,8 +419,13 @@ func (c *mbCard) convertColumns(q *foundQuestion) {
 	s := c.Settings
 	names, hidden := s.tableColumns()
 	inResult := make([]string, len(c.Columns))
+	seen := map[string]int{}
 	for i, column := range c.Columns {
 		inResult[i] = column.Name
+		// Metabase numbers those that share a name once somebody has opened the question, and not before.
+		if seen[column.Name]++; seen[column.Name] > 1 {
+			inResult[i] = fmt.Sprintf("%s_%d", column.Name, seen[column.Name])
+		}
 	}
 	if len(names) == 0 {
 		names = inResult
@@ -377,7 +446,6 @@ func (c *mbCard) convertColumns(q *foundQuestion) {
 		q.approximate("The formats of some of its columns are left out, because it is not clear which columns they are.", "Choose them in the settings of the columns.")
 	}
 	q.dropPlainColumns(inResult)
-	q.noteRenamed(names, "_")
 }
 
 // tableColumn converts how a table shows a column.
@@ -389,7 +457,14 @@ func (c *mbCard) tableColumn(q *foundQuestion, name string, isHidden bool, color
 	s, n := c.settingsOf(name), c.numbersOf(q, name)
 	next.NumberStyle, next.Decimals, next.NumberPrefix, next.NumberSuffix = n.style, n.decimals, n.prefix, n.suffix
 	next.Label = cut(oneLine(s.text("column_title")), 200)
-	if s.has("date_style") || s.has("date_abbreviate") {
+	switch s.text("date_granularity") {
+	case "", "default":
+	case "month", "year":
+		next.DateStyle = s.text("date_granularity")
+	default:
+		q.approximate("The dates of some of its columns have another format.", "")
+	}
+	if next.DateStyle == "" && (s.has("date_style") || s.has("date_abbreviate")) {
 		style := s.text("date_style")
 		switch {
 		case strings.HasPrefix(style, "YYYY") && s.text("date_separator") == "-":
@@ -477,6 +552,14 @@ func (c *mbCard) shade(q *foundQuestion) {
 func (c *mbCard) convertMap(q *foundQuestion) {
 	s := c.Settings
 	latitude, longitude, kind := s.text("map.latitude_column"), s.text("map.longitude_column"), s.text("map.type")
+	for _, column := range c.Columns { // Metabase finds them by their meaning if nobody chose.
+		if latitude == "" && column.Semantic == "type/Latitude" {
+			latitude = column.Name
+		}
+		if longitude == "" && column.Semantic == "type/Longitude" {
+			longitude = column.Name
+		}
+	}
 	if kind == "region" || latitude == "" || longitude == "" {
 		q.asTable("It is a map of regions, or it is not known which columns have its places. It is a table here.", "For a map, let the SQL return the places, as a latitude and a longitude or from PostGIS.")
 		return

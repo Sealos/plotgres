@@ -37,6 +37,8 @@ type keptCard struct {
 	Feeds feeds `json:"feeds,omitempty"`
 	// ConnectionID is that of its question then. The title and the filters are about what was there.
 	ConnectionID string `json:"connection_id,omitempty"`
+	// Imported is as what an import knows the card. That is gone with the card, and comes back with it.
+	Imported []importedCard `json:"imported,omitempty"`
 }
 
 // saysTheSame reports whether a card had the same title, text and filters. The place does not count.
@@ -103,6 +105,9 @@ func addConnections(ctx context.Context, tx pgx.Tx, cards []keptCard) error {
 func KeepVersion(ctx context.Context, tx pgx.Tx, keeper versions.Keeper, id string) error {
 	c, err := contentOf(ctx, tx, id)
 	if err != nil {
+		return err
+	}
+	if err := addImported(ctx, tx, c.Cards); err != nil {
 		return err
 	}
 	return keeper.Keep(ctx, tx, library.Dashboard, id, c)
@@ -375,6 +380,8 @@ type restoring struct {
 	secret map[string]bool
 	// narrowed has the filters whose list depended on one of those, and does not now.
 	narrowed map[string]bool
+	// imported is as what an import knew the cards.
+	imported map[string][]importedCard
 	// leftOut is what cannot come back.
 	leftOut []string
 }
@@ -401,8 +408,9 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 	if err != nil {
 		return nil, err
 	}
-	differs := map[string]bool{}
+	differs, imported := map[string]bool{}, map[string][]importedCard{}
 	for _, old := range c.Cards {
+		imported[old.ID] = old.Imported
 		at := slices.IndexFunc(present.Cards, func(other keptCard) bool { return other.ID == old.ID })
 		differs[old.ID] = at >= 0 && !old.saysTheSame(present.Cards[at])
 	}
@@ -422,7 +430,7 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 		}
 	}
 	now, err := open(ctx, tx, user, id)
-	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, secret: secret, narrowed: narrowed, leftOut: []string{}}, err
+	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, secret: secret, narrowed: narrowed, imported: imported, leftOut: []string{}}, err
 }
 
 func (r *restoring) leave(format string, args ...any) {
@@ -513,6 +521,7 @@ func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) 
 			r.leave("A card whose question was deleted.")
 			return next, false, nil
 		}
+		next.imported = r.imported[then.ID]
 		next.keptID, next.Kind, next.Title, next.Body, next.Format = &then.ID, then.Kind, then.Title, then.Body, then.Format
 		if then.Question != nil {
 			next.QuestionID = &then.Question.ID

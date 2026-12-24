@@ -59,6 +59,8 @@ export async function fillRedash(address, shop) {
     await query("A draft", "SELECT 'draft'", [], { published: false });
     await query("Somewhere else", "path: /", [], { data_source_id: other.id });
 
+    const looks = await fillLooks({ call, query, visual, chart });
+
     let dashboard = await call("POST", "/api/dashboards", { name: "Shop today" });
     const place = (col, row, sizeX, sizeY) => ({ isHidden: false, position: { col: columns * col, row, sizeX: columns * sizeX, sizeY, autoHeight: false } });
     const widget = (visualization_id, text, options) => call("POST", "/api/widgets", { dashboard_id: dashboard.id, visualization_id, text, width: 1, options });
@@ -70,8 +72,38 @@ export async function fillRedash(address, shop) {
     await widget(crosstab.id, "", place(3, 10, 3, 8));
     await widget(funnel.id, "", place(0, 18, 3, 8));
     await widget(states.visualizations[0].id, "", place(3, 18, 3, 6));
+    await widget(looks.both.id, "", place(0, 26, 3, 8));
+    await widget(looks.places.id, "", place(3, 26, 3, 8));
+    await widget(looks.table, "", place(0, 34, 6, 8));
     dashboard = await call("POST", `/api/dashboards/${dashboard.id}`, { is_draft: false, tags: ["daily"], version: dashboard.version });
     await call("POST", "/api/dashboards", { name: "An unfinished one" });
     await call("POST", "/api/alerts", { name: "Too little", query_id: total.id, options: { column: "total", op: "<", value: 1, custom_subject: null, custom_body: null }, rearm: null });
     return { key, ids: { source: source.id, revenue: revenue.id, search: search.id, raw: raw.id, dashboard: dashboard.id } };
+}
+
+/** Queries with the settings that somebody chooses beside a chart or a table. */
+async function fillLooks({ call, query, visual, chart }) {
+    const months = await query("Sold and rate", "SELECT date_trunc('month', created_at)::date AS month, sum(total) AS sold, avg((status = 'paid')::int) AS rate\nFROM orders GROUP BY 1 ORDER BY 1");
+    const both = await visual(months, "CHART", "Both", chart("column", { month: "x", sold: "y", rate: "y" }, {
+        seriesOptions: { sold: { zIndex: 0, index: 0, type: "column", yAxis: 0, name: "Sold" }, rate: { zIndex: 1, index: 0, type: "line", yAxis: 1 } },
+        yAxis: [{ type: "linear", title: { text: "EUR" } }, { type: "linear", opposite: true, title: { text: "Rate" } }],
+    }));
+    const shops = await query("Places", "SELECT country, count(*) AS customers, CASE country WHEN 'Italy' THEN 41.9 WHEN 'France' THEN 48.9 ELSE 59.3 END AS lat, CASE country WHEN 'Italy' THEN 12.5 WHEN 'France' THEN 2.4 ELSE 18.1 END AS lng FROM customers GROUP BY 1");
+    const places = await visual(shops, "MAP", "Map", { latColName: "lat", lonColName: "lng", classify: "country" });
+    const orders = await query("Orders as a table", "SELECT id, status, total, 'https://example.org/orders/' || id AS page, id AS details, created_at, id AS secret, 0.5 AS rate FROM orders");
+    const table = orders.visualizations[0].id;
+    // As the editor saves them, with everything that it fills in.
+    const column = (name, type, displayAs, rest = {}) => ({
+        name, type, displayAs, visible: true, order: 100000, title: name, alignContent: "left", description: "", allowSearch: false, allowHTML: false, highlightLinks: false,
+        numberFormat: { integer: "0,0", float: "0,0.00" }[type], dateTimeFormat: type === "datetime" ? "DD/MM/YY HH:mm" : undefined, booleanValues: ["false", "true"],
+        imageUrlTemplate: "{{ @ }}", imageTitleTemplate: "{{ @ }}", imageWidth: "", imageHeight: "", linkUrlTemplate: "{{ @ }}", linkTextTemplate: "{{ @ }}", linkTitleTemplate: "{{ @ }}", linkOpenInNewTab: true, ...rest,
+    });
+    await call("POST", `/api/visualizations/${table}`, { options: { itemsPerPage: 25, columns: [
+        column("total", "float", "number", { title: "Sold for" }), column("status", "string", "link", { linkUrlTemplate: "https://example.org/states/{{ @ }}", linkTextTemplate: "State {{ @ }}" }),
+        column("page", "string", "link"), column("details", "integer", "link", { linkUrlTemplate: "/queries/1?p_id={{ id }}" }),
+        column("created_at", "datetime", "datetime", { dateTimeFormat: "YYYY-MM-DD HH:mm" }), column("rate", "float", "number", { numberFormat: "0.0%" }),
+        column("id", "integer", "number", { numberFormat: "0" }), column("secret", "integer", "number", { visible: false }),
+    ] } });
+    await query("Two columns with one name", "SELECT o.id, c.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id");
+    return { both, places, table };
 }

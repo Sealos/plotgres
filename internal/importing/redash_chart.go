@@ -58,13 +58,14 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 		return
 	}
 	series := o.under("seriesOptions")
-	index := func(column string) float64 {
-		if at := series.under(column).number("index"); at != nil {
+	// Redash draws them in this order. That of the names is up to its database since version 26.
+	layerOf := func(column string) float64 {
+		if at := series.under(column).number("zIndex"); at != nil {
 			return *at
 		}
 		return 0
 	}
-	slices.SortStableFunc(values, func(a, b string) int { return cmp.Compare(index(a), index(b)) })
+	slices.SortStableFunc(values, func(a, b string) int { return cmp.Compare(layerOf(a), layerOf(b)) })
 	if kind == questions.Pie && (group != "" || len(values) > 1) {
 		q.asTable("It has several pies, and Plotgres draws one. It is a table here.", chooseChart)
 		return
@@ -101,10 +102,11 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 	}
 	q.arrange(&c, layers)
 	kind = c.Type
+	stacking := o.under("series").text("stacking")
 	if kind == questions.Bar || kind == questions.Area {
-		c.Stacked = o.under("series").text("stacking") == "stack"
+		c.Stacked = slices.Contains([]string{"stack", "normal", "percent"}, stacking) // The last two are of old charts.
 	}
-	if o.under("series").flag("percentValues") {
+	if o.under("series").flag("percentValues") || stacking == "percent" {
 		q.approximate("It shows percentages. Plotgres shows the numbers themselves.", "")
 	}
 	if o.flag("swappedAxes") {
@@ -118,7 +120,8 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 		o.under("legend").into("enabled", &shown)
 		c.ShowLegend = shown
 	}
-	c.ShowLabels = o.flag("showDataLabels")
+	c.ShowLabels = kind == questions.Pie // As Redash does it if nobody chose.
+	o.into("showDataLabels", &c.ShowLabels)
 	c.XTitle = cut(oneLine(o.under("xAxis").under("title").text("text")), 100)
 	var axes []settings
 	if o.into("yAxis", &axes) && len(axes) > 0 {
@@ -215,14 +218,14 @@ func (v rdVisualization) convertCounter(q *foundQuestion) {
 	o := v.Options
 	column := o.text("counterColName")
 	row := o.number("rowNumber")
-	if o.flag("countRow") || column == "" || row != nil && *row != 1 {
+	if o.flag("countRow") || column == "" || row != nil && *row != 1 && *row != 0 {
 		q.asTable("The number counts rows, or is not in the first row. Plotgres takes a key figure from the first row. It is a table here.", "Let the SQL return the number in its first row, and choose the key figure.")
 		return
 	}
 	c := chart(questions.KPI)
 	c.Series = []questions.Series{{Column: column, Label: cut(oneLine(o.text("counterLabel")), 200)}}
 	if goal := o.text("targetColName"); goal != "" {
-		if at := o.number("targetRowNumber"); at == nil || *at == 1 {
+		if at := o.number("targetRowNumber"); at == nil || *at == 1 || *at == 0 {
 			c.CompareColumn = &goal
 		} else {
 			q.approximate("The number that it is compared with is not in the first row, and is left out.", "")

@@ -114,7 +114,8 @@ func (r *mbReader) dashboard(m *mbDashboard) *foundDashboard {
 func (d *foundDashboard) noteOwnLooks(q *mbQuestion, own settings) {
 	_, hidden := own.tableColumns()
 	for _, name := range slices.Sorted(maps.Keys(hidden)) {
-		if !slices.ContainsFunc(q.Visualization.Columns, func(c questions.Column) bool { return c.Column == name && c.Hidden }) {
+		here := cmp.Or(q.aliases[name], name)
+		if !slices.ContainsFunc(q.Visualization.Columns, func(c questions.Column) bool { return c.Column == here && c.Hidden }) {
 			d.approximate(fmt.Sprintf("The card %s hides the column %s, which its question shows. Here the column is shown.", strconv.Quote(q.Name), strconv.Quote(cut(name, 63))), "Hide the column in the question before you share it.")
 		}
 	}

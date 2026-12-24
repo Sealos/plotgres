@@ -87,6 +87,8 @@ export async function fillMetabase(address, shop) {
     await card("My own", "table", native("SELECT 2 AS mine"), {}, { collection_id: own });
     await card("At the top", "row", native("SELECT country, count(*) AS n FROM customers GROUP BY 1"), { "graph.dimensions": ["country"], "graph.metrics": ["n"] }, { collection_id: null });
 
+    const looks = await fillLooks({ card, native, field, table, database });
+
     const dashboard = await call("POST", "/api/dashboard", { name: "Shop today", description: "Every morning", collection_id: weekly.id });
     const parameters = [
         { id: "aaaa1111", name: "When", slug: "when", type: "date/all-options", sectionId: "date", default: "past7days" },
@@ -112,6 +114,79 @@ export async function fillMetabase(address, shop) {
             { id: -8, card_id: funnel.id, dashboard_tab_id: -2, row: 8, col: 6, size_x: 9, size_y: 4, visualization_settings: {}, parameter_mappings: [] },
         ],
     });
+    const second = await call("POST", "/api/dashboard", { name: "How it looks", collection_id: weekly.id });
+    await call("PUT", `/api/dashboard/${second.id}`, {
+        tabs: [{ id: -1, name: "Charts" }, { id: -2, name: "Tables" }],
+        dashcards: [
+            { card_id: looks.both.id, dashboard_tab_id: -1, row: 0, col: 0, visualization_settings: {} },
+            { card_id: looks.unchanged.id, dashboard_tab_id: -1, row: 0, col: 12, visualization_settings: {} },
+            { card_id: looks.places.id, dashboard_tab_id: -1, row: 8, col: 0, visualization_settings: {} },
+            { card_id: looks.pivot.id, dashboard_tab_id: -1, row: 8, col: 12, visualization_settings: {} },
+            { card_id: looks.table.id, dashboard_tab_id: -2, row: 0, col: 0, visualization_settings: {} },
+            // The column is hidden only here.
+            { card_id: looks.joined.id, dashboard_tab_id: -2, row: 0, col: 12, visualization_settings: { "table.columns": [{ name: "id", enabled: true }, { name: "status", enabled: true }, { name: "total", enabled: false }] } },
+            { card_id: null, dashboard_tab_id: -2, row: 8, col: 0, visualization_settings: text("text", { text: "# Rules\n\n* **Green** is good\n* [More](https://example.org/rules), or [there](/dashboard/1)\n\n| a | b |\n|---|---|\n| 1 | 2 |" }) },
+            { card_id: null, dashboard_tab_id: -2, row: 8, col: 12, visualization_settings: text("link", { link: { url: "https://example.org/a?b=1" } }) },
+        ].map((c, i) => ({ id: -1 - i, size_x: 12, size_y: 8, parameter_mappings: [], ...c })),
+    });
     const key = await call("POST", "/api/api-key", { name: "Plotgres import", group_id: 2 });
     return { key: key.unmasked_key, ids: { database: database.id, revenue: revenue.id, built: built.id, model: model.id, dashboard: dashboard.id } };
+}
+
+/** Questions with the settings that somebody chooses beside a chart or a table. */
+async function fillLooks({ card, native, field, table, database }) {
+    const name = (column) => JSON.stringify(["name", column]);
+    const months = "SELECT date_trunc('month', created_at)::date AS month, sum(total) AS sold, avg((status = 'paid')::int) AS rate\nFROM orders GROUP BY 1 ORDER BY 1";
+    const axes = { "graph.dimensions": ["month"], "graph.metrics": ["sold", "rate"] };
+    const both = await card("Sold and rate", "combo", native(months), {
+        ...axes, "series_settings": { sold: { display: "bar", title: "Sold" }, rate: { display: "line", axis: "right" } },
+        "graph.show_goal": true, "graph.goal_value": 4000, "graph.goal_label": "Plan",
+        column_settings: { [name("sold")]: { number_style: "currency", currency: "EUR", decimals: 0 }, [name("rate")]: { number_style: "percent", decimals: 1 } },
+    });
+    const unchanged = await card("A combination that nobody changed", "combo", native(months), axes);
+    const places = await card("Places", "map", native("SELECT country, count(*) AS customers, CASE country WHEN 'Italy' THEN 41.9 WHEN 'France' THEN 48.9 ELSE 59.3 END AS lat, CASE country WHEN 'Italy' THEN 12.5 WHEN 'France' THEN 2.4 ELSE 18.1 END AS lng FROM customers GROUP BY 1"), {
+        "map.type": "pin", "map.pin_type": "markers", "map.latitude_column": "lat", "map.longitude_column": "lng",
+    });
+    const pivot = await card("Shaded", "pivot", {
+        database: database.id, type: "query",
+        query: { "source-table": table("orders").id, aggregation: [["count"]], breakout: [["field", field("orders", "status"), null], ["field", field("orders", "created_at"), { "temporal-unit": "month" }]] },
+    }, {
+        "pivot_table.column_split": { rows: ["status"], columns: ["created_at"], values: ["count"] },
+        "table.column_formatting": [{ columns: ["count"], type: "range", colors: ["white", "#509EE3"], min_type: null, max_type: null, min_value: 0, max_value: 100 }],
+    });
+    const looks = await card("Orders as a table", "table", native("SELECT id, status, total, 'https://example.org/orders/' || id AS page, id AS details, created_at, shipped_on, id AS secret, total > 100 AS large FROM orders"), {
+        "table.columns": ["total", "status", "page", "details", "created_at", "shipped_on", "large", "id", "secret"].map((column) => ({ name: column, enabled: column !== "secret" })),
+        column_settings: {
+            [name("total")]: { column_title: "Sold for", number_style: "currency", currency: "EUR", currency_style: "code", currency_in_header: false, decimals: 2 },
+            [name("status")]: { view_as: "link", link_url: "https://example.org/states/{{status}}", link_text: "State {{status}}" },
+            [name("page")]: { view_as: "link" },
+            [name("details")]: { view_as: "link", link_url: "/question/1?id={{id}}" },
+            [name("created_at")]: { date_style: "YYYY/M/D", date_separator: "-", time_enabled: null },
+            [name("shipped_on")]: { date_style: "D MMMM, YYYY", date_abbreviate: true },
+        },
+        "table.column_formatting": [
+            { columns: ["total"], type: "single", operator: ">", value: 150, color: "#84BB4C", highlight_row: false },
+            { columns: ["total"], type: "single", operator: "<", value: 20, color: "#EF8C8C", highlight_row: false },
+            { columns: ["status"], type: "single", operator: "=", value: "refunded", color: "#EF8C8C", highlight_row: true },
+            { columns: ["status"], type: "single", operator: "starts-with", value: "o", color: "#F9D45C", highlight_row: false },
+            { columns: ["large"], type: "single", operator: "is-true", value: "", color: "#A989C5", highlight_row: false },
+        ],
+    });
+    // Two tables have an id, and Metabase gives the second one another name.
+    const joined = await card("Orders with their customers", "table", {
+        database: database.id, type: "query",
+        query: {
+            "source-table": table("orders").id, limit: 100,
+            fields: [["field", field("orders", "id"), null], ["field", field("orders", "status"), null], ["field", field("orders", "total"), null]],
+            joins: [{ alias: "Customers", "source-table": table("customers").id, fields: "all", strategy: "left-join",
+                condition: ["=", ["field", field("orders", "customer_id"), null], ["field", field("customers", "id"), { "join-alias": "Customers" }]] }],
+        },
+    }, {
+        "table.columns": [{ name: "id", enabled: true }, { name: "status", enabled: true }, { name: "total", enabled: true }, { name: "id_2", enabled: true }, { name: "name", enabled: false }, { name: "country", enabled: true }, { name: "created_at", enabled: true }],
+        column_settings: { [JSON.stringify(["ref", ["field", field("orders", "total"), null]])]: { suffix: " EUR" } },
+    });
+    await card("Two columns with one name", "table", native("SELECT o.id, c.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id"), {
+        "table.columns": [{ name: "id", enabled: true }, { name: "id_2", enabled: false }, { name: "name", enabled: true }],
+    });
+    return { both, unchanged, places, pivot, table: looks, joined };
 }
