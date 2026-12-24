@@ -183,6 +183,7 @@ type holder struct {
 	columns []Column
 	rows    [][][]byte
 	bytes   int64
+	enough  int  // Request.EnoughRows
 	passes  bool // whether everything goes on at once
 }
 
@@ -199,7 +200,7 @@ func (h *holder) Columns(ctx context.Context, columns []Column) error {
 func (h *holder) Row(ctx context.Context, values [][]byte) error {
 	if !h.passes {
 		size := rowSize(values) + heldValueOverhead*int64(len(values))
-		if h.bytes+size <= maxHeld {
+		if h.bytes+size <= maxHeld && (h.enough == 0 || len(h.rows) < h.enough) {
 			row := make([][]byte, len(values))
 			for i, value := range values {
 				row[i] = bytes.Clone(value) // nil stays nil.

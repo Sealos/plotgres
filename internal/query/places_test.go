@@ -72,6 +72,19 @@ func TestHolderKeepsTheBeginning(t *testing.T) {
 		t.Errorf("%d columns and %d rows", to.columns, len(to.rows))
 	}
 
+	// Whoever wants only two rows gets them as soon as there is another one.
+	few := &received{}
+	h = &holder{to: few, enough: 2}
+	_ = h.Columns(ctx, nil)
+	row("1")
+	row("2")
+	if few.rows != nil {
+		t.Errorf("too early: %v", few.rows)
+	}
+	if row("3"); len(few.rows) != 3 {
+		t.Errorf("after enough rows: %v", few.rows)
+	}
+
 	refused := errors.New("enough")
 	h = &holder{to: &received{refuses: refused}}
 	_ = h.Columns(ctx, nil)

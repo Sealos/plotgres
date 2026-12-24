@@ -240,8 +240,14 @@ func TestPlacesThatCannotBeConverted(t *testing.T) {
 		t.Errorf("%s sessions, so the first one was not used again", got)
 	}
 
+	// Another error comes after the rows before it, as without places.
+	result, summary, err := execute(t, m, d.converting("SELECT 1 / (4 - i), "+good+" FROM generate_series(1, 5) i"))
+	if sqlState(err) != "22012" || len(result.rows) != 3 || summary.Rows != 3 {
+		t.Errorf("an error of the statement: %v, %+v, %v", result.rows, summary, err)
+	}
+
 	// Once somebody has rows, there is no way back. The error says why.
-	result, summary, err := execute(t, m, d.converting("SELECT repeat('x', 1000), "+point("CASE WHEN i = 5000 THEN 1e8 ELSE 4321000 END", "CASE WHEN i = 5000 THEN 1e8 ELSE 3210000 END", 3035)+" FROM generate_series(1, 5000) i"))
+	result, summary, err = execute(t, m, d.converting("SELECT repeat('x', 1000), "+point("CASE WHEN i = 5000 THEN 1e8 ELSE 4321000 END", "CASE WHEN i = 5000 THEN 1e8 ELSE 3210000 END", 3035)+" FROM generate_series(1, 5000) i"))
 	if got := sqlErrorOf(err); got == nil || !got.InPlaces || summary.Rows == 0 || summary.Rows != int64(len(result.rows)) {
 		t.Errorf("a late failure: %+v, %v", summary, err)
 	}

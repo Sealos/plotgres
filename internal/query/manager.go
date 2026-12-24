@@ -96,6 +96,8 @@ type Request struct {
 	// ConvertPlaces gives the values of PostGIS as GeoJSON in longitude and latitude, see places.go. Other
 	// values, and a result without any of PostGIS, stay as they are.
 	ConvertPlaces bool
+	// EnoughRows is after how many rows the consumer ends the execution, or 0. It then gets them without waiting for more.
+	EnoughRows int
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
@@ -665,7 +667,7 @@ func (r *run) execute(ctx context.Context) error {
 		attempt, release := context.WithTimeoutCause(ctx, timeout+deadlineGrace, errDeadline)
 		r.release, r.settle = release, abandonLater(attempt, r.conn.pg)
 		started := time.Now()
-		to := &holder{to: r.consumer, passes: r.before < 0}
+		to := &holder{to: r.consumer, enough: r.request.EnoughRows, passes: r.before < 0}
 		err := r.stream(attempt, to, columns, description)
 		if err == nil {
 			err = deliver(to.pass(attempt))
@@ -674,15 +676,23 @@ func (r *run) execute(ctx context.Context) error {
 			return nil
 		}
 		if !to.passes {
-			r.summary = Summary{} // Nobody got the rows.
 			if r.canGoWithoutConverting(attempt, err) {
 				r.settle()
 				r.release()
 				r.settle, r.release = nil, nil
+				r.summary = Summary{} // Nobody got the rows.
 				if description, err = r.withoutConverting(ctx); err != nil {
 					return classifySetup(ctx, err)
 				}
 				continue
+			}
+			// Another error, such as a time limit. People get the rows from before it, as without places.
+			if len(to.rows) > 0 && attempt.Err() == nil {
+				if failed := deliver(to.pass(attempt)); failed != nil {
+					err = failed
+				}
+			} else {
+				r.summary = Summary{}
 			}
 		}
 		return r.explain(attempt, err, time.Since(started) >= timeout)

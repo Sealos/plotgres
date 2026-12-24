@@ -267,7 +267,7 @@ GRANT USAGE ON SCHEMA public TO plotgres_reader;
 GRANT SELECT ON public.spatial_ref_sys TO plotgres_reader;
 ```
 
-Otherwise the table `spatial_ref_sys` does not have the reference system, or one of the places is far outside of the area of its own. PostGIS then fails for all of them. If it does so after the first 2 MiB of a result, the query fails. Leave such places out, or return them with `ST_AsEWKT(place)`.
+Otherwise the search path of this user names another schema before `pg_catalog`, the table `spatial_ref_sys` does not have the reference system, or one of the places is far outside of the area of its own. PostGIS then fails for all of them. If it does so after the first 2 MiB of a result, the query fails. Leave such places out, or return them with `ST_AsEWKT(place)`.
 
 In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. The files that a report attaches have GeoJSON, with large shapes simplified. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
 
