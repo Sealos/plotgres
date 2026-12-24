@@ -847,4 +847,12 @@ func TestAlwaysFilters(t *testing.T) {
 			t.Errorf("%s: %t", name, got)
 		}
 	}
+	for operator, want := range map[Operator]bool{
+		Equals: true, In: true, Includes: true, Less: true, LessOrEqual: true, Greater: true, GreaterOrEqual: true, Between: true, InPeriod: true,
+		NotEquals: false, NotIn: false, NotIncludes: false, Contains: false, NotContains: false, StartsWith: false, EndsWith: false,
+	} {
+		if got := (Definition{Filters: []Filter{{Operator: operator, Parameter: "a"}}}).AlwaysFilters("a"); got != want {
+			t.Errorf("%s: %t", operator, got)
+		}
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -145,15 +146,17 @@ func (r *run) convertPlaces(ctx context.Context, columns []Column, original *pgc
 	if server := new(pgconn.PgError); !errors.As(err, &server) || server.Code == queryCanceled || r.conn.pg.IsClosed() {
 		return nil, r.conn.setupResult(ctx, &setupError{err})
 	}
-	return r.withoutConverting(ctx)
+	return r.withoutConverting(ctx, r.request.Connection.StatementTimeout)
 }
 
-// withoutConverting prepares the statement of the person as it is, after the one around it failed.
-func (r *run) withoutConverting(ctx context.Context) (*pgconn.StatementDescription, error) {
+// withoutConverting prepares the statement of the person as it is, after the one around it failed. It can
+// take as long as timeout, which is less than usual if the other one ran.
+func (r *run) withoutConverting(ctx context.Context, timeout time.Duration) (*pgconn.StatementDescription, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
 	defer cancel()
 	r.before = -1
-	if err := r.conn.pg.Exec(ctx, "ROLLBACK TO SAVEPOINT plotgres_places").Close(); err != nil {
+	sql := fmt.Sprintf("ROLLBACK TO SAVEPOINT plotgres_places; SET LOCAL statement_timeout = %d", timeout.Milliseconds())
+	if err := r.conn.pg.Exec(ctx, sql).Close(); err != nil {
 		return nil, r.conn.setupResult(ctx, &setupError{err})
 	}
 	description, err := r.conn.pg.Prepare(ctx, "", r.request.SQL, nil)
@@ -183,8 +186,22 @@ type holder struct {
 	columns []Column
 	rows    [][][]byte
 	bytes   int64
-	enough  int  // Request.EnoughRows
+	enough  Enough
+	taken   int  // the bytes that count for enough
 	passes  bool // whether everything goes on at once
+}
+
+// isEnough reports whether the consumer ends the execution with this row. It can be true a little early, which only means
+// that the statement cannot run again.
+func (h *holder) isEnough(values [][]byte) bool {
+	for _, value := range values {
+		size := len(value)
+		if h.enough.Value > 0 {
+			size = min(size, h.enough.Value)
+		}
+		h.taken += size + len("null")
+	}
+	return h.enough.Rows > 0 && len(h.rows) >= h.enough.Rows || h.enough.Bytes > 0 && h.taken > h.enough.Bytes
 }
 
 // Columns implements Consumer.
@@ -200,7 +217,7 @@ func (h *holder) Columns(ctx context.Context, columns []Column) error {
 func (h *holder) Row(ctx context.Context, values [][]byte) error {
 	if !h.passes {
 		size := rowSize(values) + heldValueOverhead*int64(len(values))
-		if h.bytes+size <= maxHeld && (h.enough == 0 || len(h.rows) < h.enough) {
+		if !h.isEnough(values) && h.bytes+size <= maxHeld {
 			row := make([][]byte, len(values))
 			for i, value := range values {
 				row[i] = bytes.Clone(value) // nil stays nil.

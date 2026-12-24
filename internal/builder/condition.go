@@ -64,12 +64,19 @@ func where(conditions []condition, matchAny bool, line string) []any {
 	return parts
 }
 
+// narrowing are the operators with which a value says exactly which rows somebody can see. A new one is not among them by itself.
+var narrowing = []Operator{Equals, In, Includes, Less, LessOrEqual, Greater, GreaterOrEqual, Between, InPeriod}
+
 // AlwaysFilters reports whether a row has to match each filter with this parameter, whatever the other filters are: none of
 // them is joined with or. It says what where does, for all filters: one without a value is not looked at more closely.
+// The value also has to be what is in the row, or its limit. Contains lets Joanna through for Ann, and not equals everybody else.
 func (d Definition) AlwaysFilters(parameter string) bool {
 	for i, f := range d.Filters {
 		if f.Parameter != parameter {
 			continue
+		}
+		if !slices.Contains(narrowing, f.Operator) {
+			return false
 		}
 		for j, other := range d.Filters {
 			isTogether := f.Group != 0 && f.Group == other.Group

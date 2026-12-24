@@ -74,7 +74,7 @@ func TestHolderKeepsTheBeginning(t *testing.T) {
 
 	// Whoever wants only two rows gets them as soon as there is another one.
 	few := &received{}
-	h = &holder{to: few, enough: 2}
+	h = &holder{to: few, enough: Enough{Rows: 2}}
 	_ = h.Columns(ctx, nil)
 	row("1")
 	row("2")
@@ -83,6 +83,20 @@ func TestHolderKeepsTheBeginning(t *testing.T) {
 	}
 	if row("3"); len(few.rows) != 3 {
 		t.Errorf("after enough rows: %v", few.rows)
+	}
+
+	// The same for bytes, of which a long value has only some.
+	few = &received{}
+	h = &holder{to: few, enough: Enough{Rows: 100, Bytes: 40, Value: 10}}
+	_ = h.Columns(ctx, nil)
+	row(strings.Repeat("a", 1000))
+	row("b")
+	row(strings.Repeat("c", 1000))
+	if few.rows != nil {
+		t.Errorf("too early: %d rows", len(few.rows))
+	}
+	if row(strings.Repeat("d", 1000)); len(few.rows) != 4 || len(few.rows[0]) != 1000 {
+		t.Errorf("after enough bytes: %d rows", len(few.rows))
 	}
 
 	refused := errors.New("enough")

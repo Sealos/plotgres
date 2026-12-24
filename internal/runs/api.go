@@ -243,7 +243,7 @@ func (s *Service) Collect(r *http.Request, a Ask, limits CollectLimits) (*Collec
 	if err != nil {
 		return nil, err
 	}
-	j.collected, j.deadline, j.enough = true, deadline, limits.Rows
+	j.collected, j.deadline, j.enough = true, deadline, query.Enough(limits)
 	j.source = nil // It is only a part, so it must not replace what is stored for everybody.
 	c := &Collected{limits: limits, Rows: [][]*string{}, Periods: j.periods}
 	s.run(nil, r, j, &batches{}, c)
