@@ -94,7 +94,14 @@ jobs:
       # Not services, because the automatic updates do not read those.
       - name: Start PostgreSQL
         if: steps.changes.outputs.code == 'true'
-        run: docker compose --file compose.test.yaml up --detach --wait --quiet-pull "tested-$TESTED" "elsewhere-$ELSEWHERE"
+        run: |
+          servers=("tested-$TESTED" "elsewhere-$ELSEWHERE")
+          # Docker Hub sometimes refuses a download. If it still does, the last command says so.
+          for wait in 5 15; do
+            docker compose --file compose.test.yaml pull --quiet "${servers[@]}" && break
+            sleep "$wait"
+          done
+          docker compose --file compose.test.yaml up --detach --wait --quiet-pull "${servers[@]}"
         env:
           TESTED: ${{ matrix.postgres }}
           ELSEWHERE: ${{ matrix.postgres == 14 && 18 || 14 }}
