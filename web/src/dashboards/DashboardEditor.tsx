@@ -20,7 +20,7 @@ import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
 import { DashboardTabs } from "./DashboardTabs";
 import { type DashboardDraft, dashboardDraftName, toDashboardDraft } from "./draft";
-import { fitted, titleOfFilter } from "./filters";
+import { fitAll, titleOfFilter } from "./filters";
 import { FiltersDialog } from "./FiltersDialog";
 import { gap, gridColumns, rowHeight } from "./grid";
 import { type Direction, freePlace, moveStep, withPlaces } from "./layout";
@@ -300,7 +300,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   /** What to save, over the version that was edited or a newer one. */
   async function inputFor(over: Dashboard | undefined) {
     if (over === undefined) {
-      return toDashboardInput(details, cards, version);
+      return { sent: toDashboardInput(details, cards, version), note: "" };
     }
     const filters = rebaseFilters(details, over);
     const taken = sharedName(filters);
@@ -308,21 +308,22 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       throw new ApiError("filter_name_taken", `Someone else added a filter named ${taken}. Give yours another name.`);
     }
     const rebased = arrangeCards(rebase(cards, over, details));
-    const fitting = await Promise.all(rebased.map(async (card) => (card.id === undefined ? await fitted(api, card, filters) : card)));
-    return toDashboardInput({ ...details, filters }, fitting, over.version);
+    const fitting = await fitAll(api, rebased, filters);
+    return { sent: toDashboardInput({ ...details, filters }, fitting.cards, over.version), note: fitting.note };
   }
 
   async function save(over?: Dashboard) {
     setSaving(true);
     const signal = editing.begin();
     try {
-      const input = withoutSameTags(await inputFor(over), before.details.tags);
+      const { sent, note } = await inputFor(over);
+      const input = withoutSameTags(sent, before.details.tags);
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       if (signal.aborted) {
         // The person left, and may be anywhere by now.
         dropDraft(user.id, draftName, toDashboardDraft(details, cards, version));
         onSaved(saved);
-        toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}`);
+        toast("success", `${saved.name} was saved.${note}${noteLostTags(input.tags, saved.tags)}`);
         return;
       }
       forget();
@@ -331,7 +332,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       onSaved(saved);
       await onClose(saved.tabs?.find(({ name }) => name === open?.name)?.id);
       const lost = (input.filters ?? []).filter(({ name }) => !saved.filters.some((filter) => filter.name === name)).map(titleOfFilter);
-      toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
+      toast("success", `${saved.name} was saved.${note}${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
     } catch (error) {
       setSaving(false);
       if (over !== undefined) {
