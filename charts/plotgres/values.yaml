@@ -79,9 +79,11 @@ settings:
   # PLOTGRES_DATABASE_CONNECTIONS: how many connections one pod opens to the database
   # of Plotgres. During an update there are two pods. Default: 20.
   databaseConnections: null
-  # PLOTGRES_EXPORT_MAX_ROWS: rows in one CSV export. Default: 1000000.
+  # PLOTGRES_EXPORT_MAX_ROWS: rows in one export, as CSV or to Excel.
+  # Default: 1000000.
   exportMaxRows: null
-  # PLOTGRES_EXPORT_MAX_MEGABYTES: size of one CSV export. Default: 1000.
+  # PLOTGRES_EXPORT_MAX_MEGABYTES: size of the data in one export, as CSV or to
+  # Excel. Default: 1000.
   exportMaxMegabytes: null
   # PLOTGRES_HISTORY_DAYS: how long the history of queries is kept. Default: 90.
   historyDays: null
