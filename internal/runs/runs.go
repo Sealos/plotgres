@@ -456,7 +456,7 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 // questionWith finds a question for these values.
 func questionWith(id string, values parameters.Values) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (given, error) { return given{chosen: values}, nil }, nil
+		return id, func(_, _ []parameters.Parameter) (given, error) { return given{chosen: values}, nil }, nil
 	}
 }
 
@@ -502,9 +502,9 @@ type given struct {
 	needed []string
 }
 
-// valuesFor gives the parameters that a question uses their values. It is called only after the
+// valuesFor gives the parameters that a question uses, out of all that it has, their values. It is called only after the
 // access to the question was checked.
-type valuesFor func(declared []parameters.Parameter) (given, error)
+type valuesFor func(used, all []parameters.Parameter) (given, error)
 
 // cardToRun finds the question of a card, and gives it the values of the filters once their lists
 // allow them.
@@ -515,15 +515,20 @@ func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int)
 		return "", nil, err
 	}
 	if user.Link != nil && user.Link.Signed != nil {
-		return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
+		return found.QuestionID, func(used, _ []parameters.Parameter) (given, error) {
 			// No list is asked: whether a value is in one would tell something about the rows of others.
-			values, needed, err := found.SignedParameters(user.Link.Signed, card.Filters, declared)
+			values, needed, err := found.SignedParameters(user.Link.Signed, card.Filters, used)
 			return given{chosen: values, needed: needed}, err
 		}, nil
 	}
-	filters, err := found.Listed(r.Context(), tx, user, card.DashboardID)
-	return found.QuestionID, func(declared []parameters.Parameter) (given, error) {
-		values, err := found.ValuesForVisitor(card.Filters, declared)
+	filters := found.Listed()
+	return found.QuestionID, func(used, all []parameters.Parameter) (given, error) {
+		if user.Link != nil { // Before anything is looked up in a list, so that the time says nothing either.
+			if err := found.CheckFixed(*user.Link, card.Filters, used, all); err != nil {
+				return given{}, err
+			}
+		}
+		values, err := found.ValuesForVisitor(card.Filters, used)
 		if err != nil {
 			return given{}, err
 		}
@@ -531,7 +536,7 @@ func (s *Service) cardToRun(r *http.Request, tx pgx.Tx, card Card, version *int)
 			return given{}, dashboards.AboutFilters(err)
 		}
 		return given{chosen: values, written: found.Defaults()}, nil
-	}, err
+	}, nil
 }
 
 // saved runs the question that find names. With checked, a value has to be in the list of its
@@ -573,7 +578,7 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	if err != nil {
 		return job{}, false, err
 	}
-	from, err := resolve(used)
+	from, err := resolve(used, q.Parameters)
 	if err != nil {
 		return job{}, false, err
 	}

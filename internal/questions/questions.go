@@ -904,7 +904,8 @@ func ListError(err error) error {
 }
 
 // recordPublicChange records the change of a question for each dashboard with a public link or an embed that
-// shows it, or another question that reads it, because people without an account see what it returns from now on.
+// shows it, or gives the list of a filter there, also through another question that reads it, because people without an account
+// see what it returns from now on.
 func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
 	readers, err := library.ReadersOf(ctx, tx, id)
 	if err != nil {
@@ -920,7 +921,8 @@ func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
 		type dashboard struct{ ID, Name string }
 		rows, _ := tx.Query(ctx, `
 			SELECT d.id::text, d.name FROM plotgres.dashboards d
-			WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1))
+			WHERE (EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1))
+					OR EXISTS (SELECT FROM plotgres.choice_lists cl JOIN plotgres.dashboard_filters f ON f.id = cl.filter_id WHERE f.dashboard_id = d.id AND cl.list_question_id = ANY ($1)))
 				AND `+way.exists+` AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
 			ORDER BY d.id`, append(slices.Clone(readers), id))
 		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])

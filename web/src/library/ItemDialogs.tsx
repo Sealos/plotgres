@@ -10,6 +10,7 @@ import { noteFolder, personalFolder } from "../app/folders";
 import type { ItemAction } from "../app/ItemActions";
 import { useFolders, useLibrary, withoutQuestion } from "../app/library";
 import { type Chosen, kindOf, nameOf, referTo, useMove, useReloadLibrary } from "../app/moving";
+import { ListNote } from "../app/ListNote";
 import { ResourceView } from "../app/ResourceView";
 import { dashboardDraftName } from "../dashboards/draft";
 import { writeDraft } from "../session/drafts";
@@ -263,6 +264,7 @@ function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps
       }}
     >
       <ArchiveNote questions={questions.length} dashboards={items.length - questions.length} />
+      {open && <ListNote questions={questions} />}
     </DeleteDialog>
   );
 }

@@ -39,9 +39,11 @@ test.describe("as an editor", () => {
 
     await expect(strip(page)).toContainText("Every weekday at 07:00, Europe/Rome");
     await expect(strip(page)).toContainText("Next run:");
-    // The first result was stored at once.
-    await page.reload();
-    await expect(strip(page)).toContainText(/From \d\d:\d\d today/);
+    // The first result is stored at once. A reload can be too early for it, and then shows the rows of a new run.
+    await expect(async () => {
+      await page.reload();
+      await expect(strip(page)).toContainText(/From \d\d:\d\d today/, { timeout: 5000 });
+    }).toPass();
     await expect(page.getByRole("list", { name: /^Bar chart.* with 6 points/ })).toBeVisible();
     await screenshot(page, "scheduled-question");
 

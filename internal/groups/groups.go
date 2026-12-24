@@ -235,6 +235,22 @@ func (s *Service) changeOne(r *http.Request, f func(ctx context.Context, tx pgx.
 	})
 }
 
+// lockLosers waits for changes that people of a group are just writing with what it gives them, so that none of them is stored
+// after the answer. New ones wait until the transaction ends, and then see what is left. userID and connectionID say
+// what it is about, and are nil for everybody and everything. The order is that of a request, which locks the person first.
+func lockLosers(ctx context.Context, tx pgx.Tx, id string, userID, connectionID *string) error {
+	_, err := tx.Exec(ctx, `SELECT FROM plotgres.users WHERE id IN (
+		SELECT user_id FROM plotgres.people_group_members WHERE group_id = $1 AND ($2::uuid IS NULL OR user_id = $2)) ORDER BY id FOR NO KEY UPDATE`, id, userID)
+	if err == nil {
+		_, err = tx.Exec(ctx, `SELECT FROM plotgres.connections WHERE id IN (
+			SELECT connection_id FROM plotgres.people_group_access WHERE group_id = $1 AND ($2::uuid IS NULL OR connection_id = $2)) ORDER BY id FOR NO KEY UPDATE`, id, connectionID)
+	}
+	if err != nil {
+		return fmt.Errorf("lock what a group gives: %w", err)
+	}
+	return nil
+}
+
 func readName(w http.ResponseWriter, r *http.Request) (name string, ok bool, err error) {
 	var in struct {
 		Name string `json:"name"`
@@ -296,6 +312,9 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 		}
 		people, err := membersOf(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		if err := lockLosers(ctx, tx, id, nil, nil); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.people_groups WHERE id = $1", id); err != nil {
@@ -376,6 +395,9 @@ func (s *Service) removeMember(w http.ResponseWriter, r *http.Request) {
 	var id string
 	if err == nil {
 		id, err = s.changeOne(r, func(ctx context.Context, tx pgx.Tx, id, name string) error {
+			if err := lockLosers(ctx, tx, id, &userID, nil); err != nil {
+				return err
+			}
 			var person string
 			err := tx.QueryRow(ctx, `DELETE FROM plotgres.people_group_members m USING plotgres.users u
 				WHERE m.group_id = $1 AND m.user_id = $2 AND u.id = m.user_id RETURNING u.name`, id, userID).Scan(&person)
@@ -424,6 +446,11 @@ func (s *Service) changeAccess(w http.ResponseWriter, r *http.Request, level *ac
 			var before *access.Level
 			if err := tx.QueryRow(ctx, "SELECT (SELECT access FROM plotgres.people_group_access WHERE group_id = $1 AND connection_id = $2)", id, connectionID).Scan(&before); err != nil {
 				return fmt.Errorf("read the access of a group: %w", err)
+			}
+			if before != nil {
+				if err := lockLosers(ctx, tx, id, nil, &connectionID); err != nil {
+					return err
+				}
 			}
 			switch {
 			case level == nil && before == nil:

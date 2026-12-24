@@ -23,9 +23,11 @@ No check was left out. These were joined:
 | Together | Why that is the same |
 |---|---|
 | The lock of the person, and whether their session, link or token works | PostgreSQL runs them one after the other. The second one begins when the first has its lock, and then sees what was committed until then |
-| The level on the connection, whether the question is private or archived, and the address and password of the connection | The connection is not looked at before the check has passed. Before, it was read first |
+| The level on the connection, whether the question is private or archived, and the address and password of the connection | The connection is read first, as before, and not looked at until the check has passed |
 | Whether the dashboard may be seen, its version, the card and its filters | They are judged in the old order, so somebody who may not see the dashboard gets 404 and hears nothing of a version |
 | The question, its definition, the ones that it reads, and the level of the person on their connections | All of it is one snapshot. A question that may not be seen is dropped in the server, and one that is read by it counts as missing then |
+
+Within such a group, what somebody asks for is read before what decides whether they may have it. Each statement sees what was committed until it begins, so a connection that gets another database and loses its people in one change is never met with the new database and the old access. Only the lock of the person comes before both.
 
 What was read before a check says no stays in the memory of the server, and no answer, error or log has it.
 

@@ -201,7 +201,7 @@ SAML has no way to say it. With `PLOTGRES_SAML_ALLOWED_DOMAINS`, you say that th
 
 ### When the certificate changes
 
-If the metadata has an address, there is nothing to do. Plotgres reads it every hour, and also when a signature does not fit. It accepts all certificates in it, so nobody notices the change if the provider lists the new one beside the old one.
+If the metadata has an address, there is nothing to do. Plotgres reads it every hour, and also when a signature does not fit. It accepts all certificates in it, so nobody notices the change if the provider lists the new one beside the old one. If it cannot be read again, Plotgres uses what it read last for at most 24 hours. After that, nobody can sign in with this provider until it can be read.
 
 With a file, replace the file. It can have both certificates. Plotgres reads it again in the same way, without a restart.
 

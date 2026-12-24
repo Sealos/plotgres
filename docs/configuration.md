@@ -34,7 +34,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures, as their licence asks. Needed with the variable above |
 | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, for people without an account. `false` forbids them, and stops those that exist |
 | `PLOTGRES_SIGNED_EMBEDDING` | an administrator decides, off at first | `true` allows other sites to show dashboards [with tokens that they sign](embedding.md), so that each visitor sees only their own rows. `false` forbids it, and stops those that exist |
-| `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links and embedded dashboards in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
+| `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links and embedded dashboards in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. At most 50. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
 | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens, with which [programs use the API](public-api.md). `false` forbids them, and stops those that exist |
 | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest, from 1 to 3650 |
 | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | [The tokens of people without a password, or with something from a group,](public-api.md#when-people-leave) pause after this many days without a sign-in, from 0 to 3650. **With 0 they pause only when [the time for groups](sign-in.md#when-changes-apply) is over, if there is one**, and whoever leaves keeps their access through a token until you deactivate them in Plotgres |
@@ -79,7 +79,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_OIDC_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
 | `PLOTGRES_OIDC_GROUPS_CLAIM` | none | Claim with [the groups](sign-in.md#groups) of a person, such as `groups`, or `/realm_access/roles` for one inside of another. Without it, groups are not read |
 | `PLOTGRES_OIDC_GROUPS_SCOPE` | none | A scope that the provider needs to send groups. Dex, for example, needs `groups` |
-| `PLOTGRES_OIDC_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_OIDC_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers. This and the next three need `PLOTGRES_OIDC_GROUPS_CLAIM` |
 | `PLOTGRES_OIDC_EDITOR_GROUPS` | none | Names of groups, separated by semicolons. Their people are editors |
 | `PLOTGRES_OIDC_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
 | `PLOTGRES_OIDC_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
@@ -95,7 +95,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_MICROSOFT_ALLOWED_DOMAINS` | everyone in the tenants | Comma-separated domains. Only people with a verified email there can sign in, and the email connects them to their account. [Set it if the directory has guests](sign-in.md#microsoft) |
 | `PLOTGRES_MICROSOFT_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in |
 | `PLOTGRES_MICROSOFT_GROUPS_CLAIM` | none | `groups` or `roles`: the claim with [the groups](sign-in.md#groups) of a person. Without it, groups are not read |
-| `PLOTGRES_MICROSOFT_VIEWER_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_MICROSOFT_VIEWER_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are viewers. This and the next three need `PLOTGRES_MICROSOFT_GROUPS_CLAIM` |
 | `PLOTGRES_MICROSOFT_EDITOR_GROUPS` | none | Object IDs of groups, separated by semicolons. Their people are editors |
 | `PLOTGRES_MICROSOFT_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
 | `PLOTGRES_MICROSOFT_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |
@@ -109,7 +109,7 @@ All of these are optional. [Sign-in providers](sign-in.md) explains them step by
 | `PLOTGRES_SAML_ALLOWED_DOMAINS` | everyone | Comma-separated domains. Only people with an email there can sign in |
 | `PLOTGRES_SAML_DEFAULT_ROLE` | none | `viewer` or `editor`, for people who sign in for the first time. Without it, only people whom an administrator added can sign in. Needs the domains |
 | `PLOTGRES_SAML_GROUPS_ATTRIBUTE` | none | Name of the attribute with [the groups](sign-in.md#groups) of a person. Without it, groups are not read |
-| `PLOTGRES_SAML_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers |
+| `PLOTGRES_SAML_VIEWER_GROUPS` | none | Names of groups, separated by semicolons. Their people are viewers. This and the next three need `PLOTGRES_SAML_GROUPS_ATTRIBUTE` |
 | `PLOTGRES_SAML_EDITOR_GROUPS` | none | Names of groups, separated by semicolons. Their people are editors |
 | `PLOTGRES_SAML_ADMINISTRATOR_GROUPS` | none | The same for administrators. Needs the next one |
 | `PLOTGRES_SAML_ADMINISTRATORS_FROM_GROUPS` | `false` | `true` lets groups make people administrators, here and in the app. [Whoever manages the groups then decides about that](sign-in.md#administrators-from-groups) |

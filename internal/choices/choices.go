@@ -21,11 +21,6 @@ func OfQuestions(ctx context.Context, db access.DB, ids ...string) (map[Key]*par
 	return find(ctx, db, "question_id = ANY ($1)", ids)
 }
 
-// OfDashboard returns the lists of the filters of a dashboard.
-func OfDashboard(ctx context.Context, db access.DB, id string) (map[Key]*parameters.Choices, error) {
-	return find(ctx, db, ofDashboard, id)
-}
-
 const ofDashboard = "filter_id IN (SELECT id FROM plotgres.dashboard_filters WHERE dashboard_id = $1)"
 
 // QueueOfQuestions is OfQuestions in a batch. The lists are in the result once the batch was read. Its transaction
@@ -34,7 +29,7 @@ func QueueOfQuestions(batch *pgx.Batch, ids ...string) map[Key]*parameters.Choic
 	return queue(batch, "question_id = ANY ($1)", ids)
 }
 
-// QueueOfDashboard is the same for OfDashboard.
+// QueueOfDashboard is the same for the lists of the filters of a dashboard.
 func QueueOfDashboard(batch *pgx.Batch, id string) map[Key]*parameters.Choices {
 	return queue(batch, ofDashboard, id)
 }

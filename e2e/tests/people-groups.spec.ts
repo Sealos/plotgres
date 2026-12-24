@@ -73,7 +73,7 @@ test.describe("as an administrator", () => {
 
     await page.goto("/users/groups");
     await expectAccessible(page, async () => { await expect(page.getByRole("table", { name: "Groups", exact: true })).toBeVisible(); });
-    await page.getByRole("table", { name: "Groups", exact: true }).getByRole("link", { name }).click();
+    await page.getByRole("table", { name: "Groups", exact: true }).getByRole("link", { name, exact: true }).click();
     await page.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByRole("alertdialog")).toContainText("1 person loses at once what only this group gives");
     await page.getByRole("button", { name: "Delete group" }).click();

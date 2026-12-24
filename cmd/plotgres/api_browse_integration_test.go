@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -483,14 +484,33 @@ func TestCardOfVisitorNeedsFewRoundTrips(t *testing.T) {
 	b, c := p.counted()
 	ada := p.ada()
 	ada.a, shown.a = b, b
+	// A link that shows the only values that it accepts, and one that does not, so that its visitors get the default.
+	cities := []object{}
+	for i := range 10 {
+		cities = append(cities, object{"value": fmt.Sprint("Listed ", i), "label": ""})
+	}
+	listed := p.admin.send("POST", "/api/dashboards", object{"name": "Listed", "cards": []object{with(cardFor(p.question), "mappings", p.mappings)}, "filters": []object{p.filters[0],
+		with(p.filters[1], "default_value", "Listed 0", "choices", object{"from": "values", "only": true, "values": cities})}}).want(http.StatusCreated).decode()["id"].(string)
+	withList, _ := p.editor.share(listed, object{"show_lists": true})
+	fixed, _ := p.editor.share(listed, object{})
+	withList.a, fixed.a = b, b
 	embedded, public := ada.open().want(http.StatusOK).decode(), shown.open().want(http.StatusOK).decode()
+	opened := map[*visitor]object{withList: withList.open().want(http.StatusOK).decode(), fixed: fixed.open().want(http.StatusOK).decode()}
+	runListed := func(v *visitor, city any) answer {
+		dashboard := opened[v]
+		// Another customer each time, for the same reason.
+		return v.send("POST", "/api/public/cards/"+cardsOf(dashboard)[0]["key"].(string)+"/run", object{"version": dashboard["version"], "filters": object{"customer": rand.Text(), "city": city}})
+	}
+	runListed(fixed, "Listed 1").wantError(http.StatusUnprocessableEntity, "filter_fixed")
 	n := 0
 	for name, visit := range map[string]struct {
 		most int64
 		ask  func(object) answer
 	}{
 		// Each time with another value, or the answer would be in memory.
-		"another site": {10, func(filters object) answer { return ada.run(embedded, cardsOf(embedded)[0], filters) }},
+		"another site":         {10, func(filters object) answer { return ada.run(embedded, cardsOf(embedded)[0], filters) }},
+		"a list that is shown": {9, func(object) answer { return runListed(withList, "Listed 1") }},
+		"a fixed filter":       {9, func(object) answer { return runListed(fixed, nil) }},
 		"a public link": {9, func(filters object) answer {
 			return shown.send("POST", "/api/public/cards/"+cardsOf(public)[0]["key"].(string)+"/run", object{"version": public["version"], "filters": filters})
 		}},

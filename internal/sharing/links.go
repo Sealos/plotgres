@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
@@ -137,8 +138,12 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 		// Embedded is whether another site can show it now with signed tokens.
 		Embedded bool `json:"embedded"`
 		// Private is whether there cannot be one, because the dashboard is in a personal folder.
-		Private bool   `json:"private"`
-		Links   []link `json:"links"`
+		Private bool `json:"private"`
+		// FixedFilters are those that visitors of a new link could not change.
+		FixedFilters []dashboards.FixedFilter `json:"fixed_filters"`
+		// BlockedCards are those whose data they would never see.
+		BlockedCards []dashboards.BlockedCard `json:"blocked_cards"`
+		Links        []link                   `json:"links"`
 	}{Links: []link{}}
 	id, err := access.PathID(r, "id")
 	if err == nil {
@@ -160,6 +165,9 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			answer.Enabled, answer.EmbedOrigins = now.Enabled, now.EmbedOrigins
+			if answer.FixedFilters, answer.BlockedCards, err = dashboards.FixedForVisitors(ctx, tx, user, id); err != nil {
+				return err
+			}
 			signed, err := s.embeddingOn(ctx, tx)
 			if err != nil {
 				return err

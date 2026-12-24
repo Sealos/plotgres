@@ -66,6 +66,9 @@ type Choices struct {
 	HasLabels bool `json:"has_labels,omitempty"`
 }
 
+// IsStrict reports whether there is a list, and nothing else than its values is accepted.
+func (c *Choices) IsStrict() bool { return c != nil && c.Only }
+
 // ForUse leaves out where a list comes from.
 func (c *Choices) ForUse() *Choices {
 	if c == nil {

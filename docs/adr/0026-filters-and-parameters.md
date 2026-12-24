@@ -78,13 +78,13 @@ A list is written by hand, or comes from a column or from a saved question. It b
 
 **The history** has the queries behind lists apart from the others. People do not look for them, and they fill at most a fifth of it.
 
-**Other values are accepted**, unless the author says otherwise. A list helps to write a value, and is no protection by itself: what somebody may see depends on their access. With "only values of this list", each run looks the value up, for people, jobs and visitors alike. The default, also that of a filter, is what the author wrote, so it is not looked up. Then dashboards and schedules need no other query.
+**Other values are accepted**, unless the author says otherwise. A list helps to write a value, and is no protection by itself: what somebody may see depends on their access. With "only values of this list", each run looks the value up, for people and jobs alike. Visitors of a public link that does not show the list keep the default, see [ADR 43](0043-lists-that-a-link-does-not-show.md). The default, also that of a filter, is what the author wrote, so it is not looked up. That holds in the question too, to which the title of a card leads with the values of its filters. Then dashboards and schedules need no other query.
 
 **Depending lists.** The author says which column, or which parameter of the question, has the value of another field. Nothing is taken from foreign keys, which many databases do not have. Once a value counts, the lists that depend on it are asked, and what they do not offer any more is taken away, with a note. Otherwise a dashboard would show nothing for a city in the wrong country. Only then all of it is applied, as one step in the history of the browser, so that nobody sees or goes back to a combination that nobody chose. Values that come from the address, also with Back, stay exactly as they are. If a list does not answer within 10 seconds, or cannot, its values stay and a note says that they were not checked. A dashboard then goes on with them.
 
 **On the pages of questions**, something runs only when somebody asks for it. So Run, its key, the export and saving go through one way, `web/src/editor/settling.ts`. It takes over what is typed, waits for a check that is under way, and uses what is left. If the check failed, it says so and does nothing. Asked again, it runs with these values, because then somebody chose them. A change in the builder that would run by itself waits in the same way.
 
-**Limits of this.** A default cannot be taken away, so a note says that the list does not have it. A strict list also tells a visitor of a public link whether a value is in it, one at a time, also if the link shows no lists. Nothing else would refuse the value. A strict list on a card is narrowed only by filters that also act on that card, because a card hears of no others.
+**Limits of this.** A default cannot be taken away, so a note says that the list does not have it. A strict list on a card is narrowed only by filters that also act on that card, because a card hears of no others.
 
 ## The builder
 
