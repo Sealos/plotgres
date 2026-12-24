@@ -404,7 +404,7 @@ New screens and endpoints come with end-to-end tests. They run the production im
 
 `ARGS` goes to Playwright: `make e2e ARGS='tests/session.spec.ts --headed'`. The tests use the installed Google Chrome, and Playwright's own Chromium when `CI` is set.
 
-To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (54339), `E2E_OIDC_PORT` (5566), `E2E_SAML_PORT` (5567) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
+To run several environments at the same time, give each its own `DOCKER_PREFIX` and ports: `E2E_PORT` (8090), `E2E_DB_PORT` (25439), `E2E_OIDC_PORT` (5566), `E2E_SAML_PORT` (5567) and, with `DEV=1`, `E2E_WEB_PORT` (5183). `E2E_IMAGE` runs an existing image instead of building one.
 
 ### Results
 
