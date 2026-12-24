@@ -65,9 +65,10 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
     await signIn(context.request, person);
     const run = async (query: string) => (await context.request.post(`/api/connections/${connection.id}/run`, { data: { sql: query } })).text();
     expect(await run("SELECT item FROM orders")).toContain("A lamp");
-    for (const setting of ["plotgres.user", "plotgres.signed_user"]) {
+    // The first changes nothing any more, and the second is no signature, so the statement fails.
+    for (const [setting, expected] of [["plotgres.user", "A lamp"], ["plotgres.signed_user", "connection_refused"]] as const) {
       const answer = await run(`SELECT query_to_xml(CASE WHEN set_config('${setting}', 'somebody@example.com', true) IS NOT NULL THEN 'SELECT item FROM orders' END, true, false, '')::text`);
-      expect(answer).toContain("table");
+      expect(answer).toContain(expected);
       expect(answer).not.toContain("A chair");
     }
     await context.close();
