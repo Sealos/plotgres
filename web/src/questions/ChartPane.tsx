@@ -160,7 +160,8 @@ function Data({ result, spec, onChange }: SettingsProps) {
           options={[...(chosen.length === 0 ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(seriesOptions)]}
           onChange={(event) => {
             const column = event.target.value;
-            change({ series: [known.get(column) ?? { column }] });
+            // With the name and the colour that it had in a chart with more values.
+            change({ series: [known.get(column) ?? spec.formerly?.chart?.series.find((series) => series.column === column) ?? { column }] });
           }}
         />
       ) : (

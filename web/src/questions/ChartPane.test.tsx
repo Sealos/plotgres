@@ -106,7 +106,12 @@ it("drops the values that another type does not show, until there is one that do
   choose("Pie chart");
   choose("Line chart");
   expect(saved()).toEqual({ ...before, series: [{ ...before.series[0], label: "Sold" }, before.series[1]] });
-  // Another value takes the place of all of them.
+  // Also after the other one was chosen.
+  choose("Pie chart");
+  set("Value", "costs");
+  choose("Line chart");
+  expect(saved()).toEqual({ ...before, series: [{ ...before.series[0], label: "Sold" }, before.series[1]] });
+  // Without the others, there is nothing to bring back.
   fireEvent.click(screen.getByRole("checkbox", { name: "costs" }));
   choose("Pie chart");
   set("Value", "costs");
