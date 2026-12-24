@@ -74,7 +74,6 @@ const customerOf = (request) => sessions.get(/(?:^|; )session=([^;]+)/.exec(requ
 
 const page = (customer) => `<!doctype html>
 <title>Your orders</title>
-<h1>Your orders</h1>
 <iframe id="orders" title="Your orders" src="${PLOTGRES_URL}/embed/signed#${tokenFor(customer)}" width="100%" height="600" style="border: 0"></iframe>
 <script>
   const plotgres = ${JSON.stringify(PLOTGRES_URL)};
