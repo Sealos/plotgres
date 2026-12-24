@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
@@ -163,7 +166,7 @@ func TestPagesOfTheLibrary(t *testing.T) {
 	}
 
 	for query, code := range map[string]string{
-		"kind=folder": "invalid_kind", "order=size": "invalid_order", "limit=0": "invalid_limit", "limit=201": "invalid_limit", "limit=x": "invalid_limit",
+		"kind=folder": "invalid_kind", "question_kind=x": "invalid_question_kind", "order=size": "invalid_order", "limit=0": "invalid_limit", "limit=201": "invalid_limit", "limit=x": "invalid_limit",
 		"after=x": "invalid_after", "after=" + url.QueryEscape("YSBi"): "invalid_after", "item=question": "invalid_item", "item=folder/" + own: "invalid_item",
 		"q=" + strings.Repeat("a", 201): "invalid_search", "q=%ff": "invalid_search", "q=%00": "invalid_search",
 		"type=%00": "invalid_type", "type=%ff": "invalid_type", "tag=%00": "invalid_tag", "tag=food&tag=%ff": "invalid_tag",
@@ -210,6 +213,28 @@ func TestPagesInTheOrderOfTheFit(t *testing.T) {
 				t.Errorf("%q in pages of %d: %s, want %s", query, limit, found, want)
 			}
 		}
+	}
+}
+
+// Only a built question can be read by another one, so whoever looks for one must not get pages of others.
+func TestPagesOfBuiltQuestions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	connection, other := a.connection("default_access", "sql"), a.connection("default_access", "sql")
+	a.fill(connection, a.admin.id, 210, 2)
+	built, elsewhere := a.admin.build(connection, countItems, "name", "zz revenue"), a.admin.build(other, countItems, "name", "zz elsewhere")
+	for query, want := range map[string][]string{
+		"question_kind=builder&connection=" + connection:                     {built},
+		"question_kind=builder&order=fit&q=revenue&connection=" + connection: {built},
+		"question_kind=builder":                                              {elsewhere, built},
+	} {
+		if got := a.admin.pages(query, 200); !slices.Equal(got, want) {
+			t.Errorf("%q finds %v instead of %v", query, got, want)
+		}
+	}
+	if got := len(a.admin.pages("question_kind=sql", 200)); got != 210 {
+		t.Errorf("%d questions are in SQL", got)
 	}
 }
 
@@ -566,6 +591,51 @@ func TestChecksInOneRoundTripAllCount(t *testing.T) {
 	path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", hidden["id"], hidden["cards"].([]any)[0].(object)["id"])
 	other.send("POST", path, object{"version": 99}).wantError(http.StatusNotFound, "not_found")
 	owner.send("POST", path, object{"version": 99}).wantError(http.StatusConflict, "version_conflict")
+}
+
+// A connection can lead to another database from the same moment on in which somebody loses it. Nobody gets there with the
+// access from before.
+func TestNewSettingsOfAConnectionNeedTheNewAccess(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	viewer := a.person("Viewer", server.RoleViewer)
+	a.grant(connection, viewer, access.View)
+	question := a.question(connection, "SELECT 1")
+	ctx := server.WithOwner(t.Context(), server.User{ID: viewer.id, Role: server.RoleViewer})
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recheck := access.Recheck(a.modules.authentication.Recheck)
+	for name, need := range map[string]access.Need{
+		"a connection": {ConnectionID: connection, Level: access.View},
+		"a question":   {ConnectionID: connection, Level: access.View, QuestionID: question},
+	} {
+		// The batch stops right before the connection is read.
+		if _, err := a.metadata.Exec(t.Context(), "SELECT pg_advisory_lock(163)"); err != nil {
+			t.Fatal(err)
+		}
+		var database string
+		result := make(chan error, 1)
+		go func() {
+			_, _, err := recheck.Now(r, a.pool, need, func(batch *pgx.Batch) {
+				batch.Queue("SELECT pg_advisory_xact_lock(163)")
+				batch.Queue("SELECT database FROM plotgres.connections WHERE id = $1", connection).QueryRow(func(row pgx.Row) error { return row.Scan(&database) })
+			})
+			result <- err
+		}()
+		a.await(name+": the batch stops", func() bool {
+			return scan[int](t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND datname = $1", a.metadata.Config().Database) > 0
+		})
+		a.exec(`WITH moved AS (UPDATE plotgres.connections SET database = 'secret' WHERE id = $1)
+			UPDATE plotgres.connection_grants SET access = 'none' WHERE connection_id = $1 AND user_id = $2`, connection, viewer.id)
+		a.exec("SELECT pg_advisory_unlock(163)")
+		if err := <-result; !errors.Is(err, access.ErrNotFound) || database != "secret" {
+			t.Errorf("%s: with the database %q, the answer is %v", name, database, err)
+		}
+		a.exec("UPDATE plotgres.connection_grants SET access = 'view' WHERE connection_id = $1 AND user_id = $2", connection, viewer.id)
+	}
 }
 
 // The same for the application of a person, whose host an administrator can remove at any time.

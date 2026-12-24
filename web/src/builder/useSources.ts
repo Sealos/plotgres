@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
-import { useFirst, useNamed, useSearched } from "../app/pages";
+import { isQuestion } from "../app/library";
+import { useFirst, useNamed, usePages } from "../app/pages";
 import { recentKey } from "../app/recent";
 import { matches } from "../app/search";
 import type { PublicTables } from "../schema/publicTables";
@@ -22,8 +23,9 @@ export function useSources(catalog: Catalog | undefined, publicTables: PublicTab
   const { items, isComplete } = useFirst("questions");
   const isLarge = items !== undefined && !isComplete;
   const search = isLarge ? text : "";
-  const facets = useMemo(() => ({ connection: connectionId }), [connectionId]);
-  const { items: found, onMore } = useSearched("questions", search, facets);
+  // Only what can be chosen, and first what is called as somebody typed: there is no second page here.
+  const { items: listed, onMore } = usePages(isLarge ? { kind: "question", question_kind: "builder", connection: connectionId, search, order: "fit" } : undefined);
+  const found = isLarge ? listed?.filter(isQuestion) : items;
   const tables = useMemo(() => tableGroups(catalog, publicTables), [catalog, publicTables]);
   const groups = useMemo(() => [
     ...(search.trim() === "" ? tables : tables.map((group) => ({

@@ -95,8 +95,8 @@ func queueGoals(batch *pgx.Batch, questionID string, goals []Goal) {
 	}
 }
 
-// queueFindGoals reads in a batch the goals of questions. change is that of queueFind.
-func queueFindGoals(batch *pgx.Batch, ids []string, change func(id string, change func(*Question))) {
+// queueFindGoals reads in a batch the goals of questions. add is that of queueFind.
+func queueFindGoals(batch *pgx.Batch, ids []string, add func(id string, part func(*Question))) {
 	batch.Queue(`
 		SELECT question_id, label, value, column_name, right_axis
 		FROM plotgres.visualization_goals WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
@@ -106,7 +106,7 @@ func queueFindGoals(batch *pgx.Batch, ids []string, change func(id string, chang
 				goal Goal
 			)
 			err := row.Scan(&id, &goal.Label, &goal.Value, &goal.Column, &goal.RightAxis)
-			change(id, func(q *Question) { q.Visualization.Goals = append(q.Visualization.Goals, goal) })
+			add(id, func(q *Question) { q.Visualization.Goals = append(q.Visualization.Goals, goal) })
 			return struct{}{}, err
 		})
 		return err

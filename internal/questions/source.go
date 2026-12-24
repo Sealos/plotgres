@@ -30,7 +30,11 @@ type family struct {
 }
 
 func queueFamily(batch *pgx.Batch, user server.User, withSQL bool, id string) family {
-	return family{user, queueFind(batch, withSources, withSQL, id), queueDefinitions(batch, withSources, id), access.QueueOfQuestion(batch, user, id)}
+	// What decides who may see them comes last, see access.Recheck.Now.
+	read := family{user: user, definitions: queueDefinitions(batch, withSources, id)}
+	read.questions = queueFind(batch, withSources, withSQL, id)
+	read.levels = access.QueueOfQuestion(batch, user, id)
+	return read
 }
 
 // visible returns one of them, or access.ErrNotFound if the user may not see it.

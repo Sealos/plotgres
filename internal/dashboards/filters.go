@@ -745,7 +745,6 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 		questionID *string
 	)
 	batch := &pgx.Batch{}
-	allowed := library.QueueRequireDashboard(batch, user, dashboardID)
 	batch.Queue(`
 		SELECT d.version, (SELECT c.question_id FROM plotgres.cards c WHERE c.id = $1 AND c.dashboard_id = d.id)
 		FROM plotgres.dashboards d WHERE d.id = $2`, cardID, dashboardID).Query(func(rows pgx.Rows) error {
@@ -771,6 +770,7 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 		return err
 	})
 	card.lists = choices.QueueOfDashboard(batch, dashboardID)
+	allowed := library.QueueRequireDashboard(batch, user, dashboardID) // Last, see access.Recheck.Now.
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return card, fmt.Errorf("find a card: %w", err)
 	}

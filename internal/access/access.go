@@ -362,8 +362,10 @@ func (c Recheck) Again(r *http.Request, db *pgxpool.Pool) (now *http.Request, er
 }
 
 // Now checks whether a person has what is needed at this moment. It returns the request with
-// the user as they are now, and their level on the connection. The caller can also read something in the last
-// round trip, with functions that queue it. It counts only if the check returns no error.
+// the user as they are now, and their level on the connection. The caller can also read what this is about in the last
+// round trip, with functions that queue it. It is read before the access: whoever changes both at once, such as the
+// host of a connection and who may use it, is then never met with the new one and the old access. It counts only if the
+// check returns no error.
 func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, need Need, also ...func(*pgx.Batch)) (now *http.Request, level Level, err error) {
 	err = store.InTx(r.Context(), db, func(tx pgx.Tx) error {
 		ctx, err := c(tx, r)
@@ -371,15 +373,15 @@ func (c Recheck) Now(r *http.Request, db *pgxpool.Pool, need Need, also ...func(
 			return err
 		}
 		user := server.CurrentUser(ctx)
-		// Both are asked after the user was locked, and each has the state of the moment in which it runs.
+		// All of it is asked after the user was locked, and each statement has the state of the moment in which it runs.
 		batch := &pgx.Batch{}
+		for _, queue := range also {
+			queue(batch)
+		}
 		levels := queueLevels(batch, user, "c.id = $2", need.ConnectionID)
 		ended := func() []string { return nil }
 		if need.QuestionID != "" {
 			ended = queueEnded(batch, map[string]Use{"": UseBy(user, need)})
-		}
-		for _, queue := range also {
-			queue(batch)
 		}
 		if err := store.SendLast(ctx, tx, batch); err != nil {
 			return fmt.Errorf("check the access: %w", err)

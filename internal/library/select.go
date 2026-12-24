@@ -36,6 +36,8 @@ type Filter struct {
 	Inside bool
 	// Author and Connection are identifiers, and Type is how a question is drawn. Dashboards have the first one only.
 	Author, Connection, Type string
+	// QuestionKind is how a question was made, one of questions.Kind. Dashboards have none.
+	QuestionKind string
 	// Tags have to be there all.
 	Tags []string
 	// Own is for what belongs to the user, and Favourite for what they marked.
@@ -131,6 +133,7 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 	is("i.author", f.Author)
 	is("i.connection", f.Connection)
 	is("i.type", f.Type)
+	is("i.made", f.QuestionKind)
 	if f.Only != nil {
 		only := make([]string, len(f.Only))
 		for i, reference := range f.Only {
@@ -197,14 +200,14 @@ func (s *Service) Select(ctx context.Context, db access.DB, user server.User, le
 	rows, _ := db.Query(ctx, with+`
 		SELECT i.kind, i.id::text, i.name, coalesce(i.folder_id::text, '`+Personal+`')
 		FROM (
-			SELECT 'question' AS kind, q.id, q.name, q.description, q.folder_id, q.created_by AS author, `+OwnerOf("q")+` AS owner, q.connection_id AS connection, c.name AS place, v.type,
+			SELECT 'question' AS kind, q.id, q.name, q.description, q.folder_id, q.created_by AS author, `+OwnerOf("q")+` AS owner, q.connection_id AS connection, c.name AS place, v.type, q.kind AS made,
 				`+TagsOf(Question, "q.id")+` AS tags, `+FavouriteOf(Question, "q.id", me)+` AS favourite
 			FROM plotgres.questions q
 			JOIN plotgres.connections c ON c.id = q.connection_id
 			JOIN plotgres.visualizations v ON v.question_id = q.id
 			WHERE q.connection_id = ANY (`+viewed+`) AND `+Listed("q", me)+`
 			UNION ALL
-			SELECT 'dashboard', d.id, d.name, d.description, d.folder_id, d.created_by, `+OwnerOf("d")+`, NULL, NULL, NULL,
+			SELECT 'dashboard', d.id, d.name, d.description, d.folder_id, d.created_by, `+OwnerOf("d")+`, NULL, NULL, NULL, NULL,
 				`+TagsOf(Dashboard, "d.id")+`, `+FavouriteOf(Dashboard, "d.id", me)+`
 			FROM plotgres.dashboards d
 			WHERE `+Listed("d", me)+`) i

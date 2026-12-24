@@ -550,7 +550,8 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 			return err
 		}
 		batch := &pgx.Batch{}
-		opened, sourceOf := questions.QueueOpen(batch, server.CurrentUser(r.Context()), id), s.results.QueueSource(batch, id)
+		sourceOf := s.results.QueueSource(batch, id)
+		opened := questions.QueueOpen(batch, server.CurrentUser(r.Context()), id)
 		if err := store.SendLast(r.Context(), tx, batch); err != nil {
 			return fmt.Errorf("find the question to run: %w", err)
 		}

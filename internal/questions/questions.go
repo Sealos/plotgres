@@ -233,14 +233,44 @@ var withSources = reach(access.WithSources("$1"))
 // queueFind is find in a batch. The questions are in the result once the batch was read. The sources that which adds have
 // only what decides about them: not their SQL, and nothing of how they are drawn but the type.
 func queueFind(batch *pgx.Batch, which reach, withSQL bool, ids ...string) map[string]Question {
-	found, withOptional := make(map[string]Question, len(ids)), map[string]string{}
-	change := func(id string, change func(*Question)) {
-		// Created since the first statement if it is not there.
-		if q, ok := found[id]; ok {
-			change(&q)
-			found[id] = q
-		}
+	found, parts := make(map[string]Question, len(ids)), map[string][]func(*Question){}
+	// The question itself comes last, because it says who may see it, see access.Recheck.Now. Its parts wait for it.
+	add := func(id string, part func(*Question)) { parts[id] = append(parts[id], part) }
+	lists := map[choices.Key]*parameters.Choices{}
+	if withSQL { // Those of many questions are long too.
+		lists = choices.QueueOfQuestions(batch, ids...)
 	}
+	batch.Queue(`
+		SELECT question_id, name, label, type, default_value, required, multiple, default_values
+		FROM plotgres.question_parameters WHERE question_id = ANY (`+string(which)+`) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		var (
+			id string
+			p  parameters.Parameter
+		)
+		_, err := pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required, &p.Multiple, &p.DefaultValues}, func() error {
+			p.Choices = lists[choices.Key{QuestionID: id, Parameter: p.Name}]
+			own := p
+			add(id, func(q *Question) { q.Parameters = append(q.Parameters, own) })
+			return nil
+		})
+		return err
+	})
+	batch.Queue(`
+		SELECT question_id, column_name, label, color, as_line, right_axis
+		FROM plotgres.visualization_series WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		var (
+			id     string
+			series Series
+		)
+		_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color, &series.AsLine, &series.RightAxis}, func() error {
+			own := series
+			add(id, func(q *Question) { q.Visualization.Series = append(q.Visualization.Series, own) })
+			return nil
+		})
+		return err
+	})
+	queueFindGoals(batch, ids, add)
+	queueFindColumns(batch, ids, add)
 	batch.Queue(`
 		SELECT q.id, c.id, c.name, c.time_zone, q.name, q.description, q.kind, CASE WHEN $2 AND q.id = ANY ($1::uuid[]) THEN q.sql END, CASE WHEN `+mayRelax+` THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
 			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), q.archived_at IS NOT NULL, e.id, e.name, q.updated_with_token, `+visualizationColumns+`
@@ -261,52 +291,19 @@ func queueFind(batch *pgx.Batch, which reach, withSQL bool, ids ...string) map[s
 			q.Parameters = []parameters.Parameter{}
 			q.Visualization.Series, q.Visualization.Goals, q.Visualization.Columns = []Series{}, []Goal{}, []Column{}
 			q.UpdatedBy = NamedOrNil(editorID, editorName)
-			found[q.ID] = q
+			for _, add := range parts[q.ID] {
+				add(&q)
+			}
 			if optional != nil {
-				withOptional[q.ID] = *optional
+				if template, err := parameters.Parse(*optional); err == nil { // Otherwise running it says what is wrong.
+					template.Relax(q.Parameters)
+				}
 			}
+			found[q.ID] = q
 			return nil
 		})
 		return err
 	})
-	lists := map[choices.Key]*parameters.Choices{}
-	if withSQL { // Those of many questions are long too.
-		lists = choices.QueueOfQuestions(batch, ids...)
-	}
-	batch.Queue(`
-		SELECT question_id, name, label, type, default_value, required, multiple, default_values
-		FROM plotgres.question_parameters WHERE question_id = ANY (`+string(which)+`) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
-		var (
-			id string
-			p  parameters.Parameter
-		)
-		_, err := pgx.ForEachRow(rows, []any{&id, &p.Name, &p.Label, &p.Type, &p.DefaultValue, &p.Required, &p.Multiple, &p.DefaultValues}, func() error {
-			p.Choices = lists[choices.Key{QuestionID: id, Parameter: p.Name}]
-			change(id, func(q *Question) { q.Parameters = append(q.Parameters, p) })
-			return nil
-		})
-		for id, sql := range withOptional {
-			if template, err := parameters.Parse(sql); err == nil { // Otherwise running it says what is wrong.
-				template.Relax(found[id].Parameters)
-			}
-		}
-		return err
-	})
-	batch.Queue(`
-		SELECT question_id, column_name, label, color, as_line, right_axis
-		FROM plotgres.visualization_series WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
-		var (
-			id     string
-			series Series
-		)
-		_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color, &series.AsLine, &series.RightAxis}, func() error {
-			change(id, func(q *Question) { q.Visualization.Series = append(q.Visualization.Series, series) })
-			return nil
-		})
-		return err
-	})
-	queueFindGoals(batch, ids, change)
-	queueFindColumns(batch, ids, change)
 	return found
 }
 

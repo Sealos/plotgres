@@ -123,6 +123,12 @@ func parse(r *http.Request) (filter library.Filter, order library.Order, limit i
 	if filter.Kind, err = kindIn(r); err != nil {
 		return filter, "", 0, err
 	}
+	switch kind := questions.Kind(query.Get("question_kind")); kind {
+	case "", questions.KindSQL, questions.KindBuilder:
+		filter.QuestionKind = string(kind)
+	default:
+		return filter, "", 0, server.Invalid("invalid_question_kind", "The question_kind must be sql or builder.")
+	}
 	switch order = library.Order(query.Get("order")); order {
 	case "":
 		order = library.ByName

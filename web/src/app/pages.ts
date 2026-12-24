@@ -21,6 +21,8 @@ import { longest, useFound, useSettled } from "./useFound";
 /** What a list has. What is left out narrows nothing. */
 export interface ItemQuery extends Pick<Facets, "author" | "connection" | "type" | "folder" | "tags"> {
   kind?: ItemReference["kind"] | undefined;
+  /** How a question was made. */
+  question_kind?: QuestionSummary["kind"];
   /** Whether what is in the folders inside counts too. */
   inside?: boolean;
   own?: boolean;
@@ -283,9 +285,9 @@ export function useFreshQuestions() {
   useEffect(() => { ask(); }, []);
 }
 
-/** What a search finds among those of one kind, or of those that also fit `facets`, for choosing from it. */
-export function useSearched<Kind extends LibraryKind>(kind: Kind, search: string, facets: Facets = nothing): Pages<Kinds[Kind]> {
-  return useFiltered(kind, facets, noFolders, search, noRecent);
+/** What a search finds among those of one kind, for choosing from it. */
+export function useSearched<Kind extends LibraryKind>(kind: Kind, search: string): Pages<Kinds[Kind]> {
+  return useFiltered(kind, nothing, noFolders, search, noRecent);
 }
 
 const nothing: Facets = {};

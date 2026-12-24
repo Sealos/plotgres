@@ -1,4 +1,4 @@
-import { type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useRef } from "react";
+import { type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 
 import { cx } from "./cx";
 import styles from "./ListTable.module.css";
@@ -113,7 +113,12 @@ export function ListTable<Item>({ label, items, groups, keyOf, columns, edge = f
       );
     });
   };
-  const isLong = edge && (count > mostDrawn || onEnd !== undefined);
+  // It stays so with its last page, and when more could not be loaded: made anew, the table would lose the focus and close menus.
+  const [wasLong, setWasLong] = useState(false);
+  const isLong = wasLong || edge && (count > mostDrawn || onEnd !== undefined);
+  if (isLong && !wasLong) {
+    setWasLong(true);
+  }
   return (
     <table ref={table} className={cx(styles.list, edge && styles.edge)} aria-label={label} aria-rowcount={isLong ? count + 1 : undefined} onKeyDown={moveBetweenRows}>
       <thead>

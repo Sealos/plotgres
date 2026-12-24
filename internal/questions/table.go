@@ -382,9 +382,9 @@ func queueColumns(batch *pgx.Batch, questionID string, columns []Column) {
 	}
 }
 
-// queueFindColumns reads in a batch the settings of the tables of questions, whose Columns are empty before. change is that
+// queueFindColumns reads in a batch the settings of the tables of questions, whose Columns are empty before. add is that
 // of queueFind.
-func queueFindColumns(batch *pgx.Batch, ids []string, change func(id string, change func(*Question))) {
+func queueFindColumns(batch *pgx.Batch, ids []string, add func(id string, part func(*Question))) {
 	type key struct {
 		question string
 		position int
@@ -456,7 +456,7 @@ func queueFindColumns(batch *pgx.Batch, ids []string, change func(id string, cha
 			return nil
 		})
 		for _, at := range inTurn { // Now they are complete.
-			change(at.question, func(q *Question) { q.Visualization.Columns = append(q.Visualization.Columns, *all[at]) })
+			add(at.question, func(q *Question) { q.Visualization.Columns = append(q.Visualization.Columns, *all[at]) })
 		}
 		return err
 	})

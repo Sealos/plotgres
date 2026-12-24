@@ -20,6 +20,9 @@ function show(more: boolean) {
       return Promise.resolve({ items: [] } as never);
     }
     const query = new URLSearchParams(path.split("?")[1]);
+    if (!query.has("item") && query.get("question_kind") !== "builder") { // As the server: the ones in SQL fill the page.
+      return Promise.resolve({ items: Array.from({ length: 100 }, (_, n) => ({ ...question(n, `In SQL ${String(n)}`), kind: "sql" })), next_after: "x" } as never);
+    }
     return Promise.resolve({ items: query.get("q") === "orders" || query.has("item") ? [far] : [question(1, "Sums")], next_after: null } as never);
   });
   const resource = <Data,>(data: Data) => ({ data, error: undefined, loading: false, reload: () => undefined, replace: () => undefined });
@@ -38,7 +41,7 @@ it("asks the server for the questions of a large library, and searches the table
   await waitFor(() => { expect(names()).toEqual(["orders", "people", "Sums"]); });
   act(() => { result.current.sources.onSearch?.("orders"); });
   await waitFor(() => { expect(names()).toEqual(["orders", "Orders of last year"]); });
-  expect(asked()).toContain("/api/library/items?kind=question&connection=c1&q=orders");
+  expect(asked()).toContain("/api/library/items?kind=question&question_kind=builder&connection=c1&order=fit&q=orders");
   await waitFor(() => { expect(result.current.name).toBe("Orders of last year"); });
 });
 
