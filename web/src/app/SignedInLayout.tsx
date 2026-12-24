@@ -6,6 +6,7 @@ import type { ConnectionSummary, DashboardSummary, Folder, QuestionSummary } fro
 import { type Resource, useResource } from "../api/useResource";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
+import { keepingTab, tabParameter } from "../dashboards/tabs";
 import { type InnerLinks, InnerLinksContext } from "../results/links";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
@@ -155,11 +156,12 @@ export function SignedInLayout() {
     b: side === undefined ? undefined : toggleSide,
   });
 
+  const tab = search.get(tabParameter);
   const innerLinks = useMemo<InnerLinks>(() => ({
     // The demo on the website is not at the root of its address.
-    hrefOf: (path) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${path}`,
-    go: (path) => { void navigate(path); },
-  }), [navigate]);
+    hrefOf: (path) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${keepingTab(path, pathname, tab)}`,
+    go: (path) => { void navigate(keepingTab(path, pathname, tab)); },
+  }), [navigate, pathname, tab]);
   return (
     <ConnectionsContext value={connections}>
       <LibraryContext value={library}>
