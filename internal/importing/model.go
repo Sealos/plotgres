@@ -138,8 +138,10 @@ type foundDashboard struct {
 	item
 	RefreshSeconds *int
 	Filters        []parameters.Parameter
-	Tabs           []string
-	Cards          []foundCard
+	// FilterIDs has what the product calls the filters, by their names here. Redash knows them only by their names.
+	FilterIDs map[string]string
+	Tabs      []string
+	Cards     []foundCard
 }
 
 // foundCard shows a question, or a text if it has no QuestionID.

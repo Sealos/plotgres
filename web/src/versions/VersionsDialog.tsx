@@ -5,6 +5,7 @@ import { PagedView } from "../app/PagedView";
 import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
 import { Badge, Button, ConfirmDialog, Dialog, Select, useToast } from "../ui";
+import { Effects, Sentences } from "./Effects";
 import { compareLines, shorten } from "./lines";
 import type { RestoreEffects, Version, VersionPage } from "./types";
 import styles from "./VersionsDialog.module.css";
@@ -210,23 +211,13 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
             {warning}
             {restoring.effects === undefined ? error === undefined && <p>Looking at what this changes…</p> : (
               <>
-                {restoring.effects.outside.map((what, index) => <p key={index}>{what}</p>)}
-                <Sentences title="This goes or stops:" all={restoring.effects.ends} />
+                <Effects {...restoring.effects} />
                 <Sentences title="This does not come back:" all={restoring.effects.left_out} />
               </>
             )}
           </>
         )}
       </ConfirmDialog>
-    </>
-  );
-}
-
-function Sentences({ title, all }: { title: string; all: readonly string[] }) {
-  return all.length === 0 ? null : (
-    <>
-      <p>{title}</p>
-      <ul>{all.map((what, index) => <li key={index}>{what}</li>)}</ul>
     </>
   );
 }

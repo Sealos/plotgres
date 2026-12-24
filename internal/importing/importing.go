@@ -27,6 +27,7 @@ import (
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/versions"
 )
 
 // Service imports from other products.
@@ -256,9 +257,18 @@ func (s *Service) preview(r *http.Request, in input, f *found) (p *plan, err err
 		if err != nil {
 			return err
 		}
-		p, err = decide(ctx, tx, f, in.Address, sourceID, in.choices)
-		return err
+		if p, err = decide(ctx, tx, f, in.Address, sourceID, in.choices); err != nil {
+			return err
+		}
+		if err := s.tryOut(ctx, tx, p, sourceID); err != nil {
+			return err
+		}
+		p.seal()
+		return versions.ErrPreview // Nothing of it stays.
 	})
+	if errors.Is(err, versions.ErrPreview) {
+		err = nil
+	}
 	return p, err
 }
 
@@ -281,10 +291,17 @@ func (s *Service) run(r *http.Request, in input, f *found) (p *plan, err error) 
 		if p, err = decide(ctx, tx, f, in.Address, sourceID, in.choices); err != nil {
 			return err
 		}
-		if p.Plan != in.Plan {
+		if seen, _, _ := strings.Cut(in.Plan, "."); p.Plan != seen {
+			return errChanged // Before all of the work.
+		}
+		if err := s.carryOut(ctx, tx, p, sourceID, nil); err != nil {
+			return err
+		}
+		// Somebody can have made a public link since the person looked, for example.
+		if p.seal(); p.Plan != in.Plan {
 			return errChanged
 		}
-		return s.carryOut(ctx, tx, p, sourceID)
+		return nil
 	})
 	if err != nil {
 		return nil, err

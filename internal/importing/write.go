@@ -9,20 +9,35 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/audit"
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/versions"
 )
 
-// carryOut does what the plan says, in the transaction in which the plan was made.
-func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID string) error {
+// carryOut does what the plan says, in the transaction in which the plan was made, and then says what the updates ended. For a
+// dry run, only is what they need, and everything else is left out. Otherwise it is nil.
+func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID string, only *needed) error {
+	if p.in.FolderID != library.Personal {
+		if err := library.LockFolders(ctx, tx); err != nil {
+			return err
+		}
+	}
+	look, err := watch(ctx, tx, p)
+	if err != nil {
+		return err
+	}
 	for _, c := range p.Connections {
 		if c.Action == LeftOut || c.Problem != "" {
 			continue
 		}
 		if c.Action == Create {
 			var err error
-			if err = s.connections.AllowPlace(ctx, c.Address); err != nil {
+			if only == nil {
+				err = s.connections.AllowPlace(ctx, c.Address)
+			}
+			if err != nil {
 				return err
 			}
 			if c.ConnectionID, err = s.connections.CreateDraft(ctx, tx, c.draft); err != nil {
@@ -60,6 +75,9 @@ func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID str
 	}
 	for _, id := range p.order {
 		r := p.of[id]
+		if only != nil && !only.questions[id] {
+			continue
+		}
 		if r.instead != "" {
 			_, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET external_id = $3 WHERE source_id = $1 AND kind = 'question' AND external_id = $2", sourceID, r.instead, r.ID)
 			if err != nil {
@@ -81,6 +99,9 @@ func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID str
 		}
 	}
 	for _, r := range p.Dashboards {
+		if only != nil && r.Action != Update {
+			continue
+		}
 		folder, err := place(library.Dashboard, r)
 		if err != nil {
 			return err
@@ -102,7 +123,117 @@ func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID str
 	if _, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET present = external_id = ANY ($2) WHERE source_id = $1 AND kind = 'question'", sourceID, present); err != nil {
 		return fmt.Errorf("remember which questions are gone: %w", err)
 	}
+	if err := look(ctx, tx); err != nil {
+		return err
+	}
 	return record(ctx, tx, p)
+}
+
+// watch returns what adds to the report what the updates ended, once they are made.
+func watch(ctx context.Context, tx pgx.Tx, p *plan) (func(ctx context.Context, tx pgx.Tx) error, error) {
+	updated := func(items []*itemReport) (ids []string) {
+		for _, r := range items {
+			if r.Action == Update {
+				ids = append(ids, r.LocalID)
+			}
+		}
+		return ids
+	}
+	boards, asked := updated(p.Dashboards), updated(p.Questions)
+	if len(boards)+len(asked) == 0 {
+		return func(context.Context, pgx.Tx) error { return nil }, nil
+	}
+	look, err := dashboards.Watch(ctx, tx, server.CurrentUser(ctx), boards, asked, versions.Importing)
+	return func(ctx context.Context, tx pgx.Tx) error {
+		ofBoards, ofQuestions, err := look(ctx, tx)
+		for _, list := range []struct {
+			items   []*itemReport
+			effects map[string]versions.Effects
+		}{{p.Dashboards, ofBoards}, {p.Questions, ofQuestions}} {
+			for _, r := range list.items {
+				if effects, ok := list.effects[r.LocalID]; ok && r.Action == Update {
+					r.Ends, r.Outside = append(r.Ends, effects.Ends...), append(r.Outside, effects.Outside...)
+				}
+			}
+		}
+		return err
+	}, err
+}
+
+// needed has the questions without which the updates cannot be made, by what they are called there.
+type needed struct{ questions map[string]bool }
+
+// need returns nil if nothing is updated.
+func (p *plan) need() *needed {
+	n, isUpdate := &needed{map[string]bool{}}, false
+	var add func(id string)
+	add = func(id string) {
+		if id == "" || n.questions[id] || p.of[id] == nil {
+			return
+		}
+		n.questions[id] = true
+		for _, declared := range p.questions[id].Parameters {
+			if list := declared.Choices; list != nil && list.From == parameters.FromQuestion {
+				add(list.QuestionID)
+			}
+		}
+	}
+	for _, r := range p.Questions {
+		if r.Action == Update {
+			isUpdate = true
+			add(r.ID)
+		}
+	}
+	for _, r := range p.Dashboards {
+		if r.Action != Update {
+			continue
+		}
+		isUpdate = true
+		d := p.dashboards[r.ID]
+		for _, c := range d.Cards {
+			add(c.QuestionID)
+		}
+		for _, f := range d.Filters {
+			if f.Choices != nil && f.Choices.From == parameters.FromQuestion {
+				add(f.Choices.QuestionID)
+			}
+		}
+	}
+	if !isUpdate {
+		return nil
+	}
+	return n
+}
+
+// tryOut makes the updates of a dry run to see what they end. The caller takes everything back, so the report must not name
+// what was made meanwhile. If the import would fail, the report says why.
+func (s *Service) tryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID string) error {
+	only := p.need()
+	if only == nil {
+		return nil
+	}
+	type made struct{ id, name string }
+	connections, items := make([]made, len(p.Connections)), map[*itemReport]string{}
+	for i, c := range p.Connections {
+		connections[i] = made{c.ConnectionID, c.ConnectionName}
+	}
+	for _, list := range [][]*itemReport{p.Questions, p.Dashboards} {
+		for _, r := range list {
+			items[r] = r.LocalID
+		}
+	}
+	err := s.carryOut(ctx, tx, p, sourceID, only)
+	for i, c := range p.Connections {
+		c.ConnectionID, c.ConnectionName = connections[i].id, connections[i].name
+	}
+	for r, id := range items {
+		r.LocalID = id
+	}
+	if known := new(server.APIError); errors.As(err, &known) {
+		p.Problem = known.Message
+		return nil
+	}
+	return err
 }
 
 // explained says which of many things the reason is about.
@@ -158,7 +289,11 @@ func (s *Service) writeDashboard(ctx context.Context, tx pgx.Tx, p *plan, r *ite
 			cards[i].ID = "" // Those of a dashboard that was deleted are gone.
 		}
 	}
-	saved, cardIDs, err := s.dashboards.Put(ctx, tx, id, r.local.version, draft, cards)
+	known := map[string]string{}
+	for name, external := range d.FilterIDs {
+		known[name] = p.filters[external]
+	}
+	saved, err := s.dashboards.Put(ctx, tx, id, r.local.version, draft, cards, known)
 	if err != nil {
 		return err
 	}
@@ -166,10 +301,16 @@ func (s *Service) writeDashboard(ctx context.Context, tx pgx.Tx, p *plan, r *ite
 	batch := &pgx.Batch{}
 	for i, c := range d.Cards {
 		batch.Queue(`INSERT INTO plotgres.imported_items (source_id, kind, external_id, card_id) VALUES ($1, 'card', $2, $3)
-			ON CONFLICT (source_id, kind, external_id) DO UPDATE SET card_id = excluded.card_id`, sourceID, c.ID, cardIDs[i])
+			ON CONFLICT (source_id, kind, external_id) DO UPDATE SET card_id = excluded.card_id`, sourceID, c.ID, saved.Cards[i])
+	}
+	for name, external := range d.FilterIDs {
+		if filterID := saved.Filters[name]; filterID != "" {
+			batch.Queue(`INSERT INTO plotgres.imported_items (source_id, kind, external_id, filter_id) VALUES ($1, 'filter', $2, $3)
+				ON CONFLICT (source_id, kind, external_id) DO UPDATE SET filter_id = excluded.filter_id`, sourceID, external, filterID)
+		}
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
-		return fmt.Errorf("remember imported cards: %w", err)
+		return fmt.Errorf("remember imported cards and filters: %w", err)
 	}
 	return remember(ctx, tx, sourceID, library.Dashboard, r, saved.Version)
 }

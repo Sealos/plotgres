@@ -103,6 +103,9 @@ type itemReport struct {
 	Notes     []note `json:"notes"`
 	// LocalID is that of Plotgres, once there is one.
 	LocalID string `json:"local_id,omitempty"`
+	// Ends is what goes or stops here with an update, and Outside who else sees it, in sentences. See dashboards.Watch.
+	Ends    []string `json:"ends"`
+	Outside []string `json:"outside"`
 
 	local localItem
 	hash  []byte
@@ -125,6 +128,8 @@ func (r *itemReport) exists() bool {
 // Report is what a dry run and an import say.
 type Report struct {
 	// Plan is the fingerprint of everything that the import does.
+	//
+	// It has two parts: what is known without doing it, and what an update ends.
 	Plan        string              `json:"plan"`
 	Product     Product             `json:"product"`
 	Version     string              `json:"version"`
@@ -134,6 +139,8 @@ type Report struct {
 	Questions   []*itemReport       `json:"questions"`
 	Dashboards  []*itemReport       `json:"dashboards"`
 	Other       []string            `json:"other"`
+	// Problem is why this import would fail, if a dry run found that out.
+	Problem string `json:"problem,omitempty"`
 }
 
 // plan is a report with what is written.
@@ -146,6 +153,7 @@ type plan struct {
 	of         map[string]*itemReport // of the questions
 	order      []string               // of the questions: one that gives a list comes first
 	cards      map[string]localCard
+	filters    map[string]string // here, by what the product calls them
 	// unread has the questions that the reader could not convert, so that it is not known which filters act on them.
 	unread map[string]bool
 }
@@ -179,11 +187,12 @@ type localState struct {
 	connections map[string]string // by the identifier there
 	items       map[library.Kind]map[string]localItem
 	cards       map[string]localCard
+	filters     map[string]string
 }
 
 // readLocal reads what earlier imports from a source made. sourceID can be empty.
 func readLocal(ctx context.Context, tx pgx.Tx, sourceID string) (localState, error) {
-	state := localState{connections: map[string]string{}, items: map[library.Kind]map[string]localItem{library.Question: {}, library.Dashboard: {}}, cards: map[string]localCard{}}
+	state := localState{connections: map[string]string{}, items: map[library.Kind]map[string]localItem{library.Question: {}, library.Dashboard: {}}, cards: map[string]localCard{}, filters: map[string]string{}}
 	if sourceID == "" {
 		return state, nil
 	}
@@ -218,6 +227,10 @@ func readLocal(ctx context.Context, tx pgx.Tx, sourceID string) (localState, err
 	if _, err := pgx.ForEachRow(rows, []any{&external, &c.id, &c.questionID}, func() error { state.cards[external] = c; return nil }); err != nil {
 		return state, fmt.Errorf("find imported cards: %w", err)
 	}
+	rows, _ = tx.Query(ctx, "SELECT external_id, filter_id::text FROM plotgres.imported_items WHERE source_id = $1 AND kind = 'filter' AND filter_id IS NOT NULL", sourceID)
+	if _, err := pgx.ForEachRow(rows, []any{&external, &id}, func() error { state.filters[external] = id; return nil }); err != nil {
+		return state, fmt.Errorf("find imported filters: %w", err)
+	}
 	return state, nil
 }
 
@@ -249,7 +262,7 @@ func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, 
 	if err != nil {
 		return nil, err
 	}
-	p.cards = local.cards
+	p.cards, p.filters = local.cards, local.filters
 	if in.FolderID != library.Personal {
 		if _, err := library.Place(ctx, tx, in.FolderID); err != nil {
 			return nil, err
@@ -325,6 +338,19 @@ func (p *plan) fingerprint() string {
 		}
 	}
 	return hex.EncodeToString(hashOf(parts...))
+}
+
+// seal adds what was found by doing it to the fingerprint.
+func (p *plan) seal() {
+	parts := []any{p.Problem}
+	for _, list := range [][]*itemReport{p.Questions, p.Dashboards} {
+		for _, r := range list {
+			if len(r.Ends)+len(r.Outside) > 0 {
+				parts = append(parts, r.kind, r.ID, r.Ends, r.Outside)
+			}
+		}
+	}
+	p.Plan += "." + hex.EncodeToString(hashOf(parts...))
 }
 
 // maxNewPlaces is below the limit for the tests of connections, which counts them too.
@@ -450,7 +476,7 @@ func (p *plan) connection(id string) *connectionReport {
 }
 
 func newReport(i *item, l localItem) *itemReport {
-	return &itemReport{ID: i.ID, Name: i.Name, Folder: i.Folder, local: l, closed: i.Private != ""}
+	return &itemReport{ID: i.ID, Name: i.Name, Folder: i.Folder, local: l, closed: i.Private != "", Ends: []string{}, Outside: []string{}}
 }
 
 // decideQuestion comes before the lists of values are settled, which depend on other questions.

@@ -155,10 +155,11 @@ function Steps({ sources }: { sources: readonly ImportSource[] }) {
       <ReportItems report={report} choices={choices} onChange={setChoices} />
       <div className={styles.end}>
         {failure !== undefined && <p role="alert" className={styles.failure}>{failure}</p>}
+        {isCurrent && report.problem !== undefined && <p role="alert" className={styles.failure}>This import would fail. {report.problem}</p>}
         {!isCurrent && <p>You changed something. Look again to see what the import would do now.</p>}
         <div className={styles.buttons}>
           <Button variant={isCurrent ? "secondary" : "primary"} pending={pending === "look"} disabled={pending === "import"} onClick={() => { void look(origin, choices); }}>Look again</Button>
-          <Button variant={isCurrent ? "primary" : "secondary"} pending={pending === "import"} disabled={!isCurrent || work === 0 || pending !== undefined} onClick={() => { void run(origin, report.plan); }}>Import</Button>
+          <Button variant={isCurrent ? "primary" : "secondary"} pending={pending === "import"} disabled={!isCurrent || work === 0 || report.problem !== undefined || pending !== undefined} onClick={() => { void run(origin, report.plan); }}>Import</Button>
         </div>
         {pending !== undefined && <LoadingState visible>{`Reading ${productNames[report.product]}. This can take a few minutes if it has much.`}</LoadingState>}
       </div>
