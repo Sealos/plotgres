@@ -138,30 +138,49 @@ type series struct {
 	Column string `json:"column" doc:"A column of the result with numbers."`
 	Label  string `json:"label,omitempty"`
 	Color  *int   `json:"color,omitempty" doc:"A place in the palette, from 1 to 8. Without one, it is chosen."`
+	AsLine bool   `json:"as_line,omitempty" doc:"Only for bar: draws this series as a line over the bars of the others."`
+	// The doc is the only place where a model learns when not to use it.
+	RightAxis bool `json:"right_axis,omitempty" doc:"Gives this series a second axis, on the right. Only for another unit than that of the others, such as % beside €: where lines on two axes meet says nothing. For line, area and bar. In a bar chart it needs as_line too. Set right_title and the right_number_ settings with it."`
+}
+
+type goal struct {
+	Label     string   `json:"label,omitempty" doc:"What it is, such as Target. Without one it is Goal, or the name of the column."`
+	Value     *float64 `json:"value,omitempty" doc:"The same number everywhere. Give either this or a column."`
+	Column    *string  `json:"column,omitempty" doc:"A column of the result with the number for each place."`
+	RightAxis bool     `json:"right_axis,omitempty" doc:"Whether it belongs to the right axis."`
 }
 
 type visualization struct {
-	Type questions.ChartType `json:"type" enum:"table,line,area,bar,pie,scatter,kpi,pivot" doc:"kpi is one large number, from the first row."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn       *string       `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one."`
-	GroupColumn   *string       `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns."`
-	CompareColumn *string       `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
-	Combine       string        `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups or of a pivot."`
-	Stacked       bool          `json:"stacked,omitempty" doc:"Only for area and bar."`
-	ShowLegend    *bool         `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
-	ShowLabels    bool          `json:"show_labels,omitempty"`
-	ShowTotals    bool          `json:"show_totals,omitempty" doc:"Of a pivot."`
-	XTitle        string        `json:"x_title,omitempty"`
-	YTitle        string        `json:"y_title,omitempty"`
-	YMin          *float64      `json:"y_min,omitempty"`
-	YMax          *float64      `json:"y_max,omitempty"`
-	NumberStyle   string        `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
-	Decimals      *int          `json:"decimals,omitempty"`
-	NumberPrefix  string        `json:"number_prefix,omitempty" doc:"Such as €."`
-	NumberSuffix  string        `json:"number_suffix,omitempty"`
-	DateStyle     string        `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
-	Series        []series      `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts."`
-	Columns       []tableColumn `json:"columns,omitempty" doc:"How a table shows its columns, in this order. A column that is left out looks as usual, and follows the one before it in the result."`
+	XColumn       *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one."`
+	GroupColumn   *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns."`
+	CompareColumn *string  `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
+	Combine       string   `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups or of a pivot."`
+	Stacked       bool     `json:"stacked,omitempty" doc:"Only for area and bar."`
+	ShowLegend    *bool    `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
+	ShowLabels    bool     `json:"show_labels,omitempty"`
+	ShowTotals    bool     `json:"show_totals,omitempty" doc:"Of a pivot."`
+	XTitle        string   `json:"x_title,omitempty"`
+	YTitle        string   `json:"y_title,omitempty"`
+	YMin          *float64 `json:"y_min,omitempty"`
+	YMax          *float64 `json:"y_max,omitempty"`
+	NumberStyle   string   `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
+	Decimals      *int     `json:"decimals,omitempty"`
+	NumberPrefix  string   `json:"number_prefix,omitempty" doc:"Such as €."`
+	NumberSuffix  string   `json:"number_suffix,omitempty"`
+	DateStyle     string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
+	Series        []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts."`
+	Goals         []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart."`
+
+	RightTitle        string `json:"right_title,omitempty" doc:"The name of the right axis. Without one, it has the names of its series."`
+	RightNumberStyle  string `json:"right_number_style,omitempty" enum:"auto,plain,compact,percent"`
+	RightDecimals     *int   `json:"right_decimals,omitempty"`
+	RightNumberPrefix string `json:"right_number_prefix,omitempty"`
+	RightNumberSuffix string `json:"right_number_suffix,omitempty"`
+	ShowShading       bool   `json:"show_shading,omitempty" doc:"Only for pivot: shades each cell by its value, as a heat map."`
+
+	Columns []tableColumn `json:"columns,omitempty" doc:"How a table shows its columns, in this order. A column that is left out looks as usual, and follows the one before it in the result."`
 }
 
 type tableColumn struct {
@@ -229,9 +248,14 @@ func columnOf(c questions.Column) tableColumn {
 func (v visualization) internal() questions.Visualization {
 	drawn := questions.Visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
-		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
+		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
+		ShowShading: v.ShowShading}
 	for _, s := range v.Series {
 		drawn.Series = append(drawn.Series, questions.Series(s))
+	}
+	for _, g := range v.Goals {
+		drawn.Goals = append(drawn.Goals, questions.Goal(g))
 	}
 	for _, c := range v.Columns {
 		drawn.Columns = append(drawn.Columns, c.internal())
@@ -242,9 +266,14 @@ func (v visualization) internal() questions.Visualization {
 func visualizationOf(v questions.Visualization) visualization {
 	shown := visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
-		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
+		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
+		ShowShading: v.ShowShading}
 	for _, s := range v.Series {
 		shown.Series = append(shown.Series, series(s))
+	}
+	for _, g := range v.Goals {
+		shown.Goals = append(shown.Goals, goal(g))
 	}
 	for _, c := range v.Columns {
 		shown.Columns = append(shown.Columns, columnOf(c))
@@ -434,21 +463,19 @@ func (t trial) Ask() (runs.Ask, error) {
 	return ask, err
 }
 
+// HasSameUnits is whether two axes only seem to be needed.
+func (t trial) HasSameUnits() bool {
+	return t.Visualization != nil && t.Visualization.internal().HasSameUnits()
+}
+
 // Columns are the names that the visualization needs in the result.
 func (t trial) Columns() []string {
 	if t.Visualization == nil {
 		return nil
 	}
-	var names []string
-	for _, name := range []*string{t.Visualization.XColumn, t.Visualization.GroupColumn, t.Visualization.CompareColumn} {
-		if name != nil {
-			names = append(names, *name)
-		}
-	}
-	for _, s := range t.Visualization.Series {
-		names = append(names, s.Column)
-	}
-	for _, c := range t.Visualization.Columns {
+	v := t.Visualization.internal()
+	names := v.UsedColumns()
+	for _, c := range v.Columns {
 		names = append(names, c.Column)
 	}
 	return names

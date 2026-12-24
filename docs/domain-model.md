@@ -18,6 +18,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Question** | A saved query on one connection, plus one visualization. Written in SQL or built visually. |
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
+| **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
 | **Dashboard** | An arrangement of cards. |
 | **Library** | All questions and dashboards, in folders. |
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
@@ -117,8 +118,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `builder_filters` | question_id, position, source_alias, column_name, json_path, json_type, operator, parameter_name, json_lenient |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
-| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
-| `visualization_series` | question_id, position, column_name, label, color |
+| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading |
+| `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
+| `visualization_goals` | question_id, position, label, value or column_name, right_axis |
 | `visualization_columns` | question_id, position, column_name (unique together with the question), label, hidden, width, number_style, decimals, number_prefix, number_suffix, date_style, link_kind (`none`, `url` or `dashboard`), link_url, link_dashboard_id. How the table of a question shows a column |
 | `visualization_column_filters` | question_id, column_position, position, filter_id, value_column. The filters that a link to a dashboard sets |
 | `visualization_column_colors` | question_id, column_position, position, operator, value, color |

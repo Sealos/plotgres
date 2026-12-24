@@ -224,9 +224,11 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 
 The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out is off, empty or the first of its choices.
 
-- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no axis and no series. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
+- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no axis and no series. Every other type needs `series`, a list of `{"column", "label", "color", "as_line", "right_axis"}`, and all but `kpi` need `x_column`.
 - `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.
-- `compare_column` is for `kpi`, `show_totals` for `pivot`, and `stacked` for `area` and `bar`.
+- `as_line` draws a series of a `bar` chart as a line. `right_axis` gives a series of a `line`, `area` or `bar` chart the axis on the right, and needs `as_line` too in a `bar` chart. Neither is possible with a `group_column`, and one series has to stay on the left. `right_title`, `right_number_style`, `right_decimals`, `right_number_prefix` and `right_number_suffix` are for that axis.
+- `goals` is a list of up to 4 lines across a `line`, `area`, `bar` or `scatter` chart: `{"label", "value", "column", "right_axis"}`, with either a `value` or a `column`.
+- `compare_column` is for `kpi`, `show_totals` and `show_shading` for `pivot`, and `stacked` for `area` and `bar`.
 - `x_title`, `y_title`, `y_min` and `y_max` belong to the axes, `show_legend` and `show_labels` to what is drawn.
 - `number_style` is `auto`, `plain`, `compact` or `percent`, with `decimals` from 0 to 10, `number_prefix` and `number_suffix`. `date_style` is `auto`, `iso`, `short`, `long`, `month` or `year`.
 - `columns` are the settings of the table, in the order of its columns. Every type can have them. Each is `{"column", "label", "hidden", "width", "link", "colors"}` with the five settings for numbers and dates above. A column that is left out follows the one before it in the result.

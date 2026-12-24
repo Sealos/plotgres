@@ -1,7 +1,7 @@
 /* What the API sends and accepts. docs/api.md describes it. */
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
-import type { ChartType } from "../charts/model";
+import type { VisualizationType } from "../charts/kinds";
 import type { SentDefinition } from "../builder/definition";
 import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
@@ -282,7 +282,7 @@ export interface Parameter {
   required: boolean;
 }
 
-export type VisualizationType = "table" | ChartType;
+export type { VisualizationType } from "../charts/kinds";
 
 export interface Visualization {
   type: VisualizationType;
@@ -303,9 +303,33 @@ export interface Visualization {
   number_prefix: string;
   number_suffix: string;
   date_style: DateStyle;
-  series: readonly { column: string; label: string; color: number | null }[];
+  series: readonly VisualizationSeries[];
+  goals: readonly VisualizationGoal[];
+  right_title: string;
+  right_number_style: NumberStyle;
+  right_decimals: number | null;
+  right_number_prefix: string;
+  right_number_suffix: string;
+  show_shading: boolean;
   /** The settings of the table, which a question also has beside a chart. */
   columns: readonly TableColumn[];
+}
+
+export interface VisualizationSeries {
+  column: string;
+  label: string;
+  color: number | null;
+  /** The server always says these. */
+  as_line?: boolean;
+  right_axis?: boolean;
+}
+
+/** It has either a value or a column. */
+export interface VisualizationGoal {
+  label: string;
+  value: number | null;
+  column: string | null;
+  right_axis: boolean;
 }
 
 /** How a table shows a column of the result. The order of these is that of the table. */

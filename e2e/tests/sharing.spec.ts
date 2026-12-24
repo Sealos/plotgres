@@ -22,7 +22,7 @@ async function otherSite(content: () => string) {
 /** What an editor made to share: a chart, a table and a text, with a filter. */
 async function sales(library: Library) {
   const connection = await library.connection();
-  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", visualization: { ...chart("line", "month", "revenue").visualization, goals: [{ label: "Target", value: 100_000 }] } });
   const cities = await library.question(connection, "select country, count(*) as customers from customers where country = coalesce({{country}}, country) group by 1 order by 2 desc, 1 limit 5", {
     name: "Customers by country", parameters: [{ name: "country", label: "", type: "text", default_value: null, required: false }],
   });
@@ -112,7 +112,7 @@ test.describe("as an editor", () => {
     });
     await visitor.goto(address);
     await expect(visitor.getByRole("heading", { name: dashboard.name })).toBeVisible();
-    await expect(card(visitor, "Revenue by month").getByRole("img")).toBeVisible();
+    await expect(card(visitor, "Revenue by month").getByRole("img", { name: /Target: 100,000/ })).toBeVisible();
     await expect(card(visitor, "Customers by country").getByRole("gridcell").first()).toBeVisible();
     await expect(visitor.getByRole("navigation")).toHaveCount(0);
     await expect(visitor.getByRole("link")).toHaveCount(0);
@@ -226,7 +226,7 @@ async function joined(library: Library, more: readonly string[] = []) {
   await Promise.all(links.map(({ id }) => library.send("DELETE", `/api/share-links/${id}`)));
   const connection = await library.connection({ default_access: "sql" });
   const orders = await library.question(connection, "select o.id, c.name from orders o left join customers c on c.id = o.customer_id order by o.id limit 5", { name: "Newest orders" });
-  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", visualization: { ...chart("line", "month", "revenue").visualization, goals: [{ label: "Target", value: 100_000 }] } });
   const others = await Promise.all(more.map((sql) => library.question(connection, sql, { name: "Something else" })));
   const dashboard = await library.dashboard([
     { question: orders, width: 6, height: 5 },

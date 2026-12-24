@@ -41,6 +41,7 @@ describe("the suggested chart", () => {
 
 describe("a saved chart", () => {
   const saved: Visualization = {
+    ...tableVisualization,
     type: "bar",
     x_column: "month",
     group_column: "channel",
@@ -59,14 +60,17 @@ describe("a saved chart", () => {
     number_prefix: "€",
     number_suffix: "",
     date_style: "month",
-    series: [{ column: "orders", label: "Orders", color: 3 }],
+    series: [{ column: "orders", label: "Orders", color: 3, as_line: false, right_axis: false }],
+    goals: [{ label: "", value: null, column: "target", right_axis: false }, { label: "Limit", value: 80.5, column: null, right_axis: false }],
     columns: [],
   };
+  const onTwoAxes = { group_column: null, combine: "none", series: [{ column: "orders", label: "", color: null, as_line: false, right_axis: false }, { column: "rate", label: "", color: null, as_line: true, right_axis: true }] } as const;
 
   it.each<Partial<Visualization>>([
     {},
-    { type: "kpi", x_column: null, group_column: null, compare_column: "before", combine: "none", stacked: false, x_title: "", y_title: "", y_max: null },
-    { type: "pivot", combine: "none", show_totals: true, stacked: false, x_title: "", y_title: "", y_max: null },
+    { type: "kpi", x_column: null, group_column: null, compare_column: "before", combine: "none", stacked: false, x_title: "", y_title: "", y_max: null, goals: [] },
+    { type: "pivot", combine: "none", show_totals: true, show_shading: true, stacked: false, x_title: "", y_title: "", y_max: null, goals: [] },
+    { ...onTwoAxes, goals: [{ label: "Least", value: 0.5, column: null, right_axis: true }], right_title: "Rate", right_number_style: "percent", right_decimals: 1, right_number_prefix: "~", right_number_suffix: "!" },
     { ...tableVisualization, show_labels: true },
   ])("is the same after it was opened, with %o", (changes) => {
     const visualization = { ...saved, ...changes };
@@ -86,6 +90,16 @@ describe("a saved chart", () => {
       expect(toVisualization({ ...spec, type, compare: "orders", series: two }, saved)).toMatchObject({ compare_column: null, series: [{ column: "orders" }] });
     }
     expect(toVisualization({ ...spec, type: "pivot", series: two }, saved).series).toHaveLength(2);
+    // A line among bars and the axis on the right.
+    const mixed = toChartSpec({ ...saved, ...onTwoAxes, goals: [{ label: "", value: 1, column: null, right_axis: true }], right_title: "Rate" });
+    if (mixed === undefined) {
+      throw new Error("There is no chart");
+    }
+    expect(toVisualization({ ...mixed, type: "line" }, saved).series).toMatchObject([{ right_axis: false }, { as_line: false, right_axis: true }]);
+    const [left, right] = mixed.series;
+    expect(toVisualization({ ...mixed, series: right === undefined ? [] : [right] }, saved)).toMatchObject({ series: [{ as_line: false, right_axis: false }], goals: [{ right_axis: false }], right_title: "" });
+    expect(toVisualization({ ...mixed, group: "channel" }, saved)).toMatchObject({ series: [{ column: left?.column, as_line: false, right_axis: false }], right_title: "" });
+    expect(toVisualization({ ...mixed, goals: [{ label: "Not yet" }] }, saved).goals).toEqual([]);
     expect(toVisualization({ type: "pivot", x: "a", series: [] }, saved)).toMatchObject({ combine: "sum", show_totals: true });
   });
 });

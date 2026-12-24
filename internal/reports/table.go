@@ -161,7 +161,7 @@ func (t *table) follow(values [][]byte) {
 // endsWithLatest reports whether the last rows are the latest. In a result that was cut they are not, and
 // neither in one that the question itself cut.
 func (t *table) endsWithLatest(summary query.Summary) bool {
-	return t.dates != nil && t.dates.Rises() && t.question.Visualization.Type != questions.Pie && len(t.last) > 0 &&
+	return t.dates != nil && t.dates.Rises() && t.question.Visualization.Type.Kind().Report != questions.ReportShares && len(t.last) > 0 &&
 		summary.Truncation == query.Complete && !summary.Limited
 }
 
@@ -272,15 +272,42 @@ func (t *table) isSeries(column int) bool {
 	return slices.ContainsFunc(t.question.Visualization.Series, func(s questions.Series) bool { return s.Column == t.columns[column].Name })
 }
 
+// styleInChart returns how the chart writes the numbers of a series or a goal, or nil for other columns.
+func (t *table) styleInChart(column int) *numberStyle {
+	name, v := t.columns[column].Name, t.question.Visualization
+	if i := slices.IndexFunc(v.Series, func(s questions.Series) bool { return s.Column == name }); i >= 0 {
+		style := styleOfAxis(v, v.Series[i].RightAxis)
+		return &style
+	}
+	if i := slices.IndexFunc(v.Goals, func(g questions.Goal) bool { return g.Column != nil && *g.Column == name }); i >= 0 {
+		style := styleOfAxis(v, v.Goals[i].RightAxis)
+		return &style
+	}
+	return nil
+}
+
+// goals are those that are a number. The others are columns of the table.
+func (t *table) goals() string {
+	v := t.question.Visualization
+	var texts []string
+	for _, g := range v.Goals {
+		if g.Value != nil {
+			texts = append(texts, cmp.Or(g.Label, "Goal")+": "+styleOfAxis(v, g.RightAxis).write(strconv.FormatFloat(*g.Value, 'f', -1, 64))+".")
+		}
+	}
+	return strings.Join(texts, " ")
+}
+
 func (t *table) isDrawn(column int) bool {
 	return t.isSeries(column) || column == t.indexOf(t.question.Visualization.CompareColumn)
 }
 
 // single returns the columns of a chart with one series, or -1.
-func (t *table) single(types ...questions.ChartType) (series, at int) {
+func (t *table) single(forms ...questions.ReportForm) (series, at int) {
 	v := t.question.Visualization
+	kind := v.Type.Kind()
 	// A pie shows its first series, and has no groups.
-	if !slices.Contains(types, v.Type) || len(v.Series) == 0 || v.Type != questions.Pie && (len(v.Series) > 1 || v.GroupColumn != nil) {
+	if !slices.Contains(forms, kind.Report) || len(v.Series) == 0 || kind.Series != 1 && (len(v.Series) > 1 || v.GroupColumn != nil) {
 		return -1, -1
 	}
 	series, at = t.numbersOf(&v.Series[0].Column), t.indexOf(v.XColumn)
@@ -290,9 +317,11 @@ func (t *table) single(types ...questions.ChartType) (series, at int) {
 	return series, at
 }
 
-func (t *table) trendOf() (series, at int)  { return t.single(questions.Line, questions.Area) }
-func (t *table) barsOf() (series, at int)   { return t.single(questions.Bar, questions.Pie) }
-func (t *table) slicesOf() (series, at int) { return t.single(questions.Pie) }
+func (t *table) trendOf() (series, at int) { return t.single(questions.ReportTrend) }
+func (t *table) barsOf() (series, at int) {
+	return t.single(questions.ReportBars, questions.ReportShares)
+}
+func (t *table) slicesOf() (series, at int) { return t.single(questions.ReportShares) }
 
 // section shows the result, and says if periods without rows are missing in it.
 func (t *table) section(title string, summary query.Summary) delivery.Section {
@@ -367,6 +396,7 @@ func (t *table) content(summary query.Summary) delivery.Section {
 		}
 	}
 	s.Table.Bars = t.bars()
+	s.Note = t.goals()
 	return s
 }
 
@@ -429,8 +459,8 @@ func (t *table) writer(shown questions.Shown) func(string) string {
 		return styleOfSettings(own).write
 	case own != nil && timeline.IsTemporal(c.Type) && own.DateStyle != "auto":
 		return func(text string) string { return readable.Styled(text, own.DateStyle) }
-	case timeline.IsNumeric(c.Type) && t.isSeries(column):
-		return styleOf(t.question.Visualization).write // As beside the bars, and in the trend.
+	case timeline.IsNumeric(c.Type) && t.styleInChart(column) != nil:
+		return t.styleInChart(column).write // As beside the bars, and in the trend.
 	case timeline.IsNumeric(c.Type) && column != t.indexOf(t.question.Visualization.XColumn): // Those are names.
 		return styleOfColumn(c.Name, true).write
 	case c.Type == "boolean":
@@ -456,7 +486,7 @@ func (t *table) figures() []delivery.Figure {
 		return nil
 	}
 	first, v := t.rows[0], t.question.Visualization
-	if v.Type == questions.KPI && len(v.Series) > 0 {
+	if v.Type.Kind().Report == questions.ReportFigure && len(v.Series) > 0 {
 		column, before := t.numbersOf(&v.Series[0].Column), t.numbersOf(v.CompareColumn)
 		if column < 0 || v.CompareColumn != nil && before < 0 {
 			return nil

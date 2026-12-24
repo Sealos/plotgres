@@ -197,6 +197,18 @@ server.Route{
 - Return a `jobs.Failure` for what people should know, with `Final` if another attempt is useless. Its message is stored and shown, so it must not quote an error of PostgreSQL, which can contain SQL and values. Any error is also logged, so do not wrap such texts either.
 - Test it with several instances as in `internal/jobs/jobs_integration_test.go`. Tests let time go by with an `UPDATE` of `due_at` and `next_run_at`.
 
+## Add a kind of visualization
+
+A kind, such as `bar` or `pivot`, is described once on the server and once in the web app. [ADR 38](adr/0038-kinds-of-charts.md) says why.
+
+1. Add a row to `chartKinds` in `internal/questions/kinds.go`. Access of visitors, reports, sizes of cards, time series, checks, the public API and the tools of MCP follow it.
+2. Add a row to `kinds` in `web/src/charts/kinds.ts`. Names, icons, lists, settings and the rules for series follow it.
+3. Add the same facts to `web/src/charts/kinds.json`, and an example to `drawnCases.json`. The tests of both sides read these files, and fail if a kind is missing or different.
+4. Add a migration that lets the constraints of `visualizations` take it. `kinds_integration_test.go` fails until then.
+5. Write what only this kind has: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and how it is drawn, in `options.ts` for a canvas or as a component beside `Pivot.tsx`.
+
+`go test ./internal/publicapi -update` writes the new OpenAPI description. If a kind needs a property that no other one has, add it to both descriptions and do not ask for its name elsewhere.
+
 ## Stored results
 
 `internal/results` stores the results of questions with a schedule. [ADR 14](adr/0014-stored-results.md) has the reasons.
@@ -212,7 +224,7 @@ server.Route{
 
 - They have the role `viewer`. `internal/access` looks up the role of the person who made the link, because the levels depend on it.
 - What is done for a visitor has a context of `store.ForVisitor`, which keeps it to half of the connections of the metadata database. Requests with a link have it already.
-- A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws. Change it together with `prepareChart` in `web/src/charts/model.ts`.
+- A result for visitors is complete in memory before it is sent, see `runs/answers.go`. That counts what all of them take. `forVisitor` cuts it for each delivery: `questions.Visualization.Drawn` says which columns a chart draws, from [the description of its kind](#add-a-kind-of-visualization). Change it together with `prepareChart` in `web/src/charts/model.ts`.
 - `internal/access` decides what that means. If you check access in the usual ways, with `access.Recheck`, `Recheck.Read` or the levels, it holds for visitors too.
 - Everything that a visitor gets is a field of `dashboards.VisitorView` or a line of `runs/visitor.go`. Before you add one, think of a stranger who reads it. `TestPublicAnswersContainNothingElse` lists all of them.
 - A new error reaches visitors as `card_failed`, unless you add it to `toVisitor`.

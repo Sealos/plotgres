@@ -48,6 +48,45 @@ func sectionOf(t *testing.T, v questions.Visualization, columns []query.Column, 
 	return tableOf(t, v, columns, values...).section("Card", query.Summary{Rows: int64(len(rows))})
 }
 
+func TestGoalsAndTheSecondAxisHaveTheirOwnFormat(t *testing.T) {
+	v := drawn(questions.Bar, "month", "revenue")
+	v.NumberPrefix, v.RightNumberStyle = "€", "percent"
+	v.Series = append(v.Series, questions.Series{Column: "rate", AsLine: true, RightAxis: true})
+	revenue, rate, target := 50000.0, 0.25, "target"
+	v.Goals = []questions.Goal{{Value: &revenue}, {Label: "Least", Value: &rate, RightAxis: true}, {Column: &target}}
+	s := sectionOf(t, v, []query.Column{{Name: "month", Type: "text"}, {Name: "revenue", Type: "numeric"}, {Name: "rate", Type: "numeric"}, {Name: "target", Type: "numeric"}},
+		[]string{"May", "40000", "0.5", "45000"})
+	if got := fmt.Sprint(s.Table.Rows); got != "[[May €40,000 50% €45,000]]" {
+		t.Errorf("rows = %s", got)
+	}
+	if s.Note != "Goal: €50,000. Least: 25%." {
+		t.Errorf("note = %q", s.Note)
+	}
+}
+
+func TestTheTableOfAChartWithGoalsHasItsSettings(t *testing.T) {
+	v := drawn(questions.Bar, "month", "revenue")
+	v.NumberPrefix = "€"
+	plan, target, limit := 50000.0, "target", "limit"
+	v.Goals = []questions.Goal{{Value: &plan}, {Column: &target}, {Column: &limit}}
+	v.Columns = []questions.Column{
+		{Column: "target", Label: "Goal of the month", NumberStyle: "compact", DateStyle: "auto", Link: &questions.Link{Kind: questions.LinkURL, URL: "https://example.org/{{limit}}"}},
+		{Column: "limit", Hidden: true, NumberStyle: "auto", DateStyle: "auto"},
+	}
+	s := sectionOf(t, v, []query.Column{{Name: "month", Type: "text"}, {Name: "revenue", Type: "numeric"}, {Name: "target", Type: "numeric"}, {Name: "limit", Type: "numeric"}},
+		[]string{"May", "40000", "45000", "60000"})
+	// A column without settings of its own is written as in the chart.
+	if got := fmt.Sprint(s.Table.Columns, s.Table.Rows); got != "[{month false} {revenue true} {Goal of the month true}] [[May €40,000 45K]]" {
+		t.Errorf("table = %s", got)
+	}
+	if len(s.Table.Looks) != 1 || s.Table.Looks[0][2].Address != "https://example.org/60000" {
+		t.Errorf("looks = %v", s.Table.Looks)
+	}
+	if s.Note != "Goal: €50,000." {
+		t.Errorf("note = %q", s.Note)
+	}
+}
+
 func TestChartsAreThoseOfTheApp(t *testing.T) {
 	columns := func(x string) []query.Column {
 		return []query.Column{{Name: "x", Type: x}, {Name: "y", Type: "numeric"}}

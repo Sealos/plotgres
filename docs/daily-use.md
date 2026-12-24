@@ -247,15 +247,15 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 
 | Type | What it shows |
 |---|---|
-| Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead |
+| Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead. [Bars and lines](#bars-and-lines-together-and-a-second-axis) can be in one chart |
 | Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
-| Pivot table | The values of one column as rows, and those of another one as columns |
+| Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
 
 The table button above a chart shows the rows behind it.
 
-- **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes.
+- **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes, or a goal.
 - **A period that is not over yet** has a dashed line or a pale bar, and is named: “593 so far in Dec 2026, which is not over yet. Nov 2026: 812”. It begins and ends in the time zone of the connection. Plotgres knows the periods of the builder. In SQL it takes dates for periods if all are the start of a month, for example, and follow each other.
 - **Several rows for one point** make a line run up and down between them. The chart then says so, and offers to group by the column that tells them apart.
 - **More than 2,000 points** can be a solid block. If there are also more than fit on the screen, the line shows averages of neighbours, and a note says so and suggests to summarize them, for example for each week. Other lines in the same chart keep their peaks.
@@ -278,6 +278,29 @@ FROM orders GROUP BY month, country ORDER BY month
 - **The order** of names is that of the query. If the groups have them in different orders, dates and numbers go upwards, or downwards if the query has them so.
 - **A group without a row** leaves a gap in a line. It is not zero, because only the query knows that.
 
+### Bars and lines together, and a second axis
+
+If a bar chart has several values, **Lines and second axis** draws some of them as lines over the bars. In charts of lines or areas, **Second axis** is there too.
+
+The axis on the right is for another unit, such as a percentage beside euros. It has its own title, and its own way to write numbers. The legend says which series belongs to it. If there are lines on both axes, those on the right are dotted.
+
+**Two axes can mislead.** Where two lines meet or cross says nothing, because it depends on the scales. That one line is steeper than the other says nothing either. So both axes have zero, at the same height, and the settings tell you if both have the same unit: then one axis is better. If you want to compare how two things change, two charts below each other are more honest.
+
+In a bar chart, the right axis is only for lines. With **Group by**, there is one axis, and all groups are drawn in the same way.
+
+### Goals and limits
+
+**Goals and limits** adds up to four dashed lines with a name. Each has a number that is the same everywhere, or takes its numbers from a column of the result, for a goal that differs from month to month:
+
+```sql
+SELECT month, revenue, target FROM revenue_with_targets ORDER BY month
+```
+
+- **The axis is always long enough** for a goal, also if you fixed its ends.
+- **The table of the chart** has a column for each goal, and an email with the chart says the number.
+- **With groups**, all rows of a place need the same goal. Where they differ, it is left out, and a note says so.
+- **A new alert** offers the goals of the chart as its limits. It copies the number: if you change the goal later, the alert stays as it is.
+
 ### Totals and incomplete results
 
 Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows. An average has up to four digits more than the values, unless you choose **Decimals**.
@@ -289,7 +312,7 @@ If the result ended at a limit, a badge says so. Values that were combined can t
 What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. In a table of results the numbers follow the language too, and everything else is the text of PostgreSQL, except for what the builder made: `ordered_at_month` has the heading “Month of ordered at”, and a month is “Jan 2025”. Charts, alerts and reports say the same. What is copied, exported and used in the conditions of alerts keeps the real name and the whole date. Point at a heading, or open a cell, to see them.
 
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
-- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.
+- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside. They are those of the axis on the left. An axis on the right follows them: zero and the lines behind the chart stay the same for both. Then an end that you fixed has its number only if there is room beside the next line. If the ends leave out zero, or leave no room for values of the right axis below or above it, each axis has its own scale.
 - **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
 ## Schedules

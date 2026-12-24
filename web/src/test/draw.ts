@@ -1,5 +1,5 @@
 import { BarChart, LineChart, ScatterChart } from "echarts/charts";
-import { GridComponent, TooltipComponent } from "echarts/components";
+import { GridComponent, MarkLineComponent, TooltipComponent } from "echarts/components";
 import { init, setPlatformAPI, use as register } from "echarts/core";
 import { LabelLayout } from "echarts/features";
 import { SVGRenderer } from "echarts/renderers";
@@ -8,7 +8,7 @@ import { type ChartSpec, prepareChart, type SeriesChart } from "../charts/model"
 import { type ChartColors, seriesOption } from "../charts/options";
 import { type ResultSet, resultFromColumns, type Value } from "../results/resultSet";
 
-register([LineChart, BarChart, ScatterChart, GridComponent, TooltipComponent, LabelLayout, SVGRenderer]);
+register([LineChart, BarChart, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, LabelLayout, SVGRenderer]);
 // jsdom has no canvas. ECharts then takes the width of letters from a table.
 setPlatformAPI({ createCanvas: () => ({ getContext: () => null }) as unknown as HTMLCanvasElement });
 
@@ -54,15 +54,18 @@ export function draw(result: ResultSet, spec: ChartSpec, { width = 700, hidden =
     return { text: element.textContent, x, y, color: element.getAttribute("fill"), anchor: element.getAttribute("text-anchor") };
   });
   const ofAxes = texts.filter(({ color }) => color === testColors.muted);
+  const upwards = (side: string) => ofAxes.filter(({ anchor }) => anchor === side).sort((a, b) => b.y - a.y);
   return {
     chart,
     notes: prepared.notes,
     /** How many areas are filled. */
     areas: [...page.querySelectorAll("path")].filter((path) => path.getAttribute("fill-opacity") === "0.45").length,
     /** From the bottom to the top. */
-    vertical: ofAxes.filter(({ anchor }) => anchor === "end").sort((a, b) => b.y - a.y),
+    vertical: upwards("end"),
+    /** The same of the axis on the right. */
+    right: upwards("start"),
     /** From left to right. */
-    horizontal: ofAxes.filter(({ anchor }) => anchor !== "end").sort((a, b) => a.x - b.x),
+    horizontal: ofAxes.filter(({ anchor }) => anchor === "middle").sort((a, b) => a.x - b.x),
     /** The values beside or inside their marks. */
     labels: texts.filter(({ color, x }) => color !== testColors.muted && x >= 0),
   };
