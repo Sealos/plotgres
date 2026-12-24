@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -163,11 +164,19 @@ func TestPagesOfTheLibrary(t *testing.T) {
 	for query, code := range map[string]string{
 		"kind=folder": "invalid_kind", "order=size": "invalid_order", "limit=0": "invalid_limit", "limit=201": "invalid_limit", "limit=x": "invalid_limit",
 		"after=x": "invalid_after", "after=" + url.QueryEscape("YSBi"): "invalid_after", "item=question": "invalid_item", "item=folder/" + own: "invalid_item",
-		"q=" + strings.Repeat("a", 201): "invalid_search", "q=%ff": "invalid_search",
+		"q=" + strings.Repeat("a", 201): "invalid_search", "q=%ff": "invalid_search", "q=%00": "invalid_search",
+		"type=%00": "invalid_type", "type=%ff": "invalid_type", "tag=%00": "invalid_tag", "tag=food&tag=%ff": "invalid_tag",
+		"kind=%00": "invalid_kind", "order=%00": "invalid_order", "limit=%00": "invalid_limit", "after=%00": "invalid_after", "item=question/%00": "invalid_item",
+		"after=" + base64.RawURLEncoding.EncodeToString([]byte(library.Top+" "+own+" a\x00")): "invalid_after",
 	} {
 		reader.send("GET", "/api/library/items?"+query, nil).wantError(http.StatusUnprocessableEntity, code)
 	}
-	reader.send("GET", "/api/library/items?folder=x", nil).wantError(http.StatusNotFound, "not_found")
+	for _, query := range []string{"folder=x", "folder=%00", "author=%00", "connection=%00"} {
+		reader.send("GET", "/api/library/items?"+query, nil).wantError(http.StatusNotFound, "not_found")
+	}
+	// The folder of a position is only looked up. One that is not there finds everything again.
+	reader.send("GET", "/api/library/items?order=folder&after="+base64.RawURLEncoding.EncodeToString([]byte("\x00 "+own+" a")), nil).want(http.StatusOK)
+	reader.send("GET", "/api/library/facets?kind=%00", nil).wantError(http.StatusUnprocessableEntity, "invalid_kind")
 	reader.send("GET", "/api/library/facets?kind=folder", nil).wantError(http.StatusUnprocessableEntity, "invalid_kind")
 }
 

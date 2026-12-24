@@ -55,6 +55,15 @@ func (f *Filter) validate() (err error) {
 			return err
 		}
 	}
+	// Others than there are find nothing, but PostgreSQL has to be able to read them.
+	if err := server.CheckText("type", f.Type, 0, math.MaxInt32); err != nil {
+		return err
+	}
+	for _, tag := range f.Tags {
+		if err := server.CheckText("tag", tag, 0, math.MaxInt32); err != nil {
+			return err
+		}
+	}
 	return server.CheckText("search", f.Search, 0, maxSearch)
 }
 
