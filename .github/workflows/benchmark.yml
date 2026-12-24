@@ -13,8 +13,6 @@ on:
         description: Measure Metabase and Redash too
         type: boolean
         default: true
-  push: # Temporary, until this is on master.
-    branches: [auto-benchmarks]
 
 permissions:
   contents: read
@@ -33,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: ${{ fromJSON((inputs.products || github.event_name == 'push') && '["versions", "products"]' || '["versions"]') }}
+        set: ${{ fromJSON(inputs.products && '["versions", "products"]' || '["versions"]') }}
         machine: [team, small]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,7 +74,7 @@ jobs:
   # The only job that can write. No pull request starts this workflow. What it gets from the jobs above are numbers,
   # which publish.ts checks.
   publish:
-    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'push'
+    if: github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')
     needs: measure
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -97,12 +95,10 @@ jobs:
           path: results
       - env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.event_name == 'push' && 'benchmark-results-trial' || 'benchmark-results' }}
-        run: scripts/publish-benchmark.sh results "$BRANCH"
+        run: scripts/publish-benchmark.sh results benchmark-results
 
   # A push with the token of a workflow starts no other workflow, so the website has to be told.
   show:
-    if: github.event_name != 'push'
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 5
