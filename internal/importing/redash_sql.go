@@ -112,7 +112,7 @@ func (q *rdQuestion) convertSQL() error {
 			if err != nil {
 				return err
 			}
-			if orderedBy.MatchString(out.String()) {
+			if isAfterOrder(out.String()) {
 				return errOrder
 			}
 			expression, err := input.unquoted(side)

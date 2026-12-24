@@ -377,7 +377,7 @@ func (p *plan) decidePrivacy(r *itemReport, reason string) {
 		r.Private = !team
 		return
 	}
-	r.Moves = team && r.exists() && r.Action != LeftOut && r.local.private && r.local.wasPrivate
+	r.Moves = team && r.exists() && r.Action != LeftOut && r.Action != Impossible && r.local.private && r.local.wasPrivate
 	r.Private = r.local.private && !r.Moves
 	if !r.Private {
 		r.PrivateReason = ""
@@ -565,10 +565,10 @@ func (p *plan) decideDashboard(d *foundDashboard, l localItem, here map[string][
 		giver := p.of[list.QuestionID]
 		connection := p.connection(list.ConnectionID)
 		switch {
-		case list.From == parameters.FromQuestion && (giver == nil || !giver.exists() || giver.Private && sharedHere),
+		case list.From == parameters.FromQuestion && (giver == nil || !giver.exists() || giver.Private && (sharedHere || ownerOf(giver, p.userID) != ownerOf(r, p.userID))),
 			list.From == parameters.FromColumn && (connection == nil || connection.Action == LeftOut):
 			d.Filters[i].Choices = nil
-			d.approximate(fmt.Sprintf("The list of values of the filter %s is left out, because its question is not imported.", labelOf(f)), "Add another list, or type the values.")
+			d.approximate(fmt.Sprintf("The list of values of the filter %s is left out, because its question is not imported, or private.", labelOf(f)), "Add another list, or type the values.")
 		case list.From == parameters.FromQuestion && giver.Private && p.in.FolderID != library.Personal:
 			private = "It has a question that stays private."
 		}

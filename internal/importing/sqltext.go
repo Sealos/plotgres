@@ -322,6 +322,17 @@ func (q *foundQuestion) keepUsed() {
 // orderedBy is the end of SQL after which a number would be the place of a column.
 var orderedBy = regexp.MustCompile(`(?i)\b(?:order|group)\s+by\s+(?:[^,()]*,\s*)*$`)
 
+var closedParentheses = regexp.MustCompile(`\([^()]*\)`)
+
+// isAfterOrder reports whether the SQL ends where a number would be the place of a column.
+func isAfterOrder(sql string) bool {
+	sql = withoutTexts(sql)
+	for closedParentheses.MatchString(sql) { // From the inside to the outside.
+		sql = closedParentheses.ReplaceAllString(sql, "x")
+	}
+	return orderedBy.MatchString(sql)
+}
+
 var errOrder = errors.New("a value decides by which column the rows are ordered or grouped. Plotgres gives PostgreSQL only values")
 
 // checkStatements notes SQL with several statements. Only one can run.

@@ -16,7 +16,7 @@ import { inDemo } from "../demo";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { Button, EmptyState, Form, type FormErrors, LoadingState, PasswordField, requireFields, Select, TextField, textOf } from "../ui";
+import { Button, Checkbox, EmptyState, Form, type FormErrors, LoadingState, PasswordField, requireFields, Select, TextField, textOf } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import styles from "./ImportPage.module.css";
 import { Notes } from "./Notes";
@@ -182,13 +182,16 @@ function OriginForm({ sources, pending, errors, onLook }: {
   const [chosen, setChosen] = useState<Product>("metabase");
   const [address, setAddress] = useState(source?.address ?? "");
   const product = source?.product ?? chosen;
+  /** Redash has no name of its own, so only the person knows whether another address is another installation. */
+  const [moved, setMoved] = useState(false);
+  const isElsewhere = source !== undefined && address.trim() !== source.address;
   return (
     <PageSection title="Where from" description="Plotgres reads everything and shows what it would do. It imports only after that, when you say so.">
       <Form
         pending={pending}
         errors={errors}
         validate={(values) => requireFields(values, { address: "Enter the address.", key: "Enter the key." })}
-        onSubmit={(values) => { onLook({ product, address: address.trim(), key: textOf(values, "key").trim() }, earlier); }}
+        onSubmit={(values) => { onLook({ product, address: address.trim(), key: textOf(values, "key").trim() }, isElsewhere && !moved ? "" : earlier); }}
       >
         {sources.length > 0 && (
           <Select
@@ -222,6 +225,15 @@ function OriginForm({ sources, pending, errors, onLook }: {
           spellCheck={false}
           hint={address.trim().toLowerCase().startsWith("http://") ? "Without https://, everyone on the way can read the key." : `As the server of Plotgres reaches it, for example https://${product}.example.org`}
         />
+        {isElsewhere && (
+          <Checkbox
+            name="moved"
+            label="It is the same installation at a new address"
+            checked={moved}
+            onChange={({ target }) => { setMoved(target.checked); }}
+            hint="Otherwise nothing that you imported before is updated. For another installation, this would mix up both."
+          />
+        )}
         <PasswordField name="key" label="Key of an administrator" autoComplete="off" hint={`${hints[product]} Plotgres never stores it. Delete it there afterwards.`} />
         <div><Button type="submit" variant="primary" pending={pending}>Look at what is there</Button></div>
         {pending && <LoadingState visible>{`Reading ${productNames[product]}. This can take a few minutes if it has much.`}</LoadingState>}

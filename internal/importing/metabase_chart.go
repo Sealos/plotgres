@@ -3,6 +3,7 @@ package importing
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -18,6 +19,20 @@ func chart(kind questions.ChartType) questions.Visualization {
 func (q *foundQuestion) asTable(text, todo string) {
 	q.Visualization = chart(questions.Table)
 	q.approximate(text, todo)
+}
+
+// fitLimits leaves out what Plotgres would refuse, so that the rest of the question is imported.
+func (q *foundQuestion) fitLimits() {
+	const drawn, most = 8, 50
+	v := &q.Visualization
+	if len(v.Series) > drawn && v.GroupColumn == nil {
+		q.approximate(fmt.Sprintf("It shows %d columns with numbers. Plotgres draws the first %d.", len(v.Series), drawn), "")
+	}
+	v.Series = v.Series[:min(len(v.Series), most)]
+	if v.YMin != nil && v.YMax != nil && *v.YMin >= *v.YMax {
+		v.YMin, v.YMax = nil, nil
+		q.approximate("The range of its axis has no height, and is left out.", "")
+	}
 }
 
 const chooseChart = "Choose a chart in the question if a table is not enough."
@@ -43,12 +58,13 @@ func (c *mbCard) convertChart(q *foundQuestion) {
 			q.asTable("It is not known which columns the pie shows. It is a table here.", chooseChart)
 			return
 		}
+		if len(slices) > 1 {
+			q.asTable("The pie has rings inside of each other, which Plotgres does not have. It is a table here.", chooseChart)
+			return
+		}
 		q.Visualization = chart(questions.Pie)
 		q.Visualization.XColumn, q.Visualization.Series = &slices[0], []questions.Series{{Column: value}}
 		c.convertNumbers(q, value)
-		if len(slices) > 1 {
-			q.approximate("The pie has rings inside of each other in Metabase, and one ring here.", "")
-		}
 	case "scalar":
 		value := s.text("scalar.field")
 		if value == "" && len(c.Columns) > 0 {
@@ -77,6 +93,16 @@ func (c *mbCard) convertChart(q *foundQuestion) {
 
 // guess returns the columns that Metabase would draw by itself.
 func (c *mbCard) guess() (dimensions, metrics []string) {
+	if groups := breakouts(c.Query); groups > 0 && groups < len(c.Columns) { // They come first in the result.
+		for i, column := range c.Columns {
+			if i < groups {
+				dimensions = append(dimensions, column.Name)
+			} else {
+				metrics = append(metrics, column.Name)
+			}
+		}
+		return dimensions, metrics
+	}
 	for i, column := range c.Columns {
 		kind := strings.TrimPrefix(column.BaseType, "type/")
 		if i > 0 && slices.Contains([]string{"Integer", "BigInteger", "SmallInteger", "Decimal", "Float", "Number"}, kind) {
@@ -86,6 +112,24 @@ func (c *mbCard) guess() (dimensions, metrics []string) {
 		}
 	}
 	return dimensions, metrics
+}
+
+// breakouts returns by how many columns a question of the builder groups.
+func breakouts(raw json.RawMessage) int {
+	type part struct {
+		Breakout []json.RawMessage `json:"breakout"`
+	}
+	var query struct {
+		Query  part   `json:"query"`
+		Stages []part `json:"stages"`
+	}
+	if json.Unmarshal(raw, &query) != nil {
+		return 0
+	}
+	if len(query.Stages) > 0 {
+		return len(query.Stages[len(query.Stages)-1].Breakout)
+	}
+	return len(query.Query.Breakout)
 }
 
 func (c *mbCard) convertAxes(q *foundQuestion) {
@@ -154,17 +198,20 @@ func (c *mbCard) convertAxes(q *foundQuestion) {
 		v.YMin, v.YMax = s.number("graph.y_axis.min"), s.number("graph.y_axis.max")
 	}
 	q.Visualization = v
+	q.fitLimits()
 	c.convertNumbers(q, metrics[0])
 }
 
 // convertNumbers takes over the format of the column that is drawn.
 func (c *mbCard) convertNumbers(q *foundQuestion, column string) {
+	s := settings{}
 	all := c.Settings.under("column_settings")
-	name, err := json.Marshal([]string{"name", column})
-	if err != nil {
-		return
+	for key := range all { // The key is JSON, in which the same name can be written in several ways.
+		var name []string
+		if json.Unmarshal([]byte(key), &name) == nil && len(name) == 2 && name[0] == "name" && name[1] == column {
+			s = all.under(key)
+		}
 	}
-	s := all.under(string(name))
 	v := &q.Visualization
 	switch s.text("number_style") {
 	case "percent":
@@ -209,6 +256,16 @@ func (c *mbCard) convertTable(q *foundQuestion) {
 			break
 		}
 	}
+	formats := s.under("column_settings")
+	for _, key := range slices.Sorted(maps.Keys(formats)) {
+		one := formats.under(key)
+		if scale := one.number("scale"); scale != nil && *scale != 1 {
+			q.approximate("Metabase multiplies the numbers of some columns when it shows them. Plotgres shows them as they are.", "Multiply them in the SQL.")
+		}
+		if one.has("number_style") || one.has("prefix") || one.has("suffix") || one.has("decimals") || one.has("date_style") {
+			q.approximate("The formats of its columns are left out.", "")
+		}
+	}
 	if s.has("table.column_formatting") {
 		q.approximate("The colours of its cells are left out.", "")
 	}
@@ -249,7 +306,7 @@ func (c *mbCard) convertPivot(q *foundQuestion) {
 		return
 	}
 	q.pivot(rows[0], columns[0], values[0])
-	q.Visualization.Combine = "sum"
-	q.Visualization.ShowTotals = true
+	// Each cell has one row. Adding up averages would give wrong totals, so there are none.
+	q.approximate("The totals of its pivot table are left out.", "If they can be added up, show the totals in the question.")
 	c.convertNumbers(q, values[0])
 }

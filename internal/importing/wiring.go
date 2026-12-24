@@ -46,6 +46,9 @@ func (d *foundDashboard) wire(candidates []candidate) {
 			if t.missing == "" && !ok {
 				t.missing = "the question has no parameter for it"
 			}
+			if other := d.Cards[t.card].Parameters[t.parameter]; t.missing == "" && other != "" {
+				t.missing = fmt.Sprintf("the filter %s acts on the same there", other)
+			}
 			switch {
 			case t.missing != "":
 			case first == nil:

@@ -118,7 +118,12 @@ it("knows an installation again, also at a new address", async () => {
   const { sent } = open([{ id: "s1", product: "redash", address: "https://old.example.org", last_imported_at: "2026-12-23T10:00:00Z" }]);
   expect((await screen.findByLabelText<HTMLInputElement>("Address")).value).toBe("https://old.example.org");
   await look();
-  expect(sent(preview)[0]).toMatchObject({ product: "redash", same_as: "s1", address: "https://metabase.example.org" });
+  expect(sent(preview)[0]).toMatchObject({ product: "redash", same_as: "" });
+  press("Use another address or key");
+  type("Address", "https://metabase.example.org");
+  fireEvent.click(screen.getByLabelText("It is the same installation at a new address"));
+  await look();
+  expect(sent(preview)[1]).toMatchObject({ product: "redash", same_as: "s1", address: "https://metabase.example.org" });
 });
 
 it("says in words what happens", () => {

@@ -40,6 +40,14 @@ func (t *text) to() *strings.Builder {
 	return &t.whole
 }
 
+// all is what was written until now, also the optional part that is not complete.
+func (t *text) all() string {
+	if t.optional != nil {
+		return t.whole.String() + t.optional.String()
+	}
+	return t.whole.String()
+}
+
 func (t *text) add(sql string) { _, _ = t.to().WriteString(sql) } // A strings.Builder never fails.
 
 func (c *mbConverter) sql(ctx context.Context, query mbQuery, own []mbParameter) (string, error) {
@@ -124,7 +132,7 @@ func (c *mbConverter) tag(ctx context.Context, out *text, name string, tags map[
 	}
 	switch t.Type {
 	case "text", "number", "date", "boolean":
-		if orderedBy.MatchString(out.whole.String()) && out.optional == nil || out.optional != nil && orderedBy.MatchString(out.whole.String()+out.optional.String()) {
+		if isAfterOrder(out.all()) {
 			return because("Its SQL cannot be converted: "+errOrder.Error()+".", "Copy the SQL by hand, and use CASE.")
 		}
 		out.add(c.variable(t, out))

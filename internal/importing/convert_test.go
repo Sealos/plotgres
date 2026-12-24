@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -251,6 +252,7 @@ func TestRedashSQL(t *testing.T) {
 		{"a part of a name", "SELECT * FROM t_{{n}}", digits, "SELECT * FROM t_{{n}}"},
 		{"digits without quotes", "x = {{n}}", digits, "x = {{n}}"},
 		{"the place of a column", "SELECT * FROM t ORDER BY a, {{n}}", digits, ""},
+		{"the place of a column after a function", "SELECT * FROM t ORDER BY lower(a || ')'), {{n}}", digits, ""},
 		{"a limit after an order", "SELECT * FROM t ORDER BY a LIMIT {{n}}", digits, "SELECT * FROM t ORDER BY a LIMIT {{n}}"},
 		{"a comment", "SELECT 1 -- {{my word}}\n", word, "SELECT 1 -- {{my word}}\n"},
 		{"a day and a time", "x <= '{{d}} 23:59:59'", day, "x <= ({{d}}::date + time '23:59:59')"},
@@ -350,4 +352,61 @@ func TestFiltersWithTheSameName(t *testing.T) {
 	}
 	contains(t, q.SQL, `"created_at" >= {{`+first+`.start}}`)
 	contains(t, q.SQL, `"shipped_at" >= {{`+second+`.start}}`)
+}
+
+// What Plotgres would refuse or show differently must not stop a question, and never go without a note.
+func TestChartsThatDoNotFit(t *testing.T) {
+	columns := []mbColumn{{Name: "at", BaseType: "type/DateTime"}, {Name: "rating", BaseType: "type/Integer"}, {Name: "count", BaseType: "type/BigInteger"}}
+	convert := func(card mbCard) *foundQuestion {
+		q := &foundQuestion{SQL: "SELECT 1"}
+		q.Name = "Chart"
+		card.convertChart(q)
+		if err := q.draft().Check(); err != nil {
+			t.Errorf("%s: %v", card.Display, err)
+		}
+		return q
+	}
+	raw := func(text string) settings {
+		var s settings
+		if err := json.Unmarshal([]byte(text), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	pivot := convert(mbCard{Display: "pivot", Settings: raw(`{"pivot_table.column_split": {"rows": ["at"], "columns": ["rating"], "values": ["avg"]}}`)})
+	pivot.says(t, "totals")
+	if v := pivot.Visualization; v.ShowTotals || v.Combine == "sum" {
+		t.Errorf("averages are added up: %+v", v)
+	}
+	grouped := convert(mbCard{Display: "line", Columns: columns, Query: json.RawMessage(`{"stages": [{"breakout": [1, 2]}]}`)}).Visualization
+	if *grouped.GroupColumn != "rating" || grouped.Series[0].Column != "count" {
+		t.Errorf("the chart is %+v", grouped)
+	}
+	table := convert(mbCard{Display: "table", Settings: raw(`{"column_settings": {"[\"name\",\"cents\"]": {"scale": 0.01, "prefix": "x"}}}`)})
+	table.says(t, "multiplies")
+	table.says(t, "formats")
+	if v := convert(mbCard{Display: "scalar", Settings: raw(`{"scalar.field": "R&D", "column_settings": {"[\"name\",\"R&D\"]": {"number_style": "percent"}}}`)}).Visualization; v.NumberStyle != "percent" {
+		t.Errorf("the format is %+v", v)
+	}
+	convert(mbCard{Display: "line", Columns: columns, Settings: raw(`{"graph.y_axis.auto_range": false, "graph.y_axis.min": 100, "graph.y_axis.max": 100}`)}).says(t, "range")
+	wide := mbCard{Display: "line", Columns: columns[:1]}
+	for i := range 60 {
+		wide.Columns = append(wide.Columns, mbColumn{Name: "n" + strconv.Itoa(i), BaseType: "type/Integer"})
+	}
+	convert(wide).says(t, "60 columns")
+
+	pies := &foundQuestion{SQL: "SELECT 1"}
+	rdVisualization{Type: "CHART", Options: raw(`{"globalSeriesType": "pie", "columnMapping": {"a": "x", "b": "y", "c": "series"}}`)}.convert(pies)
+	pies.says(t, "several pies")
+}
+
+func TestTwoFiltersOnOneParameter(t *testing.T) {
+	q := &foundQuestion{Parameters: []parameters.Parameter{{Name: "at", Type: parameters.Period}}}
+	d := &foundDashboard{Cards: []foundCard{{QuestionID: "1", Parameters: map[string]string{}}}}
+	act := []target{{question: q, parameter: "at"}}
+	d.wire([]candidate{{name: "a", label: "A", targets: act}, {name: "b", label: "B", targets: act}})
+	if len(d.Filters) != 1 || d.Cards[0].Parameters["at"] != "a" {
+		t.Errorf("the filters are %+v", d.Filters)
+	}
+	d.says(t, "the filter a acts on the same there")
 }

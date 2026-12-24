@@ -39,7 +39,7 @@ You can import as often as you want. Nothing is there twice.
 - What somebody deleted here stays deleted.
 - What was deleted there stays here.
 
-If the other product got a new address, choose the earlier installation in the form and enter the new address. Otherwise Redash counts as another installation.
+If the other product got a new address, choose the earlier installation in the form, enter the new address and say that it is the same installation. Otherwise Redash counts as another installation.
 
 ## What the report says
 

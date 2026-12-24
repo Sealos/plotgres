@@ -71,9 +71,13 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 		return 0
 	}
 	slices.SortStableFunc(values, func(a, b string) int { return cmp.Compare(index(a), index(b)) })
+	if kind == questions.Pie && (group != "" || len(values) > 1) {
+		q.asTable("It has several pies, and Plotgres draws one. It is a table here.", chooseChart)
+		return
+	}
 	c := chart(kind)
 	c.XColumn = &x
-	if group != "" && kind != questions.Pie {
+	if group != "" {
 		c.GroupColumn = &group
 		if len(values) > 1 {
 			q.approximate("The chart has groups and several numbers at once. Plotgres shows the groups of the first number.", "")
@@ -124,6 +128,7 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 		}
 	}
 	q.Visualization = c
+	q.fitLimits()
 }
 
 func (v rdVisualization) convertCounter(q *foundQuestion) {
