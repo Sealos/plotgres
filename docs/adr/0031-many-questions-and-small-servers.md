@@ -33,6 +33,16 @@ What was read before a check says no stays in the memory of the server, and no a
 
 **20 connections to the own database**, whatever the machine has. They mostly wait for the network, so the number of processors says nothing about them. Nothing needs two at a time: the demo has only one.
 
+Each one has its own plans and caches, which take about 8 MB of the server of PostgreSQL once it was used for dashboards. So those that nobody needed for 5 minutes are closed, and not after the 30 minutes of pgx. After a rush with ten people, one who went on alone kept 9 of 20, and the database 125 of 219 MB. It is not fewer, because the pool changes their order each minute. While many people work all the time, all of them can stay. Whoever comes after a pause waits for new connections and their plans, which a distant database makes longer: `pool_max_conn_idle_time` in `DATABASE_URL` changes the time. A small server can have a [lower limit](../configuration.md#connections-to-the-database-of-plotgres). These are medians of three or four turns on a busy computer, for ten people without pauses:
+
+| Connections | Memory of the database | A card, database on the same machine | A card, with round trips of 6 ms |
+|---|---:|---:|---:|
+| 20 | 214 MB | 62 ms | 138 ms |
+| 8 | 110 MB | 58 ms | 281 ms |
+| 4 | 74 MB | 106 ms | 560 ms |
+
+**PostgreSQL plans these statements once for a connection.** It keeps a plan for all values only if that looks hardly worse than plans for the present ones, and it takes an array that it does not know to have 10 elements. With an array of one question, the longest statements were planned again for each card, which took more time than everything else that the database did. That was so in a small library. In one with 10,000 questions, it was only the check of the access. `store.Array` hides the length. `plan_cache_mode = force_generic_plan` for all connections would be one line, but it would also hold for searches and lists, whose best plan depends on the values.
+
 **Everybody who waits has a turn.** Of the people who wait for a connection, each one gets a place before anyone gets a second one. Somebody new waits behind at most one query of each of the others. Before, it was the order of arrival, and a dashboard with 20 cards was in front of everybody who came later. The number that one person has at the same time does not change, and jobs and visitors still come last. A share by time would be fairer to those with quick queries, but nobody could foresee when it is their turn.
 
 **Answers are compressed, except those to changes.** The size of a compressed answer tells how much of it repeats. Somebody who can see the size on its way, and can put a text of their own into the same answer many times, can guess a secret in it. Plotgres shows a secret only once, in the answer to the request that made it: an access token, a public link, a link for a password. So the answers to `GET` are compressed, and those of the routes that run a query. No other answer is. A new route is not compressed until it says that it only reads.
@@ -40,6 +50,8 @@ What was read before a check says no stays in the memory of the server, and no a
 - The rows of a query can be secrets too, and somebody may be able to write into the database that is asked, for example their own name in a shop. They would also have to see the network, and to make somebody ask again and again, as a dashboard that refreshes does. An answer therefore has up to 255 random bytes more, so that a single comparison tells nothing. This makes it slower, not impossible. Whoever has to exclude it should not let strangers write into a table that is shown beside secrets.
 - The same is true for the rows that visitors of a public link or of another site get. Nobody can ask for them without the link or the token.
 - It is gzip at its fastest level: it is in the standard library, and makes lists 13 times smaller. Brotli would save a little more and needs a dependency.
+- A compressor needs 0.8 MB. An answer gets one when it has 1,400 bytes. What comes before goes into the stream as it is, so queries that wait and cards with a few rows need none.
+- Files are compressed too. For 15 MB of CSV that takes 45 ms of a processor, and 3.6 MB are sent. That is quicker for everybody whose connection has less than about 2 Gbit/s, and slower on the same machine: a download of 500,000 rows took 0.63 s in place of 0.41 s in the benchmark. Plotgres cannot know who that is, because a proxy on the same machine looks the same. Compressing only the length of words (`HuffmanOnly`) takes 18 ms and sends 7.9 MB. A client that does not want it leaves out `Accept-Encoding`.
 
 **Dashboards that refresh by themselves have a fifth of the history**, as visitors have, and their SQL is not stored either. The browser says that nobody asked. Whoever lies about it hides nothing: the entry is there, with their name and the question, and only leaves earlier.
 

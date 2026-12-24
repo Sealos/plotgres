@@ -1,13 +1,11 @@
 package server
 
 import (
-	"compress/gzip"
 	"crypto/rand"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 const (
@@ -16,11 +14,6 @@ const (
 	// mostPadding is how many random bytes an answer has more, see compressed.
 	mostPadding = 255
 )
-
-var compressors = sync.Pool{New: func() any {
-	w, _ := gzip.NewWriterLevel(nil, gzip.BestSpeed) // The level is valid.
-	return w
-}}
 
 // compresses reports whether the answers of a route may be compressed.
 //
@@ -68,7 +61,7 @@ type compressedWriter struct {
 	http.ResponseWriter
 	status  int // 0 until the handler chooses one
 	decided bool
-	gzip    *gzip.Writer // nil if the answer is sent as it is
+	gzip    *gzipWriter // nil if the answer is sent as it is
 }
 
 // WriteHeader keeps the status until it is known what follows, because it sends the headers.
@@ -113,9 +106,7 @@ func (w *compressedWriter) decide(size int) {
 	if h.Get("Content-Encoding") == "" && (isStream || mediaType == "application/json" && size >= leastCompressed) {
 		h.Set("Content-Encoding", "gzip")
 		h.Del("Content-Length") // It is that of the plain answer.
-		w.gzip = compressors.Get().(*gzip.Writer)
-		w.gzip.Reset(w.ResponseWriter)
-		w.gzip.Extra = padding()
+		w.gzip = &gzipWriter{w: w.ResponseWriter}
 	}
 	if w.status != 0 {
 		w.ResponseWriter.WriteHeader(w.status)
@@ -142,6 +133,5 @@ func (w *compressedWriter) finish(returned bool) {
 	if returned {
 		_ = w.gzip.Close() // An error means that the client is gone.
 	}
-	w.gzip.Reset(nil)
-	compressors.Put(w.gzip)
+	w.gzip.release()
 }

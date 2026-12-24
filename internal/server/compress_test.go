@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,47 @@ func TestWhatIsCompressed(t *testing.T) {
 	if w := request(handler, "GET", long, "Accept-Encoding", "gzip"); w.Body.Len() > len(body)/5 || w.Header().Get("Vary") != "Accept-Encoding" {
 		t.Errorf("%d of %d bytes, Vary %q", w.Body.Len(), len(body), w.Header().Get("Vary"))
 	}
+}
+
+// What is short goes into the stream as it is, and what follows is compressed. A client must not notice where.
+func TestCompressedStreamOfEverySize(t *testing.T) {
+	line := strings.Repeat("1,Ada,paid\n", 10)
+	for _, pieces := range [][]string{
+		{}, {""}, {"a\n"}, {"a\n", "", "b\n"},
+		{strings.Repeat("a", leastCompressed-1)}, {strings.Repeat("a", leastCompressed-1), "b"}, {strings.Repeat("a", leastCompressed)},
+		{"a\n", strings.Repeat(line, 3000), "end\n"}, slices.Repeat([]string{line}, 200),
+	} {
+		handler := testHandler(t, testOptions(Route{Method: "GET", Path: "/api/rows", Access: Public, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			for _, piece := range pieces {
+				if n, err := io.WriteString(w, piece); err != nil || n != len(piece) {
+					t.Errorf("%d of %d bytes, %v", n, len(piece), err)
+				}
+				_ = http.NewResponseController(w).Flush()
+			}
+		})}))
+		body := strings.Join(pieces, "")
+		w := request(handler, "GET", "/api/rows", "Accept-Encoding", "gzip")
+		sent := w.Body.Len()
+		if got := plain(t, w); got != body || w.Header().Get("Content-Encoding") != "gzip" {
+			t.Errorf("%d pieces with %d bytes: got %d bytes", len(pieces), len(body), len(got))
+		}
+		if len(body) > 100*leastCompressed && sent > len(body)/10 {
+			t.Errorf("%d of %d bytes were sent", sent, len(body))
+		}
+	}
+}
+
+// Most queries wait before they have a row. Meanwhile nothing large may be held for each of them.
+func TestShortStreamTakesNoCompressor(t *testing.T) {
+	w := &gzipWriter{w: io.Discard}
+	if _, err := io.WriteString(w, strings.Repeat("a", leastCompressed-1)); err != nil || w.Flush() != nil || w.compressor != nil {
+		t.Errorf("%v, %v", err, w.compressor)
+	}
+	if _, err := io.WriteString(w, "a"); err != nil || w.compressor == nil {
+		t.Errorf("%v, nothing is compressed", err)
+	}
+	w.release()
 }
 
 // The same answer has another size each time, so that a single guess tells little.

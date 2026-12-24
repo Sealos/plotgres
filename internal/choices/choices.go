@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/store"
 )
 
 // Key is what a list belongs to: a parameter of a question by the identifier of the question and
@@ -18,15 +19,17 @@ type Key struct{ QuestionID, Parameter, FilterID string }
 
 // OfQuestions returns the lists of the parameters of these questions.
 func OfQuestions(ctx context.Context, db access.DB, ids ...string) (map[Key]*parameters.Choices, error) {
-	return find(ctx, db, "question_id = ANY ($1)", ids)
+	return find(ctx, db, ofQuestions, ids)
 }
+
+var ofQuestions = "question_id = ANY (" + store.Array("$1", "uuid") + ")"
 
 const ofDashboard = "filter_id IN (SELECT id FROM plotgres.dashboard_filters WHERE dashboard_id = $1)"
 
 // QueueOfQuestions is OfQuestions in a batch. The lists are in the result once the batch was read. Its transaction
 // has to be a snapshot, or have locked the questions.
 func QueueOfQuestions(batch *pgx.Batch, ids ...string) map[Key]*parameters.Choices {
-	return queue(batch, "question_id = ANY ($1)", ids)
+	return queue(batch, ofQuestions, ids)
 }
 
 // QueueOfDashboard is the same for the lists of the filters of a dashboard.

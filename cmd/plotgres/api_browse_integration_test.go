@@ -478,6 +478,43 @@ func TestCardNeedsFewRoundTrips(t *testing.T) {
 	}
 }
 
+// PostgreSQL has to keep the plans of what it is asked with every card. If it makes them again each time, that takes several
+// times as long as the statements themselves. See store.Array for what makes it do so.
+func TestCardIsPlannedOnce(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	connection := a.connection("default_access", "view")
+	source := a.admin.build(connection, object{"source": items, "columns": []object{column("items", "id"), column("items", "price")}}, "name", "Source")
+	dashboard := a.dashboard(cardFor(a.question(connection, "SELECT 1 AS n")),
+		with(cardFor(a.admin.build(connection, object{"source": readingFrom(source), "columns": []object{column("s", "id")}}, "name", "Reader")), "y", 4))
+	b, _ := a.counted() // It has one connection, so all plans are there.
+	viewer := a.person("Viewer", server.RoleViewer).at(b)
+	// PostgreSQL plans a statement five times before it thinks about keeping a plan.
+	const runs = 20
+	for range runs {
+		viewer.send("GET", "/api/dashboards/"+dashboard["id"].(string), nil).want(http.StatusOK)
+		for _, card := range cardsOf(dashboard) {
+			path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", dashboard["id"], card["id"])
+			if failure := parse(t, viewer.send("POST", path, object{}).want(http.StatusOK).body).failure(); failure != nil {
+				t.Fatal(failure)
+			}
+		}
+	}
+	// To plan the INSERT of the history is nothing, and how often it looks for cancelled queries depends on the time.
+	rows, _ := b.pool.Query(t.Context(), `SELECT statement FROM pg_prepared_statements WHERE custom_plans > 5 AND statement !~ '^\s*INSERT' AND statement !~ 'cancel_requested_at IS NOT NULL$'`)
+	again, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range again {
+		t.Errorf("this is planned each time: %s", statement)
+	}
+	if kept := 0; b.pool.QueryRow(t.Context(), "SELECT count(*) FROM pg_prepared_statements WHERE generic_plans >= $1", runs-5).Scan(&kept) != nil || kept < 10 {
+		t.Errorf("only %d statements have a plan that is kept", kept)
+	}
+}
+
 // The same for people without an account.
 func TestCardOfVisitorNeedsFewRoundTrips(t *testing.T) {
 	t.Parallel()

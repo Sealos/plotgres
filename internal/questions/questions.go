@@ -231,7 +231,7 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 // reach is SQL for which questions a statement reads. The identifiers in $1 are those that somebody asks for.
 type reach string
 
-const onlyThese reach = "$1::uuid[]"
+var onlyThese = reach(store.Array("$1", "uuid"))
 
 // withSources adds the questions that they read, also through others.
 var withSources = reach(access.WithSources("$1"))
@@ -263,7 +263,7 @@ func queueFind(batch *pgx.Batch, which reach, withSQL bool, ids ...string) map[s
 	})
 	batch.Queue(`
 		SELECT question_id, column_name, label, color, as_line, right_axis
-		FROM plotgres.visualization_series WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		FROM plotgres.visualization_series WHERE question_id = ANY (`+string(onlyThese)+`) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
 		var (
 			id     string
 			series Series
