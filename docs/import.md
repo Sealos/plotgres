@@ -42,6 +42,15 @@ You can import as often as you want. Nothing is there twice.
 - What another administrator imported for themself stays theirs until they share it.
 - What was deleted there stays here.
 
+**Before you import again**, the report says for each dashboard and question that is updated what goes or stops here, and who else sees the new version. These are the same sentences as when you [go back to an earlier version](daily-use.md#earlier-versions):
+
+- **A dashboard with a [public link](sharing.md)** or [on another site](embedding.md) shows the new version there at once, also cards that somebody added in the other product.
+- **A card that was removed there and added again** is another card here. A public link to only that card ends, and its address never works again.
+- **A filter that was removed there** goes here too. A filter that only has another name there stays the same one here. Redash has no identifiers for filters, so there it has to be clear from what the filter acts on.
+- **A signed filter of an [embedded dashboard](embedding.md)** keeps the customers of the other site apart. So its signature goes on only if it is certain that the filter acts on the same as before: with the same type, in the same place of each question. If somebody connected it with another column there, changed the SQL of one of these questions, or made all of its cards anew, visitors see nothing until an editor chooses the filters again. Plotgres cannot tell a harmless change of the SQL from another one. Only comments, spaces and the names of parameters do not count. Whether the filter acts on a new card as it should, only you can see: the report names the number of such cards.
+
+To find this out, Plotgres makes the updates and takes them back. Until the report is there, others who save one of these dashboards or questions have to wait. If something of it changes before you press **Import**, such as a new public link, nothing is imported, and you look again.
+
 If the other product got a new address, choose the earlier installation in the form, enter the new address and say that it is the same installation. Otherwise Redash counts as another installation.
 
 ## What the report says

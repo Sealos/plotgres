@@ -5,6 +5,7 @@ import { PageSection } from "../app/PageSection";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { Badge, Button, Select } from "../ui";
+import { Effects, Sentences } from "../versions/Effects";
 import styles from "./ImportPage.module.css";
 import { Notes } from "./Notes";
 import { type Choices, describeOverwrite, describePlan, type ImportedItem, type ImportReport, type ItemKind, resultNames } from "./report";
@@ -14,6 +15,8 @@ interface Row {
   item: ImportedItem;
 }
 
+const hasEffects = ({ ends, outside }: ImportedItem) => ends.length + outside.length > 0;
+
 const tones = { converted: "success", approximated: "warning", skipped: "danger" } as const;
 
 const filters = [
@@ -22,6 +25,7 @@ const filters = [
   { value: "skipped", label: "Skipped" },
   { value: "converted", label: "Converted" },
   { value: "here", label: "Changed, archived or deleted here" },
+  { value: "effects", label: "What goes or stops, and what others see" },
 ];
 
 /** Questions and dashboards can be very many, and a page with thousands of lines is slow. */
@@ -37,7 +41,7 @@ export function ReportItems({ report, choices, onChange }: { report: ImportRepor
     ...report.questions.map((item) => ({ kind: "question" as const, item })),
   ];
   const found = rows.filter(({ item }) =>
-    (filter === "" || item.result === filter || filter === "here" && item.action.endsWith("_here")) && matches(search, item.name, ...item.folder));
+    (filter === "" || item.result === filter || filter === "here" && item.action.endsWith("_here") || filter === "effects" && hasEffects(item)) && matches(search, item.name, ...item.folder));
   return (
     <PageSection title="Questions and dashboards" description="What fits, what is only similar, and what is left for you to do.">
       <div className={styles.filters}>
@@ -77,6 +81,16 @@ function Item({ row: { kind, item }, choices, onChange }: { row: Row; choices: C
         {[kind === "question" ? "Question" : "Dashboard", item.folder.join(" / "), describePlan(item), item.private && item.action !== "none" ? item.private_reason === undefined ? "Private" : `Private. ${item.private_reason}` : ""]
           .filter((text) => text !== "").join(" · ")}
       </p>
+      {hasEffects(item) && (
+        <div className={styles.effects}>
+          {onChange === undefined ? (
+            <>
+              {item.outside.map((what, index) => <p key={index}>{what}</p>)}
+              <Sentences title="This went or stopped with it:" all={item.ends} />
+            </>
+          ) : <Effects outside={item.outside} ends={item.ends} />}
+        </div>
+      )}
       <Notes notes={item.notes} />
       {onChange !== undefined && (canLeaveOut || isChanged) && (
         <div className={styles.choices}>

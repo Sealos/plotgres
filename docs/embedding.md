@@ -142,7 +142,7 @@ It is a [JSON Web Token](https://jwt.io/introduction), so a library in your lang
 - `nbf`, `iss`, `sub` and `jti` can be there. Any other claim is refused, so that you notice a mistake. So is a name that is there twice or in capital letters.
 - The whole token can have at most 8,192 characters. A filter with a list of hundreds of values can reach that. Give the customer a group in your database then, and sign the group.
 - **Visitors can read their token**, but not change it. Do not put a secret into it.
-- If somebody renames a filter in Plotgres, the name in the token stays the same. If somebody deletes a signed filter, the dashboard is not shown until an editor chooses again.
+- If somebody renames a filter in Plotgres, the name in the token stays the same. If somebody deletes a signed filter, the dashboard is not shown until an editor chooses again. The same is so if an [import](import.md#import-again) changes what the filter acts on, or could do so.
 
 ## Keep the page open
 

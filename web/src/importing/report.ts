@@ -46,6 +46,10 @@ export interface ImportedItem {
   moves: boolean;
   /** Whether an update shows others what not everybody may see there. */
   publishes: boolean;
+  /** What goes or stops here with an update, in sentences of the server. */
+  ends: readonly string[];
+  /** Who else sees the update, such as people without an account. */
+  outside: readonly string[];
   notes: readonly Note[];
   local_id?: string;
 }
@@ -61,6 +65,8 @@ export interface ImportReport {
   questions: readonly ImportedItem[];
   dashboards: readonly ImportedItem[];
   other: readonly string[];
+  /** Why this import would fail. */
+  problem?: string;
 }
 
 export type ItemKind = "question" | "dashboard";
@@ -130,6 +136,8 @@ export function summarize({ questions, dashboards, connections }: ImportReport):
     ["Not changed", of((item) => !isWork(item) && item.action !== "none" && item.action !== "left_out")],
     ["Left out", of(({ action }) => action === "left_out")],
     ["Skipped", of(({ action }) => action === "none")],
+    ["Something goes or stops", of(({ ends }) => ends.length > 0)],
+    ["Others see or use it", of(({ outside }) => outside.length > 0)],
   ];
   return lines.filter(([, what]) => what !== "").map(([label, what]) => `${label}: ${what}`);
 }
