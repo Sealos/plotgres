@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -868,20 +870,8 @@ const (
 // An embed goes on while a filter only has another name, and the dry run says when it does not.
 func TestImportAndEmbeds(t *testing.T) {
 	t.Parallel()
-	// Only the cards on which the filter for the country acts, because the others would show the rows of everybody.
-	s := newOutsideShop(t, func(d object) {
-		d["dashcards"] = slices.DeleteFunc(d["dashcards"].([]any), func(c any) bool {
-			id := c.(object)["id"].(float64)
-			return id != 1 && id != 4
-		})
-	})
+	s, visitor := newEmbeddedShop(t)
 	country := s.filter("country")
-	embed := s.admin.send("PUT", s.path+"/embed", object{"signed": []string{country}, "open": []string{}}).want(http.StatusOK).decode()["embed"].(object)["id"].(string)
-	visitor := s.site("Portal").visitor(embed, object{"country": "Italy"})
-	if cards := cardsOf(visitor.open().want(http.StatusOK).decode()); len(cards) == 0 {
-		t.Fatal("the other site shows nothing")
-	}
-
 	s.rename(1, "Nation", "nation")
 	if ends, outside := s.says("dashboards", "Shop today"); ends != "" || outside != importedEmbedded {
 		t.Errorf("it ends %q, and others see %q", ends, outside)
@@ -901,6 +891,171 @@ func TestImportAndEmbeds(t *testing.T) {
 	}
 	if visitor.open().status == http.StatusOK {
 		t.Error("the other site still shows the dashboard")
+	}
+}
+
+// embeddedShop shows only the cards on which the filter for the country acts, because the others would show the rows of
+// everybody.
+func newEmbeddedShop(t *testing.T) (s *outsideShop, visitor *embedded) {
+	t.Helper()
+	s = newOutsideShop(t, func(d object) {
+		d["dashcards"] = slices.DeleteFunc(d["dashcards"].([]any), func(c any) bool {
+			id := c.(object)["id"].(float64)
+			return id != 1 && id != 4
+		})
+	})
+	embed := s.admin.send("PUT", s.path+"/embed", object{"signed": []string{s.filter("country")}, "open": []string{}}).want(http.StatusOK).decode()["embed"].(object)["id"].(string)
+	visitor = s.site("Portal").visitor(embed, object{"country": "Italy"})
+	if cards := cardsOf(visitor.open().want(http.StatusOK).decode()); len(cards) == 0 {
+		t.Fatal("the other site shows nothing")
+	}
+	return s, visitor
+}
+
+// A signed filter keeps customers apart, so it goes on only if it acts on the same for certain, however it was recognised.
+func TestImportEndsDoubtfulSignatures(t *testing.T) {
+	t.Parallel()
+	const why = "because the signed filter Country may act on something else now. That stays so until somebody chooses the filters there again."
+	const board, question = "Another site shows this dashboard. Its visitors see nothing after this, " + why, "Another site shows the dashboard Shop today. Its visitors see nothing after this, " + why
+	card := func(d object) object { return d["dashcards"].([]any)[1].(object) }
+	column := func(s *outsideShop) { s.replace("/api/card", `"alias": "c.country"`, `"alias": "o.status"`) }
+	again := func(d object) { // The same filter, but Metabase made it anew.
+		d["parameters"].([]any)[1].(object)["id"] = "new"
+		card(d)["parameter_mappings"].([]any)[0].(object)["parameter_id"] = "new"
+	}
+	for name, c := range map[string]struct {
+		change        func(s *outsideShop)
+		ofQuestion    bool
+		ends, outside string
+	}{
+		"another name":                  {func(s *outsideShop) { s.rename(1, "Nation", "nation") }, false, "", importedEmbedded},
+		"another identifier":            {func(s *outsideShop) { s.change(again); s.change(func(d object) { d["description"] = "x" }) }, false, "", importedEmbedded},
+		"another column":                {column, true, question, ""},
+		"another identifier and column": {func(s *outsideShop) { column(s); s.change(again); s.change(func(d object) { d["description"] = "x" }) }, false, board, ""},
+		"a comment in the SQL": {func(s *outsideShop) {
+			s.replace("/api/card", "SELECT c.country, o.status", "SELECT  c.country, /* its state */ o.status")
+		}, true, "", "Another site shows the dashboard Shop today. Its visitors see the new version, without the cards on which a signed filter does not act."},
+		"the card was made anew": {func(s *outsideShop) { s.change(func(d object) { card(d)["id"] = 99 }) }, false, "This card goes: Orders by country.\n" + board, ""},
+		"another card with the same filter": {func(s *outsideShop) {
+			s.change(func(d object) {
+				second := with(card(d), "id", 98, "row", 40)
+				d["dashcards"] = append(d["dashcards"].([]any), second)
+			})
+		}, false, "", importedEmbedded + "\nThe signed filter Country acts on 1 new card. Look at what it narrows there, because visitors of the other site see that card."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, visitor := newEmbeddedShop(t)
+			c.change(s)
+			list, item := "dashboards", "Shop today"
+			if c.ofQuestion {
+				list, item = "questions", "Orders by country"
+			}
+			ends, outside := s.says(list, item)
+			if ends != c.ends || outside != c.outside && (!c.ofQuestion || !strings.Contains(outside, c.outside)) {
+				t.Errorf("it ends %q, and others see %q", ends, outside)
+			}
+			if shows := visitor.open().status == http.StatusOK; shows != (c.ends == "") {
+				t.Errorf("the other site shows it: %t", shows)
+			}
+		})
+	}
+}
+
+// What the import itself makes is no reason to look again, and neither is it something that the update can stop.
+func TestImportCountsWhatWasThere(t *testing.T) {
+	t.Parallel()
+	s := newOutsideShop(t)
+	s.replace("/api/card", "SELECT DISTINCT status FROM orders", "SELECT DISTINCT upper(status) AS status FROM orders")
+	s.edit("/api/dashboard/1", func(d object) {
+		second := with(d, "id", 9, "name", "Shop tomorrow")
+		cards := []any{}
+		for i, c := range d["dashcards"].([]any) {
+			cards = append(cards, with(c.(object), "id", 900+i))
+		}
+		second["dashcards"] = cards
+		s.answers["/api/dashboard/9"], _ = json.Marshal(second)
+	})
+	var list []object
+	if err := json.Unmarshal(s.answers["/api/dashboard"], &list); err != nil {
+		t.Fatal(err)
+	}
+	s.answers["/api/dashboard"], _ = json.Marshal(append(list, object{"id": 9, "archived": false}))
+	if _, outside := s.says("questions", "States"); outside != "1 list of values comes from the result of this question, and stops if the new version does not have the same columns." {
+		t.Errorf("others see %q", outside)
+	}
+}
+
+// Nobody makes a public link while an import looks who sees a dashboard.
+func TestImportLocksWhatItWatches(t *testing.T) {
+	t.Parallel()
+	s := newOutsideShop(t)
+	s.change(func(d object) { d["description"] = "In the evening" })
+	s.replace("/api/card", "sum(total) AS total", "max(total) AS total")
+	body := s.body(s.team)
+	body["plan"] = s.preview(s.admin, s.team)["plan"]
+	// The import stops at a question, after it looked.
+	held, err := s.pool.Begin(t.Context()) // Not that of the test, which would see the activity of its beginning.
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := held.Exec(t.Context(), "SELECT FROM plotgres.questions WHERE name = 'Total' FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func(statement string) func() bool {
+		return func() bool {
+			return scan[bool](t, s.metadata, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%' || $1 || '%')", statement)
+		}
+	}
+	imported, shared := make(chan answer, 1), make(chan answer, 1)
+	go func() { imported <- s.admin.send("POST", "/api/imports", body) }()
+	for isWaiting := waiting("plotgres.questions WHERE id = $1 FOR UPDATE"); !isWaiting(); time.Sleep(10 * time.Millisecond) {
+		select {
+		case done := <-imported:
+			t.Fatalf("the import did not wait: %s", done.body)
+		default:
+		}
+	}
+	go func() { shared <- s.admin.send("POST", s.path+"/share-links", object{}) }()
+	for isWaiting := waiting("plotgres.dashboards WHERE id = $1 FOR NO KEY UPDATE"); !isWaiting(); time.Sleep(10 * time.Millisecond) {
+		select {
+		case <-shared:
+			t.Fatal("there is a public link of which the import does not know")
+		default:
+		}
+	}
+	if err := held.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	(<-imported).want(http.StatusOK)
+	(<-shared).want(http.StatusCreated)
+}
+
+// A filter that a restored version brings back is the one of the import again, also if it has another name there then.
+func TestImportKnowsRestoredFilters(t *testing.T) {
+	t.Parallel()
+	s := newOutsideShop(t)
+	when, board := s.filter("when"), s.board()
+	cards := []object{}
+	for _, c := range cardsOf(board) {
+		next := object{"id": c["id"], "x": c["x"], "y": c["y"], "width": c["width"], "height": c["height"]}
+		if c["kind"] == "question" {
+			next["mappings"] = []object{}
+		}
+		cards = append(cards, next)
+	}
+	known := []any{}
+	for _, f := range board["filters"].([]any) {
+		known = append(known, f.(object)["id"])
+	}
+	s.admin.send("PUT", s.path, object{"name": board["name"], "description": "", "version": board["version"], "filters": []object{}, "known_filters": known, "cards": cards}).want(http.StatusOK)
+	s.admin.send("POST", fmt.Sprintf("%s/versions/%v/restore", s.path, board["version"]), object{"version": s.board()["version"]}).want(http.StatusOK)
+	if s.filter("when") != when {
+		t.Fatal("the version did not bring back the filter")
+	}
+	if n := scan[int](t, s.metadata, "SELECT count(*) FROM plotgres.imported_items WHERE kind = 'filter' AND filter_id = $1", when); n != 1 {
+		t.Errorf("the import knows it %d times", n)
 	}
 }
 

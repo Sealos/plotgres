@@ -56,6 +56,13 @@ func readTree(ctx context.Context, db access.DB) (tree, []folder, error) {
 	return t, folders, nil
 }
 
+// LockFolders is for a larger change that puts things into folders later, so that it locks in the order of all others: the
+// folders come before what is in them.
+func LockFolders(ctx context.Context, tx pgx.Tx) error {
+	_, err := lockTree(ctx, tx)
+	return err
+}
+
 // lockTree makes everyone else who changes folders wait, so that two changes cannot together
 // make a circle or too many levels. Saving something into a folder goes on.
 func lockTree(ctx context.Context, tx pgx.Tx) (tree, error) {

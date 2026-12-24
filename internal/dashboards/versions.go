@@ -30,6 +30,8 @@ type content struct {
 	Filters        []filter   `json:"filters"`
 	Tabs           []tab      `json:"tabs"`
 	Cards          []keptCard `json:"cards"`
+	// ImportedFilters is as what an import knows the filters, by their identifiers.
+	ImportedFilters map[string][]importedAs `json:"imported_filters,omitempty"`
 }
 
 type keptCard struct {
@@ -38,7 +40,7 @@ type keptCard struct {
 	// ConnectionID is that of its question then. The title and the filters are about what was there.
 	ConnectionID string `json:"connection_id,omitempty"`
 	// Imported is as what an import knows the card. That is gone with the card, and comes back with it.
-	Imported []importedCard `json:"imported,omitempty"`
+	Imported []importedAs `json:"imported,omitempty"`
 }
 
 // saysTheSame reports whether a card had the same title, text and filters. The place does not count.
@@ -107,7 +109,7 @@ func KeepVersion(ctx context.Context, tx pgx.Tx, keeper versions.Keeper, id stri
 	if err != nil {
 		return err
 	}
-	if err := addImported(ctx, tx, c.Cards); err != nil {
+	if err := c.addImported(ctx, tx); err != nil {
 		return err
 	}
 	return keeper.Keep(ctx, tx, library.Dashboard, id, c)
@@ -341,6 +343,9 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return err
 				}
+				if err := again.connect(ctx, tx, after.content); err != nil {
+					return err
+				}
 				again.compare(sent, saved)
 				answer.Effects = endings(again.now, before, after, versions.Restoring, again)
 				answer.LeftOut = again.leftOut
@@ -380,8 +385,8 @@ type restoring struct {
 	secret map[string]bool
 	// narrowed has the filters whose list depended on one of those, and does not now.
 	narrowed map[string]bool
-	// imported is as what an import knew the cards.
-	imported map[string][]importedCard
+	// importedCards and importedFilters are as what an import knew them.
+	importedCards, importedFilters map[string][]importedAs
 	// leftOut is what cannot come back.
 	leftOut []string
 }
@@ -408,7 +413,7 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 	if err != nil {
 		return nil, err
 	}
-	differs, imported := map[string]bool{}, map[string][]importedCard{}
+	differs, imported := map[string]bool{}, map[string][]importedAs{}
 	for _, old := range c.Cards {
 		imported[old.ID] = old.Imported
 		at := slices.IndexFunc(present.Cards, func(other keptCard) bool { return other.ID == old.ID })
@@ -430,7 +435,19 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 		}
 	}
 	now, err := open(ctx, tx, user, id)
-	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, secret: secret, narrowed: narrowed, imported: imported, leftOut: []string{}}, err
+	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, secret: secret, narrowed: narrowed, importedCards: imported, importedFilters: c.ImportedFilters, leftOut: []string{}}, err
+}
+
+// connect makes an import know again what came back.
+func (r *restoring) connect(ctx context.Context, tx pgx.Tx, now content) error {
+	cards, filters := map[string][]importedAs{}, map[string][]importedAs{}
+	for _, c := range now.Cards {
+		cards[c.ID] = r.importedCards[c.ID]
+	}
+	for _, f := range now.Filters {
+		filters[f.ID] = r.importedFilters[f.ID]
+	}
+	return errors.Join(connectImported(ctx, tx, "card", cards), connectImported(ctx, tx, "filter", filters))
 }
 
 // hides reports whether the version has a filter that the user may not know of in it.
@@ -524,7 +541,6 @@ func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) 
 			r.leave("A card whose question was deleted.")
 			return next, false, nil
 		}
-		next.imported = r.imported[then.ID]
 		next.keptID, next.Kind, next.Title, next.Body, next.Format = &then.ID, then.Kind, then.Title, then.Body, then.Format
 		if then.Question != nil {
 			next.QuestionID = &then.Question.ID

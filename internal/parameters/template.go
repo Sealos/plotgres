@@ -208,6 +208,40 @@ func isComment(text string) bool {
 	return strings.HasPrefix(text, "--") || strings.HasPrefix(text, "/*")
 }
 
+// Shape writes the SQL so that two texts are the same if they differ only in comments, in how they are laid out, and in what
+// the parameters are called. nameOf says what to call each. Spaces count where there are some in one text and none in the other.
+func (t Template) Shape(nameOf func(name string) string) string {
+	var b strings.Builder
+	places, isApart := t.places, false
+	write := func(text string) {
+		if isApart && b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(text)
+		isApart = false
+	}
+	for at := 0; at < len(t.sql); {
+		if len(places) > 0 && places[0].start == at {
+			p := places[0]
+			write("{{" + nameOf(p.name) + "}}" + p.side)
+			at, places = p.end, places[1:]
+			continue
+		}
+		end := skipQuoted(t.sql, at)
+		switch {
+		case end > at && isComment(t.sql[at:]), strings.IndexByte(" \t\n\r\f\v", t.sql[at]) >= 0:
+			isApart, end = true, max(end, at+1)
+		case end > at:
+			write(t.sql[at:end])
+		default:
+			end = at + 1
+			write(t.sql[at:end])
+		}
+		at = end
+	}
+	return b.String()
+}
+
 // checkSize limits the bytes that PostgreSQL gets for all places together.
 func (t Template) checkSize(values bound) error {
 	size := 0

@@ -19,6 +19,11 @@ import (
 // carryOut does what the plan says, in the transaction in which the plan was made, and then says what the updates ended. For a
 // dry run, only is what they need, and everything else is left out. Otherwise it is nil.
 func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID string, only *needed) error {
+	if p.in.FolderID != library.Personal {
+		if err := library.LockFolders(ctx, tx); err != nil {
+			return err
+		}
+	}
 	look, err := watch(ctx, tx, p)
 	if err != nil {
 		return err

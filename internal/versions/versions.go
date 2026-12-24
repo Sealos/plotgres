@@ -113,12 +113,15 @@ type Effects struct {
 type Wording struct {
 	// Version is that version, and Shown what others see of it.
 	Version, Shown string
+	// Unseen is whether it brings what nobody had on the screen here, so that a signed filter goes on only if it is certain that it
+	// acts on the same.
+	Unseen bool
 }
 
 // The changes that say what they end. What a person saves in an editor is on their screen.
 var (
-	Restoring = Wording{"the version", "the restored version"}
-	Importing = Wording{"the new version", "the new version"}
+	Restoring = Wording{Version: "the version", Shown: "the restored version"}
+	Importing = Wording{Version: "the new version", Shown: "the new version", Unseen: true}
 )
 
 // Complete makes empty lists of those that are missing, for the answer.
