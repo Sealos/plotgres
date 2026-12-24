@@ -259,7 +259,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: e2e/pnpm-lock.yaml
       - if: steps.changes.outputs.code == 'true'
-        run: make lint-e2e
+        run: make lint-e2e test-benchmark
       - if: steps.changes.outputs.code == 'true'
         # Without --with-deps: the machine has the libraries, because it has Chrome. The rest are
         # fonts, which sometimes take minutes to arrive.
@@ -759,3 +759,20 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh publish "$GITHUB_REF_NAME"
+
+  # GitHub starts no workflow for a release that a workflow's own token publishes. The
+  # release is complete here, and whatever happens to the benchmark changes nothing.
+  start-benchmark:
+    name: start the benchmark
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: publish-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run benchmark.yml --ref "$GITHUB_REF" --field products=true
