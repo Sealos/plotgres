@@ -371,6 +371,33 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ join "," . | quote }}
 {{- end }}
 {{- end }}
+{{- with include "plotgres.teams" . | fromYaml }}
+{{- if .webhooksFile }}
+- name: PLOTGRES_TEAMS_WEBHOOKS_FILE
+  value: {{ .webhooksFile | quote }}
+{{- else if or .webhooks .webhooksSecret.name }}
+- name: PLOTGRES_TEAMS_WEBHOOKS
+  {{- include "plotgres.secretRef" (list .webhooksSecret $secret "PLOTGRES_TEAMS_WEBHOOKS") | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with include "plotgres.webhooks" . | fromYaml }}
+{{- if .addressesFile }}
+- name: PLOTGRES_WEBHOOKS_FILE
+  value: {{ .addressesFile | quote }}
+{{- else if or .addresses .addressesSecret.name }}
+- name: PLOTGRES_WEBHOOKS
+  {{- include "plotgres.secretRef" (list .addressesSecret $secret "PLOTGRES_WEBHOOKS") | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- with include "plotgres.webhooks" . | fromYaml }}
+{{- if .signingSecretsFile }}
+- name: PLOTGRES_WEBHOOK_SECRETS_FILE
+  value: {{ .signingSecretsFile | quote }}
+{{- else if or .signingSecrets .signingSecretsSecret.name }}
+- name: PLOTGRES_WEBHOOK_SECRETS
+  {{- include "plotgres.secretRef" (list .signingSecretsSecret $secret "PLOTGRES_WEBHOOK_SECRETS") | nindent 2 }}
+{{- end }}
+{{- end }}
 {{- with .Values.extraEnv }}
 {{ toYaml . }}
 {{- end }}
@@ -465,6 +492,12 @@ PLOTGRES_SLACK_BOT_TOKEN: slack.botToken or slack.botTokenSecret
 PLOTGRES_SLACK_BOT_TOKEN_FILE: slack.botTokenFile
 PLOTGRES_SLACK_DEFAULT_CHANNEL: slack.defaultChannel
 PLOTGRES_SLACK_CHANNELS: slack.channels
+PLOTGRES_TEAMS_WEBHOOKS: teams.webhooks or teams.webhooksSecret
+PLOTGRES_TEAMS_WEBHOOKS_FILE: teams.webhooksFile
+PLOTGRES_WEBHOOKS: webhooks.addresses or webhooks.addressesSecret
+PLOTGRES_WEBHOOKS_FILE: webhooks.addressesFile
+PLOTGRES_WEBHOOK_SECRETS: webhooks.signingSecrets or webhooks.signingSecretsSecret
+PLOTGRES_WEBHOOK_SECRETS_FILE: webhooks.signingSecretsFile
 {{- end }}
 
 {{- define "plotgres.databaseURL" -}}

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useResource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
-import type { SlackChannels } from "../recipients/recipients";
+import { useChannels } from "../recipients/recipients";
 import type { ResultSet } from "../results/resultSet";
 import type { Axis } from "../results/timeline";
 import { Dialog, LoadingState } from "../ui";
@@ -50,7 +50,7 @@ interface ContentProps extends Omit<AlertsDialogProps, "open"> {
 
 function Content({ questionId, alert, result, axis, isQuestionChanged = false, onClose, onSaved, onChanged, ask }: ContentProps) {
   const alerts = useResource<QuestionAlerts>(alertsPath(questionId));
-  const slack = useResource<SlackChannels>("/api/slack/channels");
+  const { channels, loading } = useChannels();
   const [editing, setEditing] = useState<Alert | "new" | undefined>(alert);
   const leave = () => {
     if (alert === undefined) {
@@ -61,12 +61,12 @@ function Content({ questionId, alert, result, axis, isQuestionChanged = false, o
   };
   return (
     <ResourceView resource={alerts} loading="Loading the alerts" failed="The alerts could not be loaded">
-      {(data) => editing !== undefined ? slack.loading ? <LoadingState>Loading the channels</LoadingState> : (
+      {(data) => editing !== undefined ? loading ? <LoadingState>Loading the channels</LoadingState> : (
         <AlertForm
           questionId={questionId}
           alert={editing === "new" ? undefined : editing}
           settings={data}
-          slack={slack.data ?? { channels: [], default: null }}
+          channels={channels}
           result={result}
           axis={axis}
           isQuestionChanged={isQuestionChanged}

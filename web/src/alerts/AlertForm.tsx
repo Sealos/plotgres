@@ -4,7 +4,7 @@ import { isAborted } from "../api/errors";
 import { describeError, toFormErrors } from "../api/failures";
 import { useLatest } from "../app/late";
 import { RecipientFields } from "../recipients/RecipientFields";
-import { type SlackChannels, useRecipients } from "../recipients/recipients";
+import { type Channels, useRecipients } from "../recipients/recipients";
 import { isNumeric, isReference, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
 import { type Axis, oldestBy as findOldest, seriesBy } from "../results/timeline";
 import styles from "../schedules/owned.module.css";
@@ -35,7 +35,7 @@ interface AlertFormProps {
   /** Without one, a new alert is made. */
   alert: Alert | undefined;
   settings: QuestionAlerts;
-  slack: SlackChannels;
+  channels: Channels;
   /** The last result, if there is one. */
   result: ResultSet | undefined;
   /** What the question draws. */
@@ -49,7 +49,7 @@ interface AlertFormProps {
 }
 
 /** What to look for, when, and whom to tell. */
-export function AlertForm({ questionId, alert, settings, slack, result, axis, isQuestionChanged, onChanged, onCancel, onSaved }: AlertFormProps) {
+export function AlertForm({ questionId, alert, settings, channels, result, axis, isQuestionChanged, onChanged, onCancel, onSaved }: AlertFormProps) {
   const { api } = useSession();
   const toast = useToast();
   const requests = useLatest();
@@ -71,7 +71,7 @@ export function AlertForm({ questionId, alert, settings, slack, result, axis, is
   const [repeat, setRepeat] = useState<Repetition["kind"]>(alert?.repeat.kind ?? "once");
   const [pause, setPause] = useState(alert?.repeat.pause_minutes ?? 1440);
   const [include, setInclude] = useState(alert?.include ?? { question: false, condition: false, value: false });
-  const recipients = useRecipients(alert?.destinations, slack);
+  const recipients = useRecipients(alert?.destinations, channels);
   const timing = useTiming(alert?.schedule ?? null, "hourly");
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -184,7 +184,7 @@ export function AlertForm({ questionId, alert, settings, slack, result, axis, is
         )}
         <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} optional
           hint="One on each line. Without any recipient, the alert only shows its state in the list."
-          nowhere="The alert only shows its state in the list, until an administrator sets up email or Slack." />
+          nowhere="The alert only shows its state in the list, until an administrator sets up email, Slack, Teams or a webhook." />
         <fieldset className={styles.choices}>
           <legend>What messages say besides the name</legend>
           <p>Recipients may have no access to Plotgres. Choose only what they may know.</p>

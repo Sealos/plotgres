@@ -101,6 +101,11 @@ const (
 	SlackChanged      Action = "slack_changed"
 	SlackDisconnected Action = "slack_disconnected"
 
+	// These are about an address for Microsoft Teams or another program.
+	WebhookCreated Action = "webhook_created"
+	WebhookChanged Action = "webhook_changed"
+	WebhookDeleted Action = "webhook_deleted"
+
 	PublicLinksChanged Action = "public_links_changed" // whether there are any, and which sites may show them
 	ShareLinkCreated   Action = "share_link_created"
 	ShareLinkRevoked   Action = "share_link_revoked"
@@ -144,6 +149,7 @@ var kinds = map[string][]Action{
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
+	"webhook":    {WebhookCreated, WebhookChanged, WebhookDeleted},
 	"sharing":    {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged},
 	"api":        {APISettingsChanged, TokenCreated, TokenRevoked},
 	"export":     {ResultExported},
@@ -189,6 +195,9 @@ func Alert(id, name string) *Target { return &Target{"alert", Named{id, name}} }
 
 // Report is a target. It has the identifier of its schedule.
 func Report(id, name string) *Target { return &Target{"report", Named{id, name}} }
+
+// Webhook is a target: an address that gets messages.
+func Webhook(id, name string) *Target { return &Target{"webhook", Named{id, name}} }
 
 // Token is a target.
 func Token(id, name string) *Target { return &Target{"token", Named{id, name}} }

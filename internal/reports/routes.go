@@ -175,7 +175,7 @@ type dashboardBody struct {
 	listBody
 	// Refusal is why there cannot be a report on this dashboard.
 	Refusal *string `json:"refusal"`
-	// Channels has email if it is configured. The channels of Slack have a list of their own.
+	// Channels has email if it is configured. Slack and the webhooks have lists of their own.
 	Channels []string `json:"channels"`
 	// MayTest is whether the user can get a test by email.
 	MayTest bool `json:"may_test"`

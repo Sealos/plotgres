@@ -160,6 +160,14 @@ func withSlack(method string, body any) func(*lateScene, *person) request {
 	}
 }
 
+// onWebhook is a request about a webhook.
+func onWebhook(body any) func(*lateScene, *person) request {
+	return func(l *lateScene, _ *person) request {
+		id, _ := l.hook("Stock " + rand.Text())
+		return request{"/api/webhooks/" + id, body}
+	}
+}
+
 const (
 	demote   = "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1"
 	noGrant  = "UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1"
@@ -421,9 +429,17 @@ var lateRequests = map[string]lateRequest{
 		l.admin.send("PUT", "/api/sharing", object{"embed_origins": []string{}}).want(http.StatusOK)
 		return request{"/api/sharing", object{"embed_origins": []string{"https://example.com"}}}
 	}},
-	"PUT /api/slack":       {make: withSlack("", viaToken("default_channel", "#other"))},
-	"DELETE /api/slack":    {make: withSlack("", nil)},
-	"POST /api/slack/test": {make: withSlack("/test", object{})},
+	"PUT /api/slack":            {make: withSlack("", viaToken("default_channel", "#other"))},
+	"DELETE /api/slack":         {make: withSlack("", nil)},
+	"POST /api/slack/test":      {make: withSlack("/test", object{})},
+	"POST /api/webhooks":        {make: func(*lateScene, *person) request { return request{"/api/webhooks", hook("Late " + rand.Text())} }},
+	"PUT /api/webhooks/{id}":    {make: onWebhook(object{"new_signing_secret": true})},
+	"DELETE /api/webhooks/{id}": {make: onWebhook(nil)},
+	"POST /api/webhooks/test": {make: func(l *lateScene, _ *person) request {
+		name := "Tried " + rand.Text()
+		l.hook(name)
+		return request{"/api/webhooks/test", object{"channel": "webhook", "name": name}}
+	}},
 	"POST /api/email/test": {make: ask("/api/email/test", nil)},
 
 	"POST /api/account/tokens": {make: newToken("/api/account/tokens", object{})},
@@ -600,13 +616,14 @@ func TestLateRequestsDoNothing(t *testing.T) {
 
 func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	t.Helper()
-	mail, slack := (&testsmtp.Server{}).Start(t), new(testslack.Server).Start(t)
+	mail, slack := (&testsmtp.Server{}).Start(t), (&testslack.Server{Hosts: []string{"slack.com", "hooks.slack.com", "hooks.example.com"}}).Start(t)
 	changes := []func(*config.Config){withMail(mail), func(c *config.Config) { c.SchedulesPerUser = 1000 }}
 	if change != nil {
 		changes = append(changes, change)
 	}
 	l := &lateScene{api: newAPI(t, changes...), mail: mail, slack: slack}
 	l.useSlack(slack)
+	l.useWebhooks(slack)
 	l.createItems()
 	l.allowLinks()
 	l.exec("UPDATE plotgres.instance_settings SET api_tokens_enabled = true, mcp_enabled = true")

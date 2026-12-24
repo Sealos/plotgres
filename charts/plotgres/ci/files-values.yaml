@@ -28,6 +28,11 @@ smtp:
   from: plotgres@example.com
   username: plotgres
   passwordFile: /run/secrets/plotgres/smtp
+teams:
+  webhooksFile: /run/secrets/plotgres/teams
+webhooks:
+  addressesFile: /run/secrets/plotgres/webhooks
+  signingSecretsFile: /run/secrets/plotgres/webhook-secrets
 slack:
   botTokenFile: /run/secrets/plotgres/slack
   defaultChannel: "#alerts"
