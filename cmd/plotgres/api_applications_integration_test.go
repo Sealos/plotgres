@@ -443,6 +443,38 @@ func mustQuery(t *testing.T, query string) url.Values {
 	return values
 }
 
+// What no application fetched is in no list, so it must not take the place of a token. But it has a limit of its own.
+func TestAgreementsThatWaitHaveTheirOwnLimit(t *testing.T) {
+	t.Parallel()
+	a, app := withApplications(t)
+	owner, other := a.person("Owner", server.RoleEditor), a.person("Other", server.RoleEditor)
+	for range 48 {
+		owner.issue("One of many", "library:read")
+	}
+	refused := func(path string, body object, code string) {
+		t.Helper()
+		owner.withoutPassword(func() { owner.send("POST", path, body).wantError(http.StatusConflict, code) })
+	}
+	var codes []string
+	for range 10 {
+		codes = append(codes, app.allow(owner, "library:read"))
+	}
+	refused("/api/oauth/agree", app.agreement("library:read"), "too_many_waiting")
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.api_token_applications"); n != 10 {
+		t.Errorf("%d wait", n)
+	}
+	app.allow(other, "library:read") // Everybody has their own.
+	owner.issue("The 49th", "library:read")
+	app.hold(app.fetch(app.codeForm(codes[0])))
+	// Now there are 50, and one place is free among those that wait.
+	refused("/api/account/tokens", object{"name": "One too many", "scopes": []string{"library:read"}, "expires_in_days": 30}, "too_many_tokens")
+	refused("/api/oauth/agree", app.agreement("library:read"), "too_many_tokens")
+	// Once they are old, they go, and there is place again.
+	a.exec("UPDATE plotgres.api_token_applications SET code_expires_at = now() - interval '2 minutes' WHERE code_used_at IS NULL")
+	owner.send("DELETE", "/api/account/tokens/"+scan[string](t, a.metadata, "SELECT id::text FROM plotgres.api_tokens WHERE name = 'The 49th'"), nil).want(http.StatusNoContent)
+	app.connect(owner, "library:read")
+}
+
 // Attack: use a refresh token that somebody copied.
 func TestAttackWithARefreshToken(t *testing.T) {
 	t.Parallel()

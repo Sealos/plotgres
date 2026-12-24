@@ -91,7 +91,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 - **An OAuth server from a library**: brings flows that we would have to turn off, and storage with JSON. What is left here are a few hundred lines, of which most are checks that we would have to write anyway.
 - **Leaving it to the identity provider of the company**: not everybody has one, few can do what the specification asks for, and the scopes would have to be set up there.
 - **Signed tokens**: cannot be revoked at once.
-- **A row only when the code is redeemed**: nothing would be left of an attempt that was given up. But then a password that changes in that minute would have to look at a second place. Such rows are hidden, do not count, and are deleted with the next one, which the audit log says.
+- **A row only when the code is redeemed**: nothing would be left of an attempt that was given up. But then a password that changes in that minute would have to look at a second place. Such rows are hidden, do not count for the limit of 50 tokens, and are deleted with the next token that somebody makes, once they are two minutes old. The audit log says so. A person can have at most 10 of them, so nobody can fill the table. Fetching does not count again, because the person could not see why it fails. So somebody with 49 tokens who agrees 10 times at once can get 59, and no more.
 
 ## Consequences
 

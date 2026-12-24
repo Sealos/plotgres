@@ -228,7 +228,10 @@ func (s *Service) agree(w http.ResponseWriter, r *http.Request) {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO plotgres.api_token_applications (token_id, client_id, code_hash, code_expires_at, code_challenge, redirect_uri)
 			VALUES ($1, $2, $3, now() + $4::interval, $5, $6)`, new.id, a.client.ID, hashToken(code), codeTime, a.Challenge, a.RedirectURI)
-		return err
+		if err != nil {
+			return err
+		}
+		return checkWaiting(ctx, tx, userID)
 	})
 	if !ok {
 		return
@@ -237,6 +240,24 @@ func (s *Service) agree(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, struct {
 		URL string `json:"url"`
 	}{a.Answer(s.site, code)})
+}
+
+var errTooManyWaiting = &server.APIError{Status: http.StatusConflict, Code: "too_many_waiting",
+	Message: fmt.Sprintf("You allowed this %d times just now, and no application used it. Wait two minutes, and then start again in the application.", maxWaiting)}
+
+// checkWaiting refuses an agreement if too many of the person wait already. No list has them, so nobody could revoke
+// one. add has deleted the old ones, and holds the lock.
+func checkWaiting(ctx context.Context, tx pgx.Tx, userID string) error {
+	var count int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM plotgres.api_token_applications a JOIN plotgres.api_tokens t ON t.id = a.token_id
+		WHERE t.user_id = $1 AND a.code_used_at IS NULL`, userID).Scan(&count)
+	if err != nil {
+		return fmt.Errorf("count what waits for an application: %w", err)
+	}
+	if count > maxWaiting {
+		return errTooManyWaiting
+	}
+	return nil
 }
 
 // deleteAbandoned removes what no application fetched. A minute more keeps it from meeting one that is just doing so.

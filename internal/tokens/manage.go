@@ -24,6 +24,8 @@ const (
 	// can have.
 	maxPersonal = 50
 	maxService  = 200
+	// maxWaiting is how many agreements of one person can wait for their application. They do not count for maxPersonal.
+	maxWaiting = 10
 )
 
 type named struct {
@@ -302,7 +304,8 @@ func (s *Service) insertPersonal(ctx context.Context, tx pgx.Tx, in input, new n
 	if err != nil {
 		return err
 	}
-	return s.checkCount(ctx, tx, "user_id = $1", maxPersonal, user.ID)
+	// The new one counts here in any case: agree says only after this that an application has to fetch it.
+	return s.checkCount(ctx, tx, "t.user_id = $1 AND "+fetched, maxPersonal, user.ID)
 }
 
 // createService makes a token that belongs to nobody.
@@ -362,7 +365,7 @@ func (s *Service) createService(w http.ResponseWriter, r *http.Request) {
 		if int(tag.RowsAffected()) != len(connections) {
 			return errInvalidGrants
 		}
-		return s.checkCount(ctx, tx, "user_id IS NULL", maxService)
+		return s.checkCount(ctx, tx, "t.user_id IS NULL", maxService)
 	})
 }
 
@@ -374,10 +377,10 @@ type newRow struct {
 	hash []byte
 }
 
-// checkCount refuses a token that is one too many. The caller holds the lock of create.
+// checkCount refuses a token that is one too many of those for which a condition is true, whose alias is t. The caller holds the lock of create.
 func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, condition string, most int, args ...any) error {
 	var count int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.api_tokens WHERE expires_at > now() AND "+condition, args...).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.api_tokens t WHERE t.expires_at > now() AND "+condition, args...).Scan(&count); err != nil {
 		return err
 	}
 	if count > most {
