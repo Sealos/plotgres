@@ -91,8 +91,8 @@ export function QuestionsPage() {
         )}
       </PageHeader>
       {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions /></Suspense>}
-      {!wide && <PhoneFilters offered={offered} folders={folders} address={params} />}
-      <ActiveFilters facets={facets} folders={folders} address={params} />
+      {!wide && <PhoneFilters offered={offered} folders={folders} />}
+      <ActiveFilters facets={facets} folders={folders} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
           if (items.length === 0) {

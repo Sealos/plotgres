@@ -150,7 +150,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
   if (listKind !== undefined) {
     const facets = readFacets(search);
     if (offered !== undefined && (listKind === "library" || hasChoice(offered) || Object.keys(facets).length > 0)) {
-      side = <SideFilters kind={listKind} offered={offered} folders={tree} facets={facets} address={search} canDrop={canCreate} more={listKind === "library" && <LibraryViews role={user.role} current={search.get("view")} />} />;
+      side = <SideFilters kind={listKind} offered={offered} folders={tree} facets={facets} canDrop={canCreate} more={listKind === "library" && <LibraryViews role={user.role} current={search.get("view")} />} />;
     }
   } else if (open?.kind === "dashboards") {
     side = <SideList kind="dashboards" folders={tree} current={open.id} action={newDashboard} />;

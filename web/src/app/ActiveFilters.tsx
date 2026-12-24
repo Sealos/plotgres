@@ -1,22 +1,23 @@
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import type { Folder, LibraryFacets } from "../api/types";
 import { Icon, type IconName, Select } from "../ui";
 import styles from "./ActiveFilters.module.css";
 import { folderOptions, nameOfFolder, topFolder } from "./folders";
 import { type Facets, withFacet } from "./library";
+import { useListAddress } from "./listAddress";
 
 interface ActiveFiltersProps {
   facets: Facets;
   folders: readonly Folder[];
-  /** The part of the address after the path. */
-  address: URLSearchParams;
   /** Whether the folder is a filter, and not the page itself. */
   withFolder?: boolean;
 }
 
 /** The folder and the tags that a list is narrowed to. Pressing one removes it. Phones have no other place for them. */
-export function ActiveFilters({ facets, folders, address, withFolder = true }: ActiveFiltersProps) {
+export function ActiveFilters({ facets, folders, withFolder = true }: ActiveFiltersProps) {
+  const { pathname } = useLocation();
+  const address = useListAddress();
   const folder = withFolder && facets.folder !== undefined ? nameOfFolder(folders, facets.folder) : "";
   const chips: readonly { name: "folder" | "tag"; value: string; label: string; icon: IconName }[] = [
     ...(folder === "" || facets.folder === undefined ? [] : [{ name: "folder" as const, value: facets.folder, label: folder, icon: "folder" as const }]),
@@ -26,7 +27,7 @@ export function ActiveFilters({ facets, folders, address, withFolder = true }: A
     <ul aria-label="Filters in use" className={styles.filters}>
       {chips.map(({ name, value, label, icon }) => (
         <li key={`${name} ${value}`}>
-          <Link to={{ search: withFacet(address, name, value, true) }} replace aria-label={`Remove the filter ${label}`}>
+          <Link to={{ pathname, search: withFacet(address, name, value, true) }} replace aria-label={`Remove the filter ${label}`}>
             <Icon name={icon} size={12} />
             {label}
             <Icon name="close" size={10} />
@@ -38,9 +39,11 @@ export function ActiveFilters({ facets, folders, address, withFolder = true }: A
 }
 
 /** Chooses a folder and tags where there is no room for the column beside the page. */
-export function PhoneFilters({ offered, folders, address, withFolder = true }: Pick<ActiveFiltersProps, "folders" | "address" | "withFolder"> & { offered: LibraryFacets | undefined }) {
+export function PhoneFilters({ offered, folders, withFolder = true }: Pick<ActiveFiltersProps, "folders" | "withFolder"> & { offered: LibraryFacets | undefined }) {
+  const { pathname } = useLocation();
+  const address = useListAddress();
   const navigate = useNavigate();
-  const go = (search: string) => { void navigate({ search }, { replace: true }); };
+  const go = (search: string) => { void navigate({ pathname, search }, { replace: true }); };
   const tags = (offered?.tags ?? []).map(({ name }) => name).filter((tag) => !address.getAll("tag").includes(tag)).sort();
   const fields = [
     withFolder && folders.length > 1 && (

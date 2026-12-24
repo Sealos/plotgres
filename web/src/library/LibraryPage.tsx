@@ -170,7 +170,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
       <PageHeader title={title} actions={canEdit && view === undefined && !isPersonal && <>{<Button icon="plus" onClick={() => { setAction("create"); }}>New folder</Button>}{menu}</>}>
         <SearchField label="Search the library" value={search} onChange={setSearch} />
       </PageHeader>
-      {!wide && <div className={styles.narrow}><PlaceSelect folders={folders} /><PhoneFilters offered={use(FacetsContext)} folders={folders} address={params} withFolder={false} /></div>}
+      {!wide && <div className={styles.narrow}><PlaceSelect folders={folders} /><PhoneFilters offered={use(FacetsContext)} folders={folders} withFolder={false} /></div>}
       {isPersonal && view === undefined && <p className={styles.note}>Only you and administrators can see what is here. Move something to a folder of the team to share it.</p>}
       {path.length > 1 && view === undefined && (
         <nav aria-label="Folders above" className={styles.path}>
@@ -178,7 +178,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
           <span aria-current="true">{open?.name}</span>
         </nav>
       )}
-      <ActiveFilters facets={facets} folders={folders} address={params} withFolder={false} />
+      <ActiveFilters facets={facets} folders={folders} withFolder={false} />
       <div role="status" className={styles.chosen} data-empty={selected.length === 0 || undefined}>
         {selected.length > 0 && (
           <>

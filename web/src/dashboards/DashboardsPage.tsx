@@ -75,8 +75,8 @@ export function DashboardsPage() {
         )}
       </PageHeader>
       {dashboards.data !== undefined && hasDrafts() && <Suspense><UnlistedDashboards /></Suspense>}
-      {!wide && <PhoneFilters offered={offered} folders={folders} address={params} />}
-      <ActiveFilters facets={facets} folders={folders} address={params} />
+      {!wide && <PhoneFilters offered={offered} folders={folders} />}
+      <ActiveFilters facets={facets} folders={folders} />
       <ResourceView resource={dashboards} loading="Loading the dashboards" failed="The dashboards could not be loaded">
         {({ dashboards: items }) => {
           if (items.length === 0) {

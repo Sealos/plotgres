@@ -88,7 +88,7 @@ export function readFacets(search: URLSearchParams): Facets {
   };
 }
 
-/** The address with one choice more or less. What was typed into the search stays. */
+/** The address with one choice more or less. The one of useListAddress has what was typed into the search. */
 export function withFacet(search: URLSearchParams, name: (typeof facetNames)[number] | "tag", value: string | undefined, chosen = false): string {
   const next = new URLSearchParams(search);
   if (name === "folder" || ["archive", "others"].includes(next.get("view") ?? "")) {
