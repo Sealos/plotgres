@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSummary } from "../api/types";
 import { accessNames } from "../connections/access";
-import { OwnProof, proofErrorFields, proofRequired } from "../secondFactor/OwnProof";
+import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
 import { type Role } from "../shell/navigation";
 import { CopyField } from "../sharing/CopyField";
@@ -17,7 +17,7 @@ const fieldOf = { invalid_name: "name", invalid_scopes: "scopes", invalid_expire
 export const chosenScopes = (values: FormData): Scope[] => scopes.map(({ value }) => value).filter((scope) => values.has(scope));
 
 export function validateToken(values: FormData) {
-  const problems = requireFields(values, { ...(values.has("name") ? { name: "Enter a name." } : {}), ...(values.has("password") ? proofRequired(values.has("code")) : {}) });
+  const problems = requireFields(values, { ...(values.has("name") ? { name: "Enter a name." } : {}), ...proofRequired(values) });
   return chosenScopes(values).length === 0 ? { ...problems, scopes: "Choose what the token may be used for." } : problems;
 }
 
@@ -55,7 +55,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, needsCode, onCr
         method: "POST",
         body: {
           name: textOf(values, "name"), scopes: chosenScopes(values), expires_in_days: Number(textOf(values, "expires")),
-          ...(needsPassword ? { password: textOf(values, "password"), ...(needsCode ? { code: textOf(values, "code") } : {}) } : {}),
+          ...proofOf(values),
         },
       }));
     } catch (error) {
@@ -99,7 +99,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, needsCode, conne
           grants: connections
             .map(({ id }) => ({ connection_id: id, access: textOf(values, `access-${id}`) }))
             .filter(({ access }) => access !== "none"),
-          ...(needsPassword ? { password: textOf(values, "password"), ...(needsCode ? { code: textOf(values, "code") } : {}) } : {}),
+          ...proofOf(values),
         },
       }));
     } catch (error) {

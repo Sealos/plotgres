@@ -70,6 +70,36 @@ it("asks for a code too from somebody with a second factor", async () => {
   expect(goTo).not.toHaveBeenCalled();
 });
 
+it("shows the field for a code when the second factor was set up after the page was loaded", async () => {
+  const refusals = ["second_factor_required", "code_used"];
+  const { sent } = open({
+    "POST /api/oauth/agree": () => {
+      const code = refusals.shift();
+      return code === undefined ? Response.json({ url: "https://claude.ai/callback?code=c" }) : Response.json({ error: { code, message: `Refused: ${code}` } }, { status: 403 });
+    },
+  });
+  await screen.findByText("claude.ai");
+  expect(screen.queryByLabelText("Code from your authenticator app")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Your password in Plotgres", { selector: "input" }), { target: { value: "a long password" } });
+  press("Connect");
+  const field = await screen.findByLabelText("Code from your authenticator app");
+  expect(screen.getAllByText("Refused: second_factor_required")).toHaveLength(1);
+  await waitFor(() => { expect(document.activeElement).toBe(field); });
+  // It stays when the error goes, and is asked for from now on.
+  fireEvent.input(field, { target: { value: "1" } });
+  expect(screen.queryByText("Refused: second_factor_required")).toBeNull();
+  fireEvent.input(field, { target: { value: "" } });
+  press("Connect");
+  expect(await screen.findByText("Enter a code.")).toBeDefined();
+  fireEvent.input(field, { target: { value: "123456" } });
+  press("Connect");
+  expect(await screen.findByText("Refused: code_used")).toBeDefined();
+  fireEvent.input(field, { target: { value: "654321" } });
+  press("Connect");
+  await waitFor(() => { expect(goTo).toHaveBeenCalledWith("https://claude.ai/callback?code=c"); });
+  expect(sent("POST /api/oauth/agree").map((body) => (body as { code?: string }).code)).toEqual([undefined, "123456", "654321"]);
+});
+
 it("goes back without anything when somebody does not want it", async () => {
   const { sent } = open({});
   await screen.findByText("claude.ai");

@@ -157,7 +157,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	)
 	codeRefused := false
 	if err == nil {
-		passed, err = s.passSecondFactor(ctx, user, passwordHash, input.Code, func(pgx.Tx) error { return nil })
+		passed, err = s.passSecondFactor(ctx, user, passwordHash, input.Code, false, func(pgx.Tx) error { return nil })
 		codeRefused = refusesCode(err)
 		if errors.Is(err, errChangedMeanwhile) {
 			err = errInvalidCredentials // As createSession says it.

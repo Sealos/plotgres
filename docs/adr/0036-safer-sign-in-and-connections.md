@@ -20,7 +20,7 @@ A password that leaks opens an account of Plotgres, and with it the databases be
 
 **The secret** is stored encrypted with the encryption key, bound to the user. Someone who can write to the database cannot give the secret of one account to another. After a change of the key, the next sign-in encrypts it again.
 
-**A code works once.** The period of the last code is stored, and only later ones count. Two sign-ins at the same time wait for each other at the row of the user.
+**A code works once.** The period of the last code is stored, and only later ones count. Two sign-ins at the same time wait for each other at the row of the user. Someone who signs in and is asked again a moment later, for example to allow an application, often enters the same code. With a session, the answer says that it was used, and it is neither counted as a wrong code nor in the activity log. At the sign-in it is a wrong code like every other: the answer must not say that it was right, and somebody else can have seen it.
 
 **Attempts are counted for each user in the database**, besides the limits of ADR 7. Only someone who knows the password gets this far, so stopping them cannot lock out a stranger's victim. From the fifth wrong code in a row, each one stops further codes, first for a minute, then twice as long each time, up to an hour. That leaves about 24 guesses a day, each with a chance of 3 in a million. Every wrong code is in the activity log, with a sentence of its own, because it means that somebody has the password. So is each right password without a code, which is also the first step of every sign-in with a second factor: without a sign-in after it, somebody went no further.
 

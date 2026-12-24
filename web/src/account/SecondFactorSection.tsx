@@ -5,10 +5,10 @@ import type { OwnSignIn, SecondFactorSetup } from "../api/types";
 import { PageSection } from "../app/PageSection";
 import { exactTime } from "../app/time";
 import { AppSetup } from "../secondFactor/AppSetup";
-import { OwnProof, proofErrorFields, proofRequired } from "../secondFactor/OwnProof";
+import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { RecoveryCodes } from "../secondFactor/RecoveryCodes";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, requireFields, textOf, useToast } from "../ui";
+import { Button, Dialog, Form, type FormErrors, requireFields, useToast } from "../ui";
 import styles from "./AccountPage.module.css";
 
 const path = "/api/account/second-factor";
@@ -55,7 +55,7 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
 
 function Proof({ withCode, submit, label, danger = false, onDone }: {
   withCode: boolean;
-  submit: (body: { password: string; code: string }) => Promise<void>;
+  submit: (body: object) => Promise<void>;
   label: string;
   danger?: boolean;
   onDone?: () => void;
@@ -66,7 +66,7 @@ function Proof({ withCode, submit, label, danger = false, onDone }: {
   async function send(values: FormData) {
     setPending(true);
     try {
-      await submit({ password: textOf(values, "password"), code: withCode ? textOf(values, "code") : "" });
+      await submit(proofOf(values));
       onDone?.();
     } catch (error) {
       setErrors(toFormErrors(error, proofErrorFields));
@@ -78,7 +78,7 @@ function Proof({ withCode, submit, label, danger = false, onDone }: {
     <Form
       pending={pending}
       errors={errors}
-      validate={(values) => requireFields(values, proofRequired(withCode))}
+      validate={(values) => requireFields(values, proofRequired(values))}
       onSubmit={(values) => { void send(values); }}
     >
       <OwnProof label="Your password" needsCode={withCode} autoFocus />

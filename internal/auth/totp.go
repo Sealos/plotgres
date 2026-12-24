@@ -51,6 +51,12 @@ func matchCode(secret []byte, code string, now time.Time, last int64) (period in
 	return 0, false
 }
 
+// wasUsed reports whether a code would still count, had it or a later one not been used already.
+func wasUsed(secret []byte, code string, now time.Time, last int64) bool {
+	period, ok := matchCode(secret, code, now, 0)
+	return ok && period <= last
+}
+
 func newCodeSecret() []byte {
 	secret := make([]byte, codeSecretLength)
 	_, _ = rand.Read(secret) // It never fails.
