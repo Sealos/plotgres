@@ -14,10 +14,12 @@ import styles from "./activity.module.css";
 /** Why there is no SQL. Whoever may see it depends on the access, also for administrators whose role just changed. */
 const hidden = "The SQL is hidden, because your access does not allow you to see it.";
 /** Visitors can run very many queries, so the history does not repeat their SQL. */
-const ofVisitor = ({ question, question_version }: HistoryEntry) =>
-  question === null || typeof question_version !== "number"
-    ? "A visitor with a public link ran it. The history does not keep the SQL of visitors."
-    : `A visitor with a public link ran it. The history does not keep the SQL of visitors: it is that of version ${String(question_version)} of the question.`;
+const ofVisitor = ({ question, question_version, embedded }: HistoryEntry) => {
+  const who = embedded === true ? "A visitor of another site" : "A visitor with a public link";
+  return question === null || typeof question_version !== "number"
+    ? `${who} ran it. The history does not keep the SQL of visitors.`
+    : `${who} ran it. The history does not keep the SQL of visitors: it is that of version ${String(question_version)} of the question.`;
+};
 
 /** Who ran a query. A service token is no person. */
 export const whoRan = ({ user, token }: HistoryEntry) => user?.name ?? `the service token ${token?.name ?? ""}`;
@@ -63,7 +65,7 @@ export function QueryTable({ label, entries, columns, empty }: QueryTableProps) 
   );
 }
 
-function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, for_list: isForList }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
+function QueryCell({ entry: { sql, user, token, connection, question, started_at, scheduled, public: isPublic, embedded, for_list: isForList }, onOpen }: { entry: HistoryEntry; onOpen: () => void }) {
   const query = sql === null ? undefined : withoutExplain(sql);
   return (
     <>
@@ -72,7 +74,7 @@ function QueryCell({ entry: { sql, user, token, connection, question, started_at
       </button>
       {query?.explained === true && <Badge>Plan</Badge>}
       {scheduled === true && <Badge>Scheduled</Badge>}
-      {isPublic === true && <Badge>Public link</Badge>}
+      {isPublic === true && <Badge>{embedded === true ? "Other site" : "Public link"}</Badge>}
       {isForList === true && <Badge>List of values</Badge>}
       {token != null && <Badge>Token {token.name}</Badge>}
       {question !== null && <span className={styles.detail}>{question.name}</span>}

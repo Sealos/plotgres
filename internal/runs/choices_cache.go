@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/results"
 	"github.com/Sealos/plotgres/internal/server"
@@ -66,9 +66,9 @@ func newListCache() *listCache {
 // same values and the same settings of the connection. The type decides which values fit.
 func listKey(user server.User, c query.Connection, j job, l *loadedList, p parameters.Parameter) string {
 	hash := sha256.New()
-	password := c.Target.Password.Reveal()
-	c.Target.Password = config.Secret{}
-	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %q %q %d %t", user.Principal(), identityOf(user), c, password, j.kind, l.value, l.label, p.Type, l.limit, l.byPlace)
+	target := c.Target.Fingerprint() // It has the secrets, which are not printed.
+	c.Target = pgdial.Target{}
+	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %q %q %d %t", user.Principal(), identityOf(user), c, target, j.kind, l.value, l.label, p.Type, l.limit, l.byPlace)
 	if l.wanted != nil {
 		_, _ = fmt.Fprintf(hash, " wanted %q", l.wanted)
 	}

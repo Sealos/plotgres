@@ -143,7 +143,7 @@ function WhyRole({ user, providerName }: { user: UserAccount; providerName: (id:
   }
   if (held) {
     return forGood
-      ? `A group at ${providerName(held)} gave this role, but Plotgres cannot read the groups of that account any more. No sign-in ends it. It stays until you give them another role, or remove the group in the settings.${before}`
+      ? `A group at ${providerName(held)} gave this role, but Plotgres cannot read the groups of that account any more. No sign-in ends it. It stays until you give them another role, or remove the group from the list of groups.${before}`
       : `A group at ${providerName(held)} gave this role, and has not been confirmed since. It stays until they sign in there again, or you give them another role, so that nobody gets a higher role by signing in another way.${before}`;
   }
   // A lower role is held after another sign-in: see docs/adr/0024-groups-of-providers.md.
@@ -154,7 +154,7 @@ function WhyRole({ user, providerName }: { user: UserAccount; providerName: (id:
   return `It comes from the group ${groups.map((group) => describeGroup(group, providerName)).join(", ")}, so it cannot be changed here. ${end}${before}`;
 }
 
-type Action = "link" | "invite" | "sessions" | "deactivate" | "connect";
+type Action = "link" | "invite" | "sessions" | "factor" | "deactivate" | "connect";
 
 function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsProps) {
   const { api } = useSession();
@@ -241,6 +241,17 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
         toast("success", `${name} was signed out everywhere.`);
       },
     },
+    factor: {
+      title: `Reset the second factor of ${name}?`,
+      confirm: "Reset second factor",
+      failed: `The second factor of ${name} was not reset.`,
+      text: `They are signed out everywhere, and their password alone opens the account until they set up an app again. Make sure that it is really ${name} who asks, for example by calling them.`,
+      run: async () => {
+        await api.request(`/api/users/${id}/second-factor`, { method: "DELETE" });
+        toast("success", `${name} has no second factor any more.`);
+        onOutdated();
+      },
+    },
     deactivate: {
       title: `Deactivate ${name}?`,
       confirm: "Deactivate",
@@ -323,7 +334,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
               ? "This user is not connected to a provider yet. That happens when they sign in through one that confirms their email."
               : `This user cannot sign in, because no provider that is set up is connected to them.${user.can_allow_email ? " You can allow that their email connects them." : ""}`
             : hasPassword
-            ? "This user can sign in."
+            ? `This user can sign in${user.has_second_factor === true ? ", with their password and a code from an app" : ""}.`
             : "This user has not chosen a password yet. A link works for 24 hours, and until you change the email or the role. If it is lost or does not work, make a new one."
           : user.group_account === "ended"
           ? "This user had an account only because of a group at a sign-in provider, and is in none any more. If they come back to one, they can sign in again. To prevent that, choose Deactivate."
@@ -337,6 +348,7 @@ function SignInSection({ user, onChanged, onOutdated, onRefused }: UserSettingsP
             {passwords && <Button icon="key" onClick={ask("link")}>{hasPassword ? "Reset password" : hasIdentity ? "Make a password link" : "Make a new link"}</Button>}
             {canInvite && <Button onClick={ask("invite")}>Send an invitation</Button>}
             {(hasPassword || connected.length > 0) && <Button onClick={ask("sessions")}>End all sessions</Button>}
+            {user.has_second_factor === true && <Button onClick={ask("factor")}>Reset second factor</Button>}
             {user.can_allow_email && <Button icon="link" onClick={ask("connect")}>Allow connecting by email</Button>}
             <Button variant="danger" onClick={ask("deactivate")}>Deactivate</Button>
           </>

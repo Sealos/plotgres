@@ -9,6 +9,7 @@ import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { useRetry } from "../app/useRetry";
 import { listsOfDashboard } from "../lists/load";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { ReportsDialog } from "../reports/ReportsDialog";
@@ -25,34 +26,48 @@ import { Badge, Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, us
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
+import { DashboardTabs } from "./DashboardTabs";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
 import { givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { FullScreen } from "./FullScreen";
+import { cardsOn, tabFor, tabParameter, toEditedTabs, withTab } from "./tabs";
 import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
-import { sameValues } from "./values";
+import { useLastGood } from "./useLastGood";
+import { enterFullScreen, useFullScreen } from "./useFullScreen";
+import { sameValues, summaryOf } from "./values";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
 
-/** /dashboards/:id and /dashboards/:id/edit, which share the answers they already have. */
+/** /dashboards/:id, /dashboards/:id/edit and /dashboards/:id/screen, which share the answers they already have. */
 export function DashboardPage() {
   const { id = "", mode } = useParams();
   const dashboard = useResource<Dashboard>(`/api/dashboards/${encodeURIComponent(id)}`);
+  const isScreen = mode === "screen";
+  const navigate = usePageNavigate();
+  const { search } = useLocation();
+  // Here, so that it also works while the dashboard cannot be shown.
+  const leave = () => { void navigate(`/dashboards/${id}${search}`, { replace: true }); };
+  useFullScreen(isScreen, leave);
+  // Nobody stands beside a computer at the wall that started before the server.
+  useRetry(isScreen && dashboard.data === undefined && dashboard.error !== undefined && dashboard.error.status !== 404, dashboard.reload);
   usePageTitle(dashboard.data?.name ?? "Dashboard");
-  if (mode !== undefined && mode !== "edit") {
+  if (mode !== undefined && mode !== "edit" && !isScreen) {
     return <NotFoundPage />;
   }
   return (
     <ResourceView
-      resource={dashboard}
+      // The full screen says itself what is wrong, beside the numbers that it still has.
+      resource={isScreen && dashboard.data !== undefined ? { ...dashboard, error: undefined } : dashboard}
       loading="Loading the dashboard"
       failed="The dashboard could not be loaded"
       back={{ to: "/dashboards", label: "Go to the dashboards" }}
       missing={<UnsavedDashboard key={id} id={id} />}
     >
-      {(data) => <OpenDashboard key={data.id} dashboard={data} resource={dashboard} editing={mode === "edit"} />}
+      {(data) => <OpenDashboard key={data.id} dashboard={data} resource={dashboard} editing={mode === "edit"} onLeaveScreen={isScreen ? leave : undefined} />}
     </ResourceView>
   );
 }
@@ -111,10 +126,13 @@ function OpenDashboard({
   dashboard,
   resource,
   editing,
+  onLeaveScreen,
 }: {
   dashboard: Dashboard;
   resource: Resource<Dashboard>;
   editing: boolean;
+  /** There while it fills the screen. */
+  onLeaveScreen: (() => void) | undefined;
 }) {
   const { api, user } = useSession();
   const navigate = usePageNavigate();
@@ -142,28 +160,51 @@ function OpenDashboard({
 
   const loadList = useMemo(() => listsOfDashboard(api, dashboard.id, dashboard.filters), [api, dashboard]);
 
-  const jobs = useMemo(() => jobsOf(dashboard, values), [dashboard, values]);
+  const tabs = useMemo(() => toEditedTabs(dashboard.tabs), [dashboard]);
+  const tab = tabFor(tabs, address.get(tabParameter))?.key;
+  const onTab = useMemo(() => cardsOn(dashboard.cards, tab), [dashboard, tab]);
+  /** The saved cards that the editor shows, whose tab can be another one by now. */
+  const [edited, setEdited] = useState<ReadonlySet<string>>();
+  if (!editing && edited !== undefined) {
+    setEdited(undefined); // The next editor can open with another tab.
+  }
+  const allJobs = useMemo(() => jobsOf(dashboard, values), [dashboard, values]);
+  /** Only what is on the screen asks the database. */
+  const jobs = useMemo(() => {
+    const shown = (editing ? edited : undefined) ?? new Set(onTab.map(({ id }) => id));
+    return allJobs.filter(({ key }) => shown.has(key));
+  }, [allJobs, editing, edited, onTab]);
+  const latestRuns = useRef(runs);
+  useEffect(() => { latestRuns.current = runs; }, [runs]);
   /** What ran last. */
   const started = useRef<{ dashboard: Dashboard; jobs: readonly CardJob[] }>(undefined);
   useEffect(() => () => { started.current = undefined; }, []);
   useEffect(() => {
-    const last = started.current;
-    started.current = { dashboard, jobs };
+    const last = started.current?.dashboard === dashboard ? started.current.jobs : [];
+    started.current = { dashboard, jobs: [...last.filter(({ key }) => !jobs.some((job) => job.key === key)), ...jobs] };
     // All of them each time the dashboard arrives, also after a refresh, so that cards that
-    // others added or whose questions changed are right. Otherwise those with other values.
-    const due = last?.dashboard === dashboard
-      ? jobs.filter(({ key, values: next }) => !sameValues(last.jobs.find((job) => job.key === key)?.values, next))
-      : jobs;
+    // others added or whose questions changed are right. Otherwise those with other values, and those of
+    // a tab that was not open since.
+    const due = jobs.filter(({ key, values: next }) => {
+      const before = last.find((job) => job.key === key);
+      return before === undefined || !sameValues(before.values, next);
+    });
     if (due.length > 0) {
       start(due);
     }
   }, [dashboard, jobs, start]);
-  // Such as those that were added and then discarded, or that this person may not see any more.
+  // Such as those that were added and then discarded, or that this person may not see any more. Those on
+  // other tabs stop too, unless they have their answer already.
   useEffect(() => {
     if (!editing) {
-      stop((key) => !jobs.some((job) => job.key === key));
+      const isGone = (key: string) => !allJobs.some((job) => job.key === key) ||
+        (latestRuns.current.get(key)?.refreshing === true && !jobs.some((job) => job.key === key));
+      stop(isGone);
+      if (started.current !== undefined) {
+        started.current = { ...started.current, jobs: started.current.jobs.filter(({ key }) => !isGone(key)) };
+      }
     }
-  }, [jobs, editing, stop]);
+  }, [allJobs, jobs, editing, stop]);
 
   // Someone changed the dashboard since this page loaded it. Loading it again helps only once.
   const isOld = [...runs.values()].some(({ execution, refreshing: again, version }) =>
@@ -177,6 +218,14 @@ function OpenDashboard({
     }
   }, [isOld, dashboard.version, reload]);
 
+  // Each tab has numbers of its own age. Those of the others do not run.
+  const [finished, setFinished] = useState<{ last?: number; onTabs: ReadonlyMap<string | undefined, number> }>({ onTabs: new Map() });
+  if (finishedAt !== undefined && finished.last !== finishedAt) {
+    setFinished({ last: finishedAt, onTabs: new Map(finished.onTabs).set(tab, finishedAt) });
+  }
+  const updatedAt = finished.onTabs.get(tab);
+  const good = useLastGood(runs, finishedAt);
+
   /** Once a card took long, also when its stored result was made, the button stays. */
   const [isExpensive, setIsExpensive] = useState(false);
   if (!isExpensive && [...runs.values()].some(({ execution }) => "duration" in execution && (execution.duration ?? 0) > expensiveAfter)) {
@@ -185,7 +234,7 @@ function OpenDashboard({
 
   const refreshing = running || resource.loading;
   /** When the oldest of the stored results on the screen ran. */
-  const oldest = dashboard.cards.flatMap(({ id }) => runs.get(id)?.stored?.at ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const oldest = onTab.flatMap(({ id }) => runs.get(id)?.stored?.at ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   useAutoRefresh({
     seconds: editing ? null : dashboard.refresh_seconds,
     busy: refreshing,
@@ -197,9 +246,15 @@ function OpenDashboard({
     refresh.current?.focus(); // The button that was pressed goes away.
   };
 
+  const showFullScreen = () => {
+    enterFullScreen();
+    // Replaced, as when it is left, so that Back leads to what was before the dashboard.
+    void navigate(`${path}/screen${search}`, { replace: true });
+  };
   useShortcuts({
+    f: editing || onLeaveScreen !== undefined || dashboard.cards.length === 0 ? undefined : showFullScreen,
     r: editing || resource.loading ? undefined : resource.reload,
-    e: editing || !canEdit ? undefined : () => { void navigate(`${path}/edit${search}`); },
+    e: editing || onLeaveScreen !== undefined || !canEdit ? undefined : () => { void navigate(`${path}/edit${search}`); },
   });
 
   if (editing) {
@@ -221,9 +276,44 @@ function OpenDashboard({
           onSaved={resource.replace}
           onGone={resource.reload}
           isPublic={sharing.data?.public === true}
-          onClose={() => navigate(path + search)}
+          isEmbedded={sharing.data?.embedded === true}
+          tab={tab}
+          onShow={setEdited}
+          onClose={(open) => {
+            const next = withTab(address, open).toString();
+            return navigate(path + (next === "" ? "" : `?${next}`));
+          }}
         />
       </Suspense>
+    );
+  }
+
+  const shownRuns = onLeaveScreen === undefined ? runs : good.runs;
+  const view = onTab.length === 0 ? (
+    <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
+  ) : (
+    <DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
+  );
+  const content = tab === undefined ? view : (
+    // Replaced, because the arrow keys open one tab after the other.
+    <DashboardTabs tabs={tabs} selected={tab} onSelect={(next) => { setAddress(withTab(address, next), { replace: true, preventScrollReset: true }); }}>
+      {view}
+    </DashboardTabs>
+  );
+  if (onLeaveScreen !== undefined) {
+    return (
+      <FullScreen
+        name={dashboard.name}
+        filters={summaryOf(fields, values)}
+        updatedAt={updatedAt}
+        failed={onTab.flatMap(({ id }) => good.failed.get(id) ?? [])}
+        seconds={dashboard.refresh_seconds}
+        error={resource.error}
+        reload={resource.reload}
+        onLeave={onLeaveScreen}
+      >
+        {content}
+      </FullScreen>
     );
   }
 
@@ -236,7 +326,8 @@ function OpenDashboard({
         status={
           <span className={styles.updated}>
             {sharing.data?.public === true && <><Badge tone="warning">Public</Badge> </>}
-            {refreshing ? "Refreshing" : finishedAt !== undefined && `Updated ${clock.format(finishedAt)}`}
+            {sharing.data?.embedded === true && <><Badge tone="warning">In another site</Badge> </>}
+            {refreshing ? "Refreshing" : updatedAt !== undefined && `Updated ${clock.format(updatedAt)}`}
             {/* A phone has no room for it, and each card says it too. */}
             {wide && !refreshing && oldest !== undefined && `, oldest result ${withinSentence(describeAge(oldest))}`}
           </span>
@@ -266,6 +357,7 @@ function OpenDashboard({
             >
               {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
               <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
+              {dashboard.cards.length > 0 && <MenuItem onSelect={showFullScreen}>Full screen</MenuItem>}
               <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>
@@ -288,15 +380,15 @@ function OpenDashboard({
               values={values}
               expensive={isExpensive}
               loadList={loadList}
-              hints={hintsFor(fields, values, periodsOf(dashboard.cards, (index) => {
-                const run = runs.get(dashboard.cards[index]?.id ?? "");
+              hints={hintsFor(fields, values, periodsOf(onTab, (index) => {
+                const run = runs.get(onTab[index]?.id ?? "");
                 return run?.outdated === true ? undefined : run?.periods;
               }))}
               // Not replaced, so that Back returns to the values before.
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />
           )}
-          <DashboardView cards={dashboard.cards} runs={runs} filters={dashboard.filters} values={values} ask={dashboard.ask} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
+          {content}
         </div>
       )}
       {dialogs}

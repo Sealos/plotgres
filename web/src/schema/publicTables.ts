@@ -7,7 +7,7 @@ import { useResource } from "../api/useResource";
 import { useRepeat } from "../dashboards/useRepeat";
 
 /** Why Plotgres cannot tell all tables that a question reads. Empty if it can. */
-export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many" | "parts" | "stored";
+export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many" | "parts" | "connection" | "stored";
 
 /** A question on a dashboard with public links, or the list of one of its filters. The names are null for someone who may not see them. */
 export interface PublicPlace {
@@ -16,6 +16,8 @@ export interface PublicPlace {
   question: Named | null;
   list?: { filter: string | null; from: "column" | "question" };
   links: number;
+  /** It is no public link: another site shows the dashboard, and signs whose rows each visitor sees. */
+  embedded?: boolean;
   /** Nobody can open these links now, and that can change without a new one. */
   paused: boolean;
   doubt: Doubt;
@@ -28,8 +30,12 @@ export interface PublicTablesAnswer {
   places: readonly PublicPlace[];
 }
 
-/** What is known about one table. "maybe" means that some question can read it without a trace, and "unknown" that the answer is on its way. */
-export type PublicStatus = "yes" | "maybe" | "unknown" | "no";
+/**
+ * What is known about one table. "embedded" means that no public link reads it, but another site shows some of it, and
+ * "embedded-maybe" that a public link can read it besides, without a trace. "maybe" means only that, "maybe-embedded" the same of
+ * another site, and "unknown" that the answer is on its way.
+ */
+export type PublicStatus = "yes" | "embedded-maybe" | "embedded" | "maybe" | "maybe-embedded" | "unknown" | "no";
 
 /** Which tables of a connection public links read. */
 export interface PublicTables {
@@ -41,8 +47,12 @@ export interface PublicTables {
   statusOf: (schema: string, name: string) => PublicStatus;
   /** The places that are known to read a table, also those that are paused. */
   placesOf: (schema: string, name: string) => readonly PublicPlace[];
-  /** Those that work now and can read more than what is known. */
+  /** Those with public links that work now, and can read more than what is known. */
   doubtful: readonly PublicPlace[];
+  /** The same for other sites. */
+  doubtfulEmbeds: readonly PublicPlace[];
+  /** Whether other sites show something of the connection. */
+  isEmbedded: boolean;
 }
 
 const keyOf = (schema: string, name: string) => `${schema}\0${name}`;
@@ -52,7 +62,9 @@ export function toPublicTables(answer: PublicTablesAnswer | undefined, error: st
   const known = new Map((answer?.tables ?? []).map(({ schema, name, places }) => [
     keyOf(schema, name), places.flatMap((index) => answer?.places[index] ?? []),
   ]));
-  const doubtful = (answer?.places ?? []).filter(({ doubt, paused }) => doubt !== "" && !paused);
+  const inDoubt = (answer?.places ?? []).filter(({ doubt, paused }) => doubt !== "" && !paused);
+  const doubtful = inDoubt.filter(({ embedded }) => embedded !== true);
+  const doubtfulEmbeds = inDoubt.filter(({ embedded }) => embedded === true);
   const placesOf = (schema: string, name: string) => known.get(keyOf(schema, name)) ?? [];
   // An answer from before does not say how it is now.
   const state = error !== undefined ? "failed" : answer === undefined || isOld ? "loading" : "known";
@@ -61,13 +73,18 @@ export function toPublicTables(answer: PublicTablesAnswer | undefined, error: st
     error,
     retry,
     statusOf: (schema, name) => {
-      if (placesOf(schema, name).some(({ paused }) => !paused)) {
-        return "yes";
+      const working = placesOf(schema, name).filter(({ paused }) => !paused);
+      const maybe = state === "failed" || doubtful.length > 0;
+      if (working.length > 0) {
+        // That another site shows it says nothing about public links.
+        return working.some(({ embedded }) => embedded !== true) ? "yes" : maybe ? "embedded-maybe" : "embedded";
       }
-      return state === "failed" || doubtful.length > 0 ? "maybe" : state === "loading" ? "unknown" : "no";
+      return maybe ? "maybe" : doubtfulEmbeds.length > 0 ? "maybe-embedded" : state === "loading" ? "unknown" : "no";
     },
     placesOf,
     doubtful,
+    doubtfulEmbeds,
+    isEmbedded: (answer?.places ?? []).some(({ embedded, paused }) => embedded === true && !paused),
   };
 }
 
@@ -77,7 +94,7 @@ const outdatedAfter = 10_000;
 const repeatedAfter = 300;
 
 /** What can make a table public, or end that. */
-const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|connections|schedules|users|groups|group-settings)(?:\/|$)/;
+const changing = /^\/api\/(?:questions|dashboards|library|share-links|sharing|embedding|connections|schedules|users|groups|people-groups|group-settings)(?:\/|$)/;
 /** What only reads, although it is no GET. */
 const reading = /\/(?:run|export|choices|preview|json-keys|refresh|test|check|sql|cancel)$/;
 
@@ -153,12 +170,42 @@ export function explainDoubt(doubt: Doubt, functions: readonly string[] = []): s
       return "reads more tables than can be listed";
     case "parts":
       return "has optional parts in its SQL that Plotgres could not look at";
+    case "connection":
+      return "runs on another connection. An SSH tunnel leads to one of the two, so Plotgres cannot tell whether both are the same database";
     case "stored":
       return "shows a stored result, and Plotgres does not know all tables of that until the next run";
   }
 }
 
-export const statusWords: Record<"yes" | "maybe", string> = {
+/** Whether people without an account are known to see something of a table. */
+export const isShown = (status: PublicStatus | undefined) => status === "yes" || status === "embedded" || status === "embedded-maybe";
+
+/** What a schema that is closed says for its tables. The doubt of one stays beside what is known of another one. */
+export function statusOfAll(all: readonly PublicStatus[]): PublicStatus {
+  if (all.includes("yes")) {
+    return "yes";
+  }
+  const maybe = all.includes("maybe") || all.includes("embedded-maybe");
+  if (all.some(isShown)) {
+    return maybe ? "embedded-maybe" : "embedded";
+  }
+  return maybe ? "maybe" : all.includes("maybe-embedded") ? "maybe-embedded" : "no";
+}
+
+type Marked = Exclude<PublicStatus, "unknown" | "no">;
+
+export const statusWords: Record<Marked, string> = {
   yes: "used by a public link",
+  "embedded-maybe": "used in a dashboard of another site, and may be used by a public link",
+  embedded: "used in a dashboard of another site",
   maybe: "may be used by a public link",
+  "maybe-embedded": "may be used in a dashboard of another site",
+};
+
+export const schemaWords: Record<Marked, string> = {
+  yes: "has tables used by public links",
+  "embedded-maybe": "has tables used in dashboards of another site, and tables that may be used by public links",
+  embedded: "has tables used in dashboards of another site",
+  maybe: "has tables that may be used by public links",
+  "maybe-embedded": "has tables that may be used in dashboards of another site",
 };

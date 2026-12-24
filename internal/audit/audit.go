@@ -20,10 +20,13 @@ type Action string
 // The values are stored in the metadata database. Each one also needs a kind below,
 // and words in web/src/activity/audit.ts.
 const (
-	SignedIn      Action = "signed_in"
-	SignInFailed  Action = "sign_in_failed"
-	SignedOut     Action = "signed_out"
-	SessionsEnded Action = "sessions_ended"
+	SignedIn     Action = "signed_in"
+	SignInFailed Action = "sign_in_failed"
+	SignedOut    Action = "signed_out"
+	// SecondFactorAsked is for a right password that is not enough. It is a part of every sign-in with a
+	// second factor. Without a sign-in after it, somebody has the password and nothing else.
+	SecondFactorAsked Action = "second_factor_asked"
+	SessionsEnded     Action = "sessions_ended"
 
 	// AccountStarted is for someone who got an account by signing in through a provider.
 	AccountStarted  Action = "account_started"
@@ -42,6 +45,13 @@ const (
 	PasswordReset       Action = "password_reset"       // removed by an administrator
 	PasswordChosen      Action = "password_chosen"      // with a link
 
+	// These are about the second factor for a password. An administrator resets that of others.
+	SecondFactorAdded     Action = "second_factor_added"
+	SecondFactorRemoved   Action = "second_factor_removed"
+	SecondFactorReset     Action = "second_factor_reset"
+	RecoveryCodeUsed      Action = "recovery_code_used"
+	SignInSettingsChanged Action = "sign_in_settings_changed"
+
 	AccessGranted Action = "access_granted"
 	AccessRemoved Action = "access_removed"
 
@@ -59,6 +69,14 @@ const (
 	// GroupAccountEnded is for someone who had an account only because of a group.
 	GroupAccountEnded    Action = "group_account_ended"
 	GroupAccountReturned Action = "group_account_returned"
+
+	// These are about groups that administrators make in Plotgres. The last two are about a person.
+	PeopleGroupCreated       Action = "people_group_created"
+	PeopleGroupRenamed       Action = "people_group_renamed"
+	PeopleGroupDeleted       Action = "people_group_deleted"
+	PeopleGroupAccessChanged Action = "people_group_access_changed"
+	PeopleGroupMemberAdded   Action = "people_group_member_added"
+	PeopleGroupMemberRemoved Action = "people_group_member_removed"
 
 	ScheduleCreated    Action = "schedule_created"
 	ScheduleChanged    Action = "schedule_changed"
@@ -93,11 +111,24 @@ const (
 	SlackChanged      Action = "slack_changed"
 	SlackDisconnected Action = "slack_disconnected"
 
+	// These are about an address for Microsoft Teams or another program.
+	WebhookCreated Action = "webhook_created"
+	WebhookChanged Action = "webhook_changed"
+	WebhookDeleted Action = "webhook_deleted"
+
 	PublicLinksChanged Action = "public_links_changed" // whether there are any, and which sites may show them
 	ShareLinkCreated   Action = "share_link_created"
 	ShareLinkRevoked   Action = "share_link_revoked"
 	// PublicDashboardChanged is for a dashboard that has a public link.
 	PublicDashboardChanged Action = "public_dashboard_changed"
+
+	EmbeddingChanged Action = "embedding_changed" // whether other sites can show dashboards with signed tokens
+	EmbedKeyCreated  Action = "embed_key_created"
+	EmbedKeyDeleted  Action = "embed_key_deleted"
+	EmbedSaved       Action = "embed_saved"
+	EmbedRemoved     Action = "embed_removed"
+	// EmbeddedDashboardChanged is PublicDashboardChanged for a dashboard with an embed.
+	EmbeddedDashboardChanged Action = "embedded_dashboard_changed"
 
 	APISettingsChanged Action = "api_settings_changed" // whether there are tokens and the MCP server, and for how long
 	TokenCreated       Action = "token_created"
@@ -128,21 +159,25 @@ const (
 
 // kinds group the actions, to filter by them.
 var kinds = map[string][]Action{
-	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded},
+	"sign_in": {SignedIn, SignInFailed, SecondFactorAsked, SignedOut, SessionsEnded, RecoveryCodeUsed, SignInSettingsChanged},
 	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
+		SecondFactorAdded, SecondFactorRemoved, SecondFactorReset, RecoveryCodeUsed, SignInSettingsChanged,
 		AccountStarted, IdentityAdded, IdentityRemoved, GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},
 	"access": {AccessGranted, AccessRemoved, GroupMappingCreated, GroupMappingChanged, GroupMappingDeleted, GroupSettingsChanged, GroupJoined, GroupLeft,
-		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},
+		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned,
+		PeopleGroupCreated, PeopleGroupRenamed, PeopleGroupDeleted, PeopleGroupAccessChanged, PeopleGroupMemberAdded, PeopleGroupMemberRemoved},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
-	"sharing":    {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged},
-	"api":        {APISettingsChanged, TokenCreated, TokenRevoked},
-	"export":     {ResultExported},
-	"deletion":   {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
-	"library":    {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FolderDeleted, TagRenamed},
+	"webhook":    {WebhookCreated, WebhookChanged, WebhookDeleted},
+	"sharing": {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged,
+		EmbeddingChanged, EmbedKeyCreated, EmbedKeyDeleted, EmbedSaved, EmbedRemoved, EmbeddedDashboardChanged},
+	"api":      {APISettingsChanged, TokenCreated, TokenRevoked},
+	"export":   {ResultExported},
+	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
+	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.
@@ -169,7 +204,7 @@ func Question(id, name string) *Target { return &Target{"question", Named{id, na
 // Dashboard is a target.
 func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, name}} }
 
-// Group is a target: a group at a sign-in provider that gives something.
+// Group is a target: a group at a sign-in provider that gives something, or one that was made in Plotgres.
 func Group(id, name string) *Target { return &Target{"group", Named{id, name}} }
 
 // Folder is a target.
@@ -183,6 +218,9 @@ func Alert(id, name string) *Target { return &Target{"alert", Named{id, name}} }
 
 // Report is a target. It has the identifier of its schedule.
 func Report(id, name string) *Target { return &Target{"report", Named{id, name}} }
+
+// Webhook is a target: an address that gets messages.
+func Webhook(id, name string) *Target { return &Target{"webhook", Named{id, name}} }
 
 // Token is a target.
 func Token(id, name string) *Target { return &Target{"token", Named{id, name}} }

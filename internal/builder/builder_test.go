@@ -92,7 +92,7 @@ func field(alias, column string, path ...string) Field {
 }
 
 var (
-	orders       = Source{"orders", "shop", "orders"}
+	orders       = Source{Alias: "orders", Schema: "shop", Table: "orders"}
 	withCustomer = Join{JoinInner, "orders", "customers", "shop", "customers", []string{"customer_id"}, []string{"id"}}
 	withItems    = Join{JoinLeft, "orders", "items", "shop", "items", []string{"id"}, []string{"order_id"}}
 )
@@ -109,7 +109,7 @@ func mustCompile(t *testing.T, c *catalog.Catalog, d Definition) *Query {
 func TestReadableSQL(t *testing.T) {
 	t.Parallel()
 	d := Definition{
-		Source: Source{"o", "shop", "orders"},
+		Source: Source{Alias: "o", Schema: "shop", Table: "orders"},
 		Joins:  []Join{{JoinInner, "o", "c", "shop", "customers", []string{"customer_id"}, []string{"id"}}},
 		Columns: []Column{
 			{Field: field("o", "created_at"), TimeBucket: Month, Label: "month"},
@@ -188,8 +188,9 @@ func TestColumnNames(t *testing.T) {
 	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
 		t.Fatalf("%d cases, %v", len(cases), err)
 	}
+	formulas := []Formula{{"total", []FormulaOperand{value("orders", "id", ""), constant("2", Times)}}}
 	for _, test := range cases {
-		query := mustCompile(t, shop(), Definition{Source: orders, Joins: []Join{withCustomer}, Columns: test.Columns})
+		query := mustCompile(t, shop(), Definition{Source: orders, Joins: []Join{withCustomer}, Formulas: formulas, Columns: test.Columns})
 		equal(t, test.Name, query.Columns, test.Names)
 		var names []string
 		for _, heading := range Headings(Definition{Columns: test.Columns}) {
@@ -244,7 +245,7 @@ func TestSmallSQL(t *testing.T) {
 			"SELECT\n  id,\n  total AS amount\nFROM shop.orders",
 		},
 		"alias is not needed for one table": {
-			Definition{Source: Source{"o", "shop", "orders"}, Columns: []Column{{Field: field("o", "id")}}},
+			Definition{Source: Source{Alias: "o", Schema: "shop", Table: "orders"}, Columns: []Column{{Field: field("o", "id")}}},
 			"SELECT\n  id\nFROM shop.orders",
 		},
 		"count without groups": {
@@ -253,7 +254,7 @@ func TestSmallSQL(t *testing.T) {
 		},
 		"self-join and equal names": {
 			Definition{
-				Source: Source{"customers", "shop", "customers"},
+				Source: Source{Alias: "customers", Schema: "shop", Table: "customers"},
 				Joins: []Join{{JoinLeft, "customers", "Referrer", "shop", "customers",
 					[]string{"referred_by"}, []string{"id"}}},
 				Columns: []Column{{Field: field("customers", "name")}, {Field: field("Referrer", "name")}},
@@ -540,7 +541,7 @@ func TestGuessJoins(t *testing.T) {
 		}},
 	}}
 	guesses := func(schema, name string) (lines []string) {
-		for _, s := range SuggestJoins(c, Definition{Source: Source{name, schema, name}}) {
+		for _, s := range SuggestJoins(c, Definition{Source: Source{Alias: name, Schema: schema, Table: name}}) {
 			equal(t, s.Join.Table+": marked as a guess", s.ForeignKey, "")
 			equal(t, s.Join.Table+": can repeat", s.MultipliesRows, !slices.Contains([]string{"customers", "products", "countries"}, s.Join.Table))
 			lines = append(lines, strings.Join(s.Join.LeftColumns, ",")+" = "+s.Join.Alias+"."+strings.Join(s.Join.RightColumns, ","))
@@ -579,15 +580,15 @@ func TestSuggestJoins(t *testing.T) {
 	}
 	equal(t, "orders", summary(Definition{Source: orders}),
 		[]string{"orders.customer_id = customers.id", "orders.id = items.order_id many"})
-	equal(t, "self-reference", summary(Definition{Source: Source{"customers", "shop", "customers"}}), []string{
+	equal(t, "self-reference", summary(Definition{Source: Source{Alias: "customers", Schema: "shop", Table: "customers"}}), []string{
 		"customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many", "customers.id = orders.customer_id many"})
 	equal(t, "after a join", summary(Definition{Source: orders, Joins: []Join{withCustomer}}), []string{
 		"orders.id = items.order_id many", "customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many"})
 	fromCustomers := Join{JoinLeft, "customers", "orders", "shop", "orders", []string{"id"}, []string{"customer_id"}}
-	equal(t, "after a join against the key", summary(Definition{Source: Source{"customers", "shop", "customers"}, Joins: []Join{fromCustomers}}), []string{
+	equal(t, "after a join against the key", summary(Definition{Source: Source{Alias: "customers", Schema: "shop", Table: "customers"}, Joins: []Join{fromCustomers}}), []string{
 		"customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many", "orders.id = items.order_id many"})
 	referrer := Join{JoinLeft, "customers", "r", "shop", "customers", []string{"referred_by"}, []string{"id"}}
-	equal(t, "after a self-join", summary(Definition{Source: Source{"customers", "shop", "customers"}, Joins: []Join{referrer}}), []string{
+	equal(t, "after a self-join", summary(Definition{Source: Source{Alias: "customers", Schema: "shop", Table: "customers"}, Joins: []Join{referrer}}), []string{
 		"customers.id = customers_2.referred_by many", "customers.id = orders.customer_id many",
 		"r.referred_by = customers_2.id", "r.id = orders.customer_id many"})
 	byOther := withCustomer
@@ -596,7 +597,7 @@ func TestSuggestJoins(t *testing.T) {
 	for _, count := range []int{maxJoins, 100_000} {
 		equal(t, "no more joins allowed", SuggestJoins(c, Definition{Source: orders, Joins: slices.Repeat([]Join{withItems}, count)}), []JoinSuggestion{})
 	}
-	equal(t, "to a table with children", summary(Definition{Source: Source{"visits", "shop", "visits"}}),
+	equal(t, "to a table with children", summary(Definition{Source: Source{Alias: "visits", Schema: "shop", Table: "visits"}}),
 		[]string{"visits.event_id = events.id many"})
 	equal(t, "unknown table", summary(Definition{}), []string(nil))
 }
@@ -634,6 +635,9 @@ func TestDefinitionIsFlat(t *testing.T) {
 			f := fields.Field(i)
 			kind := f.Type
 			switch {
+			case f.Tag.Get("json") == "-" && kind.Kind() == reflect.Pointer: // It is stored with the question that it is.
+			case path+f.Name == "Formulas.Operands": // It has a table of its own.
+				check(path+f.Name+".", kind.Elem(), depth)
 			case f.Anonymous || kind.Kind() == reflect.Struct && depth == 0:
 				check(path+f.Name+".", kind, depth+1)
 			case kind.Kind() == reflect.Slice && kind.Elem().Kind() == reflect.Struct && depth == 0:
@@ -785,7 +789,7 @@ GROUP BY 1`)
 func TestExplain(t *testing.T) {
 	t.Parallel()
 	d := Definition{
-		Source:  Source{"orders", "shop", "orders"},
+		Source:  Source{Alias: "orders", Schema: "shop", Table: "orders"},
 		Columns: []Column{{Aggregate: Count, WindowFunction: RunningTotal}, {Field: field("orders", "gone")}},
 		Filters: []Filter{{Field: field("orders", "total"), Operator: Less, Operands: []string{"x"}}, {Field: field("orders", "total"), Operator: Less}},
 	}
@@ -803,4 +807,52 @@ func TestExplain(t *testing.T) {
 		t.Fatalf("Compile: %v", err)
 	}
 	equal(t, "explanation", problems.Explain(), "The question must have at least one column.")
+}
+
+func TestPreviewOfNothing(t *testing.T) {
+	t.Parallel()
+	for name, table := range map[string][2]string{"empty": {}, "only a schema": {"shop", ""}, "only a table": {"", "orders"}, "gone": {"shop", "gone"}, "of PostgreSQL": {"pg_catalog", "pg_authid"}} {
+		_, err := Preview(shop(), table[0], table[1], 10)
+		var problems Errors
+		if !errors.As(err, &problems) || len(problems) != 1 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A condition that decides whose rows somebody sees must hold for every row.
+func TestAlwaysFilters(t *testing.T) {
+	filter := func(parameter string, group int) Filter {
+		return Filter{Operator: Equals, Parameter: parameter, Group: group}
+	}
+	for name, test := range map[string]struct {
+		filters  []Filter
+		matchAny bool
+		want     bool
+	}{
+		"alone":                     {[]Filter{filter("a", 0)}, false, true},
+		"alone, any":                {[]Filter{filter("a", 0)}, true, true},
+		"alone in a group":          {[]Filter{filter("a", 1), filter("b", 0)}, false, true},
+		"all":                       {[]Filter{filter("a", 0), filter("b", 0)}, false, true},
+		"any":                       {[]Filter{filter("a", 0), filter("b", 0)}, true, false},
+		"beside a group":            {[]Filter{filter("a", 0), filter("b", 1), filter("", 1)}, false, true},
+		"in a group":                {[]Filter{filter("a", 1), filter("b", 1)}, false, false},
+		"in the only group, any":    {[]Filter{filter("a", 1), filter("b", 1)}, true, true},
+		"in one of two groups, any": {[]Filter{filter("a", 1), filter("b", 1), filter("", 2), filter("", 2)}, true, false},
+		"beside a filter, any":      {[]Filter{filter("a", 1), filter("b", 1), filter("", 0)}, true, false},
+		"twice, once in a group":    {[]Filter{filter("a", 0), filter("a", 1), filter("b", 1)}, false, false},
+		"twice, in all":             {[]Filter{filter("a", 0), filter("a", 0), filter("b", 0)}, false, true},
+	} {
+		if got := (Definition{Filters: test.filters, MatchAny: test.matchAny}).AlwaysFilters("a"); got != test.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+	for operator, want := range map[Operator]bool{
+		Equals: true, In: true, Includes: true, Less: true, LessOrEqual: true, Greater: true, GreaterOrEqual: true, Between: true, InPeriod: true,
+		NotEquals: false, NotIn: false, NotIncludes: false, Contains: false, NotContains: false, StartsWith: false, EndsWith: false,
+	} {
+		if got := (Definition{Filters: []Filter{{Operator: operator, Parameter: "a"}}}).AlwaysFilters("a"); got != want {
+			t.Errorf("%s: %t", operator, got)
+		}
+	}
 }

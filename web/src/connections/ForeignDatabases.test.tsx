@@ -19,7 +19,7 @@ const stock = connection("stock", "Größe & Lager", { port: 6000 });
 const table = (name: string, kind = "table") => ({ name, kind, columns: [] });
 const scripts = { there: "CREATE ROLE x PASSWORD <password>;", here: "CREATE SERVER y;", undo_here: "DROP SERVER y;", undo_there: "DROP ROLE x;", setup: "abc123", remote_role: "plotgres_x_abc123", notices: ["Mind this."] };
 
-function open() {
+function open(other: ConnectionDetails = stock) {
   const server = serve({
     "GET /api/connections/shop/foreign-servers": () => Response.json({ available: true, servers: [{ name: "archive", host: "old.example.com", port: "5432", database: "old", tables: 3, readable_tables: 2 }] }),
     "GET /api/connections/stock/schema": () => Response.json({ loaded_at: "", schemas: [
@@ -30,7 +30,7 @@ function open() {
       { state: "ok", message: "It is there." }, { state: "failed", message: "It cannot be reached.", advice: "Open the firewall.", detail: "timeout expired" },
     ] }),
   });
-  const connections = { data: { connections: [shop, stock] } } as unknown as Resource<{ connections: readonly ConnectionSummary[] }>;
+  const connections = { data: { connections: [shop, other] } } as unknown as Resource<{ connections: readonly ConnectionSummary[] }>;
   render(
     <MemoryRouter>
       <ToastProvider>
@@ -101,6 +101,13 @@ it("writes the SQL for tables of another connection, without its user", async ()
   press("Write the SQL");
   await waitFor(() => { expect(sent(sql)).toHaveLength(4); });
   expect(sent(sql)[3]).toMatchObject({ setup: "xyz789" });
+});
+
+it("does not offer a host that only an SSH server knows", () => {
+  open(connection("stock", "Stock", { host: "localhost", ssh_host: "bastion" }));
+  fireEvent.change(field("Other database"), { target: { value: "stock" } });
+  expect(field("Host").value).toBe("");
+  expect(screen.getByText(/through the SSH server bastion.*does not use that tunnel/)).toBeDefined();
 });
 
 it("writes the SQL for a server that is no connection", async () => {

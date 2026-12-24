@@ -120,10 +120,13 @@ func sectionText(s delivery.Section) string {
 			lines = append(lines, text)
 		}
 	}
+	if s.Group != "" {
+		lines = append(lines, s.Group, strings.Repeat("#", utf8.RuneCountInString(s.Group)), "")
+	}
 	if s.Title != "" {
 		lines = append(lines, s.Title, strings.Repeat("=", utf8.RuneCountInString(s.Title)))
 	}
-	add(s.Text)
+	add(s.PlainText())
 	for _, f := range s.Figures {
 		add(f.Name + ": " + f.Value)
 		add(f.Detail)

@@ -49,8 +49,10 @@ type pool struct {
 	retired  bool
 
 	// types caches the names of data types by their OID, since typesSince.
-	types      map[uint32]string
+	types      map[uint32]typeName
 	typesSince time.Time
+	// postgis is what the role can use of PostGIS, by its schema. It is as old as types.
+	postgis map[string]postgis
 }
 
 func (p *pool) serves(c Connection) bool {

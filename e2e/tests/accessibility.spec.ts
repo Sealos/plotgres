@@ -177,7 +177,7 @@ test.describe("as an administrator", () => {
     await page.goto("/connections");
     await expectAccessible(page, async () => { await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeVisible(); });
     await page.goto(`/connections/${connection.id}`);
-    await expectAccessible(page, async () => { await expect(page.getByLabel("Host")).toBeVisible(); });
+    await expectAccessible(page, async () => { await expect(page.getByLabel("Host", { exact: true })).toBeVisible(); });
     await page.goto(`/connections/${connection.id}/schema`);
     await expectAccessible(page, async () => { await expect(page.getByRole("treeitem", { name: /^orders/ })).toBeVisible(); });
   });

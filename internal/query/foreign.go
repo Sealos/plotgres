@@ -153,7 +153,7 @@ func option(options, name string) string {
 var foreignTables = `, foreign_tables AS MATERIALIZED (
 	SELECT c.oid, s.oid AS server, names.schema,
 		(names.schema = '` + schema.Default + `' OR names.schema = $4::text AND place.is_ours) AS by_name,
-		` + hasColumns(`('connections', '{password_ciphertext,key_id}'::text[]), ('instance_settings', '{setup_token_hash}'), ('users', '{password_hash,connect_by_email}')`) + ` AS by_columns,
+		` + hasColumns(`('connections', '{password_ciphertext,key_id}'::text[]), ('instance_settings', '{setup_token_hash}'), ('users', '{password_hash,connect_by_email}'), ('second_factors', '{secret,last_period}')`) + ` AS by_columns,
 		(place.is_ours OR place.can_be_ours OR names.schema = $4::text
 			OR ` + hasColumns(`('connections', '{password_ciphertext}'::text[]), ('share_links', '{token_hash,dashboard_id}')`) + `) AS perhaps
 	FROM pg_foreign_table f

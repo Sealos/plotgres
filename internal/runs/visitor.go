@@ -50,13 +50,13 @@ func (s *Service) RunForVisitor(w http.ResponseWriter, r *http.Request, visit Vi
 	}
 	b := newBatches(w)
 	defer b.end()
-	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b}, described: j, visualization: j.visualization.Drawn()}
+	out := &forVisitor{ndjson: ndjson{w: w, r: r, batches: b}, described: j, visualization: j.visualization.Drawn(), ofTable: j.visualization.SentToVisitors}
 	if !s.storedForVisitor(w, r, j, out) {
 		s.run(w, r, j, b, out)
 	}
 	if out.unfit {
-		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card of a public link does not fit its result", append(server.RequestAttrs(r.Context()),
-			slog.String("share_link_id", server.CurrentUser(r.Context()).Link.ID), slog.String("question_id", *j.questionID))...)
+		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card for a visitor does not fit its result", append(server.RequestAttrs(r.Context()),
+			server.CurrentUser(r.Context()).Link.LogAttr(), slog.String("question_id", *j.questionID))...)
 	}
 }
 
@@ -78,7 +78,7 @@ func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j
 		if err != nil || stored == nil {
 			return err
 		}
-		if found, err = s.loadStored(ctx, server.CurrentUser(ctx).Link.ID, stored); err != nil {
+		if found, err = s.loadStored(ctx, server.CurrentUser(ctx).Principal(), stored); err != nil {
 			return err
 		}
 		out.storedAt = &stored.At
@@ -103,9 +103,9 @@ func (s *Service) storedForVisitor(w http.ResponseWriter, asked *http.Request, j
 
 // loadStored reads a stored result into memory, unless it is there. The caller has to leave the
 // answer.
-func (s *Service) loadStored(ctx context.Context, linkID string, stored *results.Stored) (*answer, error) {
-	key := "stored " + linkID + " " + stored.ID() // No key of a flight looks like this.
-	return s.answers.load(ctx, key, linkID, func(a *answer) error {
+func (s *Service) loadStored(ctx context.Context, principal string, stored *results.Stored) (*answer, error) {
+	key := "stored " + principal + " " + stored.ID() // No key of a flight looks like this.
+	return s.answers.load(ctx, key, principal, func(a *answer) error {
 		a.summary = stored.Summary
 		err := stored.Read(ctx, a)
 		if errors.Is(err, errEnough) {
@@ -132,13 +132,13 @@ func (s *Service) refuse(w http.ResponseWriter, r *http.Request, j job, err erro
 	case errors.As(err, visible):
 		known = visible.APIError
 	case errors.As(err, &known):
-		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card of a public link was refused", append(server.RequestAttrs(r.Context()),
-			slog.String("share_link_id", server.CurrentUser(r.Context()).Link.ID), slog.String("code", known.Code))...)
+		s.logger.LogAttrs(r.Context(), slog.LevelInfo, "a card for a visitor was refused", append(server.RequestAttrs(r.Context()),
+			server.CurrentUser(r.Context()).Link.LogAttr(), slog.String("code", known.Code))...)
 		known = toVisitor(known.Code)
 	case r.Context().Err() != nil:
 		return // Nobody is left to read it.
 	default:
-		s.logger.LogAttrs(r.Context(), slog.LevelError, "a card of a public link failed", append(server.RequestAttrs(r.Context()),
+		s.logger.LogAttrs(r.Context(), slog.LevelError, "a card for a visitor failed", append(server.RequestAttrs(r.Context()),
 			slog.Any("error", err))...)
 		known = errCardFailed
 	}
@@ -176,12 +176,14 @@ func toVisitor(code string) *server.APIError {
 }
 
 // forVisitor writes the lines for a visitor. They have no identifiers, no times of the database,
-// only the errors above and, of a chart, only the columns and rows that it draws. The result that it gets
+// only the errors above and only the columns and rows that a chart draws or a table shows. The result that it gets
 // is always complete and in memory, so its delivery has a limit in total.
 type forVisitor struct {
 	ndjson
 	storedAt      *time.Time // of a stored result
 	visualization questions.Visualization
+	// ofTable returns the positions of the columns of a table that are sent, or nil for all of them.
+	ofTable func(names []string) []int
 	// described knows the headings and the order of the whole result.
 	described job
 	// drawn are the positions of the columns that are sent, or nil for all of them.
@@ -228,7 +230,7 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 	o.executionID = "" // So that it is left out.
 	columns = o.described.titled(columns)
 	for i := range columns {
-		if columns[i].TypeOID >= firstOwnType {
+		if columns[i].TypeOID >= firstOwnType && !columns[i].IsPlace() {
 			columns[i].Type = "text" // The name can have that of a schema. The page shows them all as texts.
 		}
 	}
@@ -239,8 +241,12 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 			return errUnfit
 		}
 		o.drawn = drawn
-		sent := make([]query.Column, len(drawn))
-		for i, position := range drawn {
+	} else if o.ofTable != nil {
+		o.drawn = o.ofTable(namesOf(columns))
+	}
+	if o.drawn != nil {
+		sent := make([]query.Column, len(o.drawn))
+		for i, position := range o.drawn {
 			sent[i] = columns[position]
 		}
 		columns = sent
@@ -263,6 +269,14 @@ func (o *forVisitor) Row(ctx context.Context, values [][]byte) error {
 	return o.ndjson.Row(ctx, values)
 }
 
+func namesOf(columns []query.Column) []string {
+	names := make([]string, len(columns))
+	for i, column := range columns {
+		names[i] = column.Name
+	}
+	return names
+}
+
 // numericTypes are those that a chart can draw, as in web/src/results/resultSet.ts.
 var numericTypes = []string{"smallint", "integer", "bigint", "numeric", "real", "double precision"}
 
@@ -281,12 +295,29 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 		}
 		return true
 	}
-	if len(v.Series) == 0 || v.XColumn == nil && v.Type != questions.KPI ||
-		v.XColumn != nil && !add(*v.XColumn, false) || v.GroupColumn != nil && !add(*v.GroupColumn, false) || v.CompareColumn != nil && !add(*v.CompareColumn, true) {
+	kind := v.Type.Kind()
+	hasPlaces := v.XColumn != nil || kind.Located && v.LatitudeColumn != nil && v.LongitudeColumn != nil
+	if kind.Places && !hasPlaces || len(v.Series) == 0 && !kind.Located {
 		return nil, false
 	}
+	for _, column := range []*string{v.XColumn, v.GroupColumn} {
+		if column != nil && !add(*column, false) {
+			return nil, false
+		}
+	}
+	// Whether a latitude is on the Earth is checked where it is drawn.
+	for _, column := range []*string{v.CompareColumn, v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn} {
+		if column != nil && !add(*column, true) {
+			return nil, false
+		}
+	}
 	for _, series := range v.Series {
-		if !add(series.Column, true) {
+		if !add(series.Column, !kind.Located) { // Of a place, people read texts too.
+			return nil, false
+		}
+	}
+	for _, goal := range v.Goals {
+		if goal.Column != nil && !add(*goal.Column, true) {
 			return nil, false
 		}
 	}

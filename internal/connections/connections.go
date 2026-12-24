@@ -65,6 +65,7 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.create)},
+		{Method: http.MethodPost, Path: "/api/connections/ssh-host-key", Access: server.Administrator, Handler: http.HandlerFunc(s.readHostKey)},
 		{Method: http.MethodPost, Path: "/api/connections/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testUnsaved)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.update)},
@@ -100,17 +101,22 @@ type settings struct {
 	ForbidValueSuggestions bool `json:"forbid_value_suggestions"`
 	// AllowServerPrograms accepts a role that can take over the database server.
 	AllowServerPrograms bool `json:"allow_server_programs"`
+	// ClientCertificate is empty if the server does not ask for one. There is a key if there is a certificate.
+	ClientCertificate string `json:"client_certificate"`
+	tunnelSettings
 }
 
 const settingsColumns = `host, port, database, username, tls_mode, ca_certificate, max_connections,
 	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity,
-	forbid_stored_results, forbid_public_links, allow_server_programs, forbid_value_suggestions`
+	forbid_stored_results, forbid_public_links, allow_server_programs, forbid_value_suggestions, client_certificate,
+	ssh_host, ssh_port, ssh_username, ssh_host_key`
 
 // fields are in the order of settingsColumns.
 func (c *settings) fields() []any {
 	return []any{&c.Host, &c.Port, &c.Database, &c.Username, &c.TLSMode, &c.CACertificate, &c.MaxConnections,
 		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.FirstWeekday, &c.DefaultAccess, &c.ExposeUserIdentity,
-		&c.ForbidStoredResults, &c.ForbidPublicLinks, &c.AllowServerPrograms, &c.ForbidValueSuggestions}
+		&c.ForbidStoredResults, &c.ForbidPublicLinks, &c.AllowServerPrograms, &c.ForbidValueSuggestions, &c.ClientCertificate,
+		&c.SSHHost, &c.SSHPort, &c.SSHUsername, &c.SSHHostKey}
 }
 
 // source is what decides which data a query reads, besides who runs it.
@@ -131,6 +137,11 @@ type input struct {
 	ForbidValueSuggestions *bool   `json:"forbid_value_suggestions"`
 	// Password is nil to keep the stored one, and empty for none.
 	Password *string `json:"password"`
+	// ClientKey is nil to keep the stored one. Without a certificate there is none.
+	ClientKey *string `json:"client_key"`
+	// SSHKey is nil to keep the stored one. Its passphrase is used once and never stored.
+	SSHKey           *string `json:"ssh_key"`
+	SSHKeyPassphrase string  `json:"ssh_key_passphrase"`
 }
 
 // complete takes over from the stored settings what the client did not send.
@@ -162,22 +173,56 @@ type record struct {
 	ID   string
 	Name string
 	settings
-	password *secret.Encrypted
-	created  time.Time
-	updated  time.Time
+	password  *secret.Encrypted
+	clientKey *secret.Encrypted
+	sshKey    *secret.Encrypted
+	created   time.Time
+	updated   time.Time
 }
 
-const recordColumns = "id, name, password_ciphertext, key_id, created_at, updated_at, " + settingsColumns
+const (
+	writtenColumns = "id, name, password_ciphertext, key_id, client_key_ciphertext, client_key_key_id, ssh_key_ciphertext, ssh_key_key_id, " + settingsColumns
+	recordColumns  = "created_at, updated_at, " + writtenColumns
+)
+
+// written are the values of writtenColumns.
+func (c *record) written() []any {
+	values := []any{c.ID, c.Name}
+	for _, encrypted := range []*secret.Encrypted{c.password, c.clientKey, c.sshKey} {
+		if encrypted == nil {
+			values = append(values, nil, nil)
+		} else {
+			values = append(values, encrypted.Ciphertext, encrypted.KeyID)
+		}
+	}
+	return append(values, c.fields()...)
+}
+
+// placeholders are the parameters of written.
+var placeholders = func() string {
+	list := make([]string, strings.Count(writtenColumns, ",")+1)
+	for i := range list {
+		list[i] = fmt.Sprintf("$%d", i+1)
+	}
+	return strings.Join(list, ", ")
+}()
 
 func scanRecord(row pgx.CollectableRow) (record, error) {
-	var (
-		c          record
+	var c record
+	targets := []any{&c.created, &c.updated, &c.ID, &c.Name}
+	stored := []struct {
+		into       **secret.Encrypted
 		ciphertext []byte
 		keyID      *string
-	)
-	err := row.Scan(append([]any{&c.ID, &c.Name, &ciphertext, &keyID, &c.created, &c.updated}, c.fields()...)...)
-	if keyID != nil {
-		c.password = &secret.Encrypted{KeyID: *keyID, Ciphertext: ciphertext}
+	}{{into: &c.password}, {into: &c.clientKey}, {into: &c.sshKey}}
+	for i := range stored {
+		targets = append(targets, &stored[i].ciphertext, &stored[i].keyID)
+	}
+	err := row.Scan(append(targets, c.fields()...)...)
+	for _, s := range stored {
+		if s.keyID != nil {
+			*s.into = &secret.Encrypted{KeyID: *s.keyID, Ciphertext: s.ciphertext}
+		}
 	}
 	return c, err
 }
@@ -203,21 +248,33 @@ func notFoundOr(err error, action string) error {
 func (c settings) binding(id string) secret.Binding {
 	return secret.Binding{
 		ConnectionID: id, Host: c.Host, Port: uint16(c.Port), Username: c.Username, //nolint:gosec // Validated.
-		TLSMode: string(c.TLSMode), CACertificate: c.CACertificate,
+		TLSMode: string(c.TLSMode), CACertificate: c.CACertificate, Through: c.through(),
 	}
 }
 
-func (c settings) target(password config.Secret) pgdial.Target {
+// clientKeyBinding is what the client key is encrypted with. It also has where it is used, so
+// that the rule is the same for every secret.
+func (c settings) clientKeyBinding(id string) secret.Binding {
+	binding := c.binding(id)
+	binding.Kind, binding.ClientCertificate = "client key", c.ClientCertificate
+	return binding
+}
+
+// secrets are what is stored encrypted.
+type secrets struct{ password, clientKey, sshKey config.Secret }
+
+func (c settings) target(s secrets) pgdial.Target {
 	return pgdial.Target{
-		Host: c.Host, Port: uint16(c.Port), Database: c.Database, Username: c.Username, Password: password, //nolint:gosec // Validated.
-		TLSMode: c.TLSMode, CACertificate: c.CACertificate,
+		Host: c.Host, Port: uint16(c.Port), Database: c.Database, Username: c.Username, Password: s.password, //nolint:gosec // Validated.
+		TLSMode: c.TLSMode, CACertificate: c.CACertificate, ClientCertificate: c.ClientCertificate, ClientKey: s.clientKey,
+		Tunnel: c.tunnel(s.sshKey),
 	}
 }
 
-func (c settings) connection(id string, password config.Secret) query.Connection {
+func (c settings) connection(id string, s secrets) query.Connection {
 	return query.Connection{
 		ID:                  id,
-		Target:              c.target(password),
+		Target:              c.target(s),
 		MaxConnections:      c.MaxConnections,
 		StatementTimeout:    time.Duration(c.StatementTimeoutSeconds) * time.Second,
 		RowLimit:            int64(c.RowLimit),
@@ -228,15 +285,37 @@ func (c settings) connection(id string, password config.Secret) query.Connection
 	}
 }
 
-func (s *Service) decrypt(c record) (config.Secret, error) {
-	if c.password == nil {
+// secretsFor returns the secrets of a request, and the stored ones for those that it does not
+// send but needs. Without a request, in has only the settings of c.
+func (s *Service) secretsFor(c record, in input) (found secrets, err error) {
+	if in.ClientCertificate == "" {
+		c.clientKey = nil
+	}
+	if in.SSHHost == "" {
+		c.sshKey = nil
+	}
+	if found.password, err = s.reveal(in.Password, c.password, c.binding(c.ID), errPasswordUnreadable); err != nil {
+		return found, err
+	}
+	if found.clientKey, err = s.reveal(in.ClientKey, c.clientKey, c.clientKeyBinding(c.ID), errClientKeyUnreadable); err != nil {
+		return found, err
+	}
+	found.sshKey, err = s.reveal(in.SSHKey, c.sshKey, c.tunnelSettings.binding(c.ID), errSSHKeyUnreadable)
+	return found, err
+}
+
+func (s *Service) reveal(sent *string, stored *secret.Encrypted, binding secret.Binding, unreadable error) (config.Secret, error) {
+	if sent != nil {
+		return config.NewSecret([]byte(*sent)), nil
+	}
+	if stored == nil {
 		return config.Secret{}, nil
 	}
-	password, err := s.keys.Decrypt(*c.password, c.binding(c.ID))
+	value, err := s.keys.Decrypt(*stored, binding)
 	if err != nil {
-		return config.Secret{}, errors.Join(errPasswordUnreadable, err)
+		return config.Secret{}, errors.Join(unreadable, err)
 	}
-	return password, nil
+	return value, nil
 }
 
 // Load returns a connection that is ready to run queries, or access.ErrNotFound.
@@ -246,13 +325,13 @@ func (s *Service) Load(ctx context.Context, id string) (query.Connection, error)
 	if err != nil {
 		return query.Connection{}, err
 	}
-	password, err := s.decrypt(c)
+	found, err := s.secretsFor(c, input{settings: c.settings})
 	if err != nil {
-		s.logger.LogAttrs(ctx, slog.LevelError, "connection password unreadable", append(server.RequestAttrs(ctx),
+		s.logger.LogAttrs(ctx, slog.LevelError, "secret of a connection unreadable", append(server.RequestAttrs(ctx),
 			slog.String("connection_id", id), slog.Any("error", err))...)
 		return query.Connection{}, err
 	}
-	return c.connection(c.ID, password), nil
+	return c.connection(c.ID, found), nil
 }
 
 // validate also puts the input in its canonical form.
@@ -280,13 +359,12 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 			return err
 		}
 	}
-	password := ""
-	if in.Password != nil {
-		password = *in.Password
-	}
+	password, clientKey := valueOf(in.Password), valueOf(in.ClientKey)
 	if err := errors.Join(
 		server.CheckText("password", password, 0, maxPasswordLength),
 		server.CheckText("ca_certificate", in.CACertificate, 0, maxCertificateLength),
+		server.CheckText("client_certificate", in.ClientCertificate, 0, maxCertificateLength),
+		server.CheckText("client_key", clientKey, 0, maxCertificateLength),
 		checkIdentifier("database", in.Database),
 		checkIdentifier("username", in.Username),
 	); err != nil {
@@ -295,13 +373,37 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 	if !in.DefaultAccess.Valid() {
 		return errInvalidAccess
 	}
-	if err := in.target(config.NewSecret([]byte(password))).Validate(); err != nil {
+	if err := in.normalize(); err != nil {
+		return err
+	}
+	target := in.target(secrets{password: config.NewSecret([]byte(password)), clientKey: config.NewSecret([]byte(clientKey)), sshKey: config.NewSecret([]byte(valueOf(in.SSHKey)))})
+	if in.SSHKey == nil { // The same for this one. The rest of the tunnel is checked with its key.
+		target.Tunnel = pgdial.Tunnel{}
+	}
+	if target.ClientCertificate != "" && in.ClientKey == nil {
+		// The stored key fits, or reusable refuses it.
+		if target.TLSMode == pgdial.TLSDisable {
+			return errClientCertificateNeedsTLS
+		}
+		if _, err := pgdial.ParseClientCertificate(target.ClientCertificate); err != nil {
+			return failure(err)
+		}
+		target.ClientCertificate = ""
+	}
+	if err := target.Validate(); err != nil {
 		return failure(err)
 	}
 	if first := in.FirstWeekday; first != nil && !slices.Contains([]string{"monday", "saturday", "sunday"}, *first) {
 		return errInvalidFirstWeekday
 	}
 	return s.checkTimeZone(ctx, in.TimeZone)
+}
+
+func valueOf(text *string) string {
+	if text == nil {
+		return ""
+	}
+	return *text
 }
 
 // checkIdentifier counts bytes, as PostgreSQL does. It cuts longer names, which
@@ -343,6 +445,10 @@ type details struct {
 	HasPassword bool      `json:"has_password"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// ClientCertificateExpiresAt is null without a client certificate.
+	ClientCertificateExpiresAt *time.Time `json:"client_certificate_expires_at"`
+	// SSHHostKeyFingerprint is empty without a tunnel.
+	SSHHostKeyFingerprint string `json:"ssh_host_key_fingerprint"`
 }
 
 type body struct {
@@ -353,7 +459,11 @@ type body struct {
 func describe(user server.User, c record, level access.Level) body {
 	b := body{Summary: Summary{c.ID, c.Name, level}}
 	if user.Role == server.RoleAdministrator {
-		b.details = &details{c.settings, c.password != nil, c.created, c.updated}
+		b.details = &details{settings: c.settings, HasPassword: c.password != nil, CreatedAt: c.created, UpdatedAt: c.updated}
+		if certificate, err := pgdial.ParseClientCertificate(c.ClientCertificate); err == nil {
+			b.ClientCertificateExpiresAt = &certificate.NotAfter
+		}
+		b.SSHHostKeyFingerprint = pgdial.HostKeyFingerprint(c.SSHHostKey)
 	}
 	return b
 }
@@ -448,6 +558,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if err := in.reusable(record{}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if !s.tests.allowSaving(server.CurrentUser(ctx).ID, in.place()) {
 		s.fail(w, r, errTooManyTests)
 		return
@@ -460,7 +574,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		c := record{ID: id, Name: in.Name, settings: in.settings}
-		s.setPassword(&c, in.Password)
+		if err := s.setSecrets(&c, in); err != nil {
+			return err
+		}
 		var err error
 		created, err = s.insert(ctx, tx, c)
 		return err
@@ -475,26 +591,41 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 
 // write runs a statement whose parameters are the columns of c.
 func (s *Service) write(ctx context.Context, tx pgx.Tx, c record, written *record, sql string) error {
-	var (
-		ciphertext []byte
-		keyID      *string
-	)
-	if c.password != nil {
-		ciphertext, keyID = c.password.Ciphertext, &c.password.KeyID
-	}
-	rows, _ := tx.Query(ctx, sql+" RETURNING "+recordColumns, append([]any{c.ID, c.Name, ciphertext, keyID}, c.fields()...)...)
+	rows, _ := tx.Query(ctx, sql+" RETURNING "+recordColumns, c.written()...)
 	var err error
 	*written, err = pgx.CollectExactlyOneRow(rows, scanRecord)
 	return err
 }
 
-// setPassword encrypts a password for the settings that c has now.
-func (s *Service) setPassword(c *record, password *string) {
-	c.password = nil
-	if password != nil && *password != "" {
-		encrypted := s.keys.Encrypt(config.NewSecret([]byte(*password)), c.binding(c.ID))
-		c.password = &encrypted
+// setSecrets encrypts what the request sends for the settings that c has now. What it does not
+// send stays, see reusable, and is encrypted again if the encryption key was replaced.
+func (s *Service) setSecrets(c *record, in input) (err error) {
+	if c.password, err = s.protect(in.Password, c.password, c.binding(c.ID), errPasswordUnreadable); err != nil {
+		return err
 	}
+	if c.ClientCertificate == "" {
+		c.clientKey = nil
+	} else if c.clientKey, err = s.protect(in.ClientKey, c.clientKey, c.clientKeyBinding(c.ID), errClientKeyUnreadable); err != nil {
+		return err
+	}
+	if c.SSHHost == "" {
+		c.sshKey = nil
+		return nil
+	}
+	c.sshKey, err = s.protect(in.SSHKey, c.sshKey, c.tunnelSettings.binding(c.ID), errSSHKeyUnreadable)
+	return err
+}
+
+func (s *Service) protect(sent *string, stored *secret.Encrypted, binding secret.Binding, unreadable error) (*secret.Encrypted, error) {
+	if sent == nil && (stored == nil || !s.keys.Outdated(*stored)) {
+		return stored, nil
+	}
+	value, err := s.reveal(sent, stored, binding, unreadable)
+	if err != nil || len(value.Reveal()) == 0 {
+		return nil, err
+	}
+	encrypted := s.keys.Encrypt(value, binding)
+	return &encrypted, nil
 }
 
 func (s *Service) update(w http.ResponseWriter, r *http.Request) {
@@ -516,10 +647,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if in.Password == nil {
-				err = checkBinding(c, in.settings)
-			}
-			if err != nil {
+			if err := in.reusable(c); err != nil {
 				return err
 			}
 			if c.place() != in.place() && !s.tests.allowSaving(server.CurrentUser(ctx).ID, in.place()) {
@@ -528,22 +656,17 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			in.complete(c.settings)
 			before := c
 			c.Name, c.settings = in.Name, in.settings
-			if in.Password != nil {
-				s.setPassword(&c, in.Password)
-			} else if err := s.renewKey(&c); err != nil {
+			if err := s.setSecrets(&c, in); err != nil {
 				return err
 			}
-			err = s.write(ctx, tx, c, &updated, `UPDATE plotgres.connections
-				SET (name, password_ciphertext, key_id, updated_at, `+settingsColumns+`)
-					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
-				WHERE id = $1`)
+			err = s.write(ctx, tx, c, &updated, "UPDATE plotgres.connections SET (updated_at, "+writtenColumns+") = (now(), "+placeholders+") WHERE id = $1")
 			if err != nil {
 				return fmt.Errorf("update connection: %w", err)
 			}
 			if err := s.forgetResults(ctx, tx, before, updated); err != nil {
 				return err
 			}
-			changes := changesOf(before, updated, in.Password)
+			changes := changesOf(before, updated, in)
 			if len(changes) == 0 {
 				return nil
 			}
@@ -582,7 +705,7 @@ func recordEvent(ctx context.Context, tx pgx.Tx, action audit.Action, c record, 
 // changesOf names the fields that changed. Of the values it has only those that decide
 // what people may do: the others say where the data is, and the password must never be
 // recorded.
-func changesOf(before, after record, password *string) []audit.Change {
+func changesOf(before, after record, in input) []audit.Change {
 	var changes []audit.Change
 	if before.Name != after.Name {
 		changes = append(changes, audit.Change{Field: "name"})
@@ -604,32 +727,31 @@ func changesOf(before, after record, password *string) []audit.Change {
 		}
 	}
 	// Not compared with the old one, which only the data server needs to know.
-	if password != nil && (*password != "" || before.password != nil) {
+	if password := in.Password; password != nil && (*password != "" || before.password != nil) {
 		changes = append(changes, audit.Change{Field: "password"})
+	}
+	if after.clientKey != nil && in.ClientKey != nil {
+		changes = append(changes, audit.Change{Field: "client_key"})
+	}
+	if after.sshKey != nil && in.SSHKey != nil {
+		changes = append(changes, audit.Change{Field: "ssh_key"})
 	}
 	return changes
 }
 
-// checkBinding refuses to use the stored password with other settings, which
-// could send it to someone else's server.
-func checkBinding(c record, changed settings) error {
-	if c.password != nil && c.binding(c.ID) != changed.binding(c.ID) {
+// reusable refuses to use a stored secret with other settings, which could send it to
+// someone else's server. c is empty for a connection that is not stored yet.
+func (in input) reusable(c record) error {
+	if in.SSHKey == nil && in.SSHHost != "" && (c.sshKey == nil || c.tunnelSettings.binding(c.ID) != in.tunnelSettings.binding(c.ID)) {
+		return errSSHKeyRequired
+	}
+	if in.Password == nil && c.password != nil && c.binding(c.ID) != in.binding(c.ID) {
 		return errPasswordRequired
 	}
-	return nil
-}
-
-// renewKey encrypts the stored password again if its key was replaced.
-func (s *Service) renewKey(c *record) error {
-	if c.password == nil || !s.keys.Outdated(*c.password) {
-		return nil
+	if in.ClientKey == nil && in.ClientCertificate != "" &&
+		(c.clientKey == nil || c.clientKeyBinding(c.ID) != in.clientKeyBinding(c.ID)) {
+		return errClientKeyRequired
 	}
-	password, err := s.decrypt(*c)
-	if err != nil {
-		return err
-	}
-	encrypted := s.keys.Encrypt(password, c.binding(c.ID))
-	c.password = &encrypted
 	return nil
 }
 

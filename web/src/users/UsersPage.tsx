@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import type { UserAccount } from "../api/types";
 import { useResource } from "../api/useResource";
@@ -8,22 +8,39 @@ import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
 import { matches } from "../app/search";
 import { TimeAgo } from "../app/TimeAgo";
+import { GroupList } from "../groups/GroupList";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
 import { useSignInMethods } from "../session/useSignInMethods";
 import { useCanEmail } from "../settings/email";
 import { PageHeader } from "../shell/AppShell";
 import { roleNames } from "../shell/navigation";
-import { Button, EmptyState, ListTable } from "../ui";
+import { Button, EmptyState, ListTable, Tabs } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { AddUserDialog } from "./AddUserDialog";
 import { type NewPasswordLink, PasswordLinkDialog } from "./PasswordLinkDialog";
 import { startPage, UserStatus } from "./users";
 import styles from "./users.module.css";
 
+/** The people, and at /users/groups the groups. One component for both, so that the tab that was chosen keeps the focus. */
 export function UsersPage() {
   const { user } = useSession();
-  return user.role === "administrator" ? <Users ownId={user.id} /> : <NotFoundPage />;
+  const navigate = useNavigate();
+  const section = useLocation().pathname.endsWith("/groups") ? "groups" : "users";
+  if (user.role !== "administrator") {
+    return <NotFoundPage />;
+  }
+  return (
+    <Tabs
+      label="Users"
+      selected={section}
+      onSelect={(next) => { void navigate(next === "users" ? "/users" : "/users/groups"); }}
+      tabs={[
+        { id: "users", label: "People", content: <Users ownId={user.id} /> },
+        { id: "groups", label: "Groups", content: <GroupList /> },
+      ]}
+    />
+  );
 }
 
 function Users({ ownId }: { ownId: string }) {

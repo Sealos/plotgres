@@ -18,7 +18,7 @@ test("from a database to a dashboard with live data", async ({ page, browserErro
   await test.step("connect", async () => {
     await page.getByRole("link", { name: "New connection" }).click();
     await page.getByRole("textbox", { name: "Name" }).fill(connection);
-    await page.getByLabel("Host").fill(sample.host);
+    await page.getByLabel("Host", { exact: true }).fill(sample.host);
     await page.getByRole("textbox", { name: "Database" }).fill(sample.database);
     await page.getByLabel("User", { exact: true }).fill(sample.writer.user);
     await page.getByLabel(/^Password/).fill(sample.writer.password);

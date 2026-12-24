@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -324,14 +325,25 @@ func checkJSONPath(path []string) error {
 // makes room for others.
 func cacheKey(c engine.Connection) string {
 	t := c.Target
-	return fmt.Sprintf("%s %q %d %q %q %q %q %t %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate,
+	return fmt.Sprintf("%s %q %d %q %q %q %d %q %q %q %q %q %t %t", c.ID, t.Tunnel.Host, t.Tunnel.Port, t.Tunnel.Username, t.Tunnel.HostKey, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate, t.ClientCertificate,
 		c.ExposeUserIdentity, c.AllowServerPrograms)
 }
 
 // databaseOf names the database of a connection. Several can lead to the same one, for example with another role. The SQL
 // of sharing.linkedOn compares them in the same way.
+//
+// Behind an SSH tunnel, a host is as that server knows it. Most names mean the same everywhere, and localhost is the SSH server.
 func databaseOf(c engine.Connection) string {
-	return fmt.Sprintf("%q %d %q", strings.ToLower(c.Target.Host), c.Target.Port, c.Target.Database)
+	host := c.Target.Host
+	if tunnel := c.Target.Tunnel; tunnel.Used() && isOneself(host) {
+		host = tunnel.Host
+	}
+	return fmt.Sprintf("%q %d %q", strings.ToLower(host), c.Target.Port, c.Target.Database)
+}
+
+func isOneself(host string) bool {
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.IsLoopback() || strings.EqualFold(host, "localhost")
 }
 
 // explain turns the failure of a data server into an answer.

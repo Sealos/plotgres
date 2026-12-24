@@ -295,7 +295,9 @@ Plotgres can read in which groups people are at the provider, and give each grou
 | SAML | `PLOTGRES_SAML_GROUPS_ATTRIBUTE` | An attribute |
 | Google | none | [Google does not say it](#groups-at-google) |
 
-Administrators then choose what each group gives, under **Settings**, **Groups**. Roles can also be given by environment variables, so that a new Plotgres needs no clicks. These cannot be changed in the app:
+This is about groups that the provider manages. You can also [make groups in Plotgres](getting-started.md#groups), which need no provider and which no sign-in ends.
+
+Administrators then choose what each group gives, under **Users**, **Groups**. Roles can also be given by environment variables, so that a new Plotgres needs no clicks. These cannot be changed in the app:
 
 ```text
 PLOTGRES_OIDC_GROUPS_CLAIM=groups
@@ -332,7 +334,7 @@ The page of each user under **Users**, and **Access** of each connection, show w
 
 This is about the person, and not about one browser. If Ada signs in with a password on her phone, she also has less on her laptop, where she came through the provider. What only the group allowed her to run stops, and her alerts, reports, public links and access tokens that need it do not work until she signs in through the provider again. Her account says why. So people who have something from groups should always use the provider. With two providers whose groups are read, only those of the last sign-in count.
 
-**If somebody does not sign in again**, a session goes on until it was not used for 7 days, and for 30 days at most. A new password does not make it longer. If that is too long, choose a shorter time under **Settings**, **Groups**, from 1 hour to 30 days. People who have something from a group must then sign in again after that time. It applies at once, also to those who are signed in. It is also the limit for groups that cannot be read.
+**If somebody does not sign in again**, a session goes on until it was not used for 7 days, and for 30 days at most. A new password does not make it longer. If that is too long, choose a shorter time under **Settings**, **Groups at providers**, from 1 hour to 30 days. People who have something from a group must then sign in again after that time. It applies at once, also to those who are signed in. It is also the limit for groups that cannot be read.
 
 - **Alerts, reports and public links of a person go on without a limit**, also after the time, until that person signs in again or is deactivated. Otherwise they would stop each night. So deactivate people who leave.
 - **Access tokens of a person pause** after this time, or [30 days after the last sign-in](public-api.md#when-people-leave) if that is sooner. They work again after the next sign-in. **It is different for an account that exists only because of a group.** It ends when no group gives it a role any more, and also at a sign-in after this time if the groups cannot be read then. That deletes its tokens. If the account comes back with a later sign-in, the person has to make new ones. Choose a [service token](public-api.md#service-tokens) for a program that must not stop.
@@ -424,7 +426,7 @@ For example because the provider is down or its secret expired. Whoever can chan
 
    With `docker run`, write `docker exec plotgres` in place of `docker compose exec plotgres`, and with Kubernetes `kubectl --namespace plotgres exec deployment/plotgres --`. Without Docker, see [the service](installation.md#install-the-service).
 
-The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. It works only for active administrators, and the audit log has it.
+The command prints a link that works once and for 24 hours. The old password stops working, and that administrator is signed out everywhere. It also disconnects their providers and names them, because someone else can have connected them. They can connect them again afterwards. If they had a [second factor](security.md#a-second-factor), it is removed too. It works only for active administrators, and the audit log has it.
 
 ## Sessions go on when settings change
 

@@ -59,7 +59,7 @@ beforeEach(() => {
       "/api/library/owners": { owners: [author, { id: "u2", name: "Bo" }] },
       "/api/library/archive": { items: archive },
       [`/api/questions/${id(6)}`]: testQuestion({ id: id(6), name: "Orders", folder_id: sales, tags: ["daily"], updated_by: { id: "u2", name: "Bo" }, updated_with_token: true }),
-      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], alerts: [{ id: "a1", name: "No orders" }] },
+      [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], alerts: [{ id: "a1", name: "No orders" }], questions: [{ id: id(5), name: "Average order" }] },
       [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
       [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], public_links: 2 },
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
@@ -441,6 +441,7 @@ describe("a question in the library", () => {
     expect(dialog.getByText("Last change").nextElementSibling?.textContent).toMatch(/ by Bo with a token$/);
     expect(dialog.getByText("Sales")).toBeDefined();
     expect(dialog.getByText("Alerts").nextElementSibling?.textContent).toBe("No orders");
+    expect(dialog.getByText("Read by").nextElementSibling?.textContent).toBe("Average order");
   });
 
   it("is duplicated beside the original", async () => {

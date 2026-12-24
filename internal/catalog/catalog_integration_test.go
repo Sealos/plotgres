@@ -932,9 +932,10 @@ func TestLargeSchema(t *testing.T) {
 	const tables, columns = 1000, 20
 	// Commits in batches, since one transaction can lock only so many tables.
 	conn, _ := database(t, "CREATE TYPE status AS ENUM ('new', 'paid', 'sent')")
-	exec(t, conn, fmt.Sprintf(`
+	create := func(first, last int) {
+		exec(t, conn, fmt.Sprintf(`
 		DO $$ BEGIN
-			FOR n IN 1..%d LOOP
+			FOR n IN %d..%d LOOP
 				EXECUTE format('CREATE TABLE %%I (id integer PRIMARY KEY, parent_id integer %%s, status status, %%s)',
 					'table_' || n,
 					CASE WHEN n > 1 THEN format('REFERENCES %%I', 'table_' || n - 1) END,
@@ -944,7 +945,22 @@ func TestLargeSchema(t *testing.T) {
 				EXECUTE format('COMMENT ON COLUMN %%I.status IS %%L', 'table_' || n, 'Where order ' || n || ' is');
 				IF n %% 100 = 0 THEN COMMIT; END IF;
 			END LOOP;
-		END $$;`, tables, columns))
+		END $$;`, first, last, columns))
+	}
+	// The best of several, because something else can always slow one down.
+	fastest := func() time.Duration {
+		best := time.Hour
+		for range 3 {
+			start := time.Now()
+			mustLoad(t, conn)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	create(1, tables/4)
+	quarter := fastest()
+	create(tables/4+1, tables)
+	whole := fastest()
 
 	heap := func() uint64 {
 		runtime.GC()
@@ -953,16 +969,14 @@ func TestLargeSchema(t *testing.T) {
 		return stats.HeapAlloc
 	}
 	before := heap()
-	start := time.Now()
 	c := mustLoad(t, conn)
-	elapsed := time.Since(start)
 	used := int(heap() - before)
 	encoded, err := json.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("loaded in %v, %d KiB of heap (estimated %d KiB), %d KiB of JSON",
-		elapsed.Round(time.Millisecond), used>>10, c.size>>10, len(encoded)>>10)
+	t.Logf("loaded in %v, a quarter in %v, %d KiB of heap (estimated %d KiB), %d KiB of JSON",
+		whole.Round(time.Millisecond), quarter.Round(time.Millisecond), used>>10, c.size>>10, len(encoded)>>10)
 
 	count, keys := 0, 0
 	for _, table := range c.Schemas[0].Tables {
@@ -970,9 +984,10 @@ func TestLargeSchema(t *testing.T) {
 		keys += len(table.ForeignKeys)
 	}
 	equal(t, "tables, columns, foreign keys", []int{len(c.Schemas[0].Tables), count, keys}, []int{tables, tables * columns, tables - 1})
-	// Generous, because test machines are shared.
-	if elapsed > 3*time.Second {
-		t.Errorf("loading took %v", elapsed)
+	// Compared with itself, because machines differ. Four times as many tables take about four times as
+	// long, and sixteen times if something looks at each table once for each other one.
+	if whole > 10*quarter {
+		t.Errorf("loading took %v, and %v for a quarter of the tables", whole, quarter)
 	}
 	if used > 2*c.size || c.size > 2*used {
 		t.Errorf("the catalog uses %d bytes but is estimated at %d", used, c.size)

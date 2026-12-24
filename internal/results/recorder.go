@@ -39,6 +39,8 @@ var (
 	// errOutdated means that the question or its connection changed while the query ran, or
 	// that its result may not be stored any more.
 	errOutdated = errors.New("the question or its connection changed while the query ran")
+	// errRefused means that somebody decided not to store the result, see Refuse.
+	errRefused = errors.New("the result is not for everybody")
 )
 
 // Recorder stores a result while it arrives, as a query.Consumer. Nobody sees it before
@@ -85,6 +87,9 @@ func (r *Recorder) Reads(reads catalog.Reads) {
 		r.doubt = reads.Doubt
 	}
 }
+
+// Refuse ends the recording, because the result is not what others should see. Save then does nothing.
+func (r *Recorder) Refuse() { r.err = errRefused }
 
 // ForgetReads is for a query that did not run: another one runs in its place.
 func (r *Recorder) ForgetReads() { r.tables, r.doubt = nil, catalog.NoDoubt }
@@ -345,7 +350,7 @@ func (r *Recorder) Save(summary query.Summary) {
 	ctx, cancel := context.WithTimeout(context.Background(), discardTimeout)
 	defer cancel()
 	err := store.InTx(ctx, r.service.db, func(tx pgx.Tx) error { return r.Complete(ctx, tx, summary) })
-	if err != nil && !errors.Is(err, errOutdated) {
+	if err != nil && !errors.Is(err, errOutdated) && !errors.Is(err, errRefused) {
 		r.service.logger.LogAttrs(ctx, slog.LevelWarn, "a result was not stored", slog.String("question_id", r.source.QuestionID), slog.Any("error", err))
 	}
 }

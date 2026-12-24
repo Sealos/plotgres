@@ -1,0 +1,32 @@
+.qr {
+  display: block;
+  width: 12rem;
+  height: 12rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  /* Cameras need dark on light, also in the dark theme. */
+  background: #ffffff;
+  fill: #000000;
+}
+
+.secret {
+  overflow-wrap: anywhere;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  list-style: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}

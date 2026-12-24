@@ -1,8 +1,9 @@
-import type { Parameter, Question, QuestionInput, QuestionKind, Visualization } from "../api/types";
+import type { Parameter, Question, QuestionInput, QuestionKind, TableColumn, Visualization } from "../api/types";
 import { type Definition, fromSent, isDefinition, parametersOf } from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral, toSeveral } from "../sql/several";
+import { followTable, toSent } from "./tableColumns";
 import { followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
@@ -20,6 +21,8 @@ interface DraftOfAnyKind {
   showAs: "table" | "chart";
   /** The settings of the chart, once somebody chose them. */
   chart?: NamedChartSpec | undefined;
+  /** The settings of the table. */
+  columns: readonly TableColumn[];
   /** The version that was changed. */
   version?: number | undefined;
   /** It was made on another connection, and nobody asked this one yet. */
@@ -48,10 +51,11 @@ export type Draft = SqlDraft | BuilderDraft;
  */
 export const newDraftName = newQuestionNames.sql;
 
-/** A draft with another definition. Its chart names columns, so it changes in the same moment. */
-export const redefine = (draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart"> => ({
+/** A draft with another definition. Its chart and its table name columns, so they change in the same moment. */
+export const redefine = (draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart" | "columns"> => ({
   definition,
   chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
+  columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns),
 });
 
 const converted = "sql-of-";
@@ -65,7 +69,7 @@ export const isNewDraft = (name: string) => Object.values(newQuestionNames).incl
 export const newKindOf = (id: string): QuestionKind | undefined =>
   (Object.keys(newQuestionNames) as QuestionKind[]).find((kind) => newQuestionNames[kind] === id);
 
-const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tags: [], declarations: [], showAs: "table" };
+const empty: DraftOfAnyKind = { connectionId: "", name: "", description: "", tags: [], declarations: [], showAs: "table", columns: [] };
 export const emptyDraft: SqlDraft = { ...empty, kind: "sql", sql: "" };
 export const emptyBuilderDraft: BuilderDraft = { ...empty, kind: "builder" };
 
@@ -120,6 +124,7 @@ function sharedOf(question: Question): DraftOfAnyKind {
     declarations: question.parameters.map(toDeclaration),
     showAs: chart === undefined ? "table" : "chart",
     chart,
+    columns: question.visualization.columns,
     version: question.version,
   };
 }
@@ -143,7 +148,7 @@ export function toQuestionInput(draft: Draft, before: Visualization = tableVisua
     kind: draft.kind,
     ...(draft.kind === "sql" ? { sql: draft.sql } : draft.definition === undefined ? {} : { definition: fromSent(draft.definition) }),
     parameters: parametersToSend(draft),
-    visualization: toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before),
+    visualization: { ...toVisualization(draft.showAs === "chart" ? draft.chart : undefined, before), columns: toSent(draft.columns) },
     tags: draft.tags,
     ...(draft.knownTags === undefined ? {} : { known_tags: draft.knownTags }),
     ...(draft.version === undefined ? {} : { version: draft.version }),
@@ -173,7 +178,7 @@ export function parseDraft(stored: unknown): Draft | undefined {
   const draft: Draft = isBuilder ? { ...emptyBuilderDraft, ...stored } : { ...emptyDraft, ...stored };
   const texts = [draft.connectionId, draft.name, draft.description, draft.kind === "sql" ? draft.sql : ""];
   const valid = draft.kind === "sql" || draft.definition === undefined || isDefinition(draft.definition);
-  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations) || !Array.isArray(draft.tags)) {
+  if (!valid || !texts.every((text) => typeof text === "string") || !Array.isArray(draft.declarations) || !Array.isArray(draft.tags) || !Array.isArray(draft.columns)) {
     return undefined;
   }
   // An older version may not have had every part.

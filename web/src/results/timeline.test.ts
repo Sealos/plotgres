@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { VisualizationType } from "../charts/kinds";
 import { type Period, resultFromColumns, type ResultSet, type Value } from "./resultSet";
 import { isOldestFirst, latestRow, momentOf, seriesBy } from "./timeline";
 import saved from "./timelineCases.json";
@@ -14,7 +15,7 @@ interface Cases {
     name: string;
     columns: readonly string[];
     rows: readonly (readonly Value[])[];
-    visualization?: { type: string; x: string };
+    visualization?: { type: VisualizationType; x: string };
     limited?: boolean;
     newest_first?: string;
     series: string | null;

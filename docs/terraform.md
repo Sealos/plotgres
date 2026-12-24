@@ -57,7 +57,7 @@ You need Terraform or OpenTofu 1.11 or later, Kubernetes 1.30 or later, and `kub
    }
 
    module "plotgres" {
-     source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v0.2.0"
+     source = "git::https://github.com/Sealos/plotgres.git//terraform?ref=v0.3.0"
 
      public_url     = "http://localhost:8080"
      database_url   = var.database_url
@@ -269,7 +269,7 @@ Do it in this order, so that Plotgres can read all passwords at every moment.
    ```
 
 4. Set `encryption_key` to the new key, raise `encryption_key_revision`, and run `terraform apply`.
-5. Open each connection in Plotgres and save it, which encrypts its password with the new key.
+5. Open each connection in Plotgres and save it, which encrypts its password with the new key. Under **Settings**, also save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
 6. Remove `previousEncryptionKeys` from `values`, run `terraform apply`, and delete the Secret `plotgres-previous-keys`. A connection that was not saved in step 5 then needs its password again.
 
 If the key is in a Secret of your own, follow [the guide of the chart](kubernetes.md#replace-the-encryption-key), and change `values` where it says `helm upgrade`.

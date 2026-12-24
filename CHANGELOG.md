@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.3.0](https://github.com/Sealos/plotgres/compare/v0.2.0...v0.3.0) (2026-12-23)
+
+
+### Added
+
+* add a public API with tokens and an MCP server ([#118](https://github.com/Sealos/plotgres/issues/118)) ([4b06dd2](https://github.com/Sealos/plotgres/commit/4b06dd22588e1ef2c74a83d4227924ed07384245))
+* attach programs for Linux and macOS to releases ([#121](https://github.com/Sealos/plotgres/issues/121)) ([7752e16](https://github.com/Sealos/plotgres/commit/7752e169ae7fc81606b8d5ef562326f27b9ee398))
+* build questions and dashboards from an AI application ([#142](https://github.com/Sealos/plotgres/issues/142)) ([8f10dd4](https://github.com/Sealos/plotgres/commit/8f10dd4e5adda31c571b089c6699dd1dc1bb84ac))
+* calculate shares and ranks, fill periods and read JSON in the builder ([#117](https://github.com/Sealos/plotgres/issues/117)) ([8e04678](https://github.com/Sealos/plotgres/commit/8e0467850c7432798a4c36313492107a73b9824d))
+* choose from lists, several values and periods in filters ([#139](https://github.com/Sealos/plotgres/issues/139)) ([60eb65e](https://github.com/Sealos/plotgres/commit/60eb65eff0beeccbfabf4209a8ded2605c541088))
+* choose the name of the schema that Plotgres uses ([a002ff3](https://github.com/Sealos/plotgres/commit/a002ff36fe409f4e33e9ee95060af2554564cf13))
+* combine several databases with postgres_fdw ([#119](https://github.com/Sealos/plotgres/issues/119)) ([79a00cc](https://github.com/Sealos/plotgres/commit/79a00cc46a4b299e04abb09b2ba4feb3b717b299))
+* give roles and access to groups of the sign-in provider ([#122](https://github.com/Sealos/plotgres/issues/122)) ([6bd1f2b](https://github.com/Sealos/plotgres/commit/6bd1f2b53dc156c1f62deabc76a0fd78689ddb7f))
+* open the question of a chart with the filters, and show SQL in colours ([#147](https://github.com/Sealos/plotgres/issues/147)) ([e1d836d](https://github.com/Sealos/plotgres/commit/e1d836d3e3133508c589ee657af4bb87eac6e690))
+* organise questions and dashboards in folders and tags ([a002ff3](https://github.com/Sealos/plotgres/commit/a002ff36fe409f4e33e9ee95060af2554564cf13))
+* search the history, preview tables and check accessibility ([#116](https://github.com/Sealos/plotgres/issues/116)) ([ccfe15c](https://github.com/Sealos/plotgres/commit/ccfe15cd5933d243782b178648ba2efb46807787))
+* send dashboards by email and to Slack on a schedule ([a002ff3](https://github.com/Sealos/plotgres/commit/a002ff36fe409f4e33e9ee95060af2554564cf13))
+* show dashboards by public link and in iframes ([a002ff3](https://github.com/Sealos/plotgres/commit/a002ff36fe409f4e33e9ee95060af2554564cf13))
+* show questions over two databases in the demo ([#141](https://github.com/Sealos/plotgres/issues/141)) ([f6237cd](https://github.com/Sealos/plotgres/commit/f6237cd57acde9e2635c6277eba1b6c5056d08cb))
+* show which tables a public link uses ([#146](https://github.com/Sealos/plotgres/issues/146)) ([ff2c6b6](https://github.com/Sealos/plotgres/commit/ff2c6b61ada8ab4f7371eeaea92b259409b072c2))
+* sign in with SAML ([a002ff3](https://github.com/Sealos/plotgres/commit/a002ff36fe409f4e33e9ee95060af2554564cf13))
+* suggest the values of a column in the SQL editor ([#143](https://github.com/Sealos/plotgres/issues/143)) ([da5e6b0](https://github.com/Sealos/plotgres/commit/da5e6b09c9b3e0d46bbdb616062f64151a9bf301))
+
+
+### Fixed
+
+* check the access again before test messages and cancelling ([#115](https://github.com/Sealos/plotgres/issues/115)) ([73374fe](https://github.com/Sealos/plotgres/commit/73374fe4d7f2b41021e3d1233ee6e50d782ccc00))
+* close a tab with a click on its button ([#124](https://github.com/Sealos/plotgres/issues/124)) ([6075047](https://github.com/Sealos/plotgres/commit/6075047d2744d7f7dcbb05075d5fed919f3841d9))
+* do not take a value that only has the typed text inside ([#140](https://github.com/Sealos/plotgres/issues/140)) ([4cfcff3](https://github.com/Sealos/plotgres/commit/4cfcff344bf3163cadf4578cdb1f817ebe06c945))
+* watch the right row in alerts, and say what an answer leaves out ([#120](https://github.com/Sealos/plotgres/issues/120)) ([fca1181](https://github.com/Sealos/plotgres/commit/fca11812873aac5028d406a0c602917e740abe54))
+
 ## [0.2.0](https://github.com/Sealos/plotgres/compare/v0.1.0...v0.2.0) (2026-12-23)
 
 

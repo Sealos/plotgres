@@ -331,6 +331,7 @@ func TestLoadRejectsSignIn(t *testing.T) {
 		"new people of a tenant":   {tenants, "PLOTGRES_MICROSOFT_DEFAULT_ROLE", "viewer", ""},
 		"domains of nobody":        {personal, "PLOTGRES_MICROSOFT_ALLOWED_DOMAINS", "example.com", "needs the tenant of an organization"},
 		"not a boolean":            {nil, "PLOTGRES_PASSWORD_SIGN_IN", "no", "PLOTGRES_PASSWORD_SIGN_IN must be true or false"},
+		"not a choice":             {nil, "PLOTGRES_REQUIRE_SECOND_FACTOR", "yes", "PLOTGRES_REQUIRE_SECOND_FACTOR must be true or false"},
 		"no way to sign in":        {nil, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},
 		"nobody can be found":      {google, "PLOTGRES_PASSWORD_SIGN_IN", "false", "PLOTGRES_PASSWORD_SIGN_IN can be false only"},
 	} {

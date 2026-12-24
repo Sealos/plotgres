@@ -11,9 +11,12 @@ const rowStep = 200;
 /** Columns of numbers. More of them cannot be compared, and make the page slow. */
 const mostColumns = 60;
 
+/** The strongest shade, in percent of the colour. The numbers stay easy to read on it. */
+const mostShade = 45;
+
 /** A table with the values of one column across. It adds up what it shows, so it is only drawn again for another chart. */
 export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
-  const { rows, columns, values, columnLabel, rowLabel, cell, totals, format } = chart;
+  const { rows, columns, values, columnLabel, rowLabel, cell, shade, totals, format } = chart;
   const [shownRows, setShownRows] = useState(rowStep);
   const shownColumns = columns.slice(0, Math.max(Math.floor(mostColumns / values.length), 1));
   const missingColumns = columns.length - shownColumns.length;
@@ -66,7 +69,18 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
           {rows.slice(0, shownRows).map((row) => (
             <tr key={row.key}>
               <th scope="row" title={row.label} className={cx(row.value === null && styles.null)}>{row.label}</th>
-              {shownColumns.flatMap((column) => values.map((_, index) => <td key={`${String(index)} ${column.key}`}>{write(cell(row, column, index))}</td>))}
+              {shownColumns.flatMap((column) => values.map((_, index) => {
+                const value = cell(row, column, index);
+                const shaded = shade?.(value, index);
+                return (
+                  <td
+                    key={`${String(index)} ${column.key}`}
+                    style={shaded && { background: `color-mix(in srgb, var(--chart-${shaded.isBelow ? "8" : "1"}) ${String(Math.round(shaded.share * mostShade))}%, var(--color-surface))` }}
+                  >
+                    {write(value)}
+                  </td>
+                );
+              }))}
               {totalOfRow && values.map((_, index) => <td key={index} className={styles.total}>{write(totals.ofRow(row, index))}</td>)}
             </tr>
           ))}

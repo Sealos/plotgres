@@ -119,6 +119,10 @@ button.text > :last-child {
   min-width: 0;
 }
 
+.kind {
+  flex: none;
+}
+
 .line > button:not(.text) {
   flex: none;
   min-height: 1.75rem;
@@ -222,6 +226,43 @@ button.start {
   border-radius: var(--radius-control);
   background: var(--color-surface);
   font-size: var(--text-label);
+}
+
+.match {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-1);
+  font-size: var(--text-label);
+}
+
+.match > .direction {
+  margin-left: 0;
+}
+
+/* Filters that count as one, with the word that joins them between them. */
+.group {
+  min-width: 0;
+  padding: var(--space-1) 0 0 var(--space-2);
+  border-left: 2px solid var(--color-accent-edge);
+}
+
+.group > div > .items > li + li {
+  position: relative;
+  margin-top: 1.25rem;
+}
+
+.group > div > .items > li + li::before {
+  position: absolute;
+  bottom: 100%;
+  padding: 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  content: "or";
+}
+
+.group > div > .items[data-between="and"] > li + li::before {
+  content: "and";
 }
 
 .remedy {

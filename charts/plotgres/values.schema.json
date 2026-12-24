@@ -340,12 +340,28 @@
           "maximum": 2147483647,
           "description": "PLOTGRES_REPORTS_PER_USER"
         },
+        "mapTilesUrl": {
+          "type": "string",
+          "description": "PLOTGRES_MAP_TILES_URL"
+        },
+        "mapAttribution": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "PLOTGRES_MAP_ATTRIBUTION"
+        },
         "publicLinks": {
           "type": [
             "boolean",
             "null"
           ],
           "description": "PLOTGRES_PUBLIC_LINKS"
+        },
+        "signedEmbedding": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_SIGNED_EMBEDDING"
         },
         "embedOrigins": {
           "type": "array",
@@ -388,6 +404,15 @@
           ],
           "description": "PLOTGRES_MCP"
         },
+        "mcpApplicationHosts": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+          },
+          "description": "PLOTGRES_MCP_APPLICATION_HOSTS"
+        },
         "logLevel": {
           "type": "string",
           "enum": [
@@ -415,6 +440,13 @@
             "null"
           ],
           "description": "PLOTGRES_PASSWORD_SIGN_IN"
+        },
+        "requireSecondFactor": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "PLOTGRES_REQUIRE_SECOND_FACTOR"
         },
         "oidc": {
           "type": "object",
@@ -834,6 +866,51 @@
             "pattern": "^[^,\\s]+$"
           },
           "description": "PLOTGRES_SLACK_CHANNELS"
+        }
+      }
+    },
+    "teams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "webhooks": {
+          "type": "string",
+          "description": "PLOTGRES_TEAMS_WEBHOOKS. Checked by the templates, because an error of the schema would print the value."
+        },
+        "webhooksSecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "webhooksFile": {
+          "type": "string",
+          "description": "PLOTGRES_TEAMS_WEBHOOKS_FILE. Checked by the templates, because an error of the schema would print the value."
+        }
+      }
+    },
+    "webhooks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "addresses": {
+          "type": "string",
+          "description": "PLOTGRES_WEBHOOKS. Checked by the templates, because an error of the schema would print the value."
+        },
+        "addressesSecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "addressesFile": {
+          "type": "string",
+          "description": "PLOTGRES_WEBHOOKS_FILE. Checked by the templates, because an error of the schema would print the value."
+        },
+        "signingSecrets": {
+          "type": "string",
+          "description": "PLOTGRES_WEBHOOK_SECRETS. Checked by the templates, because an error of the schema would print the value."
+        },
+        "signingSecretsSecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "signingSecretsFile": {
+          "type": "string",
+          "description": "PLOTGRES_WEBHOOK_SECRETS_FILE. Checked by the templates, because an error of the schema would print the value."
         }
       }
     },
