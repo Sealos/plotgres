@@ -374,6 +374,7 @@ function OpenDashboard({
             ) : (
               <IconButton icon="link" label="Share" onClick={() => { setIsSharing(true); }} />
             )}
+            {wide && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
             {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
             <Menu
               label="Dashboard"

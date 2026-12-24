@@ -91,6 +91,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
   return (
     <>
     {saved !== undefined && wide && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
+    {saved !== undefined && wide && <IconButton icon="bell" label="Alerts" onClick={() => { setDialog("alerts"); }} />}
     <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("save"); }); }}>Name and description</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { onConnection(() => { setDialog("copy"); }); }}>Save as a new question</MenuItem>}
@@ -178,6 +179,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         <AlertsDialog
           open={dialog === "alerts"}
           questionId={saved.id}
+          questionName={saved.name}
           // Those of unsaved work may not exist in what the alert asks.
           result={editing.changed ? undefined : result}
           axis={toAxis(saved.visualization)}

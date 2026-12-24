@@ -182,7 +182,7 @@ export function QuestionView({
         }
       />
       {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
-      <AlertsDialog open={alerting} questionId={id} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />
+      <AlertsDialog open={alerting} questionId={id} questionName={question.name} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />
     </SettlingContext>
   );
 }

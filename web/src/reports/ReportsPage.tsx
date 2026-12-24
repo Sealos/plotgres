@@ -1,13 +1,14 @@
 import { useState } from "react";
 
+import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
-import { LinkButton } from "../app/LinkButton";
+import { ChooseItem } from "../app/ChooseItem";
 import { ResourceView } from "../app/ResourceView";
 import { matches } from "../app/search";
 import { SearchField } from "../app/SearchField";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
-import { EmptyState } from "../ui";
+import { Button, EmptyState } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { ReportList } from "./ReportList";
 import { ReportsDialog } from "./ReportsDialog";
@@ -20,17 +21,20 @@ export function ReportsPage() {
   const reports = useResource<{ reports: readonly Report[] }>(user.role === "administrator" ? "/api/reports/all" : "/api/reports");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Report>();
+  /** The dashboard that gets a new one. */
+  const [chosen, setChosen] = useState<Named>();
+  const create = <ChooseItem kind="dashboards" onChoose={setChosen} trigger={(props) => <Button {...props} variant="primary" icon="plus">New report</Button>} />;
   return (
     <>
-      <PageHeader title="Reports">
+      <PageHeader title="Reports" actions={(reports.data?.reports.length ?? 0) > 0 && create}>
         {reports.data !== undefined && reports.data.reports.length > 0 && <SearchField label="Search reports" value={search} onChange={setSearch} />}
       </PageHeader>
       <ResourceView resource={reports} loading="Loading the reports" failed="The reports could not be loaded">
         {({ reports: items }) => {
           if (items.length === 0) {
             return (
-              <EmptyState title="No reports yet" action={<LinkButton to="/dashboards">Choose a dashboard</LinkButton>}>
-                A report sends a dashboard to people regularly. Open a dashboard and choose Reports in its menu.
+              <EmptyState title="No reports yet" action={create}>
+                A report sends a dashboard to people regularly. Choose the dashboard first. The envelope on its page does the same.
               </EmptyState>
             );
           }
@@ -40,6 +44,7 @@ export function ReportsPage() {
             : <ReportList isWhole reports={found} onEdit={setEditing} onChanged={reports.reload} />;
         }}
       </ResourceView>
+      {chosen !== undefined && <ReportsDialog isNew dashboardId={chosen.id} onClose={() => { setChosen(undefined); }} onSaved={reports.reload} />}
       {editing?.dashboard != null && (
         <ReportsDialog dashboardId={editing.dashboard.id} reportId={editing.id} onClose={() => { setEditing(undefined); }} onSaved={reports.reload} />
       )}

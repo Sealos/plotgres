@@ -472,7 +472,7 @@ Administrators see all schedules under **Activity**, with their runs and failure
 
 ## Alerts
 
-An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: choose **Alerts** in its menu, or press the bell if you cannot change the question. All your alerts are under **Alerts** in the navigation.
+An alert runs a question at certain times, and tells people when its answer needs attention. Everyone who may open a saved question can make one: press the bell on its page. All your alerts are under **Alerts** in the navigation, where **New alert** asks for the question first.
 
 **Choose what to look for:**
 
@@ -483,7 +483,9 @@ An alert runs a question at certain times, and tells people when its answer need
 | The question returns no rows | there is none, for example of a question for the backups of today |
 | The question fails | PostgreSQL returns an error for the query, the query takes longer than the connection allows, or the database cannot be reached |
 
-**Try it** runs the question now and shows what the alert would find. It also says which row it read: `593 on Dec 2026`. Nothing is sent. The columns of the last result are offered.
+**Try it** runs the question now and shows what the alert would find. It also says which row it read: `593 on Dec 2026`. Nothing is sent. The columns of the last result are offered. If there is none, the question runs once to find them.
+
+Plotgres suggests a name from the question and the condition. It is used only if you press it, because every message has the name.
 
 ### The row that counts
 
@@ -528,11 +530,11 @@ Only you and administrators see your alerts. Administrators see all of them unde
 
 ## Reports
 
-A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
+A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: press the envelope on its page. On a phone, **Reports** is in the menu. All your reports are under **Reports** in the navigation, where **New report** asks for the dashboard first.
 
 - **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
 - **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.
-- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and the [channels of Slack](configuration.md#slack), [channels of Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks) that an administrator allows. Each one gets a message of their own.
+- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and the [channels of Slack](configuration.md#slack), [channels of Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks) that an administrator allows. **Add me** and **Add a person** fill in the addresses of people with an account here. Viewers can add only themselves this way, and type any other address. Each one gets a message of their own.
 - **Recipients may have no access to Plotgres**, and see everything that is in the report. **Preview** shows the email before you save, and **Send a test to me** sends it to your own address.
 
 **What is in an email:**

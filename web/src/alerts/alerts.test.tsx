@@ -486,9 +486,36 @@ describe("the list of alerts", () => {
     expect(within(checks).getByText("Cancelled")).toBeDefined();
   });
 
-  it("says how to begin", async () => {
-    open("/alerts", { "GET /api/alerts": () => Response.json({ alerts: [] }) });
-    expect(await screen.findByText("No alerts yet")).toBeDefined();
+  it("starts a new one for a question, and suggests its column, its name and people", async () => {
+    const server = open("/alerts", {
+      "GET /api/alerts": () => Response.json({ alerts: [] }),
+      "GET /api/questions": () => Response.json({ questions: [testQuestion({ name: "Stock" })].map((question) => ({ ...question, visualization_type: "table" })) }),
+      "GET /api/people": () => Response.json({ people: [{ name: "Ada", email: "ada@example.com" }, { name: "Bo", email: "bo@example.com" }] }),
+      "GET /api/questions/q1/alerts": () => Response.json(settings),
+      "POST /api/questions/q1/alerts/test": () => Response.json({ state: "triggered", value: "1", problem: null, fields: [{ name: "pieces", type: "integer" }], oldest_by: null }),
+      "POST /api/questions/q1/alerts": () => Response.json(alert, { status: 201 }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
+    fireEvent.click(await screen.findByRole("option", { name: /^Stock/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New alert" }));
+    // The question runs once without a click, because no result is on this page.
+    await waitFor(() => { expect(dialog.getByLabelText<HTMLSelectElement>("Column").value).toBe("pieces"); });
+    expect(server.sent("POST /api/questions/q1/alerts/test")).toEqual([{ condition: { kind: "rows" } }]);
+    expect(dialog.getByRole("button", { name: "Use “Stock”" })).toBeDefined();
+    fill("Upper limit", "20");
+    // The name goes to everyone who gets a message, so it is only suggested.
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("");
+    fireEvent.click(dialog.getByRole("button", { name: "Use “Stock: pieces is above 20”" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add me" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add a person" }));
+    fireEvent.click(await dialog.findByRole("option", { name: /^Bo/ }));
+    expect(dialog.queryByRole("button", { name: /^Add/ })).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Save alert" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New alert" })).toBeNull(); });
+    expect(server.sent("POST /api/questions/q1/alerts")).toEqual([expect.objectContaining({
+      name: "Stock: pieces is above 20",
+      destinations: [{ channel: "email", recipient: "ada@example.com" }, { channel: "email", recipient: "bo@example.com" }, { channel: "slack", recipient: "#alerts" }],
+    })]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isAborted } from "../api/errors";
 import { describeError, toFormErrors } from "../api/failures";
@@ -13,7 +13,7 @@ import { timingRefusals, useTiming } from "../schedules/timing";
 import { useSession } from "../session/session";
 import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, Select, TextField, useToast } from "../ui";
 import type { Alert, AlertInput, Condition, ConditionKind, Finding, QuestionAlerts, Repetition } from "./types";
-import { comparesNumber, conditionNames, describeFinding, pauseOptions, repeatNames, type Titles } from "./words";
+import { comparesNumber, conditionNames, describeCondition, describeFinding, pauseOptions, repeatNames, type Titles } from "./words";
 
 const optionsOf = (names: Record<string, string>) => Object.entries(names).map(([value, label]) => ({ value, label }));
 /** A value of the field for the row. No column has an empty name. */
@@ -28,10 +28,12 @@ function onlyNumber(fields: readonly ResultColumn[]): string {
   const amounts = numbersIn(fields).filter(({ name }) => !isReference(name));
   return amounts.length === 1 ? (amounts[0]?.name ?? "") : "";
 }
+const longestName = 200;
 const decimal = /^-?\d+(\.\d+)?$/;
 
 interface AlertFormProps {
   questionId: string;
+  questionName: string | undefined;
   /** Without one, a new alert is made. */
   alert: Alert | undefined;
   settings: QuestionAlerts;
@@ -49,7 +51,7 @@ interface AlertFormProps {
 }
 
 /** What to look for, when, and whom to tell. */
-export function AlertForm({ questionId, alert, settings, channels, result, axis, isQuestionChanged, onChanged, onCancel, onSaved }: AlertFormProps) {
+export function AlertForm({ questionId, questionName, alert, settings, channels, result, axis, isQuestionChanged, onChanged, onCancel, onSaved }: AlertFormProps) {
   const { api } = useSession();
   const toast = useToast();
   const requests = useLatest();
@@ -92,12 +94,13 @@ export function AlertForm({ questionId, alert, settings, channels, result, axis,
   const titles: Titles = { ...alert?.titles, ...Object.fromEntries(fields.flatMap(({ name: field, title }) => (title === undefined ? [] : [[field, title]]))) };
   const hasLower = kind === "below" || kind === "outside";
   const hasUpper = kind === "above" || kind === "outside";
-  const condition: Condition = {
+  const withoutRow: Condition = {
     kind,
-    ...(comparesNumber(kind) ? { column, ...(latestBy === firstRow ? {} : { latest_by: latestBy }) } : {}),
+    ...(comparesNumber(kind) ? { column } : {}),
     ...(hasLower ? { lower: lower.trim() } : {}),
     ...(hasUpper ? { upper: upper.trim() } : {}),
   };
+  const condition: Condition = { ...withoutRow, ...(comparesNumber(kind) && latestBy !== firstRow ? { latest_by: latestBy } : {}) };
   const conditionProblems = (): Record<string, string> => {
     const enter = "Enter a number, for example 1000 or 0.5.";
     return {
@@ -106,6 +109,9 @@ export function AlertForm({ questionId, alert, settings, channels, result, axis,
       ...(hasUpper && !decimal.test(upper.trim()) ? { upper: enter } : {}),
     };
   };
+  const isWhole = Object.keys(conditionProblems()).length === 0;
+  const suggestedName = [questionName ?? "", isWhole ? describeCondition(withoutRow, titles) : ""]
+    .filter((part) => part !== "").join(": ").slice(0, longestName);
   const refusals = { ...timingRefusals, invalid_name: "name", invalid_column: "column", invalid_latest_by: "row", invalid_bound: hasUpper ? "upper" : "lower", ...recipients.refusals };
 
   async function save() {
@@ -151,13 +157,15 @@ export function AlertForm({ questionId, alert, settings, channels, result, axis,
         {isQuestionChanged && " It runs as it was saved: your changes on this page do not count until you save the question."}
       </p>
       <FormFields saving={pending}>
-        <TextField name="name" label="Name" data-autofocus maxLength={200} value={name} onChange={(event) => { setName(event.target.value); }}
+        <TextField name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
           hint="Every message has it, so write nothing secret." />
+        {/* Only on request, because the recipients then know what the question is called. */}
+        {name === "" && suggestedName !== "" && <div><Button onClick={() => { setName(suggestedName); }}>{`Use “${suggestedName}”`}</Button></div>}
         <Select name="condition" label="Tell people when" options={optionsOf(conditionNames)} value={kind}
           onChange={(event) => { setKind(event.target.value as ConditionKind); }}
           {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. For any other reason, the check has no answer." } : {})} />
         {comparesNumber(kind) && (
-          <ComparedNumber questionId={questionId} fields={fields} titles={titles} column={column} onColumn={setColumn} latestBy={latestBy} onLatestBy={setRow}
+          <ComparedNumber questionId={questionId} readsAtOnce={alert === undefined} fields={fields} titles={titles} column={column} onColumn={setColumn} latestBy={latestBy} onLatestBy={setRow}
             oldestBy={isFirstMeant ? null : oldestBy} onKeepFirst={() => { setRow(firstRow); setFirstMeant(true); }} mayGrow={hasLower}
             onFields={(next, by, oldest) => {
               setFields(next);
@@ -173,7 +181,7 @@ export function AlertForm({ questionId, alert, settings, channels, result, axis,
         {hasUpper && <TextField name="upper" label="Upper limit" inputMode="decimal" value={upper} onChange={(event) => { setUpper(event.target.value); }} />}
         {hasUpper && goalsFor(upper, setUpper)}
         {/* Another condition starts without the answer of this one. */}
-        <TryCondition key={JSON.stringify(condition)} questionId={questionId} condition={condition} titles={titles} isWhole={Object.keys(conditionProblems()).length === 0}
+        <TryCondition key={JSON.stringify(condition)} questionId={questionId} condition={condition} titles={titles} isWhole={isWhole}
           onFound={({ fields: next = [], oldest_by: oldest = null }) => {
             if (next.length > 0) { // Otherwise the question failed, which says nothing about its rows.
               setFields(next);
@@ -215,6 +223,8 @@ export function AlertForm({ questionId, alert, settings, channels, result, axis,
 
 interface ComparedNumberProps {
   questionId: string;
+  /** Whether the columns are asked for without a click if they are not known. */
+  readsAtOnce: boolean;
   fields: readonly ResultColumn[];
   titles: Titles;
   column: string;
@@ -229,7 +239,7 @@ interface ComparedNumberProps {
 }
 
 /** Which number is compared: its column and its row. */
-function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy, onLatestBy, oldestBy, onKeepFirst, mayGrow, onFields }: ComparedNumberProps) {
+function ComparedNumber({ questionId, readsAtOnce, fields, titles, column, onColumn, latestBy, onLatestBy, oldestBy, onKeepFirst, mayGrow, onFields }: ComparedNumberProps) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
@@ -256,6 +266,14 @@ function ComparedNumber({ questionId, fields, titles, column, onColumn, latestBy
     }
     setPending(false);
   }
+  const isRead = useRef(!readsAtOnce || fields.length > 0);
+  const readOnce = useEffectEvent(() => { void read(); });
+  useEffect(() => {
+    if (!isRead.current) {
+      isRead.current = true;
+      readOnce();
+    }
+  }, []);
 
   return (
     <>

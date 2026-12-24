@@ -29,6 +29,15 @@ export interface Channels {
   webhook: readonly string[];
 }
 
+/** Somebody with an account here, who can get email. */
+export interface Person {
+  name: string;
+  email: string;
+}
+
+/** The people to choose from, beginning with this one. Without an answer of the server, there are none. */
+export const usePeople = (): readonly Person[] => useResource<{ people?: readonly Person[] }>("/api/people").data?.people ?? [];
+
 /** What can be chosen. Without an answer of the server, it is nothing. */
 export function useChannels(): { channels: Channels; loading: boolean } {
   const slack = useResource<SlackChannels>("/api/slack/channels");
@@ -70,6 +79,8 @@ export function useRecipients(saved: readonly Destination[] | undefined, availab
   return {
     addresses,
     setAddresses,
+    /** Adds an address on a line of its own. */
+    add: (address: string) => { setAddresses([...addressesIn(addresses), address].join("\n")); },
     chosen,
     isChosen: (one: Destination) => chosen.some(same(one)),
     choose: (one: Destination, wanted: boolean) => { setChosen(wanted ? [...chosen, one] : chosen.filter((other) => !same(one)(other))); },
