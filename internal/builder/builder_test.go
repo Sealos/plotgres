@@ -808,3 +808,14 @@ func TestExplain(t *testing.T) {
 	}
 	equal(t, "explanation", problems.Explain(), "The question must have at least one column.")
 }
+
+func TestPreviewOfNothing(t *testing.T) {
+	t.Parallel()
+	for name, table := range map[string][2]string{"empty": {}, "only a schema": {"shop", ""}, "only a table": {"", "orders"}, "gone": {"shop", "gone"}, "of PostgreSQL": {"pg_catalog", "pg_authid"}} {
+		_, err := Preview(shop(), table[0], table[1], 10)
+		var problems Errors
+		if !errors.As(err, &problems) || len(problems) != 1 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

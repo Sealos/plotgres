@@ -99,6 +99,8 @@ type relation struct {
 	optional bool
 	// The join that added the relation, or nil for the source.
 	join *Join
+	// explained means that there is already a problem that says why the table is missing.
+	explained bool
 }
 
 type compiler struct {
@@ -419,7 +421,7 @@ func (b *compiler) checkName(part, name string) bool {
 func (b *compiler) from() []string {
 	d := b.definition
 	schema, table := d.Source.place()
-	lines := []string{b.relation("source", d.Source.Alias, schema, table, relation{})}
+	lines := []string{b.relation("source", d.Source.Alias, schema, table, relation{explained: b.lacksSource()})}
 	if d.Source.QuestionID != "" {
 		lines[0] = " AS " + quoteIdentifier(d.Source.Alias) // Before version 16, PostgreSQL needs it.
 	}
@@ -461,7 +463,7 @@ func (b *compiler) relation(part, alias, schema, table string, r relation) strin
 		b.fail(part+".schema", "is not available in the query builder")
 	} else if schema == "" && part != "source" { // Only the source can be a question.
 		b.failMissing(part+".table", table)
-	} else if r.table = findTable(b.catalog, schema, table); r.table == nil && (part != "source" || !b.lacksSource()) {
+	} else if r.table = findTable(b.catalog, schema, table); r.table == nil && !r.explained {
 		b.failMissing(part+".table", schema+"."+table)
 	}
 	if _, exists := b.relations[alias]; !exists {
