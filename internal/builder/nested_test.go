@@ -104,6 +104,32 @@ func TestResultAsTable(t *testing.T) {
 	}
 }
 
+// Without groups there is one row, also if nothing matches. Then only counts have a value.
+func TestResultOfNoRows(t *testing.T) {
+	t.Parallel()
+	total := field("orders", "total")
+	columns := []Column{{Field: total, Aggregate: Sum}, {Field: total, Aggregate: Average}, {Field: total, Aggregate: Minimum}, {Field: total, Aggregate: Maximum},
+		{Aggregate: Count, Label: "rows"}, {Field: total, Aggregate: CountDistinct}}
+	nullable := func(columns []Column) []bool {
+		_, table, _ := WithSource(shop(), Definition{Source: reading(Definition{Source: orders, Columns: columns}, nil)})
+		var all []bool
+		for _, column := range table.Columns {
+			all = append(all, column.Nullable)
+		}
+		return all
+	}
+	equal(t, "without groups", nullable(columns), []bool{true, true, true, true, false, false})
+	equal(t, "with a group", nullable(append([]Column{{Field: field("orders", "id")}}, columns...)), []bool{false, false, false, false, false, false, false})
+
+	sum := value("source", "sum_total", "")
+	sum.EmptyAsZero = true
+	sql := mustCompile(t, shop(), Definition{Source: reading(Definition{Source: orders, Columns: columns}, nil),
+		Formulas: []Formula{{"f", []FormulaOperand{sum, constant("1", Plus)}}}, Columns: []Column{{Field: Field{Formula: "f"}}}}).SQL()
+	if !strings.HasPrefix(sql, "SELECT\n  COALESCE(sum_total, 0) + 1 AS f\n") {
+		t.Errorf("SQL:\n%s", sql)
+	}
+}
+
 func TestSourceProblems(t *testing.T) {
 	t.Parallel()
 	limited := byCustomer

@@ -171,11 +171,14 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 	case Maximum:
 		sql = "max(" + e.sql + ")"
 	}
+	// Without groups there is always one row, also if it is made of none.
+	buckets, others := b.groupsOf()
+	canBeOfNothing := len(buckets)+len(others) == 0
 	return expression{
 		sql:      sql,
 		name:     windowName(string(c.Aggregate)+"_"+e.name, c),
 		t:        e.t,
-		nullable: e.nullable && c.Aggregate != Count && c.Aggregate != CountDistinct,
+		nullable: (e.nullable || canBeOfNothing) && c.Aggregate != Count && c.Aggregate != CountDistinct,
 	}
 }
 
