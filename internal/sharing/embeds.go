@@ -193,7 +193,7 @@ func errUnfiltered(cards []dashboards.Unfiltered, filters []dashboards.FilterNam
 		lines = append(lines, fmt.Sprintf("%s (%s)", c.Title, strings.Join(titles, ", ")))
 	}
 	return server.Invalid("cards_not_filtered", "These cards would show the rows of everybody, because a signed filter does not always act on them: "+strings.Join(lines, "; ")+
-		". Let the filter act on them, or remove them from the dashboard. A condition in an optional part, [[ … ]], must not depend on another filter that can be empty, and a filter of a built question must not be joined with others by or.")
+		". Let the filter act on them, or remove them from the dashboard. A condition in an optional part, [[ … ]], must not depend on another filter that can be empty, and a filter of a built question must not be joined with others by or, and has to compare with the whole value, such as is or is any of.")
 }
 
 type embedInput struct {

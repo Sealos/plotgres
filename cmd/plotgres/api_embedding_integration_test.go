@@ -942,6 +942,8 @@ func TestAttackJoinASignedFilterWithOr(t *testing.T) {
 		"a group with a city":    grouped(1, ordersOf(embedOrders, city)),
 		"any group":              with(ordersOf(embedOrders, with(oslo, "group", 1), with(city, "group", 1)), "match_any", true),
 		"the same filter, twice": with(ordersOf(embedOrders, column("o", "city", "operator", "equals", "parameter", "customer")), "match_any", true),
+		"a part of the name":     with(ordersOf(embedOrders), "filters", []object{column("o", "customer", "operator", "contains", "parameter", "customer")}),
+		"everybody else":         with(ordersOf(embedOrders), "filters", []object{column("o", "customer", "operator", "not_equals", "parameter", "customer")}),
 	} {
 		if got := embed(definition); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "cards_not_filtered") {
 			t.Errorf("%s: %d %s", what, got.status, got.body)
