@@ -324,8 +324,8 @@ func checkJSONPath(path []string) error {
 // makes room for others.
 func cacheKey(c engine.Connection) string {
 	t := c.Target
-	return fmt.Sprintf("%s %q %d %q %q %q %q %t %t", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate,
-		c.ExposeUserIdentity, c.AllowServerPrograms)
+	return fmt.Sprintf("%s %q %d %q %q %q %q %t %t %s", c.ID, t.Host, t.Port, t.Database, t.Username, t.TLSMode, t.CACertificate,
+		c.ExposeUserIdentity, c.AllowServerPrograms, c.IdentityKey.ID())
 }
 
 // databaseOf names the database of a connection. Several can lead to the same one, for example with another role. The SQL

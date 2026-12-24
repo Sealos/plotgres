@@ -42,6 +42,7 @@ type pool struct {
 	id       string
 	target   pgdial.Target
 	identity bool
+	key      string // the ID of the IdentityKey
 	programs bool
 	idle     []*conn // the most recently used is last
 	inUse    int
@@ -54,7 +55,7 @@ type pool struct {
 }
 
 func (p *pool) serves(c Connection) bool {
-	return p.identity == c.ExposeUserIdentity && p.programs == c.AllowServerPrograms && p.target.Equal(c.Target)
+	return p.identity == c.ExposeUserIdentity && p.key == c.IdentityKey.id && p.programs == c.AllowServerPrograms && p.target.Equal(c.Target)
 }
 
 // pools does not limit how many connections are in use, because the limiter
@@ -89,7 +90,7 @@ func (p *pools) get(ctx context.Context, c Connection, fresh bool) (*conn, error
 	current := p.byID[c.ID]
 	if current == nil || !current.serves(c) {
 		discarded = p.retire(c.ID)
-		current = &pool{id: c.ID, target: c.Target, identity: c.ExposeUserIdentity, programs: c.AllowServerPrograms}
+		current = &pool{id: c.ID, target: c.Target, identity: c.ExposeUserIdentity, key: c.IdentityKey.id, programs: c.AllowServerPrograms}
 		p.byID[c.ID] = current
 	}
 	current.max = c.MaxConnections

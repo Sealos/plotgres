@@ -41,10 +41,13 @@ const (
 	// WarnRLSOwner is reported only for connections that expose the user's
 	// identity: a table's owner is exempt from its policies unless forced.
 	WarnRLSOwner WarningCode = "row_security_owner"
+	// WarnPlainIdentity is reported only for connections with an IdentityKey: something still
+	// believes IdentitySetting, which everybody who writes SQL can change.
+	WarnPlainIdentity WarningCode = "plain_identity"
 )
 
 // Warning names a role with a risky ability: the connection's own, or one that
-// it can switch to.
+// it can switch to. For WarnPlainIdentity it is the policy or function.
 type Warning struct {
 	Code WarningCode
 	Role string
@@ -67,6 +70,11 @@ const (
 	RefusedServerPrograms RefusalReason = "runs_server_programs"
 	RefusedIdentity       RefusalReason = "bypasses_row_security"
 	RefusedVersion        RefusalReason = "server_version"
+	// The others are only for connections with an IdentityKey.
+	RefusedIdentityMissing RefusalReason = "identity_not_set_up"
+	RefusedIdentityKey     RefusalReason = "identity_key_differs"
+	RefusedIdentityOpen    RefusalReason = "identity_key_open"
+	RefusedIdentityOwner   RefusalReason = "identity_table_owner"
 )
 
 // RefusedError means that using the connection would defeat a protection.
@@ -90,6 +98,14 @@ func (e *RefusedError) Error() string {
 		return fmt.Sprintf("role %q can run programs or write files on the database server, or give itself that right. "+advice+". Or allow this one in the settings of the connection", e.Role)
 	case RefusedIdentity:
 		return fmt.Sprintf("role %q is not subject to row-level security; use a role that is not a superuser and has neither BYPASSRLS nor REPLICATION. "+advice, e.Role)
+	case RefusedIdentityMissing:
+		return "the database cannot check yet who runs a query. Its owner has to run the SQL that the form of the connection shows"
+	case RefusedIdentityKey:
+		return "the database has another key for checking who runs a query. Make the SQL again in the form of the connection, and let the owner of the database run it before you save"
+	case RefusedIdentityOpen:
+		return fmt.Sprintf("role %q can read or change the key with which the database checks who runs a query, or give itself that right. "+advice, e.Role)
+	case RefusedIdentityOwner:
+		return fmt.Sprintf("role %q owns tables with row-level security, so it can turn their policies off. "+advice, e.Role)
 	case RefusedVersion:
 		return "the server must run PostgreSQL 14 or later"
 	}
@@ -267,11 +283,7 @@ func (in inspector) aboutRoles(ctx context.Context, sql string, columns int, isO
 	if isOurs {
 		answer = "yes"
 	}
-	privilege := "MEMBER"
-	if in.version >= 160000 {
-		privilege = "SET"
-	}
-	return in.row(ctx, fmt.Sprintf(sql, privilege), columns, append(in.metadata.parameters(), answer)...)
+	return in.row(ctx, in.withPrivilege(sql), columns, append(in.metadata.parameters(), answer)...)
 }
 
 // refusal returns a *RefusedError if the connection must not be used.
@@ -303,6 +315,11 @@ func (in inspector) refusal(ctx context.Context, c Connection, metadataSystem fu
 	}
 	if c.ExposeUserIdentity && bypass != "" {
 		return &RefusedError{RefusedIdentity, bypass}
+	}
+	if c.signs() {
+		if err := in.checkIdentity(ctx, c.IdentityKey); err != nil {
+			return err
+		}
 	}
 	if files == "" {
 		return nil

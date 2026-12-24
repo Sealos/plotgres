@@ -132,13 +132,17 @@ oidc-up: ## Start an OpenID Connect server for tests
 saml-up: ## Start a SAML provider for tests
 	@eval "$$(scripts/saml-keys.sh)" && $(COMPOSE) up --detach --wait --quiet-pull saml
 
+.PHONY: pooler-up
+pooler-up: ## Start a connection pooler in front of PostgreSQL for tests
+	@$(COMPOSE) up --detach --wait --quiet-pull --no-deps pooler
+
 .PHONY: db-down
 db-down: ## Stop the development PostgreSQL, keeping its data
-	@$(COMPOSE) --profile oidc --profile saml down
+	@$(COMPOSE) --profile oidc --profile saml --profile pooler down
 
 .PHONY: clean
 clean: ## Remove build output and the development containers, data and caches
-	$(COMPOSE) --profile oidc --profile saml down --volumes
+	$(COMPOSE) --profile oidc --profile saml --profile pooler down --volumes
 	scripts/e2e.sh --down
 	docker volume rm --force "$(DOCKER_PREFIX)-go-mod" "$(DOCKER_PREFIX)-go-build" "$(DOCKER_PREFIX)-lint"
 	rm -rf bin web/dist web/demo/dist web/demo/generated website/dist website/.astro

@@ -43,10 +43,15 @@ type Connection struct {
 	TimeZone         string
 	// ExposeUserIdentity makes IdentitySetting available to the statement.
 	ExposeUserIdentity bool
+	// IdentityKey signs the identity, if ExposeUserIdentity is set too. SignedIdentitySetting then
+	// takes the place of IdentitySetting.
+	IdentityKey IdentityKey
 	// AllowServerPrograms accepts a role that can run programs or write files on the
 	// database server.
 	AllowServerPrograms bool
 }
+
+func (c Connection) signs() bool { return c.ExposeUserIdentity && c.IdentityKey.id != "" }
 
 func (c Connection) validate() error {
 	switch {
@@ -96,7 +101,7 @@ type Request struct {
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
-	// UserIdentity is the value of IdentitySetting.
+	// UserIdentity is the value of IdentitySetting, or what SignedIdentitySetting proves.
 	UserIdentity string
 }
 
@@ -358,7 +363,7 @@ func (m *Manager) forget(id string, e *execution) {
 // Check opens a new session for c and describes the server. It returns a
 // *RefusedError if Plotgres would refuse to run queries there, and ErrTimeZone if
 // the server does not know the time zone. Of c it uses only the target, the time
-// zone, ExposeUserIdentity, AllowServerPrograms and, if the connection is saved, its ID and
+// zone, ExposeUserIdentity, IdentityKey, AllowServerPrograms and, if the connection is saved, its ID and
 // MaxConnections, within which the session counts.
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -394,6 +399,13 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	err = inspect(ctx, session.pg, m.options.Metadata, func(ctx context.Context, in inspector) (err error) {
 		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
 			return err
+		}
+		if c.signs() {
+			plain, err := in.plainIdentity(ctx)
+			if err != nil {
+				return err
+			}
+			report.Warnings = append(report.Warnings, plain...)
 		}
 		return in.checkTimeZone(ctx, c.TimeZone)
 	})
