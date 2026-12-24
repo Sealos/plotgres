@@ -40,8 +40,9 @@ func (v Visualization) HasSameUnits() bool {
 func (v *Visualization) checkAxes() error {
 	kind := v.Type.Kind()
 	left := false
-	for _, s := range v.Series {
-		left = left || !s.RightAxis
+	for i, s := range v.Series {
+		// One that is not drawn does not count, as in placeSeries in web/src/charts/axes.ts.
+		left = left || !s.RightAxis && (kind.Series == 0 || i < kind.Series)
 		switch {
 		case s.AsLine && !kind.Lines:
 			return invalidVisualization("Only a series of a bar chart can be drawn as a line instead.")
@@ -55,7 +56,7 @@ func (v *Visualization) checkAxes() error {
 		}
 	}
 	if v.HasRightAxis() && !left {
-		return invalidVisualization("At least one series has to be on the left axis.")
+		return invalidVisualization("At least one series that is drawn has to be on the left axis.")
 	}
 	if v.ShowShading && !kind.Shades {
 		return invalidVisualization("Only a pivot table can have shaded cells.")

@@ -148,3 +148,15 @@ it("draws the only series that is left as bars, because nothing could change a l
   expect(screen.queryByLabelText("Draw costs as")).toBeNull();
   expect(saved().series).toMatchObject([{ column: "costs", as_line: false }]);
 });
+
+it("keeps one of the series that are drawn on the left", () => {
+  const names = Array.from({ length: 9 }, (_, index) => `n${String(index)}`);
+  const saved = show(result({ day: "date", ...Object.fromEntries(names.map((name) => [name, "integer"])) }, ["2026-01-01", ...names.map(() => "1")]));
+  fireEvent.click(screen.getByRole("checkbox", { name: "n8" }));
+  for (const name of names.slice(0, 7)) {
+    set(`Axis of ${name}`, "right");
+  }
+  expect(optionsOf("Axis of n7")).toEqual(["Left"]);
+  expect(optionsOf("Axis of n8")).toEqual(["Left", "Right"]);
+  expect(saved().series.map(({ right_axis: right }) => right)).toEqual([true, true, true, true, true, true, true, false, false]);
+});

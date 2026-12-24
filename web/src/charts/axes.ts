@@ -33,7 +33,10 @@ export interface Goal {
 /** One that has no number and no column yet is not drawn, and not saved. */
 export const isWholeGoal = ({ value, column }: GoalSpec) => value !== undefined || column !== undefined;
 
-/** What the series of a chart are in the end: a line among bars, or on the right axis. The rules are those of checkAxes on the server. */
+/**
+ * What the series of a chart are in the end: a line among bars, or on the right axis. The rules are those of checkAxes on the server.
+ * Only those that are drawn decide, because a visitor of a public link gets no others.
+ */
 export function placeSeries({ type, group }: Pick<ChartSpec, "type" | "group">, series: readonly { asLine?: boolean; rightAxis?: boolean }[]) {
   const kind = kindOf(type);
   const placed = series.map((item) => {
@@ -42,7 +45,7 @@ export function placeSeries({ type, group }: Pick<ChartSpec, "type" | "group">, 
     return { asLine, right: kind.secondAxis && group === undefined && item.rightAxis === true && (asLine || !kind.lines) };
   });
   // Without anything on the left, the axis on the right is the only one.
-  return placed.every(({ right }) => right) ? placed.map(({ asLine }) => ({ asLine, right: false })) : placed;
+  return placed.slice(0, kind.series).every(({ right }) => right) ? placed.map(({ asLine }) => ({ asLine, right: false })) : placed;
 }
 
 /** Whether numbers on both axes are written with the same unit, so that one axis could compare them. */
@@ -63,15 +66,15 @@ export function withGoals(result: ResultSet, { type, goals = [] }: Pick<ChartSpe
     return result;
   }
   const { length } = result.columns;
-  return {
-    ...result,
-    columns,
   const names = fixed.map(({ label = "" }) => (label === "" ? "Goal" : label));
   const key = JSON.stringify(names);
   const known = extended.get(result.columns) ?? new Map<string, readonly ResultColumn[]>();
   extended.set(result.columns, known);
   const columns = known.get(key) ?? [...result.columns, ...names.map((name) => ({ name, type: "numeric" }))];
   known.set(key, columns);
+  return {
+    ...result,
+    columns,
     value: (row, column) => (column < length ? result.value(row, column) : String(fixed[column - length]?.value)),
   };
 }

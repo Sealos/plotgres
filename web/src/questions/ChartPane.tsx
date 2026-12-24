@@ -229,6 +229,8 @@ function Placing({ result, spec, onChange }: SettingsProps) {
   const heading = headingsOf(result.columns);
   const choices = useMemo(() => formatChoices(), []);
   const onRight = series.filter(({ rightAxis }) => rightAxis === true);
+  // Something that is drawn has to stay on the left.
+  const drawnLeft = series.slice(0, kindOf(spec.type).series).filter(({ rightAxis }) => rightAxis !== true);
   const { format: rightFormat = {} } = right;
   const change = (changes: Partial<NonNullable<NamedChartSpec["right"]>>) => { onChange({ ...spec, right: { ...right, ...changes } }); };
   const changeFormat = (changes: Partial<FormatSpec>) => { change({ format: { ...rightFormat, ...changes } }); };
@@ -243,8 +245,7 @@ function Placing({ result, spec, onChange }: SettingsProps) {
           options={[
             { value: "usual", label: lines ? "Bars" : "Left" },
             ...(lines ? [{ value: "line", label: "Line" }] : []),
-            // Something has to stay on the left.
-            ...(item.rightAxis === true || series.length - onRight.length > 1 ? [{ value: "right", label: lines ? "Line on the right axis" : "Right" }] : []),
+            ...(item.rightAxis === true || drawnLeft.some((other) => other !== item) ? [{ value: "right", label: lines ? "Line on the right axis" : "Right" }] : []),
           ]}
           onChange={(event) => {
             const place = event.target.value;

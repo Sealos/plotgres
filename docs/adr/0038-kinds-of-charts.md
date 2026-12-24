@@ -28,7 +28,7 @@ With groups, all are drawn in the same way: they are the values of one column, a
 - Both axes have a name. Without a title, it is that of their series. In a small card there is no room for it, and the legend says which series is on the right.
 - The legend says "right axis" beside a series, and shows whether it is a bar or a line. If both axes have lines, those on the right are dotted. So nobody needs colours to tell them apart.
 - In a bar chart, the right axis is only for lines. The heights of bars side by side are compared, whatever the axis says.
-- At least one series is on the left.
+- At least one of the series that are drawn is on the left. A chart draws eight, and a visitor of a public link gets no others, so only these decide.
 - It is only for another unit. Only people know their units, so Plotgres refuses nothing. The settings say so if numbers on both axes are written with the same unit, and `try_question` tells a model.
 
 A scatter chart has no second axis: its dots have no line that says to what they belong.

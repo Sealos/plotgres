@@ -327,7 +327,6 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (noGoal !== undefined) {
     return incompatible(`"${headingOf(noGoal)}" is ${noGoal.type}, and a goal needs numbers. Choose another column.`);
   }
-  // Of all, also those that are too many to be drawn: that is what was chosen and saved.
   const places = placeSeries(spec, spec.series);
   const [first, ...others] = series.map(({ column, name, label, color }, index): LocatedSeries => ({ column, label: label ?? name, color, asLine: false, right: false, ...places[index] }));
   if (first === undefined) {

@@ -16,6 +16,12 @@ func TestAxesAndGoalsAreChecked(t *testing.T) {
 	}
 	with := func(v Visualization, change func(*Visualization)) Visualization { change(&v); return v }
 	goals := func(v Visualization, goals ...Goal) Visualization { v.Goals = goals; return v }
+	// The chart draws eight of them.
+	nine := func(onLeft int) Visualization {
+		v := chart(Line, slices.Repeat([]Series{right}, 9)...)
+		v.Series[onLeft].RightAxis = false
+		return v
+	}
 	for name, test := range map[string]struct {
 		v     Visualization
 		words string // empty if it is valid
@@ -29,6 +35,8 @@ func TestAxesAndGoalsAreChecked(t *testing.T) {
 		"dots on both axes":         {chart(Scatter, left, right), "second axis"},
 		"a pie with an axis":        {chart(Pie, right), "second axis"},
 		"nothing on the left":       {chart(Line, right), "left axis"},
+		"the eighth on the left":    {nine(7), ""},
+		"only the ninth on left":    {nine(8), "drawn"},
 		"groups on both axes":       {with(chart(Line, left, right), func(v *Visualization) { v.GroupColumn = &x }), "same way"},
 		"goals":                     {goals(chart(Bar, left), number, column), ""},
 		"goals among dots":          {goals(chart(Scatter, left), number), ""},

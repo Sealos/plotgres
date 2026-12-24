@@ -96,11 +96,17 @@ describe("two axes", () => {
     expect(ready(rows, { ...spec, series: [{ column: "a" }, { column: "growth" }] }).chart.type).toBe("line");
   });
 
-  it("stay as they were chosen if the only series on the left is one too many", () => {
+  it("are the same for a visitor, who gets only the series that are drawn", () => {
     const names = Array.from({ length: 9 }, (_, index) => `n${String(index)}`);
     const rows = result({ month: "text", ...Object.fromEntries(names.map((name) => [name, "integer"])) }, ["Jan", ...names.map(() => "1")], ["Feb", ...names.map(() => "2")]);
-    const { axes } = drawn(rows, { type: "line", x: "month", series: names.map((column, index) => ({ column, ...(index < 8 ? { rightAxis: true } : {}) })) });
-    expect(axes.map(({ show }) => show)).toEqual([false, true]);
+    const axesOf = (series: ChartSpec["series"]) => {
+      const { axes, series: all } = drawn(rows, { type: "line", x: "month", series });
+      return [axes.map(({ show }) => show), all.map(({ yAxisIndex }) => yAxisIndex)];
+    };
+    for (const left of [0, 8]) {
+      const series = names.map((column, index) => ({ column, ...(index === left ? {} : { rightAxis: true }) }));
+      expect(axesOf(series)).toEqual(axesOf(series.slice(0, 8)));
+    }
   });
 
   it("need different units", () => {
