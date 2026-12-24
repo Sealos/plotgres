@@ -432,3 +432,27 @@ test.describe("as a viewer", () => {
     await expect(filters(page).getByRole("textbox")).toHaveCount(1);
   });
 });
+
+test.describe("as a viewer", () => {
+  test.use({ role: "viewer" });
+
+  test("the title of a card leads to a question that works, also without access to the list of its parameter", async ({ page, library, browserErrors }) => {
+    browserErrors.expect(/status of 422/); // They do not get the list itself.
+    const [open, secret] = [await library.connection(), await library.connection({ default_access: "none" })];
+    const list = await library.question(secret, "select distinct country from customers order by 1");
+    const question = await library.question(open, "select country, count(*) as customers from customers where country = {{country}} group by 1", {
+      name: unique("Customers"),
+      parameters: [{ name: "country", label: "Country", type: "text", default_value: null, required: true, choices: { from: "question", only: true, question_id: list.id } }],
+    });
+    const dashboard = await library.dashboard([{ question, mappings: [{ parameter: "country", filter: "country" }] }], {
+      filters: [{ name: "country", label: "Country", type: "text", default_value: "IT" }],
+    });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const italy = page.getByRole("gridcell", { name: "IT", exact: true });
+    await expect(italy).toBeVisible();
+    await page.getByRole("link", { name: question.name }).click();
+    await expect(page).toHaveURL(new RegExp(`/questions/${question.id}\\?country=IT$`));
+    await expect(italy).toBeVisible();
+    await screenshot(page, "question-from-a-card");
+  });
+});

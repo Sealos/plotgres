@@ -678,6 +678,8 @@ export interface AuditEvent {
 /** Where a question is used, as far as the person may see it. */
 export interface QuestionUsage {
   dashboards: readonly Named[];
+  /** The filters whose list it gives. */
+  filters: readonly { dashboard: Named; name: string }[];
   /** Those of the person, or all for an administrator. */
   alerts: readonly Named[];
   /** Those that read it, also through others. */

@@ -207,7 +207,7 @@ func AsOwner(ctx context.Context, owner server.User) *http.Request {
 // wholeQuestion finds a question for its default values.
 func wholeQuestion(id string) func(pgx.Tx) (string, valuesFor, error) {
 	return func(pgx.Tx) (string, valuesFor, error) {
-		return id, func([]parameters.Parameter) (given, error) { return given{}, nil }, nil
+		return id, func(_, _ []parameters.Parameter) (given, error) { return given{}, nil }, nil
 	}
 }
 

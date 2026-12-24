@@ -14,7 +14,7 @@ const dashboard: Dashboard = {
   id: "d1", name: "Orders", description: "", refresh_seconds: null, version: 1, created_by: { id: "u1", name: "Ada" }, updated_at: "2026-01-31T12:00:00Z",
   folder_id: "f1", owner: { id: "u1", name: "Ada" }, tags: [], filters: [], cards: [card],
 };
-const links: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, links: [] };
+const links: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, fixed_filters: [], blocked_cards: [], links: [] };
 const none: DashboardEmbedding = {
   enabled: true, embed_origins: ["https://portal.example"], private: false, embed: null,
   filters: [{ id: "f-customer", name: "customer", title: "Customer" }, { id: "f-city", name: "city", title: "City" }, { id: "f-status", name: "status", title: "Status" }],

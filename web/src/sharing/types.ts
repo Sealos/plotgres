@@ -40,6 +40,10 @@ export interface DashboardSharing {
   embedded?: boolean;
   /** Whether there cannot be one, because the dashboard is in a personal folder. */
   private: boolean;
+  /** What visitors of a new link could not change, because it takes only the values of a list: also if the link shows the lists? */
+  fixed_filters: readonly { name: string; /** For a link to only this card, or null for one to the whole dashboard. */ card_id: string | null; with_lists: boolean }[];
+  /** The cards whose data they would never see, because it needs a value that they could not choose. */
+  blocked_cards: readonly { card_id: string; with_lists: boolean }[];
   /** Those that the person can withdraw: their own, or all as the owner of the dashboard or an administrator. */
   links: readonly ShareLink[];
 }

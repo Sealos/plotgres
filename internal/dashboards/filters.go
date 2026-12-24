@@ -724,9 +724,27 @@ func FilterWithList(ctx context.Context, tx pgx.Tx, user server.User, dashboardI
 	return all[i], all, nil
 }
 
+// IsWrittenDefault reports whether a value is the default of a filter that gives it to this parameter of a question, on a
+// dashboard that the person sees. Its card runs with it, so the question has to do that too. The caller has checked the
+// access to the question.
+func IsWrittenDefault(ctx context.Context, db access.DB, user server.User, questionID string, p parameters.Parameter, value parameters.Value) (bool, error) {
+	rows, _ := db.Query(ctx, `
+		SELECT f.type, f.default_value, f.multiple, f.default_values
+		FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id
+		JOIN plotgres.filter_mappings m ON m.card_id = c.id JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
+		WHERE c.question_id = $2 AND m.parameter_name = $3 AND `+library.Listed("d", "$1"), user.ID, questionID, p.Name)
+	filters, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
+		return f, row.Scan(&f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues)
+	})
+	if err != nil {
+		return false, fmt.Errorf("find the defaults of filters: %w", err)
+	}
+	return slices.ContainsFunc(filters, func(f filter) bool { return f.feedsInto(p) && slices.Equal(value, f.parameter().Default()) }), nil
+}
+
 // CardQuery is what a card runs.
 type CardQuery struct {
-	QuestionID string
+	QuestionID, connectionID string
 	// fed has the filter of each parameter that has one.
 	fed map[string]filter
 }
@@ -750,19 +768,17 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 	case version != nil && *version != current:
 		return card, ErrVersionConflict
 	}
-	rows, _ := tx.Query(ctx, `
-		SELECT question_id FROM plotgres.cards
-		WHERE id = $1 AND dashboard_id = $2 AND question_id IS NOT NULL`, cardID, dashboardID)
-	questionID, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[string])
+	err = tx.QueryRow(ctx, `
+		SELECT q.id::text, q.connection_id::text FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id
+		WHERE c.id = $1 AND c.dashboard_id = $2`, cardID, dashboardID).Scan(&card.QuestionID, &card.connectionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return card, access.ErrNotFound
 	}
 	if err != nil {
 		return card, fmt.Errorf("find the question of a card: %w", err)
 	}
-	card.QuestionID = questionID
 
-	rows, _ = tx.Query(ctx, `
+	rows, _ := tx.Query(ctx, `
 		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value, f.multiple, f.default_values
 		FROM plotgres.filter_mappings m
 		JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
@@ -778,24 +794,26 @@ func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, ca
 	if err != nil {
 		return card, fmt.Errorf("find the filters of a card: %w", err)
 	}
-	return card, nil
+	if len(card.fed) == 0 {
+		return card, nil
+	}
+	lists, err := choices.OfDashboard(ctx, tx, dashboardID)
+	for parameter, f := range card.fed {
+		f.Choices = lists[choices.Key{FilterID: f.ID}]
+		card.fed[parameter] = f
+	}
+	return card, err
 }
 
 // Listed returns the filters of the card that take only what is in their lists, together with all
 // others that a person may know of, whose values such a list can depend on.
-func (c CardQuery) Listed(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string) ([]parameters.Parameter, error) {
+func (c CardQuery) Listed(ctx context.Context, tx pgx.Tx, dashboardID string) ([]parameters.Parameter, error) {
 	var strict []string
 	for _, f := range c.fed {
-		strict = append(strict, f.ID)
+		if f.Choices.IsStrict() {
+			strict = append(strict, f.ID)
+		}
 	}
-	lists, err := choices.OfDashboard(ctx, tx, dashboardID)
-	if err != nil {
-		return nil, err
-	}
-	strict = slices.DeleteFunc(strict, func(id string) bool {
-		list := lists[choices.Key{FilterID: id}]
-		return list == nil || !list.Only
-	})
 	if len(strict) == 0 {
 		return nil, nil
 	}

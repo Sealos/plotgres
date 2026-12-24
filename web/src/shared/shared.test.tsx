@@ -84,6 +84,17 @@ it("keeps the filters in the part of the address that nobody gets", async () => 
   expect(readAddress(window.location.hash)).toEqual({ token: "the-token", values: { city: ["Rome & more"] } });
 });
 
+it("shows a filter that the link does not let change, and never sends a value for it", async () => {
+  const country = { name: "country", label: "Country", type: "text" as const, default_value: "Italy", required: false, fixed: true };
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, filters: [...dashboard.filters, country], cards: [{ ...card, filters: ["city", "country"] }] }),
+  }, { hash: "#the-token?city=Oslo&country=France" });
+  expect((await screen.findByRole("region", { name: "Fixed filters" })).textContent).toBe("This link does not let you change this filter:CountryItaly");
+  expect(screen.queryByLabelText(/^Country/)).toBeNull();
+  expect(await screen.findByText("7")).toBeDefined();
+  expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }]);
+});
+
 it("keeps one text that looks like a list as it is", async () => {
   const { sent } = open({}, { hash: `#the-token?city=${encodeURIComponent('["a","b"]')}` });
   expect((await screen.findByLabelText<HTMLInputElement>(/^City/)).value).toBe('["a","b"]');
