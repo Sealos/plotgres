@@ -101,9 +101,9 @@ func TestConvertingPlacesKeepsTheStatement(t *testing.T) {
 		state    string
 		position int
 	}{
-		"SELECT at, nothing FROM places":                                   {"42703", 12},
-		"SELECT at FROM places WHERE":                                      {"42601", 28},
-		"SELECT at, 1 / (id - id) FROM places":                             {"22012", 0},
+		"SELECT at, nothing FROM places":                               {"42703", 12},
+		"SELECT at FROM places WHERE":                                  {"42601", 28},
+		"SELECT at, 1 / (id - id) FROM places":                         {"22012", 0},
 		"SELECT " + in + "ST_GeomFromText('nothing') FROM pg_sleep(0)": {"XX000", 0},
 	} {
 		_, _, err := ask(sql)
