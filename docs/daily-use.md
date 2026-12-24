@@ -126,7 +126,7 @@ Where you choose a table, **Questions** at the end of the list has those that we
 
 - **It follows the other one.** If that one changes, so does what is made from it. If a column that is used gets another name, the question says which one is missing.
 - **Fields of the other question** have their defaults. If one must have a value and has no default, it cannot be used.
-- **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so. Remove the limit in the other question to use all rows.
+- **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so, also if that list is further below. Remove the limit in the other question to use all rows.
 - **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
 - **Details**, in the menu of a question, has the questions that read it.
 

@@ -130,6 +130,23 @@ func TestResultOfNoRows(t *testing.T) {
 	}
 }
 
+// A limit cuts what is read, however far below it is.
+func TestLimitsBelow(t *testing.T) {
+	t.Parallel()
+	on := func(name string, d Definition) Source {
+		return Source{Alias: "source", QuestionID: name, Nested: &Nested{Name: name, Definition: d}}
+	}
+	id := []Column{{Field: field("source", "id")}}
+	first := Definition{Source: orders, Columns: []Column{{Field: field("orders", "id")}}, RowLimit: 10}
+	second := Definition{Source: on("First", first), Columns: id}
+	third := Definition{Source: on("Second", second), Columns: id, RowLimit: 5}
+	query := mustCompile(t, shop(), Definition{Source: on("Third", third), Columns: id})
+	equal(t, "warnings", query.Warnings, []Warning{
+		{"source", "Third returns at most 5 rows, and only those are read here. Change its limit to read all."},
+		{"source", "First returns at most 10 rows, and only those are read by Second. Change its limit to read all."},
+	})
+}
+
 func TestSourceProblems(t *testing.T) {
 	t.Parallel()
 	limited := byCustomer

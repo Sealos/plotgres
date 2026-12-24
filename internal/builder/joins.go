@@ -266,9 +266,13 @@ func isJoined(d Definition, alias, schema, table string, columns, otherColumns [
 // match several. The smallest, largest and distinct values stay the same.
 func (b *compiler) warnings() []Warning {
 	var warnings []Warning
-	if nested := b.definition.Source.Nested; nested != nil && nested.Definition.RowLimit > 0 {
-		warnings = append(warnings, Warning{Part: "source",
-			Message: fmt.Sprintf("%s returns at most %d rows, and only those are read here. Change its limit to read all.", nested.Name, nested.Definition.RowLimit)})
+	reads := "here"
+	for nested := b.definition.Source.Nested; nested != nil; nested = nested.Definition.Source.Nested {
+		if limit := nested.Definition.RowLimit; limit > 0 {
+			warnings = append(warnings, Warning{Part: "source",
+				Message: fmt.Sprintf("%s returns at most %d rows, and only those are read %s. Change its limit to read all.", nested.Name, limit, reads)})
+		}
+		reads = "by " + nested.Name
 	}
 	for i, c := range b.definition.Columns {
 		if c.Aggregate != Count && c.Aggregate != Sum && c.Aggregate != Average {

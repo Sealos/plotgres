@@ -41,7 +41,7 @@ It is a subquery in `FROM`, indented, with the name that the question had when i
 | What | What happens |
 |---|---|
 | **Its parameters** | They have their defaults, as in a schedule. One that is required and has none is a problem that names it. Passing values through would give two questions one form |
-| **Its row limit** | It counts, because the source is what it shows on its own. A warning says so: a list of rows starts with a limit of 1,000. Its order without a limit is left out |
+| **Its row limit** | It counts, because the source is what it shows on its own. A warning says so, also for the limits of those further below: a list of rows starts with a limit of 1,000. Its order without a limit is left out |
 | **It changes** | The next run uses the new one. What is stored for the questions that read it, also through others, is deleted in the same transaction |
 | **A column gets another name or goes** | The questions that use it stop, and say which column is missing, as for a table. Nothing is guessed. Whoever edits the source sees beforehand which questions read it |
 | **It goes to the archive** | Those that read it stop, and work again when it comes back. If it is deleted for good, an editor has to choose another source |
