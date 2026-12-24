@@ -204,12 +204,13 @@ server.Route{
 
 [ADR 30](adr/0030-maps.md) has the reasons.
 
-- `query.Request.ConvertPlaces` puts a statement around the one of the person, which makes GeoJSON of the values of PostGIS: see `internal/query/places.go`. Everything but an export asks for it. A new way to run a query should too, unless it makes a file.
+- `query.Request.ConvertPlaces` puts a statement around the one of the person, which makes GeoJSON of the values of PostGIS: see `internal/query/places.go`. Everything but an export and the public API asks for it. A new way to run a query should too, unless it is for a file or a program: `exact` in `internal/runs`.
+- If the statement around needs another function of PostGIS, call it with all arguments and exactly their types, and add it to `placeFunctions`. `TestConvertingPlacesRunsNothingOfOthers` then tries it with functions of somebody else.
 - A value that could not be converted stays as PostGIS writes it. The web app reads from its first bytes whether the reference system is missing.
 - `prepareMap` in `web/src/charts/mapModel.ts` decides what is drawn, and needs no browser. `MapCanvas.tsx` draws it with Leaflet, and is loaded only then.
 - Never give Leaflet a string from a result: it takes it for HTML. Give it an element with `textContent`.
 - `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth.
-- The tests with PostGIS are skipped where PostgreSQL does not have it. To run them, set `PLOTGRES_TEST_DATABASE_URL` to a server from the image `postgis/postgis`, which exists only for amd64.
+- The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. The image exists only for amd64, so it is slow on other machines.
 
 ## Public links
 
@@ -470,7 +471,8 @@ A new commit in a pull request stops the runs for the commit before it. If a pul
 
 The integration tests run in ten jobs: `program` has those of `cmd/plotgres`, and `packages` all others, each with PostgreSQL 14 and 18. Those with PostgreSQL 18 also look for data races (`-race`), which is slow, so three machines share the ones of the program: `scripts/test-shard.sh` gives each every third test. The same two exist with `another schema`, a name that needs quotes, for the packages that depend on it. A new package is part of `packages` by itself. Pull requests wait for `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)`, which run no tests: both fail unless every part succeeded. Do not rename them. A new kind of run belongs in the matrix of `integration-part`, where it counts too. For a new `part`, say in the last step which packages it has.
 
-- Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `ci.yml` and set `PLOTGRES_TEST_DATABASE_URL`.
+- Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `compose.test.yaml` and set `PLOTGRES_TEST_DATABASE_URL`.
+- They have PostGIS, from the images `postgis/postgis`. `compose.test.yaml` names them with their digest, and the automatic updates renew it. A new version of PostGIS or PostgreSQL is a change by hand.
 - 8 tests run at once in each package, because most tests wait.
 - The machines of GitHub differ: the same tests can take almost twice as long on another one, and `timeout-minutes` leaves room for that. If the jobs come near it, look for what waits with `go test -json` before you raise it.
 

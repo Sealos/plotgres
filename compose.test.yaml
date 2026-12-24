@@ -1,0 +1,44 @@
+# The PostgreSQL servers of the integration tests in CI: one that is tested, and one of the other version for foreign
+# tables. They are here and not in ci.yml, because the automatic updates read this file. PostGIS exists only for amd64.
+x-server: &server
+  environment:
+    POSTGRES_PASSWORD: postgres
+  healthcheck:
+    # Over TCP, because the temporary server of the first start has only a socket.
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 1s
+    timeout: 5s
+    retries: 60
+  # The tests make the log very long, and only its end helps.
+  logging: { options: { max-size: 1m } }
+
+x-tested: &tested
+  <<: *server
+  ports: ["127.0.0.1:54329:5432"]
+  # The tests make and drop hundreds of databases. Without these, most of their time is waiting for the disk, for data
+  # that nobody needs after a crash. The packages run at the same time and share the connections. Compiling queries (jit)
+  # takes longer than it saves with so little data.
+  command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300 -c jit=off
+  # Without the scripts of the image, which put PostGIS into the first database. The tests add it where they need it.
+  tmpfs: [/docker-entrypoint-initdb.d]
+
+x-elsewhere: &elsewhere
+  <<: *server
+  ports: ["127.0.0.1:54330:5432"]
+  command: -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off
+  # The tests look for this name in answers that must not have it, so it is no usual word.
+  networks: { default: { aliases: [postgres-elsewhere] } }
+
+services:
+  tested-14:
+    <<: *tested
+    image: postgis/postgis:14-3.5-alpine@sha256:503ff53dc63fafb3b00ecfafc2c171b5168862456e1faba4f8539c9ba91cf8f2
+  tested-18:
+    <<: *tested
+    image: postgis/postgis:18-3.6-alpine@sha256:c53a483fc274072dfa02cd491efa79f3c8ae0a10774a0ece6c9c53b6a632cdef
+  elsewhere-14:
+    <<: *elsewhere
+    image: postgres:14-alpine
+  elsewhere-18:
+    <<: *elsewhere
+    image: postgres:18-alpine
