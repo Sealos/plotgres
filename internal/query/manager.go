@@ -43,9 +43,27 @@ type Connection struct {
 	TimeZone         string
 	// ExposeUserIdentity makes IdentitySetting available to the statement.
 	ExposeUserIdentity bool
+	// IdentityKey signs the identity, if ExposeUserIdentity is set too. SignedIdentitySetting then
+	// takes the place of IdentitySetting.
+	IdentityKey IdentityKey
 	// AllowServerPrograms accepts a role that can run programs or write files on the
 	// database server.
 	AllowServerPrograms bool
+}
+
+func (c Connection) signs() bool { return c.ExposeUserIdentity && c.IdentityKey.id != "" }
+
+// Fingerprint is the same for two connections with the same settings and secrets, however often they were loaded. It
+// does not reveal the secrets.
+func (c Connection) Fingerprint() string {
+	target, key := c.Target.Fingerprint(), c.IdentityKey.ID()
+	return fmt.Sprintf("%#v %s %s", c.withoutSecrets(), target, key)
+}
+
+// withoutSecrets leaves out what cannot be printed so that it is the same each time. Fingerprint has something in its place.
+func (c Connection) withoutSecrets() Connection {
+	c.Target, c.IdentityKey = pgdial.Target{}, IdentityKey{}
+	return c
 }
 
 func (c Connection) validate() error {
@@ -101,7 +119,7 @@ type Request struct {
 	// Parameters are the values of $1, $2 and so on in PostgreSQL's text format.
 	// PostgreSQL infers their types. nil is NULL.
 	Parameters []*string
-	// UserIdentity is the value of IdentitySetting.
+	// UserIdentity is the value of IdentitySetting, or what SignedIdentitySetting proves.
 	UserIdentity string
 }
 
@@ -379,7 +397,7 @@ func (m *Manager) forget(id string, e *execution) {
 // Check opens a new session for c and describes the server. It returns a
 // *RefusedError if Plotgres would refuse to run queries there, and ErrTimeZone if
 // the server does not know the time zone. Of c it uses only the target, the time
-// zone, ExposeUserIdentity, AllowServerPrograms and, if the connection is saved, its ID and
+// zone, ExposeUserIdentity, IdentityKey, AllowServerPrograms and, if the connection is saved, its ID and
 // MaxConnections, within which the session counts.
 func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -415,6 +433,12 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 	err = inspect(ctx, session.pg, m.options.Metadata, func(ctx context.Context, in inspector) (err error) {
 		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
 			return err
+		}
+		if c.signs() {
+			report.ChecksIdentity = true // Connecting tried it.
+			if report.IdentityKeys, err = in.identityKeys(ctx); err != nil {
+				return err
+			}
 		}
 		return in.checkTimeZone(ctx, c.TimeZone)
 	})
@@ -729,6 +753,12 @@ func (r *run) explain(ctx context.Context, err error, late bool) error {
 		return err
 	}
 	err = r.locate(classify(ctx, err))
+	if r.request.Connection.signs() {
+		if refused := refusedSignature(err); refused != nil {
+			r.conn.refused = true
+			return refused
+		}
+	}
 	if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
 		// Others can cancel a query too. The message that tells is translated.
 		sql.timedOut = sql.Foreign == ForeignTimedOut || late

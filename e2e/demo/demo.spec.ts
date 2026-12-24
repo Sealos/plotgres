@@ -1,12 +1,14 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, type Request, test } from "@playwright/test";
 
 const demo = "/plotgres/demo/";
 const note = (page: Page) => page.getByRole("complementary", { name: "About this demo" });
 const chart = (page: Page, card: string) => page.getByRole("region", { name: card, exact: true })
   .getByRole("img").or(page.getByRole("region", { name: card, exact: true }).getByRole("list", { name: /^Bar chart/ }));
+/** Those of the dashboard that opens first. Two are SQL, and two come from the query builder. */
+const charts = ["Revenue per month by category", "Orders per day", "Revenue by country", "New customers per month"];
 const title = (page: Page, name: string) => page.getByRole("heading", { name, exact: true, level: 1 });
 /** Not the tab of the same name, nor what the list beside the page has. */
 const goTo = (page: Page, name: string) => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
@@ -126,8 +128,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
   await page.getByRole("link", { name: "Try it in your browser" }).click();
   await expect(title(page, "Coffee and tea")).toBeVisible();
   await expect(note(page)).toContainText("Your changes stay here.");
-  // Two are SQL, and two come from the query builder.
-  for (const card of ["Revenue per month by category", "Orders per day", "Revenue by country", "New customers per month"]) {
+  for (const card of charts) {
     await expect(chart(page, card)).toBeVisible();
   }
 
@@ -670,8 +671,20 @@ test.describe("after an update of the website", () => {
   async function openOldPage(page: Page, build: string) {
     const url = new URL(demo, test.info().project.use.baseURL).origin;
     await page.context().addCookies([{ name: "build", value: build, url }]);
+    // The files of the app that are on their way.
+    const files = new Set<Request>();
+    page.on("request", (request) => { if (request.url().includes("/demo/assets/")) { files.add(request); } });
+    page.on("requestfinished", (request) => { files.delete(request); });
+    page.on("requestfailed", (request) => { files.delete(request); });
     await page.goto(demo);
     await expect(title(page, "Coffee and tea")).toBeVisible();
+    // The charts and the table have files of their own. If one is still missing at the update, the page renews
+    // itself at once, and not when the test does something.
+    for (const card of charts) {
+      await expect(chart(page, card)).toBeVisible();
+    }
+    await expect(page.getByRole("region", { name: "Orders to send" }).getByRole("gridcell").first()).toBeVisible();
+    await expect.poll(() => files.size).toBe(0);
     return () => page.context().clearCookies({ name: "build" });
   }
   const isOld = (page: Page) => page.evaluate(() => document.querySelector("script[type=module]")?.getAttribute("src")?.includes("/old-") === true);

@@ -65,6 +65,7 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.create)},
+		{Method: http.MethodPost, Path: "/api/connections/identity-setup", Access: server.Administrator, Handler: http.HandlerFunc(s.setUpIdentity)},
 		{Method: http.MethodPost, Path: "/api/connections/ssh-host-key", Access: server.Administrator, Handler: http.HandlerFunc(s.readHostKey)},
 		{Method: http.MethodPost, Path: "/api/connections/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testUnsaved)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
@@ -137,6 +138,10 @@ type input struct {
 	ForbidValueSuggestions *bool   `json:"forbid_value_suggestions"`
 	// Password is nil to keep the stored one, and empty for none.
 	Password *string `json:"password"`
+	// IdentityKey is nil to keep the stored one, and empty for none. Without ExposeUserIdentity there is none.
+	IdentityKey *string `json:"identity_key"`
+	// SignUserIdentity says that the client counts on a key, sent or stored. It can be left out.
+	SignUserIdentity *bool `json:"sign_user_identity"`
 	// ClientKey is nil to keep the stored one. Without a certificate there is none.
 	ClientKey *string `json:"client_key"`
 	// SSHKey is nil to keep the stored one. Its passphrase is used once and never stored.
@@ -178,11 +183,14 @@ type record struct {
 	sshKey    *secret.Encrypted
 	created   time.Time
 	updated   time.Time
+	// identityKeyID names the identity key, and identityKey is that key. Without one, they are empty.
+	identityKeyID string
+	identityKey   *secret.Encrypted
 }
 
 const (
 	writtenColumns = "id, name, password_ciphertext, key_id, client_key_ciphertext, client_key_key_id, ssh_key_ciphertext, ssh_key_key_id, " + settingsColumns
-	recordColumns  = "created_at, updated_at, " + writtenColumns
+	recordColumns  = "created_at, updated_at, " + identityKeyColumns + ", " + writtenColumns
 )
 
 // written are the values of writtenColumns.
@@ -209,7 +217,8 @@ var placeholders = func() string {
 
 func scanRecord(row pgx.CollectableRow) (record, error) {
 	var c record
-	targets := []any{&c.created, &c.updated, &c.ID, &c.Name}
+	var identity identityKeyRow
+	targets := append(append([]any{&c.created, &c.updated}, identity.targets()...), &c.ID, &c.Name)
 	stored := []struct {
 		into       **secret.Encrypted
 		ciphertext []byte
@@ -219,6 +228,7 @@ func scanRecord(row pgx.CollectableRow) (record, error) {
 		targets = append(targets, &stored[i].ciphertext, &stored[i].keyID)
 	}
 	err := row.Scan(append(targets, c.fields()...)...)
+	identity.into(&c)
 	for _, s := range stored {
 		if s.keyID != nil {
 			*s.into = &secret.Encrypted{KeyID: *s.keyID, Ciphertext: s.ciphertext}
@@ -351,7 +361,13 @@ func (s *Service) ready(ctx context.Context, c record) (query.Connection, error)
 			slog.String("connection_id", c.ID), slog.Any("error", err))...)
 		return query.Connection{}, err
 	}
-	return c.connection(c.ID, found), nil
+	connection := c.connection(c.ID, found)
+	if connection.IdentityKey, err = s.identityKeyFor(c, &input{settings: c.settings}); err != nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "identity key unreadable", append(server.RequestAttrs(ctx),
+			slog.String("connection_id", c.ID), slog.Any("error", err))...)
+		return query.Connection{}, err
+	}
+	return connection, nil
 }
 
 // validate also puts the input in its canonical form.
@@ -387,6 +403,7 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 		server.CheckText("client_key", clientKey, 0, maxCertificateLength),
 		checkIdentifier("database", in.Database),
 		checkIdentifier("username", in.Username),
+		in.checkIdentityKey(),
 	); err != nil {
 		return err
 	}
@@ -469,6 +486,8 @@ type details struct {
 	ClientCertificateExpiresAt *time.Time `json:"client_certificate_expires_at"`
 	// SSHHostKeyFingerprint is empty without a tunnel.
 	SSHHostKeyFingerprint string `json:"ssh_host_key_fingerprint"`
+	// IdentityKeyID names the key with which the database checks who runs a query. It is empty if there is none.
+	IdentityKeyID string `json:"identity_key_id"`
 }
 
 type body struct {
@@ -479,7 +498,7 @@ type body struct {
 func describe(user server.User, c record, level access.Level) body {
 	b := body{Summary: Summary{c.ID, c.Name, level}}
 	if user.Role == server.RoleAdministrator {
-		b.details = &details{settings: c.settings, HasPassword: c.password != nil, CreatedAt: c.created, UpdatedAt: c.updated}
+		b.details = &details{settings: c.settings, HasPassword: c.password != nil, IdentityKeyID: c.identityKeyID, CreatedAt: c.created, UpdatedAt: c.updated}
 		if certificate, err := pgdial.ParseClientCertificate(c.ClientCertificate); err == nil {
 			b.ClientCertificateExpiresAt = &certificate.NotAfter
 		}
@@ -598,7 +617,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var err error
-		created, err = s.insert(ctx, tx, c)
+		created, err = s.insert(ctx, tx, c, &in)
 		return err
 	})
 	if err != nil {
@@ -667,6 +686,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			if err := readIdentityKey(ctx, tx, &c); err != nil {
+				return err
+			}
 			if err := in.reusable(c); err != nil {
 				return err
 			}
@@ -679,14 +701,20 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err := s.setSecrets(&c, in); err != nil {
 				return err
 			}
+			if err := s.saveIdentityKey(ctx, tx, c, &in); err != nil {
+				return err
+			}
 			err = s.write(ctx, tx, c, &updated, "UPDATE plotgres.connections SET (updated_at, "+writtenColumns+") = (now(), "+placeholders+") WHERE id = $1")
 			if err != nil {
 				return fmt.Errorf("update connection: %w", err)
 			}
+			if err := in.checkSigning(updated.identityKeyID); err != nil {
+				return err
+			}
 			if err := s.forgetResults(ctx, tx, before, updated); err != nil {
 				return err
 			}
-			changes := changesOf(before, updated, in)
+			changes := append(changesOf(before, updated, in), identityChanges(before, updated)...)
 			if len(changes) == 0 {
 				return nil
 			}
@@ -785,6 +813,9 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
+			if err := readIdentityKey(ctx, tx, &c); err != nil {
+				return err
+			}
 			var questions, archived int
 			if err := tx.QueryRow(ctx, "SELECT count(*), count(archived_at) FROM plotgres.questions WHERE connection_id = $1", id).Scan(&questions, &archived); err != nil {
 				return fmt.Errorf("count questions: %w", err)
@@ -795,7 +826,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.connections WHERE id = $1", id); err != nil {
 				return fmt.Errorf("delete connection: %w", err)
 			}
-			return recordEvent(ctx, tx, audit.ConnectionDeleted, c)
+			return recordEvent(ctx, tx, audit.ConnectionDeleted, c, identityChanges(c, record{})...)
 		})
 	}
 	if err != nil {

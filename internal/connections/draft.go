@@ -11,6 +11,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/pgdial"
+	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
@@ -66,17 +67,27 @@ func (s *Service) CreateDraft(ctx context.Context, tx pgx.Tx, d Draft) (string, 
 	if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&c.ID); err != nil {
 		return "", err
 	}
-	created, err := s.insert(ctx, tx, c)
+	created, err := s.insert(ctx, tx, c, &in)
 	if err != nil {
 		return "", fmt.Errorf("create a connection: %w", err)
 	}
 	return created.ID, nil
 }
 
-// insert writes a new connection, and records that.
-func (s *Service) insert(ctx context.Context, tx pgx.Tx, c record) (created record, err error) {
+// insert writes a new connection with the identity key of in, and records that.
+func (s *Service) insert(ctx context.Context, tx pgx.Tx, c record, in *input) (created record, err error) {
 	err = s.write(ctx, tx, c, &created, "INSERT INTO plotgres.connections ("+writtenColumns+") VALUES ("+placeholders+")")
 	if err != nil {
+		return created, err
+	}
+	if err := s.saveIdentityKey(ctx, tx, c, in); err != nil {
+		return created, err
+	}
+	if in.ExposeUserIdentity && in.IdentityKey != nil {
+		key, _ := query.ParseIdentityKey(*in.IdentityKey)
+		created.identityKeyID = key.ID()
+	}
+	if err := in.checkSigning(created.identityKeyID); err != nil {
 		return created, err
 	}
 	everyone := string(created.DefaultAccess)
@@ -85,5 +96,6 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, c record) (created reco
 		allowed := strconv.FormatBool(true)
 		changes = append(changes, audit.Change{Field: "allow_server_programs", New: &allowed})
 	}
+	changes = append(changes, identityChanges(record{}, created)...)
 	return created, recordEvent(ctx, tx, audit.ConnectionCreated, created, changes...)
 }

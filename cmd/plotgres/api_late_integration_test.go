@@ -315,8 +315,9 @@ var lateRequests = map[string]lateRequest{
 		return request{"/api/users/" + bo.id + "/identities/" + l.identity(bo), nil}
 	}},
 
-	"POST /api/connections":      {make: func(l *lateScene, _ *person) request { return request{"/api/connections", l.settings} }},
-	"POST /api/connections/test": {make: func(l *lateScene, _ *person) request { return request{"/api/connections/test", l.settings} }},
+	"POST /api/connections":                {make: func(l *lateScene, _ *person) request { return request{"/api/connections", l.settings} }},
+	"POST /api/connections/test":           {make: func(l *lateScene, _ *person) request { return request{"/api/connections/test", l.settings} }},
+	"POST /api/connections/identity-setup": {make: ask("/api/connections/identity-setup", object{})},
 	"POST /api/connections/ssh-host-key": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/connections/ssh-host-key", object{"host": "127.0.0.1", "port": int(testssh.New(l.t).Port)}}
 	}},

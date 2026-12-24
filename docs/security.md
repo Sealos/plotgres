@@ -19,7 +19,7 @@ It does not protect against these. Plan for them:
 - **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, and connect to every host that [you allow](configuration.md#allowed-hosts).
 - **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords and keys of your databases.
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
-- **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else.
+- **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else, unless you let the database [check who asks](#let-the-database-check-it). Also then, a question that somebody wrote can pass the rows of whoever opens it on to its author.
 - **What the role may do in PostgreSQL.** Plotgres does not judge SQL by its text. If the role may do harm, someone with the level SQL can do it.
 - **Heavy queries.** The limits of a connection bound them, but a few heavy ones can still slow down a small server.
 - **What someone has already seen.** A result that is on a screen, or in an exported file, stays there when you take the access away.
@@ -39,13 +39,15 @@ openssl rand -base64 32
 - The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres, and the [keys of other sites](embedding.md).
 - It also protects the addresses for [Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks), and their signing secrets.
 - It also protects the [second factors](#a-second-factor) of people. If you replace it, keep the old one as a previous key until everyone has signed in with a code from the app again. Without it, they need a recovery code or a reset.
-- If you lose the key, you have to enter the password, the client key and the SSH key of every connection again, connect Slack again, enter those addresses again, and make new keys for other sites. People with a second factor need a recovery code or a reset. Everything else survives.
+- It also protects the keys with which a database [checks who runs a query](#let-the-database-check-it).
+- If you lose the key, you have to enter the password, the client key and the SSH key of every connection again, write the SQL again for each database that checks who runs a query, which its owner then has to run, connect Slack again, enter those addresses again, and make new keys for other sites. People with a second factor need a recovery code or a reset. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
 - To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). What is stored for a connection gets the new key when it is saved again, and a second factor when the person signs in with a code from the app. Keep the old key until you saved every connection, and the settings for Slack and the addresses for Teams and webhooks if they were entered in Plotgres. For an address, choose **Change** and **Save**. Keep it also until you [replaced the keys of other sites](embedding.md#stop-it). If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks. This command, in the database of Plotgres, shows what shares a key. When it gives one row, nothing there needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
 
   ```sql
   SELECT key_id, string_agg(name, ', ') AS connections FROM (
     SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
+    UNION ALL SELECT k.key_id, c.name || ' (key for who runs a query)' FROM plotgres.connection_identity_keys k JOIN plotgres.connections c ON c.id = k.connection_id
     UNION ALL SELECT client_key_key_id, name || ' (client key)' FROM plotgres.connections WHERE client_key_key_id IS NOT NULL
     UNION ALL SELECT ssh_key_key_id, name || ' (SSH key)' FROM plotgres.connections WHERE ssh_key_key_id IS NOT NULL
     UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || ')'
@@ -389,11 +391,47 @@ Some databases want a certificate from whoever connects, in place of the passwor
 
 With this setting, policies for row-level security can read the email of the person with `current_setting('plotgres.user', true)`.
 
-**It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read.
+**It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read, or let the database check who asks.
 
 **Materialized views have no policies.** They contain the rows that their owner could see when they were filled. Do not let the role read one that has rows of several people.
 
 Plotgres refuses every role that row-level security does not apply to: superusers and roles with `BYPASSRLS` or `REPLICATION`, on any server.
+
+##### Let the database check it
+
+With **Let the database check it**, Plotgres signs the email, and a function in the database checks the signature. Then nobody can act as someone else in the SQL that they write. It works on PostgreSQL 14 and later, without an extension, and through a pooler in transaction mode.
+
+1. In the settings of the connection, turn on both settings and choose **Write the SQL**.
+2. Let the owner of the database run it there, **as another user than the one of the connection**. It creates the schema `plotgres_identity`. The SQL has a secret key, so send it like a password. Plotgres never runs it, and shows it only once. If your server logs all statements, the key is in that log too.
+3. Write the policies with the function, and change those that read `plotgres.user`:
+
+   ```sql
+   ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+   CREATE POLICY own_rows ON orders TO plotgres_reader
+     USING (owner = (SELECT plotgres_identity.email()));
+   ```
+
+4. Choose **Test connection**. It says whether the database checks who runs a query, and what is still missing. Then save.
+
+- **Keep the `SELECT` around the function.** Without it, PostgreSQL checks the signature again for every row, which is hundreds of times slower.
+- **Nothing may read `plotgres.user` any more**, because everyone who writes SQL can set it. The same is true for `plotgres.signed_user`, which only `plotgres_identity.email()` checks. Plotgres refuses the connection while a policy, a view or a function in the database does, and names it. So all connections to this database that tell who runs a query have to change together.
+- Without a signature the function gives null, so people who use the database in another way see no rows of such a policy. Give them a policy of their own.
+- Plotgres refuses the connection if its user, or a role that this user belongs to, could get the key: by reading its table or the files of the server, by running programs there, or by seeing the statements of others, as with `pg_monitor`. It also refuses an owner of tables with row-level security. [A read-only role](#a-read-only-role-for-your-data) has none of this.
+- Another connection to the same database gets a key of its own, and does not disturb the first one.
+- **To replace the key**, write the SQL again, let the owner run it, and save. In between, queries on the connection fail. The new SQL takes the old key away. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too.
+- **Keys that no connection here uses** are named when you test the connection: from SQL that was run but never saved, from a deleted connection, or of another Plotgres. Whoever has such a key can act as anybody. Remove those that no other Plotgres needs.
+- **To remove a key** of a connection that you deleted, or on which you turned this off: `DELETE FROM plotgres_identity.keys WHERE id = '...'`. The settings of a connection show the identifier of its key, and the audit log has it when a key was added, replaced or removed. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
+
+What it does not cover:
+
+- **SQL that somebody else wrote.** A question runs as the person who opens it. Whoever wrote it can make it pass on what that person sees, for example through the list of running queries. PostgreSQL cannot tell that from an honest question, also not with a role for each person. So give the level SQL only to people whom the others can trust with their rows, and look at the SQL of a question before you open it if you are not sure.
+- **Functions that catch every error.** If a function in the database has `EXCEPTION WHEN OTHERS` and the key goes in just the moment in which it runs, it can hide the refusal, and the query can succeed with a wrong number.
+- **Estimates.** With `EXPLAIN`, somebody can find out whether a frequent value exists in rows that they do not see. All row-level security in PostgreSQL is like that.
+- Views and functions that have the rights of the owner of a table, who is exempt from its policies. From PostgreSQL 15 on, create such views with `security_invoker`.
+
+Schedules, alerts, reports, stored results, public links, dashboards on other sites and service tokens stay impossible on such a connection, because they have no person to name. Personal access tokens and AI applications act as their person.
+
+[ADR 44](adr/0044-firm-row-level-security.md) has what was tried, and the reasons.
 
 #### Hosts
 

@@ -33,6 +33,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/questions/{id}/parameters/{name}/choices` | any | `view` |
 | `POST /api/dashboards/{id}/filters/{filter_id}/choices` | any | `view` on the connection of the list |
 | `POST /api/choices` | editor | `explore` for a column |
+| `POST /api/connections/identity-setup` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
@@ -202,6 +203,7 @@ Both have addresses with names. `channel` is `teams` or `webhook`. [Webhooks](we
 - `POST /api/connections/ssh-host-key` takes `{"host", "port"}` and answers with the `host_key` that this SSH server shows now, and its `fingerprint`. It stores nothing. Compare it before you use it. It counts as a test.
 - Failures of the tunnel are 422 `data_server_ssh_unreachable`, `data_server_ssh_host_key`, `data_server_ssh_authentication`, `data_server_ssh_forwarding` (the SSH server does not allow it) and `data_server_ssh_target` (it cannot reach the database).
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
+- `POST /api/connections/identity-setup` answers with a new `identity_key`, its `identity_key_id` and the `sql` for the owner of the database, so that it can [check who runs a query](security.md#let-the-database-check-it). Nothing is stored. `replaces` can have the identifiers of keys that the SQL takes away. Send the `identity_key` with the connection when you test and save it. Without this field the stored key stays, and an empty text removes it, as does `expose_user_identity: false`. With `sign_user_identity: true` the answer is 422 `identity_key_required` if there is no key, sent or stored. A connection has the `identity_key_id` of its key, or an empty text, and `checks_identity` in the answer of a test says whether it works. `unused_identity_keys` has the identifiers of keys in the database that no connection of this Plotgres has, at most 20.
 - A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
 - Each administrator can test 20 connections a minute. Saving a connection with a host and port that the administrator did not test or save within the last minute counts too: 429 `too_many_tests`.
 - Everyone else sees only `id`, `name` and `access`.

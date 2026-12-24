@@ -380,6 +380,8 @@ Files that need PostgreSQL start with `//go:build integration`. Call `testdb.New
 Most of the time of these tests is waiting, so what they wait for counts:
 
 - `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
+- `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of what depends on a transaction or a session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
+- The SQL of `internal/query/identity.go` runs in the databases of others and has to hold against any SQL. Add each new idea to get around it to `TestSignedIdentityCannotBeChanged`.
 - `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
 - PostgreSQL sends rows when it has 8 kB of them. A slow query with short rows seems to hang until then: add `repeat('x', 9000)`.

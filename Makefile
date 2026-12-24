@@ -29,6 +29,7 @@ unexport PLOTGRES_ENCRYPTION_KEY_FILE
 export PLOTGRES_DEV_DB_PORT ?= 54329
 export PLOTGRES_DEV_OIDC_PORT ?= 5556
 export PLOTGRES_DEV_SAML_PORT ?= 5557
+export PLOTGRES_DEV_POOLER_PORT ?= 54331
 export PLOTGRES_DEV_PORT ?= 8080
 export PLOTGRES_DEV_WEB_PORT ?= 5173
 export PLOTGRES_PUBLIC_URL ?= http://localhost:$(PLOTGRES_DEV_WEB_PORT)
@@ -56,6 +57,7 @@ GO_SHELL := sh
 GO_DB := go
 GO_SERVER := PLOTGRES_LISTEN_ADDRESS=127.0.0.1:$(PLOTGRES_DEV_PORT) go
 DEV_DB_HOST := 127.0.0.1:$(PLOTGRES_DEV_DB_PORT)
+DEV_POOLER_HOST := 127.0.0.1:$(PLOTGRES_DEV_POOLER_PORT)
 DEV_OIDC_HOST := localhost
 DEV_SAML_HOST := localhost
 else
@@ -75,12 +77,14 @@ SERVER_ENV = DATABASE_URL PLOTGRES_ENCRYPTION_KEY $(filter-out PLOTGRES_LISTEN_A
 GO_DB = $(DOCKER_GO) --network "$(DOCKER_PREFIX)_default" $(addprefix --env ,$(sort $(SERVER_ENV))) $(GO_IMAGE) go
 GO_SERVER = $(subst $(GO_IMAGE),--publish 127.0.0.1:$(PLOTGRES_DEV_PORT):8080 $(GO_IMAGE),$(GO_DB))
 DEV_DB_HOST := postgres:5432
+DEV_POOLER_HOST := $(DOCKER_PREFIX)-pooler:6432
 DEV_OIDC_HOST := oidc.localhost
 DEV_SAML_HOST := saml.localhost
 endif
 
 DEV_DATABASE_URL := postgres://plotgres:plotgres@$(DEV_DB_HOST)/plotgres?sslmode=disable
 export PLOTGRES_TEST_DATABASE_URL ?= $(DEV_DATABASE_URL)
+export PLOTGRES_TEST_POOLER ?= $(DEV_POOLER_HOST)
 export PLOTGRES_TEST_OIDC_ISSUER ?= http://$(DEV_OIDC_HOST):$(PLOTGRES_DEV_OIDC_PORT)/dex
 export PLOTGRES_TEST_SAML_METADATA_URL ?= http://$(DEV_SAML_HOST):$(PLOTGRES_DEV_SAML_PORT)/api/saml/metadata
 
@@ -135,12 +139,18 @@ oidc-up: ## Start an OpenID Connect server for tests
 saml-up: ## Start a SAML provider for tests
 	@eval "$$(scripts/saml-keys.sh)" && $(COMPOSE) up --detach --wait --quiet-pull saml
 
+.PHONY: pooler-up
+pooler-up: db-up ## Start a connection pooler in front of the development PostgreSQL, for tests
+	@scripts/pooler.sh "$(DOCKER_PREFIX)-pooler" "$(DOCKER_PREFIX)_default" postgres:5432 plotgres "$(PLOTGRES_DEV_POOLER_PORT)"
+
 .PHONY: db-down
 db-down: ## Stop the development PostgreSQL, keeping its data
+	@docker rm --force "$(DOCKER_PREFIX)-pooler" >/dev/null 2>&1 || true
 	@$(COMPOSE) --profile oidc --profile saml down
 
 .PHONY: clean
 clean: ## Remove build output and the development containers, data and caches
+	docker rm --force "$(DOCKER_PREFIX)-pooler" >/dev/null 2>&1 || true
 	$(COMPOSE) --profile oidc --profile saml down --volumes
 	scripts/e2e.sh --down
 	docker volume rm --force "$(DOCKER_PREFIX)-go-mod" "$(DOCKER_PREFIX)-go-build" "$(DOCKER_PREFIX)-lint"
@@ -162,7 +172,7 @@ test-unit: ## Run the Go tests that need no database
 	$(GO) test $(GOTESTFLAGS) ./...
 
 .PHONY: test-integration
-test-integration: db-up oidc-up saml-up ## Run all Go tests, with a real PostgreSQL and identity providers
+test-integration: pooler-up oidc-up saml-up ## Run all Go tests, with a real PostgreSQL and identity providers
 	$(GO_DB) test $(GOTESTFLAGS) -count=1 -tags integration ./...
 
 .PHONY: lint-web

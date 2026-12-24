@@ -30,6 +30,10 @@ export interface ConnectionValues {
   timeZone: string;
   firstWeekday: FirstWeekday;
   exposeUserIdentity: boolean;
+  /** The key with which the database checks who runs a query. null keeps the stored one, and an empty text is none. */
+  identityKey: string | null;
+  /** Names the stored key. Not a choice. */
+  identityKeyId: string;
   forbidStoredResults: boolean;
   forbidPublicLinks: boolean;
   forbidValueSuggestions: boolean;
@@ -59,7 +63,7 @@ export interface ConnectionWarning {
 
 export type ConnectionTest =
   | { state: "running" }
-  | { state: "succeeded"; serverVersion: string; warnings: readonly ConnectionWarning[] }
+  | { state: "succeeded"; serverVersion: string; checksIdentity?: boolean; unusedKeys?: readonly string[]; warnings: readonly ConnectionWarning[] }
   | { state: "failed"; message: string };
 
 const warningTexts: Record<WarningCode, (role: string) => string> = {
@@ -124,6 +128,8 @@ export const newConnection: ConnectionValues = {
   timeZone: "UTC",
   firstWeekday: "monday",
   exposeUserIdentity: false,
+  identityKey: "",
+  identityKeyId: "",
   forbidStoredResults: false,
   forbidPublicLinks: false,
   forbidValueSuggestions: false,
@@ -161,6 +167,8 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     time_zone: values.timeZone,
     default_access: values.defaultAccess,
     expose_user_identity: values.exposeUserIdentity,
+    ...(values.identityKey === before.identityKey ? {} : { identity_key: values.identityKey ?? "" }),
+    ...(values.identityKey === "" ? {} : { sign_user_identity: true }),
     // Left out if they stay, because older servers refuse what they do not know.
     ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
     ...(values.firstWeekday === before.firstWeekday ? {} : { first_weekday: values.firstWeekday }),
@@ -196,6 +204,8 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     timeZone: connection.time_zone,
     firstWeekday: connection.first_weekday ?? "monday",
     exposeUserIdentity: connection.expose_user_identity,
+    identityKey: (connection.identity_key_id ?? "") === "" ? "" : null,
+    identityKeyId: connection.identity_key_id ?? "",
     forbidStoredResults: connection.forbid_stored_results ?? false,
     forbidPublicLinks: connection.forbid_public_links ?? false,
     forbidValueSuggestions: connection.forbid_value_suggestions ?? false,
@@ -213,6 +223,9 @@ export const connectionErrorFields: Readonly<Record<string, string>> = {
   password_required: "password",
   password_unreadable: "password",
   invalid_ca_certificate: "caCertificate",
+  invalid_identity_key: "signUserIdentity",
+  identity_key_required: "signUserIdentity",
+  identity_key_unreadable: "signUserIdentity",
   invalid_client_certificate: "clientCertificate",
   invalid_client_key: "clientKey",
   client_key_required: "clientKey",

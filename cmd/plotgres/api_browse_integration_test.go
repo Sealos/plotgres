@@ -438,6 +438,7 @@ func TestCardNeedsFewRoundTrips(t *testing.T) {
 	a := newAPI(t)
 	a.createItems()
 	connection := a.connection("default_access", "view")
+	signed, _ := a.signedConnection("name", "Signed", "default_access", "view")
 	target := a.dashboard()
 	rich := object{"type": "bar", "x_column": "n", "series": []object{{"column": "n", "label": "Number", "color": 1}}, "goals": []object{{"label": "Target", "value": 5}},
 		"columns": []object{{"column": "n", "label": "Number", "colors": []object{{"operator": "greater", "value": "0", "color": "green"}}, "link": object{"kind": "dashboard", "dashboard_id": target["id"], "filters": []object{}}}}}
@@ -451,6 +452,7 @@ func TestCardNeedsFewRoundTrips(t *testing.T) {
 		most int64
 	}{
 		{"SQL", a.question(connection, "SELECT 1 AS n"), 8},
+		{"SQL on a connection that signs who runs it", a.question(signed, "SELECT 1 AS n"), 8},
 		{"SQL with goals and settings of columns", a.question(connection, "SELECT 1 AS n", "visualization", rich), 8},
 		{"a built question", a.admin.build(connection, countItems), 14},
 		{"a question that reads others, with a formula", a.admin.build(connection, calculated), 14},
@@ -749,6 +751,7 @@ var compressedChanges = []string{
 
 // secretRoutes answer with a secret that was just made, or take one that somebody typed. Their answers are never compressed.
 var secretRoutes = []string{
+	"POST /api/connections/identity-setup",
 	"POST /api/setup", "POST /api/session", "POST /api/second-factor",
 	"POST /api/account/second-factor", "PUT /api/account/second-factor", "DELETE /api/account/second-factor", "PUT /api/account/password",
 	"POST /api/password-link", "POST /api/password-link/check", "POST /api/users", "PUT /api/users/{id}/password", "POST /api/users/{id}/password-link", "POST /api/users/{id}/invitation",

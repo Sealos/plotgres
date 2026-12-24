@@ -260,6 +260,10 @@ export interface ConnectionInput extends ConnectionSettings {
   name: string;
   /** null keeps the stored one, and an empty text removes it. */
   password: string | null;
+  /** Left out, it keeps the stored one. An empty text removes it. */
+  identity_key?: string;
+  /** Whether the page counts on a key. The server refuses it if there is none, because someone removed it since. */
+  sign_user_identity?: boolean;
   /** null keeps the stored one. Without a certificate there is none. */
   client_key: string | null;
   /** null keeps the stored one. Without an SSH host there is none. */
@@ -275,6 +279,15 @@ export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings
   /** null without a client certificate. */
   client_certificate_expires_at?: string | null;
   ssh_host_key_fingerprint?: string;
+  /** Names the key with which the database checks who runs a query. Empty without one. */
+  identity_key_id?: string;
+}
+
+/** What makes a database check who runs a query. The key is on the page only until it is saved. */
+export interface IdentitySetup {
+  identity_key: string;
+  identity_key_id: string;
+  sql: string;
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */

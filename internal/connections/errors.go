@@ -62,6 +62,12 @@ func FailureFor(user server.User, err error) *server.APIError {
 	return known
 }
 
+// Refused is Failure of a *query.RefusedError for people who are not administrators. The reason can name the user of the
+// database, which they must not know.
+func Refused() *server.APIError {
+	return server.Invalid("connection_refused", "Plotgres does not use this connection as it is now. An administrator has to check its setup, and can test it to see why.")
+}
+
 // Failure explains why a connection could not be used. It returns nil for other
 // errors.
 func Failure(err error) *server.APIError {
