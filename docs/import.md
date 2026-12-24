@@ -124,7 +124,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - **Alerts, schedules and subscriptions** are counted in the report and not imported, so that nobody gets a message twice. Make them again under [Alerts and Reports](daily-use.md), and turn them off there.
 - **Public links and embedded dashboards** are not imported. Their addresses would be others in any case.
 - **History** of queries and of changes stays there.
-- **Hidden columns** are hidden here too. Whoever may open the question can still read them, for example in an export. **Look at them before you share them**, above all where the report names one.
+- **Hidden columns** are hidden here too, also in the table beside a chart. Whoever may open the question can still read them, for example in an export. **Look at them before you share them**, above all where the report names one.
 - **Texts** on dashboards are formatted: headings, lists, bold, italic, code and links. [What else Markdown has](daily-use.md#texts-on-a-dashboard), such as tables and pictures, is shown as it was written. A link to a page of the other product without its host leads nowhere here.
 - **Questions stay SQL.** What was made without SQL there does not become a question of the query builder here, so no other question can [start from it](daily-use.md#questions-without-sql).
 - One import reads at most 5,000 questions and 1,000 dashboards, and adds databases on at most 15 servers. A dashboard has at most 100 cards and 20 filters.

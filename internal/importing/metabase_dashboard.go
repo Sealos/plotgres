@@ -3,6 +3,7 @@ package importing
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/richtext"
 )
 
@@ -90,6 +92,9 @@ func (r *mbReader) dashboard(m *mbDashboard) *foundDashboard {
 			for _, series := range c.Series {
 				d.approximate("The card "+strconv.Quote(q.Name)+" shows several questions in one chart. Only the first is there.", "Add "+strconv.Quote(cut(oneLine(series.Name), 80))+" as a card, or join both in SQL.")
 			}
+			if q.Why == nil {
+				d.noteOwnLooks(q, c.Settings)
+			}
 			if c.Settings.has("click_behavior") || strings.Contains(string(c.Settings["column_settings"]), "click_behavior") {
 				d.approximate("What happens after a click on "+strconv.Quote(q.Name)+" is left out.", "")
 			}
@@ -103,6 +108,26 @@ func (r *mbReader) dashboard(m *mbDashboard) *foundDashboard {
 	}
 	d.wire(candidates)
 	return d
+}
+
+// noteOwnLooks says what a card changes about its question. Here, a question looks the same everywhere.
+func (d *foundDashboard) noteOwnLooks(q *mbQuestion, own settings) {
+	_, hidden := own.tableColumns()
+	for _, name := range slices.Sorted(maps.Keys(hidden)) {
+		if !slices.ContainsFunc(q.Visualization.Columns, func(c questions.Column) bool { return c.Column == name && c.Hidden }) {
+			d.approximate(fmt.Sprintf("The card %s hides the column %s, which its question shows. Here the column is shown.", strconv.Quote(q.Name), strconv.Quote(cut(name, 63))), "Hide the column in the question before you share it.")
+		}
+	}
+	formats := own.under("column_settings")
+	isOwn := slices.ContainsFunc(slices.Collect(maps.Keys(formats)), func(column string) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Keys(formats.under(column))), func(key string) bool { return key != "click_behavior" })
+	})
+	for key := range own {
+		isOwn = isOwn || own.has(key) && !strings.HasPrefix(key, "card.") && key != "click_behavior" && key != "column_settings"
+	}
+	if isOwn {
+		d.approximate("The card "+strconv.Quote(q.Name)+" has settings of its own for how it looks. Here it looks as its question does.", "Change the question, or make a second one for this dashboard.")
+	}
 }
 
 func (r *mbReader) candidate(p mbParameter, cards []mbDashcard, places map[int]int) candidate {
@@ -148,7 +173,9 @@ func (r *mbReader) textCard(d *foundDashboard, c mbDashcard, next *foundCard) bo
 	case "link":
 		link := c.Settings.under("link")
 		if url := strings.TrimSpace(link.text("url")); url != "" {
-			next.Text, next.Format = linkText(url)
+			if next.Text, next.Format = linkText(url); next.Format == dashboards.PlainText {
+				d.approximate("The address "+strconv.Quote(cut(url, 80))+" is a text here, and no link.", "Write the whole address, with https://.")
+			}
 			break
 		}
 		next.Text, next.Format = link.under("entity").text("name"), dashboards.PlainText
@@ -188,7 +215,7 @@ var (
 	// underscores or tildes around words.
 	otherMarkdown = regexp.MustCompile("(?m)^[ \\t]*(>|\\||```|~~~|-{3,}[ \\t]*$|\\*{3,}[ \\t]*$|_{3,}[ \\t]*$|\\+[ \\t])|!\\[|</?[a-zA-Z][^>\\n]*>|(^|[^\\pL\\pN_])__?[^\\s_]|~~")
 	ownLink       = regexp.MustCompile(`\]\(/`)
-	signs         = regexp.MustCompile("[\\\\*`\\[]")
+	signs         = regexp.MustCompile("[\\\\*`\\[\\]]")
 )
 
 // escaped is a text that means itself in Markdown.

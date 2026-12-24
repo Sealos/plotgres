@@ -122,6 +122,9 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 	c.XTitle = cut(oneLine(o.under("xAxis").under("title").text("text")), 100)
 	var axes []settings
 	if o.into("yAxis", &axes) && len(axes) > 0 {
+		if len(axes) > 1 && group == "" && !slices.ContainsFunc(layers, func(l layer) bool { return !l.right }) {
+			axes = axes[1:] // Everything is on the second axis, which is the only one here.
+		}
 		c.YTitle = cut(oneLine(axes[0].under("title").text("text")), 100)
 		c.YMin, c.YMax = axes[0].number("rangeMin"), axes[0].number("rangeMax")
 		if axes[0].text("type") == "logarithmic" {
@@ -151,7 +154,6 @@ func (v rdVisualization) convertTable(q *foundQuestion) {
 		Date    string `json:"dateTimeFormat"`
 		URL     string `json:"linkUrlTemplate"`
 		Text    string `json:"linkTextTemplate"`
-		HTML    bool   `json:"allowHTML"`
 	}
 	v.Options.into("columns", &columns)
 	names := []string{}
@@ -192,9 +194,6 @@ func (v rdVisualization) convertTable(q *foundQuestion) {
 			}
 		case "image":
 			q.approximate("Pictures in its cells are shown as text.", "")
-		}
-		if c.HTML {
-			q.approximate("HTML in its cells is shown as text.", "")
 		}
 		q.addColumn(next)
 	}

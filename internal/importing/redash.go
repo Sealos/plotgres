@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
 )
 
 // The answers of Redash, with only what is used.
@@ -279,7 +280,7 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 	slices.SortFunc(visualizations, func(a, b rdVisualization) int { return cmp.Compare(a.ID, b.ID) })
 	hasChart := slices.ContainsFunc(visualizations, func(v rdVisualization) bool { return v.Type != "TABLE" })
 	seenTable := false
-	kept := slices.DeleteFunc(visualizations, func(v rdVisualization) bool {
+	kept := slices.DeleteFunc(slices.Clone(visualizations), func(v rdVisualization) bool {
 		if v.Type != "TABLE" || used[v.ID] {
 			return false
 		}
@@ -315,6 +316,7 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 			continue
 		}
 		v.convert(one.foundQuestion)
+		one.takeTable(v, visualizations, kept)
 		if err := one.convertSQL(); err != nil {
 			one.skip("Plotgres cannot convert its SQL, because "+err.Error()+".", "Copy the SQL by hand.")
 			continue
@@ -323,6 +325,33 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 		one.checkStatements()
 	}
 	return converted
+}
+
+// takeTable gives a chart the settings of the table of its query, which is beside it here. What another table hides that is not
+// imported is named.
+func (q *foundQuestion) takeTable(own rdVisualization, all, kept []rdVisualization) {
+	for _, v := range all {
+		if v.Type != "TABLE" || v.ID == own.ID {
+			continue
+		}
+		table := &foundQuestion{}
+		v.convert(table)
+		if own.Type != "TABLE" && len(q.Visualization.Columns) == 0 {
+			q.Visualization.Columns = table.Visualization.Columns
+			for _, n := range table.Notes {
+				q.approximate(n.Text, n.Todo)
+			}
+			continue
+		}
+		if slices.ContainsFunc(kept, func(other rdVisualization) bool { return other.ID == v.ID }) {
+			continue
+		}
+		for _, c := range table.Visualization.Columns {
+			if c.Hidden && !slices.ContainsFunc(q.Visualization.Columns, func(here questions.Column) bool { return here.Column == c.Column && here.Hidden }) {
+				q.approximate(fmt.Sprintf("Another table of the query hides the column %s, and is not imported.", strconv.Quote(cut(c.Column, 63))), "Look whether the column should be hidden here too, before you share the question.")
+			}
+		}
+	}
 }
 
 // linkLists gives lists that come from a query the question that it became.

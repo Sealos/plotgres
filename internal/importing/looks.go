@@ -177,7 +177,7 @@ func nearestColor(hex string) string {
 	if err != nil || len(hex) != 6 {
 		return "blue"
 	}
-	r, g, b := int(value>>16), int(value>>8&255), int(value&255) //nolint:gosec // Three bytes.
+	r, g, b := int(value>>16), int(value>>8&255), int(value&255)
 	most, least := max(r, g, b), min(r, g, b)
 	span := most - least
 	if span < 30 {

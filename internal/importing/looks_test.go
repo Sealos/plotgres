@@ -148,7 +148,7 @@ func TestTables(t *testing.T) {
 		{"name": "site", "title": "Site", "visible": true, "displayAs": "link", "linkUrlTemplate": "{{ @ }}", "linkTextTemplate": "{{ @ }}"},
 		{"name": "id", "title": "id", "visible": false, "displayAs": "number", "numberFormat": "0,0"},
 		{"name": "rate", "title": "rate", "visible": true, "displayAs": "number", "numberFormat": "0.0%"},
-		{"name": "page", "title": "page", "visible": true, "displayAs": "link", "linkUrlTemplate": "https://example.org/{{ id }}/{{ @ }}"}]}`)
+		{"name": "page", "title": "page", "visible": true, "allowHTML": true, "displayAs": "link", "linkUrlTemplate": "https://example.org/{{ id }}/{{ @ }}"}]}`)
 	columns := redash.Visualization.Columns
 	if len(columns) != 4 || columns[0].Label != "Site" || columns[0].Link.URL != "" || !columns[1].Hidden || columns[2].NumberStyle != "percent" || *columns[2].Decimals != 1 ||
 		columns[3].Link.URL != "https://example.org/{{id}}/{{page}}" || len(redash.Notes) > 0 {
@@ -191,6 +191,7 @@ func TestTexts(t *testing.T) {
 	}
 	for address, want := range map[string]string{
 		"https://example.org/a_(b)?c=*": `[https://example.org/a_(b)?c=\*](https://example.org/a_(b)?c=*)`,
+		"https://example.org/?a[0]=1":   `[https://example.org/?a\[0\]=1](https://example.org/?a[0]=1)`,
 		"/dashboard/3":                  "/dashboard/3", "javascript:alert(1)": "javascript:alert(1)",
 	} {
 		if got, format := linkText(address); got != want || (format == dashboards.Markdown) != (got != address) {
@@ -217,7 +218,7 @@ func TestTabs(t *testing.T) {
 		t.Errorf("the tabs are %q", d.Tabs)
 	}
 	d.says(t, "more than 20 tabs")
-	if len(d.Cards) != 22 || d.Cards[21].Tab != d.Tabs[19] || d.Cards[21].Y <= d.Cards[19].Y || d.Cards[0].Text != `## 1 \* 2 \[a](b)` {
+	if len(d.Cards) != 22 || d.Cards[21].Tab != d.Tabs[19] || d.Cards[21].Y <= d.Cards[19].Y || d.Cards[0].Text != `## 1 \* 2 \[a\](b)` {
 		t.Errorf("the cards are %+v", d.Cards)
 	}
 	checkPlaces(t, d)
@@ -233,4 +234,55 @@ func TestNamesInMadeSQL(t *testing.T) {
 	q.addColumn(questions.Column{Column: "id_2", Hidden: true})
 	q.checkNames()
 	q.says(t, `"id_2" can have another name`)
+}
+
+// Whoever hid a column must not find it shown here without a word.
+func TestHiddenColumnsAreNeverShownSilently(t *testing.T) {
+	hides := func(q *foundQuestion, name string) bool {
+		return slices.ContainsFunc(q.Visualization.Columns, func(c questions.Column) bool { return c.Column == name && c.Hidden })
+	}
+	const options = `"table.columns": [{"name": "country", "enabled": true}, {"name": "ssn", "enabled": false}], "graph.dimensions": ["country"], "graph.metrics": ["n"], "map.latitude_column": "lat", "map.longitude_column": "lng"`
+	for _, display := range []string{"table", "bar", "gauge", "map"} {
+		q := metabaseChart(t, display, `{`+options+`}`, "country", "ssn", "lat", "lng", "n")
+		if !hides(q, "ssn") || slices.ContainsFunc(q.Visualization.Series, func(s questions.Series) bool { return s.Column == "ssn" }) {
+			t.Errorf("%s: %+v", display, q.Visualization)
+		}
+	}
+
+	query := &rdQuery{ID: 5, SourceID: 1, Query: "SELECT 1", Visualizations: []rdVisualization{
+		{ID: 1, Type: "TABLE", Options: raw(t, `{"columns": [{"name": "ssn", "visible": false}]}`)},
+		{ID: 2, Type: "TABLE", Options: raw(t, `{"columns": [{"name": "email", "visible": false}]}`)},
+		{ID: 3, Type: "CHART", Options: raw(t, `{"globalSeriesType": "line", "columnMapping": {"a": "x", "b": "y"}}`)}}}
+	reader := func() *rdReader {
+		return &rdReader{sources: map[int]rdSource{1: {Type: "pg"}}, questions: map[int]*rdQuestion{}, lists: map[int]string{}}
+	}
+	charts := reader().convert(query, map[int]bool{})
+	if len(charts) != 1 || !hides(charts[0].foundQuestion, "ssn") {
+		t.Fatalf("it became %+v", charts)
+	}
+	charts[0].says(t, `hides the column "email"`)
+	query.Visualizations = query.Visualizations[:2]
+	reader().convert(query, map[int]bool{})[0].says(t, `hides the column "email"`)
+
+	d := &foundDashboard{}
+	d.noteOwnLooks(&mbQuestion{foundQuestion: &foundQuestion{}}, raw(t, `{"card.title": "x", "table.columns": [{"name": "email", "enabled": false}]}`))
+	d.says(t, `hides the column "email"`)
+	d.says(t, "settings of its own")
+	quiet := &foundDashboard{}
+	quiet.noteOwnLooks(&mbQuestion{foundQuestion: &foundQuestion{}}, raw(t, `{"card.title": "x", "column_settings": {"[]": {"click_behavior": {"type": "link"}}}}`))
+	if len(quiet.Notes) > 0 {
+		t.Errorf("it says %+v", quiet.Notes)
+	}
+}
+
+func TestLeftovers(t *testing.T) {
+	latest := metabaseChart(t, "smartscalar", `{"graph.dimensions": ["day"], "graph.metrics": ["n", "m"], "stackable.stack_type": "stacked", "series_settings": {"n": {"display": "area"}, "m": {"display": "bar"}}}`)
+	if got := lines(latest.Visualization); got != "line, n, m" {
+		t.Errorf("it is %s", got)
+	}
+	right := redashChart(t, "CHART", `{"globalSeriesType": "line", "columnMapping": {"day": "x", "a": "y"}, "seriesOptions": {"a": {"yAxis": 1}},
+		"yAxis": [{"title": {"text": "Left"}, "rangeMax": 10}, {"title": {"text": "Revenue"}, "rangeMin": 0}]}`).Visualization
+	if right.YTitle != "Revenue" || right.YMax != nil || *right.YMin != 0 || right.HasRightAxis() {
+		t.Errorf("the axis is %+v", right)
+	}
 }

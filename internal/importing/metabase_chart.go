@@ -38,8 +38,15 @@ func (q *foundQuestion) fitLimits() {
 
 const chooseChart = "Choose a chart in the question if a table is not enough."
 
-// convertChart takes over how a card is drawn.
+// convertChart takes over how a card is drawn, and how the table beside it looks: what is hidden there stays so.
 func (c *mbCard) convertChart(q *foundQuestion) {
+	c.draw(q)
+	if c.Display != "table" && c.Display != "" && c.Settings.has("table.columns") {
+		c.convertColumns(q)
+	}
+}
+
+func (c *mbCard) draw(q *foundQuestion) {
 	s := c.Settings
 	q.Visualization = chart(questions.Table)
 	switch c.Display {
@@ -81,8 +88,11 @@ func (c *mbCard) convertChart(q *foundQuestion) {
 	case "smartscalar":
 		// The first row of a time series is its oldest value, so a key figure would be wrong.
 		c.convertAxes(q)
-		if q.Visualization.Type != questions.Table {
-			q.Visualization.Type = questions.Line
+		if v := &q.Visualization; v.Type != questions.Table {
+			v.Type, v.Stacked = questions.Line, false
+			for i := range v.Series {
+				v.Series[i].AsLine = false
+			}
 		}
 		q.approximate("In Metabase, it shows the latest number and how it changed. Plotgres shows the line.", "For a single number, let the SQL return one row, with the earlier number in a second column.")
 	case "pivot":
@@ -320,16 +330,30 @@ func (c *mbCard) convertTable(q *foundQuestion) {
 			}
 		}
 	}
+	c.convertColumns(q)
+}
+
+// tableColumns returns the names of the columns that somebody arranged, and which of them are hidden.
+func (s settings) tableColumns() (names []string, hidden map[string]bool) {
 	var chosen []struct {
 		Name    string `json:"name"`
 		Enabled *bool  `json:"enabled"`
 	}
 	s.into("table.columns", &chosen)
-	names, hidden := []string{}, map[string]bool{}
+	hidden = map[string]bool{}
 	for _, column := range chosen {
 		names = append(names, column.Name)
-		hidden[column.Name] = column.Enabled != nil && !*column.Enabled
+		if column.Enabled != nil && !*column.Enabled {
+			hidden[column.Name] = true
+		}
 	}
+	return names, hidden
+}
+
+// convertColumns takes over the settings of the columns of the table.
+func (c *mbCard) convertColumns(q *foundQuestion) {
+	s := c.Settings
+	names, hidden := s.tableColumns()
 	inResult := make([]string, len(c.Columns))
 	for i, column := range c.Columns {
 		inResult[i] = column.Name
@@ -466,8 +490,9 @@ func (c *mbCard) convertMap(q *foundQuestion) {
 		}
 		q.approximate("It is a map of heat or of squares in Metabase, and one of points here.", "")
 	}
+	_, hidden := s.tableColumns()
 	for _, column := range c.Columns { // Metabase shows all of them for a place.
-		if name := column.Name; name != latitude && name != longitude && len(v.Series) < 50 {
+		if name := column.Name; !hidden[name] && name != latitude && name != longitude && len(v.Series) < 50 {
 			v.Series = append(v.Series, questions.Series{Column: name})
 		}
 	}
