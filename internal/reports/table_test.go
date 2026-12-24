@@ -16,7 +16,7 @@ import (
 
 func tableOf(t *testing.T, v questions.Visualization, columns []query.Column, rows ...[]*string) *table {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3)
+	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestWhatIsATimeSeries(t *testing.T) {
 		"a pie, with the largest first": {drawn(questions.Pie, "due", "amount"), []query.Column{due, amount}, false},
 	} {
 		if err := (func() error {
-			table := newTable(&questions.Question{Visualization: test.v}, 2)
+			table := newTable(&questions.Question{Visualization: test.v}, 2, "")
 			if err := table.Columns(t.Context(), test.columns); err != nil {
 				return err
 			}
@@ -200,6 +200,31 @@ func TestFigures(t *testing.T) {
 	}
 	if got = sectionOf(t, questions.Visualization{}, []query.Column{{Name: "name", Type: "text"}}, []string{"x"}); got.Table == nil {
 		t.Errorf("a text is a figure: %+v", got)
+	}
+}
+
+// A single row is shown as large numbers, which have the colours and links of the table.
+func TestFiguresHaveTheLooksOfTheTable(t *testing.T) {
+	dashboard, name, filter := "d1", "Sales", "f1"
+	columns := []query.Column{{Name: "low", Type: "integer"}, {Name: "high", Type: "integer"}, {Name: "none", Type: "integer"}, {Name: "id", Type: "integer"}, {Name: "code", Type: "text"}}
+	red := []questions.Rule{{Operator: "less", Value: "10", Color: "red"}, {Operator: "is_empty", Color: "gray"}}
+	v := questions.Visualization{Type: questions.Table, Columns: []questions.Column{
+		{Column: "low", Colors: red, Link: &questions.Link{Kind: questions.LinkURL, URL: "https://example.org/{{id}}/{{code}}"}},
+		{Column: "high", Colors: red, Link: &questions.Link{Kind: questions.LinkDashboard, DashboardID: &dashboard, DashboardName: &name, Filters: []questions.LinkFilter{{FilterID: &filter, Column: "code", Name: "town", Type: "text"}}}},
+		{Column: "none", Colors: red, Link: &questions.Link{Kind: questions.LinkURL, URL: "/questions/{{id}}"}},
+		{Column: "id", Hidden: true}, {Column: "code", Hidden: true},
+	}}
+	want := []delivery.Figure{
+		{Name: "low", Value: "5", Look: delivery.Look{Color: "red", Address: "https://example.org/7/a%20%26%20b"}},
+		{Name: "high", Value: "50", Look: delivery.Look{Address: "https://plotgres.example.org/dashboards/d1?town=a%20%26%20b"}},
+		{Name: "none", Value: "NULL", Look: delivery.Look{Color: "gray"}},
+	}
+	got := sectionOf(t, v, columns, []string{"5", "50", "NULL", "7", "a & b"})
+	if !reflect.DeepEqual(got.Figures, want) {
+		t.Errorf("the figures are %+v", got.Figures)
+	}
+	if size := sizeOf(got); size != len("Cardlowhighnone550NULL")+len(want[0].Look.Address)+len(want[1].Look.Address) {
+		t.Errorf("their size is %d", size)
 	}
 }
 
@@ -314,7 +339,7 @@ var now = timeline.At(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 
 func sectionNow(t *testing.T, v questions.Visualization, summary query.Summary, columns []query.Column, rows ...[2]string) delivery.Section {
 	t.Helper()
-	table := newTable(&questions.Question{Visualization: v}, 3)
+	table := newTable(&questions.Question{Visualization: v}, 3, "https://plotgres.example.org")
 	table.About(timeline.Run{Now: now, Visualization: v})
 	if err := table.Columns(t.Context(), columns); err != nil {
 		t.Fatal(err)

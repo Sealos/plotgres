@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Card, Dashboard } from "../api/types";
 import { SessionContext } from "../session/session";
 import { columnsLine, lastLine, ndjson, stateLine, testQuestion, testSession } from "../test/api";
+import { viewOf } from "../results/looks";
 import { resultFromColumns } from "../results/resultSet";
 import { ToastProvider } from "../ui";
 import { rebase, toDashboardInput, toEdited } from "./cards";
@@ -79,7 +80,7 @@ describe("running cards", () => {
     })))));
     function Cards() {
       const { runs, start } = useCardRuns();
-      return <><button onClick={() => { start([{ key: "a", path: "/a", body: {}, question: testQuestion() }]); }}>Start</button><DashboardView cards={[ready]} runs={runs} /></>;
+      return <><button onClick={() => { start([{ key: "a", path: "/a", body: {}, question: testQuestion() }]); }}>Start</button><DashboardView filters={[]} values={{}} cards={[ready]} runs={runs} /></>;
     }
     render(<MemoryRouter><Signed><Cards /></Signed></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
@@ -153,7 +154,7 @@ it("refreshes again after each refresh, but not while it runs or nobody looks", 
 
 it("shows every card, also what cannot be shown", () => {
   const runs = new Map([["a", { about, question: testQuestion(), refreshing: false, execution: { state: "failed" as const, error: { message: "division by zero" } } }]]);
-  render(<MemoryRouter><DashboardView cards={[deleted, text, hidden, ready]} runs={runs} ask={["Ada", "Bo"]} /></MemoryRouter>);
+  render(<MemoryRouter><DashboardView filters={[]} values={{}} cards={[deleted, text, hidden, ready]} runs={runs} ask={["Ada", "Bo"]} /></MemoryRouter>);
   // In reading order, whatever the order of the answer.
   expect(screen.getAllByRole("region").map((card) => card.getAttribute("aria-label"))).toEqual(["Orders", "No access", "Text", "Question deleted"]);
   expect(screen.getByText("division by zero")).toBeDefined();
@@ -233,7 +234,7 @@ describe("key figures", () => {
   const show = (cut: boolean) => {
     vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(cut ? 200 : 80);
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
-    render(<Figures result={resultFromColumns([{ name: "average_order_without_tax", type: "integer" }], [["5"]])} />);
+    render(<Figures result={viewOf(resultFromColumns([{ name: "average_order_without_tax", type: "integer" }], [["5"]]))} />);
   };
 
   it("show a name that is cut as a whole when it is pressed", () => {

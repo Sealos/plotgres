@@ -57,12 +57,22 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*
-The values below slack and smtp. After an upgrade with --reuse-values from a version
+The values below slack, teams, webhooks and smtp. After an upgrade with --reuse-values from a version
 without them, they have only what somebody set, or are missing.
 */}}
 {{- define "plotgres.slack" -}}
 {{- $defaults := dict "webhookUrlSecret" (dict "name" "" "key" "PLOTGRES_SLACK_WEBHOOK_URL") "botTokenSecret" (dict "name" "" "key" "PLOTGRES_SLACK_BOT_TOKEN") }}
 {{- merge (deepCopy (.Values.slack | default dict)) $defaults | toYaml }}
+{{- end }}
+
+{{- define "plotgres.teams" -}}
+{{- $defaults := dict "webhooksSecret" (dict "name" "" "key" "PLOTGRES_TEAMS_WEBHOOKS") }}
+{{- merge (deepCopy (.Values.teams | default dict)) $defaults | toYaml }}
+{{- end }}
+
+{{- define "plotgres.webhooks" -}}
+{{- $defaults := dict "addressesSecret" (dict "name" "" "key" "PLOTGRES_WEBHOOKS") "signingSecretsSecret" (dict "name" "" "key" "PLOTGRES_WEBHOOK_SECRETS") }}
+{{- merge (deepCopy (.Values.webhooks | default dict)) $defaults | toYaml }}
 {{- end }}
 
 {{- define "plotgres.smtp" -}}

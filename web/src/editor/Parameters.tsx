@@ -164,11 +164,13 @@ interface DeclarationFieldsProps {
   list?: ReactNode;
   /** What happens without a value. */
   withoutValue: string;
+  /** Whether it can be required. */
+  mayRequire?: boolean;
   onChange: (changed: ParameterDeclaration) => void;
 }
 
 /** The label, type, default and necessity of a parameter. The type is not asked if there is only one. */
-export function DeclarationFields({ parameter, types, maySeveral = true, list, withoutValue, onChange }: DeclarationFieldsProps) {
+export function DeclarationFields({ parameter, types, maySeveral = true, list, withoutValue, mayRequire = true, onChange }: DeclarationFieldsProps) {
   const { name, label, type, multiple = false, defaultValue, required } = parameter;
   const change = (changes: Partial<ParameterDeclaration>) => {
     onChange({ ...parameter, ...changes });
@@ -227,6 +229,7 @@ export function DeclarationFields({ parameter, types, maySeveral = true, list, w
         label="Required"
         hint={required ? "Does not run without a value." : withoutValue}
         checked={required}
+        disabled={!mayRequire}
         onChange={(event) => { change({ required: event.target.checked }); }}
       />
       {canHaveList(type) && list}
@@ -250,11 +253,13 @@ interface ParameterPanelProps {
   parameters: readonly ParameterDeclaration[];
   /** The settings of the list of a parameter. */
   list?: (parameter: ParameterDeclaration) => ReactNode;
+  /** Those that are only in optional parts, see onlyOptionalIn. */
+  optional?: ReadonlySet<string>;
   onChange: (changed: ParameterDeclaration) => void;
 }
 
 /** Declares the label, type, default and necessity of each parameter. */
-export function ParameterPanel({ parameters, list, onChange }: ParameterPanelProps) {
+export function ParameterPanel({ parameters, list, optional, onChange }: ParameterPanelProps) {
   const id = useId();
   if (parameters.length === 0) {
     return (
@@ -278,7 +283,7 @@ export function ParameterPanel({ parameters, list, onChange }: ParameterPanelPro
             {parameter.multiple === true && (
               <p>Several values are one list: <code>{`column = ANY({{${name}}})`}</code></p>
             )}
-            <DeclarationFields parameter={parameter} list={list?.(parameter)} withoutValue="Without a value it is NULL." onChange={onChange} />
+            <DeclarationFields parameter={parameter} list={list?.(parameter)} {...(optional?.has(name) === true ? { withoutValue: "Without a value, the parts in [[ ]] are left out.", mayRequire: false } : { withoutValue: "Without a value it is NULL." })} onChange={onChange} />
           </section>
         );
       })}

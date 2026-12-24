@@ -32,6 +32,7 @@ export const tableVisualization: Visualization = {
   number_suffix: "",
   date_style: "auto",
   series: [],
+  columns: [],
 };
 
 type Type = ChartSpec["type"];
@@ -50,8 +51,8 @@ export function withoutHidden(spec: NamedChartSpec): NamedChartSpec {
 /** The opposite. Leaves out what a chart of this type has no use for. */
 export function toVisualization(spec: NamedChartSpec | undefined, before: Visualization): Visualization {
   if (spec === undefined) {
-    const { show_legend, show_labels } = before;
-    return { ...tableVisualization, show_legend, show_labels };
+    const { show_legend, show_labels, columns } = before;
+    return { ...tableVisualization, show_legend, show_labels, columns };
   }
   const { type, x, format = {} } = spec;
   const { series, compare } = withoutHidden(spec);
@@ -76,6 +77,7 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     number_suffix: format.suffix ?? "",
     date_style: format.dates ?? "auto",
     series: series.map(({ column, label = "", color = null }) => ({ column, label, color })),
+    columns: before.columns,
   };
 }
 

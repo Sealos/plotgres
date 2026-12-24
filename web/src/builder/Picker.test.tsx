@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
+import type { PublicStatus } from "../schema/publicTables";
 import { OptionList, type PickerGroup } from "./Picker";
 
 const groups: readonly PickerGroup[] = [
@@ -67,4 +68,12 @@ it("waits for what is still loaded, and says so instead of that nothing was foun
   type("orders");
   rerender(list(groups));
   expect(onChoose).toHaveBeenCalledTimes(1);
+});
+
+it("says so while it is not known which tables are public", () => {
+  const list = (publicStatus: PublicStatus) => <OptionList label="Search" groups={[{ label: "public", options: [{ key: "o", label: "orders", publicStatus }] }]} empty="Nothing" onChoose={vi.fn()} />;
+  const { rerender } = render(list("unknown"));
+  expect(screen.getByText("Looking for tables that public links use.")).toBeDefined();
+  rerender(list("no"));
+  expect(screen.queryByText("Looking for tables that public links use.")).toBeNull();
 });

@@ -13,6 +13,7 @@ export const eventKinds = [
   { value: "report", label: "Reports" },
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
+  { value: "webhook", label: "Teams and webhooks" },
   { value: "sharing", label: "Public links" },
   { value: "api", label: "API and access tokens" },
   { value: "export", label: "Exports" },
@@ -52,6 +53,12 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   group_role_kept: (target) => (target === undefined ? "Kept a role that no group gives any more" : `${target} kept a role that no group gives any more`),
   group_account_ended: (target) => (target === undefined ? "Lost their account, because they are in no group any more" : `${target} lost their account, because no group gives it any more`),
   group_account_returned: (target) => (target === undefined ? "Got their account back with a group" : `${target} got their account back with a group`),
+  people_group_created: (target) => `Made the group ${target ?? ""}`,
+  people_group_renamed: (target) => `Renamed the group ${target ?? ""}`,
+  people_group_deleted: (target) => `Deleted the group ${target ?? ""}`,
+  people_group_access_changed: (target, connection) => `Changed the access that the group ${target ?? ""} gives to ${connection ?? ""}`,
+  people_group_member_added: (target) => `Added ${target ?? "themselves"} to a group`,
+  people_group_member_removed: (target) => `Took ${target ?? "themselves"} out of a group`,
   schedule_created: (target, connection) => `Scheduled ${target ?? ""} on ${connection ?? ""}, so its results are stored`,
   schedule_changed: (target) => `Changed the schedule of ${target ?? ""}`,
   schedule_deleted: (target) => `Removed the schedule of ${target ?? ""} and its stored result`,
@@ -77,6 +84,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   slack_connected: () => "Connected Slack",
   slack_changed: () => "Changed the settings for Slack",
   slack_disconnected: () => "Disconnected Slack",
+  webhook_created: (target) => `Added the address ${target ?? ""} for messages`,
+  webhook_changed: (target) => `Changed the address ${target ?? ""} for messages`,
+  webhook_deleted: (target) => `Removed the address ${target ?? ""} for messages`,
   public_links_changed: () => "Changed the settings for public links",
   share_link_created: (target) => `Made a public link to ${target ?? ""}`,
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
@@ -145,6 +155,9 @@ const fieldNames: Record<string, string> = {
   slack_default_channel: "Default channel",
   slack_channels: "Channels that may be used",
   slack_secret: "Token or address of the webhook",
+  webhook_channel: "Channel",
+  webhook_address: "Address",
+  webhook_secret: "Signing secret",
 };
 
 const nameOfField = (field: string) => {
@@ -164,6 +177,9 @@ function nameOfValue(field: string, value: string): string {
   }
   if (field === "scopes") {
     return value.split(", ").map(scopeName).join(", ");
+  }
+  if (field === "webhook_channel") {
+    return value === "teams" ? "Microsoft Teams" : "a webhook";
   }
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";

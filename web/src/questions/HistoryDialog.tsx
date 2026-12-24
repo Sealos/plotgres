@@ -5,6 +5,7 @@ import type { HistoryEntry, QuestionKind } from "../api/types";
 import { ConnectionsContext } from "../app/connections";
 import { PagedView } from "../app/PagedView";
 import { SearchField } from "../app/SearchField";
+import { SqlText } from "../editor/SqlText";
 import { type HistoryPage, RunFacts } from "../runs/history";
 import { Dialog, EmptyState, Select } from "../ui";
 import { withoutExplain } from "./explain";
@@ -95,7 +96,7 @@ function Found({ onChoose, explanation, path, searching }: Pick<HistoryDialogPro
               const query = withoutExplain(entry.sql ?? "");
               const content = (
                 <>
-                  <code className={styles.sql}>{query.sql}</code>
+                  <code className={styles.sql}><SqlText text={query.sql} /></code>
                   <span className={styles.facts}><RunFacts entry={entry} explained={query.explained} /></span>
                 </>
               );

@@ -1,0 +1,75 @@
+.list {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.list:focus {
+  outline: none;
+}
+
+.note {
+  max-width: 60rem;
+}
+
+.detail {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+/* The table of the groups goes from side to side, and there it keeps its cells in one line. */
+.gives {
+  display: block;
+  white-space: normal;
+}
+
+@media (width >= 48rem) {
+  .gives {
+    width: min(28rem, 40vw);
+  }
+}
+
+.levels {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.levels legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 20rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+}
+
+.people > * {
+  flex: none;
+}
+
+.give {
+  display: grid;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+@media (width >= 48rem) {
+  .give {
+    grid-template-columns: minmax(0, 1fr) 10rem auto;
+  }
+}

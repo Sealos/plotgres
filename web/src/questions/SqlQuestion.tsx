@@ -3,11 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Question } from "../api/types";
 import { useColumnValues } from "../connections/useColumnValues";
 import { useSchema } from "../connections/useSchema";
-import { takesTyped, useSettling } from "../editor/settling";
+import { useSettling } from "../editor/settling";
 import { ListSettings } from "../lists/ListSettings";
 import { listsOfDraft } from "../lists/load";
 import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
-import { type RunRequest, savedExport, savedRun } from "../runs/run";
+import { exportAs, type FileFormat, type RunRequest, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { useTablePreview } from "../schema/TablePreview";
@@ -23,8 +23,12 @@ import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { MissingValues } from "../editor/MissingValues";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
+import { ResultButtons } from "./ResultButtons";
+import { TablePane } from "./TablePane";
+import { toSent } from "./tableColumns";
 import { type QuestionEditorProps, useQuestionDraft } from "./useQuestionDraft";
 import { useFittingView } from "./useFittingView";
+import { useGivenValues } from "./useGivenValues";
 import { hasColumnsOf, suggestChart } from "./visualization";
 
 /** The workspace of a question whose SQL this person may write. */
@@ -35,8 +39,11 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const editing = useQuestionDraft(props, emptyDraft, toSqlDraft);
   const { saved, draft, change, changeConnection, changed, connection, connections, title, onConnection, dialog, setDialog, saving } = editing;
 
-  const [values, setValues] = useState<ParameterInput>({});
+  const given = useGivenValues(question);
+  const [values, setValues] = useState<ParameterInput>(given);
   const [view, setView] = useState<ResultView>(draft.showAs);
+  /** Whether the settings of the table are open. */
+  const [arranging, setArranging] = useState(false);
   const [plan, setPlan] = useState<{ plan: unknown; about: Asked }>();
   const { answer, start, cancel, reset } = useRun();
   const { exporting, start: startExport } = useExport();
@@ -51,24 +58,25 @@ export function SqlQuestion(props: QuestionEditorProps) {
   });
 
   // A saved question shows its answer at once. Unsaved SQL waits for its author.
-  const [answering, setAnswering] = useState(editing.wasRestored ? undefined : question);
+  const [answering, setAnswering] = useState(editing.wasRestored || question === undefined ? undefined : { question, given });
   const first = useMemo(() => {
-    if (answering?.sql === undefined) {
+    if (answering?.question.sql === undefined) {
       return undefined;
     }
-    const { sql, connection } = answering;
-    const { declarations } = toSqlDraft(answering);
-    const resolved = resolveParameters(declarationsFor(sql, declarations), {});
+    const { question, given } = answering;
+    const { sql = "", connection } = question;
+    const { declarations } = toSqlDraft(question);
+    const resolved = resolveParameters(declarationsFor(sql, declarations), given);
     if (!resolved.ok) {
       return undefined;
     }
     const { values } = resolved;
     const about = { connectionId: connection.id, query: sql, values };
-    if (answering.scheduled === true) {
-      return { request: { ...savedRun(answering, values, { stored: true }), questionVersion: answering.version }, about };
+    if (question.scheduled === true) {
+      return { request: { ...savedRun(question, values, { stored: true }), questionVersion: question.version }, about };
     }
     return {
-      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: withoutLists(toParameters(sql, declarations)), values, question_id: answering.id } },
+      request: { path: `/api/connections/${connection.id}/run`, body: { sql, parameters: withoutLists(toParameters(sql, declarations)), values, question_id: question.id } },
       about,
     };
   }, [answering]);
@@ -106,15 +114,16 @@ export function SqlQuestion(props: QuestionEditorProps) {
     // It runs with its defaults, unless it needs a value first.
     reset();
     setValues({});
-    setAnswering(newest);
+    setAnswering({ question: newest, given: {} });
   }
 
   const settling = useSettling();
-  const exportRows = (counted: ParameterInput | undefined) => {
+  const exportRows = (counted: ParameterInput | undefined, format: FileFormat) => {
     onConnection(() => {
       const resolved = resolveParameters(declarationsFor(draft.sql, draft.declarations), counted ?? values);
       if (resolved.ok) {
-        void startExport(saved !== undefined && stored !== undefined ? savedExport(saved, resolved.values, stored) : requestFor("export", { sql: draft.sql, from: 0, values: resolved.values }));
+        const request = saved !== undefined && stored !== undefined ? savedExport(saved, resolved.values, stored) : requestFor("export", { sql: draft.sql, from: 0, values: resolved.values });
+        void startExport(exportAs(request, format, toSent(draft.columns)));
       } else {
         toast("error", "Some parameters need a value first.");
       }
@@ -202,6 +211,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         view={view}
         onViewChange={setView}
         keepsChart={(rows) => draft.chart === undefined || hasColumnsOf(rows, draft.chart)}
+        table={(rows) => <TablePane result={rows} label={`Result of ${title}`} settings={draft.columns} open={arranging} onChange={(columns) => { change({ columns }); }} />}
         chart={(rows) => (
           <ChartPane
             result={rows}
@@ -214,20 +224,17 @@ export function SqlQuestion(props: QuestionEditorProps) {
         actions={<QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />}
         tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
         resultActions={
-          <Button
-            {...takesTyped}
-            variant="quiet"
-            pending={exporting}
-            onClick={() => { settling.settle("export", (counted) => { latest.current.exportRows(counted); }); }}
-          >
-            Export as CSV
-          </Button>
+          <ResultButtons
+            exporting={exporting}
+            onExport={(format) => { settling.settle("export", (counted) => { latest.current.exportRows(counted, format); }); }}
+            columns={{ open: arranging, onOpen: (open) => { setArranging(open); setView("table"); } }}
+          />
         }
       />
       <QuestionDialogs editing={editing} view={view} suggestion={suggestion} result={result} onLoad={show} onScheduled={(question) => {
         if (!changed) {
           setValues({});
-          setAnswering(question);
+          setAnswering({ question, given: {} });
         }
       }} />
       {preview}

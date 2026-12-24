@@ -73,12 +73,15 @@ type Visualization struct {
 	NumberSuffix string   `json:"number_suffix"`
 	DateStyle    string   `json:"date_style"`
 	Series       []Series `json:"series"`
+	// Columns are the settings of the table, which a question also has beside a chart.
+	Columns []Column `json:"columns"`
 }
 
 // drawnSeries is how many series a chart draws at most. A pivot table has all of them.
 const drawnSeries = 8
 
-// Drawn returns the visualization with only those of its columns that a chart of its type draws.
+// Drawn returns the visualization with only those of its columns that a chart of its type draws, and with those
+// settings of a table that are for everybody.
 // prepareChart in web/src/charts/model.ts decides that, so both have to change
 // together. web/src/charts/drawnCases.json has examples that the tests of both check.
 func (v Visualization) Drawn() Visualization {
@@ -99,6 +102,11 @@ func (v Visualization) Drawn() Visualization {
 		v.CompareColumn = nil
 	}
 	v.Series = v.Series[:min(most, len(v.Series))]
+	if v.Type == Table {
+		v.Columns = v.columnsForVisitors()
+	} else {
+		v.Columns = []Column{}
+	}
 	return v
 }
 
@@ -137,7 +145,7 @@ func (v *Visualization) validate() error {
 	if !slices.Contains(chartTypes, v.Type) {
 		return invalidVisualization("The type of a visualization must be table, line, area, bar, pie, scatter, kpi or pivot.")
 	}
-	return errors.Join(v.checkColumns(), v.checkSeries(), v.checkSettings())
+	return errors.Join(v.checkColumns(), v.checkSeries(), v.checkSettings(), v.CheckTable())
 }
 
 func (v *Visualization) checkColumns() error {
@@ -190,34 +198,39 @@ func (v *Visualization) checkSeries() error {
 }
 
 func (v *Visualization) checkSettings() error {
-	for _, choice := range []struct {
-		name    string
-		value   *string
-		allowed []string
-	}{
-		{"combine", &v.Combine, combinations},
-		{"number_style", &v.NumberStyle, numberStyles},
-		{"date_style", &v.DateStyle, dateStyles},
-	} {
-		if *choice.value == "" {
-			*choice.value = choice.allowed[0]
-		}
-		if !slices.Contains(choice.allowed, *choice.value) {
-			return invalidVisualization(fmt.Sprintf("The setting %s must be one of: %s.", choice.name, strings.Join(choice.allowed, ", ")))
-		}
+	if err := checkChoice("combine", &v.Combine, combinations); err != nil {
+		return err
 	}
 	if v.YMin != nil && v.YMax != nil && *v.YMin >= *v.YMax {
 		return invalidVisualization("The vertical axis must start below its end.")
 	}
-	if v.Decimals != nil && (*v.Decimals < 0 || *v.Decimals > maxDecimals) {
-		return invalidVisualization(fmt.Sprintf("The decimals must be from 0 to %d.", maxDecimals))
-	}
 	return errors.Join(
+		checkFormat(&v.NumberStyle, &v.DateStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix),
 		server.CheckLine("axis_title", v.XTitle, 0, maxTitle),
 		server.CheckLine("axis_title", v.YTitle, 0, maxTitle),
-		server.CheckLine("number_unit", v.NumberPrefix, 0, maxUnit),
-		server.CheckLine("number_unit", v.NumberSuffix, 0, maxUnit),
 	)
+}
+
+// checkFormat validates how numbers and dates are written, in a chart or in a column of a table.
+func checkFormat(numbers, dates *string, decimals *int, prefix, suffix string) error {
+	if err := errors.Join(checkChoice("number_style", numbers, numberStyles), checkChoice("date_style", dates, dateStyles)); err != nil {
+		return err
+	}
+	if decimals != nil && (*decimals < 0 || *decimals > maxDecimals) {
+		return invalidVisualization(fmt.Sprintf("The decimals must be from 0 to %d.", maxDecimals))
+	}
+	return errors.Join(server.CheckLine("number_unit", prefix, 0, maxUnit), server.CheckLine("number_unit", suffix, 0, maxUnit))
+}
+
+// checkChoice also fills in the first choice if there is none.
+func checkChoice(name string, value *string, allowed []string) error {
+	if *value == "" {
+		*value = allowed[0]
+	}
+	if !slices.Contains(allowed, *value) {
+		return invalidVisualization(fmt.Sprintf("The setting %s must be one of: %s.", name, strings.Join(allowed, ", ")))
+	}
+	return nil
 }
 
 func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
@@ -231,6 +244,7 @@ func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color)
 			VALUES ($1, $2, $3, $4, $5)`, questionID, i+1, series.Column, series.Label, series.Color)
 	}
+	queueColumns(batch, questionID, v.Columns)
 }
 
 func findSeries(ctx context.Context, db access.DB, ids []string, found map[string]Question) error {

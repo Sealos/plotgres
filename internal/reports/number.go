@@ -23,6 +23,11 @@ func styleOf(v questions.Visualization) numberStyle {
 	return numberStyle{kind: v.NumberStyle, decimals: v.Decimals, prefix: v.NumberPrefix, suffix: v.NumberSuffix}
 }
 
+// styleOfSettings is how a column of a table writes its numbers, if its settings say so.
+func styleOfSettings(c *questions.Column) numberStyle {
+	return numberStyle{kind: c.NumberStyle, decimals: c.Decimals, prefix: c.NumberPrefix, suffix: c.NumberSuffix}
+}
+
 // finite is a number as PostgreSQL writes it. NaN and Infinity stay as they are.
 var finite = regexp.MustCompile(`^-?[0-9]+(?:\.([0-9]+))?(?:e([+-]?[0-9]{1,3}))?$`)
 

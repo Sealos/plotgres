@@ -31,6 +31,8 @@ export interface SqlEditorHandle {
   focus: () => void;
   /** Puts text in place of the selection and moves the focus to the editor. */
   insert: (text: string) => void;
+  /** Puts another text in place of all, which can be undone. */
+  replace: (text: string) => void;
   /** Lays out the text, unless it is not valid. */
   format: () => Promise<FormatResult>;
   /** The selection, or everything if nothing is selected. */

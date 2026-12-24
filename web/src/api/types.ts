@@ -51,8 +51,15 @@ export interface ProviderGroup {
   group: string;
 }
 
-/** What such a group gives on a connection. */
-export interface GroupGrant extends ProviderGroup {
+/** A group of either kind. */
+export interface AnyGroup {
+  /** null if it was made in Plotgres. */
+  provider: string | null;
+  group: string;
+}
+
+/** What a group gives on a connection. */
+export interface GroupGrant extends AnyGroup {
   id: string;
   access: AccessLevel;
 }
@@ -161,7 +168,7 @@ export interface UserConnection extends Named {
   default_access: AccessLevel;
   /** null if the default applies. */
   grant: AccessLevel | null;
-  /** Those of the user at sign-in providers that give something here. */
+  /** Those of the user that give something here. */
   groups?: readonly GroupGrant[];
   access: AccessLevel;
 }
@@ -254,12 +261,12 @@ export interface Grant {
   access: AccessLevel;
 }
 
-/** Who may use a connection beside its default: by hand, and through groups at sign-in providers. */
+/** Who may use a connection beside its default: by hand, and through groups. */
 export interface Grants {
   grants: readonly Grant[];
   groups?: readonly GroupGrant[];
   /** One for each person and group. */
-  members?: readonly (Grant & ProviderGroup & { id: string; active?: boolean })[];
+  members?: readonly (Grant & AnyGroup & { id: string; active?: boolean })[];
 }
 
 export interface Parameter {
@@ -297,6 +304,53 @@ export interface Visualization {
   number_suffix: string;
   date_style: DateStyle;
   series: readonly { column: string; label: string; color: number | null }[];
+  /** The settings of the table, which a question also has beside a chart. */
+  columns: readonly TableColumn[];
+}
+
+/** How a table shows a column of the result. The order of these is that of the table. */
+export interface TableColumn {
+  column: string;
+  /** What people read in place of the name, or empty. */
+  label: string;
+  hidden: boolean;
+  /** In pixels. */
+  width: number | null;
+  number_style: NumberStyle;
+  decimals: number | null;
+  number_prefix: string;
+  number_suffix: string;
+  date_style: DateStyle;
+  link: TableLink | null;
+  colors: readonly TableRule[];
+}
+
+export interface TableLink {
+  kind: "url" | "dashboard";
+  /** With the names of columns in it, as in https://example.org/{{id}}. If it is empty, the value is the address. */
+  url: string;
+  /** null once the dashboard was deleted. */
+  dashboard_id: string | null;
+  /** There if the dashboard can be opened. */
+  dashboard_name: string | null;
+  filters: readonly TableLinkFilter[];
+}
+
+export interface TableLinkFilter {
+  /** null once the filter was deleted. */
+  filter_id: string | null;
+  column: string;
+  name?: string;
+  type?: ParameterType;
+}
+
+export type RuleOperator = "equals" | "not_equals" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "contains" | "is_empty";
+export type RuleColor = "red" | "orange" | "green" | "blue" | "gray";
+
+export interface TableRule {
+  operator: RuleOperator;
+  value: string;
+  color: RuleColor;
 }
 
 /** Written in SQL, or built visually. */

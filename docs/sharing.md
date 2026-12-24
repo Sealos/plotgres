@@ -24,7 +24,8 @@ Read [what a public link means for your data](security.md#public-links) first.
 Editors and administrators can make one, if they have access to every card that it would show. Under **Share**, choose the whole dashboard or one card, and when the link ends. Then copy the link. **It is shown only once**, because Plotgres keeps only a hash of it. If you lose it, make a new one.
 
 - Everybody who has the link sees the texts, the charts and the tables, and can change the filters. They see later changes of the dashboard too, so it is marked as **Public** for everyone who can edit it.
-- **Of a table they can read all columns.** Of a chart, a key figure and a pivot table they get only the columns that it draws, but all rows of them, except that a key figure has only its first row. So leave out of the question of a table what is not for everybody. A chart that names a column which its result does not have shows nothing.
+- **Of a table they can read all columns that are not [hidden](daily-use.md#tables).** Of a chart, a key figure and a pivot table they get only the columns that it draws, but all rows of them, except that a key figure has only its first row. If a link in the table has the value of a hidden column in its address, they get that column too. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. A chart that names a column which its result does not have shows nothing.
+- **Links in tables** to other sites work. Those to pages of Plotgres are left out, and nothing says that they exist.
 - They do not see the SQL, the names of your databases or who made what, and cannot export. Descriptions of questions are left out too.
 - **The link runs with your access**, as it is at that time. Cards that you lose access to disappear. The link stops if nothing is left, if you are deactivated, or if you are not an editor any more. If that is given back to you, it works again, unless somebody withdrew it.
 - **A private dashboard has no public link.** If the dashboard is moved to a personal folder or to the archive, its links stop at once, and work again when it is shared or restored. A question in the archive disappears from it without a word.
@@ -34,6 +35,19 @@ Editors and administrators can make one, if they have access to every card that 
 - You can preset filters. Add them after the link, as in `https://plotgres.example.com/shared#<link>?country=Italy`. This is not a protection: everybody can remove them.
 
 Many people can look at the same time, so their queries have [small limits](#limits). If a card is slow, give its question a [schedule](daily-use.md#schedules). Then visitors see the stored result at once, and your database does nothing.
+
+## See which tables are public
+
+**Before you make a link**, the dialog lists the tables that it uses, for each connection: also those that a question only joins, those in a subquery or in an optional part of the SQL, and those behind a view. If visitors may see the lists of the filters, it has the tables of these lists too. If Plotgres cannot find the tables within a few seconds, it asks whether you want to make the link without knowing them.
+
+**Later**, everybody who may [explore](daily-use.md) a connection sees a globe beside these tables, wherever Plotgres lists them: beside the SQL editor, in the query builder and on the page of the connection. A schema that is closed has it too. Choose the table to see which questions on which dashboards use it. The line above the tables counts them, and shows only these when you press it. Administrators can also open **Tables** beside each link in the settings.
+
+- **"Used by a public link" does not mean that all of a table is public.** People see what the cards show. Plotgres does not name the columns, because it could not do so for every question, and a list that is not complete would make the others look safe.
+- **A question mark means that Plotgres cannot tell.** A question that calls a function of your database can read any table through it, and nobody sees that from outside. The same holds for a question that does not work at the moment. The line above the tables says which question it is. If you repaired something in the database, press **Read the schema again**: otherwise a question that failed is looked at again only after half an hour. PostgreSQL writes each attempt into its log.
+- The globe disappears when the last link ends or is withdrawn, or when the question changes. If a link only stands still, for example because an administrator turned public links off, there is no globe, but the details of the table name it.
+- If somebody changes a view in the database, Plotgres notices it after 5 to 10 minutes, or when you press **Read the schema again**.
+- **A stored result counts with the tables that it was made of.** If a view changes, a question with a [schedule](daily-use.md#schedules) still shows what it read before, so these tables keep the globe until the next run.
+- Plotgres does not know where the rows of a table came from. If a job copies `customers` into `report`, a link to `report` marks only `report`. Two connections to the same database share their marks, but only if both have the same host, port and name of the database. If a [foreign table](combine-databases.md) shows a table of another database, the foreign table has the mark, and not the table there.
 
 ## Show it inside of another site
 

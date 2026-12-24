@@ -10,8 +10,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
-| **Group** | A group at a provider. Administrators, or the settings of the server, say what it gives: a role, and access levels on connections. |
-| **Delivery** | A message to a person or to a channel of Slack, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
+| **Group** | People who get the same. One that is **made in Plotgres** has the people that administrators put into it, and gives access levels on connections. One **at a provider** has the people that the provider names, and administrators, or the settings of the server, say what it gives: a role, and access levels. |
+| **Delivery** | A message to a person, to a channel of Slack or Microsoft Teams, or to a webhook, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
 | **Connection** | A PostgreSQL database Plotgres can query, with its credentials and limits. |
 | **Access level** | What a user may do with a connection: `none`, `view`, `explore` or `sql`. Each level includes the previous ones. |
 | **Grant** | An access level given to one user on one connection, by an administrator. Overrides the connection's default level. What a group gives is no grant. |
@@ -54,6 +54,7 @@ erDiagram
     GROUP }o--o{ CONNECTION : "gives access to"
     USER ||--o{ PASSWORD_RESET_LINK : "asks for"
     USER ||--o{ DELIVERY : "is told by"
+    USER }o--o{ GROUP : "is in"
     USER ||--o{ GRANT : receives
     CONNECTION ||--o{ GRANT : restricts
     CONNECTION ||--o{ QUESTION : answers
@@ -90,10 +91,14 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `delivery_pauses` | channel, until |
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
+| `webhooks` | channel (`teams` or `webhook`) and name (unique together, case-insensitive), address_ciphertext, address_key_id, secret_ciphertext, secret_key_id (null for Teams), created_at, updated_at. Alerts, reports and deliveries refer to them by the name |
 | `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at, groups_read_at, group_count, groups_problem, groups_ended_by_password. One for each user and issuer |
 | `group_mappings` | provider, group_name (unique together), role (or null), role_from_environment |
 | `group_mapping_access` | mapping_id, connection_id, access (never `none`) |
+| `people_groups` | name (unique, case-insensitive). The groups that were made in Plotgres |
+| `people_group_members` | group_id, user_id |
+| `people_group_access` | group_id, connection_id, access (never `none`) |
 | `role_holds` | user_id, issuer, subject, mapping_id. Groups that gave a role and ended without the provider saying that the person left them. A lower role from there goes on |
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
@@ -114,6 +119,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `builder_sorts` | question_id, position, column_position, descending |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style |
 | `visualization_series` | question_id, position, column_name, label, color |
+| `visualization_columns` | question_id, position, column_name (unique together with the question), label, hidden, width, number_style, decimals, number_prefix, number_suffix, date_style, link_kind (`none`, `url` or `dashboard`), link_url, link_dashboard_id. How the table of a question shows a column |
+| `visualization_column_filters` | question_id, column_position, position, filter_id, value_column. The filters that a link to a dashboard sets |
+| `visualization_column_colors` | question_id, column_position, position, operator, value, color |
 | `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
 | `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
@@ -132,8 +140,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
-| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps, asked_on |
+| `question_results` | question_id, query_version, connection_id, source_version, key_id, started_at, completed_at, byte_count, row_count, duration_ms, truncation, has_gaps, asked_on, tables_doubt |
 | `question_result_chunks` | result_id, position, data |
+| `question_result_tables` | result_id, relation_id, schema_name, table_name |
 | `alerts` | schedule_id, question_id, name, condition, column_name, latest_by, oldest_by, first_row_meant, lower_bound, upper_bound, condition_since, repeat, pause_minutes, include_question, include_condition, include_value, state, state_since, muted_until |
 | `alert_destinations` | alert_id, position, channel, recipient, told_state, told_for |
 | `alert_checks` | id (that of the scheduled run), alert_id, connection_id, scheduled_for, checked_at, state, value and row_date (encrypted), problem, notified, dropped |
@@ -150,6 +159,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 Rules that the schema alone does not express:
 
 - The rows of a pivot table are its `x_column`, and its columns are the values of its `group_column`.
+- A link in a table to a dashboard works only if everybody who may open the question may also open the dashboard: it is in a folder of the team, or both are private to the same person. It also has to have all its filters. Otherwise only those who can edit the question learn that there is one, without its name. See [ADR 29](adr/0029-tables.md).
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
 - A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.
 - Window functions need no extra columns: they are ordered by the question's time bucket and partitioned by its other groups.
@@ -180,7 +190,7 @@ Rules that the schema alone does not express:
 
 ## Permissions
 
-The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default. If a group of theirs gives more, it is that. Then it is capped by role:
+The effective access level of a user on a connection is the grant if there is one, otherwise the connection's default. If a group of theirs gives more, of either kind, it is that. Then it is capped by role. See [ADR 33](adr/0033-groups-of-people.md):
 
 | Role | Highest access level | Manages instance |
 |---|---|---|
@@ -222,6 +232,7 @@ The effective access level of a user on a connection is the grant if there is on
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, or an administrator |
+| See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |
 | Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
@@ -239,7 +250,7 @@ Further rules:
 - A visitor has the role `viewer`, whoever made the link, and is never an administrator. A public link runs with its creator's current access, but never with more than `view`. If the creator loses access to a connection, its cards are left out. A link that has no question left to show does not work.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
-- The token of a person who has no password, cannot use it, or had something from a group after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
+- The token of a person who has no password, cannot use it, or had something from a group at a provider after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
 - What a person allows an application is a token of theirs. It works only at the MCP server, and only while its host is in `application_hosts` or the environment. Until the application fetched it, it is in no list and does not count for the limit of tokens. A person can have 10 of these. If it never does, it is deleted when the next token is made.
 - The default level of a connection and groups do not apply to service tokens.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.

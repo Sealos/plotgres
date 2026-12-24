@@ -23,6 +23,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/calendar"
+	"github.com/Sealos/plotgres/internal/catalog"
 	"github.com/Sealos/plotgres/internal/connections"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -33,7 +34,7 @@ import (
 	"github.com/Sealos/plotgres/internal/store"
 )
 
-// ExportLimits bound a CSV export, instead of the limits of its connection.
+// ExportLimits bound an export to a file, instead of the limits of its connection.
 type ExportLimits struct {
 	Rows, Bytes int64
 }
@@ -49,6 +50,7 @@ type Service struct {
 	calendars   *calendar.Source
 	history     *history
 	results     *results.Service
+	tables      TableFinder
 	flights     *flights
 	answers     *answers
 	lists       *listCache
@@ -59,23 +61,31 @@ type Service struct {
 	CollectTimeout time.Duration
 }
 
+// tablesTime is how long a run that is over waits for the tables of its result.
+const tablesTime = 15 * time.Second
+
+// TableFinder finds out what a query reads. It is the Service of the package catalog.
+type TableFinder interface {
+	ReadsNow(ctx context.Context, principal string, connection query.Connection, q catalog.Query) catalog.Reads
+}
+
 // New returns a Service that must be closed before queries and db. historyRows is the same as for
 // Retention.
 func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service, queries *query.Manager,
-	recheck access.Recheck, compiler *questions.Compiler, calendars *calendar.Source, results *results.Service, export ExportLimits, historyRows int) *Service {
-	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), export, time.Minute}
+	recheck access.Recheck, compiler *questions.Compiler, calendars *calendar.Source, results *results.Service, tables TableFinder, export ExportLimits, historyRows int) *Service {
+	return &Service{db, logger, connections, queries, recheck, compiler, calendars, newHistory(db, logger, historyRows), results, tables, &flights{byKey: map[string]*flight{}}, newAnswers(), newListCache(), export, time.Minute}
 }
 
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodPost, Path: "/api/connections/{id}/run", Access: server.Editor, Handler: s.handler(s.adHoc, s.stream)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.stream)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, Handler: s.handler(s.preview, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
-		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
 
 		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfQuestion)},
@@ -131,8 +141,8 @@ type job struct {
 	rebuild func(context.Context) (questions.Built, error)
 	// forList is whether it reads the values that people can choose from. The history has it apart.
 	forList bool
-	// export is whether the result becomes a file.
-	export bool
+	// export is whether the result becomes a file, and excel whether that is one of Excel.
+	export, excel bool
 	// scheduled is whether nobody waits for it, see RunForJob.
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
@@ -158,6 +168,8 @@ type job struct {
 	// that is delivered.
 	acceptStored bool
 	stored       *results.Stored
+	// recorder stores the result, if a schedule asked for it.
+	recorder *results.Recorder
 	// needed is what the user needs, if it is not what need says otherwise.
 	needed *access.Need
 }
@@ -200,6 +212,7 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 		Parameters []parameters.Parameter `json:"parameters"`
 		Values     parameters.Values      `json:"values"`
 		QuestionID string                 `json:"question_id"`
+		fileInput
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -209,6 +222,9 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 		return job{}, false, err
 	}
 	j, err = s.written(r, id, in.SQL, in.Parameters, in.Values)
+	if err == nil {
+		err = in.apply(&j)
+	}
 	if err != nil {
 		return job{}, false, err
 	}
@@ -272,6 +288,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		Parameters []parameters.Parameter `json:"parameters"`
 		Values     parameters.Values      `json:"values"`
 		QuestionID string                 `json:"question_id"`
+		fileInput
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -281,6 +298,9 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		return job{}, false, err
 	}
 	j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values)
+	if err == nil {
+		err = in.apply(&j)
+	}
 	if err != nil {
 		return job{}, false, err
 	}
@@ -400,6 +420,7 @@ type valuesInput struct {
 	Values parameters.Values `json:"values"`
 	// Stored accepts the stored result of a scheduled question.
 	Stored bool `json:"stored"`
+	fileInput
 }
 
 func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, error) {
@@ -413,7 +434,10 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	}
 	j, ok, err := s.saved(r, questionWith(id, in.Values), true)
 	j.acceptStored = in.Stored
-	return j, ok, err
+	if ok && err == nil {
+		err = in.apply(&j)
+	}
+	return j, ok && err == nil, err
 }
 
 // questionWith finds a question for these values.
@@ -621,6 +645,14 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b})
 }
 
+func (s *Service) exportFile(w http.ResponseWriter, r *http.Request, j job) {
+	if j.excel {
+		s.exportExcel(w, r, j)
+		return
+	}
+	s.exportCSV(w, r, j)
+}
+
 func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batches, out output) {
 	refuseEarly := func(err error) {
 		if j.collected { // There is nobody to answer yet.
@@ -805,6 +837,24 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	if recorder != nil {
 		defer recorder.Discard()
 	}
+	// A public link shows the result for as long as it is stored, so the tables belong to it.
+	findTables := func(ctx context.Context, statements ...parameters.Statement) {
+		for _, r := range []*results.Recorder{recorder, j.recorder} {
+			if r != nil {
+				r.Reads(s.tables.ReadsNow(ctx, user.Principal(), connection, queryOf(statements)))
+			}
+		}
+	}
+	findTablesInstead := func(statement parameters.Statement) {
+		for _, r := range []*results.Recorder{recorder, j.recorder} {
+			if r != nil {
+				r.ForgetReads()
+			}
+		}
+		execution.Leave() // As for the schema.
+		findTables(ctx, statement)
+	}
+	findTables(ctx, j.statements...)
 	statement, summary, err := tryStatements(ctx, execution, request, j.statements, to)
 	if j.rebuild != nil && isOutdated(err) && s.compiler.MayRebuild(j.connectionID, j.sql) {
 		// The schema in memory was older than the change that PostgreSQL noticed.
@@ -814,6 +864,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 				s.compiler.NotRebuilt(j.connectionID, j.sql)
 			}
 		} else {
+			findTablesInstead(next.Statement)
 			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, to)
 			if isOutdated(err) {
 				s.compiler.NotRebuilt(j.connectionID, next.SQL)
@@ -826,6 +877,7 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 		helped := buildErr == nil && next.SQL != j.sql
 		// If some rows were delivered, only the next run can use the new schema.
 		if helped && summary.Rows == 0 {
+			findTablesInstead(next.Statement)
 			statement, summary, err = tryStatements(ctx, execution, request, []parameters.Statement{next.Statement}, to)
 			helped = !isFailedCast(err)
 		}
@@ -851,10 +903,25 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 	// Recorded first, so that whoever sees the end also finds it in the history. It does
 	// nothing for what never had a place.
 	s.history.finish(f.ctx, id, result)
+	if err == nil {
+		// The result is stored also if whoever asked for it is gone now.
+		detached, stop := context.WithTimeout(context.WithoutCancel(ctx), tablesTime)
+		findTables(detached, statement)
+		stop()
+	}
 	if recorder != nil && err == nil {
 		recorder.Save(summary) // Also before anyone sees the end.
 	}
 	f.statement, f.summary, f.err = statement, j.order.Complete(summary), err
+}
+
+// queryOf is what the package catalog knows the forms of one query as.
+func queryOf(statements []parameters.Statement) catalog.Query {
+	way := parameters.Way{}
+	for _, statement := range statements {
+		way.SQL = append(way.SQL, statement.SQL)
+	}
+	return catalog.Query{Ways: parameters.Ways{All: []parameters.Way{way}}, Every: true}
 }
 
 // identityOf is who the database hears of. A visitor is nobody, and then query refuses a

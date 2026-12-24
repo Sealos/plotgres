@@ -16,7 +16,7 @@ export default defineConfig({
   outputDir: "../test-results/demo/failures",
   fullyParallel: true,
   // Each test runs a server and two databases of its own.
-  workers: 2,
+  workers: ci ? 3 : 2,
   timeout: 90_000,
   // The first start compiles more than 30 MB of WebAssembly.
   expect: { timeout: 30_000 },

@@ -18,35 +18,38 @@ const keyOf = (...path: string[]) => path.join("\0");
 /**
  * The rows of the tree that are open. A search keeps the tables whose name contains
  * it, and those with such a column, which open to show only these columns.
- * `toggled` holds what was opened or closed by hand, which wins.
+ * `toggled` holds what was opened or closed by hand, which wins. `only` leaves out the tables for which it
+ * is false, and schemas without others.
  */
 export function visibleRows(
   { schemas }: Pick<Catalog, "schemas">,
   query: string,
   toggled: ReadonlyMap<string, boolean>,
+  only?: (schema: string, table: string) => boolean,
 ): SchemaRow[] {
   const search = query.trim().toLowerCase();
   const matches = (name: string) => name.toLowerCase().includes(search);
   const main = schemas.find(({ name }) => name === "public") ?? schemas[0];
 
   const found = schemas.flatMap((schema) => {
+    const wanted = only === undefined ? schema.tables : schema.tables.filter(({ name }) => only(schema.name, name));
     if (search === "") {
-      return [{ schema, tables: schema.tables.map((table) => ({ table, columns: table.columns, open: false })) }];
+      return only !== undefined && wanted.length === 0 ? [] : [{ schema, tables: wanted.map((table) => ({ table, columns: table.columns, open: false })) }];
     }
-    const tables = schema.tables.flatMap((table) => {
+    const tables = wanted.flatMap((table) => {
       if (matches(table.name) || matches(`${schema.name}.${table.name}`)) {
         return [{ table, columns: table.columns, open: false }];
       }
       const columns = table.columns.filter(({ name }) => matches(name));
       return columns.length === 0 ? [] : [{ table, columns, open: true }];
     });
-    return tables.length === 0 && !matches(schema.name) ? [] : [{ schema, tables }];
+    return tables.length === 0 && (only !== undefined || !matches(schema.name)) ? [] : [{ schema, tables }];
   });
 
   const rows: SchemaRow[] = [];
   for (const [schemaIndex, { schema, tables }] of found.entries()) {
     const key = keyOf(schema.name);
-    const expanded = toggled.get(key) ?? (search !== "" || schema === main);
+    const expanded = toggled.get(key) ?? (search !== "" || only !== undefined || schema === main);
     rows.push({ kind: "schema", key, name: schema.name, position: schemaIndex + 1, siblings: found.length, expanded });
     if (!expanded) {
       continue;

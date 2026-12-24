@@ -469,7 +469,7 @@ describe("unsaved SQL that has no page any more", () => {
     });
     state.questions = [];
     expect(await screen.findByRole("heading", { name: "Not found" })).toBeDefined();
-    expect(await screen.findByText("select 2 as mine")).toBeDefined();
+    expect((await screen.findByRole("group", { name: "SQL" })).textContent).toBe("select 2 as mine");
     fireEvent.click(screen.getByRole("link", offer));
     expect((await screen.findByRole("textbox", { name: "SQL of Mine" })).textContent).toBe("select 2 as mine");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -484,9 +484,9 @@ describe("unsaved SQL that has no page any more", () => {
   it("is offered in the list of questions too, and can be discarded", async () => {
     keep("q7", "select 7 as gone");
     start("/questions", "editor");
-    expect(await screen.findByText("select 7 as gone")).toBeDefined();
+    expect((await screen.findByRole("group", { name: "SQL" })).textContent).toBe("select 7 as gone");
     fireEvent.click(screen.getByRole("button", { name: "Discard it" }));
-    expect(screen.queryByText("select 7 as gone")).toBeNull();
+    expect(screen.queryByRole("group", { name: "SQL" })).toBeNull();
     expect(draft("q7")).toBeNull();
   });
 
@@ -494,11 +494,11 @@ describe("unsaved SQL that has no page any more", () => {
     keep("q1", "select 2 as mine");
     keep("new", "select 3 as other");
     const { router } = start("/questions/q1", "viewer");
-    expect(await screen.findByText("select 2 as mine")).toBeDefined();
+    expect((await screen.findByRole("group", { name: "SQL" })).textContent).toBe("select 2 as mine");
     expect(await screen.findByText(/^1 row in/)).toBeDefined();
     expect(screen.queryByRole("link", offer)).toBeNull();
     await router.navigate("/questions/new");
-    expect(await screen.findByText("select 3 as other")).toBeDefined();
+    await waitFor(() => { expect(screen.getByRole("group", { name: "SQL" }).textContent).toBe("select 3 as other"); });
   });
 
   it("stays when this person deletes the question, for when it comes back from the archive", async () => {

@@ -76,11 +76,19 @@ func Effective(role server.Role, byDefault Level, grant *Level, groups ...Level)
 	return None
 }
 
-// throughGroups are the levels that a user gets on the connection c from groups of
-// their sign-in providers. What administrators gave them is apart, in connection_grants.
+// GroupAccess is a relation with what people get from groups: user_id, connection_id, access, and either mapping_id, for
+// a group at a sign-in provider, or group_id, for one that was made in Plotgres. It is the only place that says who
+// has something from a group. What decides about access uses it, and so does what explains it to
+// administrators. Someone with two accounts at a provider can be there twice.
+const GroupAccess = `(SELECT i.user_id, a.connection_id, a.access, a.mapping_id, NULL::uuid AS group_id
+		FROM plotgres.user_identities i JOIN plotgres.identity_groups m ON m.identity_id = i.id JOIN plotgres.group_mapping_access a ON a.mapping_id = m.mapping_id
+	UNION ALL SELECT m.user_id, a.connection_id, a.access, NULL::uuid, a.group_id
+		FROM plotgres.people_group_members m JOIN plotgres.people_group_access a ON a.group_id = m.group_id)`
+
+// throughGroups are the levels that a user gets on the connection c from groups. What administrators
+// gave to them alone is apart, in connection_grants.
 func throughGroups(user string) string {
-	return `ARRAY (SELECT a.access FROM plotgres.user_identities i JOIN plotgres.identity_groups m ON m.identity_id = i.id
-		JOIN plotgres.group_mapping_access a ON a.mapping_id = m.mapping_id WHERE i.user_id = ` + user + ` AND a.connection_id = c.id)`
+	return "ARRAY (SELECT through.access FROM " + GroupAccess + " through WHERE through.user_id = " + user + " AND through.connection_id = c.id)"
 }
 
 // closedToVisitors is whether nothing of the connection c may be shown through a public link: an

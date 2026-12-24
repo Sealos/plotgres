@@ -22,15 +22,16 @@ type grantBody struct {
 	Access access.Level `json:"access"`
 }
 
-// groupGrant is what a group at a sign-in provider gives on a connection.
+// groupGrant is what a group gives on a connection.
 type groupGrant struct {
-	ID       string       `json:"id"`
-	Provider string       `json:"provider"`
+	ID string `json:"id"`
+	// Provider is null for a group that was made in Plotgres.
+	Provider *string      `json:"provider"`
 	Group    string       `json:"group"`
 	Access   access.Level `json:"access"`
 }
 
-// groupMember is a person who was in such a group at their last sign-in.
+// groupMember is a person in such a group. For one at a provider, that is since their last sign-in.
 type groupMember struct {
 	groupGrant
 	UserID string      `json:"user_id"`
@@ -40,10 +41,15 @@ type groupMember struct {
 	Active bool        `json:"active"`
 }
 
-// membersOfGroups has each person once for a group, also if two accounts of theirs at the provider
-// are in it.
-const membersOfGroups = `FROM plotgres.group_mapping_access a JOIN plotgres.group_mappings m ON m.id = a.mapping_id
-	JOIN (SELECT DISTINCT g.mapping_id, i.user_id FROM plotgres.identity_groups g JOIN plotgres.user_identities i ON i.id = g.identity_id) p ON p.mapping_id = m.id`
+// groupColumns are those of a groupGrant, and groupsOf has the groups of both kinds that a row a names. The
+// rest of what people get from groups is in access.GroupAccess, so these pages cannot say something else than what applies.
+const (
+	groupColumns = "coalesce(m.id, p.id)::text, m.provider, coalesce(m.group_name, p.name), a.access"
+	groupsOf     = " LEFT JOIN plotgres.group_mappings m ON m.id = a.mapping_id LEFT JOIN plotgres.people_groups p ON p.id = a.group_id "
+	// Each person once for a group, also if two accounts of theirs at the provider are in it.
+	membersOfGroups = " FROM (SELECT DISTINCT user_id, connection_id, access, mapping_id, group_id FROM " + access.GroupAccess + " t) a" + groupsOf
+	orderOfGroups   = "lower(coalesce(m.group_name, p.name)), coalesce(m.id, p.id)"
+)
 
 func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -69,14 +75,14 @@ func (s *Service) listGrants(w http.ResponseWriter, r *http.Request) {
 		if body.Grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[grantBody]); err != nil {
 			return fmt.Errorf("list grants: %w", err)
 		}
-		rows, _ = s.db.Query(ctx, `
-			SELECT m.id::text, m.provider, m.group_name, a.access FROM plotgres.group_mapping_access a JOIN plotgres.group_mappings m ON m.id = a.mapping_id
-			WHERE a.connection_id = $1 ORDER BY lower(m.group_name), m.group_name, m.provider`, id)
+		// Also those that nobody is in.
+		rows, _ = s.db.Query(ctx, "SELECT "+groupColumns+` FROM (SELECT connection_id, access, mapping_id, NULL::uuid AS group_id FROM plotgres.group_mapping_access
+			UNION ALL SELECT connection_id, access, NULL, group_id FROM plotgres.people_group_access) a`+groupsOf+"WHERE a.connection_id = $1 ORDER BY "+orderOfGroups, id)
 		if body.Groups, err = pgx.CollectRows(rows, pgx.RowToStructByPos[groupGrant]); err != nil {
 			return fmt.Errorf("list the groups with access: %w", err)
 		}
-		rows, _ = s.db.Query(ctx, "SELECT m.id::text, m.provider, m.group_name, a.access, u.id::text, u.name, u.email, u.role, u.active "+membersOfGroups+`
-			JOIN plotgres.users u ON u.id = p.user_id WHERE a.connection_id = $1 ORDER BY lower(u.name), u.email, lower(m.group_name), m.id`, id)
+		rows, _ = s.db.Query(ctx, "SELECT "+groupColumns+", u.id::text, u.name, u.email, u.role, u.active"+membersOfGroups+`
+			JOIN plotgres.users u ON u.id = a.user_id WHERE a.connection_id = $1 ORDER BY lower(u.name), u.email, `+orderOfGroups, id)
 		if body.Members, err = pgx.CollectRows(rows, pgx.RowToStructByPos[groupMember]); err != nil {
 			return fmt.Errorf("list who has access from a group: %w", err)
 		}
@@ -96,7 +102,7 @@ type userConnection struct {
 	Default access.Level `json:"default_access"`
 	// Grant is null if the default applies.
 	Grant *access.Level `json:"grant"`
-	// Groups are those of the user at sign-in providers that give something here.
+	// Groups are those of the user that give something here.
 	Groups []groupGrant `json:"groups"`
 	Access access.Level `json:"access"`
 }
@@ -110,18 +116,18 @@ func (s *Service) listOfUser(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(ctx, "SELECT role FROM plotgres.users WHERE id = $1", id).Scan(&role); err != nil {
 				return notFoundOr(err, "find user")
 			}
-			rows, _ := tx.Query(ctx, "SELECT a.connection_id::text, m.id::text, m.provider, m.group_name, a.access "+membersOfGroups+" WHERE p.user_id = $1 ORDER BY lower(m.group_name), m.id", id)
-			groups := map[string][]groupGrant{}
-			var (
-				connection string
-				group      groupGrant
-			)
-			_, err := pgx.ForEachRow(rows, []any{&connection, &group.ID, &group.Provider, &group.Group, &group.Access}, func() error {
-				groups[connection] = append(groups[connection], group)
-				return nil
-			})
+			rows, _ := tx.Query(ctx, "SELECT a.connection_id::text, "+groupColumns+membersOfGroups+"WHERE a.user_id = $1 ORDER BY "+orderOfGroups, id)
+			type given struct {
+				Connection string
+				groupGrant
+			}
+			all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[given])
 			if err != nil {
 				return err
+			}
+			groups := map[string][]groupGrant{}
+			for _, one := range all {
+				groups[one.Connection] = append(groups[one.Connection], one.groupGrant)
 			}
 			rows, _ = tx.Query(ctx, `
 				SELECT c.id, c.name, c.default_access, g.access
