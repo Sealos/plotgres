@@ -173,11 +173,14 @@ func (a *api) await(what string, condition func() bool) {
 	}
 }
 
-// awaitActive waits until the data server has this many queries of the reader.
+// awaitActive waits until the data server has this many queries of the reader that go on until something ends them: they
+// sleep, wait for a lock, or wait for somebody to take their rows. Before each query, Plotgres sends short ones of its own.
+// Whoever took one of those for the query would cancel before it began, and then no request to cancel has to be sent. With 0,
+// nothing of the reader runs.
 func (a *api) awaitActive(count int) {
 	a.t.Helper()
 	a.await(fmt.Sprintf("%d active queries", count), func() bool {
-		return scan[int](a.t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE usename = $1 AND state = 'active'", a.reader) == count
+		return scan[int](a.t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE usename = $1 AND state = 'active' AND ($2 = 0 OR wait_event IN ('PgSleep', 'ClientWrite') OR wait_event_type = 'Lock')", a.reader, count) == count
 	})
 }
 

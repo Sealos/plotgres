@@ -723,7 +723,7 @@ The answers have the same fields, and these:
   - of sharing: `public_links` and `embed_origins`, the `share_link` with its `share_card`, `expires_at`, `share_lists` and `share_link_maker`, and the name of a `question` that changed on a public or embedded dashboard or that gives the list of a filter there
   - of dashboards in other sites: `signed_embedding`, the `embed` with its `signed_filters`, and the name and the identifier of a key, as `embed_key` and `embed_key_id`
   - what an access token may do, whose it is and its end, the settings for the API, the method and channels for Slack, and the channel of a webhook
-  - of an import: the `product` and its `address`
+  - of an import: the `product`, its `address`, and how many items it made or changed, as `questions_created`, `questions_updated`, `dashboards_created` and `dashboards_updated`. One that is zero is left out
 - Names are as they were at that time, and what they belong to can be gone.
 - `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `webhook`, `sharing`, `api`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

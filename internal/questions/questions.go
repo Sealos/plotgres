@@ -720,6 +720,7 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 // Duplicate saves a question once more for the current user, in a folder or, with nil, in their personal one. The copy has a
 // name that tells it apart, and neither a schedule nor alerts. It leaves out lists of values from questions that the user
 // cannot see, and returns how many. The caller has locked the question, and checked that the user may change it.
+// It still reads what the original reads, so Copies.Connect has to come after it.
 func Duplicate(ctx context.Context, tx pgx.Tx, id string, folderID *string) (copied string, lists int, err error) {
 	user := server.CurrentUser(ctx)
 	q, _, err := findWith(ctx, tx, user, id, func(q Question) access.Level { return q.Kind.Editing() })
@@ -750,10 +751,6 @@ func Duplicate(ctx context.Context, tx pgx.Tx, id string, folderID *string) (cop
 	}
 	if err == nil {
 		err = library.WriteTags(ctx, tx, library.Question, copied, true, q.Tags, nil)
-	}
-	if err == nil {
-		// It can be in a folder of the team, and what it starts from is still private.
-		err = library.CheckReaders(ctx, tx, user, copied)
 	}
 	if err != nil {
 		return "", 0, fmt.Errorf("duplicate a question: %w", err)

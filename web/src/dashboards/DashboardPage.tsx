@@ -11,6 +11,7 @@ import { useLibrary } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
+import { rememberMaps } from "../charts/mapMemory";
 import { listsOfDashboard } from "../lists/load";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { hasNewerDraft, readDraft } from "../session/drafts";
@@ -154,6 +155,7 @@ function OpenDashboard({
   });
   /** undefined until it is opened for the first time. */
   const [isSharing, setIsSharing] = useState<boolean>();
+  const [maps] = useState(rememberMaps);
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
   /** What was unsaved when somebody confirmed the deletion. */
@@ -311,7 +313,7 @@ function OpenDashboard({
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
+    <DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.

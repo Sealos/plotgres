@@ -32,6 +32,16 @@ export function withTab(address: URLSearchParams, tabId: string | undefined): UR
   return next;
 }
 
+/** A path, with the open tab if it leads to the dashboard at `pathname`, which is open. One that names a tab itself keeps that. */
+export function keepingTab(path: string, pathname: string, tab: string | null): string {
+  const open = /^\/dashboards\/([^/]+)/.exec(pathname)?.[1];
+  const [, address = "", id, query = "", hash = ""] = /^(\/dashboards\/([^/?#]+))\/?(?:\?([^#]*))?(#.*)?$/.exec(path) ?? [];
+  if (tab === null || open === undefined || id?.toLowerCase() !== open.toLowerCase() || new URLSearchParams(query).has(tabParameter)) {
+    return path;
+  }
+  return `${address}?${query === "" ? "" : `${query}&`}${tabParameter}=${encodeURIComponent(tab)}${hash}`;
+}
+
 /** A key that no tab has. A draft can already have new ones. */
 export function newTabKey(tabs: readonly EditedTab[]): string {
   let count = 1;

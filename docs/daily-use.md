@@ -251,7 +251,7 @@ Edit a dashboard and choose **Add tab**. The cards that are there go onto the fi
 
 - It has the texts, the tabs, the filters and the cards that you can see. A card without access is missing in the copy, and a message says how many are.
 - If a filter does not fit a card any more, because its question changed, the card of the copy says so too.
-- **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one.
+- **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one. Copies that start from one another read each other, and links in their cells to the original dashboard lead to the copy.
 - A private question cannot be on a copy that others see. Copy the questions too, or share it first. If you may not change the question, only sharing it helps.
 - Public links, reports, schedules and alerts stay with the original. Other sites do not show the copy.
 
@@ -329,6 +329,7 @@ A single row with up to 6 numbers is shown as large numbers on a dashboard and i
 | An address with values | You write the address, with columns in it: `https://example.org/orders/{{id}}`. It can also be a page of Plotgres, such as `/questions/…` |
 | A dashboard | Opens another dashboard. Choose which of its filters get a value, and from which column |
 
+- A link to the dashboard that is open stays on the open tab.
 - A link can use any column of the row, also a hidden one. So a column can show a name and lead to its number.
 - **You write the protocol and the host yourself.** Values are only possible after them, and are encoded, so that no value can lead to another site.
 - A cell without a value has no link, and neither has one whose link needs a column that is `NULL`.
@@ -442,6 +443,8 @@ Sums, averages and totals are exact, also for numbers with more digits than a br
 If the result ended at a limit, a badge says so. Values that were combined can then be incomplete, and a pivot table has no totals. Group in the query to have fewer rows.
 
 ### Settings
+
+You can try the kinds one after the other: what one of them cannot show, such as goals on a map or more than one value in a pie, is there again with the next one that can, until you leave the question.
 
 What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. In a table of results the numbers follow the language too, and everything else is the text of PostgreSQL, except for what the builder made: `ordered_at_month` has the heading “Month of ordered at”, and a month is “Jan 2025”. Charts, alerts and reports say the same. What is copied, exported and used in the conditions of alerts keeps the real name and the whole date. Point at a heading, or open a cell, to see them.
 

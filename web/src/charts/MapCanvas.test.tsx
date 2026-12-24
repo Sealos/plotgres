@@ -1,10 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { serve } from "../test/server";
+import { Icon } from "../ui";
 import { askOnce, MapBackgroundContext, readMakers } from "./mapBackground";
 import MapCanvas from "./MapCanvas";
-import type { MapChart } from "./mapModel";
+import { MapMemoryContext, rememberMaps } from "./mapMemory";
+import type { MapChart, MapPlace } from "./mapModel";
 
 const chart: MapChart = { type: "map", places: [], series: [], describe: () => [] };
 const show = () => <MapCanvas chart={chart} hidden={new Set()} label="Stores" />;
@@ -30,4 +32,51 @@ it("asks again after a failure", async () => {
   const load = askOnce(ask);
   expect([await load(), await load(), await load()]).toEqual([null, null, null]);
   expect(ask).toHaveBeenCalledTimes(2);
+});
+
+const placeAt = (latitude: number, longitude: number): MapPlace => ({ shapes: { points: [[latitude, longitude]], lines: [], areas: [] }, group: { key: "", label: "", color: 1 } }) as unknown as MapPlace;
+
+it("shows what somebody moved it to when it is drawn again, and all places otherwise", async () => {
+  // jsdom has no canvas, and here only the view matters.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => undefined }) as never);
+  const memoryOf = rememberMaps();
+  const cities: MapChart = { ...chart, places: [placeAt(52, 4), placeAt(41, 12)] };
+  /** What stays of a map in which somebody presses a button. */
+  const kept = async (button?: string) => {
+    const { unmount } = render(<MapMemoryContext value={memoryOf("one")}><MapCanvas chart={cities} hidden={new Set()} label="Stores" /></MapMemoryContext>);
+    if (button !== undefined) {
+      fireEvent.click(screen.getByRole("button", { name: button }));
+    }
+    await new Promise(requestAnimationFrame); // Leaflet still draws in the next one.
+    unmount();
+    return memoryOf("one").read();
+  };
+  expect(await kept()).toBeUndefined();
+  const moved = await kept("Zoom out");
+  const again = await kept();
+  expect(moved).toBeDefined();
+  expect(again?.zoom).toBe(moved?.zoom);
+  expect(again?.center[0]).toBeCloseTo(moved?.center[0] ?? 0);
+  expect(again?.center[1]).toBeCloseTo(moved?.center[1] ?? 0);
+  expect(memoryOf("two").read()).toBeUndefined();
+  expect(await kept("Show all places")).toBeUndefined();
+});
+
+it("covers the seams between the pictures only where these are stretched", () => {
+  const memory = rememberMaps()("one");
+  const isStretched = (zoom: number) => {
+    memory.keep({ center: [52, 4], zoom });
+    const { unmount } = render(<MapMemoryContext value={memory}>{show()}</MapMemoryContext>);
+    const answer = screen.getByRole("application").hasAttribute("data-stretched");
+    unmount();
+    return answer;
+  };
+  expect([5, 5.25, 5.75, 6].map(isStretched)).toEqual([false, true, true, false]);
+});
+
+it("does not look like the full screen where it shows all places", () => {
+  render(show());
+  const pathOf = (element: Element) => element.querySelector("path")?.getAttribute("d");
+  const { container } = render(<Icon name="expand" />);
+  expect(pathOf(screen.getByRole("button", { name: "Show all places" }))).not.toBe(pathOf(container));
 });

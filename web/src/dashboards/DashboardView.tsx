@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { Link } from "react-router";
 
 import type { Card, Filter } from "../api/types";
+import { type MapMemory, MapMemoryContext } from "../charts/mapMemory";
 import type { ParameterInput } from "../sql/parameters";
 import { IconButton } from "../ui";
 import { CardFrame, nameOf, titleOf, withAnswer } from "./CardFrame";
@@ -20,12 +21,14 @@ interface DashboardViewProps {
   ask?: readonly string[] | undefined;
   /** Runs a card whose result can be stored. */
   onRunNow?: (key: string) => void;
+  /** Remembers where people moved the maps of the cards, by the id of the card. */
+  maps?: (key: string) => MapMemory;
 }
 
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
 /** The cards at their places. On phones one below the other, in reading order. */
-export function DashboardView({ cards, runs, filters, values, ask, onRunNow }: DashboardViewProps) {
+export function DashboardView({ cards, runs, filters, values, ask, onRunNow, maps }: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   // Next to stored ones, it matters which are not.
   const isMixed = cards.some(({ id }) => runs.get(id)?.stored !== undefined);
@@ -38,6 +41,7 @@ export function DashboardView({ cards, runs, filters, values, ask, onRunNow }: D
           data-kind={card.kind}
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
+          <MapMemoryContext value={maps?.(card.id)}>
           <CardFrame
             card={card}
             run={runs.get(card.id)}
@@ -48,6 +52,7 @@ export function DashboardView({ cards, runs, filters, values, ask, onRunNow }: D
             ) : undefined}
             heading={card.question === undefined ? undefined : <Link to={addressOfQuestion(card, values, filters)}>{titleOf(card)}</Link>}
           />
+          </MapMemoryContext>
         </div>
       ))}
     </div>

@@ -498,3 +498,38 @@ it("starts with the values in the address, such as those of a dashboard, and cha
   expect(screen.getByLabelText<HTMLInputElement>(/^country/).value).toBe("IT");
   expect(screen.queryByText("Not saved")).toBeNull();
 });
+
+it("brings nothing back of a chart from before a version was restored", async () => {
+  const drawn = (type: "bar" | "pie", more: Partial<Question["visualization"]> = {}): Question["visualization"] => ({
+    ...tableVisualization, type, x_column: "city", series: [{ column: "orders", label: "Sold", color: 3 }], ...more,
+  });
+  const goal = { label: "Target", value: 7, column: null, right_axis: false };
+  const now = testQuestion({ visualization: drawn("bar", { series: [{ column: "orders", label: "Sold", color: 3 }, { column: "costs", label: "Spent", color: 4 }], goals: [goal] }) });
+  const earlier = testQuestion({ visualization: drawn("pie", { series: [{ column: "orders", label: "", color: null }] }), version: 5 });
+  routes["POST /api/connections/c1/run"] = () => ndjson([columnsLine(["city", "text"], ["orders", "integer"], ["costs", "integer"]), ["Rome", "1", "2"], lastLine]);
+  routes["PUT /api/questions/q1"] = (body) => Response.json({ ...now, ...(body as object), version: 4 });
+  const { connection, ...content } = earlier;
+  const entry = (version: number) => ({ version, saved_at: "2026-01-31T12:00:00Z", saved_by: null, saved_with_token: false, restored_from: null, content: { ...content, connection, connection_id: "c1" } });
+  routes["GET /api/questions/q1/versions"] = () => Response.json({ versions: [entry(4), entry(1)], hidden: false, next_before: null });
+  routes["POST /api/questions/q1/versions/1/restore"] = (body) => Response.json({ left_out: [], ends: [], outside: [], ...((body as { preview?: boolean }).preview === true ? {} : earlier) });
+  open(now);
+  const choose = async (name: string) => { fireEvent.click(await screen.findByRole("radio", { name })); };
+  await choose("Pie chart");
+  press("Save");
+  await waitFor(() => { expect(sent("PUT /api/questions/q1")).toHaveLength(1); });
+  await waitFor(() => { expect(screen.queryByText("Not saved")).toBeNull(); });
+  press(/^More/);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Versions" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Restore version 1" }));
+  const confirm = within(screen.getByRole("alertdialog"));
+  await waitFor(() => { expect(confirm.getByRole<HTMLButtonElement>("button", { name: "Restore" }).getAttribute("aria-disabled")).not.toBe("true"); });
+  await waitFor(() => {
+    fireEvent.click(confirm.getByRole("button", { name: "Restore" }));
+    expect(sent("POST /api/questions/q1/versions/1/restore")).toContainEqual({ version: 4 });
+  });
+  await choose("Bar chart");
+  press("Save");
+  await waitFor(() => { expect(sent("PUT /api/questions/q1")).toHaveLength(2); });
+  expect(sent("PUT /api/questions/q1")[1]).toMatchObject({ visualization: { type: "bar", goals: [], series: [{ column: "orders", label: "", color: null }] } });
+  expect((sent("PUT /api/questions/q1")[1] as { visualization: Question["visualization"] }).visualization.series).toHaveLength(1);
+});

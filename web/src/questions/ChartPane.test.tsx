@@ -2,7 +2,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
+import type { ChartType } from "../charts/kinds";
 import { resultFromColumns, type Value } from "../results/resultSet";
+import { changeType } from "./changeType";
 import { ChartPane } from "./ChartPane";
 import { type NamedChartSpec, tableVisualization, toVisualization } from "./visualization";
 
@@ -93,12 +95,44 @@ it("offers formats for dates only if there are any", () => {
   expect(screen.getByLabelText("Numbers")).toBeDefined();
 });
 
-it("drops the values that another type does not show", () => {
+it("drops the values that another type does not show, until there is one that does", () => {
   const saved = show();
+  set("Name of costs", "Spent");
+  set("Colour of costs", "3");
+  set("Axis of costs", "right");
+  const before = saved();
   choose("KPI card");
-  choose("Line chart");
   expect(saved().series).toMatchObject([{ column: "orders", label: "", color: null }]);
   expect(saved().series).toHaveLength(1);
+  set("Name of orders", "Sold");
+  choose("Pie chart");
+  choose("Line chart");
+  expect(saved()).toEqual({ ...before, series: [{ ...before.series[0], label: "Sold" }, before.series[1]] });
+  // Also after the other one was chosen.
+  choose("Pie chart");
+  set("Value", "costs");
+  choose("Line chart");
+  expect(saved()).toEqual({ ...before, series: [{ ...before.series[0], label: "Sold" }, before.series[1]] });
+  // Without the others, there is nothing to bring back.
+  fireEvent.click(screen.getByRole("checkbox", { name: "costs" }));
+  choose("Pie chart");
+  set("Value", "costs");
+  choose("Line chart");
+  expect(saved().series.map(({ column }) => column)).toEqual(["costs"]);
+});
+
+it("stacks again, and draws the lines among bars again, after a type without them", () => {
+  const saved = show();
+  choose("Bar chart");
+  fireEvent.click(screen.getByLabelText("Stacked"));
+  set("Draw costs as", "line");
+  const before = saved();
+  for (const type of ["Line chart", "Scatter chart", "Pivot table"]) {
+    choose(type);
+    expect(saved()).toMatchObject({ stacked: false, series: [{ as_line: false }, { as_line: false }] });
+  }
+  choose("Bar chart");
+  expect(saved()).toEqual(before);
 });
 
 it("never compares the number of a card with itself", () => {
@@ -156,6 +190,40 @@ it("forgets goals and the second axis when it becomes a map, and keeps the table
   expect(screen.queryByText("Second axis")).toBeNull();
 });
 
+it("has all of the chart again after a map, and all of the map after the chart", () => {
+  const saved = show();
+  set("Name of costs", "Spent");
+  set("Colour of costs", "3");
+  set("Axis of costs", "right");
+  set("Title of the right axis", "Euros");
+  set("Vertical title", "Orders");
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
+  set("Value of goal", "7");
+  set("Name of goal", "Target");
+  const before = saved();
+  // A card between them hides even more.
+  choose("KPI card");
+  choose("Map");
+  set("Latitude", "orders");
+  set("Longitude", "costs");
+  set("Colour by", "channel");
+  set("Decimals", "1");
+  const map = saved();
+  choose("Line chart");
+  expect(saved()).toEqual({ ...before, decimals: 1 });
+  choose("Map");
+  expect(saved()).toEqual(map);
+});
+
+it("does not take the places of a map for amounts", () => {
+  vi.doMock("../charts/MapCanvas", () => ({ default: () => null }));
+  const saved = show(result({ name: "text", latitude: "numeric", longitude: "numeric", sales: "integer" }, ["Shop", "52", "4", "5"], ["Depot", "51", "5", "6"]));
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Map" }).checked).toBe(true);
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "name", series: [{ column: "sales" }] });
+  expect(saved().series).toHaveLength(1);
+});
+
 it("puts a series on the right axis, among bars as a line, and never the last one", () => {
   const saved = show();
   choose("Line chart");
@@ -210,4 +278,39 @@ it("says when two axes do not share zero", () => {
   show();
   set("Axis of costs", "right");
   expect(screen.getByText(/zero at the same height, unless fixed ends/)).toBeDefined();
+});
+
+it("shows the value that was chosen last in every type with one value, and all of them after it", () => {
+  const saved = show();
+  const values = () => saved().series.map(({ column }) => column);
+  choose("Bar chart");
+  choose("Pie chart");
+  set("Value", "costs");
+  choose("KPI card");
+  expect(values()).toEqual(["costs"]);
+  choose("Map");
+  choose("Pie chart");
+  expect(values()).toEqual(["costs"]);
+  set("Value", "orders");
+  choose("KPI card");
+  expect(values()).toEqual(["orders"]);
+  set("Value", "costs");
+  choose("Pie chart");
+  expect(values()).toEqual(["costs"]);
+  choose("Bar chart");
+  expect(values()).toEqual(["orders", "costs"]);
+});
+
+const old = { x: "month", series: [{ column: "profit" }, { column: "loss" }], goals: [{ value: 3 }] };
+it.each<[string, NamedChartSpec, ChartType, Partial<NamedChartSpec>]>([
+  ["a chart after a map", { type: "map", x: "channel", series: [], formerly: { chart: { type: "line", ...old } } }, "bar", { x: "day", series: [{ column: "orders" }, { column: "costs" }] }],
+  ["an empty chart after a map", { type: "map", x: "channel", series: [], formerly: { chart: { type: "kpi", x: "", series: [] } } }, "kpi", { x: "day", series: [{ column: "orders" }] }],
+  ["a map after a chart", { type: "bar", x: "day", series: [{ column: "orders" }], formerly: { map: { type: "map", x: "", latitude: "north", longitude: "east", series: [] } } }, "map", { x: "", series: ["day", "channel", "orders", "costs"].map((column) => ({ column })) }],
+  ["values after a pie", { type: "pie", x: "day", series: [{ column: "orders" }], formerly: { chart: { type: "bar", x: "day", series: [{ column: "orders" }, { column: "profit" }, { column: "costs" }] } } }, "bar", { x: "day", series: [{ column: "orders" }, { column: "costs" }] }],
+  ["an axis after a card", { type: "kpi", x: "month", series: [{ column: "costs" }] }, "bar", { x: "day" }],
+])("does not bring back columns that are gone: %s", (_, spec, type, expected) => {
+  const next = changeType(orders, spec, type);
+  expect(next).toMatchObject({ type, ...expected });
+  expect(next.latitude).toBeUndefined();
+  expect(next.goals).toBeUndefined();
 });
