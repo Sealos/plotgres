@@ -27,6 +27,7 @@ import (
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/mcp"
+	"github.com/Sealos/plotgres/internal/oauth"
 	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/publicapi"
@@ -192,9 +193,10 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
 	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, cfg.Sharing)
-	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API)
+	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API,
+		oauth.Site{Origin: cfg.PublicOrigin, MCPPath: mcp.Path}, authentication.ReadPublicForm)
 	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
-	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
+	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
 	m.jobs.KeepToHalf(m.alerts.Name())

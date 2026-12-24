@@ -131,9 +131,11 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links |
-| `api_tokens` | token_hash, user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
+| `api_tokens` | token_hash (null for an application), application_host (only of an application for which its person signed in), user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
 | `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run or schedule:write |
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
+| `api_token_applications` | token_id, client_id, code_hash, code_expires_at, code_used_at, code_challenge, redirect_uri, access_hash, access_expires_at, family_hash, refresh_hash, previous_hash, refreshed_at. Only of applications |
+| `application_hosts` | host, position. Those whose applications people can connect by signing in |
 | `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors), kind, sql (not of visitors), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
@@ -249,6 +251,7 @@ Further rules:
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
 - The token of a person who has no password, cannot use it, or had something from a group at a provider after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
+- What a person allows an application is a token of theirs. It works only at the MCP server, and only while its host is in `application_hosts` or the environment. Until the application fetched it, it is in no list and does not count for the limit of tokens. A person can have 10 of these. If it never does, it is deleted when the next token is made.
 - The default level of a connection and groups do not apply to service tokens.
 - Changing what a shared dashboard shows requires access to the data involved, so nobody can use another person's link to publish data they cannot see. The editor shows when a dashboard is public, and each change to a public dashboard is an audit event. Content added by someone who later loses access stays until it is removed or the link's creator loses access.
 - Cards on a connection that exposes the user's identity are never shown through a public link, because there is no user whose rows they could show. Neither are those of a connection that forbids it.

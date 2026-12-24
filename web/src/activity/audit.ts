@@ -145,6 +145,8 @@ const fieldNames: Record<string, string> = {
   token_max_days: "Longest time of a token in days",
   token_sign_in_days: "Days without a sign-in until tokens pause",
   mcp: "MCP server",
+  application_hosts: "Applications that people connect by signing in",
+  application: "Application of",
   scopes: "Used for",
   expires_at: "End",
   allow_server_programs: "Allowing a user that can control the database server",
@@ -164,10 +166,13 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
+  if (field === "application_hosts" && value === "") {
+    return "none";
+  }
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
+  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {

@@ -142,7 +142,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.ReportsPerUser, errs[22] = positiveNumber(getenv, "PLOTGRES_REPORTS_PER_USER", 20, math.MaxInt32)
 	cfg.DatabaseSchema, errs[23] = databaseSchema(getenv)
 	cfg.Sharing, errs[24] = sharing(getenv)
-	cfg.API, errs[25] = api(getenv)
+	cfg.API, errs[25] = api(getenv, cfg.PublicOrigin)
 	cfg.TeamsWebhooks, cfg.Webhooks, errs[26] = webhooks(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {

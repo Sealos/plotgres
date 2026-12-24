@@ -310,11 +310,21 @@ The routes for visitors take the token in the header `Plotgres-Link`. They never
 
 [ADR 23](adr/0023-public-api.md) has the reasons, and [the guide](public-api.md) the addresses that accept a token.
 
-- `GET /api/api-settings` answers with `enabled`, `max_days`, `sign_in_days` and `mcp`, each with a `_source`, which is `environment` or `app`, and `needs_password`. `PUT` takes one or more of the four. It is 409 `set_by_environment` for what the environment decides.
-- `GET /api/account/tokens` has the user's `tokens`, and what a new one needs: `enabled`, `mcp`, `max_days` and `needs_password`. `POST` takes `name`, `scopes`, `expires_in_days` and, if `needs_password` is true, the `password`: otherwise 403 `wrong_password`. It is 409 `password_changed` if that changed meanwhile. It answers with `{"token", "secret"}`. This is the only answer with the secret. It is 403 `api_tokens_off` if there are none, and 409 `too_many_tokens` for a person with 50.
+- `GET /api/api-settings` answers with `enabled`, `max_days`, `sign_in_days`, `mcp` and `application_hosts`, each with a `_source`, which is `environment` or `app`, `needs_password`, and `can_sign_in`, which is whether the public address of the server allows `application_hosts`. `PUT` takes one or more of the five. It is 409 `set_by_environment` for what the environment decides.
+- `GET /api/account/tokens` has the user's `tokens`, and what a new one needs: `enabled`, `mcp`, `max_days` and `needs_password`. `application_hosts` are the hosts whose applications can connect now. `POST` takes `name`, `scopes`, `expires_in_days` and, if `needs_password` is true, the `password`: otherwise 403 `wrong_password`. It is 409 `password_changed` if that changed meanwhile. It answers with `{"token", "secret"}`. This is the only answer with the secret. It is 403 `api_tokens_off` if there are none, and 409 `too_many_tokens` for a person with 50.
 - `POST /api/tokens` makes a service token. It takes a `role`, which is `editor` or `viewer`, and `grants`, such as `[{"connection_id": "5b1e…", "access": "view"}]`. `GET /api/tokens` has the tokens of everybody, in pages of 50 like the history. Of a service token, `user` is null.
 - Each token has `pauses_at`, when it stops until its person signs in again, or null if it never does, `paused`, and `has_groups`, which is whether that person has something from a group. [When people leave](public-api.md#when-people-leave) says why.
+- `application` of a token is the host of the application for which its person signed in, and otherwise null. `stopped` is whether that host is not allowed any more.
 - `DELETE` revokes a token. A token that expired stays in the lists for 30 days.
+
+### Applications that sign in
+
+[ADR 34](adr/0034-sign-in-for-applications.md) has the reasons. While no application can connect, the first two are 404, and the others 403.
+
+- `GET /.well-known/oauth-protected-resource/api/mcp` and `GET /.well-known/oauth-authorization-server` describe the MCP server and how to get a token for it. A 401 of `/api/mcp` names the first one.
+- `POST /api/oauth/check` is for the page `/connect`. It takes the `query` of its address, and answers with the `name` and `host` of the application, `on_computer`, the `scopes` that it asks for and the user can have, `max_days`, `needs_password`, `has_groups` as for a token, and `decline_url`, which leads back without anything allowed. If `problem` is not null, nobody can agree. If `paused` is true, the tokens of the user are paused, and they have to sign in again before they can agree. It is 422 `invalid_request`, `invalid_client` or `invalid_redirect_uri` if there is nobody to answer to, 403 `application_not_allowed` for a host that is not on the list, and 502 `client_unavailable` if the document of the application cannot be read.
+- `POST /api/oauth/agree` takes the `query`, `scopes`, `expires_in_days` and, if needed, the `password`. It answers with the `url` that leads back to the application, with a code. It has the errors of a new token too, and is 403 `sign_in_again` while the tokens of the user are paused, and 409 `too_many_waiting` if 10 agreements of the user wait for their applications. These do not count for the 50 tokens.
+- `POST /api/oauth/token` is for the application, and takes a form as in OAuth 2.1, with the `grant_type` `authorization_code` or `refresh_token`. Its errors have the form of that standard: `{"error", "error_description"}`.
 
 ## Built questions
 

@@ -411,6 +411,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		needsMCP          []bool
 		signInDays        []*int
 		passwordsOff      []bool
+		applicationsOn    []bool
 	)
 	for key, use := range uses {
 		keys, connections = append(keys, key), append(connections, use.ConnectionID)
@@ -426,6 +427,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 		links, alwaysOn = append(links, orNil(link.ID)), append(alwaysOn, link.AlwaysOn || token.AlwaysOn)
 		tokens, needsMCP = append(tokens, orNil(token.ID)), append(needsMCP, token.NeedsMCP)
 		signInDays, passwordsOff = append(signInDays, token.SignInDays), append(passwordsOff, token.PasswordsOff)
+		applicationsOn = append(applicationsOn, token.ApplicationAlwaysOn)
 	}
 	rows, _ := db.Query(ctx, `
 		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access),
@@ -434,15 +436,15 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 			use.question_id IS NOT NULL AND (q.id IS NULL OR q.archived_at IS NOT NULL
 				OR q.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND q.owner_id IS DISTINCT FROM u.id
 						OR coalesce(q.owner_id <> u.id AND u.role <> 'administrator', false)))
-		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[])
-			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off)
-		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off"})+` = '`+string(tokenWorks)+`'
+		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[], $12::boolean[])
+			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on)
+		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off", "use.applications_on"})+` = '`+string(tokenWorks)+`'
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
 		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.token_id IS NOT NULL THEN t.user_id WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
 		LEFT JOIN plotgres.api_token_grants tg ON tg.connection_id = c.id AND tg.token_id = t.id AND t.role IS NOT NULL
-		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff)
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff, applicationsOn)
 	var (
 		ended     []string
 		key       string

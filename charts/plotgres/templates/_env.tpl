@@ -122,6 +122,10 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_MCP
   value: {{ .mcp | quote }}
 {{- end }}
+{{- with .mcpApplicationHosts }}
+- name: PLOTGRES_MCP_APPLICATION_HOSTS
+  value: {{ join "," . | quote }}
+{{- end }}
 {{- with .logLevel }}
 - name: PLOTGRES_LOG_LEVEL
   value: {{ . | quote }}
@@ -432,6 +436,7 @@ PLOTGRES_API_TOKENS: settings.apiTokens
 PLOTGRES_API_TOKEN_MAX_DAYS: settings.apiTokenMaxDays
 PLOTGRES_API_TOKEN_SIGN_IN_DAYS: settings.apiTokenSignInDays
 PLOTGRES_MCP: settings.mcp
+PLOTGRES_MCP_APPLICATION_HOSTS: settings.mcpApplicationHosts
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords

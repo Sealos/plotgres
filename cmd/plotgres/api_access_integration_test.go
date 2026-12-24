@@ -265,6 +265,12 @@ var policies = map[string]policy{
 	"DELETE /api/tokens/{id}":         {server.Administrator, "", 404, at("/api/tokens/{session}", nil)},
 	"GET /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", nil)},
 	"PUT /api/api-settings":           {server.Administrator, "", 200, at("/api/api-settings", object{"mcp": false})},
+	// Nobody can connect an application here. What happens if somebody can is in api_applications_integration_test.go.
+	"GET /.well-known/oauth-protected-resource/api/mcp": {server.Public, "", 404, at("/.well-known/oauth-protected-resource/api/mcp", nil)},
+	"GET /.well-known/oauth-authorization-server":       {server.Public, "", 404, at("/.well-known/oauth-authorization-server", nil)},
+	"POST /api/oauth/check":                             {server.SignedIn, "", 403, at("/api/oauth/check", object{"query": "a=b"})},
+	"POST /api/oauth/agree":                             {server.SignedIn, "", 403, at("/api/oauth/agree", object{"query": "a=b"})},
+	"POST /api/oauth/token":                             {server.Public, "", 415, at("/api/oauth/token", object{})},
 	// One that has ended, because who may cancel depends on whose it is: see TestCancel.
 	"POST /api/executions/{id}/cancel": {server.SignedIn, "", 404, at("/api/executions/{execution}/cancel", nil)},
 }
