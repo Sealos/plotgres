@@ -866,6 +866,66 @@ func TestARestoreLooksAtReportsAndEmbedsAsTheyWork(t *testing.T) {
 	}
 }
 
+// A schedule runs a question with its default values, as its owner. Whoever may open the question sees that it has one.
+func TestARestoreSaysThatAScheduleStops(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner, colleague := a.sql(connection, "Quagga"), a.sql(connection, "Colleague")
+	least := func(value any) []object {
+		return []object{parameter("least", "integer", "required", true, "default_value", value)}
+	}
+	// save makes a question with these versions, one after the other.
+	save := func(all ...object) (id, path string) {
+		t.Helper()
+		id = a.admin.send("POST", "/api/questions", all[0]).want(http.StatusCreated).id()
+		path = "/api/questions/" + id
+		for i, next := range all[1:] {
+			a.admin.send("PUT", path, with(next, "version", i+1)).want(http.StatusOK)
+		}
+		return id, path
+	}
+	const sql, missing = "SELECT {{least}}::integer", "The schedule of this question stops, because the version has a required parameter without a default value."
+	needing, plain, filled := questionOn(connection, sql, "parameters", least(nil)), questionOn(connection, "SELECT 1"), questionOn(connection, sql, "parameters", least("3"))
+
+	id, path := save(needing, plain, filled)
+	preview := func(version int) string {
+		t.Helper()
+		return said(colleague.send("POST", fmt.Sprintf("%s/versions/%d/restore", path, version), object{"version": 3, "preview": true}).want(http.StatusOK).decode(), "ends")
+	}
+	if got := preview(1); got != "" {
+		t.Errorf("without a schedule it says %s", got)
+	}
+	owner.schedule(id, daily)
+	if got := preview(2); got != "" {
+		t.Errorf("a version that the schedule can run ends %s", got)
+	}
+	if got := said(colleague.restoreVersion(path, 1, 3).want(http.StatusOK).decode(), "ends"); got != missing {
+		t.Errorf("it says %s", got)
+	}
+	a.due()
+	if run := a.awaitRun(id, "failed"); run["error"] != "A required parameter has no default value." {
+		t.Errorf("the run says %v", run["error"])
+	}
+	// It does not work now, so nothing stops.
+	a.admin.send("PUT", path, with(needing, "name", "Again", "version", 4)).want(http.StatusOK)
+	if got := said(colleague.restoreVersion(path, 1, 5).want(http.StatusOK).decode(), "ends"); got != "" {
+		t.Errorf("a schedule that failed before ends %s", got)
+	}
+
+	// The other reasons are about the connection of the version.
+	for _, other := range []struct{ connection, want string }{
+		{a.connection("name", "Secret"), "The schedule of this question stops, because its owner cannot see the version."},
+		{a.connection("name", "Strict", "default_access", "view", "forbid_stored_results", true), "The schedule of this question stops, because the connection of the version does not allow stored results."},
+	} {
+		id, path := save(questionOn(other.connection, "SELECT 1"), plain)
+		owner.schedule(id, daily)
+		if got := said(a.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode(), "ends"); got != other.want {
+			t.Errorf("it says %s, want %s", got, other.want)
+		}
+	}
+}
+
 // Nobody learns that a private item of somebody else exists, also not from a number.
 func TestARestoreKeepsPrivateItemsSecret(t *testing.T) {
 	t.Parallel()

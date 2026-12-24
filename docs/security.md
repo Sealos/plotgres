@@ -393,7 +393,7 @@ An administrator opens **Connections**, then **New connection**, and enters the 
   - in any database, every role that can read a foreign table that leads to these tables, [as far as Plotgres can know it](combine-databases.md#the-data-of-plotgres).
   - in every database of the same server, a superuser, and a role that can reach the files or programs of the server.
 - **Keep your data in another database than Plotgres.** It can be on the same server. In the database of Plotgres, a function marked `SECURITY DEFINER` can show what the role cannot read itself. Plotgres cannot know what a function does, so the test only warns that there is one.
-- **Default access level** starts at **None**, so that only administrators can use the connection. Give access to each person, or choose a level for everybody.
+- **Default access level** starts at **None**, so that only administrators can use the connection. Give access to [a group](getting-started.md#groups) or to each person, or choose a level for everybody.
 - **Limits** protect the database: the time, the rows and the size of one query, and the number of connections. One person can have about half of these connections at once, and at least one.
 - The password is never shown again. If you change the host, the port, the user, the encryption or the SSH tunnel, you have to enter it again, so that an administrator who does not know it cannot send it to another server.
 

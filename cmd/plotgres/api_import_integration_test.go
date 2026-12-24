@@ -986,6 +986,19 @@ func TestImportCountsWhatWasThere(t *testing.T) {
 	}
 }
 
+// An import can also bring what a schedule cannot run.
+func TestImportSaysThatAScheduleStops(t *testing.T) {
+	t.Parallel()
+	s := newOutsideShop(t)
+	id := itemOf(t, s.preview(s.admin, s.team), "questions", "Orders by country")["local_id"].(string)
+	s.admin.schedule(id, daily)
+	s.replace("/api/card", `"default": "10",`, "")
+	const want = "The schedule of this question stops, because the new version has a required parameter without a default value."
+	if ends, _ := s.says("questions", "Orders by country"); ends != want {
+		t.Errorf("it ends %q", ends)
+	}
+}
+
 // Nobody makes a public link while an import looks who sees a dashboard.
 func TestImportLocksWhatItWatches(t *testing.T) {
 	t.Parallel()
