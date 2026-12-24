@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
 )
 
@@ -267,7 +268,7 @@ func rdConnection(s rdSource) *foundConnection {
 	}
 	c.setTLS(cmp.Or(s.Options.text("sslmode"), "prefer"))
 	if s.Options.has("sslcertFile") {
-		c.Notes = append(c.Notes, note{"Redash shows a certificate of its own to this database, which Plotgres cannot.", "Use a role with a password."})
+		c.Notes = append(c.Notes, note{"Redash shows a certificate of its own to this database, which is not imported.", "Add the certificate and its key to the connection."})
 	}
 	return c
 }
@@ -374,7 +375,8 @@ func (r *rdReader) dashboard(m *rdDashboard) *foundDashboard {
 			if strings.TrimSpace(next.Text) == "" {
 				continue
 			}
-			d.checkText(&next)
+			next.Format = dashboards.Markdown
+			d.checkText(&next, Redash)
 			d.Cards = append(d.Cards, next)
 			continue
 		}

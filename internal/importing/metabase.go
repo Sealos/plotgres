@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -300,9 +301,22 @@ func mbConnection(d mbDatabase) *foundConnection {
 		c.setTLS(cmp.Or(d.Details.text("ssl-mode"), "require"))
 	}
 	if d.Details.flag("tunnel-enabled") {
-		c.Notes = append(c.Notes, note{"Metabase reaches this database through an SSH tunnel, which Plotgres does not have.", "Enter a host that Plotgres can reach."})
+		c.Notes = append(c.Notes, note{"Metabase reaches this database through an SSH tunnel, whose settings are not imported.", "Add the tunnel with its key to the connection before you use it, or enter a host that Plotgres can reach."})
+		c.Tunnel = tunnelPlace(d.Details.text("tunnel-host"), d.Details.number("tunnel-port"))
+	}
+	if d.Details.flag("ssl-use-client-auth") {
+		c.Notes = append(c.Notes, note{"Metabase shows a certificate of its own to this database, which is not imported.", "Add the certificate and its key to the connection."})
 	}
 	return c
+}
+
+// tunnelPlace is where an SSH server is, as Plotgres compares it.
+func tunnelPlace(host string, port *float64) string {
+	number := 22
+	if port != nil {
+		number = int(*port)
+	}
+	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(number))
 }
 
 // setTLS takes over a mode of PostgreSQL. Plotgres has none that can fall back to a connection without TLS.
@@ -387,6 +401,9 @@ func (r *mbReader) question(ctx context.Context, c *mbCard, wanted []fieldTarget
 	}
 	q.keepUsed()
 	q.checkStatements()
+	if !query.isSQL() {
+		q.checkNames()
+	}
 	return q, nil
 }
 

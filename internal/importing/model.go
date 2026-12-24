@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/Sealos/plotgres/internal/connections"
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 )
@@ -102,6 +103,9 @@ type foundConnection struct {
 	Database string
 	Username string
 	TLSMode  string
+	// Tunnel is the SSH server through which the database is reached, or empty. The same address behind another one is another
+	// database.
+	Tunnel string
 	// TimeZone and FirstWeekday are empty if the product does not say them.
 	TimeZone     string
 	FirstWeekday string
@@ -134,6 +138,7 @@ type foundDashboard struct {
 	item
 	RefreshSeconds *int
 	Filters        []parameters.Parameter
+	Tabs           []string
 	Cards          []foundCard
 }
 
@@ -143,6 +148,10 @@ type foundCard struct {
 	QuestionID string
 	Title      string
 	Text       string
+	// Format is that of the text.
+	Format dashboards.Format
+	// Tab is the name of the one that the card is on, if there are any.
+	Tab string
 	// Parameters has the name of the filter for each parameter that has one.
 	Parameters          map[string]string
 	X, Y, Width, Height int

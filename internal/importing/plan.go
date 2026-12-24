@@ -227,6 +227,7 @@ type connectionHere struct {
 	Port                               int
 	DefaultAccess                      access.Level
 	TimeZone, FirstWeekday             string
+	Tunnel                             string // the SSH server, or empty
 }
 
 func hashOf(parts ...any) []byte {
@@ -330,7 +331,9 @@ func (p *plan) fingerprint() string {
 const maxNewPlaces = 15
 
 func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local localState) error {
-	rows, _ := tx.Query(ctx, "SELECT id::text, name, host, database, username, port, default_access, time_zone, first_weekday FROM plotgres.connections ORDER BY created_at, id")
+	rows, _ := tx.Query(ctx, `SELECT id::text, name, host, database, username, port, default_access, time_zone, first_weekday,
+			CASE WHEN ssh_host = '' THEN '' WHEN strpos(ssh_host, ':') > 0 THEN '[' || lower(ssh_host) || ']:' || ssh_port ELSE lower(ssh_host) || ':' || ssh_port END
+		FROM plotgres.connections ORDER BY created_at, id`)
 	here, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connectionHere])
 	if err != nil {
 		return fmt.Errorf("list connections: %w", err)
@@ -345,7 +348,7 @@ func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local 
 		at := slices.IndexFunc(p.in.Connections, func(chosen connectionChoice) bool { return chosen.ID == c.ID })
 		used := slices.IndexFunc(here, func(h connectionHere) bool { return h.ID == local.connections[c.ID] })
 		same := slices.IndexFunc(here, func(h connectionHere) bool {
-			return h.Host == c.Host && h.Port == c.Port && h.Database == c.Database && h.Username == c.Username
+			return h.Host == c.Host && h.Port == c.Port && h.Database == c.Database && h.Username == c.Username && h.Tunnel == c.Tunnel
 		})
 		switch {
 		case at >= 0:
@@ -643,7 +646,7 @@ func (p *plan) decideDashboard(d *foundDashboard, l localItem, here map[string][
 		}
 	}
 	incomplete := slices.ContainsFunc(d.Cards, func(c foundCard) bool { return p.unread[c.QuestionID] })
-	r.hash = hashOf(d.Name, d.Description, d.RefreshSeconds, d.Filters, d.Cards)
+	r.hash = hashOf(d.Name, d.Description, d.RefreshSeconds, d.Filters, d.Tabs, d.Cards)
 	r.Result = d.result()
 	p.decideItem(r, library.Dashboard)
 	if incomplete && r.Action == Update && !slices.Contains(p.in.Overwrite, reference{library.Dashboard, r.ID}) {
@@ -678,7 +681,7 @@ func (p *plan) fits(d *foundDashboard, filter string, declared []parameters.Para
 
 // draft is a dashboard for the package dashboards. local has the identifiers of the questions.
 func (d *foundDashboard) draft(p *plan) (dashboards.Draft, []dashboards.PlacedCard) {
-	next := dashboards.Draft{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Tags: d.Tags}
+	next := dashboards.Draft{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Tabs: d.Tabs, Tags: d.Tags}
 	for _, f := range d.Filters {
 		list := f.Choices
 		if list != nil {
@@ -695,10 +698,10 @@ func (d *foundDashboard) draft(p *plan) (dashboards.Draft, []dashboards.PlacedCa
 	}
 	cards := make([]dashboards.PlacedCard, len(d.Cards))
 	for i, c := range d.Cards {
-		card := dashboards.PlacedCard{CardDraft: dashboards.CardDraft{Title: c.Title, Parameters: c.Parameters, Size: dashboards.Size{Place: &dashboards.Place{X: c.X, Y: c.Y, Width: c.Width, Height: c.Height}}}}
+		card := dashboards.PlacedCard{CardDraft: dashboards.CardDraft{Title: c.Title, Tab: c.Tab, Parameters: c.Parameters, Size: dashboards.Size{Place: &dashboards.Place{X: c.X, Y: c.Y, Width: c.Width, Height: c.Height}}}}
 		before, known := p.cards[c.ID]
 		if c.QuestionID == "" {
-			card.Text = &d.Cards[i].Text
+			card.Text, card.Format = &d.Cards[i].Text, &d.Cards[i].Format
 			known = known && before.questionID == nil
 		} else {
 			id := p.of[c.QuestionID].LocalID

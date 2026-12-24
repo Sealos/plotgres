@@ -21,7 +21,7 @@ const report = (changes: Partial<ImportReport> = {}): ImportReport => ({
   plan: "first", product: "metabase", version: "0.66.3", tested: true, address: "https://metabase.example.org",
   connections: [shop],
   questions: [
-    item("1", "Revenue", { result: "approximated", notes: [{ text: "Its goal line is left out." }] }),
+    item("1", "Revenue", { result: "approximated", notes: [{ text: "Its trend line is left out." }] }),
     item("2", "Steps", { result: "skipped", action: "none", notes: [{ text: "Its database is not PostgreSQL." }] }),
     item("3", "Mine now", { action: "changed_here", local_id: "q3" }),
   ],
@@ -86,7 +86,7 @@ it("shows what fits, what does not and what is never imported", async () => {
   await look();
   const list = screen.getByRole("list", { name: "Questions and dashboards" });
   expect(within(list).getAllByRole("listitem").length).toBeGreaterThanOrEqual(4);
-  expect(screen.getByText("Its goal line is left out.")).toBeDefined();
+  expect(screen.getByText("Its trend line is left out.")).toBeDefined();
   expect(screen.getByText("2 alerts: make them again.")).toBeDefined();
   type("Show", "skipped");
   expect(within(list).queryByText("Revenue")).toBeNull();

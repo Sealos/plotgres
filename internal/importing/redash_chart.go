@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/Sealos/plotgres/internal/questions"
 )
@@ -14,23 +16,15 @@ func (v rdVisualization) convert(q *foundQuestion) {
 	q.Visualization = chart(questions.Table)
 	switch v.Type {
 	case "TABLE":
-		var columns []struct {
-			Visible *bool `json:"visible"`
-		}
-		v.Options.into("columns", &columns)
-		if slices.ContainsFunc(columns, func(c struct {
-			Visible *bool `json:"visible"`
-		}) bool {
-			return c.Visible != nil && !*c.Visible
-		}) {
-			q.approximate("Some of its columns are hidden in Redash. Plotgres shows all columns of the result.", "Take what nobody should see out of the SQL.")
-		}
+		v.convertTable(q)
 	case "CHART":
 		v.convertAxes(q)
 	case "COUNTER":
 		v.convertCounter(q)
 	case "PIVOT":
 		v.convertPivot(q)
+	case "MAP":
+		v.convertMap(q)
 	default:
 		q.asTable(fmt.Sprintf("Plotgres has no chart of the kind %q. It is a table here.", cut(v.Type, 40)), chooseChart)
 	}
@@ -91,15 +85,22 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 		}
 		c.Series = append(c.Series, questions.Series{Column: column, Label: label})
 	}
-	for _, column := range keysInOrder(o["seriesOptions"]) {
-		one := series.under(column)
-		if other := one.text("type"); other != "" && other != name {
-			q.approximate("Some of its series are drawn in another way than the rest.", "")
-		}
-		if axis := one.number("yAxis"); axis != nil && *axis == 1 {
-			q.approximate("It has a second axis, which Plotgres does not have.", "")
-		}
+	names := values
+	if group != "" { // The settings are those of the groups.
+		names = keysInOrder(o["seriesOptions"])
 	}
+	layers := make([]layer, len(names))
+	for i, column := range names {
+		one := series.under(column)
+		layers[i].form = kind
+		if other := one.text("type"); other != "" {
+			layers[i].form = kinds[other]
+		}
+		axis := one.number("yAxis")
+		layers[i].right = axis != nil && *axis == 1
+	}
+	q.arrange(&c, layers)
+	kind = c.Type
 	if kind == questions.Bar || kind == questions.Area {
 		c.Stacked = o.under("series").text("stacking") == "stack"
 	}
@@ -126,9 +127,89 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 		if axes[0].text("type") == "logarithmic" {
 			q.approximate("Its axis is logarithmic, and a plain one here.", "")
 		}
+		if len(axes) > 1 && c.HasRightAxis() {
+			c.RightTitle = cut(oneLine(axes[1].under("title").text("text")), 100)
+			if axes[1].number("rangeMin") != nil || axes[1].number("rangeMax") != nil || axes[1].text("type") == "logarithmic" {
+				q.approximate("The ends or the scale of its second axis are left out.", "")
+			}
+		}
 	}
 	q.Visualization = c
 	q.fitLimits()
+}
+
+// rdNumber is a format as numeral.js reads it, such as 0,0.00 or $0,0 or 0.0%.
+var rdNumber = regexp.MustCompile(`^([$€£¥]?)0(,0)?(\[\.\]0+|\.(0+))?( ?%)?$`)
+
+func (v rdVisualization) convertTable(q *foundQuestion) {
+	var columns []struct {
+		Name    string `json:"name"`
+		Title   string `json:"title"`
+		Visible *bool  `json:"visible"`
+		As      string `json:"displayAs"`
+		Number  string `json:"numberFormat"`
+		Date    string `json:"dateTimeFormat"`
+		URL     string `json:"linkUrlTemplate"`
+		Text    string `json:"linkTextTemplate"`
+		HTML    bool   `json:"allowHTML"`
+	}
+	v.Options.into("columns", &columns)
+	names := []string{}
+	for _, c := range columns {
+		names = append(names, c.Name)
+		next := questions.Column{Column: c.Name, Hidden: c.Visible != nil && !*c.Visible}
+		if next.Hidden {
+			q.addColumn(next)
+			continue
+		}
+		if title := cut(oneLine(c.Title), 200); title != c.Name {
+			next.Label = title
+		}
+		switch c.As {
+		case "number":
+			if format := rdNumber.FindStringSubmatch(c.Number); format != nil {
+				next.NumberPrefix = format[1]
+				if format[2] == "" {
+					next.NumberStyle = "plain"
+				}
+				if digits := len(format[4]); !strings.HasPrefix(format[3], "[") && digits <= 10 {
+					next.Decimals = &digits
+				}
+				if format[5] != "" {
+					next.NumberStyle = "percent"
+				}
+			} else if c.Number != "" {
+				q.approximate("The formats of some of its numbers are left out.", "")
+			}
+		case "datetime":
+			if strings.HasPrefix(c.Date, "YYYY-MM-DD") {
+				next.DateStyle = "iso"
+			}
+		case "link":
+			next.Link = linkTo(cmp.Or(c.URL, "{{ @ }}"), c.Name, "@")
+			if text := strings.ReplaceAll(c.Text, " ", ""); text != "" && text != "{{@}}" && text != "{{"+strings.ReplaceAll(c.Name, " ", "")+"}}" {
+				q.approximate("Some of its links have a text of their own. Here they show the value of their column.", "Make a column with the text in the SQL, and give it the link.")
+			}
+		case "image":
+			q.approximate("Pictures in its cells are shown as text.", "")
+		}
+		if c.HTML {
+			q.approximate("HTML in its cells is shown as text.", "")
+		}
+		q.addColumn(next)
+	}
+	q.noteRenamed(names, "")
+}
+
+func (v rdVisualization) convertMap(q *foundQuestion) {
+	latitude, longitude := cmp.Or(v.Options.text("latColName"), "lat"), cmp.Or(v.Options.text("lonColName"), "lon")
+	c := chart(questions.Map)
+	c.LatitudeColumn, c.LongitudeColumn = &latitude, &longitude
+	if group := v.Options.text("classify"); group != "" && group != "none" {
+		c.GroupColumn = &group
+	}
+	q.Visualization = c
+	q.approximate("What people read when they click on a place is left out.", "Choose the columns under “Shown of a place” in the settings of the map.")
 }
 
 func (v rdVisualization) convertCounter(q *foundQuestion) {

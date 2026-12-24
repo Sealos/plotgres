@@ -19,6 +19,7 @@ A team that has a hundred queries somewhere else does not type them again. What 
 | Needs a way from Plotgres to the other product | Yes | No | Yes |
 
 - **The key is never stored**, not logged, and in no answer. The browser keeps it while the page is open and sends it twice: for the dry run and for the import.
+- **No password and no code of a second factor.** The rule of [36](0036-safer-sign-in-and-connections.md) is for what lets somebody in later without a sign-in. An import makes no such thing: it has private questions, and connections without a password that only administrators may use.
 - **Only administrators** can import, because the address is one that the server then opens. [The rules for outbound connections](0008-outbound-connections.md) hold: the same dialer, the list of allowed hosts, addresses that are always refused, no redirects and no proxy. A new address counts for the same limit as the test of a connection. No answer of the other side is quoted in an error, so the import is no way to read internal pages.
 - **The other product is only read.** All requests are `GET`, with one exception: Metabase compiles a question to SQL at `POST /api/dataset/native`. That runs nothing and stores nothing.
 - Without TLS, the key can be read on the way. This is allowed, because many run the other product beside Plotgres in one network, and the page says it.
@@ -50,7 +51,7 @@ A team that has a hundred queries somewhere else does not type them again. What 
 ## Who sees what is imported
 
 - **Everything is private to the administrator at first**, unless they choose the folders of the team. Then they can look at it, and run the import again with the folders of the team: what is still private because of the import moves there.
-- **A new connection gives nobody access** but administrators.
+- **A new connection gives nobody access** but administrators. It has no SSH tunnel either, because one is never stored without its key. An address behind an SSH server is another database than the same address without one, so an existing connection is only proposed if both match.
 - What not everybody could see there stays private in any case: personal collections and collections that the group of all users of Metabase may not open, and drafts of Redash. A dashboard with a private question is private too.
 - Permissions, groups and people are not imported. They mean other things in each product, and to guess would sometimes give too much.
 
@@ -60,6 +61,10 @@ A team that has a hundred queries somewhere else does not type them again. What 
 - A field filter of Metabase becomes the condition that it stands for, in an optional part.
 - What was made in Metabase without SQL is imported as the SQL that Metabase makes of it, and marked. Filters of dashboards act on such questions without their SQL knowing it. To find the place, the import asks Metabase for the SQL once more with a condition on the column, and puts the parameter where that condition appeared. If that is not clear, the filter is left out and named.
 - Each chart of a query in Redash becomes a question of its own.
+- The settings of charts and tables go into those of Plotgres where both mean the same. The rest is named in the report. A setting is about the name of a column, and a hidden column with another name would be shown, so the report says where the names are not sure: for columns that share a name, and in SQL that Metabase makes.
+- Tabs become tabs. In an update, a tab with the same name stays the same one, as filters do, because addresses have it.
+- A link from a cell to a dashboard is left out. Questions are written before dashboards, so it would need a second change of each question, and would name filters that may not be imported.
+- Questions made without SQL stay SQL. To build them again would need a second converter, for the query language of Metabase, and what it cannot say would still need this one.
 - Each reader makes the same neutral description, and everything after it is shared. What Plotgres learns later, such as another kind of chart, changes only the function that converts it.
 
 ## Consequences

@@ -59,6 +59,9 @@ func (s *Service) AllowPlace(ctx context.Context, place string) error {
 // CreateDraft saves a draft within a larger change of an administrator, and returns its identifier. The draft was checked.
 func (s *Service) CreateDraft(ctx context.Context, tx pgx.Tx, d Draft) (string, error) {
 	in := d.input()
+	if err := in.normalize(); err != nil {
+		return "", err
+	}
 	c := record{Name: in.Name, settings: in.settings}
 	if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&c.ID); err != nil {
 		return "", err

@@ -16,7 +16,7 @@ You need to be an administrator in both.
    - *Redash*: your name, **Edit Profile**, **API Key**. It is yours, so you have to be an administrator there.
 2. **Look.** In Plotgres, open **Library**, the menu with the three dots, and **Import from Metabase or Redash**. Enter the address, as the server of Plotgres reaches it, and the key. Nothing is imported yet.
 3. **Read the report and choose.** For each database, make a new connection or use one that you have. Leave out what nobody needs. Everything is private to you at first.
-4. **Import**, and enter the passwords of the new connections. Passwords are never imported. Use a role that [can only read](security.md).
+4. **Import**, and enter the passwords of the new connections. Passwords are never imported, and neither are [SSH tunnels](security.md#ssh-tunnels) and [client certificates](security.md#client-certificates), which you add to the connection yourself. Use a role that [can only read](security.md).
 5. **Compare** what is marked *approximated* with the numbers there. Then import again and choose a folder of the team. What is still private moves there, with its folders.
 
 Delete the key there when you are done. Plotgres does not store it.
@@ -65,17 +65,24 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 | Snippets, and `{{#12}}` | The SQL itself. A change of the original does not reach it any more |
 | Questions made without SQL, models and metrics | The SQL that Metabase makes of them. You change them as SQL, not in the query builder |
 | Line, area, bar, pie, scatter, number, pivot table and table | The same kinds. The colours are those of Plotgres |
-| Dashboards | Cards at their places, texts, and filters with what they act on, also on questions made without SQL |
+| Lines and bars in one chart, a second axis, a goal line | The same. In a chart with bars, only lines can have the second axis |
+| Maps of points | [Maps](daily-use.md#maps) with the same places. The other columns are what people read when they click on one |
+| Columns of a table: order, hidden ones, headings, formats of numbers and dates, links to other sites | [The same settings](daily-use.md#tables). Dates have the nearest of the forms of Plotgres |
+| Rules for the colours of cells | The same rules, with the nearest of five colours |
+| Shading in a pivot table | **Shade by value** |
+| Dashboards | Tabs, cards at their places, headings and texts, and filters with what they act on, also on questions made without SQL |
 | Collections | Folders, up to 4 levels |
 
 **What Plotgres does not have**, and what becomes of it:
 
-- *Funnels, maps, gauges, progress bars, Sankey and waterfall charts, box plots*: a table, or bars.
-- *A second axis, goal and trend lines, lines and bars in one chart, stacking to 100 %*: the chart without them.
+- *Funnels, gauges, progress bars, Sankey and waterfall charts, box plots, maps of regions*: a table, or bars.
+- *Maps of heat or of squares*: a map with points.
+- *Trend lines, stacking to 100 %, sizes of the points of a scatter chart, other forms for some of several groups*: the chart without them.
 - *The trend of a number*: a line.
-- *Tabs*: one below the other, with their names.
-- *What happens after a click, colours of cells, formats of columns in tables, frames with other sites*: left out.
-- *Columns that are hidden in a table*: shown. **Look at these before you share them.**
+- *What happens after a click, frames with other sites, small bars and pictures in cells*: left out.
+- *Rules for colours that Plotgres does not know*: those for a whole row, for a range of colours in a table, and for texts that contain, begin or end with something are left out.
+- *A chart that is made of several questions*: the first one. In Metabase, a card of a dashboard can also change how its question looks. Here it looks as the question does.
+- *More than 20 tabs*: the cards of the others are on the last one.
 - *A filter of a dashboard that compares in another way than the field filter in the SQL*, such as "is not" with one for "is": it is not connected.
 - *Ranges of numbers as a filter*: two parameters, which you connect with filters yourself.
 - *Explorations by clicking, X-rays, and several databases other than PostgreSQL*: nothing.
@@ -92,6 +99,9 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 | Dropdown lists, also from a query | The same |
 | Several charts of one query | A question for each, with the same SQL |
 | Line, column, area, pie, scatter, counter, pivot table and table | The same kinds. The colours are those of Plotgres |
+| Lines and columns in one chart, and a second axis | The same. In a chart with bars, only lines can have the second axis |
+| Maps with markers | [Maps](daily-use.md#maps) with the same places and groups. Choose there what people read when they click on one |
+| Columns of a table: order, hidden ones, titles, formats of numbers, links | [The same settings](daily-use.md#tables). Dates are written as Plotgres writes them |
 | Dashboards | Cards at their places, texts, and parameters as filters. A field or a fixed value of one card becomes a filter that acts only on that card |
 | Tags | Tags |
 
@@ -99,7 +109,8 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 
 - *A parameter that is a part of the SQL*, such as `ORDER BY {{ column }}` or the name of a table: the query is skipped. Write a question for each case, or `CASE {{column}} WHEN 'total' THEN total END`.
 - *Conditions in the SQL*, such as `{{#name}} … {{/name}}`: the query is skipped. `[[ … ]]` does this here.
-- *Cohorts, funnels, maps, Sankey and sunburst charts, word clouds, box plots, heat maps*: a table.
+- *Cohorts, funnels, maps of regions, Sankey and sunburst charts, word clouds, box plots, heat maps*: a table.
+- *Pictures and HTML in cells, and links that show another text than the value of their column*: the value.
 - *Ranges with times, such as the last 24 hours*: a period of whole days.
 - *A date that is always today*: no default. Use a period, or `current_date` in the SQL.
 - *Filters over a result*, such as `country::filter`: left out.
@@ -113,5 +124,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - **Alerts, schedules and subscriptions** are counted in the report and not imported, so that nobody gets a message twice. Make them again under [Alerts and Reports](daily-use.md), and turn them off there.
 - **Public links and embedded dashboards** are not imported. Their addresses would be others in any case.
 - **History** of queries and of changes stays there.
-- **Texts** on dashboards are shown as they were written, with the signs of Markdown.
+- **Hidden columns** are hidden here too. Whoever may open the question can still read them, for example in an export. **Look at them before you share them**, above all where the report names one.
+- **Texts** on dashboards are formatted: headings, lists, bold, italic, code and links. [What else Markdown has](daily-use.md#texts-on-a-dashboard), such as tables and pictures, is shown as it was written. A link to a page of the other product without its host leads nowhere here.
+- **Questions stay SQL.** What was made without SQL there does not become a question of the query builder here, so no other question can [start from it](daily-use.md#questions-without-sql).
 - One import reads at most 5,000 questions and 1,000 dashboards, and adds databases on at most 15 servers. A dashboard has at most 100 cards and 20 filters.

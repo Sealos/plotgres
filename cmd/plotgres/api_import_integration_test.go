@@ -624,3 +624,140 @@ func TestImportSaysWhatOthersDoNotGet(t *testing.T) {
 		t.Errorf("the connection says %s", notes)
 	}
 }
+
+// TestImportBringsLooks is about what is stored in tables of its own: tabs, texts, goals, axes, columns and maps.
+func TestImportBringsLooks(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "metabase-66")
+	looks := map[string]object{
+		"Orders by country": {"display": "combo", "visualization_settings": object{"graph.dimensions": []string{"country"}, "graph.metrics": []string{"orders", "rate"},
+			"series_settings": object{"orders": object{"display": "bar"}, "rate": object{"display": "line", "axis": "right"}}, "graph.show_goal": true, "graph.goal_value": 5}},
+		"States": {"visualization_settings": object{"table.columns": []object{{"name": "status", "enabled": true}, {"name": "id", "enabled": false}},
+			"column_settings":         object{`["name","status"]`: object{"column_title": "State", "view_as": "link", "link_url": "https://example.org/{{id}}"}},
+			"table.column_formatting": []object{{"columns": []string{"status"}, "type": "single", "operator": "=", "value": "open", "color": "#EF8C8C"}}}},
+		"Steps": {"display": "map", "visualization_settings": object{"map.type": "pin", "map.latitude_column": "lat", "map.longitude_column": "lng"}},
+	}
+	var cards []map[string]json.RawMessage // The queries stay as they were written, because their answers are found by that.
+	if err := json.Unmarshal(o.answers["/api/card"], &cards); err != nil {
+		t.Fatal(err)
+	}
+	for _, card := range cards {
+		var name string
+		if err := json.Unmarshal(card["name"], &name); err != nil {
+			t.Fatal(err)
+		}
+		for field, value := range looks[name] {
+			card[field], _ = json.Marshal(value)
+		}
+	}
+	o.answers["/api/card"], _ = json.Marshal(cards)
+	report := o.run(a.admin, nil)
+	look := func(name string) object {
+		t.Helper()
+		id := itemOf(t, report, "questions", name)["local_id"].(string)
+		return a.admin.send("GET", "/api/questions/"+id, nil).want(http.StatusOK).decode()["visualization"].(object)
+	}
+	both := look("Orders by country")
+	if line := both["series"].([]any)[1].(object); both["type"] != "bar" || line["as_line"] != true || line["right_axis"] != true || both["goals"].([]any)[0].(object)["value"] != 5.0 {
+		t.Errorf("the chart is %v", both)
+	}
+	table := look("States")["columns"].([]any)
+	if first := table[0].(object); first["label"] != "State" || first["link"].(object)["url"] != "https://example.org/{{id}}" || first["colors"].([]any)[0].(object)["color"] != "red" || table[1].(object)["hidden"] != true {
+		t.Errorf("the columns are %v", table)
+	}
+	if places := look("Steps"); places["type"] != "map" || places["latitude_column"] != "lat" {
+		t.Errorf("the map is %v", places)
+	}
+
+	path := "/api/dashboards/" + itemOf(t, report, "dashboards", "Shop today")["local_id"].(string)
+	tabs := func() (names []string, ids map[string]string, on map[string]int) {
+		board := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
+		ids, on = map[string]string{}, map[string]int{}
+		for _, one := range board["tabs"].([]any) {
+			tab := one.(object)
+			names, ids[tab["id"].(string)] = append(names, tab["name"].(string)), tab["name"].(string)
+		}
+		for _, one := range board["cards"].([]any) {
+			card := one.(object)
+			if id, ok := card["tab_id"].(string); ok {
+				on[ids[id]]++
+			}
+			if card["kind"] == "text" && card["format"] != "markdown" {
+				t.Errorf("the text is %v", card)
+			}
+		}
+		return names, ids, on
+	}
+	names, before, on := tabs()
+	if !slices.Equal(names, []string{"Money", "More"}) || on["Money"] != 3 || on["More"] != 4 {
+		t.Errorf("the tabs are %q with %v", names, on)
+	}
+
+	// What an import writes is compared in full, so it is the same afterwards.
+	again := o.run(a.admin, nil)
+	for _, list := range []string{"questions", "dashboards"} {
+		for name, action := range actions(again, list) {
+			if action != "unchanged" {
+				t.Errorf("%s: %s", name, action)
+			}
+		}
+	}
+
+	// A tab is a change too. The other one stays the same, because addresses have it.
+	o.edit("/api/dashboard/1", func(d object) { d["tabs"].([]any)[1].(object)["name"] = "Later" })
+	wantAction(t, o.run(a.admin, nil), "dashboards", "Shop today", "update")
+	names, after, on := tabs()
+	if !slices.Equal(names, []string{"Money", "Later"}) || on["Later"] != 4 {
+		t.Errorf("the tabs are %q with %v", names, on)
+	}
+	for id, name := range before {
+		if name == "Money" && after[id] != "Money" {
+			t.Errorf("the tab got a new identifier: %v became %v", before, after)
+		}
+	}
+	o.edit("/api/dashboard/1", func(d object) {
+		d["tabs"] = []object{}
+		for i, one := range d["dashcards"].([]any) {
+			card := one.(object)
+			card["dashboard_tab_id"], card["row"] = nil, i*10
+		}
+	})
+	wantAction(t, o.run(a.admin, nil), "dashboards", "Shop today", "update")
+	if names, _, on = tabs(); len(names) != 0 || len(on) != 0 {
+		t.Errorf("the tabs are still %q with %v", names, on)
+	}
+}
+
+// The same address behind an SSH server is another database.
+func TestImportKnowsTunnels(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "metabase-66")
+	id := a.connection()
+	var details object
+	o.edit("/api/database", func(answer object) { details = answer["data"].([]any)[0].(object)["details"].(object) })
+	a.exec("UPDATE plotgres.connections SET host = $2, port = $3, database = $4, username = $5 WHERE id = $1", id, details["host"], int(details["port"].(float64)), details["dbname"], details["user"])
+	chosen := func() any {
+		connection := o.preview(a.admin, nil)["connections"].([]any)[0].(object)
+		if connection["action"] == "use" {
+			return connection["connection_id"]
+		}
+		return connection["action"]
+	}
+	if got := chosen(); got != id {
+		t.Errorf("without a tunnel, it is %v", got)
+	}
+	a.exec(`UPDATE plotgres.connections SET ssh_host = 'Bastion.example.org', ssh_port = 2222, ssh_username = 'tunnel', ssh_host_key = 'ssh-ed25519 AAAA',
+		ssh_key_ciphertext = '\x00', ssh_key_key_id = 'none' WHERE id = $1`, id)
+	if got := chosen(); got != "create" {
+		t.Errorf("the one behind a tunnel is taken for another one: %v", got)
+	}
+	o.edit("/api/database", func(answer object) {
+		there := answer["data"].([]any)[0].(object)["details"].(object)
+		there["tunnel-enabled"], there["tunnel-host"], there["tunnel-port"] = true, "bastion.example.org", 2222
+	})
+	if got := chosen(); got != id {
+		t.Errorf("with the same tunnel, it is %v", got)
+	}
+}

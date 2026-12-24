@@ -2,12 +2,16 @@ package importing
 
 import (
 	"cmp"
+	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/richtext"
 )
 
 const gridColumns = 12
@@ -28,7 +32,6 @@ const mbAcross, mbDown = 0.5, 0.75
 func (r *mbReader) dashboard(m *mbDashboard) *foundDashboard {
 	d := &foundDashboard{item: item{ID: strconv.Itoa(m.ID), Name: m.Name, Description: m.Description}}
 	r.place(&d.item, m.CollectionID)
-	tabs := map[int]int{} // positions by identifier
 	slices.SortFunc(m.Tabs, func(a, b struct {
 		ID       int    `json:"id"`
 		Name     string `json:"name"`
@@ -36,8 +39,12 @@ func (r *mbReader) dashboard(m *mbDashboard) *foundDashboard {
 	}) int {
 		return cmp.Compare(a.Position, b.Position)
 	})
+	tabs := map[int]int{} // positions by identifier
 	for i, tab := range m.Tabs {
 		tabs[tab.ID] = i
+		if len(m.Tabs) > 1 && i < maxTabs { // A single one says nothing.
+			d.addTab(tab.Name)
+		}
 	}
 	tabOf := func(c mbDashcard) int {
 		if c.TabID == nil {
@@ -49,19 +56,23 @@ func (r *mbReader) dashboard(m *mbDashboard) *foundDashboard {
 	slices.SortStableFunc(cards, func(a, b mbDashcard) int {
 		return cmp.Or(cmp.Compare(tabOf(a), tabOf(b)), cmp.Compare(a.Row, b.Row), cmp.Compare(a.Col, b.Col), cmp.Compare(a.ID, b.ID))
 	})
-	if len(m.Tabs) > 1 {
-		d.approximate("Its tabs are one below the other, each with its name as a heading.", "")
+	if len(m.Tabs) > maxTabs {
+		d.approximate(fmt.Sprintf("It has more than %d tabs. The cards of the others are on the last one.", maxTabs), "Make a second dashboard for them.")
 	}
 	places := map[int]int{} // in d.Cards, by the identifier of the card
 	top, bottom, current := 0, 0, -1
 	for _, c := range cards {
-		if tab := tabOf(c); len(m.Tabs) > 1 && tab != current {
-			current, top = tab, bottom
-			d.Cards = append(d.Cards, foundCard{ID: "tab-" + strconv.Itoa(m.Tabs[tab].ID), Text: m.Tabs[tab].Name, Width: gridColumns, Height: 1, Y: top})
-			top++
-			bottom = top
+		if tab := tabOf(c); tab != current {
+			if current = tab; tab < maxTabs {
+				top, bottom = 0, 0
+			} else {
+				top = bottom
+			}
 		}
 		next := foundCard{ID: strconv.Itoa(c.ID), Parameters: map[string]string{}}
+		if len(d.Tabs) > 0 {
+			next.Tab = d.Tabs[min(current, maxTabs-1)]
+		}
 		scale(&next, c.Col, c.Row, c.SizeX, c.SizeY, mbAcross, mbDown)
 		next.Y += top
 		bottom = max(bottom, next.Y+next.Height)
@@ -128,14 +139,20 @@ func (r *mbReader) candidate(p mbParameter, cards []mbDashcard, places map[int]i
 func (r *mbReader) textCard(d *foundDashboard, c mbDashcard, next *foundCard) bool {
 	kind := c.Settings.under("virtual_card").text("display")
 	switch kind {
-	case "text", "heading":
-		next.Text = c.Settings.text("text")
+	case "text":
+		next.Text, next.Format = c.Settings.text("text"), dashboards.Markdown
+	case "heading": // It is not Markdown there.
+		if text := oneLine(c.Settings.text("text")); text != "" {
+			next.Text, next.Format = "## "+escaped(text), dashboards.Markdown
+		}
 	case "link":
 		link := c.Settings.under("link")
-		if next.Text = link.text("url"); next.Text == "" {
-			next.Text = link.under("entity").text("name")
-			d.approximate("A link to something in Metabase is only its name here.", "")
+		if url := strings.TrimSpace(link.text("url")); url != "" {
+			next.Text, next.Format = linkText(url)
+			break
 		}
+		next.Text, next.Format = link.under("entity").text("name"), dashboards.PlainText
+		d.approximate("A link to something in Metabase is only its name here.", "")
 	case "placeholder", "":
 		return false
 	default:
@@ -145,20 +162,61 @@ func (r *mbReader) textCard(d *foundDashboard, c mbDashcard, next *foundCard) bo
 	if strings.TrimSpace(next.Text) == "" {
 		return false
 	}
-	d.checkText(next)
+	d.checkText(next, Metabase)
 	return true
 }
 
 // checkText cuts a text that is too long, and says what is not shown.
-func (d *foundDashboard) checkText(c *foundCard) {
+func (d *foundDashboard) checkText(c *foundCard, product Product) {
 	if len([]rune(c.Text)) > 10_000 {
 		c.Text = cut(c.Text, 10_000)
 		d.approximate("A text is longer than 10,000 characters and was cut.", "")
 	}
-	if !showsMarkdown && strings.ContainsAny(c.Text, "*#[`|") {
-		d.approximate("Texts are shown as they were written, with the signs of Markdown.", "")
+	if c.Format != dashboards.Markdown {
+		return
+	}
+	if otherMarkdown.MatchString(c.Text) {
+		d.approximate("Some signs of a text are shown as they were written. Plotgres formats headings, lists, bold, italic, code and links.", "")
+	}
+	if ownLink.MatchString(c.Text) {
+		d.approximate(fmt.Sprintf("A text has a link without a host. It led to a page of %s, and leads to one of Plotgres here.", product.name()), "Write the whole address, or link the dashboard here.")
 	}
 }
 
-// showsMarkdown is whether text cards do.
-const showsMarkdown = false
+var (
+	// otherMarkdown is what Plotgres shows as it was written: tables, quotes, lines, blocks of code, pictures, HTML, and
+	// underscores or tildes around words.
+	otherMarkdown = regexp.MustCompile("(?m)^[ \\t]*(>|\\||```|~~~|-{3,}[ \\t]*$|\\*{3,}[ \\t]*$|_{3,}[ \\t]*$|\\+[ \\t])|!\\[|</?[a-zA-Z][^>\\n]*>|(^|[^\\pL\\pN_])__?[^\\s_]|~~")
+	ownLink       = regexp.MustCompile(`\]\(/`)
+	signs         = regexp.MustCompile("[\\\\*`\\[]")
+)
+
+// escaped is a text that means itself in Markdown.
+func escaped(text string) string { return signs.ReplaceAllString(text, `\$0`) }
+
+// linkText shows an address as a link, if Plotgres would open it.
+func linkText(address string) (string, dashboards.Format) {
+	text := "[" + escaped(address) + "](" + address + ")"
+	if !strings.HasPrefix(address, "/") {
+		if blocks := richtext.Parse(text); len(blocks) == 1 && len(blocks[0].Lines[0]) == 1 && blocks[0].Lines[0][0].Link == address {
+			return text, dashboards.Markdown
+		}
+	}
+	return address, dashboards.PlainText
+}
+
+// maxTabs is how many tabs a dashboard can have.
+const maxTabs = 20
+
+// addTab adds a tab. Cards name it, so each has a name of its own.
+func (d *foundDashboard) addTab(name string) {
+	name = cut(oneLine(name), 90)
+	if name == "" {
+		name = "Tab"
+	}
+	own := name
+	for i := 2; slices.Contains(d.Tabs, own); i++ {
+		own = fmt.Sprintf("%s (%d)", name, i)
+	}
+	d.Tabs = append(d.Tabs, own)
+}

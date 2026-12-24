@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -96,7 +97,9 @@ func TestMetabase(t *testing.T) {
 			if v := revenue.Visualization; v.Type != questions.Line || *v.XColumn != "day" || v.Series[0].Column != "revenue" || v.YTitle != "EUR" {
 				t.Errorf("the chart is %+v", v)
 			}
-			revenue.says(t, "goal line")
+			if goals := revenue.Visualization.Goals; len(goals) != 1 || *goals[0].Value != 500 {
+				t.Errorf("the goals are %+v", goals)
+			}
 			revenue.says(t, "Snippets")
 			if !slices.Equal(revenue.Folder, []string{"Sales"}) || revenue.Private != "" || revenue.Description != "Paid and open orders" {
 				t.Errorf("it is in %v, private %q", revenue.Folder, revenue.Private)
@@ -144,7 +147,12 @@ func TestMetabase(t *testing.T) {
 			if state := d.Filters[2]; state.Multiple || state.Choices == nil || state.Choices.ValueColumn != "status" {
 				t.Errorf("the state is %+v", state)
 			}
-			d.says(t, "tabs")
+			if !slices.Equal(d.Tabs, []string{"Money", "More"}) || d.Cards[0].Tab != "Money" || d.Cards[0].Text != "## Money" || d.Cards[len(d.Cards)-1].Tab != "More" {
+				t.Errorf("the tabs are %q with %+v", d.Tabs, d.Cards)
+			}
+			if i := slices.IndexFunc(d.Cards, func(c foundCard) bool { return strings.HasPrefix(c.Text, "**Note**") }); i < 0 || d.Cards[i].Format != dashboards.Markdown {
+				t.Errorf("the texts are %+v", d.Cards)
+			}
 			d.says(t, `"iframe"`)
 			d.says(t, `"Nothing"`)
 			acts := map[string]map[string]string{}
@@ -161,7 +169,7 @@ func TestMetabase(t *testing.T) {
 	}
 }
 
-// checkPlaces makes sure that no card covers another one.
+// checkPlaces makes sure that no card covers another one on its tab.
 func checkPlaces(t *testing.T, d *foundDashboard) {
 	t.Helper()
 	for i, a := range d.Cards {
@@ -169,7 +177,7 @@ func checkPlaces(t *testing.T, d *foundDashboard) {
 			t.Errorf("a card is at %+v", a)
 		}
 		for _, b := range d.Cards[:i] {
-			if a.X < b.X+b.Width && b.X < a.X+a.Width && a.Y < b.Y+b.Height && b.Y < a.Y+a.Height {
+			if a.Tab == b.Tab && a.X < b.X+b.Width && b.X < a.X+a.Width && a.Y < b.Y+b.Height && b.Y < a.Y+a.Height {
 				t.Errorf("these cover each other: %+v and %+v", a, b)
 			}
 		}
@@ -395,7 +403,7 @@ func TestChartsThatDoNotFit(t *testing.T) {
 	}
 	table := convert(mbCard{Display: "table", Settings: raw(`{"column_settings": {"[\"name\",\"cents\"]": {"scale": 0.01, "prefix": "x"}}}`)})
 	table.says(t, "multiplies")
-	table.says(t, "formats")
+	table.says(t, "The formats of some of its columns")
 	if v := convert(mbCard{Display: "scalar", Settings: raw(`{"scalar.field": "R&D", "column_settings": {"[\"name\",\"R&D\"]": {"number_style": "percent"}}}`)}).Visualization; v.NumberStyle != "percent" {
 		t.Errorf("the format is %+v", v)
 	}
