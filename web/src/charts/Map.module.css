@@ -46,6 +46,13 @@
   filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
 }
 
+/* Each picture covers the seam to the next one. Leaflet adds up the colours of both, which would show there. */
+.canvas[data-stretched] .tiles :global(img.leaflet-tile) {
+  width: 257px !important;
+  height: 257px !important;
+  mix-blend-mode: normal;
+}
+
 .tooltip.tooltip {
   max-width: 16rem;
   overflow: hidden;

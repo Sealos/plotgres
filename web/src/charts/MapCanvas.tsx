@@ -8,6 +8,7 @@ import { IconButton } from "../ui";
 import { decodePolyline } from "./geometry";
 import styles from "./Map.module.css";
 import { MapBackgroundContext, type Tiles } from "./mapBackground";
+import { MapMemoryContext } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
 import { colorReader } from "./readColors";
 
@@ -79,6 +80,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
   const moved = useRef(false);
   const theme = useTheme();
   const loadBackground = use(MapBackgroundContext);
+  const memory = use(MapMemoryContext);
   const [tiles, setTiles] = useState<Tiles | null>();
   const visible = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
   /** What the details go through: all places, or those under the pointer. */
@@ -111,10 +113,12 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       return;
     }
     const animate = !reducesMotion();
+    const kept = memory?.read();
+    moved.current = kept !== undefined;
     const created = L.map(element, {
       attributionControl: false,
-      center: [20, 0],
-      zoom: 1,
+      center: kept?.center ?? [20, 0],
+      zoom: kept?.zoom ?? 1,
       zoomSnap: 0.25,
       zoomDelta: 1,
       minZoom: 0,
@@ -137,7 +141,12 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     for (const name of ["wheel", "keydown", "dblclick", "touchmove"]) {
       element.addEventListener(name, move, { passive: true });
     }
-    element.querySelector(".leaflet-control-zoom")?.addEventListener("click", move);
+    // On the way down, because the buttons stop it there.
+    element.querySelector(".leaflet-control-zoom")?.addEventListener("click", move, { capture: true });
+    // Between whole levels, the pictures are stretched, and thin lines appear where they meet. See Map.module.css.
+    const noteZoom = () => { element.toggleAttribute("data-stretched", created.getZoom() % 1 !== 0); };
+    created.on("zoomend", noteZoom);
+    noteZoom();
     const observer = new ResizeObserver(() => {
       created.invalidateSize({ animate: false });
       if (!moved.current) {
@@ -147,10 +156,12 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     observer.observe(element);
     return () => {
       observer.disconnect();
+      const { lat, lng } = created.getCenter();
+      memory?.keep(moved.current ? { center: [lat, lng], zoom: created.getZoom() } : undefined);
       created.remove();
       map.current = undefined;
     };
-  }, []);
+  }, [memory]);
 
   useEffect(() => {
     let isGone = false;
@@ -271,7 +282,8 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
   // New data leaves the map where a person moved it, unless nothing of it would be seen.
   useEffect(() => {
     const element = map.current;
-    if (!moved.current || element?.getBounds().intersects(boundsOf(chart.places)) !== true) {
+    const bounds = boundsOf(chart.places);
+    if (!moved.current || (bounds.isValid() && element?.getBounds().intersects(bounds) !== true)) {
       fit();
     }
   }, [fit, chart]);
@@ -297,7 +309,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     <div className={styles.map} data-theme={theme}>
       <div ref={container} className={styles.canvas} role="application" aria-roledescription="map" aria-label={`${label}, ${places(visible.length)}. The arrow keys move the map, plus and minus zoom.`} />
       <div className={styles.tools}>
-        <IconButton icon="expand" label="Show all places" onClick={fit} />
+        <IconButton icon="show-all" label="Show all places" onClick={fit} />
         {/* It stays when it was pressed, so that the keyboard does not lose its place. */}
         {visible.length > 0 && <IconButton icon="chevron-right" label="Go through the places" onClick={() => { step(1, visible); }} />}
       </div>
