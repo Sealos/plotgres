@@ -121,6 +121,32 @@ test.describe("as an editor", () => {
     await expect(page.getByLabel(/^Country/)).toHaveValue("IT");
   });
 
+  test("a cell of a table and of a pivot table lead further on the page of a question", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const definition = { source: orders, joins: [customers], columns: [{ alias: "customers", column: "country" }, { alias: "orders", column: "status" }, { aggregate: "count" }] };
+    const pivot = await library.built(connection, definition, { name: unique("Orders by status"), visualization: { type: "pivot", x_column: "country", group_column: "status", series: [{ column: "count", label: "" }] } });
+    const [, expected = ""] = (await library.export(connection, "select count(*) from orders join customers on customers.id = customer_id where country = 'IT' and status = 'returned'")).trim().split("\n");
+    await page.goto(`/questions/${pivot.id}`);
+    await page.getByRole("button", { name: `IT, returned: ${expected}. Go deeper` }).click();
+    const menu = page.getByRole("menu", { name: "Next steps for IT, returned" });
+    await expect(menu.getByRole("menuitem", { name: "Only IT" })).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Show the rows behind it" }).click();
+    const rows = page.getByRole("dialog", { name: "The rows behind IT, returned" });
+    await expect(rows.getByText(new RegExp(`^${expected} rows, `))).toBeVisible();
+    await rows.getByRole("button", { name: "Close" }).last().click();
+
+    await page.getByRole("tab", { name: "Table" }).click();
+    await page.getByRole("gridcell", { name: "returned", exact: true }).first().click();
+    await expect(page.getByRole("menu", { name: /^Next steps/ })).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog", { name: "status" }).getByRole("button", { name: "Go deeper" }).click();
+    await page.getByRole("menuitem", { name: "Only returned" }).click();
+    await expect(page).toHaveURL(/\/questions\/build\?/);
+    // The new question has the pivot table too, with a single column.
+    await expect(page.getByRole("columnheader", { name: "returned", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "delivered", exact: true })).toHaveCount(0);
+  });
+
   test("a phone has the menu at the lower edge", async ({ page, library }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { dashboard } = await sales(library);

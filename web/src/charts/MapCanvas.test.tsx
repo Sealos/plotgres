@@ -8,6 +8,7 @@ import { askOnce, MapBackgroundContext, readMakers } from "./mapBackground";
 import MapCanvas from "./MapCanvas";
 import { MapMemoryContext, rememberMaps } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
+import { PartContext } from "./part";
 
 const chart: MapChart = { type: "map", places: [], series: [], describe: () => [], partOf: () => ({ result: resultFromColumns([], []), rows: [], places: [] }) };
 const show = () => <MapCanvas chart={chart} hidden={new Set()} label="Stores" />;
@@ -80,4 +81,23 @@ it("does not look like the full screen where it shows all places", () => {
   const pathOf = (element: Element) => element.querySelector("path")?.getAttribute("d");
   const { container } = render(<Icon name="expand" />);
   expect(pathOf(screen.getByRole("button", { name: "Show all places" }))).not.toBe(pathOf(container));
+});
+
+it("goes on from the details of a place, and not from pressing the map", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => undefined }) as never);
+  const result = resultFromColumns([{ name: "city", type: "text" }], [["Rome", "Oslo"]]);
+  const cities: MapChart = {
+    ...chart, places: [placeAt(41, 12), placeAt(60, 11)].map((place, row) => ({ ...place, row })),
+    describe: ({ row }) => [{ label: "City", value: result.value(row, 0) ?? "" }], partOf: ({ row }) => ({ result, rows: [row], places: [] }),
+  };
+  const choose = vi.fn();
+  render(
+    <MapBackgroundContext value={() => Promise.resolve(null)}>
+      <PartContext value={{ choose, action: "Go deeper", isChosen: true }}><MapCanvas chart={cities} hidden={new Set()} label="Cities" /></PartContext>
+    </MapBackgroundContext>,
+  );
+  expect(screen.queryByRole("button", { name: "Go deeper" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go through the places" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Go deeper" }));
+  expect(choose.mock.calls[0]?.[0]).toEqual({ result, rows: [0], places: [], label: "Rome" });
 });

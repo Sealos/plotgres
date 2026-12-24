@@ -112,6 +112,9 @@ func countKind(steps []Step, kind StepKind) (count int) {
 	return count
 }
 
+// isSingle reports whether the part has one value of the column, or only the group without one.
+func (g PartGroup) isSingle() bool { return len(g.Values) == 0 || len(g.Values) == 1 && !g.Empty }
+
 var finerBuckets = map[TimeBucket]TimeBucket{Year: Month, Quarter: Month, Month: Day, Week: Day, Day: Hour}
 
 // finer shows the only period of the part in shorter ones. Groups that the part does not fix stay.
@@ -125,7 +128,7 @@ func (b *compiler) finer(d Definition, part Part, g PartGroup) (Step, bool) {
 	next := Column{Field: c.Field, TimeBucket: bucket}
 	var kept []Column
 	for i, other := range d.Columns {
-		isFixed := slices.ContainsFunc(part.Groups, func(g PartGroup) bool { return g.Column == i && len(g.Values) <= 1 && !(g.Empty && len(g.Values) == 1) })
+		isFixed := slices.ContainsFunc(part.Groups, func(g PartGroup) bool { return g.Column == i && g.isSingle() })
 		if other.Aggregate == "" && i != g.Column && !isFixed {
 			kept = append(kept, other)
 		}
@@ -152,7 +155,7 @@ func (d Definition) regrouped(first Column, others []Column) Definition {
 			c.WindowFunction, c.Label = "", ""
 		}
 		isThere := slices.ContainsFunc(columns, func(other Column) bool {
-			return other.Aggregate == c.Aggregate && other.WindowFunction == c.WindowFunction && other.Field.same(c.Field)
+			return other.Aggregate == c.Aggregate && other.WindowFunction == c.WindowFunction && other.same(c.Field)
 		})
 		if !isThere {
 			columns = append(columns, c)
@@ -191,8 +194,8 @@ func (b *compiler) others(d Definition) []Field {
 		for _, c := range t.Columns {
 			field := Field{Alias: alias, Column: c.Name}
 			isKey := func(key []string) bool { return slices.Contains(key, c.Name) }
-			isUsed := slices.ContainsFunc(d.Columns, func(other Column) bool { return other.Aggregate == "" && other.Field.same(field) }) ||
-				slices.ContainsFunc(d.Filters, func(f Filter) bool { return f.Operator == Equals && f.Field.same(field) })
+			isUsed := slices.ContainsFunc(d.Columns, func(other Column) bool { return other.Aggregate == "" && other.same(field) }) ||
+				slices.ContainsFunc(d.Filters, func(f Filter) bool { return f.Operator == Equals && f.same(field) })
 			if isUsed || isKey(t.PrimaryKey) || slices.ContainsFunc(t.Unique, isKey) || slices.ContainsFunc(t.ForeignKeys, func(k catalog.ForeignKey) bool { return isKey(k.Columns) }) {
 				continue
 			}
@@ -236,7 +239,9 @@ func (b *compiler) needOf(c Column, g PartGroup) (need, bool) {
 	if c.EachElement {
 		e, _ = b.field("columns", c.Field)
 	}
-	filter := func(operator Operator, operands ...string) Filter { return Filter{Field: c.Field, Operator: operator, Operands: operands} }
+	filter := func(operator Operator, operands ...string) Filter {
+		return Filter{Field: c.Field, Operator: operator, Operands: operands}
+	}
 	n := need{}
 	switch {
 	case c.TimeBucket == Hour:
@@ -375,7 +380,7 @@ func (d Definition) narrowed(needed []need) (Definition, bool) {
 		for _, f := range n.filters {
 			f.Group = group
 			isThere := group == 0 && slices.ContainsFunc(filters, func(other Filter) bool {
-				return other.Group == 0 && other.Parameter == "" && other.Operator == f.Operator && other.Field.same(f.Field) && slices.Equal(other.Operands, f.Operands)
+				return other.Group == 0 && other.Parameter == "" && other.Operator == f.Operator && other.same(f.Field) && slices.Equal(other.Operands, f.Operands)
 			})
 			if !isThere {
 				filters = append(filters, f)
@@ -387,4 +392,6 @@ func (d Definition) narrowed(needed []need) (Definition, bool) {
 }
 
 // String names a step.
-func (s Step) String() string { return strings.TrimSpace(string(s.Kind) + " " + string(s.TimeBucket) + s.SplitBy) }
+func (s Step) String() string {
+	return strings.TrimSpace(string(s.Kind) + " " + string(s.TimeBucket) + s.SplitBy)
+}
