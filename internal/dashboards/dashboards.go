@@ -102,20 +102,34 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 	return found, nil
 }
 
-// List returns the dashboards that belong into the lists of a user.
+// List returns all dashboards that belong into the lists of a user.
 func (s *Service) List(ctx context.Context, user server.User) ([]Summary, error) {
 	return selectSummaries(ctx, s.db, library.Listed("d", "$1"), user.ID)
 }
 
+// ListOnly returns those of them that have one of the identifiers.
+func ListOnly(ctx context.Context, db access.DB, user server.User, ids []string) ([]Summary, error) {
+	return selectSummaries(ctx, db, library.Listed("d", "$1")+" AND d.id = ANY ($2)", user.ID, ids)
+}
+
+// list answers with the first dashboards, and whether there are more. Those are in the pages of /api/library/items.
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	found, err := s.List(r.Context(), server.CurrentUser(r.Context()))
+	ctx, user := r.Context(), server.CurrentUser(r.Context())
+	// The condition also limits how many there are.
+	first := library.Listed("d", "$1") + ` AND d.id IN (SELECT d.id FROM plotgres.dashboards d WHERE ` + library.Listed("d", "$1") + ` ORDER BY lower(d.name), d.id LIMIT $2)`
+	found, err := selectSummaries(ctx, s.db, first, user.ID, library.FirstPage+1)
+	var rest library.Rest
+	if err == nil {
+		found, rest, err = library.CutFirstPage(ctx, s.db, user, nil, library.Dashboard, found)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, struct {
+	server.WriteUnlessKnown(w, r, struct {
 		Dashboards []Summary `json:"dashboards"`
-	}{found})
+		library.Rest
+	}{found, rest})
 }
 
 // open returns a dashboard as this user may see it. tx must be a snapshot, or have

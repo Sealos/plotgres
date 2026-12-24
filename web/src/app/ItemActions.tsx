@@ -6,8 +6,10 @@ import { useSession } from "../session/session";
 import type { Role } from "../shell/navigation";
 import { IconButton, Menu, MenuItem, useToast } from "../ui";
 import { usePageNavigate } from "./late";
-import { isQuestion, type LibraryItem, useLibrary } from "./library";
+import { isQuestion, type LibraryItem } from "./library";
 import { type Chosen, chosenFrom, referTo, useReloadLibrary } from "./moving";
+import { useNamed } from "./pages";
+import { recentKey } from "./recent";
 
 // Few visits need one of them.
 const ItemDialogs = lazy(async () => ({ default: (await import("../library/ItemDialogs")).ItemDialogs }));
@@ -42,10 +44,13 @@ interface FilingItemsProps {
 /** The part of a menu about how the library files something, also for the menu of its own page. */
 export function FilingItems({ item, canChange, onAct }: FilingItemsProps) {
   const { api, user } = useSession();
-  const library = useLibrary();
   const reload = useReloadLibrary();
   const toast = useToast();
-  const listed = (item.kind === "question" ? library?.questions.data?.questions : library?.dashboards.data?.dashboards)?.find(({ id }) => id === item.id);
+  const key = recentKey(item.kind === "question" ? "questions" : "dashboards", item.id);
+  // A line of a list knows it. Each has this menu, so none may ask for itself.
+  const isKnown = item.favourite !== undefined;
+  const known = useNamed(isKnown ? [] : [key])(key);
+  const listed = isKnown ? item : known;
   const isFavourite = listed?.favourite === true;
   const mark = async () => {
     try {
@@ -58,7 +63,7 @@ export function FilingItems({ item, canChange, onAct }: FilingItemsProps) {
   return (
     <>
       <MenuItem onSelect={() => { onAct("details", [item]); }}>Details</MenuItem>
-      {listed !== undefined && <MenuItem onSelect={() => { void mark(); }}>{isFavourite ? "Remove from favourites" : "Add to favourites"}</MenuItem>}
+      {listed != null && <MenuItem onSelect={() => { void mark(); }}>{isFavourite ? "Remove from favourites" : "Add to favourites"}</MenuItem>}
       {canChange && item.kind === "dashboard" && <MenuItem onSelect={() => { onAct("copy", [item]); }}>Make a copy</MenuItem>}
       {canChange && <MenuItem onSelect={() => { onAct("move", [item]); }}>Move to a folder</MenuItem>}
       {canChange && (item.owner.id === user.id || user.role === "administrator") && <MenuItem onSelect={() => { onAct("transfer", [item]); }}>Give to someone else</MenuItem>}

@@ -10,109 +10,132 @@ import (
 	"github.com/Sealos/plotgres/internal/builder"
 )
 
+// definitions are those of built questions, by the identifiers of the questions.
+type definitions map[string]*builder.Definition
+
+// of returns the definition of a question that is a built one.
+func (d definitions) of(id string) (*builder.Definition, error) {
+	if found, ok := d[id]; ok {
+		return found, nil
+	}
+	return nil, fmt.Errorf("find definition: %w", pgx.ErrNoRows)
+}
+
 // findDefinition reads the definition of a built question from its tables. The
 // parameters are those of the question.
 func findDefinition(ctx context.Context, db access.DB, id string) (*builder.Definition, error) {
-	d, err := readDefinition(ctx, db, id)
-	if err != nil {
+	batch := &pgx.Batch{}
+	found := queueDefinitions(batch, onlyThese, id)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
 		return nil, fmt.Errorf("find definition: %w", err)
 	}
-	return d, nil
+	return found.of(id)
 }
 
-func readDefinition(ctx context.Context, db access.DB, id string) (*builder.Definition, error) {
-	d := &builder.Definition{Joins: []builder.Join{}, Formulas: []builder.Formula{}, Columns: []builder.Column{}, Filters: []builder.Filter{}, Sorts: []builder.Sort{}}
-	rows, _ := db.Query(ctx, `
-		SELECT alias, coalesce(schema_name, ''), coalesce(table_name, ''), coalesce(source_question_id::text, ''), coalesce(row_limit, 0), fill_periods, match_any FROM plotgres.builder_sources WHERE question_id = $1`, id)
-	_, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		return struct{}{}, row.Scan(&d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.Source.QuestionID, &d.RowLimit, &d.FillPeriods, &d.MatchAny)
+// queueDefinitions reads in a batch the definitions of those of the questions that are built ones. They are in the
+// result once the batch was read.
+func queueDefinitions(batch *pgx.Batch, which reach, ids ...string) definitions {
+	found := definitions{}
+	batch.Queue(`
+		SELECT question_id::text, alias, coalesce(schema_name, ''), coalesce(table_name, ''), coalesce(source_question_id::text, ''), coalesce(row_limit, 0), fill_periods, match_any
+		FROM plotgres.builder_sources WHERE question_id = ANY (`+string(which)+`)`, ids).Query(func(rows pgx.Rows) error {
+		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+			var id string
+			d := &builder.Definition{Joins: []builder.Join{}, Formulas: []builder.Formula{}, Columns: []builder.Column{}, Filters: []builder.Filter{}, Sorts: []builder.Sort{}}
+			err := row.Scan(&id, &d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.Source.QuestionID, &d.RowLimit, &d.FillPeriods, &d.MatchAny)
+			found[id] = d
+			return struct{}{}, err
+		})
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	rows, _ = db.Query(ctx, `
-		SELECT j.type, j.left_alias, j.alias, j.schema_name, j.table_name,
+	queueList(batch, found, `
+		SELECT j.question_id::text, j.type, j.left_alias, j.alias, j.schema_name, j.table_name,
 			array_agg(c.left_column ORDER BY c.position), array_agg(c.right_column ORDER BY c.position)
 		FROM plotgres.builder_joins j
 		JOIN plotgres.builder_join_columns c ON c.question_id = j.question_id AND c.join_position = j.position
-		WHERE j.question_id = $1 GROUP BY j.question_id, j.position ORDER BY j.position`, id)
-	d.Joins, err = pgx.AppendRows(d.Joins, rows, func(row pgx.CollectableRow) (j builder.Join, err error) {
-		err = row.Scan(&j.Type, &j.LeftAlias, &j.Alias, &j.Schema, &j.Table, &j.LeftColumns, &j.RightColumns)
-		return j, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	if d.Formulas, err = readFormulas(ctx, db, id); err != nil {
-		return nil, err
-	}
-
-	rows, _ = db.Query(ctx, `
-		SELECT coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(json_type, ''), coalesce(time_bucket, ''),
+		WHERE j.question_id = ANY (`+string(which)+`) GROUP BY j.question_id, j.position ORDER BY j.question_id, j.position`, ids,
+		func(d *builder.Definition) *[]builder.Join { return &d.Joins }, func(j *builder.Join) []any {
+			return []any{&j.Type, &j.LeftAlias, &j.Alias, &j.Schema, &j.Table, &j.LeftColumns, &j.RightColumns}
+		})
+	queueFormulas(batch, found, which, ids)
+	queueList(batch, found, `
+		SELECT question_id::text, coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(json_type, ''), coalesce(time_bucket, ''),
 			coalesce(aggregate, ''), coalesce(window_function, ''), coalesce(label, ''),
 			json_lenient, each_element, coalesce(formula_name, '')
-		FROM plotgres.builder_columns WHERE question_id = $1 ORDER BY position`, id)
-	d.Columns, err = pgx.AppendRows(d.Columns, rows, func(row pgx.CollectableRow) (c builder.Column, err error) {
-		err = row.Scan(&c.Alias, &c.Column, &c.JSONPath, &c.JSONType, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label, &c.JSONLenient, &c.EachElement, &c.Formula)
-		return c, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	rows, _ = db.Query(ctx, `
-		SELECT coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(json_type, ''), operator, coalesce(parameter_name, ''), json_lenient,
+		FROM plotgres.builder_columns WHERE question_id = ANY (`+string(which)+`) ORDER BY question_id, position`, ids,
+		func(d *builder.Definition) *[]builder.Column { return &d.Columns }, func(c *builder.Column) []any {
+			return []any{&c.Alias, &c.Column, &c.JSONPath, &c.JSONType, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label, &c.JSONLenient, &c.EachElement, &c.Formula}
+		})
+	queueList(batch, found, `
+		SELECT question_id::text, coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(json_type, ''), operator, coalesce(parameter_name, ''), json_lenient,
 			coalesce(formula_name, ''), coalesce(group_number, 0),
 			ARRAY(SELECT o.value FROM plotgres.builder_filter_operands o
 				WHERE o.question_id = f.question_id AND o.filter_position = f.position ORDER BY o.position)
-		FROM plotgres.builder_filters f WHERE question_id = $1 ORDER BY position`, id)
-	d.Filters, err = pgx.AppendRows(d.Filters, rows, func(row pgx.CollectableRow) (f builder.Filter, err error) {
-		err = row.Scan(&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.JSONLenient, &f.Formula, &f.Group, &f.Operands)
-		return f, err
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	rows, _ = db.Query(ctx, `
-		SELECT column_position - 1, descending FROM plotgres.builder_sorts WHERE question_id = $1 ORDER BY position`, id)
-	d.Sorts, err = pgx.AppendRows(d.Sorts, rows, func(row pgx.CollectableRow) (s builder.Sort, err error) {
-		err = row.Scan(&s.Column, &s.Descending)
-		return s, err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return d, nil
+		FROM plotgres.builder_filters f WHERE question_id = ANY (`+string(which)+`) ORDER BY question_id, position`, ids,
+		func(d *builder.Definition) *[]builder.Filter { return &d.Filters }, func(f *builder.Filter) []any {
+			return []any{&f.Alias, &f.Column, &f.JSONPath, &f.JSONType, &f.Operator, &f.Parameter, &f.JSONLenient, &f.Formula, &f.Group, &f.Operands}
+		})
+	queueList(batch, found, `
+		SELECT question_id::text, column_position - 1, descending
+		FROM plotgres.builder_sorts WHERE question_id = ANY (`+string(which)+`) ORDER BY question_id, position`, ids,
+		func(d *builder.Definition) *[]builder.Sort { return &d.Sorts }, func(s *builder.Sort) []any {
+			return []any{&s.Column, &s.Descending}
+		})
+	return found
 }
 
-func readFormulas(ctx context.Context, db access.DB, id string) ([]builder.Formula, error) {
-	formulas := []builder.Formula{}
-	rows, _ := db.Query(ctx, `
-		SELECT f.position, f.name, coalesce(o.operator, ''), coalesce(o.source_alias, ''), coalesce(o.column_name, ''), o.json_path, coalesce(o.json_type, ''), o.json_lenient,
+// queueList reads a part of definitions into a list of each. The first column is the question.
+func queueList[T any](batch *pgx.Batch, into definitions, sql string, ids []string, list func(*builder.Definition) *[]T, fields func(*T) []any) {
+	batch.Queue(sql, ids).Query(func(rows pgx.Rows) error {
+		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+			var (
+				id   string
+				item T
+			)
+			err := row.Scan(append([]any{&id}, fields(&item)...)...)
+			if d, ok := into[id]; ok { // Otherwise it was created since the first statement.
+				all := list(d)
+				*all = append(*all, item)
+			}
+			return struct{}{}, err
+		})
+		return err
+	})
+}
+
+func queueFormulas(batch *pgx.Batch, into definitions, which reach, ids []string) {
+	batch.Queue(`
+		SELECT f.question_id::text, f.position, f.name, coalesce(o.operator, ''), coalesce(o.source_alias, ''), coalesce(o.column_name, ''), o.json_path, coalesce(o.json_type, ''), o.json_lenient,
 			coalesce(o.formula_name, ''), coalesce(o.number, ''), o.empty_as_zero
 		FROM plotgres.builder_formulas f
 		JOIN plotgres.builder_formula_operands o ON o.question_id = f.question_id AND o.formula_position = f.position
-		WHERE f.question_id = $1 ORDER BY f.position, o.position`, id)
-	last := 0
-	_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		var (
+		WHERE f.question_id = ANY (`+string(which)+`) ORDER BY f.question_id, f.position, o.position`, ids).Query(func(rows pgx.Rows) error {
+		type key struct {
+			question string
 			position int
-			name     string
-			o        builder.FormulaOperand
-		)
-		err := row.Scan(&position, &name, &o.Operator, &o.Alias, &o.Column, &o.JSONPath, &o.JSONType, &o.JSONLenient, &o.Formula, &o.Number, &o.EmptyAsZero)
-		if position != last {
-			last = position
-			formulas = append(formulas, builder.Formula{Name: name})
 		}
-		formula := &formulas[len(formulas)-1]
-		formula.Operands = append(formula.Operands, o)
-		return struct{}{}, err
+		var last key
+		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
+			var (
+				at   key
+				name string
+				o    builder.FormulaOperand
+			)
+			err := row.Scan(&at.question, &at.position, &name, &o.Operator, &o.Alias, &o.Column, &o.JSONPath, &o.JSONType, &o.JSONLenient, &o.Formula, &o.Number, &o.EmptyAsZero)
+			d, ok := into[at.question]
+			if err != nil || !ok {
+				return struct{}{}, err
+			}
+			if at != last {
+				last = at
+				d.Formulas = append(d.Formulas, builder.Formula{Name: name})
+			}
+			formula := &d.Formulas[len(d.Formulas)-1]
+			formula.Operands = append(formula.Operands, o)
+			return struct{}{}, nil
+		})
+		return err
 	})
-	return formulas, err
 }
 
 // Headings returns those of the columns of built questions. Others have none.

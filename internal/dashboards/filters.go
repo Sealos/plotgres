@@ -246,20 +246,32 @@ func (f filter) feedsInto(p parameters.Parameter) bool {
 }
 
 func findFilters(ctx context.Context, db access.DB, dashboardID string) ([]filter, error) {
-	rows, _ := db.Query(ctx, `
-		SELECT id, name, label, type, default_value, multiple, default_values FROM plotgres.dashboard_filters
-		WHERE dashboard_id = $1 ORDER BY position, name`, dashboardID)
-	filters, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
-		return f, row.Scan(&f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues)
-	})
-	if err != nil {
+	batch := &pgx.Batch{}
+	found := queueFindFilters(batch, dashboardID)
+	if err := db.SendBatch(ctx, batch).Close(); err != nil {
 		return nil, fmt.Errorf("find filters: %w", err)
 	}
-	lists, err := choices.OfDashboard(ctx, db, dashboardID)
-	for i, f := range filters {
-		filters[i].Choices = lists[choices.Key{FilterID: f.ID}]
+	return found(), nil
+}
+
+// queueFindFilters is findFilters in a batch. The function that it returns is for after the batch.
+func queueFindFilters(batch *pgx.Batch, dashboardID string) func() []filter {
+	var filters []filter
+	batch.Queue(`
+		SELECT id, name, label, type, default_value, multiple, default_values FROM plotgres.dashboard_filters
+		WHERE dashboard_id = $1 ORDER BY position, name`, dashboardID).Query(func(rows pgx.Rows) (err error) {
+		filters, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (f filter, err error) {
+			return f, row.Scan(&f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues)
+		})
+		return err
+	})
+	lists := choices.QueueOfDashboard(batch, dashboardID)
+	return func() []filter {
+		for i, f := range filters {
+			filters[i].Choices = lists[choices.Key{FilterID: f.ID}]
+		}
+		return filters
 	}
-	return filters, err
 }
 
 // feeds has the filter of each parameter of a card that has one, by its ID.
@@ -745,8 +757,9 @@ func IsWrittenDefault(ctx context.Context, db access.DB, user server.User, quest
 // CardQuery is what a card runs.
 type CardQuery struct {
 	QuestionID, connectionID string
-	// fed has the filter of each parameter that has one.
-	fed map[string]filter
+	// fed has the filter of each parameter that has one, and filters are all of the dashboard.
+	fed     map[string]filter
+	filters []filter
 }
 
 // CardToRun returns the question of a card and its filters, or access.ErrNotFound. version
@@ -755,59 +768,63 @@ type CardQuery struct {
 // the screen. The caller checks the user's access to the question.
 func CardToRun(ctx context.Context, tx pgx.Tx, user server.User, dashboardID, cardID string, version *int) (CardQuery, error) {
 	card := CardQuery{fed: map[string]filter{}}
-	if err := library.RequireDashboard(ctx, tx, user, dashboardID); err != nil {
+	var (
+		current                  int
+		found                    bool
+		questionID, connectionID *string
+		feeding                  = feeds{}
+	)
+	batch := &pgx.Batch{}
+	batch.Queue(`
+		SELECT d.version, q.id::text, q.connection_id::text
+		FROM plotgres.dashboards d LEFT JOIN plotgres.cards c ON c.id = $1 AND c.dashboard_id = d.id LEFT JOIN plotgres.questions q ON q.id = c.question_id
+		WHERE d.id = $2`, cardID, dashboardID).Query(func(rows pgx.Rows) error {
+		_, err := pgx.ForEachRow(rows, []any{&current, &questionID, &connectionID}, func() error {
+			found = true
+			return nil
+		})
+		return err
+	})
+	batch.Queue(`
+		SELECT parameter_name, filter_id::text FROM plotgres.filter_mappings WHERE card_id = $1`, cardID).Query(func(rows pgx.Rows) error {
+		var parameter, filterID string
+		_, err := pgx.ForEachRow(rows, []any{&parameter, &filterID}, func() error {
+			feeding[parameter] = filterID
+			return nil
+		})
+		return err
+	})
+	filters := queueFindFilters(batch, dashboardID)
+	allowed := library.QueueRequireDashboard(batch, user, dashboardID) // Last, see access.Recheck.Now.
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return card, fmt.Errorf("find a card: %w", err)
+	}
+	// Everything was read at once, and counts only in this order: nobody hears of a version or a card of a dashboard
+	// that they may not see.
+	if err := allowed(); err != nil {
 		return card, err
 	}
-	var current int
-	err := tx.QueryRow(ctx, "SELECT version FROM plotgres.dashboards WHERE id = $1", dashboardID).Scan(&current)
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	case !found:
 		return card, access.ErrNotFound
-	case err != nil:
-		return card, fmt.Errorf("find the version of a dashboard: %w", err)
 	case version != nil && *version != current:
 		return card, ErrVersionConflict
-	}
-	err = tx.QueryRow(ctx, `
-		SELECT q.id::text, q.connection_id::text FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id
-		WHERE c.id = $1 AND c.dashboard_id = $2`, cardID, dashboardID).Scan(&card.QuestionID, &card.connectionID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	case questionID == nil || connectionID == nil:
 		return card, access.ErrNotFound
 	}
-	if err != nil {
-		return card, fmt.Errorf("find the question of a card: %w", err)
+	card.QuestionID, card.connectionID = *questionID, *connectionID
+	card.filters = filters()
+	for parameter, filterID := range feeding {
+		if f, ok := withID(card.filters, filterID); ok {
+			card.fed[parameter] = f
+		}
 	}
-
-	rows, _ := tx.Query(ctx, `
-		SELECT m.parameter_name, f.id, f.name, f.label, f.type, f.default_value, f.multiple, f.default_values
-		FROM plotgres.filter_mappings m
-		JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
-		WHERE m.card_id = $1`, cardID)
-	var (
-		parameter string
-		f         filter
-	)
-	_, err = pgx.ForEachRow(rows, []any{&parameter, &f.ID, &f.Name, &f.Label, &f.Type, &f.DefaultValue, &f.Multiple, &f.DefaultValues}, func() error {
-		card.fed[parameter] = f
-		return nil
-	})
-	if err != nil {
-		return card, fmt.Errorf("find the filters of a card: %w", err)
-	}
-	if len(card.fed) == 0 {
-		return card, nil
-	}
-	lists, err := choices.OfDashboard(ctx, tx, dashboardID)
-	for parameter, f := range card.fed {
-		f.Choices = lists[choices.Key{FilterID: f.ID}]
-		card.fed[parameter] = f
-	}
-	return card, err
+	return card, nil
 }
 
 // Listed returns the filters of the card that take only what is in their lists, together with all
 // others that a person may know of, whose values such a list can depend on.
-func (c CardQuery) Listed(ctx context.Context, tx pgx.Tx, dashboardID string) ([]parameters.Parameter, error) {
+func (c CardQuery) Listed() []parameters.Parameter {
 	var strict []string
 	for _, f := range c.fed {
 		if f.Choices.IsStrict() {
@@ -815,12 +832,9 @@ func (c CardQuery) Listed(ctx context.Context, tx pgx.Tx, dashboardID string) ([
 		}
 	}
 	if len(strict) == 0 {
-		return nil, nil
+		return nil
 	}
-	filters, err := findFilters(ctx, tx, dashboardID)
-	if err != nil {
-		return nil, err
-	}
+	filters := slices.Clone(c.filters)
 	for i, f := range filters {
 		if !slices.Contains(strict, f.ID) {
 			filters[i].Choices = nil
@@ -830,7 +844,7 @@ func (c CardQuery) Listed(ctx context.Context, tx pgx.Tx, dashboardID string) ([
 			filters[i].DefaultValue, filters[i].DefaultValues = nil, nil
 		}
 	}
-	return declared(filters), nil
+	return declared(filters)
 }
 
 // Given are the values as those of parameters, without those that are empty.

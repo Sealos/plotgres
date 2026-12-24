@@ -1,20 +1,20 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, use, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { QuestionKind, QuestionSummary } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
 import { ItemMenu, useItemActions } from "../app/ItemActions";
-import { fits, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
+import { FacetsContext, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
-import { groupByRecent, readRecent } from "../app/recent";
+import { MoreItems } from "../app/MoreItems";
+import { useFiltered } from "../app/pages";
+import { readRecent } from "../app/recent";
 import { ResourceView } from "../app/ResourceView";
 import { PrivateMark, RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
-import { matches } from "../app/search";
 import { Tags } from "../app/Tags";
 import { TimeAgo } from "../app/TimeAgo";
-import { useFound } from "../app/useFound";
 import { useListSearch } from "../app/useListSearch";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { hasDrafts } from "../session/drafts";
@@ -37,7 +37,6 @@ export function QuestionsPage() {
   const { data: connections } = useConnections();
   const { folders } = useFolders();
   const [search, setSearch] = useListSearch();
-  const byServer = useFound(search);
   const { act, dialogs } = useItemActions();
   const can = (kind: QuestionKind) => connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
   // Who may write SQL may also build.
@@ -49,10 +48,8 @@ export function QuestionsPage() {
   const [marked, setMarked] = useState<string>();
 
   const [recent] = useState(() => readRecent(user.id));
-  const all = questions.data?.questions ?? [];
-  const differs = (idOf: (question: QuestionSummary) => string) => new Set(all.map(idOf)).size > 1;
-
-  const hasTags = all.some(({ tags }) => tags.length > 0);
+  const offered = use(FacetsContext);
+  const listed = useFiltered("questions", facets, folders, search, recent);
 
   const columns: ListColumn<QuestionSummary>[] = [
     {
@@ -64,9 +61,9 @@ export function QuestionsPage() {
     // The preview has these too.
     ...(hasPreview ? [] : [{ header: "Shown as", cell: ({ visualization_type }: QuestionSummary) => visualizationNames[visualization_type], wideOnly: true }]),
     // What is the same for all of them tells nothing.
-    ...(differs(({ connection }) => connection.id) ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }] : []),
-    ...(!hasPreview && differs(({ created_by }) => created_by.id) ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true }] : []),
-    ...(hasTags ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
+    ...((offered?.connections.length ?? 0) > 1 ? [{ header: "Connection", cell: ({ connection }: QuestionSummary) => connection.name, wideOnly: true }] : []),
+    ...(!hasPreview && (offered?.authors.length ?? 0) > 1 ? [{ header: "Author", cell: ({ created_by }: QuestionSummary) => created_by.name, wideOnly: true }] : []),
+    ...((offered?.tags.length ?? 0) > 0 ? [{ header: "Tags", cell: ({ tags }: QuestionSummary) => <Tags tags={tags} />, wideOnly: true }] : []),
     { header: "Last change", cell: ({ updated_at }) => <TimeAgo time={updated_at} />, wideOnly: true },
   ];
   columns.push({
@@ -93,8 +90,8 @@ export function QuestionsPage() {
           <SearchField label="Search questions" value={search} onChange={setSearch} />
         )}
       </PageHeader>
-      {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions listed={questions.data.questions} /></Suspense>}
-      {!wide && <PhoneFilters items={questions.data?.questions ?? []} folders={folders} address={params} />}
+      {questions.data !== undefined && hasDrafts() && <Suspense><UnlistedQuestions /></Suspense>}
+      {!wide && <PhoneFilters offered={offered} folders={folders} address={params} />}
       <ActiveFilters facets={facets} folders={folders} address={params} />
       <ResourceView resource={questions} loading="Loading the questions" failed="The questions could not be loaded">
         {({ questions: items }) => {
@@ -110,13 +107,16 @@ export function QuestionsPage() {
               </EmptyState>
             );
           }
-          const found = items.filter((item) => fits(item, facets, folders) && (matches(search, item.name, item.description, ...item.tags, item.connection.name) || byServer.has(item.id)));
+          const { items: found, groups } = listed;
+          if (found === undefined) {
+            return <MoreItems list={listed} failed="The questions could not be loaded" />;
+          }
           if (found.length === 0) {
             return <EmptyState title="Nothing found">No question fits the search and the filters.</EmptyState>;
           }
-          const groups = groupByRecent(found, "questions", recent);
-          const shown = found.find(({ id }) => id === marked) ?? groups?.[0]?.items[0] ?? found[0];
+          const shown = [...(groups?.[0]?.items ?? []), ...found].find(({ id }) => id === marked) ?? groups?.[0]?.items[0] ?? found[0];
           const list = (
+            <>
             <ListTable
               label="Questions"
               items={found}
@@ -124,8 +124,11 @@ export function QuestionsPage() {
               keyOf={({ id }) => id}
               columns={columns}
               edge
+              onEnd={listed.onEnd}
               {...(hasPreview ? { marked: shown?.id, onMark: setMarked } : {})}
             />
+            <MoreItems list={listed} failed="The questions could not be loaded" />
+            </>
           );
           return hasPreview && shown !== undefined ? (
             <div className={styles.catalog}>

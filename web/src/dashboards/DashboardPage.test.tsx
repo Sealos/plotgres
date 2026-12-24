@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Card, Dashboard, Question } from "../api/types";
 import { routes as pages } from "../routes";
 import { clearDrafts, draftNames } from "../session/drafts";
 import { columnsLine, lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
 import { type Handler, serve, signInRequired } from "../test/server";
+import * as results from "./Figures";
 
 const place = { x: 0, y: 0, width: 6, height: 4 };
 const text: Card = { ...place, id: "t", kind: "text", status: "ready", title: "Note", body: "Paid orders" };
@@ -54,6 +55,40 @@ const conflict = () => Response.json({ error: { code: "version_conflict", messag
 beforeEach(() => { clearDrafts(); });
 
 describe("answers of cards", () => {
+  it("draw only their own card again", async () => {
+    const other = { ...asking(testQuestion({ id: "q2", name: "Returns" })), id: "b", y: 8 };
+    const drawn = vi.spyOn(results, "isFigures");
+    const { routes } = start("/dashboards/d1", { "POST /api/dashboards/d1/cards/b/run": () => rows("5") }, [asking(testQuestion()), other]);
+    await waitFor(() => { expect(screen.getAllByRole("grid")).toHaveLength(2); });
+    await settled();
+    // Both are asked again, and only one has other rows before the other one answers.
+    let answer: (response: Response) => void = () => undefined;
+    routes["POST /api/dashboards/d1/cards/b/run"] = () => new Promise<Response>((resolve) => { answer = resolve; });
+    drawn.mockClear();
+    press("Refresh");
+    await waitFor(() => { expect(drawn).toHaveBeenCalledTimes(1); });
+    await settled();
+    expect(drawn).toHaveBeenCalledTimes(1);
+    answer(rows("6"));
+    await waitFor(() => { expect(drawn).toHaveBeenCalledTimes(2); });
+  });
+
+  it("are asked for as a refresh only when nobody pressed the button", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const card = "POST /api/dashboards/d1/cards/a/run";
+    const { sent, state } = start("/dashboards/d1", {}, [asking(testQuestion())]);
+    state.dashboard = { ...state.dashboard, refresh_seconds: 10 } as Dashboard;
+    await waitFor(() => { expect(sent(card)).toHaveLength(1); });
+    await screen.findByRole("grid");
+    press("Refresh");
+    await waitFor(() => { expect(sent(card)).toHaveLength(2); });
+    await screen.findByText(/^Updated/);
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    await waitFor(() => { expect(sent(card)).toHaveLength(3); });
+    expect(sent(card).map((body) => (body as { refresh?: boolean }).refresh)).toEqual([undefined, undefined, true]);
+    vi.useRealTimers();
+  });
+
   it("are not shown under another version of their question", async () => {
     let answer: (response: Response) => void = () => undefined;
     const { state, dashboard, routes } = start("/dashboards/d1", {}, [asking(testQuestion({ name: "January" }))]);
@@ -280,6 +315,7 @@ describe("unsaved changes of a dashboard", () => {
       "PUT /api/dashboards/d1": missing,
       "POST /api/dashboards": () => Response.json(created, { status: 201 }),
       "GET /api/dashboards/d2": () => Response.json(created),
+      "GET /api/library/items?limit=200&item=question%2Fq8&item=question%2Fq1": () => Response.json({ items: [{ ...testQuestion(), visualization_type: "table" }], next_after: null }),
     }, [text, asking(testQuestion({ id: "q8", name: "Deleted" }))]);
     await rename("Mine");
     await addQuestion();
@@ -307,6 +343,7 @@ describe("unsaved changes of a dashboard", () => {
       "GET /api/questions/q1": () => Response.json(testQuestion({ version: 4 })),
       "POST /api/dashboards": () => Response.json(created, { status: 201 }),
       "GET /api/dashboards/d2": () => Response.json(created),
+      "GET /api/library/items?limit=200&item=question%2Fq1": () => Response.json({ items: [{ ...testQuestion(), visualization_type: "table" }], next_after: null }),
     });
     fireEvent.click(await screen.findByRole("button", { name: "Save as a new dashboard" }));
     expect((await screen.findAllByText(/because its question changed: City on Orders\./)).length).toBeGreaterThan(0);

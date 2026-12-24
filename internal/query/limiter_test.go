@@ -205,7 +205,7 @@ func TestWaitingForADashboard(t *testing.T) {
 		}
 		// Someone else was there before and gets the place, so from then on others are in the way.
 		other := onDashboard("b", "d")
-		other.turn = 1
+		other.turn = turn{arrival: 1}
 		before := try(t.Context(), l, other)
 		first()
 		theirs := <-before
@@ -226,6 +226,100 @@ func TestWaitingForADashboard(t *testing.T) {
 	})
 }
 
+// Somebody new waits for at most one query of each of the others, however many those asked for.
+func TestEveryoneHasATurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		// Two connections, because what happens on one must not change the turns on the other.
+		one := taken(t, l, on("busy", "c", 1, false))
+		for range 5 {
+			taken(t, l, on("fast", "other", 1, false))()
+		}
+		waiting := map[string][]<-chan attempt{}
+		ask := func(who string, times int) {
+			for range times {
+				waiting[who] = append(waiting[who], try(t.Context(), l, on(who, "c", 1, false)))
+			}
+		}
+		ask("busy", 3)
+		ask("other", 2)
+		ask("new", 1)
+		order, release := []string{}, one
+		for {
+			release()
+			synctest.Wait()
+			next := ""
+			for who, all := range waiting {
+				if len(all) > 0 && len(all[0]) == 1 {
+					next, waiting[who] = who, all[1:]
+					release = (<-all[0]).release
+				}
+			}
+			if next == "" {
+				break
+			}
+			order = append(order, next)
+		}
+		if want := []string{"busy", "other", "new", "busy", "other", "busy"}; !slices.Equal(order, want) {
+			t.Errorf("the order was %v instead of %v", order, want)
+		}
+	})
+}
+
+// Somebody who waits for their own queries has many in the queue, while others come and go beside them.
+func TestSomebodyNewIsNotBehindAWholeQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		busy := []func(){taken(t, l, on("busy", "c", 4, false)), taken(t, l, on("busy", "c", 4, false))}
+		var waiting []<-chan attempt
+		for range testPatience.most {
+			waiting = append(waiting, try(t.Context(), l, on("busy", "c", 4, false)))
+		}
+		for range 8 {
+			taken(t, l, on("quick", "c", 4, false))()
+		}
+		others := []func(){taken(t, l, on("b", "c", 4, false)), taken(t, l, on("c", "c", 4, false))}
+		newcomer := try(t.Context(), l, on("new", "c", 4, false))
+		busy[0]()
+		(<-waiting[0]).release()
+		synctest.Wait()
+		if len(newcomer) != 1 {
+			t.Error("somebody new waits behind more than one query of the same person")
+		}
+		busy[1]()
+		others[0]()
+		others[1]()
+		(<-newcomer).release()
+		for _, w := range waiting[1:] {
+			(<-w).release()
+		}
+	})
+}
+
+// What somebody gave up does not count: they ask again for a dashboard without going behind everybody.
+func TestGivingUpCostsNoTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLimiter()
+		release := taken(t, l, on("x", "c", 1, false))
+		ctx, cancel := context.WithCancel(t.Context())
+		for range 3 {
+			try(ctx, l, on("a", "c", 1, false))
+		}
+		cancel()
+		synctest.Wait()
+		b := []<-chan attempt{try(t.Context(), l, on("b", "c", 1, false)), try(t.Context(), l, on("b", "c", 1, false))}
+		a := try(t.Context(), l, on("a", "c", 1, false))
+		release()
+		(<-b[0]).release()
+		synctest.Wait()
+		if len(a) != 1 || len(b[1]) != 0 {
+			t.Error("the queries that were given up still count")
+		}
+		(<-a).release()
+		(<-b[1]).release()
+	})
+}
+
 // Whoever had a place comes back before those who came later, however many wait.
 func TestAnotherAttemptKeepsItsTurn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -239,7 +333,9 @@ func TestAnotherAttemptKeepsItsTurn(t *testing.T) {
 			later = append(later, try(t.Context(), l, on("a", "c", 1, false)))
 		}
 		p.release()
-		again := try(t.Context(), l, p.claim)
+		had := p.claim
+		had.turn = turn{arrival: had.turn.arrival} // As Execution.turn does.
+		again := try(t.Context(), l, had)
 		running := <-later[0]
 		if running.err != nil || len(again) > 0 {
 			t.Fatal("the place went to nobody")

@@ -91,8 +91,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/connections/{id}/public-tables", Access: server.Editor, Handler: http.HandlerFunc(s.tablesOfConnection)},
 
 		{Method: http.MethodGet, Path: "/api/public/dashboard", Access: server.PublicLink, Handler: s.forVisitor(s.show)},
-		{Method: http.MethodPost, Path: "/api/public/cards/{key}/run", Access: server.PublicLink, Handler: s.forVisitor(s.run)},
-		{Method: http.MethodPost, Path: "/api/public/filters/{name}/choices", Access: server.PublicLink, Handler: s.forVisitor(s.list)},
+		{Method: http.MethodPost, Path: "/api/public/cards/{key}/run", Access: server.PublicLink, OnlyReads: true, Handler: s.forVisitor(s.run)},
+		{Method: http.MethodPost, Path: "/api/public/filters/{name}/choices", Access: server.PublicLink, OnlyReads: true, Handler: s.forVisitor(s.list)},
 
 		{Method: http.MethodGet, Path: "/api/embedding", Access: server.Administrator, Handler: http.HandlerFunc(s.getEmbedding)},
 		{Method: http.MethodPut, Path: "/api/embedding", Access: server.Administrator, Handler: http.HandlerFunc(s.putEmbedding)},
@@ -103,8 +103,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/dashboards/{id}/embed", Access: server.Editor, Handler: http.HandlerFunc(s.deleteEmbed)},
 
 		{Method: http.MethodGet, Path: "/api/embed/dashboard", Access: server.PublicLink, Handler: s.forEmbedded(s.show)},
-		{Method: http.MethodPost, Path: "/api/embed/cards/{key}/run", Access: server.PublicLink, Handler: s.forEmbedded(s.run)},
-		{Method: http.MethodPost, Path: "/api/embed/filters/{name}/choices", Access: server.PublicLink, Handler: s.forEmbedded(s.list)},
+		{Method: http.MethodPost, Path: "/api/embed/cards/{key}/run", Access: server.PublicLink, OnlyReads: true, Handler: s.forEmbedded(s.run)},
+		{Method: http.MethodPost, Path: "/api/embed/filters/{name}/choices", Access: server.PublicLink, OnlyReads: true, Handler: s.forEmbedded(s.list)},
 	}
 }
 

@@ -2,9 +2,10 @@ import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { nameOfFolder, topFolder } from "../app/folders";
-import { type Library, type LibraryItem, visualizationIcons } from "../app/library";
+import { iconOf, isQuestion, type LibraryItem, pathOfItem, useFolders } from "../app/library";
+import { useFirst, useNamed, usePages } from "../app/pages";
 import { readRecent, recentKey } from "../app/recent";
-import { begins, matches } from "../app/search";
+import { fit, matches } from "../app/search";
 import { useFound } from "../app/useFound";
 import { Dialog, Icon, type IconName } from "../ui";
 import type { CreateAction } from "./AppShell";
@@ -15,7 +16,6 @@ interface GoToProps {
   open: boolean;
   onClose: () => void;
   userId: string;
-  library: Library;
   create: readonly CreateAction[];
   pages: readonly NavigationItem[];
 }
@@ -29,6 +29,10 @@ export function GoTo({ open, onClose, ...props }: GoToProps) {
   );
 }
 
+const mostShown = 60;
+
+const keyOf = (item: LibraryItem) => recentKey(isQuestion(item) ? "questions" : "dashboards", item.id);
+
 interface Choice {
   key: string;
   icon: IconName;
@@ -38,35 +42,40 @@ interface Choice {
   onChoose: () => void;
 }
 
-function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "open">) {
+function Finder({ onClose, userId, create, pages }: Omit<GoToProps, "open">) {
   const id = useId();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
-  const byServer = useFound(text);
+  const dashboards = useFirst("dashboards");
+  const questions = useFirst("questions");
+  const isComplete = dashboards.isComplete && questions.isComplete;
+  const byServer = useFound(isComplete ? text : "");
+  // What is not loaded is found by the server, a moment later than the rest.
+  const { items: others, loading } = usePages(isComplete || text.trim() === "" ? undefined : { search: text, order: "fit", limit: mostShown });
   const list = useRef<HTMLUListElement>(null);
   const [recent] = useState(() => readRecent(userId));
   const to = (path: string) => () => { void navigate(path); };
 
   const place = ({ key }: Choice) => recent.indexOf(key);
-  const folders = library.folders.data?.folders ?? [];
+  const { folders } = useFolders();
+  const named = useNamed(recent);
   /** With its folder, unless that is the one at the top. */
   const placed = (detail: string, { folder_id }: LibraryItem) => {
     const folder = folder_id === topFolder ? "" : nameOfFolder(folders, folder_id);
     return folder === "" ? detail : `${detail} in ${folder}`;
   };
+  const items = [...new Map([...(dashboards.items ?? []), ...(questions.items ?? []), ...recent.flatMap((key) => named(key) ?? []), ...(others ?? [])].map((item) => [keyOf(item), item])).values()];
+  const foundThere = new Set(others?.map(keyOf));
   const found: readonly Choice[] = [
-    ...(library.dashboards.data?.dashboards ?? []).map((item): Choice => ({
-      key: recentKey("dashboards", item.id), icon: "dashboards", name: item.name, detail: placed("Dashboard", item), tags: item.tags, onChoose: to(`/dashboards/${item.id}`),
-    })),
-    ...(library.questions.data?.questions ?? []).map((item): Choice => ({
-      key: recentKey("questions", item.id),
-      icon: visualizationIcons[item.visualization_type],
+    ...items.map((item): Choice => ({
+      key: keyOf(item),
+      icon: iconOf(item),
       name: item.name,
-      detail: placed(`Question on ${item.connection.name}`, item),
+      detail: placed(isQuestion(item) ? `Question on ${item.connection.name}` : "Dashboard", item),
       tags: item.tags,
-      onChoose: to(`/questions/${item.id}`),
+      onChoose: to(pathOfItem(item)),
     })),
     ...folders.filter(({ id }) => id !== topFolder).map(({ id }): Choice => ({
       key: `folder ${id}`, icon: "folder", name: nameOfFolder(folders, id), detail: "Folder", onChoose: to(`/library?folder=${id}`),
@@ -75,11 +84,11 @@ function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "op
       key: `create ${label}`, icon: "plus", name: `New ${label.charAt(0).toLowerCase()}${label.slice(1)}`, detail: "Create", onChoose: onSelect,
     })),
     ...pages.map(({ label, path, icon }): Choice => ({ key: path, icon, name: label, detail: "Page", onChoose: to(path) })),
-  ].filter(({ key, name, detail, tags = [] }) => matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")));
+  ].filter(({ key, name, detail, tags = [] }) => matches(text, name, detail, ...tags) || byServer.has(key.replace(/^\w+\//, "")) || foundThere.has(key));
   /** What was opened last comes first, also among what fits the text. Without this page, so that Enter goes back to the one before. */
-  const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : 60);
-  const others = found.filter((choice) => !opened.includes(choice)).sort((a, b) => Number(begins(text, b.name)) - Number(begins(text, a.name)));
-  const choices = [...opened, ...others].slice(0, 60);
+  const opened = found.filter((choice) => place(choice) >= 0 && `/${choice.key}` !== pathname).sort((a, b) => place(a) - place(b)).slice(0, text === "" ? 5 : mostShown);
+  const rest = found.filter((choice) => !opened.includes(choice)).sort((a, b) => fit(text, a.name) - fit(text, b.name));
+  const choices = [...opened, ...rest].slice(0, mostShown);
   const at = Math.min(active, choices.length - 1);
 
   const choose = (choice: Choice | undefined) => {
@@ -123,7 +132,7 @@ function Finder({ onClose, userId, library, create, pages }: Omit<GoToProps, "op
           }}
         />
       </label>
-      {choices.length === 0 && <p className={styles.none}>Nothing has these words.</p>}
+      {choices.length === 0 && <p className={styles.none}>{loading ? "Searching" : "Nothing has these words."}</p>}
       <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Found" className={styles.list}>
         {choices.map((choice, index) => (
           <li

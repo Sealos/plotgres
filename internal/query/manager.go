@@ -640,11 +640,11 @@ func (m *Manager) backgroundDemands(c Connection) []demand {
 func visitorShare(slots int) int { return max(1, slots/4) }
 
 // turn is zero until it had a slot. It can be called without an execution.
-func (e *Execution) turn() uint64 {
+func (e *Execution) turn() turn {
 	if e == nil || e.place == nil {
-		return 0
+		return turn{}
 	}
-	return e.place.turn
+	return turn{arrival: e.place.turn.arrival}
 }
 
 // run is the state of an execution that has a slot.

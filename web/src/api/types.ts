@@ -408,6 +408,29 @@ export interface TableRule {
 }
 
 /** Written in SQL, or built visually. */
+/** What the first page of the questions or the dashboards says about the others. */
+export interface Rest {
+  /** Whether there are others. They are in the pages of /api/library/items. */
+  more?: boolean;
+  total?: number;
+}
+
+/** A value that things in the library have in common, and how many have it. */
+export interface Facet extends Named {
+  count: number;
+}
+
+/** By what the library can be narrowed, the most frequent first. */
+export interface LibraryFacets {
+  total: number;
+  /** Without what is in the folders inside. They and the types have no names. */
+  folders: readonly Facet[];
+  tags: readonly Facet[];
+  types: readonly Facet[];
+  connections: readonly Facet[];
+  authors: readonly Facet[];
+}
+
 export type QuestionKind = "sql" | "builder";
 
 export interface QuestionSummary extends Named, Filed {
@@ -641,7 +664,7 @@ export interface HistoryEntry {
   kind: QuestionKind | null;
   connection: Named | null;
   question: Named | null;
-  /** Also null if a visitor ran it. Then it is the SQL of `question_version` of the question. */
+  /** Also null if a visitor or a refresh ran it. Then it is the SQL of `question_version` of the question. */
   sql: string | null;
   question_version?: number | null;
   /** Whether `sql` is only the beginning, which only happens in the list of running queries. */
@@ -654,6 +677,8 @@ export interface HistoryEntry {
   embedded?: boolean;
   /** Whether it read the values of a list to choose from. */
   for_list?: boolean;
+  /** Whether a dashboard ran it because it refreshes by itself. */
+  refreshed?: boolean;
 }
 
 /** Something that a person did, for administrators only. Names are as they were at that time. */

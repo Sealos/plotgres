@@ -228,6 +228,8 @@ var policies = map[string]policy{
 		return request{"/api/library/favourite", with(ref("question", s.question), "favourite", true)}
 	}},
 	"GET /api/library/search":              {server.SignedIn, "", 200, at("/api/library/search?q=a", nil)},
+	"GET /api/library/items":               {server.SignedIn, "", 200, at("/api/library/items?q=a", nil)},
+	"GET /api/library/facets":              {server.SignedIn, "", 200, at("/api/library/facets", nil)},
 	"POST /api/tags/rename":                {server.Administrator, "", 404, at("/api/tags/rename", object{"from": "a", "to": "b"})},
 	"GET /api/executions":                  {server.SignedIn, "", 200, at("/api/executions", nil)},
 	"GET /api/executions/all":              {server.Administrator, "", 200, at("/api/executions/all", nil)},

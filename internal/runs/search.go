@@ -36,7 +36,7 @@ type search func(args []any) (condition string, all []any)
 // one connection. Nothing is found that the person cannot see in the list.
 func (s *Service) listOwn(w http.ResponseWriter, r *http.Request) {
 	user := server.CurrentUser(r.Context())
-	condition, args := "e.user_id = $1 AND NOT e.scheduled AND e.share_link_id IS NULL AND NOT e.for_list", []any{user.ID}
+	condition, args := "e.user_id = $1 AND NOT e.scheduled AND e.share_link_id IS NULL AND NOT e.for_list AND NOT e.refreshed", []any{user.ID}
 	connection, search, err := s.readSearch(r)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)

@@ -102,7 +102,7 @@ func (s *Service) listFolders(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, struct {
+	server.WriteUnlessKnown(w, r, struct {
 		Folders []folder `json:"folders"`
 	}{folders})
 }
