@@ -76,7 +76,7 @@
   max-width: none;
 }
 
-/* Above the drawing. A card moves it beside its title, see --toggle-top. */
+/* Above the drawing. A card moves it beside its title, and the page of a question beside the chart, see --toggle-top. */
 .toggle {
   opacity: var(--tools);
 }
@@ -85,7 +85,7 @@
   position: absolute;
   z-index: 1;
   top: var(--toggle-top, 0);
-  right: 0;
+  right: var(--toggle-right, 0);
   visibility: var(--toggle-visibility, inherit);
 }
 
@@ -95,7 +95,7 @@
   gap: 0;
   min-width: 0;
   margin: 0 0 0 calc(-1 * var(--space-2));
-  /* The button that changes to the table is in the corner, unless a card moves it, see --toggle-top. */
+  /* The button that changes to the table is in the corner, unless something moves it, see --toggle-top. */
   padding: 0 var(--toggle-room, var(--control-height)) 0 0;
   list-style: none;
 }

@@ -126,6 +126,10 @@
   min-width: 0;
   min-height: 0;
   padding: var(--space-2) var(--space-4);
+  /* The button that changes to the table has a place of its own, so that it never covers a value. */
+  padding-right: calc(var(--control-height) + 2 * var(--space-2));
+  --toggle-right: calc(-1 * var(--control-height) - var(--space-2));
+  --toggle-room: 0px;
 }
 
 /* Phones: the chart and its settings take turns. */
@@ -144,8 +148,12 @@
     border-left: 0;
   }
 
+  /* The button is in the line of the one for the settings, because the chart needs the width. */
   .chart {
     grid-row: 2;
+    padding-right: var(--space-4);
+    --toggle-top: calc(-1 * var(--control-height) - var(--space-2));
+    --toggle-right: 0;
   }
 
   .pane[data-settings] .chart,
