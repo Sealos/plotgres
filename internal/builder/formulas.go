@@ -65,6 +65,9 @@ type term struct {
 	isWhole bool
 	number  string
 	tables  []string
+	// addends has the tables of each part that is added up, as if there were no parentheses: a * (b + c) is a * b + a * c.
+	// A fixed number is one without a table, and is left out beside others.
+	addends [][]string
 }
 
 // checkFormulas prepares the formulas for whatever uses them. One that is wrong is known without its SQL,
@@ -142,7 +145,7 @@ func (b *compiler) term(part string, o FormulaOperand) *term {
 			b.fail(part+".number", "cannot be combined with a column")
 			return nil
 		}
-		t := term{expression: expression{sql: o.Number, t: valueType{category: catalog.CategoryNumber, name: typeNumeric}}, number: o.Number}
+		t := term{expression: expression{sql: o.Number, t: valueType{category: catalog.CategoryNumber, name: typeNumeric}}, number: o.Number, addends: [][]string{nil}}
 		t.isWhole = integerPattern.MatchString(o.Number)
 		if o.Number[0] == '-' {
 			t.sql = "(" + o.Number + ")" // Two in a row would begin a comment.
@@ -163,9 +166,10 @@ func (b *compiler) term(part string, o FormulaOperand) *term {
 		b.fail(part+".column", "is no number, so nothing can be calculated with it")
 		return nil
 	}
-	t := term{expression: e, isWhole: integerBits[e.t.name] != 0, tables: []string{o.Alias}}
+	t := term{expression: e, isWhole: integerBits[e.t.name] != 0, tables: []string{o.Alias}, addends: [][]string{{o.Alias}}}
 	if o.Formula != "" {
-		t.binding, t.tables = b.formulas[o.Formula].binding, b.formulas[o.Formula].tables
+		inner := b.formulas[o.Formula]
+		t.binding, t.tables, t.addends = inner.binding, inner.tables, inner.addends
 	}
 	if e.t.name == typeReal {
 		t.sql += "::double precision" // As a real, the result would lose digits.
@@ -186,9 +190,8 @@ func calculate(left term, operator Arithmetic, right term) *term {
 		result.t.name = typeDouble
 	}
 	result.nullable = left.nullable || right.nullable
-	result.tables = append(slices.Clone(left.tables), right.tables...)
-	slices.Sort(result.tables)
-	result.tables = slices.Compact(result.tables)
+	result.tables = together(left.tables, right.tables)
+	result.addends = addendsOf(left, operator, right)
 	if operator == Divide && right.number == "" {
 		right.sql, right.binding, result.nullable = "NULLIF("+right.sql+", 0)", single, true
 	}
@@ -213,13 +216,47 @@ func calculate(left term, operator Arithmetic, right term) *term {
 	return &result
 }
 
-// tablesOf returns the aliases from whose rows a column is made.
-func (b *compiler) tablesOf(c Column) []string {
+// together returns the names in one of two lists, sorted.
+func together(a, b []string) []string {
+	all := slices.Concat(a, b)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+func addendsOf(left term, operator Arithmetic, right term) [][]string {
+	var all [][]string
+	switch operator {
+	case Plus, Minus:
+		all = slices.Concat(left.addends, right.addends)
+		if len(left.tables)+len(right.tables) > 0 {
+			all = slices.DeleteFunc(all, func(tables []string) bool { return len(tables) == 0 })
+		}
+	case Times:
+		for _, l := range left.addends {
+			for _, r := range right.addends {
+				all = append(all, together(l, r))
+			}
+		}
+	case Divide: // Dividing by a sum cannot be taken apart.
+		for _, l := range left.addends {
+			all = append(all, together(l, right.tables))
+		}
+	}
+	slices.SortFunc(all, slices.Compare)
+	return slices.CompactFunc(all, slices.Equal)
+}
+
+// addedUp returns the aliases from whose rows a column is made. If it adds up a formula, there is a list for each part
+// that is added: price times quantity has a value for each pair of rows, but in shipping plus price each has its own.
+func (b *compiler) addedUp(c Column) [][]string {
 	if f := b.formulas[c.Formula]; f != nil && len(f.tables) > 0 {
-		return f.tables
+		if c.Aggregate == Count {
+			return [][]string{f.tables}
+		}
+		return f.addends
 	}
 	if c.Alias == "" {
-		return []string{b.definition.Source.Alias} // Counting rows means those of the source.
+		return [][]string{{b.definition.Source.Alias}} // Counting rows means those of the source.
 	}
-	return []string{c.Alias}
+	return [][]string{{c.Alias}}
 }

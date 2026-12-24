@@ -282,10 +282,8 @@ func (b *compiler) warnings() []Warning {
 					b.definition.Columns[at].Column),
 			})
 		}
-		// A formula over several tables has a value for each pair of their rows, so only others can repeat it.
-		tables := b.tablesOf(c)
-		for _, start := range tables {
-			if other := b.multipliedBy(start, "", tables); other != "" {
+		for _, tables := range b.addedUp(c) {
+			if start, other := b.multipliedBy(tables); other != "" {
 				warnings = append(warnings, Warning{
 					Part: fmt.Sprintf("columns[%d]", i),
 					Message: fmt.Sprintf("Rows of %s can count more than once, because several rows of %s can match each of them.",
@@ -326,29 +324,43 @@ func hasColumns(table *catalog.Table, names []string) bool {
 	})
 }
 
-// multipliedBy returns an alias whose rows can repeat those of start, or nothing. The
-// walk does not go back to where it came from, and ends at the tables that belong together.
-func (b *compiler) multipliedBy(start, from string, together []string) string {
-	step := func(next string, columns, startColumns []string) string {
-		if next == from || slices.Contains(together, next) {
-			return ""
-		}
-		if !isUnique(b.catalog, b.relations[next].table, columns, b.relations[start].table, startColumns) {
-			return next
-		}
-		return b.multipliedBy(next, start, together)
+// multipliedBy returns one of the aliases whose rows, taken together, can repeat, and the one that repeats them, or
+// nothing. They do not repeat if they decide which row of every other table there is.
+func (b *compiler) multipliedBy(tables []string) (start, other string) {
+	// Where the walk to each table began.
+	from := map[string]string{}
+	for _, alias := range tables {
+		from[alias] = alias
 	}
-	if join := b.relations[start].join; join != nil {
-		if found := step(join.LeftAlias, join.LeftColumns, join.RightColumns); found != "" {
-			return found
+	type step struct{ start, other string }
+	var several []step
+	queue := slices.Clone(tables)
+	for at := 0; at < len(queue); at++ {
+		here := queue[at]
+		visit := func(next string, columns, hereColumns []string) {
+			if _, known := from[next]; known {
+				return
+			}
+			if !isUnique(b.catalog, b.relations[next].table, columns, b.relations[here].table, hereColumns) {
+				several = append(several, step{from[here], next})
+				return
+			}
+			from[next] = from[here]
+			queue = append(queue, next)
 		}
-	}
-	for _, join := range b.definition.Joins {
-		if join.LeftAlias == start {
-			if found := step(join.Alias, join.RightColumns, join.LeftColumns); found != "" {
-				return found
+		if join := b.relations[here].join; join != nil {
+			visit(join.LeftAlias, join.LeftColumns, join.RightColumns)
+		}
+		for _, join := range b.definition.Joins {
+			if join.LeftAlias == here {
+				visit(join.Alias, join.RightColumns, join.LeftColumns)
 			}
 		}
 	}
-	return ""
+	for _, s := range several {
+		if _, known := from[s.other]; !known { // Otherwise another table decides it.
+			return s.start, s.other
+		}
+	}
+	return "", ""
 }

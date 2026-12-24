@@ -16,7 +16,7 @@ A formula is a number that is made of others in the same row: columns, values in
 - **Dividing by zero gives an empty value**, with `NULLIF`. One bad row should not stop the answer for all others. A fixed zero is refused.
 - **If one value is empty, the result is**, as in SQL. For each part, people can count a missing value as 0. Doing so always would make a missing price free.
 - **Fixed numbers are written into the SQL**, unlike the values of filters. PostgreSQL takes two bound values for different ones, even if they are the same, and could not group by an expression with one. A number has at most 30 digits on each side of the point and no exponent, and a strict check lets nothing else through. A negative one has parentheses, because two minus signs begin a comment.
-- **A sum over a formula of two tables** has a warning about repeated rows only if a third table repeats their pairs.
+- **A sum over a formula of two tables** has a warning about repeated rows if one of the parts that are added up repeats. Price times quantity has a value for each pair of rows, so only a third table can repeat it. In shipping plus price, the shipping of an order is added once for each of its lines, and the warning says so. Parentheses are multiplied out for this: (shipping + price) × quantity has only products. A fixed number belongs to the parts beside it.
 - A formula has at most 10 parts and 2,000 characters of SQL, with those inside of it, and a question at most 20.
 
 Calculating between two sums, such as revenue by the number of orders, is no formula: the parts would be from different steps. The question with the sums becomes the source of another one, where they are columns.

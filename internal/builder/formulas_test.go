@@ -141,6 +141,43 @@ func TestFormulaOverTables(t *testing.T) {
 	equal(t, "warnings", len(mustCompile(t, shop(), d).Warnings), 0)
 	d.Formulas[0].Operands[1] = value("orders", "id", Times)
 	equal(t, "warnings of one table", len(mustCompile(t, shop(), d).Warnings), 1)
+
+	total, price, quantity, credit := value("orders", "total", ""), value("items", "price", ""), value("items", "quantity", ""), value("customers", "credit", "")
+	then := func(operator Arithmetic, o FormulaOperand) FormulaOperand { o.Operator = operator; return o }
+	inner := func(operands ...FormulaOperand) []Formula {
+		return []Formula{{"inner", operands}}
+	}
+	for name, test := range map[string]struct {
+		before   []Formula
+		operands []FormulaOperand
+		by       string // Whose rows repeat those of orders.
+	}{
+		"plus":                          {nil, []FormulaOperand{total, then(Plus, price)}, "items"},
+		"minus":                         {nil, []FormulaOperand{price, then(Minus, total)}, "items"},
+		"plus, then times a number":     {nil, []FormulaOperand{total, then(Plus, price), constant("2", Times)}, "items"},
+		"plus, then times the many":     {nil, []FormulaOperand{total, then(Plus, price), then(Times, quantity)}, ""},
+		"a product and one of its own":  {inner(price, then(Times, quantity)), []FormulaOperand{total, {Operator: Plus, Field: Field{Formula: "inner"}}}, "items"},
+		"times a sum":                   {inner(price, then(Plus, quantity)), []FormulaOperand{total, formula("inner", Times)}, ""},
+		"times one without a number":    {inner(constant("1", ""), then(Minus, price)), []FormulaOperand{total, formula("inner", Times)}, ""},
+		"divided by a sum":              {inner(total, then(Plus, price)), []FormulaOperand{total, formula("inner", Divide)}, ""},
+		"plus a number":                 {nil, []FormulaOperand{price, constant("2", Plus)}, ""},
+		"a table between, which is one": {nil, []FormulaOperand{price, then(Times, credit)}, ""},
+	} {
+		d.Joins = []Join{withItems, withCustomer}
+		d.Formulas = append(test.before, Formula{"f", test.operands})
+		for _, aggregate := range []Aggregate{Sum, Average} {
+			d.Columns[0].Aggregate = aggregate
+			warnings := mustCompile(t, shop(), d).Warnings
+			if test.by == "" {
+				equal(t, name, len(warnings), 0)
+			} else if len(warnings) != 1 || !strings.HasPrefix(warnings[0].Message, "Rows of orders can count more than once, because several rows of "+test.by) {
+				t.Errorf("%s: warnings = %v", name, warnings)
+			}
+		}
+		// It is there once for each pair of rows, whatever it is made of.
+		d.Columns[0].Aggregate = Count
+		equal(t, name+", counted", len(mustCompile(t, shop(), d).Warnings), 0)
+	}
 }
 
 func TestFilterGroups(t *testing.T) {
