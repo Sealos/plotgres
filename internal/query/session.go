@@ -50,7 +50,7 @@ const settingsSQL = `SELECT
 	pg_catalog.set_config('bytea_output', 'hex', true),
 	pg_catalog.set_config('extra_float_digits', '1', true)`
 
-const identitySQL = `,
+const plainSettingSQL = `,
 	pg_catalog.set_config('` + IdentitySetting + `', $5, true)`
 
 // clockSQL is another statement than the settings, because its answer needs their time zone.
@@ -82,11 +82,22 @@ func (c Connection) settings(applicationName, identity string) (sql string, valu
 		[]byte(applicationName),
 		[]byte(c.TimeZone),
 	}
-	if c.ExposeUserIdentity {
-		sql += identitySQL
+	switch {
+	case c.signs():
+		sql += ",\n\t" + challengeSQL
+	case c.ExposeUserIdentity:
+		sql += plainSettingSQL
 		values = append(values, []byte(identity))
 	}
 	return sql, values
+}
+
+// challenge is the last column of settings for a connection that signs.
+func challenge(row [][]byte) string {
+	if len(row) == 0 {
+		return ""
+	}
+	return string(row[len(row)-1])
 }
 
 // ApplySettings gives the open transaction of a borrowed session the settings that
@@ -98,7 +109,18 @@ func (c Connection) ApplySettings(ctx context.Context, pg *pgconn.PgConn, identi
 		return ErrNoIdentity
 	}
 	sql, values := c.settings("plotgres", identity)
-	return pg.ExecParams(ctx, sql, values, nil, nil, nil).Read().Err
+	result := pg.ExecParams(ctx, sql, values, nil, nil, nil).Read()
+	if result.Err != nil || !c.signs() {
+		return result.Err
+	}
+	if len(result.Rows) != 1 {
+		return errUnwanted
+	}
+	signed := c.IdentityKey.sign(challenge(result.Rows[0]), identity)
+	if err := pg.ExecParams(ctx, signedIdentitySQL, [][]byte{signed}, nil, nil, nil).Read().Err; err != nil {
+		return err
+	}
+	return accepted(pg.ExecParams(ctx, acceptedIdentitySQL, nil, nil, nil, nil), identity)
 }
 
 // setupError is a failure before the user's statement was looked at.
@@ -107,7 +129,8 @@ type setupError struct{ err error }
 func (e *setupError) Error() string { return "prepare the transaction: " + e.err.Error() }
 func (e *setupError) Unwrap() error { return e.err }
 
-// begin opens the transaction and prepares the statement, in one round trip.
+// begin opens the transaction and prepares the statement, in one round trip, or in two if the identity is signed:
+// what is signed names the transaction.
 // Nothing has run yet if it fails, so it can be repeated on another session. now is what
 // Request.Began needs, if that is there.
 func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.StatementDescription, now time.Time, err error) {
@@ -120,6 +143,21 @@ func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.Statem
 	pipeline := c.pg.StartPipeline(ctx)
 	pipeline.SendQueryParams(beginSQL, nil, nil, nil, nil)
 	pipeline.SendQueryParams(settings, values, nil, nil, nil)
+	before := 2 // statements whose rows nobody needs
+	var identity *string
+	if r.Connection.signs() {
+		named, err := readChallenge(pipeline)
+		if closeErr := pipeline.Close(); err == nil {
+			err = closeErr
+		}
+		if err = c.setupResult(ctx, err); err != nil {
+			return nil, now, &setupError{err}
+		}
+		pipeline = c.pg.StartPipeline(ctx)
+		pipeline.SendQueryParams(signedIdentitySQL, [][]byte{r.Connection.IdentityKey.sign(named, r.UserIdentity)}, nil, nil, nil)
+		pipeline.SendQueryParams(acceptedIdentitySQL, nil, nil, nil, nil)
+		before, identity = 1, &r.UserIdentity
+	}
 	if r.Began != nil {
 		pipeline.SendQueryParams(clockSQL, nil, nil, nil, nil)
 	}
@@ -127,9 +165,16 @@ func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.Statem
 	if err := pipeline.Sync(); err != nil {
 		return nil, now, errors.Join(&setupError{err}, pipeline.Close())
 	}
-	description, now, err = readSetup(pipeline, r.Began != nil)
+	description, now, err = readSetup(pipeline, before, identity, r.Began != nil)
 	if closeErr := pipeline.Close(); err == nil {
 		err = closeErr
+	}
+	if refused := new(RefusedError); errors.As(err, &refused) {
+		if c.canceled.Load() {
+			return nil, now, &setupError{ctx.Err()} // The deadline stopped it, which says nothing about the signature.
+		}
+		// The next execution gets another session, and with it the reason of the whole check.
+		c.refused = true
 	}
 	return description, now, c.setupResult(ctx, err)
 }
@@ -145,14 +190,48 @@ func (c *conn) setupResult(ctx context.Context, err error) error {
 	return err
 }
 
-func readSetup(pipeline *pgconn.Pipeline, hasClock bool) (description *pgconn.StatementDescription, now time.Time, err error) {
+// readChallenge sends what the pipeline has, which begins the transaction, and returns the last column of its settings.
+func readChallenge(pipeline *pgconn.Pipeline) (string, error) {
+	if err := pipeline.Sync(); err != nil {
+		return "", err
+	}
+	named := ""
 	for range 2 {
+		result, err := pipeline.GetResults()
+		if reader, ok := result.(*pgconn.ResultReader); ok && err == nil {
+			if reader.NextRow() {
+				named = challenge(reader.Values())
+			}
+			_, err = reader.Close()
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return named, nil
+}
+
+func readSetup(pipeline *pgconn.Pipeline, before int, identity *string, hasClock bool) (description *pgconn.StatementDescription, now time.Time, err error) {
+	for range before {
 		result, err := pipeline.GetResults()
 		if reader, ok := result.(*pgconn.ResultReader); ok && err == nil {
 			_, err = reader.Close()
 		}
 		if err != nil {
 			return nil, now, &setupError{err}
+		}
+	}
+	if identity != nil {
+		result, err := pipeline.GetResults()
+		if err == nil {
+			reader, ok := result.(*pgconn.ResultReader)
+			if !ok {
+				return nil, now, fmt.Errorf("unexpected answer %T", result)
+			}
+			err = accepted(reader, *identity)
+		}
+		if err != nil {
+			return nil, now, &setupError{refusedFunction(err)}
 		}
 	}
 	if hasClock {
@@ -301,7 +380,7 @@ func (c *conn) reset() bool {
 	// A cancel request can reach the server after the query ended. It would then
 	// stop the next one, so a session never outlives a cancel request. The deadline
 	// below can send one too, even if every statement succeeds.
-	if c.pg.IsClosed() || c.canceled.Load() || c.input.copying {
+	if c.pg.IsClosed() || c.canceled.Load() || c.input.copying || c.refused {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), resetTimeout)

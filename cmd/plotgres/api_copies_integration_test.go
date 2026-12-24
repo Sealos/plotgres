@@ -182,3 +182,35 @@ func TestLinksOfCopiesLeadToTheCopy(t *testing.T) {
 		t.Errorf("without its questions, the copy has %v", q)
 	}
 }
+
+// Connecting copies is a part of making them, and no change that somebody could take back.
+func TestCopiesStartWithoutVersions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	board := a.admin.dashboardIn(library.Top)
+	source := a.admin.build(id, countItems)
+	reader := a.admin.build(id, with(countItems, "source", readingFrom(source)), "visualization", table(object{"column": "count", "link": linkTo(board)}))
+	a.admin.send("PUT", "/api/dashboards/"+board, object{"name": "Linked", "version": 1, "filters": []object{}, "known_filters": []string{}, "cards": []object{cardFor(reader), with(cardFor(source), "y", 4)}}).want(http.StatusOK)
+	before := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.question_versions) + (SELECT count(*) FROM plotgres.dashboard_versions)")
+
+	copied := a.admin.copyWithQuestions(board, library.Top)
+	made := questionsOn(copied)
+	if copied["version"] != 1.0 || made[0]["version"] != 1.0 || made[1]["version"] != 1.0 {
+		t.Errorf("the versions are %v, %v and %v", copied["version"], made[0]["version"], made[1]["version"])
+	}
+	if after := scan[int](t, a.metadata, "SELECT (SELECT count(*) FROM plotgres.question_versions) + (SELECT count(*) FROM plotgres.dashboard_versions)"); after != before {
+		t.Errorf("the copy left %d versions", after-before)
+	}
+
+	// The first version of a copy already belongs to the copy.
+	question := made[0]["id"].(string)
+	path := "/api/questions/" + question
+	a.admin.send("PUT", path, builtOn(id, countItems, "version", 1)).want(http.StatusOK)
+	a.admin.restoreVersion(path, 1, 2).want(http.StatusOK)
+	link := columnsOf(a.admin.open("questions", question))[0]["link"].(object)
+	if a.admin.sourceOf(question) != made[1]["id"] || link["dashboard_id"] != copied["id"] {
+		t.Errorf("restored, the copy reads %v and leads to %v", a.admin.sourceOf(question), link)
+	}
+}

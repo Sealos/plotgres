@@ -28,6 +28,8 @@ settings:
   historyDays: 30
   historyMaxRows: 3000000
   auditDays: 730
+  versionDays: 90
+  versionMaxCount: 50
   resultMaxMegabytes: 20
   resultTotalMegabytes: 5000
   resultDays: 7

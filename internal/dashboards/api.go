@@ -257,7 +257,7 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (View, error) {
 				return "", err
 			}
 		}
-		return id, replace(ctx, tx, id, in)
+		return id, s.replace(ctx, tx, id, in)
 	})
 	return saved.view(), err
 }
@@ -570,7 +570,7 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 			}
 		}
 		write = func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
-			return id, replace(ctx, tx, id, in)
+			return id, s.replace(ctx, tx, id, in)
 		}
 	}
 	if err := in.validate(); err != nil {

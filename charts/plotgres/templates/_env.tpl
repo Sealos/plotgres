@@ -98,6 +98,14 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_ALERTS_PER_USER
   value: {{ int64 . | quote }}
 {{- end }}
+{{- with .versionDays }}
+- name: PLOTGRES_VERSION_DAYS
+  value: {{ int64 . | quote }}
+{{- end }}
+{{- with .versionMaxCount }}
+- name: PLOTGRES_VERSION_MAX_COUNT
+  value: {{ int64 . | quote }}
+{{- end }}
 {{- with .reportsPerUser }}
 - name: PLOTGRES_REPORTS_PER_USER
   value: {{ int64 . | quote }}
@@ -451,6 +459,8 @@ PLOTGRES_RESULT_DAYS: settings.resultDays
 PLOTGRES_SCHEDULES_PER_USER: settings.schedulesPerUser
 PLOTGRES_ALERTS_PER_USER: settings.alertsPerUser
 PLOTGRES_REPORTS_PER_USER: settings.reportsPerUser
+PLOTGRES_VERSION_DAYS: settings.versionDays
+PLOTGRES_VERSION_MAX_COUNT: settings.versionMaxCount
 PLOTGRES_MAP_TILES_URL: settings.mapTilesUrl
 PLOTGRES_MAP_ATTRIBUTION: settings.mapAttribution
 PLOTGRES_PUBLIC_LINKS: settings.publicLinks

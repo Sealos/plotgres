@@ -1153,9 +1153,8 @@ func (s *Service) explain(r *http.Request, j job, statement parameters.Statement
 		return simple("copy_not_supported", "COPY is not supported, so it was not sent to the database. Use a SELECT statement.")
 	}
 	if errors.As(err, new(*query.RefusedError)) && server.CurrentUser(r.Context()).Role != server.RoleAdministrator {
-		// The reason names the database user, which only administrators may know.
-		return log(slog.LevelWarn, "connection refused", err,
-			simple("connection_refused", "Plotgres refuses to use this connection because of what its database user can do. An administrator can test it to see why."))
+		refused := connections.Refused()
+		return log(slog.LevelWarn, "connection refused", err, simple(refused.Code, refused.Message))
 	}
 	if known := connections.FailureFor(server.CurrentUser(r.Context()), err); known != nil {
 		f := &failure{status: known.Status, Code: known.Code, Message: known.Message}

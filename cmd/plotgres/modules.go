@@ -46,6 +46,7 @@ import (
 	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/tokens"
+	"github.com/Sealos/plotgres/internal/versions"
 	"github.com/Sealos/plotgres/internal/webhooks"
 )
 
@@ -87,7 +88,10 @@ type modules struct {
 
 // kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
 // on what concerns the alerts and reports too.
-type kept struct{ *results.Service }
+type kept struct {
+	*results.Service
+	versions versions.Keeper
+}
 
 func (k kept) QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
 	return errors.Join(k.Service.QuestionDeleted(ctx, tx, questionID), alerts.QuestionDeleted(ctx, tx, questionID))
@@ -113,12 +117,20 @@ func (kept) DashboardDeleted(ctx context.Context, tx pgx.Tx, dashboardID string)
 	return reports.DashboardDeleted(ctx, tx, dashboardID)
 }
 
+func (k kept) DashboardChanging(ctx context.Context, tx pgx.Tx, dashboardID string) error {
+	return dashboards.KeepVersion(ctx, tx, k.versions, dashboardID)
+}
+
 func (kept) CopyQuestion(ctx context.Context, tx pgx.Tx, questionID, ownerID string) (string, error) {
 	return questions.Copy(ctx, tx, questionID, ownerID)
 }
 
 func (k kept) QuestionChanged(ctx context.Context, tx pgx.Tx, questionID string) error {
 	return errors.Join(k.Service.QuestionChanged(ctx, tx, questionID), alerts.QuestionChanged(ctx, tx, questionID))
+}
+
+func (kept) WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, questionID string) (versions.Watch, error) {
+	return dashboards.WatchQuestion(ctx, tx, user, questionID)
 }
 
 func (k kept) ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
@@ -170,31 +182,33 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		Bytes: int64(cfg.ResultMegabytes) * bytesPerMegabyte, TotalBytes: int64(cfg.ResultTotalMegabytes) * bytesPerMegabyte,
 		Schedules: cfg.SchedulesPerUser,
 	}, calendars)
+	keeper := versions.Keeper{Most: cfg.VersionCount}
+	content := kept{stored, keeper}
 	m := &modules{
 		maps:           cfg.Maps,
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
 		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
 		samlProvider:   samlProvider,
-		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, kept{stored}),
+		connections:    connections.New(db, logger, keys, queries, authentication.CheckOwnSession, content),
 		groups:         groups.New(db, logger, authentication.CheckOwnSession),
 		results:        stored,
 		calendars:      calendars,
-		dashboards:     dashboards.New(db, logger, authentication.Recheck),
+		dashboards:     dashboards.New(db, logger, authentication.Recheck, keeper),
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
-			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows),
+			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows), versions.Retention(cfg.VersionDays),
 				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention()})...),
 		email:    email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
 		slack:    workspace,
 		webhooks: addresses,
 		outbox:   outbox,
 	}
-	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
+	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, content)
 	m.browse = browse.New(db, logger, m.library)
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
-	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, kept{stored}, calendars)
+	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, content, calendars, keeper)
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)

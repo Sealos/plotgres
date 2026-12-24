@@ -7,6 +7,7 @@ import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
 import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
+import { useLibrary } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
@@ -42,6 +43,7 @@ import { sameValues, summaryOf } from "./values";
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
 // Most people only look at a dashboard, so these come when somebody opens them.
 const ReportsDialog = lazy(async () => ({ default: (await import("../reports/ReportsDialog")).ReportsDialog }));
+const DashboardVersions = lazy(async () => ({ default: (await import("../versions/DashboardVersions")).DashboardVersions }));
 const ShareDialog = lazy(async () => ({ default: (await import("../sharing/ShareDialog")).ShareDialog }));
 
 /** /dashboards/:id, /dashboards/:id/edit and /dashboards/:id/screen, which share the answers they already have. */
@@ -142,6 +144,8 @@ function OpenDashboard({
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const library = useLibrary();
+  const [comparing, setComparing] = useState<boolean>();
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
@@ -376,6 +380,7 @@ function OpenDashboard({
               <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
               {dashboard.cards.length > 0 && <MenuItem onSelect={showFullScreen}>Full screen</MenuItem>}
               <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
+              {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>
           </>
@@ -411,6 +416,18 @@ function OpenDashboard({
       {dialogs}
       <Suspense>
         {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
+        {comparing !== undefined && (
+          <DashboardVersions
+            open={comparing}
+            dashboard={dashboard}
+            onClose={() => { setComparing(false); }}
+            onRestored={(restored) => {
+              resource.replace(restored);
+              sharing.reload(); // Links to a card go with it.
+              library?.dashboards.reload(); // Its name is there too.
+            }}
+          />
+        )}
         {isSharing !== undefined && <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />}
       </Suspense>
       <DeleteDialog

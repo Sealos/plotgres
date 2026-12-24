@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode, withoutTunnel } from "./connection";
+import { ToastProvider } from "../ui";
 import { ConnectionForm } from "./ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
 import { passwordOnly, SignInScreen } from "./SignInScreen";
@@ -43,7 +44,7 @@ it("setup promises nothing about other users, whom no screen can add yet", () =>
 
 describe("connection form", () => {
   it("promises only what exists", () => {
-    render(<ConnectionForm initial={newConnection} onTest={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} />);
+    render(<ConnectionForm initial={newConnection} onTest={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} onPrepareIdentity={vi.fn()} />);
     expect(screen.getByRole("option", { name: /^Explore/ }).textContent).toBe("Explore: also browse tables");
     expect(document.body.textContent).not.toMatch(/share|build/i);
   });
@@ -68,6 +69,8 @@ describe("connection form", () => {
     timeZone: "UTC",
     firstWeekday: "monday",
     exposeUserIdentity: false,
+    identityKey: "",
+    identityKeyId: "",
     forbidStoredResults: false,
     forbidPublicLinks: false,
     forbidValueSuggestions: false,
@@ -77,8 +80,9 @@ describe("connection form", () => {
   function setUp(props: { editing?: "with-password" | "without-password"; test?: ConnectionTest; initial?: ConnectionValues } = {}) {
     const onTest = vi.fn();
     const onSave = vi.fn();
-    render(<ConnectionForm initial={stored} onTest={onTest} onSave={onSave} onCancel={vi.fn()} {...props} />);
-    return { onTest, onSave };
+    const onPrepareIdentity = vi.fn(() => Promise.resolve({ identity_key: "new key", identity_key_id: "new", sql: "CREATE SCHEMA plotgres_identity;" }));
+    render(<ToastProvider><ConnectionForm initial={stored} onTest={onTest} onSave={onSave} onCancel={vi.fn()} onPrepareIdentity={onPrepareIdentity} {...props} /></ToastProvider>);
+    return { onTest, onSave, onPrepareIdentity };
   }
 
   it("tests and saves the same typed values", () => {
@@ -111,6 +115,53 @@ describe("connection form", () => {
     fireEvent.change(mode, { target: { value: "verify-ca" } });
     press("Save connection");
     expect(onSave.mock.calls).toMatchObject([[{ caCertificate: "" }], [{ caCertificate: "PEM" }]]);
+  });
+
+  it("needs the SQL before the database can check who asks", async () => {
+    const { onSave, onPrepareIdentity } = setUp();
+    fireEvent.click(screen.getByLabelText("Tell the database who runs a query"));
+    fireEvent.click(screen.getByLabelText("Let the database check it"));
+    press("Save connection");
+    expect(screen.getByText(/Write the SQL first/)).toBeDefined();
+    expect(onSave).not.toHaveBeenCalled();
+    press("Write the SQL");
+    expect(await screen.findByDisplayValue("CREATE SCHEMA plotgres_identity;")).toBeDefined();
+    expect(onPrepareIdentity).toHaveBeenCalledWith([]);
+    press("Write the SQL with a new key");
+    await vi.waitFor(() => { expect(onPrepareIdentity).toHaveBeenLastCalledWith(["new"]); });
+    await screen.findByRole("button", { name: "Write the SQL with a new key" });
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledWith({ ...stored, exposeUserIdentity: true, identityKey: "new key" });
+  });
+
+  it("keeps the stored key unless the check is turned off", () => {
+    const { onSave } = setUp({ editing: "without-password", initial: { ...stored, exposeUserIdentity: true, identityKey: null } });
+    press("Save connection");
+    fireEvent.click(screen.getByLabelText("Let the database check it"));
+    press("Save connection");
+    fireEvent.click(screen.getByLabelText("Let the database check it"));
+    fireEvent.click(screen.getByLabelText("Tell the database who runs a query"));
+    press("Save connection");
+    expect(onSave.mock.calls).toMatchObject([[{ identityKey: null }], [{ identityKey: "" }], [{ identityKey: "" }]]);
+  });
+
+  it("tells the server that it counts on the key", () => {
+    const signed = { ...stored, exposeUserIdentity: true, identityKey: null, identityKeyId: "0123456789abcdef" };
+    expect(toConnectionInput(signed, signed)).toMatchObject({ sign_user_identity: true });
+    expect(toConnectionInput(signed, signed)).not.toHaveProperty("identity_key");
+    expect(toConnectionInput({ ...signed, identityKey: "" }, signed)).toMatchObject({ identity_key: "" });
+    expect(toConnectionInput({ ...signed, identityKey: "" }, signed)).not.toHaveProperty("sign_user_identity");
+  });
+
+  it("says whether the database checks who asks", () => {
+    setUp({ test: { state: "succeeded", serverVersion: "18.1", checksIdentity: true, warnings: [] } });
+    expect(screen.getByText(/It checks who runs a query/)).toBeDefined();
+  });
+
+  it("names the keys of the database that nobody here uses", () => {
+    setUp({ test: { state: "succeeded", serverVersion: "18.1", checksIdentity: true, unusedKeys: ["0123456789abcdef"], warnings: [] } });
+    expect(screen.getByText(/If no other Plotgres uses this database/)).toBeDefined();
+    expect(screen.getByText(/WHERE id IN \('0123456789abcdef'\)/)).toBeDefined();
   });
 
   it("asks for the stored password again when it would go elsewhere", () => {
@@ -164,7 +215,7 @@ describe("connection form", () => {
   it("never takes the key of an SSH server that nobody compared", async () => {
     const onSave = vi.fn();
     const readHostKey = vi.fn(() => Promise.resolve({ host_key: "ssh-ed25519 AAAA", fingerprint: "SHA256:abc" }));
-    render(<ConnectionForm initial={stored} onTest={vi.fn()} onSave={onSave} onCancel={vi.fn()} readHostKey={readHostKey} />);
+    render(<ConnectionForm initial={stored} onTest={vi.fn()} onSave={onSave} onCancel={vi.fn()} onPrepareIdentity={vi.fn()} readHostKey={readHostKey} />);
     type(/^SSH host/, "bastion");
     type("SSH port", "2222");
     press("Save connection");
@@ -220,7 +271,7 @@ describe("connection form", () => {
   });
 
   it("cannot be edited while it is saved, and keeps the focus", () => {
-    const props = { initial: stored, onTest: vi.fn(), onSave: vi.fn(), onCancel: vi.fn() };
+    const props = { initial: stored, onTest: vi.fn(), onSave: vi.fn(), onCancel: vi.fn(), onPrepareIdentity: vi.fn() };
     const { rerender } = render(<ConnectionForm {...props} />);
     const name = screen.getByLabelText("Name");
     name.focus();

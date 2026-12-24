@@ -33,6 +33,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/questions/{id}/parameters/{name}/choices` | any | `view` |
 | `POST /api/dashboards/{id}/filters/{filter_id}/choices` | any | `view` on the connection of the list |
 | `POST /api/choices` | editor | `explore` for a column |
+| `POST /api/connections/identity-setup` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
@@ -46,6 +47,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any. Private ones only for their owner and administrators, here and below | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
+| `GET /api/questions/{id}/versions`, `POST /api/questions/{id}/versions/{version}/restore` | editor | the level to edit the question, now and on the connection of the version |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
 | `GET /api/questions/{id}/schedule` | any | `view` |
 | `PUT /api/questions/{id}/schedule`, `DELETE /api/questions/{id}/schedule` | editor | the level to edit the question |
@@ -62,6 +64,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `POST /api/dashboards/{id}/copy` | editor | cards without `view` are left out |
 | `DELETE /api/dashboards/{id}` | editor | |
+| `GET /api/dashboards/{id}/versions`, `POST /api/dashboards/{id}/versions/{version}/restore` | editor | `view` for each card that comes back. The others are left out |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/folders` | any | |
 | `POST /api/folders`, `PATCH` and `DELETE /api/folders/{id}` | editor | |
@@ -202,6 +205,7 @@ Both have addresses with names. `channel` is `teams` or `webhook`. [Webhooks](we
 - `POST /api/connections/ssh-host-key` takes `{"host", "port"}` and answers with the `host_key` that this SSH server shows now, and its `fingerprint`. It stores nothing. Compare it before you use it. It counts as a test.
 - Failures of the tunnel are 422 `data_server_ssh_unreachable`, `data_server_ssh_host_key`, `data_server_ssh_authentication`, `data_server_ssh_forwarding` (the SSH server does not allow it) and `data_server_ssh_target` (it cannot reach the database).
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
+- `POST /api/connections/identity-setup` answers with a new `identity_key`, its `identity_key_id` and the `sql` for the owner of the database, so that it can [check who runs a query](security.md#let-the-database-check-it). Nothing is stored. `replaces` can have the identifiers of keys that the SQL takes away. Send the `identity_key` with the connection when you test and save it. Without this field the stored key stays, and an empty text removes it, as does `expose_user_identity: false`. With `sign_user_identity: true` the answer is 422 `identity_key_required` if there is no key, sent or stored. A connection has the `identity_key_id` of its key, or an empty text, and `checks_identity` in the answer of a test says whether it works. `unused_identity_keys` has the identifiers of keys in the database that no connection of this Plotgres has, at most 20.
 - A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
 - Each administrator can test 20 connections a minute. Saving a connection with a host and port that the administrator did not test or save within the last minute counts too: 429 `too_many_tests`.
 - Everyone else sees only `id`, `name` and `access`.
@@ -313,6 +317,23 @@ Some filters act on cards that a person cannot see:
 - If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send, and mappings to it are ignored. It goes with the last card that it acts on.
 - An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
 - If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+
+## Versions
+
+[ADR 39](adr/0039-versions.md) has the reasons. `GET /api/questions/{id}/versions` and `GET /api/dashboards/{id}/versions` answer with at most 11 `versions`, the newest first. The first one is what there is now. `?before=` takes the `next_before` of the page before, which is null on the last one. `hidden` is whether there are versions that the user may not see.
+
+Each has its number as `version`, `saved_at`, `saved_by` with `id` and `name`, or null if nobody knows, `saved_with_token`, `restored_from`, which is the version that it repeats or null, and `content`:
+
+- For a question, the fields that `PUT` takes, the `connection` with its name, and `source_question` with the `id` and the name of the question that it reads, if the user can see that now. Dashboards that links lead to have their present names, or none.
+- For a dashboard, `name`, `description`, `refresh_seconds`, `tags`, `filters`, `tabs` and `cards` as `GET /api/dashboards/{id}` has them. The `question` of a card has only its `id` and its present `name`.
+
+`POST .../versions/{version}/restore` takes `{"version"}`, the one that is there now, and saves the earlier one as the next. It answers as `PUT` does, and is refused for the same reasons, also with `version_conflict`. It adds three lists of sentences for people:
+
+- `left_out`: what could not come back, such as a list of values whose question is gone, or a card that the user cannot see.
+- `ends`: what goes or stops, such as cards, tabs and filters that the version does not have, public links to a single card that goes, reports that use such a filter, and embeds that show nothing afterwards.
+- `outside`: who else sees or uses it: people without an account, through public links and embeds, and for a question also what reads its result.
+
+With `"preview": true` it changes nothing, and answers only with these three lists. What stops a restore stops its preview with the same error.
 
 ## Folders and tags
 

@@ -1,0 +1,136 @@
+{
+  "connection_id": "46d8a87a-de3c-42cc-8a11-077e5e200709",
+  "name": "Question",
+  "description": "Text",
+  "kind": "sql",
+  "sql": "SELECT {{country}}::text, {{city}}::text[], {{place}}::text, {{region}}::text",
+  "definition": null,
+  "parameters": [
+    {
+      "name": "country",
+      "label": "Country",
+      "type": "text",
+      "default_value": "IT",
+      "required": false,
+      "choices": {
+        "from": "values",
+        "only": true,
+        "values": [
+          {
+            "value": "IT",
+            "label": "Italy"
+          },
+          {
+            "value": "DE",
+            "label": "Germany"
+          }
+        ]
+      }
+    },
+    {
+      "name": "city",
+      "label": "",
+      "type": "text",
+      "default_value": null,
+      "multiple": true,
+      "default_values": [
+        "Rome"
+      ],
+      "required": false,
+      "choices": {
+        "from": "question",
+        "question_id": "5772e765-b60a-4d06-a6ea-e7d3f2ca323a",
+        "value_column": "city",
+        "label_column": "city",
+        "depends_on": [
+          {
+            "on": "country",
+            "target": "country"
+          }
+        ]
+      }
+    },
+    {
+      "name": "place",
+      "label": "",
+      "type": "text",
+      "default_value": "x",
+      "required": true,
+      "choices": {
+        "from": "column",
+        "schema": "public",
+        "table": "places",
+        "value_column": "city",
+        "label_column": "name",
+        "depends_on": [
+          {
+            "on": "country",
+            "target": "country"
+          },
+          {
+            "on": "region",
+            "target": "name"
+          }
+        ]
+      }
+    },
+    {
+      "name": "region",
+      "label": "",
+      "type": "text",
+      "default_value": null,
+      "required": false
+    }
+  ],
+  "visualization": {
+    "type": "bar",
+    "x_column": "a",
+    "group_column": "b",
+    "compare_column": null,
+    "latitude_column": null,
+    "longitude_column": null,
+    "size_column": null,
+    "combine": "sum",
+    "stacked": true,
+    "show_legend": true,
+    "show_labels": true,
+    "show_totals": true,
+    "x_title": "X",
+    "y_title": "Y",
+    "y_min": 1,
+    "y_max": 9,
+    "number_style": "compact",
+    "decimals": 2,
+    "number_prefix": "<",
+    "number_suffix": ">",
+    "date_style": "iso",
+    "series": [
+      {
+        "column": "c",
+        "label": "C",
+        "color": 3,
+        "as_line": false,
+        "right_axis": false
+      },
+      {
+        "column": "d",
+        "label": "",
+        "color": null,
+        "as_line": false,
+        "right_axis": false
+      }
+    ],
+    "goals": [],
+    "right_title": "",
+    "right_number_style": "auto",
+    "right_decimals": null,
+    "right_number_prefix": "",
+    "right_number_suffix": "",
+    "show_shading": false,
+    "columns": []
+  },
+  "tags": [
+    "a",
+    "b"
+  ]
+}

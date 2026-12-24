@@ -55,8 +55,9 @@ func findTabs(ctx context.Context, db access.DB, dashboardID string) ([]tab, err
 
 // writeTabs makes the tabs of a dashboard the given ones, and returns them. Those that are gone stay until the cards
 // have left them, see removeTabs. Without any given, they stay as they are. One whose ID the dashboard does not have is
-// made anew, because somebody else removed it meanwhile.
-func writeTabs(ctx context.Context, tx pgx.Tx, dashboardID string, given *[]tab) ([]tab, error) {
+// made anew, because somebody else removed it meanwhile. With keepIDs, which is for an earlier version, it gets back the
+// identifier that it had here.
+func writeTabs(ctx context.Context, tx pgx.Tx, dashboardID string, given *[]tab, keepIDs bool) ([]tab, error) {
 	current, err := findTabs(ctx, tx, dashboardID)
 	if err != nil || given == nil {
 		return current, err
@@ -64,7 +65,7 @@ func writeTabs(ctx context.Context, tx pgx.Tx, dashboardID string, given *[]tab)
 	after, seen := slices.Clone(*given), map[string]bool{}
 	for i := range after {
 		t := &after[i]
-		if seen[t.ID] || !slices.ContainsFunc(current, func(known tab) bool { return known.ID == t.ID }) {
+		if seen[t.ID] || !keepIDs && !slices.ContainsFunc(current, func(known tab) bool { return known.ID == t.ID }) {
 			if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&t.ID); err != nil {
 				return nil, fmt.Errorf("create a tab: %w", err)
 			}

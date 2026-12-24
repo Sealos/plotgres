@@ -660,6 +660,11 @@ func TestWhatStopsAnEmbed(t *testing.T) {
 		"the connection was closed": func(p *portal) {
 			p.exec("UPDATE plotgres.connections SET forbid_public_links = true")
 		},
+		"the connection names the person": func(p *portal) {
+			setup := p.admin.send("POST", "/api/connections/identity-setup", object{}).want(http.StatusOK).decode()
+			p.execData(setup["sql"].(string))
+			p.admin.send("PUT", "/api/connections/"+p.orders, with(p.settings, "name", "Orders", "expose_user_identity", true, "identity_key", setup["identity_key"])).want(http.StatusOK)
+		},
 		"it went to the archive": func(p *portal) { p.admin.send("DELETE", "/api/dashboards/"+p.board, nil).want(http.StatusNoContent) },
 		"it became private": func(p *portal) {
 			p.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", p.board))).want(http.StatusNoContent)
