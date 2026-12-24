@@ -29,6 +29,9 @@ const (
 )
 
 var (
+	// errChangedMeanwhile is for a password that was right when it was checked.
+	errChangedMeanwhile = &server.APIError{Status: http.StatusConflict, Code: "password_changed",
+		Message: "Your password has changed meanwhile. Try again."}
 	errCodeRequired = &server.APIError{Status: http.StatusForbidden, Code: "second_factor_required",
 		Message: "Enter the code from your authenticator app too."}
 	errSetupRequired = &server.APIError{Status: http.StatusForbidden, Code: "second_factor_setup_required",
@@ -98,16 +101,16 @@ func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwo
 		if err := lockUser(ctx, tx, user.ID); err != nil {
 			return err
 		}
+		if err := check(tx); err != nil {
+			return err
+		}
 		// Only someone with the present password may count wrong codes.
 		var same bool
 		if err := tx.QueryRow(ctx, "SELECT active AND password_hash IS NOT DISTINCT FROM $2 FROM plotgres.users WHERE id = $1", user.ID, passwordHash).Scan(&same); err != nil {
 			return fmt.Errorf("check password: %w", err)
 		}
 		if !same {
-			return errInvalidCredentials
-		}
-		if err := check(tx); err != nil {
-			return err
+			return errChangedMeanwhile
 		}
 		found, err := findFactor(ctx, tx, user.ID)
 		if err != nil || found == nil {
