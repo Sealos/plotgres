@@ -73,6 +73,8 @@ type Query struct {
 
 	conditions []condition
 	matchAny   bool
+	// behind is a condition that every row has to match besides, see Behind.
+	behind []any
 	// margin is the start of the lines with conditions, which can be inside of a WITH.
 	margin     string
 	outer      string // The same for what is outside of that WITH.
@@ -111,6 +113,7 @@ type compiler struct {
 	parameters map[string]ParameterType
 	several    map[string]bool  // the parameters that can have several values
 	formulas   map[string]*term // nil for one that is wrong
+	isListing  bool             // whether it lists every column of the tables, see lister
 }
 
 // expression is a field as SQL.
@@ -136,6 +139,11 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	}
 	b.checkParameters()
 	source := b.nest(margin)
+	summary := d
+	if summary.Behind != nil {
+		d = b.lister(summary)
+		b.definition, b.isListing = d, true
+	}
 	from := b.from()
 	if len(d.Joins) > maxJoins || len(d.Parameters) > maxParameters {
 		return nil, b.errors // What refers to them would seem to be wrong too.
@@ -147,6 +155,9 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	b.checkFormulas()
 	list := b.columns(query)
 	query.conditions, query.matchAny = b.filters(), d.MatchAny
+	if summary.Behind != nil {
+		query.behind = b.behind(summary)
+	}
 	order := b.sorts(query.Columns, list.nullable)
 	if d.RowLimit < 0 || d.RowLimit > maxRowLimit {
 		b.fail("row_limit", "must be between 0 and %d", maxRowLimit)
@@ -302,9 +313,20 @@ func (q *Query) write(conditions []condition, gaps string, writeSource func(*sub
 	if q.source != nil {
 		sql.WriteString("(\n" + writeSource(q.source) + "\n" + q.margin + ")" + q.joined)
 	}
-	for i, part := range where(conditions, q.matchAny, "\n"+q.margin) {
+	line := "\n" + q.margin
+	parts := where(conditions, q.matchAny, line)
+	if len(q.behind) > 0 {
+		if len(parts) > 0 && q.matchAny {
+			parts = append(append([]any{"("}, parts...), ")")
+		}
+		if len(parts) > 0 {
+			parts = append(parts, line+"  AND ")
+		}
+		parts = append(parts, q.behind...)
+	}
+	for i, part := range parts {
 		if i == 0 {
-			sql.WriteString("\n" + q.margin + "WHERE ")
+			sql.WriteString(line + "WHERE ")
 		}
 		switch part := part.(type) {
 		case string:
