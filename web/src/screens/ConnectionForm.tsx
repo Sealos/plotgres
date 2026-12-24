@@ -92,6 +92,7 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     firstWeekday: text("firstWeekday") as FirstWeekday,
     exposeUserIdentity: values.has("exposeUserIdentity"),
     identityKey: readIdentityKey(values, initial),
+    identityKeyId: initial.identityKeyId,
     forbidStoredResults: values.has("forbidStoredResults"),
     forbidPublicLinks: values.has("forbidPublicLinks"),
     forbidValueSuggestions: values.has("forbidValueSuggestions"),
@@ -401,7 +402,7 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
         <div className={styles.result} data-tone="warning">
           <Icon name="warning" />
           <div>
-            <h3>Some rows are not protected yet</h3>
+            <h3>Some rows may not be protected</h3>
             <ul>{unsafe.map((warning) => <li key={warning.role}>{describeWarning(warning)}</li>)}</ul>
           </div>
         </div>

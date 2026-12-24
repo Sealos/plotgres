@@ -243,6 +243,8 @@ export interface ConnectionInput extends ConnectionSettings {
   password: string | null;
   /** Left out, it keeps the stored one. An empty text removes it. */
   identity_key?: string;
+  /** Whether the page counts on a key. The server refuses it if there is none, because someone removed it since. */
+  sign_user_identity?: boolean;
 }
 
 /** For administrators only. */
@@ -250,13 +252,14 @@ export type FirstWeekday = "monday" | "saturday" | "sunday";
 
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
-  /** Whether the database checks who runs a query. */
-  has_identity_key?: boolean;
+  /** Names the key with which the database checks who runs a query. Empty without one. */
+  identity_key_id?: string;
 }
 
 /** What makes a database check who runs a query. The key is on the page only until it is saved. */
 export interface IdentitySetup {
   identity_key: string;
+  identity_key_id: string;
   sql: string;
 }
 

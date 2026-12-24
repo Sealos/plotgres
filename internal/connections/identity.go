@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -19,12 +20,16 @@ import (
 
 var (
 	errInvalidIdentityKey    = server.Invalid("invalid_identity_key", "Make the SQL for the database again.")
+	errInvalidReplacedKeys   = server.Invalid("invalid_replaces", "The SQL can replace at most 20 keys, by their identifiers.")
+	errIdentityKeyRequired   = server.Invalid("identity_key_required", "Someone removed the key of this connection since. Write the SQL again, and let the owner of the database run it.")
 	errIdentityKeyUnreadable = &server.APIError{Status: http.StatusConflict, Code: "identity_key_unreadable",
 		Message: "The stored key that proves who runs a query cannot be read. An administrator has to make the SQL for the database again."}
 )
 
-// hasIdentityKey is a column of a query on the connections.
-const hasIdentityKey = "EXISTS (SELECT FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id)"
+const maxReplacedKeys = 20
+
+// identityKeyID is a column of a query on the connections. It is empty without a key.
+const identityKeyID = "coalesce((SELECT k.name FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id), '')"
 
 // identityBinding is what the key of a connection is encrypted with. A password has a port, so neither can take the
 // place of the other. The host is not in it, because the key is never sent there.
@@ -36,13 +41,15 @@ func identityBinding(connectionID string) secret.Binding {
 // when the connection is tested and saved.
 func (s *Service) setUpIdentity(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Username string `json:"username"`
+		// Replaces has the keys that the SQL takes away: that of the connection, and those of earlier SQL that was not
+		// saved.
+		Replaces []string `json:"replaces"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
-	if err := checkIdentifier("username", in.Username); err != nil {
-		s.fail(w, r, err)
+	if len(in.Replaces) > maxReplacedKeys || slices.ContainsFunc(in.Replaces, func(id string) bool { return !query.IdentityKeyID.MatchString(id) }) {
+		s.fail(w, r, errInvalidReplacedKeys)
 		return
 	}
 	// The body can have arrived long after the session was checked.
@@ -57,9 +64,10 @@ func (s *Service) setUpIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	server.WriteJSON(w, http.StatusOK, struct {
-		IdentityKey string `json:"identity_key"`
-		SQL         string `json:"sql"`
-	}{text, key.IdentitySetup(in.Username)})
+		IdentityKey   string `json:"identity_key"`
+		IdentityKeyID string `json:"identity_key_id"`
+		SQL           string `json:"sql"`
+	}{text, key.ID(), key.IdentitySetup(in.Replaces...)})
 }
 
 func (in *input) checkIdentityKey() error {
@@ -74,17 +82,27 @@ func (in *input) checkIdentityKey() error {
 
 // identityKeyFor returns the key of a request, or the stored one if it sends none. The request was validated.
 func (s *Service) identityKeyFor(ctx context.Context, connectionID string, in *input) (query.IdentityKey, error) {
-	if !in.ExposeUserIdentity {
-		return query.IdentityKey{}, nil
+	key := query.IdentityKey{}
+	switch {
+	case !in.ExposeUserIdentity:
+	case in.IdentityKey != nil:
+		key, _ = query.ParseIdentityKey(*in.IdentityKey) // The zero value is none.
+	case connectionID != "":
+		var err error
+		if key, err = s.storedIdentityKey(ctx, s.db, connectionID); err != nil {
+			return key, err
+		}
 	}
-	if in.IdentityKey != nil {
-		key, _ := query.ParseIdentityKey(*in.IdentityKey) // The zero value is none.
-		return key, nil
+	return key, in.checkSigning(key.ID())
+}
+
+// checkSigning refuses a request that counts on a key which is not there, for example because somebody else removed it
+// while the form was open. Otherwise the connection would look safer than it is.
+func (in *input) checkSigning(keyID string) error {
+	if in.SignUserIdentity != nil && *in.SignUserIdentity && keyID == "" {
+		return errIdentityKeyRequired
 	}
-	if connectionID == "" {
-		return query.IdentityKey{}, nil
-	}
-	return s.storedIdentityKey(ctx, s.db, connectionID)
+	return nil
 }
 
 func (s *Service) storedIdentityKey(ctx context.Context, db access.DB, connectionID string) (query.IdentityKey, error) {
@@ -124,7 +142,7 @@ func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID s
 		}
 		return nil
 	}
-	var text config.Secret
+	var text config.Secret // Its name comes from the key.
 	if in.IdentityKey != nil {
 		text = config.NewSecret([]byte(*in.IdentityKey))
 	} else {
@@ -136,10 +154,14 @@ func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID s
 			return errors.Join(errIdentityKeyUnreadable, err)
 		}
 	}
+	key, ok := query.ParseIdentityKey(string(text.Reveal()))
+	if !ok {
+		return errInvalidIdentityKey
+	}
 	encrypted := s.keys.Encrypt(text, identityBinding(connectionID))
-	_, err := tx.Exec(ctx, `INSERT INTO plotgres.connection_identity_keys (connection_id, ciphertext, key_id) VALUES ($1, $2, $3)
-		ON CONFLICT (connection_id) DO UPDATE SET ciphertext = excluded.ciphertext, key_id = excluded.key_id`,
-		connectionID, encrypted.Ciphertext, encrypted.KeyID)
+	_, err := tx.Exec(ctx, `INSERT INTO plotgres.connection_identity_keys (connection_id, name, ciphertext, key_id) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (connection_id) DO UPDATE SET name = excluded.name, ciphertext = excluded.ciphertext, key_id = excluded.key_id`,
+		connectionID, key.ID(), encrypted.Ciphertext, encrypted.KeyID)
 	if err != nil {
 		return fmt.Errorf("store the identity key: %w", err)
 	}
@@ -147,14 +169,12 @@ func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID s
 }
 
 // identityChanges are the entries of the audit log about the key. It never has the key.
-func identityChanges(before, after record, in *input) []audit.Change {
-	switch {
-	case before.signsIdentity != after.signsIdentity:
-		return []audit.Change{audit.Changed("sign_user_identity", yesOrNo(before.signsIdentity), yesOrNo(after.signsIdentity))}
-	case after.signsIdentity && in.IdentityKey != nil:
+func identityChanges(before, after record) []audit.Change {
+	switch signed, signs := before.identityKeyID != "", after.identityKeyID != ""; {
+	case signed != signs:
+		return []audit.Change{audit.Changed("sign_user_identity", strconv.FormatBool(signed), strconv.FormatBool(signs))}
+	case before.identityKeyID != after.identityKeyID:
 		return []audit.Change{{Field: "identity_key"}}
 	}
 	return nil
 }
-
-func yesOrNo(value bool) string { return strconv.FormatBool(value) }

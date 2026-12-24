@@ -435,7 +435,7 @@ function ConnectionPage() {
           setTested(values);
         }}
         onSave={() => { toast("success", "Connection saved."); }}
-        onPrepareIdentity={() => Promise.resolve({ identity_key: "0".repeat(64), sql: "CREATE SCHEMA plotgres_identity;" })}
+        onPrepareIdentity={() => Promise.resolve({ identity_key: "0".repeat(64), identity_key_id: "0".repeat(16), sql: "CREATE SCHEMA plotgres_identity;" })}
         onCancel={() => { void navigate("/gallery"); }}
       />
     </>

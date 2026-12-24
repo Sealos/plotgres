@@ -17,7 +17,7 @@ import (
 // signedConnection sets everything up as an administrator does, and returns the key too.
 func (a *api) signedConnection(changes ...any) (connection, key string) {
 	a.t.Helper()
-	setup := a.admin.send("POST", "/api/connections/identity-setup", object{"username": a.reader}).want(http.StatusOK).decode()
+	setup := a.admin.send("POST", "/api/connections/identity-setup", object{}).want(http.StatusOK).decode()
 	a.execData(setup["sql"].(string))
 	key = setup["identity_key"].(string)
 	return a.connection(append([]any{"expose_user_identity", true, "identity_key", key}, changes...)...), key
@@ -26,7 +26,7 @@ func (a *api) signedConnection(changes ...any) (connection, key string) {
 func TestSettingUpTheSignedIdentity(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
-	setup := a.admin.send("POST", "/api/connections/identity-setup", object{"username": a.reader}).want(http.StatusOK).decode()
+	setup := a.admin.send("POST", "/api/connections/identity-setup", object{}).want(http.StatusOK).decode()
 	key, sql := setup["identity_key"].(string), setup["sql"].(string)
 	if strings.Contains(sql, key) {
 		t.Error("the SQL has the key itself, not only its blocks")
@@ -47,8 +47,8 @@ func TestSettingUpTheSignedIdentity(t *testing.T) {
 	path := "/api/connections/" + id
 	has := func(want bool) {
 		t.Helper()
-		if got := a.admin.send("GET", path, nil).want(http.StatusOK).decode()["has_identity_key"]; got != want {
-			t.Errorf("has_identity_key is %v, want %t", got, want)
+		if got := a.admin.send("GET", path, nil).want(http.StatusOK).decode()["identity_key_id"]; (got != "") != want {
+			t.Errorf("identity_key_id is %v, want one: %t", got, want)
 		}
 	}
 	has(true)
@@ -59,8 +59,9 @@ func TestSettingUpTheSignedIdentity(t *testing.T) {
 	if got := a.admin.value(id, "SELECT plotgres_identity.email()"); got != a.admin.email {
 		t.Errorf("the database takes the administrator for %q", got)
 	}
-	// A new key for the same user of the database replaces the old one.
-	again := a.admin.send("POST", "/api/connections/identity-setup", object{"username": a.reader}).want(http.StatusOK).decode()
+	// A new key takes the old one away.
+	a.admin.send("POST", "/api/connections/identity-setup", object{"replaces": []string{"' OR true --"}}).wantError(http.StatusUnprocessableEntity, "invalid_replaces")
+	again := a.admin.send("POST", "/api/connections/identity-setup", object{"replaces": []any{setup["identity_key_id"]}}).want(http.StatusOK).decode()
 	a.execData(again["sql"].(string))
 	a.admin.send("POST", path+"/test", object{}).wantError(http.StatusUnprocessableEntity, "refused_identity_key_differs")
 	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "identity_key", again["identity_key"])).want(http.StatusOK)
@@ -70,6 +71,14 @@ func TestSettingUpTheSignedIdentity(t *testing.T) {
 
 	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "identity_key", "")).want(http.StatusOK)
 	has(false)
+	// A form that was open since before still counts on the key. Nothing of it is saved.
+	stale := with(a.settings, "expose_user_identity", true, "sign_user_identity", true, "row_limit", 77)
+	a.admin.send("PUT", path, stale).wantError(http.StatusUnprocessableEntity, "identity_key_required")
+	a.admin.send("POST", path+"/test", stale).wantError(http.StatusUnprocessableEntity, "identity_key_required")
+	a.admin.send("POST", "/api/connections", stale).wantError(http.StatusUnprocessableEntity, "identity_key_required")
+	if got := a.admin.send("GET", path, nil).decode()["row_limit"]; got == 77.0 {
+		t.Error("the stale form was saved")
+	}
 	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "identity_key", again["identity_key"])).want(http.StatusOK)
 	has(true)
 	// Without a person to name there is nothing to sign.

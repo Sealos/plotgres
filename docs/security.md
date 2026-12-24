@@ -326,9 +326,8 @@ Plotgres refuses every role that row-level security does not apply to: superuser
 With **Let the database check it**, Plotgres signs the email, and a function in the database checks the signature. Then nobody can act as someone else in the SQL that they write. It works on PostgreSQL 14 and later, without an extension, and through a pooler in transaction mode.
 
 1. In the settings of the connection, turn on both settings and choose **Write the SQL**.
-2. Let the owner of the database run it there, **as another user than the one of the connection**. It creates the schema `plotgres_identity`. The SQL has a secret key, so send it like a password. Plotgres never runs it, and shows it only once.
-3. Choose **Test connection**. It says whether the database checks who runs a query, and what is still missing. Then save.
-4. Write the policies with the function:
+2. Let the owner of the database run it there, **as another user than the one of the connection**. It creates the schema `plotgres_identity`. The SQL has a secret key, so send it like a password. Plotgres never runs it, and shows it only once. If your server logs all statements, the key is in that log too.
+3. Write the policies with the function, and change those that read `plotgres.user`:
 
    ```sql
    ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
@@ -336,12 +335,15 @@ With **Let the database check it**, Plotgres signs the email, and a function in 
      USING (owner = (SELECT plotgres_identity.email()));
    ```
 
+4. Choose **Test connection**. It says whether the database checks who runs a query, and what is still missing. Then save.
+
 - **Keep the `SELECT` around the function.** Without it, PostgreSQL checks the signature again for every row, which is hundreds of times slower.
-- `plotgres.user` is not set any more on this connection. Policies that still read it show no rows, and anyone could change it: the test names one if there are any.
+- **Nothing may read `plotgres.user` any more**, because everyone who writes SQL can set it. Plotgres refuses the connection while a policy or a view that its user can use does, and names it. The test warns about functions that read it: check who uses them.
 - Without a right signature the function gives null, so people who use the database in another way see no rows of such a policy. Give them a policy of their own.
-- Plotgres refuses the connection if its user, or a role that this user can switch to, can read or change the key, or owns a table with row-level security.
-- Another connection to the same database gets a key of its own. If it has the same database user, change the label in its SQL, which is the name of the user. Otherwise the new key replaces the first one.
-- **To replace the key**, write the SQL again, let the owner run it, and save. In between, the connection does not work. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
+- Plotgres refuses the connection if its user, or a role that this user belongs to, could get the key: by reading its table or the files of the server, by running programs there, or by seeing the statements of others, as with `pg_monitor`. It also refuses an owner of tables with row-level security. [A read-only role](#a-read-only-role-for-your-data) has none of this.
+- Another connection to the same database gets a key of its own, and does not disturb the first one.
+- **To replace the key**, write the SQL again, let the owner run it, and save. In between, the connection does not work. The new SQL takes the old key away. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too.
+- **To remove a key** of a connection that you deleted, or on which you turned this off: `DELETE FROM plotgres_identity.keys WHERE id = '...'`. The settings of a connection show the identifier of its key, and `SELECT id, added_at FROM plotgres_identity.keys` lists all of them. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
 
 What it does not cover:
 

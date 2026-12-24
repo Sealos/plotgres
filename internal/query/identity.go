@@ -7,13 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/pgdial"
 )
 
 // SignedIdentitySetting is the PostgreSQL setting that holds the user's identity on connections with an
@@ -74,9 +74,16 @@ func (k IdentityKey) sign(challenge, identity string) []byte {
 	return []byte(hex.EncodeToString(mac(k.key.Reveal(), identityVersion+challenge+" "+identity)) + " " + identity)
 }
 
-// IdentitySetup is the SQL that whoever owns a database runs for a connection with this key. It can run again, also
-// with a new key, which then replaces the one with the same label.
-func (k IdentityKey) IdentitySetup(label string) string {
+// IdentityKeyID is what IdentityKey.ID returns.
+var IdentityKeyID = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// IdentitySetup is the SQL that whoever owns a database runs for a connection with this key. It takes the keys with the
+// IDs in replaces away, which must match IdentityKeyID, and leaves those of other connections.
+func (k IdentityKey) IdentitySetup(replaces ...string) string {
+	remove := ""
+	for _, id := range replaces {
+		remove += "DELETE FROM plotgres_identity.keys WHERE id = '" + id + "';\n"
+	}
 	// The two blocks of HMAC (RFC 2104), so that the database needs sha256() only.
 	var inner, outer [sha256.BlockSize]byte
 	copy(inner[:], k.key.Reveal())
@@ -86,40 +93,33 @@ func (k IdentityKey) IdentitySetup(label string) string {
 		outer[i] ^= 0x5c
 	}
 	return strings.NewReplacer(
-		"{label}", quoteLiteral(label), "{inner}", hex.EncodeToString(inner[:]), "{outer}", hex.EncodeToString(outer[:]),
+		"{id}", k.id, "{remove}", remove, "{inner}", hex.EncodeToString(inner[:]), "{outer}", hex.EncodeToString(outer[:]),
 		"{setting}", SignedIdentitySetting, "{version}", identityVersion, "{challenge}", challengeSQL,
 	).Replace(identitySetupSQL)
 }
 
-func quoteLiteral(text string) string {
-	quoted := "'" + strings.ReplaceAll(text, "'", "''") + "'"
-	if strings.Contains(text, `\`) {
-		quoted = " E" + strings.ReplaceAll(quoted, `\`, `\\`)
-	}
-	return quoted
-}
-
 // identitySetupSQL holds against people who write any SQL only because of all of this:
 //   - The function runs as its owner, and nobody else can read the keys.
-//   - Its body is parsed once, when it is created, and its search path is fixed. So no setting or object of the
-//     person who asks changes what it means.
+//   - Its body is parsed once, when it is created, and in this transaction only the functions of PostgreSQL are in the
+//     search path. So nothing that others made before means something here, and no setting changes it later.
 //   - No key is ever the value of a variable or a parameter. PostgreSQL would show those to the person who asks, in
 //     the plan that it prints with debug_print_plan.
 //   - PARALLEL RESTRICTED, because another process has another number.
 //   - It compares hashes of the signatures, so the time that this takes says nothing about them.
 const identitySetupSQL = `BEGIN;
+SET LOCAL search_path = pg_catalog, pg_temp;
 CREATE SCHEMA IF NOT EXISTS plotgres_identity;
 CREATE TABLE IF NOT EXISTS plotgres_identity.keys (
-  label text PRIMARY KEY,
+  id text PRIMARY KEY,
   inner_key bytea NOT NULL,
   outer_key bytea NOT NULL,
   added_at timestamptz NOT NULL DEFAULT now()
 );
 REVOKE ALL ON plotgres_identity.keys FROM PUBLIC;
-INSERT INTO plotgres_identity.keys (label, inner_key, outer_key) VALUES ({label},
+{remove}INSERT INTO plotgres_identity.keys (id, inner_key, outer_key) VALUES ('{id}',
   decode('{inner}', 'hex'),
   decode('{outer}', 'hex'))
-ON CONFLICT (label) DO UPDATE SET inner_key = excluded.inner_key, outer_key = excluded.outer_key, added_at = now();
+ON CONFLICT (id) DO NOTHING;
 
 -- The email of the person who runs a query in Plotgres, or null.
 CREATE OR REPLACE FUNCTION plotgres_identity.email() RETURNS text
@@ -138,34 +138,61 @@ GRANT EXECUTE ON FUNCTION plotgres_identity.email() TO PUBLIC;
 COMMIT;
 `
 
-// identityStateSQL looks at the setup and at every role that the session can become. Its columns are the first role
-// that can read or change the keys or the function, the first that owns a table with policies, and whether the
-// function is there for the session's role.
+// identityRoles are the session's role and every role that it belongs to in any way, also only to give it to others. Whoever
+// knows the password of the role can sign in without Plotgres, and give themselves the rest. The name reachable is that
+// of reachableRoles, for the conditions that both use.
+const identityRoles = `
+WITH session AS (
+	SELECT oid FROM pg_roles WHERE rolname = session_user
+), reachable AS MATERIALIZED (
+	SELECT r.oid, r.rolname, r.rolsuper, r.rolbypassrls, r.rolreplication, r.rolcreaterole, r.oid <> session.oid AS other
+	FROM pg_roles r, session WHERE pg_has_role(session.oid, r.oid, 'MEMBER')
+)`
+
+// identityStateSQL looks at the setup and the roles. Its columns are the first role that can get at the keys or change
+// the function, the first that owns a table with policies, and whether the function is there for the session's role.
 //
-// An owner can turn policies off. On PostgreSQL 14 and 15 a statement can leave the read-only mode, and with
-// CREATEROLE it can also join the owner there. On later versions a table that forces its policies would be safe, but a rule
-// without exceptions is easier to keep.
-const identityStateSQL = `, setup AS MATERIALIZED (
+// The keys are open to whoever reads or writes files of the server or runs programs there, and the SQL of the setup
+// has them, so whoever sees the statements of others could find them. An owner can turn policies off. A table that forces
+// its policies would be safe in the read-only mode of PostgreSQL 16 and later, but a rule without exceptions is easier to keep.
+var identityStateSQL = identityRoles + `, setup AS MATERIALIZED (
 	SELECT p.oid, p.proowner, n.oid AS schema, n.nspowner, k.oid AS keys, k.relowner
 	FROM pg_namespace n
 		JOIN pg_proc p ON p.pronamespace = n.oid AND p.proname = 'email' AND p.pronargs = 0 AND p.prosecdef
 		JOIN pg_class k ON k.relnamespace = n.oid AND k.relname = 'keys'
 	WHERE n.nspname = 'plotgres_identity'
 )
-SELECT ` // The columns need firstRole.
-
-var identitySQL = reachableRoles + identityStateSQL +
-	firstRole(`EXISTS (SELECT FROM setup s WHERE has_any_column_privilege(r.oid, s.keys, 'SELECT, INSERT, UPDATE')
-		OR has_table_privilege(r.oid, s.keys, 'DELETE, TRUNCATE, TRIGGER')
-		OR pg_has_role(r.oid, s.proowner, 'USAGE') OR pg_has_role(r.oid, s.nspowner, 'USAGE') OR pg_has_role(r.oid, s.relowner, 'USAGE')
-		OR `+createsAnyRole+`)`) + ", " +
-	firstRole("EXISTS (SELECT FROM pg_class c WHERE c.relrowsecurity AND pg_has_role(r.oid, c.relowner, 'USAGE'))") + `,
+SELECT ` + firstRole(`r.rolsuper OR r.rolbypassrls OR r.rolreplication OR `+runsPrograms+` OR `+readsFiles+` OR `+writesFiles+`
+		OR `+memberOf("pg_read_all_stats")+` OR EXISTS (SELECT FROM setup s WHERE r.oid IN (s.proowner, s.nspowner, s.relowner)
+			OR has_any_column_privilege(r.oid, s.keys, 'SELECT, INSERT, UPDATE') OR has_table_privilege(r.oid, s.keys, 'DELETE, TRUNCATE, TRIGGER'))`) + ", " +
+	firstRole("EXISTS (SELECT FROM pg_class c WHERE c.relrowsecurity AND c.relowner = r.oid)") + `,
 	EXISTS (SELECT FROM setup s WHERE has_function_privilege(s.oid, 'EXECUTE') AND has_schema_privilege(s.schema, 'USAGE'))::text`
+
+// plainPattern finds IdentitySetting in the text of an expression.
+const plainPattern = `plotgres\."?user\M`
+
+// plainIdentitySQL finds a policy or a view for the session's role that still believes IdentitySetting. Everyone who
+// writes SQL can change that, so nobody would be kept from the rows of others. Only views that ask for a setting are
+// written out, because there can be many.
+const plainIdentitySQL = identityRoles + `
+SELECT coalesce(
+	(SELECT 'policy ' || quote_ident(p.polname) || ' of ' || p.polrelid::regclass::text FROM pg_policy p
+		WHERE (0 = ANY (p.polroles) OR EXISTS (SELECT FROM reachable r WHERE r.oid = ANY (p.polroles)))
+			AND EXISTS (SELECT FROM reachable r WHERE has_any_column_privilege(r.oid, p.polrelid, 'SELECT'))
+			AND pg_get_expr(p.polqual, p.polrelid) ~* $1 ORDER BY 1 LIMIT 1),
+	(SELECT 'view ' || v.oid::regclass::text FROM (
+			SELECT c.oid FROM pg_class c JOIN pg_rewrite w ON w.ev_class = c.oid
+			WHERE c.relkind = 'v' AND c.oid >= 16384
+				AND w.ev_action::text ~ (SELECT ':funcid (' || string_agg(p.oid::text, '|') || ') ' FROM pg_proc p
+					WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname = 'current_setting')
+			OFFSET 0) v
+		WHERE EXISTS (SELECT FROM reachable r WHERE has_any_column_privilege(r.oid, v.oid, 'SELECT')) AND pg_get_viewdef(v.oid) ~* $1
+		ORDER BY 1 LIMIT 1))`
 
 // checkIdentity returns a *RefusedError unless the database accepts the signatures of k and no others, and the role
 // cannot get around them. It leaves the setting behind in the transaction.
 func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
-	state, err := in.row(ctx, in.withPrivilege(identitySQL), 3)
+	state, err := in.row(ctx, identityStateSQL, 3)
 	if err != nil {
 		return err
 	}
@@ -193,7 +220,7 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 			return err
 		}
 		got, err := in.row(ctx, "SELECT plotgres_identity.email()", 1)
-		if failed := new(pgconn.PgError); errors.As(err, &failed) {
+		if failed := new(pgconn.PgError); errors.As(err, &failed) && failed.Code != queryCanceled && !pgdial.Fatal(failed) {
 			return &RefusedError{Reason: RefusedIdentityMissing} // Something else has this name.
 		}
 		if err != nil {
@@ -203,29 +230,24 @@ func (in inspector) checkIdentity(ctx context.Context, k IdentityKey) error {
 			return &RefusedError{Reason: RefusedIdentityKey}
 		}
 	}
+	plain, err := in.row(ctx, plainIdentitySQL, 1, plainPattern)
+	if err != nil {
+		return err
+	}
+	if plain[0] != "" {
+		return &RefusedError{RefusedIdentityPlain, plain[0]}
+	}
 	return nil
 }
 
-// plainIdentitySQL finds a policy, and else a function, that still believes IdentitySetting. Everyone can set that.
-const plainIdentitySQL = `SELECT coalesce(
-	(SELECT 'policy ' || quote_ident(p.polname) || ' of ' || p.polrelid::regclass::text FROM pg_policy p
-		WHERE concat(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid)) ~* $1 ORDER BY 1 LIMIT 1),
-	(SELECT 'function ' || p.oid::regprocedure::text FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
-		WHERE l.lanname NOT IN ('internal', 'c') AND concat(p.prosrc, pg_get_function_sqlbody(p.oid)) ~* $1 ORDER BY 1 LIMIT 1))`
+// plainFunctionsSQL finds a function that still believes IdentitySetting. Whether that matters depends on who uses it.
+const plainFunctionsSQL = `SELECT coalesce((SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+	WHERE p.oid >= 16384 AND l.lanname <> 'c' AND concat(p.prosrc, pg_get_function_sqlbody(p.oid)) ~* $1 ORDER BY 1 LIMIT 1))`
 
-func (in inspector) plainIdentity(ctx context.Context) ([]Warning, error) {
-	found, err := in.row(ctx, plainIdentitySQL, 1, `plotgres\."?user\M`)
+func (in inspector) plainFunctions(ctx context.Context) ([]Warning, error) {
+	found, err := in.row(ctx, plainFunctionsSQL, 1, plainPattern)
 	if err != nil || found[0] == "" {
 		return nil, err
 	}
 	return []Warning{{WarnPlainIdentity, found[0]}}, nil
-}
-
-// withPrivilege completes a statement that begins with reachableRoles.
-func (in inspector) withPrivilege(sql string) string {
-	privilege := "MEMBER"
-	if in.version >= 160000 {
-		privilege = "SET"
-	}
-	return fmt.Sprintf(sql, privilege)
 }

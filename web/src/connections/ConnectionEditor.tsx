@@ -57,7 +57,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
         saving={saving}
         errors={errors}
         onSave={(values) => { void save(values); }}
-        onPrepareIdentity={(username) => api.request<IdentitySetup>("/api/connections/identity-setup", { method: "POST", body: { username } })}
+        onPrepareIdentity={(replaces) => api.request<IdentitySetup>("/api/connections/identity-setup", { method: "POST", body: { replaces } })}
         onCancel={() => { void navigate("/connections"); }}
       />
       {dialog}

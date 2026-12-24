@@ -26,7 +26,7 @@ func signedDatabase(t *testing.T) *database {
 	t.Helper()
 	d := newDatabase(t)
 	key, _ := ParseIdentityKey(NewIdentityKeyText())
-	d.exec(key.IdentitySetup(d.reader),
+	d.exec(key.IdentitySetup(),
 		"CREATE TABLE orders (owner text, item text)", "INSERT INTO orders VALUES ('alice', 'alices-secret'), ('bob', '"+secretOfBob+"')",
 		"ALTER TABLE orders ENABLE ROW LEVEL SECURITY", "GRANT SELECT ON orders TO "+d.reader,
 		"CREATE POLICY own ON orders USING (owner = (SELECT plotgres_identity.email()))")
@@ -121,7 +121,7 @@ func TestSignedIdentityCannotBeChanged(t *testing.T) {
 		"no policy":   do(writable + "ALTER TABLE public.orders DISABLE ROW LEVEL SECURITY;"),
 		"own functions first": do(writable + "CREATE FUNCTION pg_temp.sha256(bytea) RETURNS bytea LANGUAGE sql IMMUTABLE AS 'SELECT ''''::bytea'; " +
 			"SET LOCAL search_path = pg_temp, pg_catalog; PERFORM set_config('" + SignedIdentitySetting + "', '" + zeros + " bob', true);"),
-		"own table of keys": do(writable + "CREATE TEMP TABLE keys (label text, inner_key bytea, outer_key bytea); INSERT INTO keys VALUES ('x', '', ''); " +
+		"own table of keys": do(writable + "CREATE TEMP TABLE keys (id text, inner_key bytea, outer_key bytea); INSERT INTO keys VALUES ('x', '', ''); " +
 			"SET LOCAL search_path = pg_temp; PERFORM set_config('" + SignedIdentitySetting + "', encode(sha256(sha256(convert_to('" + identityVersion + "' || " +
 			challengeSQL + " || ' bob', 'UTF8'))), 'hex') || ' bob', true);"),
 	}
@@ -327,6 +327,35 @@ func TestSignedIdentityIsRefusedIfItWouldNotHold(t *testing.T) {
 		"owns the table": {func(d *database) {
 			d.exec("GRANT CREATE ON SCHEMA public TO "+d.reader, "ALTER TABLE orders OWNER TO "+d.reader, "ALTER TABLE orders FORCE ROW LEVEL SECURITY")
 		}, RefusedIdentityOwner},
+		"reads files":        {func(d *database) { d.exec("GRANT EXECUTE ON FUNCTION pg_read_binary_file(text) TO " + d.reader) }, RefusedIdentityOpen},
+		"reads server files": {func(d *database) { d.exec("GRANT pg_read_server_files TO " + d.reader) }, RefusedIdentityOpen},
+		"runs programs": {func(d *database) {
+			d.exec("GRANT pg_execute_server_program TO " + d.reader)
+			d.conn.AllowServerPrograms = true
+		}, RefusedIdentityOpen},
+		// The SQL of the setup has the key, and they see what others run.
+		"sees the statements of others": {func(d *database) { d.exec("GRANT pg_monitor TO " + d.reader) }, RefusedIdentityOpen},
+		"can give itself the owner": {func(d *database) {
+			owner := d.role("owner", "NOLOGIN")
+			d.exec("GRANT CREATE ON SCHEMA plotgres_identity TO "+owner, "ALTER FUNCTION plotgres_identity.email() OWNER TO "+owner)
+			options := "ADMIN OPTION"
+			if d.version() >= 160000 {
+				options = "ADMIN TRUE, INHERIT FALSE, SET FALSE"
+			}
+			d.exec("GRANT " + owner + " TO " + d.reader + " WITH " + options)
+		}, RefusedIdentityOpen},
+		"a policy believes anyone": {func(d *database) {
+			d.exec("CREATE POLICY plain ON orders USING (owner = current_setting('plotgres.user', true))")
+		}, RefusedIdentityPlain},
+		"a view believes anyone": {func(d *database) {
+			d.exec("CREATE VIEW own AS SELECT * FROM orders WHERE owner = current_setting('plotgres.user', true)", "GRANT SELECT ON own TO "+d.reader)
+		}, RefusedIdentityPlain},
+		"a policy for others believes anyone": {func(d *database) {
+			d.exec("CREATE POLICY plain ON orders TO " + d.role("other", "NOLOGIN") + " USING (owner = current_setting('plotgres.user', true))")
+		}, ""},
+		"a hidden view believes anyone": {func(d *database) {
+			d.exec("CREATE VIEW own AS SELECT * FROM orders WHERE owner = current_setting('plotgres.user', true)")
+		}, ""},
 		"no row security": {func(d *database) { d.exec("ALTER ROLE " + d.reader + " BYPASSRLS") }, RefusedIdentity},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -366,16 +395,32 @@ func TestSignedIdentityWarnsAboutThePlainSetting(t *testing.T) {
 		t.Errorf("without a reason: %s", got)
 	}
 	d.exec("CREATE FUNCTION who() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('plotgres.user', true) $$")
-	if got := warned(); got != "function public.who()" {
+	if got := warned(); got != "public.who()" {
 		t.Errorf("function: %q", got)
-	}
-	d.exec("CREATE POLICY plain ON orders USING (owner = current_setting('plotgres.user', true))")
-	if got := warned(); got != "policy plain of public.orders" {
-		t.Errorf("policy: %q", got)
 	}
 	d.conn.IdentityKey = IdentityKey{}
 	if got := warned(); got != "" {
 		t.Errorf("without a key: %s", got)
+	}
+}
+
+// Whoever may create objects can do so before the owner of the database runs the SQL. With such a function in the place
+// of one of PostgreSQL, the keys would be open to it.
+func TestIdentitySetupIgnoresTheObjectsOfOthers(t *testing.T) {
+	t.Parallel()
+	d := newDatabase(t)
+	for _, function := range []string{"convert_to(text, text)", "convert_to(text, varchar)", "decode(text, varchar)", "substr(text, bigint)", "sha256(text)", "current_setting(text, text)",
+		"left(text, bigint)"} {
+		d.exec("CREATE FUNCTION public." + function + " RETURNS bytea LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'reached'; END $$")
+	}
+	key, _ := ParseIdentityKey(NewIdentityKeyText())
+	d.exec(key.IdentitySetup())
+	if got := d.scalar("SELECT count(*) FROM pg_depend WHERE objid = 'plotgres_identity.email()'::regprocedure AND refclassid = 'pg_proc'::regclass"); got != "0" {
+		t.Errorf("the function uses %s functions that are not those of PostgreSQL", got)
+	}
+	d.conn.ExposeUserIdentity, d.conn.IdentityKey = true, key
+	if got := value(t, newManager(t, nil), d.as("alice", "SELECT plotgres_identity.email()")); got != "alice" {
+		t.Errorf("the database takes alice for %q", got)
 	}
 }
 
@@ -392,14 +437,14 @@ func TestIdentityKeysOfOneDatabase(t *testing.T) {
 		_, err := m.Check(t.Context(), c)
 		return err == nil
 	}
-	d.exec(second.IdentitySetup(`it's \ another`))
+	d.exec(second.IdentitySetup())
 	if !works(first) || !works(second) {
 		t.Error("two keys do not work side by side")
 	}
 	renewed, _ := ParseIdentityKey(NewIdentityKeyText())
-	d.exec(renewed.IdentitySetup(d.reader))
+	d.exec(renewed.IdentitySetup(first.ID()))
 	if works(first) || !works(second) || !works(renewed) {
-		t.Error("a new key does not replace the one with its label only")
+		t.Error("a new key does not replace only the one that it names")
 	}
 }
 

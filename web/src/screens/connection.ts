@@ -20,6 +20,8 @@ export interface ConnectionValues {
   exposeUserIdentity: boolean;
   /** The key with which the database checks who runs a query. null keeps the stored one, and an empty text is none. */
   identityKey: string | null;
+  /** Names the stored key. Not a choice. */
+  identityKeyId: string;
   forbidStoredResults: boolean;
   forbidPublicLinks: boolean;
   forbidValueSuggestions: boolean;
@@ -44,7 +46,7 @@ export type WarningCode =
 
 export interface ConnectionWarning {
   code: WarningCode;
-  /** The role of the connection, or one it can switch to. For plain_identity, the policy or function. */
+  /** The role of the connection, or one it can switch to. For plain_identity, a function. */
   role: string;
 }
 
@@ -71,7 +73,7 @@ const warningTexts: Record<WarningCode, (role: string) => string> = {
   metadata_server: (role) =>
     `${role} can read foreign tables that may show the data of a Plotgres, because of their server, schema or columns. Check that they do not.`,
   row_security_owner: (role) => `${role} owns tables that do not force row-level security, so their policies do not apply to it.`,
-  plain_identity: (what) => `The ${what} still reads plotgres.user, which everyone who writes SQL can change. Use plotgres_identity.email() there.`,
+  plain_identity: (name) => `The function ${name} reads plotgres.user, which everyone who writes SQL can change. If policies or views depend on it, use plotgres_identity.email() there.`,
 };
 
 export function describeWarning({ code, role }: ConnectionWarning): string {
@@ -107,6 +109,7 @@ export const newConnection: ConnectionValues = {
   firstWeekday: "monday",
   exposeUserIdentity: false,
   identityKey: "",
+  identityKeyId: "",
   forbidStoredResults: false,
   forbidPublicLinks: false,
   forbidValueSuggestions: false,
@@ -132,6 +135,7 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     default_access: values.defaultAccess,
     expose_user_identity: values.exposeUserIdentity,
     ...(values.identityKey === before.identityKey ? {} : { identity_key: values.identityKey ?? "" }),
+    ...(values.identityKey === "" ? {} : { sign_user_identity: true }),
     // Left out if they stay, because older servers refuse what they do not know.
     ...(values.forbidStoredResults === before.forbidStoredResults ? {} : { forbid_stored_results: values.forbidStoredResults }),
     ...(values.firstWeekday === before.firstWeekday ? {} : { first_weekday: values.firstWeekday }),
@@ -159,7 +163,8 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     timeZone: connection.time_zone,
     firstWeekday: connection.first_weekday ?? "monday",
     exposeUserIdentity: connection.expose_user_identity,
-    identityKey: connection.has_identity_key === true ? null : "",
+    identityKey: (connection.identity_key_id ?? "") === "" ? "" : null,
+    identityKeyId: connection.identity_key_id ?? "",
     forbidStoredResults: connection.forbid_stored_results ?? false,
     forbidPublicLinks: connection.forbid_public_links ?? false,
     forbidValueSuggestions: connection.forbid_value_suggestions ?? false,
@@ -178,6 +183,7 @@ export const connectionErrorFields: Readonly<Record<string, string>> = {
   password_unreadable: "password",
   invalid_ca_certificate: "caCertificate",
   invalid_identity_key: "signUserIdentity",
+  identity_key_required: "signUserIdentity",
   identity_key_unreadable: "signUserIdentity",
   invalid_max_connections: "maxConnections",
   invalid_statement_timeout_seconds: "statementTimeoutSeconds",

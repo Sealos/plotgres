@@ -137,7 +137,7 @@ var policies = map[string]policy{
 	"GET /api/connections/{id}":       {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
 	"POST /api/connections":           {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
 	"POST /api/connections/identity-setup": {server.Administrator, "", 200, func(*api, scene) request {
-		return request{"/api/connections/identity-setup", object{"username": "reader"}}
+		return request{"/api/connections/identity-setup", object{}}
 	}},
 	"POST /api/connections/test":       {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
 	"DELETE /api/connections/{id}":     {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},

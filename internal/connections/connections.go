@@ -134,6 +134,8 @@ type input struct {
 	Password *string `json:"password"`
 	// IdentityKey is nil to keep the stored one, and empty for none. Without ExposeUserIdentity there is none.
 	IdentityKey *string `json:"identity_key"`
+	// SignUserIdentity says that the client counts on a key, sent or stored. It can be left out.
+	SignUserIdentity *bool `json:"sign_user_identity"`
 }
 
 // complete takes over from the stored settings what the client did not send.
@@ -168,11 +170,11 @@ type record struct {
 	password *secret.Encrypted
 	created  time.Time
 	updated  time.Time
-	// signsIdentity is whether there is an identity key.
-	signsIdentity bool
+	// identityKeyID names the identity key. It is empty if there is none.
+	identityKeyID string
 }
 
-const recordColumns = "id, name, password_ciphertext, key_id, created_at, updated_at, " + hasIdentityKey + ", " + settingsColumns
+const recordColumns = "id, name, password_ciphertext, key_id, created_at, updated_at, " + identityKeyID + ", " + settingsColumns
 
 func scanRecord(row pgx.CollectableRow) (record, error) {
 	var (
@@ -180,7 +182,7 @@ func scanRecord(row pgx.CollectableRow) (record, error) {
 		ciphertext []byte
 		keyID      *string
 	)
-	err := row.Scan(append([]any{&c.ID, &c.Name, &ciphertext, &keyID, &c.created, &c.updated, &c.signsIdentity}, c.fields()...)...)
+	err := row.Scan(append([]any{&c.ID, &c.Name, &ciphertext, &keyID, &c.created, &c.updated, &c.identityKeyID}, c.fields()...)...)
 	if keyID != nil {
 		c.password = &secret.Encrypted{KeyID: *keyID, Ciphertext: ciphertext}
 	}
@@ -258,7 +260,7 @@ func (s *Service) Load(ctx context.Context, id string) (query.Connection, error)
 		return query.Connection{}, err
 	}
 	connection := c.connection(c.ID, password)
-	if c.signsIdentity {
+	if c.identityKeyID != "" {
 		if connection.IdentityKey, err = s.storedIdentityKey(ctx, s.db, id); err != nil {
 			s.logger.LogAttrs(ctx, slog.LevelError, "identity key unreadable", append(server.RequestAttrs(ctx),
 				slog.String("connection_id", id), slog.Any("error", err))...)
@@ -359,10 +361,10 @@ type Summary struct {
 type details struct {
 	settings
 	HasPassword bool `json:"has_password"`
-	// HasIdentityKey is whether the database can check who runs a query.
-	HasIdentityKey bool      `json:"has_identity_key"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	// IdentityKeyID names the key with which the database checks who runs a query. It is empty if there is none.
+	IdentityKeyID string    `json:"identity_key_id"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type body struct {
@@ -373,7 +375,7 @@ type body struct {
 func describe(user server.User, c record, level access.Level) body {
 	b := body{Summary: Summary{c.ID, c.Name, level}}
 	if user.Role == server.RoleAdministrator {
-		b.details = &details{c.settings, c.password != nil, c.signsIdentity, c.created, c.updated}
+		b.details = &details{c.settings, c.password != nil, c.identityKeyID, c.created, c.updated}
 	}
 	return b
 }
@@ -489,14 +491,20 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		if err := s.saveIdentityKey(ctx, tx, id, &in); err != nil {
 			return err
 		}
-		created.signsIdentity = in.ExposeUserIdentity && in.IdentityKey != nil && *in.IdentityKey != ""
+		if in.ExposeUserIdentity && in.IdentityKey != nil {
+			key, _ := query.ParseIdentityKey(*in.IdentityKey)
+			created.identityKeyID = key.ID()
+		}
+		if err := in.checkSigning(created.identityKeyID); err != nil {
+			return err
+		}
 		everyone := string(created.DefaultAccess)
 		changes := []audit.Change{{Field: "default_access", New: &everyone}}
 		if created.AllowServerPrograms {
 			allowed := strconv.FormatBool(true)
 			changes = append(changes, audit.Change{Field: "allow_server_programs", New: &allowed})
 		}
-		changes = append(changes, identityChanges(record{}, created, &in)...)
+		changes = append(changes, identityChanges(record{}, created)...)
 		return recordEvent(ctx, tx, audit.ConnectionCreated, created, changes...)
 	})
 	if err != nil {
@@ -577,10 +585,13 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return fmt.Errorf("update connection: %w", err)
 			}
+			if err := in.checkSigning(updated.identityKeyID); err != nil {
+				return err
+			}
 			if err := s.forgetResults(ctx, tx, before, updated); err != nil {
 				return err
 			}
-			changes := append(changesOf(before, updated, in.Password), identityChanges(before, updated, &in)...)
+			changes := append(changesOf(before, updated, in.Password), identityChanges(before, updated)...)
 			if len(changes) == 0 {
 				return nil
 			}

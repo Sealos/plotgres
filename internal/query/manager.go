@@ -401,7 +401,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 			return err
 		}
 		if c.signs() {
-			plain, err := in.plainIdentity(ctx)
+			plain, err := in.plainFunctions(ctx)
 			if err != nil {
 				return err
 			}

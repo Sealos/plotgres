@@ -247,7 +247,7 @@ var lateRequests = map[string]lateRequest{
 
 	"POST /api/connections":                {make: func(l *lateScene, _ *person) request { return request{"/api/connections", l.settings} }},
 	"POST /api/connections/test":           {make: func(l *lateScene, _ *person) request { return request{"/api/connections/test", l.settings} }},
-	"POST /api/connections/identity-setup": {make: ask("/api/connections/identity-setup", object{"username": "reader"})},
+	"POST /api/connections/identity-setup": {make: ask("/api/connections/identity-setup", object{})},
 	"PUT /api/connections/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/connections/" + l.api.connection(), with(l.settings, "name", "Changed")}
 	}},

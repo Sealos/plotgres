@@ -7,8 +7,8 @@ import { Button, Checkbox } from "../ui";
 import type { ConnectionValues } from "./connection";
 import styles from "./ConnectionForm.module.css";
 
-/** `username` is the user of the database, after which the key is called there. */
-export type PrepareIdentity = (username: string) => Promise<IdentitySetup>;
+/** `replaces` names the keys that the SQL takes away. */
+export type PrepareIdentity = (replaces: readonly string[]) => Promise<IdentitySetup>;
 
 const policy = `CREATE POLICY own_rows ON orders TO plotgres_reader
   USING (owner = (SELECT plotgres_identity.email()));`;
@@ -19,20 +19,19 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
   const [exposes, setExposes] = useState(initial.exposeUserIdentity);
   const [signs, setSigns] = useState(stored);
   const [setup, setSetup] = useState<IdentitySetup>();
+  // Somebody can have run earlier SQL of this page that was never saved.
+  const [replaces, setReplaces] = useState<readonly string[]>(initial.identityKeyId === "" ? [] : [initial.identityKeyId]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string>();
   const details = useRef<HTMLDivElement>(null);
 
-  async function prepare(form: HTMLFormElement | null) {
-    const username = form === null ? "" : new FormData(form).get("username");
-    if (typeof username !== "string" || username.trim() === "") {
-      setFailure("Enter the database user first.");
-      return;
-    }
+  async function prepare() {
     setPending(true);
     setFailure(undefined);
     try {
-      setSetup(await onPrepare(username.trim()));
+      const made = await onPrepare(replaces);
+      setSetup(made);
+      setReplaces([...replaces, made.identity_key_id].slice(-20));
       // The form does not notice a new key by itself.
       details.current?.dispatchEvent(new Event("input", { bubbles: true }));
     } catch (error) {
@@ -68,9 +67,9 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
         />
         <div className={styles.identity} hidden={!signs}>
           <input type="hidden" name="identityKey" value={setup?.identity_key ?? ""} />
-          {stored && setup === undefined && <p>This connection has a key. Write the SQL again only to replace it.</p>}
+          {stored && setup === undefined && <p>This connection has the key <code>{initial.identityKeyId}</code>. Write the SQL again only to replace it.</p>}
           <div>
-            <Button pending={pending} onClick={(event) => { void prepare(event.currentTarget.form); }}>
+            <Button pending={pending} onClick={() => { void prepare(); }}>
               {stored || setup !== undefined ? "Write the SQL with a new key" : "Write the SQL"}
             </Button>
           </div>

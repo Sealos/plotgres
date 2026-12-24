@@ -37,18 +37,16 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
 
     await owner.client.query(sql);
     await page.getByRole("button", { name: "Test connection" }).click();
-    await expect(page.getByText(/It checks who runs a query/)).toBeVisible();
-    await expect(page.getByText(/The policy own_rows of public\.orders still reads plotgres\.user/)).toBeVisible();
+    await expect(page.getByText(/The policy own_rows of public\.orders reads plotgres\.user/)).toBeVisible();
     await screenshot(page, "row-security-old-policy");
     await owner.client.query("ALTER POLICY own_rows ON orders USING (owner = (SELECT plotgres_identity.email()))");
     await page.getByRole("button", { name: "Test connection" }).click();
-    await expect(page.getByText(/still reads plotgres\.user/)).toBeHidden();
     await expect(page.getByText(/It checks who runs a query/)).toBeVisible();
     await page.getByRole("button", { name: "Save connection" }).click();
     await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeVisible();
 
     await page.goto(`/connections/${connection.id}`);
-    await expect(page.getByText("This connection has a key.")).toBeVisible();
+    await expect(page.getByText(/^This connection has the key/)).toBeVisible();
     await screenshot(page, "row-security-stored");
     const size = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });

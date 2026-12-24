@@ -47,7 +47,7 @@ const (
 )
 
 // Warning names a role with a risky ability: the connection's own, or one that
-// it can switch to. For WarnPlainIdentity it is the policy or function.
+// it can switch to. For WarnPlainIdentity it is a function.
 type Warning struct {
 	Code WarningCode
 	Role string
@@ -77,6 +77,8 @@ const (
 	RefusedIdentityKey     RefusalReason = "identity_key_differs"
 	RefusedIdentityOpen    RefusalReason = "identity_key_open"
 	RefusedIdentityOwner   RefusalReason = "identity_table_owner"
+	// RefusedIdentityPlain has the policy or view in the place of the role.
+	RefusedIdentityPlain RefusalReason = "identity_plain_setting"
 )
 
 // RefusedError means that using the connection would defeat a protection.
@@ -105,7 +107,9 @@ func (e *RefusedError) Error() string {
 	case RefusedIdentityKey:
 		return "the database has another key for checking who runs a query. Make the SQL again in the form of the connection, and let the owner of the database run it before you save"
 	case RefusedIdentityOpen:
-		return fmt.Sprintf("role %q can read or change the key with which the database checks who runs a query, or give itself that right. "+advice, e.Role)
+		return fmt.Sprintf("role %q could get the key with which the database checks who runs a query, or give itself that right. "+advice, e.Role)
+	case RefusedIdentityPlain:
+		return fmt.Sprintf("the %s reads plotgres.user, which everyone who writes SQL can change. Use plotgres_identity.email() there", e.Role)
 	case RefusedIdentityOwner:
 		return fmt.Sprintf("role %q owns tables with row-level security, so it can turn their policies off. "+advice, e.Role)
 	case RefusedVersion:
@@ -285,7 +289,11 @@ func (in inspector) aboutRoles(ctx context.Context, sql string, columns int, isO
 	if isOurs {
 		answer = "yes"
 	}
-	return in.row(ctx, in.withPrivilege(sql), columns, append(in.metadata.parameters(), answer)...)
+	privilege := "MEMBER"
+	if in.version >= 160000 {
+		privilege = "SET"
+	}
+	return in.row(ctx, fmt.Sprintf(sql, privilege), columns, append(in.metadata.parameters(), answer)...)
 }
 
 // refusal returns a *RefusedError if the connection must not be used.
