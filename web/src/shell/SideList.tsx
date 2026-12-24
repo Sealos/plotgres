@@ -5,6 +5,7 @@ import type { Facet, Folder, LibraryFacets, VisualizationType } from "../api/typ
 import { isWithin, nameOfFolder, personalFolder, topFolder, treeOf } from "../app/folders";
 import { type Facets, iconOf, type LibraryItem as Item, type LibraryKind, visualizationIcons, visualizationNames, withFacet } from "../app/library";
 import { useFirst, usePages } from "../app/pages";
+import { useListAddress } from "../app/listAddress";
 import { matches } from "../app/search";
 import { useFound } from "../app/useFound";
 import { useDropTarget } from "../app/useDropTarget";
@@ -171,14 +172,14 @@ function FolderLink({ id, canDrop, ...props }: LinkProps & { id: string; canDrop
 }
 
 /** Narrows the list of the page to a folder, tags, an author, a connection or a kind of chart. */
-export function SideFilters({ kind, offered, folders, facets, address, canDrop, more }: Pick<SideListProps, "folders"> & {
+export function SideFilters({ kind, offered, folders, facets, canDrop, more }: Pick<SideListProps, "folders"> & {
   kind: LibraryKind | "library";
   offered: LibraryFacets;
   canDrop: boolean;
   more?: ReactNode;
   facets: Facets;
-  address: URLSearchParams;
 }) {
+  const address = useListAddress();
   type Name = Parameters<typeof withFacet>[1];
   const groups: readonly { name: Name; title: string; icon: IconName; chosen: readonly string[]; values: readonly (Facet & { icon?: IconName })[] }[] = [
     { name: "tag", title: "Tags", icon: "tag", chosen: facets.tags ?? [], values: offered.tags },

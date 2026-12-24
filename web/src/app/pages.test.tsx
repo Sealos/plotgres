@@ -150,6 +150,9 @@ describe("a large library", () => {
     expect(within(filters).getByRole("link", { name: /^All\s*1,000$/ })).toBeDefined();
     fireEvent.click(within(filters).getByRole("link", { name: /^rare\s*1$/ }));
     await waitFor(() => { expect(names(screen.getByRole("table", { name: "Questions" }))).toEqual(["Question 0900"]); });
+    // The search that was cleared does not come back.
+    await waitFor(() => { expect(router.state.location.search).toBe("?tag=rare"); });
+    expect(screen.getByRole<HTMLInputElement>("searchbox", { name: "Search questions" }).value).toBe("");
   });
 
   it("has the last opened ones first, wherever they are in the list", async () => {
