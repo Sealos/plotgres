@@ -73,7 +73,7 @@ func show(ctx context.Context, tx pgx.Tx, id string) (dashboards.Shown, error) {
 	dashboard, err := dashboards.Show(ctx, tx, user, id)
 	for i, c := range dashboard.Cards {
 		if c.Question != nil && !library.MaySend(user.ID, c.Question.FolderID, c.Question.Owner.ID) {
-			dashboard.Cards[i] = dashboards.ShownCard{ID: c.ID, Hidden: true}
+			dashboard.Cards[i] = dashboards.ShownCard{ID: c.ID, Hidden: true, Tab: c.Tab}
 		}
 	}
 	return dashboard, err

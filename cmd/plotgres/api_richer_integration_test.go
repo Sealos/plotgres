@@ -161,6 +161,27 @@ func TestTabsAndTextsInAReport(t *testing.T) {
 	wantTexts(t, "the text", preview["text"].(string), []string{"First <tab>\n###########\n\nHeading\n\nBold <i>no</i> and orders (https://plotgres.example.com/dashboards/1?a=b&c=d)", "- item", "Second\n######", "*plain*"}, nil)
 }
 
+// An administrator can own a dashboard with a question that is private to somebody else, which they may not send.
+func TestAMissingCardStaysOnItsTabInAReport(t *testing.T) {
+	t.Parallel()
+	mail := (&testsmtp.Server{}).Start(t)
+	a := newAPI(t, withMail(mail))
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	question := owner.questionIn(library.Personal, connection)
+	board := owner.send("POST", "/api/dashboards", object{"name": "Report", "folder_id": library.Personal, "tabs": []object{{"name": "First tab"}, {"name": "Second tab"}}, "cards": []object{
+		with(cardFor(a.question(connection, "SELECT 2 AS left_over")), "tab", "First tab"),
+		with(cardFor(question), "tab", "Second tab"),
+		note("below", "tab", "Second tab", "y", 4),
+	}}).want(http.StatusCreated).id()
+	a.admin.send("POST", "/api/library/transfer", object{"items": []object{ref("dashboard", board)}, "owner_id": a.admin.id}).want(http.StatusNoContent)
+	text := a.admin.send("POST", "/api/dashboards/"+board+"/reports/preview", weekly()).want(http.StatusOK).decode()["text"].(string)
+	first, second, missing := strings.Index(text, "First tab\n"), strings.Index(text, "Second tab\n"), strings.Index(text, "A card that cannot be shown")
+	if first < 0 || second < first || missing < second || strings.Count(text, "Second tab\n") != 1 {
+		t.Errorf("the tabs are at %d and %d, and the missing card at %d: %s", first, second, missing, text)
+	}
+}
+
 func TestProgramsUseTabs(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t, tokensOn)
