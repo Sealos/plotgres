@@ -82,7 +82,7 @@ There are no suggestions for names, emails and other columns with many different
 - Each value is there fewer than three times on average, as in a small table of names.
 - One of them has more than 60 characters or a line break.
 - It is a number that belongs to a primary, unique or foreign key, or has another type than text, a whole number or `numeric`, such as a date.
-- PostgreSQL has no statistics that cover nearly all rows, and reading the column would take longer than about a second or more than 100,000 rows.
+- PostgreSQL has no statistics that cover nearly all rows, and reading the column would take longer than about a second, or means more than 100,000 rows or about 80 MB.
 
 The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
 

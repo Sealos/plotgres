@@ -436,7 +436,8 @@ test.describe("as a viewer", () => {
 test.describe("as a viewer", () => {
   test.use({ role: "viewer" });
 
-  test("the title of a card leads to a question that works, also without access to the list of its parameter", async ({ page, library }) => {
+  test("the title of a card leads to a question that works, also without access to the list of its parameter", async ({ page, library, browserErrors }) => {
+    browserErrors.expect(/status of 422/); // They do not get the list itself.
     const [open, secret] = [await library.connection(), await library.connection({ default_access: "none" })];
     const list = await library.question(secret, "select distinct country from customers order by 1");
     const question = await library.question(open, "select country, count(*) as customers from customers where country = {{country}} group by 1", {
