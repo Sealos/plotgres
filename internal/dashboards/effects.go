@@ -218,6 +218,8 @@ type uses struct {
 	cardLinks map[string]int
 	// tableLinks counts the questions whose tables link here and set a filter, by filter.
 	tableLinks map[string]int
+	// clicks counts the other dashboards on which a click leads here and sets a filter, by filter.
+	clicks map[string]int
 	// embedFilters are those that an embed names, also while it does not work, and whether they are signed.
 	embedFilters map[string]bool
 	reports      []reportUse
@@ -258,6 +260,9 @@ func findUses(ctx context.Context, tx pgx.Tx, user server.User, id string) (u us
 		{&u.tableLinks, `SELECT l.filter_id::text, count(DISTINCT l.question_id) FROM plotgres.visualization_column_filters l
 			JOIN plotgres.dashboard_filters f ON f.id = l.filter_id JOIN plotgres.questions q ON q.id = l.question_id
 			WHERE f.dashboard_id = $1 AND ` + mayKnow("q") + ` GROUP BY l.filter_id`, []any{id, user.ID, isAdministrator(user)}},
+		{&u.clicks, `SELECT v.filter_id::text, count(DISTINCT d.id) FROM plotgres.card_click_values v
+			JOIN plotgres.dashboard_filters f ON f.id = v.filter_id JOIN plotgres.cards c ON c.id = v.card_id JOIN plotgres.dashboards d ON d.id = c.dashboard_id
+			WHERE f.dashboard_id = $1 AND d.id <> $1 AND ` + mayKnow("d") + ` GROUP BY v.filter_id`, []any{id, user.ID, isAdministrator(user)}},
 	} {
 		*counted.into = map[string]int{}
 		var (
@@ -446,6 +451,9 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 		// No value of a row is a period.
 		if links := before.tableLinks[f.ID]; links > 0 && (!stays || f.Type != parameters.Period && next.Type == parameters.Period) {
 			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until somebody chooses another filter.", plural(links, "The table of 1 question links here and sets", "The tables of %d questions link here and set"), nameOf(f.ID)))
+		}
+		if count := before.clicks[f.ID]; count > 0 && !stays {
+			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until somebody chooses another filter.", plural(count, "A click on 1 other dashboard leads here and sets", "Clicks on %d other dashboards lead here and set"), nameOf(f.ID)))
 		}
 		switch {
 		case stays && isKnown && again.hides(f.ID):

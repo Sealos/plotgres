@@ -110,7 +110,7 @@ func (b *compiler) behind(d Definition) []any {
 			condition = g.sql(e.sql)
 		}
 		if len(parts) > 0 {
-			parts = append(parts, " AND ")
+			parts = append(parts, "\n  AND ")
 		}
 		parts = append(parts, condition...)
 	}

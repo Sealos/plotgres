@@ -55,17 +55,22 @@ type card struct {
 	Body       *string  `json:"body"`
 	Format     *Format  `json:"format,omitempty"` // of a text
 	TabID      *string  `json:"tab_id,omitempty"` // nil if the dashboard has no tabs
+	// Click is nil if it does what every card does to begin with.
+	Click *click `json:"click,omitempty"`
 	place
 }
 
 // findCards returns the cards in reading order, one tab after the other.
 func findCards(ctx context.Context, db access.DB, dashboardID string) ([]card, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT c.id, c.kind, c.question_id, c.title, c.body, c.format, c.tab_id::text, c.x, c.y, c.width, c.height
+		SELECT c.id, c.kind, c.question_id, c.title, c.body, c.format, c.tab_id::text, c.x, c.y, c.width, c.height, `+clickColumns+`
 		FROM plotgres.cards c LEFT JOIN plotgres.dashboard_tabs t ON t.id = c.tab_id
 		WHERE c.dashboard_id = $1 ORDER BY t.position, c.y, c.x, c.id`, dashboardID)
 	cards, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (c card, err error) {
-		return c, row.Scan(&c.ID, &c.Kind, &c.QuestionID, &c.Title, &c.Body, &c.Format, &c.TabID, &c.X, &c.Y, &c.Width, &c.Height)
+		var clicked clickRow
+		err = row.Scan(append([]any{&c.ID, &c.Kind, &c.QuestionID, &c.Title, &c.Body, &c.Format, &c.TabID, &c.X, &c.Y, &c.Width, &c.Height}, clicked.fields()...)...)
+		c.Click = clicked.read()
+		return c, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find cards: %w", err)
@@ -97,6 +102,8 @@ type cardBody struct {
 	Question *questions.Question `json:"question,omitempty"`
 	// Mappings are there if Question is.
 	Mappings []mapping `json:"mappings,omitzero"`
+	// Click is there if it does something else than to offer next steps. See showClicks.
+	Click *click `json:"click,omitempty"`
 }
 
 // show applies the user's access to each card.
@@ -136,7 +143,7 @@ func show(ctx context.Context, tx pgx.Tx, user server.User, cards []card) ([]car
 			}
 		}
 		if b.Status == statusReady {
-			b.Title, b.Body, b.Format = &c.Title, c.Body, c.Format
+			b.Title, b.Body, b.Format, b.Click = &c.Title, c.Body, c.Format, c.Click
 		}
 		shown[i] = b
 	}
@@ -158,7 +165,14 @@ type cardInput struct {
 	Tab *string `json:"tab"`
 	// Mappings are the filters of the parameters of its question.
 	Mappings *[]mapping `json:"mappings"`
+	// Click stays as it is if it is left out.
+	Click *click `json:"click"`
 	place
+	// clickToItself is for a copy whose original leads to itself: the click leads to the copy then, whose filters have these
+	// names. It is nil for every other card.
+	clickToItself []string
+	// clickIfAllowed is whether a click that cannot be saved is left out.
+	clickIfAllowed bool
 	// keptID is the identifier that a new card had before it was removed, see restoring.
 	keptID *string
 }
@@ -179,6 +193,7 @@ func validateCards(cards []cardInput) error {
 			server.CheckNumber("height", c.Height, 1, maxHeight),
 			checkOptional(server.CheckLine, "title", c.Title, 200),
 			checkOptional(server.CheckText, "body", c.Body, 10_000),
+			c.Click.validate(),
 		); err != nil {
 			return err
 		}

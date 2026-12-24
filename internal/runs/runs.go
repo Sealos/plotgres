@@ -81,8 +81,8 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodPost, Path: "/api/connections/{id}/run", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHoc, s.stream)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHoc, s.exportFile)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder, s.stream)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder, s.exportFile)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder(behindRows), s.stream)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder(0), s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.preview, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.question, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.question, s.exportFile)},
@@ -288,33 +288,47 @@ func (s *Service) recordAs(r *http.Request, j *job, id string, same func(questio
 	return err
 }
 
-// adHocBuilder runs a definition that is not saved.
-func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, bool, error) {
-	var in struct {
-		Definition *builder.Definition    `json:"definition"`
-		Parameters []parameters.Parameter `json:"parameters"`
-		Values     parameters.Values      `json:"values"`
-		QuestionID string                 `json:"question_id"`
-		fileInput
+// behindRows is how many of the rows behind a part of a chart somebody sees. A file has all of them.
+const behindRows = 1000
+
+// adHocBuilder runs a definition that is not saved, or lists the rows behind a part of its result, at most as many as the limit.
+// Whoever may explore a connection could ask for the same rows with another definition.
+func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Request) (job, bool, error) {
+	return func(w http.ResponseWriter, r *http.Request) (job, bool, error) {
+		var in struct {
+			Definition *builder.Definition    `json:"definition"`
+			Parameters []parameters.Parameter `json:"parameters"`
+			Values     parameters.Values      `json:"values"`
+			QuestionID string                 `json:"question_id"`
+			// Behind is the part, or nil for the result itself.
+			Behind *builder.Part `json:"behind"`
+			fileInput
+		}
+		if !server.ReadJSON(w, r, &in) {
+			return job{}, false, nil
+		}
+		id, err := access.PathID(r, "id")
+		if err != nil {
+			return job{}, false, err
+		}
+		if in.Behind != nil && in.Definition != nil {
+			in.Definition.Behind = &builder.Behind{Part: *in.Behind, Limit: limit}
+		}
+		j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values, in.QuestionID)
+		if err == nil {
+			err = in.apply(&j)
+		}
+		if err != nil {
+			return job{}, false, err
+		}
+		if in.Behind != nil { // It is not what a saved question asks.
+			return j, true, nil
+		}
+		err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool {
+			return q.Definition != nil && sameDefinition(*q.Definition, *in.Definition)
+		})
+		return j, err == nil, err
 	}
-	if !server.ReadJSON(w, r, &in) {
-		return job{}, false, nil
-	}
-	id, err := access.PathID(r, "id")
-	if err != nil {
-		return job{}, false, err
-	}
-	j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values, in.QuestionID)
-	if err == nil {
-		err = in.apply(&j)
-	}
-	if err != nil {
-		return job{}, false, err
-	}
-	err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool {
-		return q.Definition != nil && sameDefinition(*q.Definition, *in.Definition)
-	})
-	return j, err == nil, err
 }
 
 // defined is written for a definition. changes is the saved question that it is a change of, or empty.
@@ -332,7 +346,9 @@ func (s *Service) defined(r *http.Request, connectionID string, d *builder.Defin
 		if err != nil {
 			return err
 		}
-		j.headings, j.order = builder.Headings(*d), questions.OrderOfDefinition(*d)
+		if j.headings, j.order = builder.Headings(*d), questions.OrderOfDefinition(*d); d.Behind != nil {
+			j.headings, j.order = nil, questions.Order{Limit: int64(d.Behind.Limit)} // The columns are those of the tables.
+		}
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {
 			return s.compiler.Build(r, connectionID, *d, declared, values, now, renew)
 		})

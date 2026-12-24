@@ -82,6 +82,8 @@ type body struct {
 	Cards []cardBody `json:"cards"` // in reading order
 	// Ask has the names of administrators if the person has no access to a card.
 	Ask []string `json:"ask,omitempty"`
+	// clicksLeftOut is how many clicks a copy does not have.
+	clicksLeftOut int
 }
 
 // selectSummaries returns the dashboards for which a condition is true, whose alias is d. $1 is the user
@@ -159,6 +161,10 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 		return body{}, err
 	}
 	filters, err := showFilters(ctx, tx, user, id, shown)
+	if err != nil {
+		return body{}, err
+	}
+	err = showClicks(ctx, tx, user, id, shown, filters)
 	b := body{Summary: found[0], Filters: filters, Tabs: tabs, Cards: shown}
 	if err == nil && slices.ContainsFunc(shown, func(c cardBody) bool { return c.Status == statusNoAccess }) {
 		b.Ask, err = whomToAsk(ctx, tx)
@@ -370,9 +376,14 @@ func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (
 	if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
 		return body{}, nil, err
 	}
+	clicksLeftOut, err := writeClicks(ctx, tx, user, id, in, ids)
+	if err != nil {
+		return body{}, nil, err
+	}
 	if saved, err = open(ctx, tx, user, id); err != nil {
 		return body{}, nil, err
 	}
+	saved.clicksLeftOut = clicksLeftOut
 	for _, action := range shownTo {
 		if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
 			return body{}, nil, err
