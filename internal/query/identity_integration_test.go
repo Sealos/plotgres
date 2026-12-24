@@ -360,6 +360,12 @@ func TestSignedIdentityIsRefusedIfItWouldNotHold(t *testing.T) {
 		"a helper with a parsed body believes anyone": {func(d *database) {
 			d.exec("CREATE FUNCTION me() RETURNS text LANGUAGE sql STABLE RETURN current_setting('plotgres.user', true)")
 		}, RefusedIdentityPlain},
+		"a default of a function believes anyone": {func(d *database) {
+			d.exec("CREATE FUNCTION me(person text DEFAULT current_setting('plotgres.user', true)) RETURNS text LANGUAGE sql AS 'SELECT person'")
+		}, RefusedIdentityPlain},
+		"a temporary view of another session": {func(d *database) {
+			d.exec("CREATE TEMP VIEW own AS SELECT current_setting('plotgres.user', true)")
+		}, ""},
 		"another setting": {func(d *database) {
 			d.exec("CREATE VIEW own AS SELECT current_setting('plotgres.username', true) AS a, current_setting('myplotgres.user', true) AS b, 'plotgres.user_id'::text AS c")
 		}, ""},

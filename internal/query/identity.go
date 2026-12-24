@@ -177,16 +177,20 @@ SELECT ` + firstRole(`r.rolsuper OR r.rolbypassrls OR r.rolreplication OR `+runs
 // plainIdentitySQL finds something in the database that reads IdentitySetting: a policy, a view or a function. Everyone
 // who writes SQL can change that, so nobody would be kept from the rows of others. It does not ask who uses what,
 // because a view can lead to the policies of other people, and nothing records what a function calls. A name that is put together
-// while it runs cannot be found.
+// while it runs cannot be found. Temporary objects of other sessions do not count: nobody else can use them, and whoever may
+// make some could keep the connection from working.
 //
 // $1 finds the name in a tree of PostgreSQL, where a constant is a list of bytes, and $2 in text. The trees are not
 // turned into SQL, which would lock the tables in them.
 const plainIdentitySQL = `SELECT coalesce(
 	(SELECT 'policy ' || quote_ident(p.polname) || ' of ' || p.polrelid::regclass::text FROM pg_policy p
-		WHERE p.polqual::text ~ $1 OR p.polwithcheck::text ~ $1 ORDER BY 1 LIMIT 1),
-	(SELECT 'view ' || w.ev_class::regclass::text FROM pg_rewrite w WHERE w.ev_class >= 16384 AND w.ev_action::text ~ $1 ORDER BY 1 LIMIT 1),
+		WHERE (p.polqual::text ~ $1 OR p.polwithcheck::text ~ $1)
+			AND NOT EXISTS (SELECT FROM pg_class c WHERE c.oid = p.polrelid AND pg_is_other_temp_schema(c.relnamespace)) ORDER BY 1 LIMIT 1),
+	(SELECT 'view ' || w.ev_class::regclass::text FROM pg_rewrite w JOIN pg_class c ON c.oid = w.ev_class
+		WHERE c.oid >= 16384 AND NOT pg_is_other_temp_schema(c.relnamespace) AND w.ev_action::text ~ $1 ORDER BY 1 LIMIT 1),
 	(SELECT 'function ' || p.oid::regprocedure::text FROM pg_proc p
-		WHERE p.oid >= 16384 AND (p.prosqlbody::text ~ $1 OR p.prosrc ~* $2) ORDER BY 1 LIMIT 1))`
+		WHERE p.oid >= 16384 AND NOT pg_is_other_temp_schema(p.pronamespace)
+			AND (p.prosqlbody::text ~ $1 OR p.proargdefaults::text ~ $1 OR p.prosrc ~* $2) ORDER BY 1 LIMIT 1))`
 
 const plainInText = `\mplotgres\."?user\M`
 
