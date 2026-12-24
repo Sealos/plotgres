@@ -143,7 +143,7 @@ func describe(m delivery.Message) body {
 	for _, s := range m.Sections {
 		section := sectionBody{Title: s.Title, Text: s.Text, Trend: s.TrendNote, Note: s.Note}
 		for _, f := range s.Figures {
-			section.Figures = append(section.Figures, figureBody(f))
+			section.Figures = append(section.Figures, figureBody{f.Name, f.Value, f.Detail})
 		}
 		if t := s.Table; t != nil {
 			section.Table = &tableBody{Columns: []string{}, Rows: t.Rows, Omitted: t.Rest(len(t.Rows), len(t.Columns))}

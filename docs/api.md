@@ -224,11 +224,14 @@ A table has `some_columns` if the role may not read all of it. A foreign table h
 
 The `visualization` of a question names columns of its result. Whether the result has them is only known after a run. What is left out is off, empty or the first of its choices.
 
-- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no columns. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
+- `type` is `table`, `line`, `area`, `bar`, `pie`, `scatter`, `kpi` or `pivot`. A table has no axis and no series. Every other type needs `series`, a list of `{"column", "label", "color"}`, and all but `kpi` need `x_column`.
 - `group_column` splits the values. `combine` says what becomes of several rows for one place: `none`, `sum`, `average`, `min` or `max`.
 - `compare_column` is for `kpi`, `show_totals` for `pivot`, and `stacked` for `area` and `bar`.
 - `x_title`, `y_title`, `y_min` and `y_max` belong to the axes, `show_legend` and `show_labels` to what is drawn.
 - `number_style` is `auto`, `plain`, `compact` or `percent`, with `decimals` from 0 to 10, `number_prefix` and `number_suffix`. `date_style` is `auto`, `iso`, `short`, `long`, `month` or `year`.
+- `columns` are the settings of the table, in the order of its columns. Every type can have them. Each is `{"column", "label", "hidden", "width", "link", "colors"}` with the five settings for numbers and dates above. A column that is left out follows the one before it in the result.
+- `link` is null, `{"kind": "url", "url"}` or `{"kind": "dashboard", "dashboard_id", "filters"}`. An address starts with `https://`, `http://` or `/`, names its host itself, and can have values behind it, as in `https://example.org/{{id}}`. An empty one stands for the value itself. `filters` is a list of `{"filter_id", "column"}`. An answer also has the `dashboard_name`, and the `name` and `type` of each filter. Without a `dashboard_name`, or with a `filter_id` that is null, the link does not work, and only those who may edit the question get it.
+- `colors` is a list of `{"operator", "value", "color"}`. The first one that is true counts. The operator is `equals`, `not_equals`, `less`, `less_or_equal`, `greater`, `greater_or_equal`, `contains` or `is_empty`, and the colour `red`, `orange`, `green`, `blue` or `gray`.
 
 ## Dashboards
 
@@ -426,9 +429,11 @@ If a person runs a saved question, or a card with it, while the same version of 
 
 The first row is sent at once, and later ones at most 50 milliseconds after they arrive. PostgreSQL itself holds back about 8 KB of rows until it has more or the query ends.
 
-## CSV export
+## Export
 
-The `export` routes take the same bodies as `run`, and answer with a CSV file with a header row. NULL is an empty field and an empty text is `""`, as in PostgreSQL, except that a row whose only field is NULL is `""` too.
+The `export` routes take the same bodies as `run`. With `"format": "xlsx"` they answer with a workbook of Excel, whose columns are those of the table. `columns` can have other settings for it, in the form of those in a [visualization](#visualizations). There, a failure after the first row only cuts the connection, and a workbook that was cut cannot be opened. [What Excel cannot keep](daily-use.md#export-to-excel) is on a sheet of its own.
+
+Without a format, or with `csv`, they answer with a CSV file with a header row. NULL is an empty field and an empty text is `""`, as in PostgreSQL, except that a row whose only field is NULL is `""` too.
 
 - `PLOTGRES_EXPORT_MAX_ROWS` and `PLOTGRES_EXPORT_MAX_MEGABYTES` bound an export, instead of the limits of the connection. An export that reaches them ends with a row that starts with `INCOMPLETE:`.
 - A failure before the first row has an HTTP status. After it, the file gets a last row that starts with `INCOMPLETE: the export failed`, and the connection is cut, so that the download fails instead of looking complete. The row is for clients of HTTP/1.0, such as some reverse proxies, which cannot tell a cut connection from the end. It has one field more than the header, so it cannot be a row of the result. A client that stopped reading when the export ended does not get it. The history has the reason.

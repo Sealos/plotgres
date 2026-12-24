@@ -6,7 +6,6 @@ You can connect databases, ask questions with or without SQL, draw charts, make 
 
 These are the limits that you will notice first.
 
-- **Tables** have no formats, colours or links, and there is no export to Excel ([#108](https://github.com/Sealos/plotgres/issues/108)).
 - **A click on a chart** does not lead further ([#109](https://github.com/Sealos/plotgres/issues/109)).
 - **Charts** have no second axis and no goal line ([#111](https://github.com/Sealos/plotgres/issues/111)), and there are no maps ([#134](https://github.com/Sealos/plotgres/issues/134)).
 - **Without SQL**, you cannot calculate with two columns, or join filters with "or" ([#127](https://github.com/Sealos/plotgres/issues/127)).

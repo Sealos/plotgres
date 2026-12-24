@@ -84,6 +84,7 @@ Everyone who may open a dashboard can send it to any address that you allow, as 
 - Cards that are missing say so, without the names of hidden ones, errors of PostgreSQL or names of connections.
 - What a report found is stored for at most 24 hours, encrypted, and deleted with its last message.
 - Connections that tell the database who runs a query, or where stored results are not allowed, are never in a report.
+- [Links in cells](daily-use.md#links-in-cells) lead to `http`, `https` or a dashboard. A value is only a part behind the host, or the whole address that people read. The address of a dashboard has values of the row, so recipients who forward it pass these on.
 - Values are escaped for HTML and for Slack, are never Markdown in Microsoft Teams, and files are protected against formulas in spreadsheets as [exports](daily-use.md#export-as-csv) are. An email loads nothing from the web, so nobody learns who opened it.
 - The audit log has the recipients of every report that somebody makes or changes, and every test that somebody sends to themselves. Administrators see all reports, and can pause or delete them.
 
@@ -97,7 +98,7 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **You see which tables that concerns.** The dialog lists them before a link is made, and later [a globe marks them](sharing.md#see-which-tables-are-public) in the list of tables.
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
-- **Of a table, all columns can be read.** Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
+- **Of a table, all columns that are not [hidden](daily-use.md#tables) can be read**, and a hidden one too if a visible link has its value in the address. A column that gets another name in the query is not hidden any more, so leave out of the question what must never be public. Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
 - Filters are not a protection. A visitor can enter any value.
 
 What Plotgres does:

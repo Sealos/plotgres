@@ -74,7 +74,8 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/timeline` | Whether a result is a time series, and which of its rows is the latest. `web/src/results/timeline.ts` has the same rules |
 | `internal/library` | Folders and tags of questions and dashboards, and what is done with several of them |
 | `internal/questions`, `internal/dashboards` | Saved questions and dashboards |
-| `internal/runs` | Running queries over HTTP, CSV export and the history |
+| `internal/runs` | Running queries over HTTP, exports to files and the history |
+| `internal/xlsx` | Writes a workbook of Excel, row by row |
 | `internal/audit` | Audit events: recording and listing them |
 | `internal/retention` | The job that deletes old records |
 | `internal/jobs` | Work on a schedule: when, as whom, retries and history |
@@ -421,6 +422,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 - Charts and the results table are large, so import `charts/Chart` freely, but load `results/ResultsTable` with `lazy`.
 - Values from a database are untrusted text. Never build HTML from them, and do not convert numbers: use PostgreSQL's text except to place a mark in a chart. `charts/decimal.ts` adds them up exactly, and `charts/format.ts` writes them in the language of the browser.
 - The server gives the columns of a built question a `title` and a `period` for people, see `internal/builder/headings.go`. Show `headingOf(column)`, and send, save and copy the `name`. `results/readable.ts` and `internal/readable` write the dates of a period, and `results/readableCases.json` has cases for both.
+- `results/looks.ts` decides what the settings of a table do: which columns there are, where a cell leads, its colour and how it is written. `internal/questions/table.go` and `links.go` do the same for reports, files and visitors, and `results/tableCases.json` has cases for both. Every address of a cell comes from `addressOf`, and every link in a cell from `results/links.tsx`.
 - Names decide the colours of groups and slices, see `charts/colors.ts`. Columns have those of the palette in their order. Colours that look alike with colour vision deficiency are not given to neighbours, nor to any two of up to four series. Names that a filter leaves keep theirs all the same.
 - Bars that compare one number of things with names are a list of HTML, `charts/Bars.tsx`. They need no ECharts, and everyone can read them. The names of slices are a list too.
 - `charts/model.ts` decides what can be drawn. If a chart leaves out, combines or cannot place a value, it says so in a note.

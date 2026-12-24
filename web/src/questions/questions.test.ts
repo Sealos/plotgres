@@ -60,6 +60,7 @@ describe("a saved chart", () => {
     number_suffix: "",
     date_style: "month",
     series: [{ column: "orders", label: "Orders", color: 3 }],
+    columns: [],
   };
 
   it.each<Partial<Visualization>>([

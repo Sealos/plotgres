@@ -213,6 +213,34 @@ A result ends at 10,000 rows or 50 MB, unless an administrator changed the conne
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 
+## Tables
+
+**Columns**, above the table of a question that you may change, opens the settings of its columns. They are saved with the question, and hold wherever its table is shown: on dashboards, behind public links and in reports. If the question is shown as a chart, its table keeps them.
+
+- **Move** a column with its arrows, or drag it. **Hide** it with the eye. If the query gets a new column later, that one follows the column which is before it in the query.
+- **Press the name of a column** for the rest: its heading, its width, how its numbers and dates are written, where it leads, and its colours. While the settings are open, a width that you change in the table is saved too. Otherwise it is only on your screen.
+- **Colours** depend on the value. The first rule that is true counts. "Is less than" and its like compare numbers and dates. If you write only a day, the time of a value does not matter. "Contains" does not distinguish capitals, and "Is" does.
+- **The settings belong to the name of a column.** If you change the name in the SQL, the column loses them, and shows if it was hidden. A question without SQL takes care of that. Columns that share a name are one entry in the list, and can only be hidden, all together.
+- **Hiding is not a protection.** Whoever may open the question can still read the column, for example in a CSV file. Visitors with a public link do not get it, unless a link needs its value. The CSV files of reports do not have it.
+
+A single row with up to 6 numbers is shown as large numbers on a dashboard and in reports. They have the same settings.
+
+### Links in cells
+
+| Leads to | What it does |
+|---|---|
+| The value is an address | A value that starts with `https://` or `http://` becomes a link. Others stay texts |
+| An address with values | You write the address, with columns in it: `https://example.org/orders/{{id}}`. It can also be a page of Plotgres, such as `/questions/…` |
+| A dashboard | Opens another dashboard. Choose which of its filters get a value, and from which column |
+
+- A link can use any column of the row, also a hidden one. So a column can show a name and lead to its number.
+- **You write the protocol and the host yourself.** Values are only possible after them, and are encoded, so that no value can lead to another site.
+- A cell without a value has no link, and neither has one whose link needs a column that is `NULL`.
+- A filter for a date takes the day of a time. A filter for a period cannot be set.
+- If the dashboard is deleted, archived or becomes private, or if one of the filters is deleted, there is no link until you change it. Otherwise it would show more than you meant. A new name of the filter changes nothing.
+- Visitors with a public link see links to other sites only, because they cannot open anything in Plotgres.
+- With the keyboard, go to the cell. **Open link** is below the table then.
+
 ## Charts
 
 Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
@@ -356,6 +384,7 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
 
 - A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
+- **Tables have [their settings](#tables)**: the order and the headings of the columns, their formats, links and colours. A width does not matter there. Hidden columns are neither in the table nor in the file.
 - Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files. Microsoft Teams gets the same with 4 columns.
 - A [webhook](webhooks.md) gets what the email shows, as data and without files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
@@ -384,6 +413,23 @@ Only you and administrators see your reports. Administrators see all of them und
 - **Look at the last row.** If it starts with `INCOMPLETE:`, the export reached a limit and rows are missing. If an export fails, you get an error, and normally no file.
 - `NULL` is an empty field. An empty text is `""`. In a file with a single column, both are `""`.
 - **Formulas.** A text that a spreadsheet would run as a formula gets a `'` in front. This is safe only if the spreadsheet separates the fields at commas. In some countries it separates them at semicolons. Then the second half of a text such as `a;=1+1` can become a cell of its own, and a formula. If other people can write into the data, do not open the file with a double click. Import it, and choose the comma as the only separator.
+
+## Export to Excel
+
+**Export to Excel**, beside it, makes a workbook with the same limits. It looks as the table on your screen: hidden columns are missing, and the others have their order, headings, widths and formats. For every column under its own name, export as CSV.
+
+- **Numbers, dates, times and booleans are real ones**, so you can calculate and sort. Money, durations and everything else are texts. `NULL` is an empty cell.
+- **A text never becomes a formula**, also not when somebody edits its cell.
+- Links and colours are not in the file. A short format such as 1.2M becomes the whole number.
+
+Excel cannot keep everything that PostgreSQL has. If a file has something of this, a sheet **Notes** says so:
+
+- **Long numbers.** Excel keeps 15 digits. A longer whole number, such as an identifier, stays a text with all its digits, and sums leave it out. A number with more digits after the point is rounded.
+- **Dates** before March 1900 and after the year 9999 are texts, and so is `infinity`.
+- **Time zones.** Excel has none. Times are those of a clock in the time zone of the connection. Fractions below a millisecond can get lost.
+- **More than 1,048,575 rows** go on in another sheet.
+- **A text** with more than 32,767 characters is cut.
+- **Many formats.** If more than 150 different ones have a text before or after the number, such as `€`, the columns after these show only the number.
 
 ## Query plans
 

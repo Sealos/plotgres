@@ -52,7 +52,7 @@ function seen(prepared: PreparedChart): unknown {
 it.each(cases)("knows what is drawn of $name", ({ visualization: { series, ...chosen }, columns, rows = 0 }) => {
   const spec = toChartSpec({
     x_column: null, group_column: null, compare_column: null, combine: "sum", stacked: false, show_legend: true, show_labels: false, show_totals: true, x_title: "", y_title: "",
-    y_min: null, y_max: null, number_style: "plain", decimals: null, number_prefix: "", number_suffix: "", date_style: "iso", ...chosen,
+    y_min: null, y_max: null, number_style: "plain", decimals: null, number_prefix: "", number_suffix: "", date_style: "iso", columns: [], ...chosen,
     series: series.map((column) => ({ column, label: "", color: null })),
   });
   if (spec === undefined) {
