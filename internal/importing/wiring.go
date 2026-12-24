@@ -11,6 +11,8 @@ const maxFilters = 20
 
 // candidate is a filter that a dashboard has in the other product, with everything on which it acts.
 type candidate struct {
+	// id is what the product calls it, whatever its name is, or empty.
+	id          string
 	name, label string
 	// several is whether it can have more than one value.
 	several bool
@@ -92,6 +94,12 @@ func (d *foundDashboard) wire(candidates []candidate) {
 			d.approximate(fmt.Sprintf("The list of the filter %q depended on other filters, and shows everything now.", c.label), "Say in the filter on what its list depends.")
 		}
 		d.Filters = append(d.Filters, f)
+		if external := d.ID + "/" + c.id; c.id != "" && len(external) <= 200 {
+			if d.FilterIDs == nil {
+				d.FilterIDs = map[string]string{}
+			}
+			d.FilterIDs[f.Name] = external
+		}
 		for _, t := range fits {
 			d.Cards[t.card].Parameters[t.parameter] = f.Name
 		}

@@ -13,7 +13,7 @@ import { ImportPage } from "./ImportPage";
 import { describeOverwrite, describePlan, type ImportedConnection, type ImportedItem, type ImportReport, summarize } from "./report";
 
 const item = (id: string, name: string, changes: Partial<ImportedItem> = {}): ImportedItem =>
-  ({ id, name, folder: ["Sales"], result: "converted", action: "create", private: true, moves: false, publishes: false, notes: [], ...changes });
+  ({ id, name, folder: ["Sales"], result: "converted", action: "create", private: true, moves: false, publishes: false, ends: [], outside: [], notes: [], ...changes });
 
 const shop: ImportedConnection = { id: "1", name: "Shop there", address: "db:5432", database: "shop", action: "create", default_access: "none", notes: [{ text: "It has a tunnel.", todo: "Enter a host." }] };
 
@@ -136,4 +136,28 @@ it("says when a choice shows others what is private there", () => {
   const changed = item("1", "a", { action: "changed_here", local_id: "q1" });
   expect(describeOverwrite(changed)).toBe("Take it from there, and lose what was changed here");
   expect(describeOverwrite({ ...changed, publishes: true })).toMatch(/lose what was changed here. Others then see what is private there now$/);
+});
+
+it("says what an update ends and who sees it, before and afterwards", async () => {
+  const today = item("1", "Today", { action: "update", local_id: "d1", ends: ["The filter Nation goes."], outside: ["This dashboard has a public link."] });
+  const server = open();
+  server.routes[preview] = () => Response.json(report({ dashboards: [today] }));
+  server.routes["POST /api/imports"] = () => Response.json(report({ dashboards: [today] }));
+  await look();
+  expect(await screen.findByText("Something goes or stops: one dashboard")).toBeDefined();
+  expect(screen.getByText("This dashboard has a public link.")).toBeDefined();
+  expect(screen.getByText("This goes or stops:")).toBeDefined();
+  type("Show", "effects");
+  expect(screen.getAllByRole("listitem").filter(({ textContent }) => textContent.includes("Leave out"))).toHaveLength(1);
+  press("Import");
+  expect(await screen.findByText("This went or stopped with it:")).toBeDefined();
+  expect(screen.getByText("The filter Nation goes.")).toBeDefined();
+});
+
+it("does not start an import of which the server knows that it would fail", async () => {
+  const server = open();
+  server.routes[preview] = () => Response.json(report({ problem: "Nothing was imported, because of Today." }));
+  await look();
+  expect((await screen.findByText(/This import would fail/)).textContent).toContain("because of Today");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(true);
 });

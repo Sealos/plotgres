@@ -46,7 +46,8 @@ A team that has a hundred queries somewhere else does not type them again. What 
 - Whether it changed there is a hash of what the conversion gives. So a version of Plotgres that converts more also updates what was imported before.
 - Whether it changed here is its version. Moving it, its tags and its owner do not count.
 - What was deleted there stays here. Nothing is ever deleted by an import.
-- Cards and filters keep their identifiers in an update, because public links and reports refer to them.
+- Cards and filters keep their identifiers in an update, because public links, embeds and reports refer to them. Metabase has an identifier for each filter, so one with a new name stays the same. Redash does not. There the name counts, and for a new name on which parameters of which questions the filter acts, if only one of the same type is left that could be it.
+- **What an update ends is found by doing it.** The dry run makes the updates in its transaction, looks before and after with the code of a [restored version](0039-versions.md), and takes everything back. A list of rules beside it would forget one. New dashboards, and new questions that no update needs, are left out of that. The fingerprint has these sentences too, and the import compares them once it has done its work: somebody can have made a public link meanwhile.
 
 ## Who sees what is imported
 

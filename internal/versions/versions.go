@@ -109,6 +109,18 @@ type Effects struct {
 	Outside []string `json:"outside"`
 }
 
+// Wording is what the sentences about a change call the version that it leads to.
+type Wording struct {
+	// Version is that version, and Shown what others see of it.
+	Version, Shown string
+}
+
+// The changes that say what they end. What a person saves in an editor is on their screen.
+var (
+	Restoring = Wording{"the version", "the restored version"}
+	Importing = Wording{"the new version", "the new version"}
+)
+
 // Complete makes empty lists of those that are missing, for the answer.
 func (e *Effects) Complete() {
 	for _, list := range []*[]string{&e.LeftOut, &e.Ends, &e.Outside} {

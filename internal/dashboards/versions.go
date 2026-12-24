@@ -327,7 +327,7 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return "", err
 			}
-			before, err := findUses(ctx, tx, server.CurrentUser(ctx), id)
+			before, err := findUsesWithAudience(ctx, tx, server.CurrentUser(ctx), id)
 			if err != nil {
 				return "", err
 			}
@@ -337,12 +337,12 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			sent := in.Cards
 			in.restores = &number
 			in.after = func(ctx context.Context, tx pgx.Tx, saved body) error {
-				after, err := findUses(ctx, tx, server.CurrentUser(ctx), id)
+				after, err := findUsesWithAudience(ctx, tx, server.CurrentUser(ctx), id)
 				if err != nil {
 					return err
 				}
 				again.compare(sent, saved)
-				answer.Effects = again.endings(before, after)
+				answer.Effects = endings(again.now, before, after, versions.Restoring, again)
 				answer.LeftOut = again.leftOut
 				answer.Complete()
 				if given.Preview {
@@ -432,6 +432,9 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 	now, err := open(ctx, tx, user, id)
 	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, secret: secret, narrowed: narrowed, imported: imported, leftOut: []string{}}, err
 }
+
+// hides reports whether the version has a filter that the user may not know of in it.
+func (r *restoring) hides(filterID string) bool { return r != nil && r.secret[filterID] }
 
 func (r *restoring) leave(format string, args ...any) {
 	r.leftOut = append(r.leftOut, fmt.Sprintf(format, args...))

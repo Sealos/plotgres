@@ -132,7 +132,7 @@ func (d *foundDashboard) noteOwnLooks(q *mbQuestion, own settings) {
 }
 
 func (r *mbReader) candidate(p mbParameter, cards []mbDashcard, places map[int]int) candidate {
-	next := candidate{name: cmp.Or(p.Slug, p.Name), label: cmp.Or(oneLine(p.Name), p.Slug), several: p.Multi == nil || *p.Multi, values: valuesOf(p.Default), linked: len(p.Linked) > 0}
+	next := candidate{id: p.ID, name: cmp.Or(p.Slug, p.Name), label: cmp.Or(oneLine(p.Name), p.Slug), several: p.Multi == nil || *p.Multi, values: valuesOf(p.Default), linked: len(p.Linked) > 0}
 	next.choices = func(i *item, f parameters.Parameter) *parameters.Choices { return r.listOf(i, p, f) }
 	for _, c := range cards {
 		for _, m := range c.Mappings {

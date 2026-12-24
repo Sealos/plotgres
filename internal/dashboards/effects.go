@@ -17,7 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/versions"
 )
 
-// What a restore ends is found by looking before and after it, in its own transaction. So whatever takes something along,
+// What a restore or an import ends is found by looking before and after it, in its own transaction. So whatever takes something along,
 // a foreign key or a rule for the last card, is noticed here without being repeated.
 
 // audience is what people without an account have of a dashboard.
@@ -141,7 +141,7 @@ func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[s
 }
 
 // compareAudiences says what becomes of the public links and embeds of dashboards. nameOf is how to call one.
-func compareAudiences(before, after map[string]*audience, nameOf func(audience) string) (effects versions.Effects) {
+func compareAudiences(before, after map[string]*audience, words versions.Wording, nameOf func(audience) string) (effects versions.Effects) {
 	ids := slices.SortedFunc(maps.Keys(before), func(a, b string) int {
 		return strings.Compare(before[a].name+a, before[b].name+b)
 	})
@@ -158,7 +158,7 @@ func compareAudiences(before, after map[string]*audience, nameOf func(audience) 
 			}
 		}
 		if isPublic {
-			effects.Outside = append(effects.Outside, name+" has a public link. Everybody who has it sees the restored version, except what may not be shown to visitors.")
+			effects.Outside = append(effects.Outside, name+" has a public link. Everybody who has it sees "+words.Shown+", except what may not be shown to visitors.")
 		}
 		if isPublic {
 			effects.Outside = append(effects.Outside, compareChoices(*old, *now, lowerFirst(name))...)
@@ -168,7 +168,7 @@ func compareAudiences(before, after map[string]*audience, nameOf func(audience) 
 		}
 		switch {
 		case now.embedShows:
-			effects.Outside = append(effects.Outside, "Another site shows "+lowerFirst(name)+". Its visitors see the restored version, without the cards on which a signed filter does not act.")
+			effects.Outside = append(effects.Outside, "Another site shows "+lowerFirst(name)+". Its visitors see "+words.Shown+", without the cards on which a signed filter does not act.")
 		case old.embedShows && now.embedded: // Otherwise a signed filter went, see endings.
 			effects.Ends = append(effects.Ends, "Another site shows "+lowerFirst(name)+". Its visitors see nothing after this, because no card is left that may be shown to them and on which the signed filters act.")
 		}
@@ -239,6 +239,7 @@ func mayKnow(alias string) string {
 
 func isAdministrator(user server.User) bool { return user.Role == server.RoleAdministrator }
 
+// The audience is left out, because Watch reads that of many dashboards at once.
 func findUses(ctx context.Context, tx pgx.Tx, user server.User, id string) (u uses, err error) {
 	if u.content, err = contentOf(ctx, tx, id); err != nil {
 		return u, err
@@ -274,10 +275,15 @@ func findUses(ctx context.Context, tx pgx.Tx, user server.User, id string) (u us
 	if _, err := pgx.ForEachRow(rows, []any{&filterID, &isSigned}, func() error { u.embedFilters[filterID] = isSigned; return nil }); err != nil {
 		return u, fmt.Errorf("find the filters of an embed: %w", err)
 	}
-	if u.reports, err = findReports(ctx, tx, user, id); err != nil {
-		return u, err
+	u.reports, err = findReports(ctx, tx, user, id)
+	return u, err
+}
+
+func findUsesWithAudience(ctx context.Context, tx pgx.Tx, user server.User, id string) (uses, error) {
+	u, err := findUses(ctx, tx, user, id)
+	if err == nil {
+		u.audience, err = findAudiences(ctx, tx, []string{id})
 	}
-	u.audience, err = findAudiences(ctx, tx, []string{id})
 	return u, err
 }
 
@@ -368,8 +374,9 @@ func nothingToSend(ctx context.Context, tx pgx.Tx, shown Shown) (string, error) 
 	return trouble, nil
 }
 
-// endings says what a restore ends, in words for people. What the person may not know of has no name in them.
-func (r *restoring) endings(before, after uses) versions.Effects {
+// endings says what a change of a dashboard ends, in words for people. now is the dashboard before it, as the person sees it.
+// What they may not know of has no name in the sentences. again is nil if the change is no restore.
+func endings(now body, before, after uses, words versions.Wording, again *restoring) versions.Effects {
 	effects := versions.Effects{}
 	end := func(format string, args ...any) { effects.Ends = append(effects.Ends, fmt.Sprintf(format, args...)) }
 
@@ -377,7 +384,7 @@ func (r *restoring) endings(before, after uses) versions.Effects {
 	// Those without a name, by why they have none.
 	nameless := map[cardStatus]struct{ cards, links int }{}
 	gone := 0
-	for _, c := range r.now.Cards {
+	for _, c := range now.Cards {
 		if slices.ContainsFunc(after.content.Cards, func(other keptCard) bool { return other.ID == c.ID }) {
 			continue
 		}
@@ -391,8 +398,8 @@ func (r *restoring) endings(before, after uses) versions.Effects {
 		name := nameOfText(c)
 		cards = append(cards, name)
 		if links > 0 {
-			end("%s to the card %s %s, because the version does not have that card. %s, also if the card comes back.",
-				plural(links, "The public link", "The %d public links"), name, plural(links, "ends", "end"), plural(links, "Its address does not work again", "Their addresses do not work again"))
+			end("%s to the card %s %s, because %s does not have that card. %s, also if the card comes back.",
+				plural(links, "The public link", "The %d public links"), name, plural(links, "ends", "end"), words.Version, plural(links, "Its address does not work again", "Their addresses do not work again"))
 		}
 	}
 	for _, why := range []struct {
@@ -408,8 +415,8 @@ func (r *restoring) endings(before, after uses) versions.Effects {
 			cards = append(cards, plural(count.cards, "one "+why.of, "%d "+why.all))
 		}
 		if count.links > 0 {
-			end("%s to cards %s %s, because the version does not have those cards. %s, also if the cards come back.", plural(count.links, "A public link", "%d public links"),
-				why.all, plural(count.links, "ends", "end"), plural(count.links, "Its address does not work again", "Their addresses do not work again"))
+			end("%s to cards %s %s, because %s does not have those cards. %s, also if the cards come back.", plural(count.links, "A public link", "%d public links"),
+				why.all, plural(count.links, "ends", "end"), words.Version, plural(count.links, "Its address does not work again", "Their addresses do not work again"))
 		}
 	}
 	if gone > 0 {
@@ -423,30 +430,30 @@ func (r *restoring) endings(before, after uses) versions.Effects {
 
 	secretFilters, tables := 0, []string{}
 	nameOf := func(filterID string) string {
-		if at := slices.IndexFunc(r.now.Filters, func(f filterBody) bool { return f.ID == filterID }); at >= 0 {
-			return "the filter " + r.now.Filters[at].title()
+		if at := slices.IndexFunc(now.Filters, func(f filterBody) bool { return f.ID == filterID }); at >= 0 {
+			return "the filter " + now.Filters[at].title()
 		}
 		return "a filter that you cannot see"
 	}
 	for _, f := range before.content.Filters {
-		isKnown := slices.ContainsFunc(r.now.Filters, func(known filterBody) bool { return known.ID == f.ID })
+		isKnown := slices.ContainsFunc(now.Filters, func(known filterBody) bool { return known.ID == f.ID })
 		next, stays := withID(after.content.Filters, f.ID)
 		// No value of a row is a period.
 		if links := before.tableLinks[f.ID]; links > 0 && (!stays || f.Type != parameters.Period && next.Type == parameters.Period) {
 			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until somebody chooses another filter.", plural(links, "The table of 1 question links here and sets", "The tables of %d questions link here and set"), nameOf(f.ID)))
 		}
 		switch {
-		case stays && isKnown && r.secret[f.ID]:
+		case stays && isKnown && again.hides(f.ID):
 			// The version has it, so it was not removed.
-			r.leave("What the filter %s was, because it acted only on cards that you cannot see, or whose question was deleted.", f.title())
+			again.leave("What the filter %s was, because it acted only on cards that you cannot see, or whose question was deleted.", f.title())
 		case stays:
 			continue
 		case !isKnown:
 			secretFilters++
-		case r.secret[f.ID]:
+		case again.hides(f.ID):
 			end("The filter %s goes, because no card is left on which it acts: those of the version do not come back, and those of now go.", f.title())
 		default:
-			end("The filter %s goes, because the version does not have it.", f.title())
+			end("The filter %s goes, because %s does not have it.", f.title(), words.Version)
 		}
 	}
 	if secretFilters > 0 {
@@ -454,13 +461,13 @@ func (r *restoring) endings(before, after uses) versions.Effects {
 	}
 	effects.Ends = append(effects.Ends, tables...)
 	for i, use := range before.reports {
-		now := after.reports[i] // A restore changes none of them.
-		if use.trouble != "" || now.trouble == "" {
+		later := after.reports[i] // Neither a restore nor an import changes them.
+		if use.trouble != "" || later.trouble == "" {
 			continue
 		}
-		why := now.trouble
-		if now.filterID != "" {
-			why = nameOf(now.filterID) + " " + why
+		why := later.trouble
+		if later.filterID != "" {
+			why = nameOf(later.filterID) + " " + why
 		}
 		end("The report %s stops, because %s.", use.name, why)
 	}
@@ -476,17 +483,17 @@ func (r *restoring) endings(before, after uses) versions.Effects {
 			open = append(open, nameOf(f.ID))
 		}
 	}
-	const again = " That stays so until somebody chooses the filters there again, also if the filter comes back."
+	const chosen = " That stays so until somebody chooses the filters there again, also if the filter comes back."
 	shows := slices.ContainsFunc(slices.Collect(maps.Values(before.audience)), func(a *audience) bool { return a.embedShows })
 	switch {
 	case losesSigned && shows:
-		end("Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes." + again)
+		end("Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes." + chosen)
 	case losesSigned:
-		end("Another site is set up to show this dashboard, and shows nothing at the moment. It can show nothing after this either, because a signed filter goes." + again)
+		end("Another site is set up to show this dashboard, and shows nothing at the moment. It can show nothing after this either, because a signed filter goes." + chosen)
 	case len(open) > 0:
-		end("Visitors of another site cannot change %s after this."+again, strings.Join(open, " and "))
+		end("Visitors of another site cannot change %s after this."+chosen, strings.Join(open, " and "))
 	}
-	outside := compareAudiences(before.audience, after.audience, func(audience) string { return "This dashboard" })
+	outside := compareAudiences(before.audience, after.audience, words, func(audience) string { return "This dashboard" })
 	effects.Ends, effects.Outside = append(effects.Ends, outside.Ends...), outside.Outside
 	return effects
 }
@@ -517,82 +524,178 @@ func plural(count int, one, several string) string {
 	return several
 }
 
-// WatchQuestion looks at the dashboards that show a question, or another one that reads it, or take a list from them, and returns what says how a
-// change of it, which is made then, is seen there.
+// WatchQuestion looks at the dashboards that show a question, or another one that reads it, or take a list from them, and
+// returns what says how a restore of it, which is made then, is seen there.
 func WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, questionID string) (versions.Watch, error) {
-	readers, err := library.ReadersOf(ctx, tx, questionID)
-	if err != nil {
-		return nil, err
-	}
-	rows, _ := tx.Query(ctx, `
-		SELECT dashboard_id::text FROM plotgres.cards WHERE question_id = ANY ($1::uuid[])
-		UNION SELECT f.dashboard_id::text FROM plotgres.choice_lists l JOIN plotgres.dashboard_filters f ON f.id = l.filter_id WHERE l.list_question_id = ANY ($1::uuid[])
-		ORDER BY 1`, append(slices.Clone(readers), questionID))
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("find the dashboards of a question: %w", err)
-	}
-	before, err := findAudiences(ctx, tx, ids)
-	if err != nil {
-		return nil, err
-	}
-	fitting, err := findFeeds(ctx, tx, questionID)
-	if err != nil {
-		return nil, err
-	}
+	look, err := Watch(ctx, tx, user, nil, []string{questionID}, versions.Restoring)
 	return func(ctx context.Context, tx pgx.Tx) (versions.Effects, error) {
-		after, err := findAudiences(ctx, tx, ids)
+		_, questions, err := look(ctx, tx)
+		return questions[questionID], err
+	}, err
+}
+
+// Watching says what a change did to each dashboard and question that is watched, by their identifiers.
+type Watching func(ctx context.Context, tx pgx.Tx) (dashboards, questions map[string]versions.Effects, err error)
+
+// Watch looks at dashboards and questions before a change of them, and returns what says afterwards what it ended and who
+// sees it from outside. The change can be about many of them: only what is so in the end counts. What is about several
+// of them is read once.
+func Watch(ctx context.Context, tx pgx.Tx, user server.User, dashboardIDs, questionIDs []string, words versions.Wording) (Watching, error) {
+	readers, showing, err := findShowing(ctx, tx, questionIDs)
+	if err != nil {
+		return nil, err
+	}
+	all := slices.Clone(dashboardIDs)
+	for _, ids := range showing {
+		all = append(all, ids...)
+	}
+	slices.Sort(all)
+	all = slices.Compact(all)
+	audiences, err := findAudiences(ctx, tx, all)
+	if err != nil {
+		return nil, err
+	}
+	boards, before := make([]body, len(dashboardIDs)), make([]uses, len(dashboardIDs))
+	for i, id := range dashboardIDs {
+		if boards[i], err = open(ctx, tx, user, id); err != nil {
+			return nil, err
+		}
+		if before[i], err = findUses(ctx, tx, user, id); err != nil {
+			return nil, err
+		}
+		before[i].audience = only(audiences, id)
+	}
+	fitting, err := findFeeds(ctx, tx, questionIDs)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, tx pgx.Tx) (dashboards, questions map[string]versions.Effects, err error) {
+		dashboards, questions = map[string]versions.Effects{}, map[string]versions.Effects{}
+		later, err := findAudiences(ctx, tx, all)
 		if err != nil {
-			return versions.Effects{}, err
+			return nil, nil, err
 		}
-		effects := compareAudiences(before, after, func(a audience) string { return "The dashboard " + a.name })
-		now, err := findFeeds(ctx, tx, questionID)
+		for i, id := range dashboardIDs {
+			after, err := findUses(ctx, tx, user, id)
+			if err != nil {
+				return nil, nil, err
+			}
+			after.audience = only(later, id)
+			dashboards[id] = endings(boards[i], before[i], after, words, nil)
+		}
+		feeds, err := findFeeds(ctx, tx, questionIDs)
 		if err != nil {
-			return effects, err
+			return nil, nil, err
 		}
-		for i, feed := range fitting {
-			if !feed.fits || slices.ContainsFunc(now, func(other cardFeed) bool { return other.fits && other.sameAs(feed) }) {
-				continue
-			}
-			if !library.MaySee(user, feed.folder, feed.owner) {
-				continue // Nobody learns of a private dashboard of somebody else.
-			}
-			sentence := fmt.Sprintf("A card on the dashboard %s stops, because a filter there sets the parameter %s, which the version does not have, or has with another type.", feed.dashboard, feed.parameter)
-			if i == 0 || !slices.Contains(effects.Ends, sentence) {
-				effects.Ends = append(effects.Ends, sentence)
-			}
+		others, err := findOthers(ctx, tx, user, questionIDs, readers, words)
+		if err != nil {
+			return nil, nil, err
 		}
-		others, err := findOthers(ctx, tx, user, questionID, readers)
-		effects.Outside = append(effects.Outside, others...)
-		return effects, err
+		for _, id := range questionIDs {
+			effects := compareAudiences(only(audiences, showing[id]...), only(later, showing[id]...), words, func(a audience) string { return "The dashboard " + a.name })
+			for _, feed := range fitting[id] {
+				// The change can also have taken the card, or connected it anew.
+				if !feed.fits || !slices.ContainsFunc(feeds[id], func(other cardFeed) bool { return !other.fits && other.sameAs(feed) }) {
+					continue
+				}
+				if !library.MaySee(user, feed.folder, feed.owner) {
+					continue // Nobody learns of a private dashboard of somebody else.
+				}
+				sentence := fmt.Sprintf("A card on the dashboard %s stops, because a filter there sets the parameter %s, which %s does not have, or has with another type.", feed.dashboard, feed.parameter, words.Version)
+				if !slices.Contains(effects.Ends, sentence) {
+					effects.Ends = append(effects.Ends, sentence)
+				}
+			}
+			effects.Outside = append(effects.Outside, others[id]...)
+			questions[id] = effects
+		}
+		return dashboards, questions, nil
 	}, nil
 }
 
-// findOthers says what else uses the result of a question by the names of its columns. Nobody knows before it runs whether
+func only(all map[string]*audience, ids ...string) map[string]*audience {
+	some := map[string]*audience{}
+	for _, id := range ids {
+		if all[id] != nil {
+			some[id] = all[id]
+		}
+	}
+	return some
+}
+
+// findShowing returns for each question those that read it, and the dashboards that show one of them or take a list from one.
+func findShowing(ctx context.Context, tx pgx.Tx, questionIDs []string) (readers, showing map[string][]string, err error) {
+	readers, showing = map[string][]string{}, map[string][]string{}
+	all, err := library.ReadersOf(ctx, tx, questionIDs...)
+	if err != nil {
+		return nil, nil, err
+	}
+	about := map[string][]string{} // the questions that somebody asked for, by one that shows something of them
+	for _, id := range questionIDs {
+		if len(all) > 0 { // Few questions are read by others.
+			if readers[id], err = library.ReadersOf(ctx, tx, id); err != nil {
+				return nil, nil, err
+			}
+		}
+		for _, other := range append([]string{id}, readers[id]...) {
+			about[other] = append(about[other], id)
+		}
+	}
+	var question, dashboard string
+	rows, _ := tx.Query(ctx, `
+		SELECT question_id::text, dashboard_id::text FROM plotgres.cards WHERE question_id = ANY ($1::uuid[])
+		UNION SELECT l.list_question_id::text, f.dashboard_id::text FROM plotgres.choice_lists l JOIN plotgres.dashboard_filters f ON f.id = l.filter_id WHERE l.list_question_id = ANY ($1::uuid[])
+		ORDER BY 1, 2`, slices.Collect(maps.Keys(about)))
+	if _, err := pgx.ForEachRow(rows, []any{&question, &dashboard}, func() error {
+		for _, id := range about[question] {
+			showing[id] = append(showing[id], dashboard)
+		}
+		return nil
+	}); err != nil {
+		return nil, nil, fmt.Errorf("find the dashboards of questions: %w", err)
+	}
+	return readers, showing, nil
+}
+
+// findOthers says what else uses the results of questions by the names of their columns. Nobody knows before it runs whether
 // they are still there. It counts only what the user may know of.
-func findOthers(ctx context.Context, tx pgx.Tx, user server.User, questionID string, readerIDs []string) (said []string, err error) {
-	var readers, alerts, lists int
-	err = tx.QueryRow(ctx, `
-		SELECT (SELECT count(*) FROM plotgres.questions q WHERE q.id = ANY ($4::uuid[]) AND `+mayKnow("q")+`),
-			(SELECT count(*) FROM plotgres.alerts a JOIN plotgres.schedules s ON s.id = a.schedule_id WHERE a.question_id = $1 AND (s.owner_id = $2 OR $3)),
+func findOthers(ctx context.Context, tx pgx.Tx, user server.User, questionIDs []string, readerIDs map[string][]string, words versions.Wording) (map[string][]string, error) {
+	var of, reader []string
+	for id, all := range readerIDs {
+		for _, other := range all {
+			of, reader = append(of, id), append(reader, other)
+		}
+	}
+	said := map[string][]string{}
+	var (
+		id                     string
+		readers, alerts, lists int
+	)
+	rows, _ := tx.Query(ctx, `
+		SELECT asked.id::text, (SELECT count(*) FROM unnest($4::uuid[], $5::uuid[]) r (source, id) JOIN plotgres.questions q ON q.id = r.id WHERE r.source = asked.id AND `+mayKnow("q")+`),
+			(SELECT count(*) FROM plotgres.alerts a JOIN plotgres.schedules s ON s.id = a.schedule_id WHERE a.question_id = asked.id AND (s.owner_id = $2 OR $3)),
 			(SELECT count(*) FROM plotgres.choice_lists l LEFT JOIN plotgres.questions q ON q.id = l.question_id
 				LEFT JOIN plotgres.dashboard_filters f ON f.id = l.filter_id LEFT JOIN plotgres.dashboards d ON d.id = f.dashboard_id
-				WHERE l.list_question_id = $1 AND (q.id IS NOT NULL AND `+mayKnow("q")+` OR d.id IS NOT NULL AND `+mayKnow("d")+`))`,
-		questionID, user.ID, isAdministrator(user), readerIDs).Scan(&readers, &alerts, &lists)
-	if err != nil {
-		return nil, fmt.Errorf("find what uses a question: %w", err)
-	}
-	for _, use := range []struct {
-		count        int
-		one, several string
-	}{
-		{readers, "1 question reads", "%d questions read"},
-		{alerts, "1 alert checks", "%d alerts check"},
-		{lists, "1 list of values comes from", "%d lists of values come from"},
-	} {
-		if use.count > 0 {
-			said = append(said, plural(use.count, use.one, use.several)+" the result of this question, and "+plural(use.count, "stops", "stop")+" if the version does not have the same columns.")
+				WHERE l.list_question_id = asked.id AND (q.id IS NOT NULL AND `+mayKnow("q")+` OR d.id IS NOT NULL AND `+mayKnow("d")+`))
+		FROM unnest($1::uuid[]) asked (id)`,
+		questionIDs, user.ID, isAdministrator(user), of, reader)
+	_, err := pgx.ForEachRow(rows, []any{&id, &readers, &alerts, &lists}, func() error {
+		for _, use := range []struct {
+			count        int
+			one, several string
+		}{
+			{readers, "1 question reads", "%d questions read"},
+			{alerts, "1 alert checks", "%d alerts check"},
+			{lists, "1 list of values comes from", "%d lists of values come from"},
+		} {
+			if use.count > 0 {
+				said[id] = append(said[id], plural(use.count, use.one, use.several)+" the result of this question, and "+plural(use.count, "stops", "stop")+" if "+words.Version+" does not have the same columns.")
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find what uses questions: %w", err)
 	}
 	return said, nil
 }
@@ -607,19 +710,24 @@ func (f cardFeed) sameAs(other cardFeed) bool {
 	return f.card == other.card && f.parameter == other.parameter
 }
 
-// findFeeds has the condition of filter.feedsInto.
-func findFeeds(ctx context.Context, tx pgx.Tx, questionID string) ([]cardFeed, error) {
+// findFeeds returns those of each question. It has the condition of filter.feedsInto.
+func findFeeds(ctx context.Context, tx pgx.Tx, questionIDs []string) (map[string][]cardFeed, error) {
+	var (
+		id    string
+		f     cardFeed
+		found = map[string][]cardFeed{}
+	)
 	rows, _ := tx.Query(ctx, `
-		SELECT c.id::text, m.parameter_name, d.name, `+library.FolderOf("d")+`, `+library.OwnerOf("d")+`::text, coalesce(p.type = f.type AND (NOT f.multiple OR p.multiple), false)
+		SELECT c.question_id::text, c.id::text, m.parameter_name, d.name, `+library.FolderOf("d")+`, `+library.OwnerOf("d")+`::text, coalesce(p.type = f.type AND (NOT f.multiple OR p.multiple), false)
 		FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id
 		JOIN plotgres.filter_mappings m ON m.card_id = c.id JOIN plotgres.dashboard_filters f ON f.id = m.filter_id
 		LEFT JOIN plotgres.question_parameters p ON p.question_id = c.question_id AND p.name = m.parameter_name
-		WHERE c.question_id = $1 AND d.archived_at IS NULL ORDER BY lower(d.name), d.id, m.parameter_name, c.id`, questionID)
-	feeds, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (f cardFeed, err error) {
-		return f, row.Scan(&f.card, &f.parameter, &f.dashboard, &f.folder, &f.owner, &f.fits)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("find the filters of a question: %w", err)
+		WHERE c.question_id = ANY ($1::uuid[]) AND d.archived_at IS NULL ORDER BY lower(d.name), d.id, m.parameter_name, c.id`, questionIDs)
+	if _, err := pgx.ForEachRow(rows, []any{&id, &f.card, &f.parameter, &f.dashboard, &f.folder, &f.owner, &f.fits}, func() error {
+		found[id] = append(found[id], f)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("find the filters of questions: %w", err)
 	}
-	return feeds, nil
+	return found, nil
 }

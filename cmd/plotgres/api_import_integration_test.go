@@ -792,3 +792,183 @@ func TestImportKnowsRestoredCards(t *testing.T) {
 		t.Errorf("the import made new cards:\n%s\n%s", before, known())
 	}
 }
+
+// outsideShop has a dashboard from Metabase in a folder of the team, with everything that people without an account can have
+// of it.
+type outsideShop struct {
+	*api
+	*other
+	team object
+	path string // of the dashboard
+}
+
+func newOutsideShop(t *testing.T, first ...func(d object)) *outsideShop {
+	t.Helper()
+	a := newAPI(t, publicLinksOn, embeddingOn)
+	s := &outsideShop{api: a, other: newOther(t, "metabase-66"), team: object{"folder_id": library.Top, "connections": []object{{"id": "1", "action": "use", "connection_id": a.connection()}}}}
+	for _, change := range first {
+		s.change(change)
+	}
+	s.path = "/api/dashboards/" + itemOf(t, s.run(a.admin, s.team), "dashboards", "Shop today")["local_id"].(string)
+	return s
+}
+
+func (s *outsideShop) board() object {
+	s.api.t.Helper()
+	return s.admin.send("GET", s.path, nil).want(http.StatusOK).decode()
+}
+
+func (s *outsideShop) filter(name string) string {
+	s.api.t.Helper()
+	for _, f := range s.board()["filters"].([]any) {
+		if f.(object)["name"] == name {
+			return f.(object)["id"].(string)
+		}
+	}
+	return ""
+}
+
+// change is what somebody does to the dashboard in Metabase.
+func (s *outsideShop) change(change func(d object)) { s.edit("/api/dashboard/1", change) }
+
+func (s *outsideShop) rename(at int, name, slug string) {
+	s.change(func(d object) {
+		p := d["parameters"].([]any)[at].(object)
+		p["name"], p["slug"] = name, slug
+	})
+}
+
+// says looks at an import, does it, and returns what both say about an item.
+func (s *outsideShop) says(list, name string) (ends, outside string) {
+	s.api.t.Helper()
+	before := s.counts() + scan[string](s.api.t, s.metadata, "SELECT concat_ws(' ', (SELECT sum(version) FROM plotgres.dashboards), (SELECT sum(version) FROM plotgres.questions), (SELECT count(*) FROM plotgres.dashboard_versions), (SELECT count(*) FROM plotgres.audit_events))")
+	seen := s.preview(s.admin, s.team)
+	if after := s.counts() + scan[string](s.api.t, s.metadata, "SELECT concat_ws(' ', (SELECT sum(version) FROM plotgres.dashboards), (SELECT sum(version) FROM plotgres.questions), (SELECT count(*) FROM plotgres.dashboard_versions), (SELECT count(*) FROM plotgres.audit_events))"); after != before {
+		s.api.t.Errorf("the dry run changed %s to %s", before, after)
+	}
+	body := s.body(s.team)
+	body["plan"] = seen["plan"]
+	did := s.admin.send("POST", "/api/imports", body).want(http.StatusOK).decode()
+	item := itemOf(s.api.t, seen, list, name)
+	if item["action"] != "update" {
+		s.api.t.Errorf("%s: %v", name, item["action"])
+	}
+	ends, outside = said(item, "ends"), said(item, "outside")
+	if done := itemOf(s.api.t, did, list, name); said(done, "ends") != ends || said(done, "outside") != outside {
+		s.api.t.Errorf("the dry run said %q and %q, and the import %v", ends, outside, done)
+	}
+	return ends, outside
+}
+
+const (
+	importedPublic   = "This dashboard has a public link. Everybody who has it sees the new version, except what may not be shown to visitors."
+	importedEmbedded = "Another site shows this dashboard. Its visitors see the new version, without the cards on which a signed filter does not act."
+)
+
+// An embed goes on while a filter only has another name, and the dry run says when it does not.
+func TestImportAndEmbeds(t *testing.T) {
+	t.Parallel()
+	// Only the cards on which the filter for the country acts, because the others would show the rows of everybody.
+	s := newOutsideShop(t, func(d object) {
+		d["dashcards"] = slices.DeleteFunc(d["dashcards"].([]any), func(c any) bool {
+			id := c.(object)["id"].(float64)
+			return id != 1 && id != 4
+		})
+	})
+	country := s.filter("country")
+	embed := s.admin.send("PUT", s.path+"/embed", object{"signed": []string{country}, "open": []string{}}).want(http.StatusOK).decode()["embed"].(object)["id"].(string)
+	visitor := s.site("Portal").visitor(embed, object{"country": "Italy"})
+	if cards := cardsOf(visitor.open().want(http.StatusOK).decode()); len(cards) == 0 {
+		t.Fatal("the other site shows nothing")
+	}
+
+	s.rename(1, "Nation", "nation")
+	if ends, outside := s.says("dashboards", "Shop today"); ends != "" || outside != importedEmbedded {
+		t.Errorf("it ends %q, and others see %q", ends, outside)
+	}
+	if s.filter("nation") != country {
+		t.Errorf("the filters are others now: %v", s.board()["filters"])
+	}
+	visitor.open().want(http.StatusOK)
+
+	s.change(func(d object) {
+		d["parameters"] = append(d["parameters"].([]any)[:1:1], d["parameters"].([]any)[2:]...)
+	})
+	const want = "The filter Nation goes, because the new version does not have it.\n" +
+		"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes. That stays so until somebody chooses the filters there again, also if the filter comes back."
+	if ends, outside := s.says("dashboards", "Shop today"); ends != want || outside != "" {
+		t.Errorf("it ends %q, and others see %q", ends, outside)
+	}
+	if visitor.open().status == http.StatusOK {
+		t.Error("the other site still shows the dashboard")
+	}
+}
+
+// A filter keeps its identity by what Metabase calls it, also if questions without SQL have a parameter with its name, and if
+// another one takes the old name.
+func TestImportKeepsRenamedFilters(t *testing.T) {
+	t.Parallel()
+	s := newOutsideShop(t)
+	when, country, state := s.filter("when"), s.filter("country"), s.filter("state")
+	s.rename(0, "Period", "period")
+	s.rename(1, "Nation", "nation")
+	s.rename(2, "Country", "country")
+	if ends, _ := s.says("dashboards", "Shop today"); ends != "" {
+		t.Errorf("it ends %q", ends)
+	}
+	if s.filter("period") != when || s.filter("nation") != country || s.filter("country") != state {
+		t.Errorf("the filters are others now: %v", s.board()["filters"])
+	}
+
+	// Only on a question without SQL. The parameter of that gets the new name too, so nothing but the identifier says it.
+	s = newOutsideShop(t, func(d object) {
+		d["dashcards"] = slices.DeleteFunc(d["dashcards"].([]any), func(c any) bool { return c.(object)["id"].(float64) == 2 })
+	})
+	when = s.filter("when")
+	s.rename(0, "Period", "period")
+	if ends, _ := s.says("dashboards", "Shop today"); ends != "" || s.filter("period") != when {
+		t.Errorf("it ends %q, and the filters are %v", ends, s.board()["filters"])
+	}
+}
+
+func TestImportAndPublicLinks(t *testing.T) {
+	t.Parallel()
+	s := newOutsideShop(t)
+	id := strings.TrimPrefix(s.path, "/api/dashboards/")
+	s.change(func(d object) { d["description"] = "In the evening" })
+	if ends, outside := s.says("dashboards", "Shop today"); ends != "" || outside != "" {
+		t.Errorf("nobody else sees it, and it says %q and %q", ends, outside)
+	}
+
+	// Whoever looked before there was a link has to look again.
+	s.change(func(d object) { d["description"] = "In the morning" })
+	body := s.body(s.team)
+	body["plan"] = s.preview(s.admin, s.team)["plan"]
+	s.admin.share(id, object{})
+	s.admin.send("POST", "/api/imports", body).wantError(http.StatusConflict, "import_changed")
+	if ends, outside := s.says("dashboards", "Shop today"); ends != "" || outside != importedPublic {
+		t.Errorf("it ends %q, and others see %q", ends, outside)
+	}
+
+	// A question that changes is seen there too.
+	s.replace("/api/card", "sum(total) AS total", "max(total) AS total")
+	if ends, outside := s.says("questions", "Total"); ends != "" || outside != "The dashboard Shop today has a public link. Everybody who has it sees the new version, except what may not be shown to visitors." {
+		t.Errorf("it ends %q, and others see %q", ends, outside)
+	}
+
+	// Somebody removes a card there and adds it again.
+	var total string
+	for _, card := range cardsOf(s.board()) {
+		if q, ok := card["question"].(object); ok && q["name"] == "Total" {
+			total = card["id"].(string)
+		}
+	}
+	visitor, _ := s.admin.share(id, object{"card_id": total})
+	visitor.open().want(http.StatusOK)
+	s.change(func(d object) { d["dashcards"].([]any)[2].(object)["id"] = 77 })
+	const want = "The public link to the card Total ends, because the new version does not have that card. Its address does not work again, also if the card comes back.\nThis card goes: Total."
+	if ends, outside := s.says("dashboards", "Shop today"); ends != want || outside != importedPublic {
+		t.Errorf("it ends %q, and others see %q", ends, outside)
+	}
+	visitor.open().gone("a link to a card that was replaced")
+}

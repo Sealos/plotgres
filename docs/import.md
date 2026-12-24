@@ -42,6 +42,14 @@ You can import as often as you want. Nothing is there twice.
 - What another administrator imported for themself stays theirs until they share it.
 - What was deleted there stays here.
 
+**Before you import again**, the report says for each dashboard and question that is updated what goes or stops here, and who else sees the new version. These are the same sentences as when you [go back to an earlier version](daily-use.md#earlier-versions):
+
+- **A dashboard with a [public link](sharing.md)** or [on another site](embedding.md) shows the new version there at once, also cards that somebody added in the other product.
+- **A card that was removed there and added again** is another card here. A public link to only that card ends, and its address never works again.
+- **A filter that was removed there** goes here too. If it is a signed filter of an embedded dashboard, visitors of the other site see nothing until an editor chooses the filters again. A filter that only has another name there stays the same one here. Redash has no identifiers for filters, so there it has to be clear from what the filter acts on.
+
+To find this out, Plotgres makes the updates and takes them back. Until the report is there, others who save one of these dashboards or questions have to wait. If something of it changes before you press **Import**, such as a new public link, nothing is imported, and you look again.
+
 If the other product got a new address, choose the earlier installation in the form, enter the new address and say that it is the same installation. Otherwise Redash counts as another installation.
 
 ## What the report says

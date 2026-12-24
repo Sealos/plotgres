@@ -514,10 +514,19 @@ type PlacedCard struct {
 	CardDraft
 }
 
+// Saved is what Put made.
+type Saved struct {
+	Summary
+	// Cards has the identifiers of the cards in their order, and Filters those of the filters by their names.
+	Cards   []string
+	Filters map[string]string
+}
+
 // Put saves a complete dashboard within a larger change, for the person of the request. id is empty for a new one. The one
-// with an id must still have this version, and keeps its folder, its owner and its tags, and a filter or a tab that has the name of an earlier one stays the same.
-// Every card needs a place. It returns the version, and the identifiers of the cards in their order.
-func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft, cards []PlacedCard) (saved Summary, cardIDs []string, err error) {
+// with an id must still have this version, and keeps its folder, its owner and its tags. A tab that has the name of an earlier
+// one stays the same, and so does a filter, see keepIdentity: known has those that are certain, by their names in the draft.
+// Every card needs a place.
+func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft, cards []PlacedCard, known map[string]string) (saved Saved, err error) {
 	filters := slices.Clone(d.Filters)
 	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, FolderID: d.FolderID, Tags: &d.Tags, tabs: make([]tab, len(d.Tabs))}
 	for i, name := range d.Tabs {
@@ -527,7 +536,7 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 	for _, c := range cards {
 		next := cardInput{Kind: textCard, Title: &c.Title, Body: c.Text, Format: c.Format}
 		if next.Tab, err = in.knownTab(c.Tab); err != nil {
-			return Summary{}, nil, err
+			return Saved{}, err
 		}
 		if c.QuestionID != nil {
 			next.Kind, next.QuestionID, next.Mappings = questionCard, c.QuestionID, mappingsOf(c.Parameters)
@@ -536,7 +545,7 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 			next.ID, next.QuestionID = &c.ID, nil // A card keeps its question.
 		}
 		if c.Size.Place == nil {
-			return Summary{}, nil, errors.New("a card has no place")
+			return Saved{}, errors.New("a card has no place")
 		}
 		next.place = *c.Size.Place
 		in.Cards = append(in.Cards, next)
@@ -548,21 +557,32 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 	if id != "" {
 		in.Tags = nil
 		if err := lockVersion(ctx, tx, id, version); err != nil {
-			return Summary{}, nil, err
+			return Saved{}, err
 		}
 		before, err := findFilters(ctx, tx, id)
 		if err != nil {
-			return Summary{}, nil, err
+			return Saved{}, err
 		}
 		for _, f := range before {
 			in.KnownFilters = append(in.KnownFilters, f.ID)
-			if i := slices.IndexFunc(filters, func(next filter) bool { return next.Name == f.Name }); i >= 0 {
-				filters[i].ID = f.ID
+		}
+		actBefore, err := findActs(ctx, tx, id)
+		if err != nil {
+			return Saved{}, err
+		}
+		actNow := map[string]acts{}
+		for _, c := range cards {
+			for parameter, name := range c.Parameters {
+				if actNow[name] == nil {
+					actNow[name] = acts{}
+				}
+				actNow[name][[2]string{textOf(c.QuestionID), parameter}] = true
 			}
 		}
+		keepIdentity(filters, before, known, actNow, actBefore)
 		tabs, err := findTabs(ctx, tx, id)
 		if err != nil {
-			return Summary{}, nil, err
+			return Saved{}, err
 		}
 		for _, before := range tabs {
 			if i := slices.IndexFunc(in.tabs, func(next tab) bool { return next.Name == before.Name }); i >= 0 {
@@ -574,8 +594,12 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 		}
 	}
 	if err := in.validate(); err != nil {
-		return Summary{}, nil, err
+		return Saved{}, err
 	}
 	b, cardIDs, err := put(ctx, tx, id == "", in, write)
-	return b.Summary, cardIDs, err
+	saved = Saved{b.Summary, cardIDs, map[string]string{}}
+	for _, f := range b.Filters {
+		saved.Filters[f.Name] = f.ID
+	}
+	return saved, err
 }
