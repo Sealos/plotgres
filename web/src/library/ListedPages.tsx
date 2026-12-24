@@ -5,7 +5,8 @@ import { describeError, toApiError } from "../api/failures";
 import type { Named } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { type Act, useItemActions } from "../app/ItemActions";
-import { type Chosen, countOf, nameOf, referTo, useReloadLibrary } from "../app/moving";
+import { type Chosen, countOf, nameOf } from "../app/moving";
+import { type PrivateChoice, useRestore } from "../app/restoring";
 import { ResourceView } from "../app/ResourceView";
 import { RowName } from "../app/RowName";
 import { SearchField } from "../app/SearchField";
@@ -123,18 +124,16 @@ export function OthersPage() {
 
 /** What was deleted and can come back. */
 export function ArchivePage() {
-  const { api, user } = useSession();
+  const { user } = useSession();
   const items = useResource<{ items: readonly ListedItem[] }>("/api/library/archive");
   const { act, dialogs } = useItemActions(items.reload);
-  const reload = useReloadLibrary();
+  const bringBack = useRestore();
   const toast = useToast();
   /** What cannot come back until the person decides about its private questions, and why. */
   const [asked, setAsked] = useState<{ items: readonly ListedItem[]; reason: string }>();
   const sendRestore = async (selected: readonly ListedItem[], choice?: PrivateChoice) => {
-    await api.request("/api/library/restore", { method: "POST", body: { items: selected.map(referTo), ...(choice === undefined ? {} : { private_questions: choice }) } });
-    toast("success", `${nameOf(selected)} ${selected.length === 1 ? "is" : "are"} back.`);
+    await bringBack(selected, choice);
     items.reload();
-    reload();
   };
   const restore = async (selected: readonly ListedItem[]) => {
     try {
@@ -163,7 +162,15 @@ export function ArchivePage() {
           )}
         </>
       )}
-      columns={[owner, { header: "Deleted", cell: ({ archived_at, archived_by }) => archived_at !== undefined && <><TimeAgo time={archived_at} />{` by ${archived_by?.name ?? ""}`}</>, wideOnly: true }]}
+      columns={[
+        owner,
+        { header: "Deleted", cell: ({ archived_at, archived_by }) => archived_at !== undefined && <><TimeAgo time={archived_at} />{` by ${archived_by?.name ?? ""}`}</>, wideOnly: true },
+        {
+          header: "Actions",
+          headerHidden: true,
+          cell: (item) => <Button icon="refresh" aria-label={`Restore ${item.name}`} onClick={() => { void restore([item]); }}>Restore</Button>,
+        },
+      ]}
       dialogs={
         <>
           {dialogs}
@@ -173,9 +180,6 @@ export function ArchivePage() {
     />
   );
 }
-
-/** What to do with a private question whose dashboard was shared while it was in the archive. */
-type PrivateChoice = "remove" | "share";
 
 function RestoreDialog({ name, isOne, reason, onRestore, onClose }: { name: string; isOne: boolean; reason: string; onRestore: (choice: PrivateChoice) => Promise<void>; onClose: () => void }) {
   const [choice, setChoice] = useState<PrivateChoice>("remove");

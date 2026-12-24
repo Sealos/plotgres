@@ -15,11 +15,13 @@ interface DeleteDialogProps {
   done?: string;
   onClose: () => void;
   onDeleted: () => void;
+  /** Brings it back, from the message that says that it is gone. */
+  onUndo?: () => void;
   /** What happens to other things. */
   children: ReactNode;
 }
 
-export function DeleteDialog({ item, body, kind, done = "was deleted.", onClose, onDeleted, children }: DeleteDialogProps) {
+export function DeleteDialog({ item, body, kind, done = "was deleted.", onClose, onDeleted, onUndo, children }: DeleteDialogProps) {
   const { api } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -47,7 +49,7 @@ export function DeleteDialog({ item, body, kind, done = "was deleted.", onClose,
       if (isCurrent()) {
         close();
       }
-      toast("success", `${item.name} ${done}`);
+      toast("success", `${item.name} ${done}`, { action: onUndo && { label: "Undo", onSelect: onUndo } });
       onDeleted();
     } catch (failure) {
       if (isCurrent()) {

@@ -5,6 +5,8 @@ import type { Dashboard } from "../api/types";
 import { type Resource, useResource } from "../api/useResource";
 import { ArchiveNote } from "../app/ArchiveNote";
 import { DeleteDialog } from "../app/DeleteDialog";
+import { Dependents } from "../app/Dependents";
+import { useUndoDelete } from "../app/restoring";
 import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { useLibrary } from "../app/library";
@@ -143,6 +145,7 @@ function OpenDashboard({
   const wide = useWide();
   const { runs, start, stop, cancel, running, finishedAt } = useCardRuns();
   const [deleting, setDeleting] = useState(false);
+  const undo = useUndoDelete();
   const [reporting, setReporting] = useState(false);
   const library = useLibrary();
   const [comparing, setComparing] = useState<boolean>();
@@ -444,8 +447,10 @@ function OpenDashboard({
             resource.reload();
           }
         }}
+        onUndo={() => { undo([{ kind: "dashboard", id: dashboard.id, name: dashboard.name }]); }}
       >
         <ArchiveNote questions={0} dashboards={1} />
+        {deleting && <Dependents items={[{ kind: "dashboard", id: dashboard.id, name: dashboard.name }]} />}
       </DeleteDialog>
     </>
   );

@@ -10,7 +10,8 @@ import { noteFolder, personalFolder } from "../app/folders";
 import type { ItemAction } from "../app/ItemActions";
 import { useFolders, useLibrary, withoutQuestion } from "../app/library";
 import { type Chosen, kindOf, nameOf, referTo, useMove, useReloadLibrary } from "../app/moving";
-import { ListNote } from "../app/ListNote";
+import { Dependents } from "../app/Dependents";
+import { useUndoDelete } from "../app/restoring";
 import { ResourceView } from "../app/ResourceView";
 import { dashboardDraftName } from "../dashboards/draft";
 import { writeDraft } from "../session/drafts";
@@ -245,6 +246,7 @@ function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps
   const library = useLibrary();
   const reload = useReloadLibrary();
   const [first] = items;
+  const undo = useUndoDelete();
   const questions = items.filter(({ kind }) => kind === "question");
   const isOne = items.length === 1 && first !== undefined;
   return (
@@ -262,9 +264,10 @@ function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps
         reload();
         onChanged?.();
       }}
+      onUndo={() => { undo(items, onChanged); }}
     >
       <ArchiveNote questions={questions.length} dashboards={items.length - questions.length} />
-      {open && <ListNote questions={questions} />}
+      {open && <Dependents items={items} />}
     </DeleteDialog>
   );
 }

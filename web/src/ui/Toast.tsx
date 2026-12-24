@@ -1,14 +1,16 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { IconButton } from "./Button";
+import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 import { useTopDialog } from "./openDialogs";
 import styles from "./Toast.module.css";
-import { type ShowToast, ToastContext } from "./toastContext";
+import { type ShowToast, ToastContext, type ToastOptions } from "./toastContext";
 
 const duration = 6000;
+/** For one with a button, which takes longer to read and to reach. */
+const durationWithAction = 12_000;
 /** How long the regions must stay in place before a screen reader notices changes. */
 const settling = 100;
 
@@ -31,6 +33,7 @@ interface Toast {
   tone: "success" | "error";
   message: string;
   passes: boolean;
+  action: ToastOptions["action"];
 }
 
 /** Its toasts go away with it, and what still wants to show one then is ignored. */
@@ -64,9 +67,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, [waiting, host]);
 
-  const show = useCallback<ShowToast>((tone, message, { passes = tone === "success" } = {}) => {
+  const show = useCallback<ShowToast>((tone, message, { passes = tone === "success", action } = {}) => {
     nextId.current += 1;
-    const toast = { id: nextId.current, countDown: createCountdown(duration), tone, message, passes };
+    const toast = { id: nextId.current, countDown: createCountdown(action === undefined ? duration : durationWithAction), tone, message, passes, action };
     const others = (current: readonly Toast[]) => current.filter((other) => other.tone !== tone || other.message !== message);
     setToasts((current) => [...others(current), toast]);
     setWaiting((current) => [...others(current), toast]);
@@ -128,7 +131,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 function ToastMessage({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
-  const { id, countDown, tone, message, passes } = toast;
+  const { id, countDown, tone, message, passes, action } = toast;
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const stays = !passes || hovered || focused;
@@ -145,6 +148,16 @@ function ToastMessage({ toast, onDismiss }: { toast: Toast; onDismiss: (id: numb
     >
       <Icon name={tone === "success" ? "check" : "error"} />
       <p>{message}</p>
+      {action !== undefined && (
+        <Button
+          onClick={() => {
+            onDismiss(id);
+            action.onSelect();
+          }}
+        >
+          {action.label}
+        </Button>
+      )}
       <IconButton
         icon="close"
         label="Dismiss"

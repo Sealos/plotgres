@@ -3,6 +3,8 @@ import { createContext, use } from "react";
 export interface ToastOptions {
   /** For an error that the screen also shows in another way: it disappears like a success. */
   passes?: boolean;
+  /** Something to do about it, such as undoing it. There has to be another way too, because the message goes away. */
+  action?: { label: string; onSelect: () => void } | undefined;
 }
 
 export type ShowToast = (tone: "success" | "error", message: string, options?: ToastOptions) => void;
