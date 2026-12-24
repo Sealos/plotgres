@@ -14,14 +14,18 @@ import { base, sourceUrl, tagline } from "../site.ts";
 const page = (path: string) => `${base}${path}/`;
 
 const uses = [
-  ["Ask", "Choose a table, then filter and summarize it without SQL. Or write SQL with suggestions. Turn a date or a name into a field, so that others can change it without touching the SQL."],
-  ["Show", "Draw lines, bars, areas, pies or dots, or show one number or a pivot table. Put charts, tables and notes on a dashboard, with filters for all of them. It can refresh by itself, and works on a phone."],
+  ["Ask", "Choose a table, then filter and summarize it without SQL, also with formulas such as price × quantity. A question can start from the answer to another one. Or write SQL with suggestions. Turn a date or a name into a field, so that others can change it without touching the SQL."],
+  ["Show", "Draw lines, bars, areas, pies, dots or maps, or show one number or a pivot table. Put charts, tables and texts on a dashboard, with tabs, and with filters for all of them. It can refresh by itself, and works on a phone."],
   ["Watch", "Run a question every hour or every morning. Get an email, or a message in Slack or Microsoft Teams, when a number is too high or too low, or when a query fails. Send a whole dashboard to people every week."],
-  ["Share", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person and each database: nothing, only results, also questions without SQL, or also their own SQL. If you allow it, a link shows a dashboard to people without an account."],
+  ["Share", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person or group and each database: nothing, only results, also questions without SQL, or also their own SQL. If you allow it, a link shows a dashboard to people without an account."],
+  ["Show it to customers", "Put a dashboard into your own site. Each customer sees only their own rows, and needs no account in Plotgres. Your server signs who they are. An administrator has to allow it first."],
+  ["Take it along", "Save the rows of a question as a CSV file, or as an Excel file in which numbers and dates are real ones."],
+  ["Go back", "See who changed a question or a dashboard, compare it with an earlier version, and restore that one."],
+  ["Move here", "Import the questions, dashboards and connections of Metabase or Redash. A report first says what will be different. The passwords of the connections are not imported, so you enter them again."],
 ];
 
 const facts = [
-  ["Runs as", "One container of about 11 MB, for Intel, AMD and ARM. Or one program without Docker, for Linux and for Macs with Apple silicon."],
+  ["Runs as", "One container of about 12 MB, for Intel, AMD and ARM. Or one program without Docker, for Linux and for Macs with Apple silicon."],
   ["Stores its data in", "A PostgreSQL database that you give it. It makes a schema there, called plotgres unless you choose another name, and creates and updates its own tables."],
   ["Reads from", "PostgreSQL 14 and later, and no other kind of database. It can have connections to several, and one question can use the tables of several of them."],
   ["Works with programs", "An API with access tokens, for scripts and other tools. AI applications can ask questions and build dashboards through its MCP server, with the access that you give them. Both are off until you allow them."],
@@ -104,6 +108,9 @@ const start = example("installation.md", "docker compose up");
       Plotgres is young. <a href={`${page("installation")}#back-up`}>Make backups</a>.
       <a href={`${page("roadmap")}#what-is-missing`}>See what is missing</a>, and
       <a href={page("security")}>how to connect a database safely</a>. Read more about
+      <a href={`${page("daily-use")}#maps`}>maps</a>, <a href={`${page("daily-use")}#earlier-versions`}>earlier versions</a>,
+      <a href={page("import")}>the import</a>, <a href={page("embedding")}>dashboards in your own site</a>,
+      <a href={`${page("getting-started")}#groups`}>groups of people</a>,
       <a href={page("combine-databases")}>several databases</a> and
       <a href={page("public-api")}>the API and AI applications</a>.
     </p>
