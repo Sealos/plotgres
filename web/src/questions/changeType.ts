@@ -1,9 +1,9 @@
 import { type ChartType, kindOf } from "../charts/kinds";
 import { hasOneSeries } from "../charts/model";
-import type { ResultSet } from "../results/resultSet";
+import { isNumeric, type ResultSet } from "../results/resultSet";
 import type { NamedChartSpec } from "./chartSpec";
 import { withOptional } from "./optional";
-import { canStack, namedColumns, suggestMap, suggestSeries, withoutHidden } from "./visualization";
+import { canStack, hasColumnsOf, isWhole, namedColumns, suggestMap, suggestSeries, withoutHidden } from "./visualization";
 
 /** What a chart and a map have in common, so that it stays as it is now. */
 const look = ({ format = {}, legend = true }: NamedChartSpec) => ({ format, legend });
@@ -15,16 +15,20 @@ function withoutPlaces(result: ResultSet, { latitude, longitude }: NamedChartSpe
   return amounts.length === 0 ? start : { ...start, series: amounts };
 }
 
+/** Whether a chart from before can come back. The question can have other columns by now. */
+const fits = (result: ResultSet, spec: NamedChartSpec | undefined): spec is NamedChartSpec => spec !== undefined && isWhole(spec) && hasColumnsOf(result, spec);
+
 /** The chart, together with what its type hides of the one before. What a person can choose now is as they chose it. */
-function whole(spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
+function whole(result: ResultSet, spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedChartSpec {
   if (before === undefined) {
     return spec;
   }
   const { lines, secondAxis } = kindOf(spec.type);
   const hides = hasOneSeries(spec);
   const [now, then] = [spec, before].map(({ series }) => new Map(series.map((each) => [each.column, each])));
+  const present = new Set(namedColumns(result.columns).filter(({ type }) => isNumeric(type)).map(({ name }) => name));
   // With another value in its place, the earlier ones are not wanted any more.
-  const from = hides && spec.series.every(({ column }) => then?.has(column)) ? before.series : spec.series;
+  const from = hides && spec.series.every(({ column }) => then?.has(column)) ? before.series.filter(({ column }) => now?.has(column) === true || present.has(column)) : spec.series;
   const series = from.map((each) => {
     const own = now?.get(each.column) ?? each;
     const earlier = then?.get(each.column) ?? own;
@@ -36,6 +40,26 @@ function whole(spec: NamedChartSpec, before: NamedChartSpec | undefined): NamedC
   return { ...spec, series, stacked: (canStack(spec.type) ? spec : before).stacked === true };
 }
 
+/** changeType between two kinds that are no map. */
+function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
+  const { formerly, ...now } = spec;
+  const full = whole(result, now, formerly?.chart);
+  const start = suggestSeries(result);
+  // A card has no axis, so what comes after it needs one.
+  const x = kindOf(type).places !== undefined && full.x === "" ? (start?.x ?? "") : full.x;
+  // Where both show one value, it stays the one that was chosen last.
+  const shown = hasOneSeries(now) && hasOneSeries({ ...full, type }) ? now.series : full.series;
+  // What is on the right among bars has to be a line.
+  const series = kindOf(type).lines ? shown.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : shown;
+  const next = withoutHidden({ ...full, type, x, series, stacked: full.stacked === true && canStack(type) });
+  if (start !== undefined && start.x !== "" && fits(result, now) && !fits(result, next)) {
+    return { ...start, ...look(now), type }; // What comes to light belongs to columns that are gone.
+  }
+  const isLess = next.stacked !== (full.stacked === true) ||
+    full.series.some(({ asLine, rightAxis }, index) => next.series[index] === undefined || next.series[index].asLine !== asLine || next.series[index].rightAxis !== rightAxis);
+  return isLess ? { ...next, formerly: { chart: full } } : next;
+}
+
 /** The chart as another type. What the new type cannot show comes back with one that can, see NamedChartSpec.formerly. */
 export function changeType(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly = {}, ...now } = spec;
@@ -45,17 +69,13 @@ export function changeType(result: ResultSet, spec: NamedChartSpec, type: ChartT
       return { ...spec, type };
     }
     // Its columns have other roles, so nothing of them stays.
-    const start = formerly.map ?? suggestMap(result) ?? { x: "", series: namedColumns(result.columns).slice(0, 8).map(({ name }) => ({ column: name })) };
-    return { ...start, ...look(now), type, formerly: { chart: whole(now, formerly.chart) } };
+    const start = fits(result, formerly.map) ? formerly.map : (suggestMap(result) ?? { x: "", series: namedColumns(result.columns).slice(0, 8).map(({ name }) => ({ column: name })) });
+    // The chart keeps what its own type hides.
+    const chart: NamedChartSpec = formerly.chart === undefined ? now : { ...now, formerly: { chart: formerly.chart } };
+    return { ...start, ...look(now), type, formerly: { chart } };
   }
-  const full: NamedChartSpec = wasMap ? { ...(formerly.chart ?? withoutPlaces(result, now)), ...look(now), type } : whole(now, formerly.chart);
-  // A card has no axis, so what comes after it needs one.
-  const x = kindOf(type).places !== undefined && full.x === "" ? (suggestSeries(result)?.x ?? "") : full.x;
-  // What is on the right among bars has to be a line.
-  const series = kindOf(type).lines ? full.series.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : full.series;
-  const next = withoutHidden({ ...full, type, x, series, stacked: full.stacked === true && canStack(type) });
-  const isLess = next.stacked !== (full.stacked === true) ||
-    series.some(({ asLine, rightAxis }, index) => next.series[index] === undefined || next.series[index].asLine !== asLine || next.series[index].rightAxis !== rightAxis);
+  const start = !wasMap ? spec : { ...(fits(result, formerly.chart) ? formerly.chart : { ...withoutPlaces(result, now), type }), ...look(now) };
+  const next = changeChart(result, start, type);
   const map = wasMap ? now : formerly.map;
-  return map === undefined && !isLess ? next : { ...next, formerly: { ...(isLess ? { chart: full } : {}), ...(map === undefined ? {} : { map }) } };
+  return map === undefined ? next : { ...next, formerly: { ...next.formerly, map } };
 }

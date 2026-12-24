@@ -2,7 +2,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 
+import type { ChartType } from "../charts/kinds";
 import { resultFromColumns, type Value } from "../results/resultSet";
+import { changeType } from "./changeType";
 import { ChartPane } from "./ChartPane";
 import { type NamedChartSpec, tableVisualization, toVisualization } from "./visualization";
 
@@ -276,4 +278,39 @@ it("says when two axes do not share zero", () => {
   show();
   set("Axis of costs", "right");
   expect(screen.getByText(/zero at the same height, unless fixed ends/)).toBeDefined();
+});
+
+it("shows the value that was chosen last in every type with one value, and all of them after it", () => {
+  const saved = show();
+  const values = () => saved().series.map(({ column }) => column);
+  choose("Bar chart");
+  choose("Pie chart");
+  set("Value", "costs");
+  choose("KPI card");
+  expect(values()).toEqual(["costs"]);
+  choose("Map");
+  choose("Pie chart");
+  expect(values()).toEqual(["costs"]);
+  set("Value", "orders");
+  choose("KPI card");
+  expect(values()).toEqual(["orders"]);
+  set("Value", "costs");
+  choose("Pie chart");
+  expect(values()).toEqual(["costs"]);
+  choose("Bar chart");
+  expect(values()).toEqual(["orders", "costs"]);
+});
+
+const old = { x: "month", series: [{ column: "profit" }, { column: "loss" }], goals: [{ value: 3 }] };
+it.each<[string, NamedChartSpec, ChartType, Partial<NamedChartSpec>]>([
+  ["a chart after a map", { type: "map", x: "channel", series: [], formerly: { chart: { type: "line", ...old } } }, "bar", { x: "day", series: [{ column: "orders" }, { column: "costs" }] }],
+  ["an empty chart after a map", { type: "map", x: "channel", series: [], formerly: { chart: { type: "kpi", x: "", series: [] } } }, "kpi", { x: "day", series: [{ column: "orders" }] }],
+  ["a map after a chart", { type: "bar", x: "day", series: [{ column: "orders" }], formerly: { map: { type: "map", x: "", latitude: "north", longitude: "east", series: [] } } }, "map", { x: "", series: ["day", "channel", "orders", "costs"].map((column) => ({ column })) }],
+  ["values after a pie", { type: "pie", x: "day", series: [{ column: "orders" }], formerly: { chart: { type: "bar", x: "day", series: [{ column: "orders" }, { column: "profit" }, { column: "costs" }] } } }, "bar", { x: "day", series: [{ column: "orders" }, { column: "costs" }] }],
+  ["an axis after a card", { type: "kpi", x: "month", series: [{ column: "costs" }] }, "bar", { x: "day" }],
+])("does not bring back columns that are gone: %s", (_, spec, type, expected) => {
+  const next = changeType(orders, spec, type);
+  expect(next).toMatchObject({ type, ...expected });
+  expect(next.latitude).toBeUndefined();
+  expect(next.goals).toBeUndefined();
 });
