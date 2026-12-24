@@ -246,10 +246,107 @@ func TestVersionsWithListsOfDeletedQuestions(t *testing.T) {
 		a.admin.send("POST", "/api/library/"+step, these(ref("question", cities))).want(http.StatusNoContent)
 	}
 	owner := a.sql(connection, "Owner")
-	owner.restoreVersion(path, 2, 3).wantError(http.StatusUnprocessableEntity, "invalid_choices")
-	restored := owner.restoreVersion(path, 1, 3).want(http.StatusOK).decode()
-	if got := encoded(t, restored["parameters"].([]any)[0].(object)["choices"]); got != `{"from":"question"}` {
-		t.Errorf("the list is %s", got)
+	const lost = "[The list of values of the parameter city, because the question that gave it was deleted or is in the archive, or you cannot see it.]"
+	for i, version := range []int{2, 1} { // One that they cannot see, and one that is gone.
+		restored := owner.restoreVersion(path, version, 3+i).want(http.StatusOK).decode()
+		if got := restored["parameters"].([]any)[0].(object); got["choices"] != nil || fmt.Sprint(restored["left_out"]) != lost || !strings.Contains(restored["sql"].(string), "{{city}}") {
+			t.Errorf("version %d came back as %v", version, restored)
+		}
+	}
+	// An administrator can see the hidden one.
+	if restored := a.admin.restoreVersion(path, 2, 5).want(http.StatusOK).decode(); restored["parameters"].([]any)[0].(object)["choices"] == nil || fmt.Sprint(restored["left_out"]) != "[]" {
+		t.Errorf("an administrator got %v", restored)
+	}
+}
+
+// What gives a list can come back from the archive, but nobody can choose it until then.
+func TestVersionsWithListsFromTheArchive(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	cities := a.question(connection, "SELECT 'Rome' AS city")
+	listed := []object{parameter("city", "text", "choices", object{"from": "question", "question_id": cities})}
+	path := "/api/questions/" + a.question(connection, "SELECT {{city}}::text", "parameters", listed)
+	// While the question has the list, it stays with it.
+	a.admin.send("PUT", path, questionOn(connection, "SELECT upper({{city}}::text)", "parameters", listed, "version", 1)).want(http.StatusOK)
+	a.admin.send("POST", "/api/library/archive", these(ref("question", cities))).want(http.StatusNoContent)
+	if got := a.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode(); fmt.Sprint(got["left_out"]) != "[]" || got["parameters"].([]any)[0].(object)["choices"] == nil {
+		t.Errorf("the same list did not stay: %v", got)
+	}
+	a.admin.send("PUT", path, questionOn(connection, "SELECT 1", "version", 3)).want(http.StatusOK)
+	got := a.admin.restoreVersion(path, 1, 4).want(http.StatusOK).decode()
+	if got["sql"] != "SELECT {{city}}::text" || got["parameters"].([]any)[0].(object)["choices"] != nil || len(got["left_out"].([]any)) != 1 {
+		t.Errorf("without the list came back %v", got)
+	}
+}
+
+// A link of a table can lead to what is gone, private or in the archive. The rest of the question comes back anyway.
+func TestLinksOfEarlierVersions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	editor := a.sql(connection, "Editor")
+	target := a.admin.send("POST", "/api/dashboards", object{"name": "Zebra", "cards": []any{}, "filters": []object{filter("order", "integer", "label", "Quagga"), filter("land", "text")}}).want(http.StatusCreated).decode()
+	id := target["id"].(string)
+	tableWith := func(column object) object { return object{"type": "table", "columns": []object{column}} }
+	link := object{"kind": "dashboard", "dashboard_id": id, "filters": []object{{"filter_id": known(target)[0], "column": "id"}, {"filter_id": known(target)[1], "column": "land"}}}
+	path := "/api/questions/" + a.question(connection, "SELECT 'old'", "visualization", tableWith(object{"column": "id", "label": "Order", "link": link}))
+	version := 1
+	change := func() {
+		t.Helper()
+		a.admin.send("PUT", path, questionOn(connection, "SELECT 'new'", "version", version)).want(http.StatusOK)
+		version++
+	}
+	restore := func(who *person) (linked object, left string) {
+		t.Helper()
+		restored := who.restoreVersion(path, 1, version).want(http.StatusOK).decode()
+		version++
+		column := restored["visualization"].(object)["columns"].([]any)[0].(object)
+		if restored["sql"] != "SELECT 'old'" || column["label"] != "Order" {
+			t.Errorf("came back as %v", restored)
+		}
+		return column["link"].(object), fmt.Sprint(restored["left_out"])
+	}
+	shown := func(who *person) string {
+		t.Helper()
+		_, page := who.versions(path + "/versions")
+		return encoded(t, page)
+	}
+
+	change()
+	if linked, left := restore(editor); left != "[]" || linked["dashboard_name"] != "Zebra" {
+		t.Errorf("the link is %v, and left out is %s", linked, left)
+	}
+	change()
+	// The names are those of now, for whoever can open it now.
+	a.admin.send("PUT", "/api/dashboards/"+id, object{"name": "Okapi", "version": 1, "cards": []any{}, "known_filters": known(target), "filters": []object{sent(filtersOf(target)[0], "label", "New")}}).want(http.StatusOK)
+	if page := shown(editor); !strings.Contains(page, "Okapi") || strings.Contains(page, "Zebra") {
+		t.Errorf("not the present name: %s", page)
+	}
+	if linked, left := restore(editor); !strings.Contains(left, "The filter that the link of the column id sets with land") || linked["dashboard_id"] != id || linked["filters"].([]any)[1].(object)["filter_id"] != nil {
+		t.Errorf("without a filter the link is %v, and left out is %s", linked, left)
+	}
+	change()
+
+	const lost = "[Where the link of the column id leads, because the dashboard was deleted, or cannot be opened by you or by everybody who sees this question.]"
+	broken := func(what string, who *person) {
+		t.Helper()
+		linked, left := restore(who)
+		if left != lost || linked["dashboard_id"] != nil || linked["dashboard_name"] != nil {
+			t.Errorf("%s, the link is %v, and left out is %s", what, linked, left)
+		}
+		change()
+	}
+	a.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", id))).want(http.StatusNoContent)
+	if page := shown(editor); strings.Contains(page, "Okapi") || strings.Contains(page, `"order"`) {
+		t.Errorf("it tells of a private dashboard: %s", page)
+	}
+	broken("private", editor)
+	broken("private, for its owner", a.admin) // Others who see the question could not open it.
+	a.admin.send("POST", "/api/library/move", moveTo(library.Top, ref("dashboard", id))).want(http.StatusNoContent)
+	for _, step := range []string{"archive", "delete"} {
+		a.admin.send("POST", "/api/library/"+step, these(ref("dashboard", id))).want(http.StatusNoContent)
+		broken(step, a.admin)
 	}
 }
 
@@ -618,7 +715,9 @@ func TestEverythingComesBack(t *testing.T) {
 		if all, _ = a.admin.versions(path + "/versions"); encoded(t, all[0]["content"]) == before || encoded(t, all[1]["content"]) != before {
 			t.Errorf("%s: the versions are %s, and it was %s", path, encoded(t, all), before)
 		}
-		a.admin.restoreVersion(path, 1, 2).want(http.StatusOK)
+		if left := a.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode()["left_out"]; len(left.([]any)) != 0 {
+			t.Errorf("%s came back without %v", path, left)
+		}
 		if all, _ = a.admin.versions(path + "/versions"); encoded(t, all[0]["content"]) != before {
 			t.Errorf("%s came back as\n%s, and it was\n%s", path, encoded(t, all[0]["content"]), before)
 		}

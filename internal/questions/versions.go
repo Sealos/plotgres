@@ -3,13 +3,16 @@ package questions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/versions"
@@ -191,6 +194,71 @@ func show(ctx context.Context, tx pgx.Tx, user server.User, contents []input) ([
 	return shown, nil
 }
 
+// leaveOut takes out of a version what the user cannot save in it now, and says what that is, in words for people. now is
+// the question as it is: what it has can stay, whoever chose it. A link that leads nowhere any more stays as one that
+// does not work, as it does when its dashboard is deleted.
+func (in *input) leaveOut(ctx context.Context, tx pgx.Tx, now Question) ([]string, error) {
+	user, left := server.CurrentUser(ctx), []string{}
+	for i := range in.Parameters {
+		p := &in.Parameters[i]
+		if p.Choices == nil || p.Choices.From != parameters.FromQuestion {
+			continue
+		}
+		isKept := slices.ContainsFunc(now.Parameters, func(other parameters.Parameter) bool {
+			return other.Name == p.Name && other.Choices != nil && other.Choices.From == p.Choices.From && other.Choices.QuestionID == p.Choices.QuestionID
+		})
+		if isKept {
+			continue
+		}
+		if p.Choices.QuestionID != "" {
+			_, _, err := Open(ctx, tx, user, p.Choices.QuestionID)
+			if err == nil {
+				continue
+			}
+			if !errors.Is(err, access.ErrNotFound) {
+				return nil, err
+			}
+		}
+		p.Choices = nil
+		left = append(left, fmt.Sprintf("The list of values of the parameter %s, because the question that gave it was deleted or is in the archive, or you cannot see it.", p.Name))
+	}
+	for _, c := range in.Visualization.Columns {
+		link := c.Link
+		if link == nil || link.Kind != LinkDashboard {
+			continue
+		}
+		isKept := link.DashboardID != nil && slices.ContainsFunc(now.Visualization.Columns, func(other Column) bool {
+			return other.Link != nil && other.Link.DashboardID != nil && *other.Link.DashboardID == *link.DashboardID
+		})
+		if link.DashboardID != nil && !isKept {
+			err := library.RequireDashboard(ctx, tx, user, *link.DashboardID)
+			if err != nil && !errors.Is(err, access.ErrNotFound) {
+				return nil, err
+			}
+			if err != nil || link.DashboardName == nil {
+				link.DashboardID = nil
+			}
+		}
+		if link.DashboardID == nil {
+			for i := range link.Filters {
+				link.Filters[i].FilterID = nil
+			}
+			left = append(left, fmt.Sprintf("Where the link of the column %s leads, because the dashboard was deleted, or cannot be opened by you or by everybody who sees this question.", c.Column))
+			continue
+		}
+		for i := range link.Filters {
+			f := &link.Filters[i]
+			if f.FilterID != nil && f.Type == parameters.Period && !isKept {
+				f.FilterID = nil
+			}
+			if f.FilterID == nil {
+				left = append(left, fmt.Sprintf("The filter that the link of the column %s sets with %s, because the dashboard does not have it any more. The link does not work until you choose another one.", c.Column, f.Column))
+			}
+		}
+	}
+	return left, nil
+}
+
 // listVersions answers with what the question is and was, the newest first.
 func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -253,7 +321,8 @@ func connectionNames(ctx context.Context, tx pgx.Tx, contents []input) (map[stri
 	return names, nil
 }
 
-// restoreVersion saves an earlier version once more, as an editor would who sends all of it.
+// restoreVersion saves an earlier version once more, as an editor would who sends all of it. What they could not choose
+// now does not come back, and the answer says so.
 func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	var given struct {
 		// Version is the one that the person saw as the present one.
@@ -262,6 +331,7 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 	if !server.ReadJSON(w, r, &given) {
 		return
 	}
+	leftOut := []string{}
 	saved, err := func() (saved Question, err error) {
 		id, err := access.PathID(r, "id")
 		if err != nil {
@@ -272,7 +342,7 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			return saved, err
 		}
 		read := func(ctx context.Context, tx pgx.Tx) (input, error) {
-			_, sight, err := openForVersions(ctx, tx, id)
+			now, sight, err := openForVersions(ctx, tx, id)
 			if err != nil {
 				return input{}, err
 			}
@@ -284,7 +354,8 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return input{}, err
 			}
-			return contents[0], nil
+			leftOut, err = contents[0].leaveOut(ctx, tx, now)
+			return contents[0], err
 		}
 		var in input
 		if err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) { in, err = read(r.Context(), tx); return err }); err != nil {
@@ -303,5 +374,9 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, fmt.Errorf("restore a version: %w", err))
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, saved)
+	server.WriteJSON(w, http.StatusOK, struct {
+		Question
+		// LeftOut says what did not come back, in words for people.
+		LeftOut []string `json:"left_out"`
+	}{saved, leftOut})
 }

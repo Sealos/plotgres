@@ -285,6 +285,8 @@ Whoever can change a question or a dashboard finds **Versions** in its menu: who
 
 - A card does not come back if its question was deleted or is in the archive, or if you cannot see it. Plotgres says which ones are missing.
 - What you saved while something was in your personal folder stays between you and the administrators, also after you share it or give it to somebody. Others begin with what was there when you shared it.
+- What a version refers to can be gone, in the archive, or hidden from you: a card, a list of values, the dashboard that a link leads to. The rest comes back without it, and Plotgres says what is missing.
+- A built question that starts from another question comes back only while you can see that one.
 - You do not see versions of a question on a connection where you cannot write such a question.
 - Moving to another folder, schedules, alerts and reports are not part of a version.
 

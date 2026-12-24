@@ -297,10 +297,10 @@ Some filters act on cards that a person cannot see:
 
 Each has its number as `version`, `saved_at`, `saved_by` with `id` and `name`, or null if nobody knows, `saved_with_token`, `restored_from`, which is the version that it repeats or null, and `content`:
 
-- For a question, the fields that `PUT` takes, and the `connection` with its name.
-- For a dashboard, `name`, `description`, `refresh_seconds`, `tags`, `filters` and `cards` as `GET /api/dashboards/{id}` has them. The `question` of a card has only its `id` and its present `name`.
+- For a question, the fields that `PUT` takes, the `connection` with its name, and `source_question` with the `id` and the name of the question that it reads, if the user can see that now. Dashboards that links lead to have their present names, or none.
+- For a dashboard, `name`, `description`, `refresh_seconds`, `tags`, `filters`, `tabs` and `cards` as `GET /api/dashboards/{id}` has them. The `question` of a card has only its `id` and its present `name`.
 
-`POST .../versions/{version}/restore` takes `{"version"}`, the one that is there now, and saves the earlier one as the next. It answers as `PUT` does, and is refused for the same reasons, also with `version_conflict`. For a dashboard, `left_out` says in sentences what could not come back.
+`POST .../versions/{version}/restore` takes `{"version"}`, the one that is there now, and saves the earlier one as the next. It answers as `PUT` does, and is refused for the same reasons, also with `version_conflict`. `left_out` says in sentences what could not come back, such as a list of values whose question is gone, or a card that the user cannot see.
 
 ## Folders and tags
 
