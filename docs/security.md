@@ -19,7 +19,7 @@ It does not protect against these. Plan for them:
 - **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, and connect to every host that [you allow](configuration.md#allowed-hosts).
 - **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords of your databases.
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
-- **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else.
+- **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else, unless you let the database [check who asks](#let-the-database-check-it). Also then, a question that somebody wrote can pass the rows of whoever opens it on to its author.
 - **What the role may do in PostgreSQL.** Plotgres does not judge SQL by its text. If the role may do harm, someone with the level SQL can do it.
 - **Heavy queries.** The limits of a connection bound them, but a few heavy ones can still slow down a small server.
 - **What someone has already seen.** A result that is on a screen, or in an exported file, stays there when you take the access away.
@@ -44,6 +44,7 @@ openssl rand -base64 32
   ```sql
   SELECT key_id, string_agg(name, ', ') AS connections FROM (
     SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
+    UNION ALL SELECT k.key_id, c.name FROM plotgres.connection_identity_keys k JOIN plotgres.connections c ON c.id = k.connection_id
     UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
   ) AS encrypted GROUP BY key_id;
   ```
@@ -314,11 +315,43 @@ With the TLS modes `require` and `disable`, someone in the network can pretend t
 
 With this setting, policies for row-level security can read the email of the person with `current_setting('plotgres.user', true)`.
 
-**It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read.
+**It protects saved questions and dashboards, not against people with the level SQL.** They can write `set_config('plotgres.user', ...)` into their query, and then see the rows of anyone. So give the level SQL on such a connection only to people who may see all rows that the role can read, or let the database check who asks.
 
 **Materialized views have no policies.** They contain the rows that their owner could see when they were filled. Do not let the role read one that has rows of several people.
 
 Plotgres refuses every role that row-level security does not apply to: superusers and roles with `BYPASSRLS` or `REPLICATION`, on any server.
+
+##### Let the database check it
+
+With **Let the database check it**, Plotgres signs the email, and a function in the database checks the signature. Then nobody can act as someone else in the SQL that they write. It works on PostgreSQL 14 and later, without an extension, and through a pooler in transaction mode.
+
+1. In the settings of the connection, turn on both settings and choose **Write the SQL**.
+2. Let the owner of the database run it there, **as another user than the one of the connection**. It creates the schema `plotgres_identity`. The SQL has a secret key, so send it like a password. Plotgres never runs it, and shows it only once.
+3. Choose **Test connection**. It says whether the database checks who runs a query, and what is still missing. Then save.
+4. Write the policies with the function:
+
+   ```sql
+   ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+   CREATE POLICY own_rows ON orders TO plotgres_reader
+     USING (owner = (SELECT plotgres_identity.email()));
+   ```
+
+- **Keep the `SELECT` around the function.** Without it, PostgreSQL checks the signature again for every row, which is hundreds of times slower.
+- `plotgres.user` is not set any more on this connection. Policies that still read it show no rows, and anyone could change it: the test names one if there are any.
+- Without a right signature the function gives null, so people who use the database in another way see no rows of such a policy. Give them a policy of their own.
+- Plotgres refuses the connection if its user, or a role that this user can switch to, can read or change the key, or owns a table with row-level security.
+- Another connection to the same database gets a key of its own. If it has the same database user, change the label in its SQL, which is the name of the user. Otherwise the new key replaces the first one.
+- **To replace the key**, write the SQL again, let the owner run it, and save. In between, the connection does not work. Do this if someone saw the SQL, and for every copy of the database that others administer, because a copy has the key too. `DROP SCHEMA plotgres_identity CASCADE` removes everything, also the policies that use the function. Their tables then show no rows.
+
+What it does not cover:
+
+- **SQL that somebody else wrote.** A question runs as the person who opens it. Whoever wrote it can make it pass on what that person sees, for example through the list of running queries. PostgreSQL cannot tell that from an honest question, also not with a role for each person. So give the level SQL only to people whom the others can trust with their rows, and look at the SQL of a question before you open it if you are not sure.
+- **Estimates.** With `EXPLAIN`, somebody can find out whether a frequent value exists in rows that they do not see. All row-level security in PostgreSQL is like that.
+- Views and functions that have the rights of the owner of a table, who is exempt from its policies. From PostgreSQL 15 on, create such views with `security_invoker`.
+
+Schedules, alerts, reports, stored results, public links and service tokens stay impossible on such a connection, because they have no person to name. Personal access tokens and AI applications act as their person.
+
+[ADR 44](adr/0044-firm-row-level-security.md) has what was tried, and the reasons.
 
 #### Hosts
 

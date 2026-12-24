@@ -19,20 +19,6 @@ services:
       timeout: 5s
       retries: 60
 
-  # A connection pooler in transaction mode, only for tests: see make pooler-up. It asks PostgreSQL for the
-  # password of each role, so it knows the roles that the tests make.
-  pooler:
-    profiles: [pooler]
-    image: alpine:3
-    command: ["sh", "-c", "apk add --quiet --no-progress pgbouncer && exec su -s /bin/sh nobody -c 'exec pgbouncer /etc/pooler/pooler.ini'"]
-    configs: [{ source: pooler, target: /etc/pooler/pooler.ini }, { source: pooler_users, target: /etc/pooler/users.txt }]
-    ports: ["127.0.0.1:${PLOTGRES_DEV_POOLER_PORT:-54331}:6432"]
-    healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "6432"]
-      interval: 1s
-      timeout: 5s
-      retries: 60
-
   # Only for the integration tests, and for whoever wants to try it: see make oidc-up.
   oidc:
     profiles: [oidc]
@@ -75,25 +61,3 @@ services:
 
 volumes:
   postgres:
-
-configs:
-  pooler:
-    content: |
-      [databases]
-      * = host=${PLOTGRES_POOLER_TARGET_HOST:-postgres} port=${PLOTGRES_POOLER_TARGET_PORT:-5432}
-      [pgbouncer]
-      listen_addr = *
-      listen_port = 6432
-      unix_socket_dir =
-      pool_mode = transaction
-      auth_type = scram-sha-256
-      auth_file = /etc/pooler/users.txt
-      auth_user = ${PLOTGRES_POOLER_TARGET_USER:-plotgres}
-      auth_dbname = postgres
-      # Few, so that people get the sessions of each other.
-      default_pool_size = 2
-      server_idle_timeout = 5
-      max_client_conn = 500
-  pooler_users:
-    content: |
-      "${PLOTGRES_POOLER_TARGET_USER:-plotgres}" "${PLOTGRES_POOLER_TARGET_USER:-plotgres}"

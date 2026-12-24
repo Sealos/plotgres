@@ -241,6 +241,8 @@ export interface ConnectionInput extends ConnectionSettings {
   name: string;
   /** null keeps the stored one, and an empty text removes it. */
   password: string | null;
+  /** Left out, it keeps the stored one. An empty text removes it. */
+  identity_key?: string;
 }
 
 /** For administrators only. */
@@ -248,6 +250,14 @@ export type FirstWeekday = "monday" | "saturday" | "sunday";
 
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
+  /** Whether the database checks who runs a query. */
+  has_identity_key?: boolean;
+}
+
+/** What makes a database check who runs a query. The key is on the page only until it is saved. */
+export interface IdentitySetup {
+  identity_key: string;
+  sql: string;
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */

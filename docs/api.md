@@ -32,6 +32,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/questions/{id}/parameters/{name}/choices` | any | `view` |
 | `POST /api/dashboards/{id}/filters/{filter_id}/choices` | any | `view` on the connection of the list |
 | `POST /api/choices` | editor | `explore` for a column |
+| `POST /api/connections/identity-setup` | administrator | |
 | `POST /api/connections/test`, `POST /api/connections/{id}/test` | administrator | |
 | `GET /api/connections/{id}/grants`, `PUT` and `DELETE /api/connections/{id}/grants/{user_id}` | administrator | |
 | `POST /api/connections/{id}/run`, `POST /api/connections/{id}/export` | editor | `sql` |
@@ -172,6 +173,7 @@ For `saml`, the third step is different. The provider lets the browser send a fo
 - `password` is never returned: `has_password` tells whether one is stored. In a `PUT`, `null` or nothing keeps it, an empty text removes it. A client that only knows an old state of the connection sends `null`.
 - The password is encrypted together with the host, port, user, TLS mode and CA certificate. Changing one of them without the password answers 422 `password_required`, if a password is stored.
 - `POST /api/connections/{id}/test` tests the stored settings with the changes in the body, which can be `{}`. The same rule applies to the password.
+- `POST /api/connections/identity-setup` takes the `username` of the connection, and answers with a new `identity_key` and the `sql` for the owner of the database, so that it can [check who runs a query](security.md#let-the-database-check-it). Nothing is stored. Send the `identity_key` with the connection when you test and save it. Without this field the stored key stays, and an empty text removes it, as does `expose_user_identity: false`. `has_identity_key` says whether there is one, and `checks_identity` in the answer of a test whether it works.
 - A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
 - Each administrator can test 20 connections a minute. Saving a connection with a host and port that the administrator did not test or save within the last minute counts too: 429 `too_many_tests`.
 - Everyone else sees only `id`, `name` and `access`.

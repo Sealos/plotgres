@@ -65,6 +65,7 @@ func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.create)},
+		{Method: http.MethodPost, Path: "/api/connections/identity-setup", Access: server.Administrator, Handler: http.HandlerFunc(s.setUpIdentity)},
 		{Method: http.MethodPost, Path: "/api/connections/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testUnsaved)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.update)},
@@ -131,6 +132,8 @@ type input struct {
 	ForbidValueSuggestions *bool   `json:"forbid_value_suggestions"`
 	// Password is nil to keep the stored one, and empty for none.
 	Password *string `json:"password"`
+	// IdentityKey is nil to keep the stored one, and empty for none. Without ExposeUserIdentity there is none.
+	IdentityKey *string `json:"identity_key"`
 }
 
 // complete takes over from the stored settings what the client did not send.
@@ -165,9 +168,11 @@ type record struct {
 	password *secret.Encrypted
 	created  time.Time
 	updated  time.Time
+	// signsIdentity is whether there is an identity key.
+	signsIdentity bool
 }
 
-const recordColumns = "id, name, password_ciphertext, key_id, created_at, updated_at, " + settingsColumns
+const recordColumns = "id, name, password_ciphertext, key_id, created_at, updated_at, " + hasIdentityKey + ", " + settingsColumns
 
 func scanRecord(row pgx.CollectableRow) (record, error) {
 	var (
@@ -175,7 +180,7 @@ func scanRecord(row pgx.CollectableRow) (record, error) {
 		ciphertext []byte
 		keyID      *string
 	)
-	err := row.Scan(append([]any{&c.ID, &c.Name, &ciphertext, &keyID, &c.created, &c.updated}, c.fields()...)...)
+	err := row.Scan(append([]any{&c.ID, &c.Name, &ciphertext, &keyID, &c.created, &c.updated, &c.signsIdentity}, c.fields()...)...)
 	if keyID != nil {
 		c.password = &secret.Encrypted{KeyID: *keyID, Ciphertext: ciphertext}
 	}
@@ -252,7 +257,19 @@ func (s *Service) Load(ctx context.Context, id string) (query.Connection, error)
 			slog.String("connection_id", id), slog.Any("error", err))...)
 		return query.Connection{}, err
 	}
-	return c.connection(c.ID, password), nil
+	connection := c.connection(c.ID, password)
+	if c.signsIdentity {
+		if connection.IdentityKey, err = s.storedIdentityKey(ctx, s.db, id); err != nil {
+			s.logger.LogAttrs(ctx, slog.LevelError, "identity key unreadable", append(server.RequestAttrs(ctx),
+				slog.String("connection_id", id), slog.Any("error", err))...)
+			return query.Connection{}, err
+		}
+		if connection.IdentityKey.ID() == "" {
+			// Someone removed it since the first query. Then the settings are from before that too.
+			return s.Load(ctx, id)
+		}
+	}
+	return connection, nil
 }
 
 // validate also puts the input in its canonical form.
@@ -289,6 +306,7 @@ func (s *Service) validateSettings(ctx context.Context, in *input) error {
 		server.CheckText("ca_certificate", in.CACertificate, 0, maxCertificateLength),
 		checkIdentifier("database", in.Database),
 		checkIdentifier("username", in.Username),
+		in.checkIdentityKey(),
 	); err != nil {
 		return err
 	}
@@ -340,9 +358,11 @@ type Summary struct {
 // details are for administrators only.
 type details struct {
 	settings
-	HasPassword bool      `json:"has_password"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	HasPassword bool `json:"has_password"`
+	// HasIdentityKey is whether the database can check who runs a query.
+	HasIdentityKey bool      `json:"has_identity_key"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type body struct {
@@ -353,7 +373,7 @@ type body struct {
 func describe(user server.User, c record, level access.Level) body {
 	b := body{Summary: Summary{c.ID, c.Name, level}}
 	if user.Role == server.RoleAdministrator {
-		b.details = &details{c.settings, c.password != nil, c.created, c.updated}
+		b.details = &details{c.settings, c.password != nil, c.signsIdentity, c.created, c.updated}
 	}
 	return b
 }
@@ -466,12 +486,17 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if err := s.saveIdentityKey(ctx, tx, id, &in); err != nil {
+			return err
+		}
+		created.signsIdentity = in.ExposeUserIdentity && in.IdentityKey != nil && *in.IdentityKey != ""
 		everyone := string(created.DefaultAccess)
 		changes := []audit.Change{{Field: "default_access", New: &everyone}}
 		if created.AllowServerPrograms {
 			allowed := strconv.FormatBool(true)
 			changes = append(changes, audit.Change{Field: "allow_server_programs", New: &allowed})
 		}
+		changes = append(changes, identityChanges(record{}, created, &in)...)
 		return recordEvent(ctx, tx, audit.ConnectionCreated, created, changes...)
 	})
 	if err != nil {
@@ -542,6 +567,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			} else if err := s.renewKey(&c); err != nil {
 				return err
 			}
+			if err := s.saveIdentityKey(ctx, tx, id, &in); err != nil {
+				return err
+			}
 			err = s.write(ctx, tx, c, &updated, `UPDATE plotgres.connections
 				SET (name, password_ciphertext, key_id, updated_at, `+settingsColumns+`)
 					= ($2, $3, $4, now(), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
@@ -552,7 +580,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 			if err := s.forgetResults(ctx, tx, before, updated); err != nil {
 				return err
 			}
-			changes := changesOf(before, updated, in.Password)
+			changes := append(changesOf(before, updated, in.Password), identityChanges(before, updated, &in)...)
 			if len(changes) == 0 {
 				return nil
 			}

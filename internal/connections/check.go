@@ -158,7 +158,13 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *in
 		s.fail(w, r, err)
 		return
 	}
-	report, err := s.queries.Check(ctx, in.connection(id, password))
+	connection := in.connection(id, password)
+	var err error
+	if connection.IdentityKey, err = s.identityKeyFor(ctx, id, in); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	report, err := s.queries.Check(ctx, connection)
 	if err != nil {
 		if dial := new(pgdial.Error); errors.As(err, &dial) {
 			// Only the log says exactly what happened.
@@ -178,5 +184,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request, id string, in *in
 	server.WriteJSON(w, http.StatusOK, struct {
 		ServerVersion string        `json:"server_version"`
 		Warnings      []warningBody `json:"warnings"`
-	}{report.ServerVersion, warnings})
+		// ChecksIdentity is whether the database checks who runs a query, and it works.
+		ChecksIdentity bool `json:"checks_identity"`
+	}{report.ServerVersion, warnings, report.ChecksIdentity})
 }

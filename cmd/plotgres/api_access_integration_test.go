@@ -130,12 +130,15 @@ var policies = map[string]policy{
 	"PUT /api/users/{id}/password":       {server.Administrator, "", 422, at("/api/users/{user}/password", object{})},
 	"POST /api/users/{id}/password-link": {server.Administrator, "", 201, at("/api/users/{user}/password-link", object{"has_password": true})},
 	// While passwords work, a link is sent instead.
-	"POST /api/users/{id}/invitation":  {server.Administrator, "", 409, at("/api/users/{user}/invitation", nil)},
-	"DELETE /api/users/{id}/sessions":  {server.Administrator, "", 204, at("/api/users/{user}/sessions", nil)},
-	"GET /api/users/{id}/connections":  {server.Administrator, "", 200, at("/api/users/{user}/connections", nil)},
-	"GET /api/connections":             {server.SignedIn, "", 200, at("/api/connections", nil)},
-	"GET /api/connections/{id}":        {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
-	"POST /api/connections":            {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
+	"POST /api/users/{id}/invitation": {server.Administrator, "", 409, at("/api/users/{user}/invitation", nil)},
+	"DELETE /api/users/{id}/sessions": {server.Administrator, "", 204, at("/api/users/{user}/sessions", nil)},
+	"GET /api/users/{id}/connections": {server.Administrator, "", 200, at("/api/users/{user}/connections", nil)},
+	"GET /api/connections":            {server.SignedIn, "", 200, at("/api/connections", nil)},
+	"GET /api/connections/{id}":       {server.SignedIn, access.View, 200, at("/api/connections/{connection}", nil)},
+	"POST /api/connections":           {server.Administrator, "", 201, func(a *api, _ scene) request { return request{"/api/connections", a.settings} }},
+	"POST /api/connections/identity-setup": {server.Administrator, "", 200, func(*api, scene) request {
+		return request{"/api/connections/identity-setup", object{"username": "reader"}}
+	}},
 	"POST /api/connections/test":       {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
 	"DELETE /api/connections/{id}":     {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
 	"GET /api/connections/{id}/grants": {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},

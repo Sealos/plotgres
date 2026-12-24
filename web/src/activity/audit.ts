@@ -127,6 +127,8 @@ const fieldNames: Record<string, string> = {
   connect_by_email: "Connecting to a provider by email",
   first_weekday: "First day of the week",
   expose_user_identity: "Telling the database who runs a query",
+  sign_user_identity: "The database checks who runs a query",
+  identity_key: "Key for checking who runs a query",
   forbid_stored_results: "Not storing results",
   forbid_public_links: "Never in public links",
   forbid_value_suggestions: "Not suggesting values of the data",
@@ -169,7 +171,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "sign_user_identity", "forbid_public_links", "forbid_value_suggestions", "public_links", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

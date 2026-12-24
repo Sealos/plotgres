@@ -1,0 +1,74 @@
+import { randomUUID } from "node:crypto";
+
+import { metadata, sample } from "../environment.ts";
+import { expect, screenshot, signedOut, signIn, test } from "../fixtures.ts";
+import { connect } from "../sample.ts";
+
+test.use({ role: "administrator" });
+
+test("a database checks who runs a query", async ({ page, library, browser, browserErrors }) => {
+  browserErrors.expect(/status of 422/);
+  const database = `rows_${randomUUID().slice(0, 8)}`;
+  await using server = await connect(metadata.login);
+  await server.client.query(`CREATE DATABASE ${database}`);
+  try {
+    await using owner = await connect(metadata.login, database);
+    const person = await library.user("editor");
+    await owner.client.query(`
+      CREATE TABLE orders (owner text, item text);
+      INSERT INTO orders VALUES ('${person.email}', 'A lamp'), ('somebody@example.com', 'A chair');
+      ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY own_rows ON orders USING (owner = current_setting('plotgres.user', true));
+      GRANT SELECT ON orders TO ${sample.reader.user}`);
+    const connection = await library.connection({ database, default_access: "sql" });
+
+    await page.goto(`/connections/${connection.id}`);
+    await page.getByLabel("Tell the database who runs a query").check();
+    await page.getByLabel("Let the database check it").check();
+    await page.getByRole("button", { name: "Save connection" }).click();
+    await expect(page.getByText("Write the SQL first, and let the owner of the database run it.")).toBeVisible();
+    await page.getByRole("button", { name: "Write the SQL" }).click();
+    const sql = await page.getByLabel("For the database").inputValue();
+    await page.getByLabel("Let the database check it").scrollIntoViewIfNeeded();
+    await screenshot(page, "row-security-sql");
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByText(/The database cannot check yet who runs a query/)).toBeVisible();
+    await screenshot(page, "row-security-not-set-up");
+
+    await owner.client.query(sql);
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByText(/It checks who runs a query/)).toBeVisible();
+    await expect(page.getByText(/The policy own_rows of public\.orders still reads plotgres\.user/)).toBeVisible();
+    await screenshot(page, "row-security-old-policy");
+    await owner.client.query("ALTER POLICY own_rows ON orders USING (owner = (SELECT plotgres_identity.email()))");
+    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect(page.getByText(/still reads plotgres\.user/)).toBeHidden();
+    await expect(page.getByText(/It checks who runs a query/)).toBeVisible();
+    await page.getByRole("button", { name: "Save connection" }).click();
+    await expect(page.getByRole("link", { name: connection.name, exact: true })).toBeVisible();
+
+    await page.goto(`/connections/${connection.id}`);
+    await expect(page.getByText("This connection has a key.")).toBeVisible();
+    await screenshot(page, "row-security-stored");
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByLabel("Let the database check it").scrollIntoViewIfNeeded();
+    await screenshot(page, "row-security-phone");
+    if (size !== null) {
+      await page.setViewportSize(size);
+    }
+
+    const context = await browser.newContext({ storageState: signedOut });
+    await signIn(context.request, person);
+    const run = async (query: string) => (await context.request.post(`/api/connections/${connection.id}/run`, { data: { sql: query } })).text();
+    expect(await run("SELECT item FROM orders")).toContain("A lamp");
+    for (const setting of ["plotgres.user", "plotgres.signed_user"]) {
+      const answer = await run(`SELECT query_to_xml(CASE WHEN set_config('${setting}', 'somebody@example.com', true) IS NOT NULL THEN 'SELECT item FROM orders' END, true, false, '')::text`);
+      expect(answer).toContain("table");
+      expect(answer).not.toContain("A chair");
+    }
+    await context.close();
+  } finally {
+    await server.client.query(`DROP DATABASE ${database} WITH (FORCE)`);
+  }
+});

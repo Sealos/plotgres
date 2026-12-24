@@ -21,6 +21,7 @@ import {
   describeWarning,
   needsPasswordAgain,
 } from "./connection";
+import { IdentityFields, type PrepareIdentity } from "./IdentityFields";
 import styles from "./ConnectionForm.module.css";
 
 const tlsModes: readonly { value: TlsMode; label: string }[] = [
@@ -90,11 +91,20 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     timeZone: text("timeZone"),
     firstWeekday: text("firstWeekday") as FirstWeekday,
     exposeUserIdentity: values.has("exposeUserIdentity"),
+    identityKey: readIdentityKey(values, initial),
     forbidStoredResults: values.has("forbidStoredResults"),
     forbidPublicLinks: values.has("forbidPublicLinks"),
     forbidValueSuggestions: values.has("forbidValueSuggestions"),
     allowServerPrograms: values.has("allowServerPrograms"),
   };
+}
+
+function readIdentityKey(values: FormData, initial: ConnectionValues): string | null {
+  if (!values.has("exposeUserIdentity") || !values.has("signUserIdentity")) {
+    return "";
+  }
+  const made = textOf(values, "identityKey");
+  return made === "" ? initial.identityKey : made;
 }
 
 function findProblems(form: FormData, initial: ConnectionValues, editing: ConnectionFormProps["editing"]): Record<string, string> {
@@ -115,6 +125,9 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
   if (problems.host === undefined && /[/:@\s]/.test(values.host) && !ipv6.test(values.host)) {
     problems.host = "Enter only the host, without a port, user or postgres:// in front.";
   }
+  if (values.exposeUserIdentity && form.has("signUserIdentity") && values.identityKey === "") {
+    problems.signUserIdentity = "Write the SQL first, and let the owner of the database run it.";
+  }
   if (editing === "with-password" && values.password === null && needsPasswordAgain(initial, values)) {
     problems.password = "Enter the password again, because you changed where or how it is sent.";
   }
@@ -132,6 +145,8 @@ interface ConnectionFormProps {
   onTest: (values: ConnectionValues) => void;
   onSave: (values: ConnectionValues) => void;
   onCancel: () => void;
+  /** Makes a key and the SQL with which the database checks who runs a query. */
+  onPrepareIdentity: PrepareIdentity;
   test?: ConnectionTest | undefined;
   saving?: boolean;
   errors?: FormErrors | undefined;
@@ -143,6 +158,7 @@ export function ConnectionForm({
   onTest,
   onSave,
   onCancel,
+  onPrepareIdentity,
   test,
   saving = false,
   errors,
@@ -260,16 +276,7 @@ export function ConnectionForm({
               defaultValue={initial.defaultAccess}
               hint="For users without a grant of their own. Viewers never get more than View."
             />
-            <Checkbox
-              name="exposeUserIdentity"
-              label="Tell the database who runs a query"
-              defaultChecked={initial.exposeUserIdentity}
-              hint={
-                <>
-                  For row-level security. Policies can read the user from <code>plotgres.user</code>. Its questions then cannot be scheduled, and never appear in public links.
-                </>
-              }
-            />
+            <IdentityFields initial={initial} onPrepare={onPrepareIdentity} />
             <Checkbox
               name="forbidStoredResults"
               label="Do not store results"
@@ -376,17 +383,29 @@ function TestResult({ test, outdated }: { test: ConnectionTest; outdated: boolea
       </div>
     );
   }
-  const { serverVersion, warnings } = test;
+  const { serverVersion, checksIdentity = false } = test;
+  // This one is about the policies, and not about what the user may do.
+  const warnings = test.warnings.filter(({ code }) => code !== "plain_identity");
+  const unsafe = test.warnings.filter(({ code }) => code === "plain_identity");
   return (
     <>
       <div className={styles.result} data-tone="success">
         <Icon name="check" />
         <div>
           <h3>The connection works</h3>
-          <p>PostgreSQL {serverVersion} answered.</p>
+          <p>PostgreSQL {serverVersion} answered.{checksIdentity && " It checks who runs a query."}</p>
           {note}
         </div>
       </div>
+      {unsafe.length > 0 && (
+        <div className={styles.result} data-tone="warning">
+          <Icon name="warning" />
+          <div>
+            <h3>Some rows are not protected yet</h3>
+            <ul>{unsafe.map((warning) => <li key={warning.role}>{describeWarning(warning)}</li>)}</ul>
+          </div>
+        </div>
+      )}
       {warnings.length > 0 && (
         <div className={styles.result} data-tone="warning">
           <Icon name="warning" />

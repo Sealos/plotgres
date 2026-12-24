@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { toFormErrors } from "../api/failures";
-import type { ConnectionDetails } from "../api/types";
+import type { ConnectionDetails, IdentitySetup } from "../api/types";
 import { useConnections } from "../app/connections";
 import { usePageNavigate } from "../app/late";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
@@ -57,6 +57,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
         saving={saving}
         errors={errors}
         onSave={(values) => { void save(values); }}
+        onPrepareIdentity={(username) => api.request<IdentitySetup>("/api/connections/identity-setup", { method: "POST", body: { username } })}
         onCancel={() => { void navigate("/connections"); }}
       />
       {dialog}

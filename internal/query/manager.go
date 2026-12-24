@@ -405,7 +405,7 @@ func (m *Manager) Check(ctx context.Context, c Connection) (Report, error) {
 			if err != nil {
 				return err
 			}
-			report.Warnings = append(report.Warnings, plain...)
+			report.Warnings, report.ChecksIdentity = append(report.Warnings, plain...), true // Connecting tried it.
 		}
 		return in.checkTimeZone(ctx, c.TimeZone)
 	})

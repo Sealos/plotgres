@@ -57,6 +57,8 @@ type Warning struct {
 type Report struct {
 	ServerVersion string
 	Warnings      []Warning
+	// ChecksIdentity means that the database accepted a signature of the IdentityKey, and refused wrong ones.
+	ChecksIdentity bool
 }
 
 // RefusalReason says why a connection cannot be used at all.

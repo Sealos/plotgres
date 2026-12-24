@@ -1,0 +1,154 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+// signedConnection sets everything up as an administrator does, and returns the key too.
+func (a *api) signedConnection(changes ...any) (connection, key string) {
+	a.t.Helper()
+	setup := a.admin.send("POST", "/api/connections/identity-setup", object{"username": a.reader}).want(http.StatusOK).decode()
+	a.execData(setup["sql"].(string))
+	key = setup["identity_key"].(string)
+	return a.connection(append([]any{"expose_user_identity", true, "identity_key", key}, changes...)...), key
+}
+
+func TestSettingUpTheSignedIdentity(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	setup := a.admin.send("POST", "/api/connections/identity-setup", object{"username": a.reader}).want(http.StatusOK).decode()
+	key, sql := setup["identity_key"].(string), setup["sql"].(string)
+	if strings.Contains(sql, key) {
+		t.Error("the SQL has the key itself, not only its blocks")
+	}
+	settings := with(a.settings, "expose_user_identity", true, "identity_key", key)
+	refused := func(settings object, code string) {
+		t.Helper()
+		a.admin.send("POST", "/api/connections/test", settings).wantError(http.StatusUnprocessableEntity, code)
+	}
+	refused(settings, "refused_identity_not_set_up")
+	a.execData(sql)
+	a.admin.send("POST", "/api/connections/test", settings).want(http.StatusOK)
+	refused(with(settings, "identity_key", strings.Repeat("0", 64)), "refused_identity_key_differs")
+	refused(with(settings, "identity_key", "short"), "invalid_identity_key")
+	a.admin.send("POST", "/api/connections", with(settings, "identity_key", "short")).wantError(http.StatusUnprocessableEntity, "invalid_identity_key")
+
+	id := a.connection("expose_user_identity", true, "identity_key", key)
+	path := "/api/connections/" + id
+	has := func(want bool) {
+		t.Helper()
+		if got := a.admin.send("GET", path, nil).want(http.StatusOK).decode()["has_identity_key"]; got != want {
+			t.Errorf("has_identity_key is %v, want %t", got, want)
+		}
+	}
+	has(true)
+	// It stays unless the request says something about it.
+	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "row_limit", 50)).want(http.StatusOK)
+	has(true)
+	a.admin.send("POST", path+"/test", object{}).want(http.StatusOK)
+	if got := a.admin.value(id, "SELECT plotgres_identity.email()"); got != a.admin.email {
+		t.Errorf("the database takes the administrator for %q", got)
+	}
+	// A new key for the same user of the database replaces the old one.
+	again := a.admin.send("POST", "/api/connections/identity-setup", object{"username": a.reader}).want(http.StatusOK).decode()
+	a.execData(again["sql"].(string))
+	a.admin.send("POST", path+"/test", object{}).wantError(http.StatusUnprocessableEntity, "refused_identity_key_differs")
+	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "identity_key", again["identity_key"])).want(http.StatusOK)
+	if got := a.admin.value(id, "SELECT plotgres_identity.email()"); got != a.admin.email {
+		t.Errorf("with the new key, the database takes the administrator for %q", got)
+	}
+
+	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "identity_key", "")).want(http.StatusOK)
+	has(false)
+	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", true, "identity_key", again["identity_key"])).want(http.StatusOK)
+	has(true)
+	// Without a person to name there is nothing to sign.
+	a.admin.send("PUT", path, with(a.settings, "expose_user_identity", false)).want(http.StatusOK)
+	has(false)
+
+	audit := a.admin.send("GET", "/api/audit-events", nil).want(http.StatusOK).body
+	if strings.Count(audit, `"sign_user_identity"`) != 4 || strings.Count(audit, `"identity_key"`) != 1 {
+		t.Errorf("the audit log: %s", audit)
+	}
+	for _, secret := range []string{key, again["identity_key"].(string)} {
+		if strings.Contains(audit, secret) || strings.Contains(a.logs.String(), secret) ||
+			strings.Contains(a.admin.send("GET", "/api/connections", nil).body, secret) {
+			t.Error("the key is shown")
+		}
+	}
+}
+
+func TestSignedIdentityOfPeople(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection, _ := a.signedConnection()
+	a.execData(`CREATE TABLE orders (owner text, country text); ALTER TABLE orders ENABLE ROW LEVEL SECURITY; GRANT SELECT ON orders TO ` + a.reader + `;
+		CREATE POLICY own ON orders USING (owner = (SELECT plotgres_identity.email()))`)
+	question := a.question(connection, "SELECT DISTINCT country FROM orders")
+	countries := map[*person]string{}
+	for _, name := range []string{"Ada", "Bob"} {
+		p := a.person(name, server.RoleEditor)
+		a.grant(connection, p, access.SQL)
+		a.execData(fmt.Sprintf("INSERT INTO orders SELECT '%s', 'country of %s' FROM generate_series(1, 10)", p.email, name))
+		countries[p] = name
+	}
+	a.execData("ANALYZE orders")
+	for range 2 {
+		for p, name := range countries {
+			want := "country of " + name
+			if r := parse(t, p.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK).body); len(r.rows) != 1 || *r.rows[0][0] != want {
+				t.Errorf("a question shows %s %v %v", name, r.rows, r.last)
+			}
+			// It reads the rows in a session that Plotgres borrows.
+			if got := p.valuesOf(connection, "orders", "country"); got != "["+want+"]rows" {
+				t.Errorf("the suggestions show %s %s", name, got)
+			}
+		}
+	}
+	for p, name := range countries {
+		for _, setting := range []string{"plotgres.user", "plotgres.signed_user"} {
+			for other, theirs := range countries {
+				got := p.send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT query_to_xml(CASE WHEN set_config('" + setting + "', '" +
+					other.email + "', true) IS NOT NULL THEN 'SELECT DISTINCT country FROM orders' END, true, false, '')::text"}).want(http.StatusOK).body
+				if other != p && strings.Contains(got, "country of "+theirs) {
+					t.Errorf("%s sees rows of %s with %s: %s", name, theirs, setting, got)
+				}
+			}
+		}
+	}
+	// What has nobody to name stays impossible, as without the signature.
+	a.admin.send("PUT", "/api/questions/"+question+"/schedule", daily).wantError(http.StatusUnprocessableEntity, "schedule_identity")
+}
+
+func TestIdentityKeyGetsTheNewEncryptionKey(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection, _ := a.signedConnection()
+	old := a.config.EncryptionKey
+	works := func(at *api) {
+		t.Helper()
+		if got := at.admin.at(at).value(connection, "SELECT plotgres_identity.email()"); got != a.admin.email {
+			t.Errorf("the database takes the administrator for %q", got)
+		}
+	}
+	a.config.EncryptionKey, a.config.PreviousEncryptionKeys = config.NewSecret(bytes.Repeat([]byte{1}, 32)), []config.Secret{old}
+	b := a.another()
+	works(b)
+	// Saving the connection encrypts it again.
+	b.admin.at(b).send("PUT", "/api/connections/"+connection, with(with(a.settings, "password", nil), "expose_user_identity", true)).want(http.StatusOK)
+	a.config.PreviousEncryptionKeys = nil
+	works(a.another())
+	a.config.EncryptionKey = old
+	d := a.another()
+	d.admin.at(d).send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusConflict, "password_unreadable")
+}
