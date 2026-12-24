@@ -10,7 +10,7 @@ Plotgres is made to run on a small server, and [issue 1](https://github.com/Seal
 
 ### The first run
 
-[This run](https://github.com/Sealos/plotgres/actions/runs/51462656490) of 24 December 2026 measured commit d7d33b3, which is 0.3.0 with groups of people, Metabase 0.66.3 and Redash 26.9.0. Each column is the median of three rounds. All products took turns on one machine, an AMD EPYC 9V74 with 4 processors and 16 GB. This is the server for a team:
+[This run](https://github.com/Sealos/plotgres/actions/runs/51462656490) of 23 December 2026 (UTC) measured commit d7d33b3, which is 0.3.0 with groups of people, Metabase 0.66.3 and Redash 26.9.0. Each column is the median of three rounds. All products took turns on one machine, an AMD EPYC 9V74 with 4 processors and 16 GB. This is the server for a team:
 
 | | Plotgres | Metabase | Redash |
 |---|---:|---:|---:|
@@ -19,7 +19,7 @@ Plotgres is made to run on a small server, and [issue 1](https://github.com/Seal
 | Containers of the application, and others | 1 and 1 | 1 and 1 | 5 and 2 |
 | Start, until the first query is answered | 0.62 s | 45 s | 31 s |
 | Idle: memory of the application | 30 MB | 1,806 MB | 3,169 MB |
-| Idle: memory of the database and the queue | 49 MB | 66 MB | 46 MB |
+| Idle: memory of the database and the queue | 48 MB | 66 MB | 46 MB |
 | Idle: processor of the application, in % of one | 0.3 | 1.1 | 0.7 |
 | Team: highest memory of the application | 39 MB | 1,924 MB | 3,256 MB |
 | Team: processor of the application, in % of one | 5 | 67 | 162 |
@@ -27,11 +27,11 @@ Plotgres is made to run on a small server, and [issue 1](https://github.com/Seal
 | Team: a card, median | 51 ms | 77 ms | 1,619 ms |
 | Team: a card, 95 of 100 are quicker | 163 ms | 175 ms | 2,450 ms |
 | Team: a query in the editor, median | 10 ms | 34 ms | 1,092 ms |
-| Without pauses: cards and queries per second | 64 | 62 | 9 |
-| 500,000 rows as CSV, until the end | 0.3 s | 4.9 s | 16.7 s |
+| Without pauses: cards and queries per second | 64 | 61 | 9 |
+| 500,000 rows as CSV, until the end | 0.3 s | 4.9 s | 16.6 s |
 | 500,000 rows as CSV, highest memory of the application | 42 MB | 1,940 MB | 4,657 MB |
 
-- Without pauses, Plotgres and Metabase do the same amount, although Plotgres needs much less of its own two processors. We have not looked for the reason. Both wait for databases, which share the other two processors with the program that makes the requests.
+- Without pauses, Plotgres and Metabase do about the same amount. Metabase uses about 1.8 of its 2 processors for that, and Plotgres about 0.2. So something else than its processors holds Plotgres back here. We have not looked for what it is.
 - Plotgres uses more processor time in its own database than Metabase does.
 - [Redash is not measured in quite the same way](#what-is-not-the-same). With the large result it came near the limit of 5 GB.
 
@@ -45,10 +45,9 @@ The numbers of Plotgres are from the same run, from the two jobs with seven roun
 |---|---:|---:|---|
 | Idle, below 100 MB for the application | 30 MB | 30 MB | Met |
 | Small team, below 256 MB for the application | 36 MB | 35 MB | Met |
-| The same without pauses, and with a large result | 44 MB | 47 MB | Met |
 | Modest work on a server with 1 processor and 1 GB | | No request failed | Met, with 1 GB for the containers alone |
 
-No target was missed. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
+No target was missed. Without pauses and with a large result, which the issue does not name, we hold Plotgres to 256 MB too. It had at most 44 MB on the first server and 47 MB on the second. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
 
 ## What is measured
 
@@ -118,7 +117,7 @@ The requests are those of the web app of each product, with as many cards at a t
 | After each release | The new release and the one before it, and also Metabase and Redash |
 | By hand: `gh workflow run benchmark.yml` | The same as after a release, for `master` |
 
-The summary of a run has a table for each server, and its archives have the values of each round as JSON. If the run is complete and nothing failed, a workflow adds them to the branch [`benchmark-results`](https://github.com/Sealos/plotgres/tree/benchmark-results), and the website shows them. Everything on this page but the tables is written by hand. No pull request and no release waits for a run. It fails if a target is missed, if a request fails (for Metabase and Redash on the small server that is only named), or if the size of the image or the idle memory is much worse than in the last release. Everything else that is worse by more than the noise is only named. [ADR 42](adr/0042-benchmarks.md) has the limits and the reasons.
+The summary of a run has a table for each server, and its archives have the values of each round as JSON. If the run is complete and nothing failed, a workflow adds them to the branch [`benchmark-results`](https://github.com/Sealos/plotgres/tree/benchmark-results), and the website shows them. Everything on this page but the tables is written by hand. No pull request and no release waits for a run. It fails if a target is missed, if a request or a download fails, if a container stops or runs out of memory, if a product has no complete round, or if the size of the image or the idle memory is much worse than in the last release. Problems of Metabase and Redash on the small server are a result, and only named. Everything else that is worse by more than the noise is only named. [ADR 42](adr/0042-benchmarks.md) has the limits and the reasons.
 
 ## Run it yourself
 

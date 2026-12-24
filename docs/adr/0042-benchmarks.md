@@ -26,7 +26,7 @@ Plotgres competes on features, not on speed. So this is a tool that tells us som
 2. they are also further apart than a small amount, because 0.02% and 0.06% of a processor are both nothing, and
 3. at least six of the seven pairs say the same. By chance, that happens to one metric in 16 in one direction, and the limits have to hold as well.
 
-The limits come from four full runs on 24 December 2026, on four kinds of processors, in which both versions were the same program (0.3.0 has the code of `master` of that day). So every difference was noise. This is the largest one between two medians:
+The limits come from four full runs on 23 December 2026, on four kinds of processors, in which both versions were the same program (0.3.0 has the code of `master` of that day). So every difference was noise. This is the largest one between two medians:
 
 | | Largest difference of the same program | Limit |
 |---|---|---|
@@ -50,7 +50,7 @@ None of these runs named a difference. The card with the median of 22 ms on one 
 | Size of the image | 5% | 25% |
 | Idle memory | 5% | 25% |
 | A target of issue 1, measured for the new version alone | | When it is missed |
-| A request that fails, a container that stops. For Metabase and Redash on the small server that is a result, and only named | | Always |
+| A request or a download that fails, a container that stops or runs out of memory, a product without a complete round. For Metabase and Redash on the small server that is a result, and only named | | Always |
 | Highest memory under work | 15% | |
 | Processor time for each card | 10% | |
 | Times and throughput | 20 to 35% | |

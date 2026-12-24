@@ -12,7 +12,7 @@ export interface Metric {
   fails?: number;
   /** A difference below this never counts, in the unit. */
   least?: number;
-  /** The target of issue 1, for Plotgres. */
+  /** Plotgres has to stay below this. Issue 1 set it for the idle application and for a team, and we hold the rest to it too. */
   target?: number;
 }
 
@@ -42,7 +42,7 @@ export const metrics = {
   processorPerCard: { label: "Without pauses: processor time of the application for each", unit: "ms", digits: 2, worse: 0.1, least: 0.2 },
   largeFirst: { label: "500,000 rows as CSV: until the first byte", unit: "s", digits: 2, worse: 0.3, least: 0.05 },
   largeSeconds: { label: "500,000 rows as CSV: until the end", unit: "s", digits: 2, worse: 0.25, least: 0.2 },
-  largeMemory: { label: "500,000 rows as CSV: highest memory of the application", unit: "MB", digits: 1, worse: 0.15, least: 5 },
+  largeMemory: { label: "500,000 rows as CSV: highest memory of the application", unit: "MB", digits: 1, worse: 0.15, least: 5, target: 256 },
   afterMemory: { label: "10 seconds after the work: memory of the application", unit: "MB", digits: 1, worse: 0.25, least: 10 },
   failures: { label: "Requests that failed", unit: "", digits: 0 },
 } satisfies Record<string, Metric>;
