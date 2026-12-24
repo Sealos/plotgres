@@ -281,6 +281,17 @@ extraVolumeMounts:
 
 If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address. The same holds for Microsoft Teams, and for a webhook its own host and port.
 
+### Outgoing connections
+
+Without `networkPolicy.egress`, Plotgres can connect to everything. If you set it, it must allow the database of Plotgres, those that you connect, and what you use of these:
+
+| What | Port |
+|---|---|
+| The server of an [SSH tunnel](security.md#ssh-tunnels), in place of the database behind it | 22, or the one that you enter |
+| The hosts of [applications that people connect by signing in](public-api.md#connect-by-signing-in), such as `claude.ai` | 443, or the one after the host |
+| Metabase or Redash, during [an import](import.md) | That of its address |
+| [Email](#email), [Slack, Microsoft Teams and webhooks](#slack), and [sign-in providers](#sign-in-providers) | See there |
+
 ### Secrets
 
 Values such as `encryptionKey.value` are for trying things out. The chart puts them into a Secret of its own, called `plotgres-values` for a release called `plotgres`, but Helm also stores them with the release, and they end up in your shell history or repository. Prefer Secrets of your own.
@@ -329,14 +340,15 @@ The chart and Plotgres have the same version. Read the [release notes](https://g
 - The old pods serve requests until then, already with the changed database. If release notes say that this does not work, set `strategy.type` to `Recreate` for that upgrade. Plotgres is then unavailable during it.
 - **The version that adds folders, personal items and the archive is such a version.** Pods of the version before do not know them. While both run, the old ones show private items to everyone who may use the connection, show what is in the archive, and delete for good. Set `strategy.type` to `Recreate` for this upgrade.
 - The version that adds [access tokens](public-api.md) also requires that you stop the old version first, so use `Recreate` for it too.
+- **Version 0.4.0**: use `Recreate` for this upgrade too. While both versions run, a pod of 0.3.0 fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#a-second-factor) that somebody has just set up. Reading, running and saving questions works in both. It is over when the last old pod has stopped.
 - If it takes longer than `progressDeadlineSeconds` or the `--timeout` of Helm, the upgrade is reported as failed but continues. Follow it with `kubectl logs`. Do not use `--atomic` or `--rollback-on-failure`, which would go back to the old version halfway.
 - **You cannot go back** to an older version with `helm rollback` once the database has changed. Restore the backup, then install the old version.
 
 ## Replace the encryption key
 
-Do it in this order, so that at every moment each pod, including one that Kubernetes happens to restart, can read all passwords. The example uses the Secret of the quick start.
+Do it in this order, so that at every moment each pod, including one that Kubernetes happens to restart, can read everything that is encrypted. **The old key has to stay until step 5 says that nothing needs it.** The example uses the Secret of the quick start.
 
-1. Create a new key and keep a copy outside the cluster.
+1. Create a new key and keep a copy outside the cluster. Run [this query](security.md#what-still-needs-the-old-key) in the database of Plotgres, and note the `key_id`, which names the old key.
 2. Add the old and the new key as previous keys, which can only decrypt:
 
    ```sh
@@ -355,8 +367,13 @@ Do it in this order, so that at every moment each pod, including one that Kubern
    kubectl --namespace plotgres rollout status deployment/plotgres
    ```
 
-4. Open each connection in Plotgres and save it, which encrypts its password with the new key. Under **Settings**, also save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
-5. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved in step 4 then needs its password again.
+4. Bring everything over to the new key:
+   - Open each connection in Plotgres and save it. This encrypts its password, its other keys, and the key with which a database [checks who runs a query](security.md#let-the-database-check-it).
+   - Under **Settings**, save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
+   - Everybody with a [second factor](security.md#a-second-factor) has to sign in once with a code from their app.
+   - [Replace the keys of other sites](embedding.md#stop-it) that show your dashboards. Saving does not help for them.
+5. **Check that nothing needs the old key any more**, with [this query](security.md#what-still-needs-the-old-key). It names everything that is left. Go on only when no row has the `key_id` of step 1. This can take weeks, until the last person has signed in. An administrator can reset the second factor of those who do not.
+6. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved then needs its password again, people whose second factor was left cannot sign in with a code from their app, and other sites cannot show dashboards with a key that you did not replace.
 
 If you replace the key because someone may have seen it, also change the passwords of the databases.
 

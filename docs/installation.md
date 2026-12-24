@@ -219,6 +219,8 @@ Keep the answer with the backup. It starts with `ghcr.io/sealos/plotgres@sha256:
 
 If several instances share one PostgreSQL, stop all of them before you start **the version that adds folders, personal items and the archive**, or update with only one instance. An instance of the version before shows private items to everyone who may use the connection, shows what is in the archive, and deletes for good. The commands below stop the only instance first, so there is nothing more to do.
 
+Do the same for **version 0.4.0**. While an instance of 0.3.0 runs beside it, that one fails to save a new text on a dashboard, with an error, and does not ask for a [second factor](security.md#a-second-factor) that somebody has just set up.
+
 With Compose:
 
 ```sh
