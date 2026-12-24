@@ -329,6 +329,11 @@ func showFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID s
 	if err != nil {
 		return nil, err
 	}
+	return arrangeFilters(ctx, tx, user, filters, mappings, cards)
+}
+
+// arrangeFilters is showFilters for filters and mappings that were read.
+func arrangeFilters(ctx context.Context, tx pgx.Tx, user server.User, filters []filter, mappings map[string]feeds, cards []cardBody) ([]filterBody, error) {
 	for i := range cards {
 		c := &cards[i]
 		if c.Question == nil {
@@ -427,7 +432,7 @@ func writeFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID 
 	if err != nil {
 		return err
 	}
-	change := filterChange{filterState: state, old: old, named: map[string]filter{}, user: user, dashboardID: dashboardID, keepsMappings: in.keepsMappings}
+	change := filterChange{filterState: state, old: old, named: map[string]filter{}, user: user, dashboardID: dashboardID, keepIDs: in.restores != nil, keepsMappings: in.keepsMappings}
 	if in.Filters == nil {
 		change.keepAll()
 	} else if err := change.merge(ctx, tx, *in.Filters, in.KnownFilters); err != nil {
@@ -478,6 +483,8 @@ type filterChange struct {
 	named       map[string]filter
 	user        server.User
 	dashboardID string
+	// keepIDs is whether a filter that is new now had its identifier here before. Others get one.
+	keepIDs bool
 	// keepsMappings is that of the input.
 	keepsMappings bool
 }
@@ -524,8 +531,10 @@ func (change *filterChange) merge(ctx context.Context, tx pgx.Tx, given []filter
 	for _, f := range given {
 		stored, ok := withID(change.filters, f.ID)
 		if !ok {
-			if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&f.ID); err != nil {
-				return fmt.Errorf("create a filter: %w", err)
+			if !change.keepIDs {
+				if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()").Scan(&f.ID); err != nil {
+					return fmt.Errorf("create a filter: %w", err)
+				}
 			}
 			change.named[f.Name] = f
 			change.after = append(change.after, f)

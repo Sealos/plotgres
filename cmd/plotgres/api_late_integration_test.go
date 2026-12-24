@@ -378,6 +378,9 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/questions/{id}/run: a built one": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/questions/" + l.built() + "/run", object{}}
 	}},
+	"POST /api/questions/{id}/versions/{version}/restore": {private: true, make: func(l *lateScene, _ *person) request {
+		return restored(questionOn)(l.api, scene{connection: l.connection, question: l.question(l.connection, "SELECT 1")})
+	}},
 	"PUT /api/questions/{id}/schedule":     {private: true, make: onQuestion("/schedule", weekly()["schedule"])},
 	"DELETE /api/questions/{id}/schedule":  {private: true, make: onQuestion("/schedule", nil)},
 	"POST /api/questions/{id}/alerts":      {private: true, make: onQuestion("/alerts", returnsRows)},
@@ -402,6 +405,11 @@ var lateRequests = map[string]lateRequest{
 	}},
 	"PUT /api/dashboards/{id}": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/dashboards/" + l.dashboard()["id"].(string), object{"name": "New", "version": 1, "cards": []object{cardFor(l.question(l.connection, "SELECT 1"))}}}
+	}},
+	"POST /api/dashboards/{id}/versions/{version}/restore": {private: true, make: func(l *lateScene, _ *person) request {
+		path := "/api/dashboards/" + l.dashboard()["id"].(string)
+		l.admin.send("PUT", path, object{"name": "New", "version": 1, "cards": []object{}}).want(http.StatusOK)
+		return request{path + "/versions/1/restore", object{"version": 2}}
 	}},
 	"POST /api/dashboards/{id}/copy":                {private: true, make: onDashboard("/copy", object{"name": "New", "folder_id": library.Personal})},
 	"DELETE /api/dashboards/{id}":                   {private: true, make: onDashboard("", nil)},

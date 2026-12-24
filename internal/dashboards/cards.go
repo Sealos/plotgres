@@ -46,15 +46,15 @@ type place struct {
 	Height int `json:"height"`
 }
 
-// card is a row of the table.
+// card is a row of the table. As JSON it is part of the earlier versions of a dashboard.
 type card struct {
-	ID         string
-	Kind       cardKind
-	QuestionID *string
-	Title      string
-	Body       *string
-	Format     *Format // of a text
-	TabID      *string // nil if the dashboard has no tabs
+	ID         string   `json:"id"`
+	Kind       cardKind `json:"kind"`
+	QuestionID *string  `json:"question_id"`
+	Title      string   `json:"title"`
+	Body       *string  `json:"body"`
+	Format     *Format  `json:"format,omitempty"` // of a text
+	TabID      *string  `json:"tab_id,omitempty"` // nil if the dashboard has no tabs
 	place
 }
 
@@ -159,6 +159,8 @@ type cardInput struct {
 	// Mappings are the filters of the parameters of its question.
 	Mappings *[]mapping `json:"mappings"`
 	place
+	// keptID is the identifier that a new card had before it was removed, see restoring.
+	keptID *string
 }
 
 func invalidCard(message string) error { return server.Invalid("invalid_card", message) }
@@ -257,9 +259,9 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 				format := Markdown
 				in.Format = &format
 			}
-			batch.Queue(`INSERT INTO plotgres.cards (dashboard_id, kind, question_id, title, body, format, tab_id, x, y, width, height)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-				dashboardID, in.Kind, in.QuestionID, title, in.Body, in.Format, tabID, in.X, in.Y, in.Width, in.Height).
+			batch.Queue(`INSERT INTO plotgres.cards (id, dashboard_id, kind, question_id, title, body, format, tab_id, x, y, width, height)
+				VALUES (coalesce($12, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+				dashboardID, in.Kind, in.QuestionID, title, in.Body, in.Format, tabID, in.X, in.Y, in.Width, in.Height, in.keptID).
 				QueryRow(func(row pgx.Row) error { return row.Scan(&ids[i]) })
 			continue
 		}

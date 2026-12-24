@@ -90,6 +90,11 @@ settings:
   historyMaxRows: null
   # PLOTGRES_AUDIT_DAYS: how long the audit log is kept. Default: 365.
   auditDays: null
+  # PLOTGRES_VERSION_DAYS: how long an earlier version of a question or a dashboard is
+  # kept after it was replaced. Default: 365.
+  versionDays: null
+  # PLOTGRES_VERSION_MAX_COUNT: how many earlier versions of each one are kept. Default: 100.
+  versionMaxCount: null
   # PLOTGRES_RESULT_MAX_MEGABYTES: size of one stored result of a scheduled question,
   # compressed. Default: 10.
   resultMaxMegabytes: null

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -93,7 +94,7 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
 		if err := setArchived(ctx, tx, items, false); err != nil {
 			return err
 		}
-		if err := settlePrivate(ctx, tx, items, in.PrivateQuestions); err != nil {
+		if err := s.settlePrivate(ctx, tx, items, in.PrivateQuestions); err != nil {
 			return err
 		}
 		if err := checkPrivacy(ctx, tx, server.CurrentUser(ctx), idsOf(items)); err != nil {
@@ -122,7 +123,7 @@ func lockDashboardsOf(ctx context.Context, tx pgx.Tx, items []Reference) error {
 // settlePrivate does what the person chose with private questions that come back to a dashboard which was shared
 // meanwhile: share puts each into the folder of its dashboard, the first one by name if there are several, and
 // remove takes it off all of them.
-func settlePrivate(ctx context.Context, tx pgx.Tx, items []item, choice string) error {
+func (s *Service) settlePrivate(ctx context.Context, tx pgx.Tx, items []item, choice string) error {
 	var (
 		question, dashboard, name, folder string
 		first, dashboards                 = "", []string{}
@@ -170,9 +171,16 @@ func settlePrivate(ctx context.Context, tx pgx.Tx, items []item, choice string) 
 		}
 		return nil
 	case "remove":
+		slices.Sort(dashboards)
+		dashboards = slices.Compact(dashboards)
+		for _, id := range dashboards {
+			if err := s.content.DashboardChanging(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		_, err := tx.Exec(ctx, "DELETE FROM plotgres.cards WHERE question_id = ANY ($1) AND dashboard_id = ANY ($2)", idsOf(private)[Question], dashboards)
 		if err == nil {
-			_, err = tx.Exec(ctx, "UPDATE plotgres.dashboards SET version = version + 1, updated_at = now(), updated_by = $2, updated_with_token = false WHERE id = ANY ($1)", dashboards, server.CurrentUser(ctx).ID)
+			_, err = tx.Exec(ctx, "UPDATE plotgres.dashboards SET version = version + 1, updated_at = now(), updated_by = $2, updated_with_token = false, restored_from = NULL WHERE id = ANY ($1)", dashboards, server.CurrentUser(ctx).ID)
 		}
 		if err != nil {
 			return fmt.Errorf("take restored questions off dashboards: %w", err)

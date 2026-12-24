@@ -284,6 +284,23 @@ The values are in the address of the page, for example `?since=2026-01-01&countr
 
 **Take care with personal data.** An address stays in the history of the browser, and reverse proxies often write it to their logs. Do not filter by an email address or a name if that must not happen. Plotgres itself does not log or store the values.
 
+## Earlier versions
+
+Whoever can change a question or a dashboard finds **Versions** in its menu: who saved it and when, whether a program did it, and what changed. **Compare** shows the difference to what is there now, or to any other version. For SQL, it shows the lines.
+
+**Restore** saves an earlier version once more, as the newest one. What was there before stays in the list, so you can go back again. The dashboards that show the question, its alerts and its public links then use the restored version. Save or discard your own changes first.
+
+Before you confirm, Plotgres says what this changes besides: what goes or stops, what does not come back, and who else sees or uses it. Read it: a public link to a single card ends with the card, and going forward again does not bring it back. The same is true for a filter whose value another site signs.
+
+- A card does not come back if its question was deleted or is in the archive, or if you cannot see it. Plotgres says which ones are missing.
+- What you saved while something was in your personal folder stays between you and the administrators, also after you share it or give it to somebody. Others begin with what was there when you shared it.
+- What a version refers to can be gone, in the archive, or hidden from you, such as a list of values or the dashboard that a link leads to. The rest comes back without it, and Plotgres says what is missing.
+- A built question that starts from another question comes back only while you can see that one.
+- You do not see versions of a question on a connection where you cannot write such a question.
+- Moving to another folder, schedules, alerts and reports are not part of a version.
+
+Plotgres keeps 100 earlier versions of each question and each dashboard, for a year after they were replaced. Whoever runs it can [change that](configuration.md#all-settings).
+
 ## Results and their limits
 
 A result ends at 10,000 rows or 50 MB, unless an administrator changed the connection. Then the number of rows starts with "First", and the table says that more rows exist. A chart is then drawn from an incomplete result too. A query is stopped after 60 seconds, which an administrator can change too. A single row of more than 4 MB also ends the result, and an export, before that row. No setting changes that.

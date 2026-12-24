@@ -47,6 +47,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/connections/{id}/builder/run`, `.../builder/export` | editor | `explore` |
 | `GET /api/questions`, `GET /api/questions/{id}` | any. Private ones only for their owner and administrators, here and below | `view` |
 | `POST /api/questions`, `PUT` and `DELETE /api/questions/{id}` | editor | `sql`, or `explore` for the kind `builder` |
+| `GET /api/questions/{id}/versions`, `POST /api/questions/{id}/versions/{version}/restore` | editor | the level to edit the question, now and on the connection of the version |
 | `POST /api/questions/{id}/run`, `POST /api/questions/{id}/export` | any | `view` |
 | `GET /api/questions/{id}/schedule` | any | `view` |
 | `PUT /api/questions/{id}/schedule`, `DELETE /api/questions/{id}/schedule` | editor | the level to edit the question |
@@ -63,6 +64,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `POST /api/dashboards`, `PUT /api/dashboards/{id}` | editor | `view` for each question that is added, and for every card of a filter that is changed |
 | `POST /api/dashboards/{id}/copy` | editor | cards without `view` are left out |
 | `DELETE /api/dashboards/{id}` | editor | |
+| `GET /api/dashboards/{id}/versions`, `POST /api/dashboards/{id}/versions/{version}/restore` | editor | `view` for each card that comes back. The others are left out |
 | `POST /api/dashboards/{id}/cards/{card_id}/run` | any | `view` |
 | `GET /api/folders` | any | |
 | `POST /api/folders`, `PATCH` and `DELETE /api/folders/{id}` | editor | |
@@ -315,6 +317,23 @@ Some filters act on cards that a person cannot see:
 - If a filter acts only on such cards, or on cards whose question was deleted, it is not in the answer. It stays when they save, whatever they send, and mappings to it are ignored. It goes with the last card that it acts on.
 - An editor who gives another filter the same name gets 422 `filter_name_taken`. So they can learn that a hidden filter has a name, by trying it, but not its label, type, default or cards.
 - If the filter also acts on a card that they can see, it is `locked`: an editor who changes it, or its mappings, gets 403 `filter_locked`.
+
+## Versions
+
+[ADR 39](adr/0039-versions.md) has the reasons. `GET /api/questions/{id}/versions` and `GET /api/dashboards/{id}/versions` answer with at most 11 `versions`, the newest first. The first one is what there is now. `?before=` takes the `next_before` of the page before, which is null on the last one. `hidden` is whether there are versions that the user may not see.
+
+Each has its number as `version`, `saved_at`, `saved_by` with `id` and `name`, or null if nobody knows, `saved_with_token`, `restored_from`, which is the version that it repeats or null, and `content`:
+
+- For a question, the fields that `PUT` takes, the `connection` with its name, and `source_question` with the `id` and the name of the question that it reads, if the user can see that now. Dashboards that links lead to have their present names, or none.
+- For a dashboard, `name`, `description`, `refresh_seconds`, `tags`, `filters`, `tabs` and `cards` as `GET /api/dashboards/{id}` has them. The `question` of a card has only its `id` and its present `name`.
+
+`POST .../versions/{version}/restore` takes `{"version"}`, the one that is there now, and saves the earlier one as the next. It answers as `PUT` does, and is refused for the same reasons, also with `version_conflict`. It adds three lists of sentences for people:
+
+- `left_out`: what could not come back, such as a list of values whose question is gone, or a card that the user cannot see.
+- `ends`: what goes or stops, such as cards, tabs and filters that the version does not have, public links to a single card that goes, reports that use such a filter, and embeds that show nothing afterwards.
+- `outside`: who else sees or uses it: people without an account, through public links and embeds, and for a question also what reads its result.
+
+With `"preview": true` it changes nothing, and answers only with these three lists. What stops a restore stops its preview with the same error.
 
 ## Folders and tags
 

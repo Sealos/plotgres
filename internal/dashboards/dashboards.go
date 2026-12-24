@@ -20,18 +20,20 @@ import (
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
+	"github.com/Sealos/plotgres/internal/versions"
 )
 
 // Service manages dashboards in the metadata database.
 type Service struct {
-	db      *pgxpool.Pool
-	logger  *slog.Logger
-	recheck access.Recheck
+	db       *pgxpool.Pool
+	logger   *slog.Logger
+	recheck  access.Recheck
+	versions versions.Keeper
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck) *Service {
-	return &Service{db, logger, recheck}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keeper versions.Keeper) *Service {
+	return &Service{db, logger, recheck, keeper}
 }
 
 // Routes returns the endpoints of this package.
@@ -41,6 +43,8 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/dashboards", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
+		{Method: http.MethodGet, Path: "/api/dashboards/{id}/versions", Access: server.Editor, Handler: http.HandlerFunc(s.listVersions)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/versions/{version}/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restoreVersion)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/copy", Access: server.Editor, Handler: http.HandlerFunc(s.copy)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfQuestion)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfDashboard)},
@@ -198,6 +202,10 @@ type input struct {
 	KnownTags []string `json:"known_tags"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
+	// restores is the earlier version that this is, or nil. Its filters and tabs that are gone then get their identifiers back.
+	restores *int
+	// after is called at the end, still in the transaction, or nil. With an error, nothing stays.
+	after func(ctx context.Context, tx pgx.Tx, saved body) error
 
 	// tabs are those after the change, for programs whose cards get places.
 	tabs []tab
@@ -266,16 +274,19 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err := lockVersion(ctx, tx, id, in.Version); err != nil {
 			return "", err
 		}
-		return id, replace(ctx, tx, id, in)
+		return id, s.replace(ctx, tx, id, in)
 	})
 }
 
 // replace changes the row of a dashboard. A service token leaves no name as that of the last editor.
-func replace(ctx context.Context, tx pgx.Tx, id string, in *input) error {
+func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in *input) error {
+	if err := KeepVersion(ctx, tx, s.versions, id); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `
 		UPDATE plotgres.dashboards
-		SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5, updated_with_token = $6
-		WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil)
+		SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5, updated_with_token = $6, restored_from = $7
+		WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil, in.restores)
 	return err
 }
 
@@ -342,7 +353,7 @@ func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (
 	if err != nil {
 		return body{}, nil, err
 	}
-	tabs, err := writeTabs(ctx, tx, id, in.Tabs)
+	tabs, err := writeTabs(ctx, tx, id, in.Tabs, in.restores != nil)
 	if err != nil {
 		return body{}, nil, err
 	}
@@ -364,6 +375,11 @@ func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (
 	}
 	for _, action := range shownTo {
 		if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
+			return body{}, nil, err
+		}
+	}
+	if in.after != nil {
+		if err := in.after(ctx, tx, saved); err != nil {
 			return body{}, nil, err
 		}
 	}

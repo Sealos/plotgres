@@ -64,6 +64,10 @@ type Config struct {
 	HistoryDays int
 	HistoryRows int
 	AuditDays   int
+	// VersionDays is how long the earlier versions of questions and dashboards are kept after they were
+	// replaced, and VersionCount how many of each one.
+	VersionDays  int
+	VersionCount int
 	// ResultMegabytes and ResultTotalMegabytes bound one stored result and all together, as
 	// they are stored. ResultDays is how long one is kept.
 	ResultMegabytes      int
@@ -121,7 +125,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [29]error
+		errs [31]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -154,6 +158,8 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.TeamsWebhooks, cfg.Webhooks, errs[26] = webhooks(getenv)
 	cfg.Maps, errs[27] = mapSettings(getenv)
 	cfg.DatabaseConnections, errs[28] = databaseConnections(getenv)
+	cfg.VersionDays, errs[29] = positiveNumber(getenv, "PLOTGRES_VERSION_DAYS", 365, maxDays)
+	cfg.VersionCount, errs[30] = positiveNumber(getenv, "PLOTGRES_VERSION_MAX_COUNT", 100, math.MaxInt32)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

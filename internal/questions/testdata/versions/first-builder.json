@@ -1,0 +1,149 @@
+{
+  "connection_id": "46d8a87a-de3c-42cc-8a11-077e5e200709",
+  "name": "Built",
+  "description": "",
+  "kind": "builder",
+  "sql": null,
+  "definition": {
+    "source": {
+      "alias": "items",
+      "schema": "public",
+      "table": "items"
+    },
+    "joins": [
+      {
+        "type": "inner",
+        "left_alias": "items",
+        "alias": "makers",
+        "schema": "public",
+        "table": "makers",
+        "left_columns": [
+          "maker_id"
+        ],
+        "right_columns": [
+          "id"
+        ]
+      }
+    ],
+    "columns": [
+      {
+        "alias": "items",
+        "column": "made_at",
+        "time_bucket": "month"
+      },
+      {
+        "alias": "makers",
+        "column": "name",
+        "label": "Maker"
+      },
+      {
+        "aggregate": "count",
+        "window_function": "running_total"
+      },
+      {
+        "alias": "items",
+        "column": "price",
+        "aggregate": "sum",
+        "label": "Sales"
+      },
+      {
+        "alias": "items",
+        "column": "details",
+        "json_path": [
+          "size",
+          "width"
+        ],
+        "json_type": "number",
+        "aggregate": "maximum"
+      }
+    ],
+    "filters": [
+      {
+        "alias": "items",
+        "column": "state",
+        "operator": "in",
+        "operands": [
+          "new",
+          "sold"
+        ]
+      },
+      {
+        "alias": "items",
+        "column": "made_at",
+        "operator": "greater_or_equal",
+        "parameter": "since"
+      },
+      {
+        "alias": "items",
+        "column": "details",
+        "json_path": [
+          "size",
+          "width"
+        ],
+        "json_type": "number",
+        "operator": "between",
+        "operands": [
+          "2",
+          "11"
+        ]
+      },
+      {
+        "alias": "makers",
+        "column": "name",
+        "operator": "is_not_empty"
+      }
+    ],
+    "sorts": [
+      {
+        "column": 0
+      },
+      {
+        "column": 3,
+        "descending": true
+      }
+    ],
+    "row_limit": 100
+  },
+  "parameters": [
+    {
+      "name": "since",
+      "label": "Since",
+      "type": "date",
+      "default_value": "2026-02-10",
+      "required": false
+    }
+  ],
+  "visualization": {
+    "type": "table",
+    "x_column": null,
+    "group_column": null,
+    "compare_column": null,
+    "latitude_column": null,
+    "longitude_column": null,
+    "size_column": null,
+    "combine": "none",
+    "stacked": false,
+    "show_legend": false,
+    "show_labels": false,
+    "show_totals": false,
+    "x_title": "",
+    "y_title": "",
+    "y_min": null,
+    "y_max": null,
+    "number_style": "auto",
+    "decimals": null,
+    "number_prefix": "",
+    "number_suffix": "",
+    "date_style": "auto",
+    "series": [],
+    "goals": [],
+    "right_title": "",
+    "right_number_style": "auto",
+    "right_decimals": null,
+    "right_number_prefix": "",
+    "right_number_suffix": "",
+    "show_shading": false,
+    "columns": []
+  },
+  "tags": []
+}

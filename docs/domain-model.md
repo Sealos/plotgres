@@ -23,6 +23,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
 | **Dashboard** | An arrangement of cards. |
 | **Tab** | A page of a dashboard with cards of its own. Filters are for all of them. |
+| **Version** | What a question or a dashboard was after somebody saved it. It can be compared and restored. |
 | **Library** | All questions and dashboards, in folders. |
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
 | **Personal folder** | What only its owner and administrators can see. Everyone who may create something has one. |
@@ -91,7 +92,7 @@ erDiagram
 
 ## Metadata schema
 
-All tables live in one schema of the metadata database, called `plotgres` unless [the configuration](configuration.md#the-schema) names another. Primary keys are `uuid`, except in the single row of `instance_settings`. Times are `timestamptz`. There are no JSON columns: every definition has a known shape, so it is stored in typed columns and child tables.
+All tables live in one schema of the metadata database, called `plotgres` unless [the configuration](configuration.md#the-schema) names another. Primary keys are `uuid`, except in the single row of `instance_settings`. Times are `timestamptz`. Every definition has a known shape, so it is stored in typed columns and child tables. The only JSON columns have the [earlier versions](adr/0039-versions.md) of questions and dashboards, which are written and read only as a whole.
 
 | Table | Main columns |
 |---|---|
@@ -122,7 +123,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
-| `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
+| `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, updated_with_token (whether the last change came from a program), restored_from, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
+| `question_versions` | question_id, version, content (`json`), connection_id (not a foreign key), private_to (the owner, if it was in their personal folder), saved_at, saved_by, saved_with_token, restored_from, replaced_at |
 | `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
 | `builder_sources` | question_id, alias, schema_name and table_name, or source_question_id, row_limit, fill_periods, match_any |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name, table_name |
@@ -139,7 +141,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `visualization_columns` | question_id, position, column_name (unique together with the question), label, hidden, width, number_style, decimals, number_prefix, number_suffix, date_style, link_kind (`none`, `url` or `dashboard`), link_url, link_dashboard_id. How the table of a question shows a column |
 | `visualization_column_filters` | question_id, column_position, position, filter_id, value_column. The filters that a link to a dashboard sets |
 | `visualization_column_colors` | question_id, column_position, position, operator, value, color |
-| `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
+| `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), restored_from, archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
+| `dashboard_versions` | the same, with dashboard_id and without connection_id |
 | `dashboard_tabs` | dashboard_id, name (unique in the dashboard), position |
 | `cards` | dashboard_id, tab_id (null if the dashboard has no tabs), kind (`question` or `text`), question_id, title, body, format (only of a text: `markdown` or `plain`), x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
@@ -207,6 +210,7 @@ Rules that the schema alone does not express:
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
 - The search columns of `questions` and `dashboards` are generated. `sql_search` counts only for people with the level `sql`, because it would tell others what the SQL has.
 - If a dashboard has tabs, each of its cards is on one. The name of a tab is no secret for whoever may open the dashboard. See [ADR 37](adr/0037-richer-dashboards.md).
+- A version has what was replaced, and never changes. What there is now is only in the tables of the question or the dashboard. See [ADR 39](adr/0039-versions.md).
 - `archived_at` marks what is in the archive. Its schedules, alerts and reports have `suspended_at`, and do not run.
 - What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
 - What questions read makes no circle. If a question that others read is deleted for good, their `source_question_id` is null, and so are the names of a table. See [ADR 32](adr/0032-calculations-and-questions-as-a-source.md).

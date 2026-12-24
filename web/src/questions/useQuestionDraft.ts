@@ -35,7 +35,7 @@ export interface QuestionEditorProps {
 
 const nowhere: readonly Named[] = [];
 
-export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule" | "alerts";
+export type QuestionDialogName = "save" | "copy" | "history" | "delete" | "schedule" | "alerts" | "versions";
 
 /** Applies what was saved in the dialog. A chart that somebody changed meanwhile is also how they want to see it. */
 function settleDraft<D extends Draft>(current: D, sent: D, stored: D): D {
@@ -235,6 +235,8 @@ export function useQuestionDraft<D extends Draft>(
         }).catch(() => undefined); // Then the next save says what is wrong.
       }
     },
+    /** Its name and its kind of chart are also in the lists. */
+    reloadLists: () => { library?.questions.reload(); },
     changeSchedule: (next: QuestionSchedule) => {
       setSaved((current) => current && { ...current, scheduled: next.schedule !== null });
       schedule.replace(next);
