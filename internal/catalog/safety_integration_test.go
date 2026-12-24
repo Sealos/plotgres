@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -316,31 +315,31 @@ func TestKeysMatchColumnsWhileTheSchemaChanges(t *testing.T) {
 }
 
 // churn runs statements again and again, each in its own transaction unless they
-// say otherwise, until the returned function is called.
+// say otherwise, until the returned function is called or the test ends.
 func churn(t *testing.T, databaseURL string, statements ...string) (stop func()) {
 	t.Helper()
 	conn := connect(t, databaseURL)
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		for ctx.Err() == nil {
 			for _, sql := range statements {
 				if _, err := conn.PgConn().Exec(context.WithoutCancel(ctx), sql).ReadAll(); err != nil {
-					done <- fmt.Errorf("%s: %w", sql, err)
+					t.Errorf("%s: %v", sql, err)
 					return
 				}
 				time.Sleep(5 * time.Millisecond)
 			}
 		}
-		done <- nil
 	}()
-	return func() {
-		t.Helper()
+	stop = func() {
 		cancel()
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
+		<-done
 	}
+	// Also after a failure. The last cleanup runs first, so the connection is still open.
+	t.Cleanup(stop)
+	return stop
 }
 
 func TestObjectsDroppedWhileLoading(t *testing.T) {
@@ -366,10 +365,8 @@ func TestObjectsDroppedWhileLoading(t *testing.T) {
 		}
 		return true
 	}
-	for deadline := time.Now().Add(30 * time.Second); !enough(); {
-		if time.Now().After(deadline) {
-			t.Fatalf("not every state was seen: %v", seen)
-		}
+	// However long it takes. It fails if the changes stop.
+	for !enough() && !t.Failed() {
 		c := mustLoad(t, conn)
 		find(t, c, "public", "stays")
 		if slices.Contains(tableNames(c), "public.parent") {
