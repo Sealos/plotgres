@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { CardRun } from "./useCardRuns";
+import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
 import { sameValues } from "./values";
 
 /** A card whose last run failed. */
@@ -18,8 +18,8 @@ interface Good {
 const isTakenAway = ({ execution }: CardRun) => execution.state === "failed" && (execution.error.refusal === "not_found" || execution.error.refusal === "forbidden");
 
 /**
- * For a screen that nobody watches over: a card whose run failed keeps the rows that it had for the same values. `finishedAt`
- * is when the last run ended.
+ * For a screen that nobody watches over: a card whose run failed keeps the rows that it had for the same values, unless its
+ * question changed since: a card shows no answer to an earlier version. `finishedAt` is when the last run ended.
  */
 export function useLastGood(runs: ReadonlyMap<string, CardRun>, finishedAt: number | undefined): { runs: ReadonlyMap<string, CardRun>; failed: ReadonlyMap<string, FailedCard> } {
   const [known, setKnown] = useState<{ of: ReadonlyMap<string, CardRun> | undefined; good: ReadonlyMap<string, Good> }>({ of: undefined, good: new Map() });
@@ -40,7 +40,7 @@ export function useLastGood(runs: ReadonlyMap<string, CardRun>, finishedAt: numb
       return [key, run];
     }
     const last = good.get(key);
-    const fits = last !== undefined && sameValues(last.run.about.values, run.about.values);
+    const fits = last !== undefined && runFor(last.run, newestQuestion(run.question, last.run)) !== undefined && sameValues(last.run.about.values, run.about.values);
     failed.set(key, { from: fits ? last.at : undefined });
     return [key, fits ? { ...last.run, refreshing: run.refreshing } : run];
   }));

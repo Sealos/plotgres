@@ -9,6 +9,7 @@ import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
+import { useRetry } from "../app/useRetry";
 import { listsOfDashboard } from "../lists/load";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { ReportsDialog } from "../reports/ReportsDialog";
@@ -36,7 +37,7 @@ import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, type CardJob, useCardRuns } from "./useCardRuns";
 import { useAutoRefresh } from "./useAutoRefresh";
 import { useLastGood } from "./useLastGood";
-import { enterFullScreen, useFullScreen, useRetry } from "./useFullScreen";
+import { enterFullScreen, useFullScreen } from "./useFullScreen";
 import { sameValues, summaryOf } from "./values";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));

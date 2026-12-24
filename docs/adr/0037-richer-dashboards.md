@@ -42,8 +42,8 @@ A dashboard was one page of cards. People want headings and links between them, 
 
 - It has an address, `/dashboards/<id>/screen`, so that a computer at the wall can open it when it starts. From the menu, or with F, the browser gives the whole screen. If the page is only opened by its address, the browser keeps its frame until somebody presses F11, because it allows no page to do that by itself.
 - It has no menus and no fields. The filters are written there with their values, because a number without them can be misunderstood. Tabs stay, for a screen that people can touch.
-- **It refreshes as the dashboard says**, and at once when the network comes back. It has no interval of its own, which would be a second place to set the same. If the server is not there yet when the computer starts, the page tries again by itself.
-- **It says when its numbers are not to be trusted**, with the time from which they are: when the server does not answer, when a refresh or a card fails, and when the last answer is older than two intervals and half a minute. The numbers stay, because old ones with a time are better than none.
+- **It refreshes as the dashboard says**, and at once when the network comes back. It has no interval of its own, which would be a second place to set the same. If the server is not there yet when the computer starts, the page tries again by itself, also before it knows who is signed in.
+- **It says when its numbers are not to be trusted**, with the time from which they are: when the server does not answer, when a refresh or a card fails, and when the last answer is older than two intervals and half a minute. The numbers stay, because old ones with a time are better than none. If the question changed since, the card shows the error instead: old numbers would be an answer to something else.
 - It asks the browser to keep the screen awake. That needs HTTPS. Without it, the settings of the computer decide.
 - Escape ends it. It needs a session, which ends after 30 days. For a screen where nobody can sign in, there is a public link.
 

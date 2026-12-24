@@ -217,6 +217,42 @@ describe("the full screen", () => {
     expect(await screen.findByRole("grid")).toBeDefined();
   });
 
+  it("tries again by itself if nobody knew yet who is signed in", async () => {
+    const away = () => Response.json({ error: { code: "starting", message: "It starts." } }, { status: 503 });
+    const signedIn = () => Response.json({ id: "u1", name: "Ada", email: "ada@example.com", role: "editor" });
+    const page = start("/dashboards/d1/screen", { "GET /api/account": away });
+    await screen.findByText("Plotgres cannot be opened");
+    fireEvent(window, new Event("online"));
+    await waitFor(() => { expect(page.sent("GET /api/account")).toHaveLength(2); });
+    await screen.findByText("Plotgres cannot be opened");
+    page.routes["GET /api/account"] = signedIn;
+    fireEvent(window, new Event("online"));
+    expect(await screen.findByRole("grid")).toBeDefined();
+    page.unmount();
+    // Where somebody sits, they decide.
+    const other = start("/dashboards/d1", { "GET /api/account": away });
+    await screen.findByText("Plotgres cannot be opened");
+    fireEvent(window, new Event("online"));
+    await settled();
+    expect(other.sent("GET /api/account")).toHaveLength(1);
+  });
+
+  it("shows the error of a question that changed, and not that it waits", async () => {
+    const { routes, sent } = start("/dashboards/d1/screen");
+    await screen.findByRole("grid");
+    const [first] = sales.cards;
+    routes["GET /api/dashboards/d1"] = () => Response.json({ ...sales, version: 2, cards: [{ ...first, question: testQuestion({ version: 4 }) }] });
+    routes[runOf("a")] = () => ndjson([sourceLine(4), { error: { code: "query_failed", message: "There is no such column." } }]);
+    for (const runs of [2, 3]) {
+      fireEvent.keyDown(document.body, { key: "r" });
+      await waitFor(() => { expect(sent(runOf("a"))).toHaveLength(runs); });
+      await settled();
+      expect(screen.getByText("There is no such column.")).toBeDefined();
+      expect(screen.queryByText("Waiting to run")).toBeNull();
+      expect(screen.getByText("A card could not be refreshed.")).toBeDefined();
+    }
+  });
+
   it("keeps the screen awake while it is open", async () => {
     const release = vi.fn(() => Promise.resolve());
     const request = vi.fn(() => Promise.resolve({ released: false, release }));
