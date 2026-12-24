@@ -158,7 +158,7 @@ await withPage(async (page) => {
   await page.open(`${app}/users/${grace.id}/access`);
   await take("access");
   // The whole form for a new connection, with the result of the test at its end.
-  await page.resize(1000, 1340, 2);
+  await page.resize(1000, 1490, 2);
   await page.open(`${app}/connections/new`);
   const { name, host, database, username, password: secret, tls_mode: tlsMode } = connection;
   await page.evaluate(`{

@@ -42,23 +42,91 @@ openssl rand -base64 32
 - It also protects the keys with which a database [checks who runs a query](#let-the-database-check-it).
 - If you lose the key, you have to enter the password, the client key and the SSH key of every connection again, write the SQL again for each database that checks who runs a query, which its owner then has to run, connect Slack again, enter those addresses again, and make new keys for other sites. People with a second factor need a recovery code or a reset. Everything else survives.
 - Do not commit the key to a Git repository, also not to a private one.
-- To replace the key, set the new one, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). What is stored for a connection gets the new key when it is saved again, and a second factor when the person signs in with a code from the app. Keep the old key until you saved every connection, and the settings for Slack and the addresses for Teams and webhooks if they were entered in Plotgres. For an address, choose **Change** and **Save**. Keep it also until you [replaced the keys of other sites](embedding.md#stop-it). If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks. This command, in the database of Plotgres, shows what shares a key. When it gives one row, nothing there needs the old key any more. In both commands, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
-
-  ```sql
-  SELECT key_id, string_agg(name, ', ') AS connections FROM (
-    SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
-    UNION ALL SELECT k.key_id, c.name || ' (key for who runs a query)' FROM plotgres.connection_identity_keys k JOIN plotgres.connections c ON c.id = k.connection_id
-    UNION ALL SELECT client_key_key_id, name || ' (client key)' FROM plotgres.connections WHERE client_key_key_id IS NOT NULL
-    UNION ALL SELECT ssh_key_key_id, name || ' (SSH key)' FROM plotgres.connections WHERE ssh_key_key_id IS NOT NULL
-    UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || ')'
-      FROM plotgres.second_factors JOIN plotgres.users ON users.id = user_id
-    UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
-    UNION ALL SELECT key_id, '(key of the site ' || name || ')' FROM plotgres.embed_keys
-    UNION ALL SELECT address_key_id, '(' || channel || ') ' || name FROM plotgres.webhooks
-  ) AS encrypted GROUP BY key_id;
-  ```
+- To replace the key, follow [these steps](#replace-the-key).
 
 [ADR 6](adr/0006-credential-encryption.md) describes the encryption.
+
+### Replace the key
+
+On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-key) and [Terraform](terraform.md#replace-the-encryption-key) have the commands for steps 2 and 5.
+
+1. Run [the query below](#what-still-needs-the-old-key). Each `key_id` names a key. If there are several, an earlier replacement was not finished. To see which one is in use, save a connection that has a password, and run the query again: the row with this connection is the key in use, and the others are older.
+2. Set the new key, and move the old one to `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`, which you have to [add as a setting](configuration.md#add-or-change-a-setting). Plotgres can then read what either of them encrypted.
+3. Bring everything over to the new key:
+
+   | What | How |
+   |---|---|
+   | Passwords, client keys and SSH keys of connections, and the keys with which a database [checks who runs a query](#let-the-database-check-it) | Open each connection and save it. The database needs no new SQL |
+   | Slack, and the addresses for Microsoft Teams and webhooks, if they were entered in Plotgres | Save Slack under **Settings**. For each address, choose **Change** and **Save** |
+   | [Second factors](#a-second-factor) | Each person signs in with a code from the app. Nobody can do it for them, and a recovery code does not count |
+   | [Keys of other sites](embedding.md) | They stay with the old key, so [replace them](embedding.md#stop-it): make a new one, give it to the site, and delete the old one |
+
+4. **Run the query again, until only the new key is left.** That is the row with the connections that you just saved. [Some second factors](#second-factors-that-stay-with-the-old-key) may stay with an older key.
+5. Remove `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS`. Keep a copy of the old key for as long as you have backups from before, because they need it.
+
+In step 2, **keep what is in the list already**, and add to it. An older key there can still be needed.
+
+**Did somebody see the old key?** Then this is not enough, see [below](#if-somebody-may-have-seen-the-old-key).
+
+#### If the old key is removed too early
+
+If you still have the old key, add it to the list again, and everything works as before. Without it, this is lost for whatever still needed it:
+
+| What | What happens | What to do |
+|---|---|---|
+| Passwords, client keys and SSH keys of connections | Plotgres cannot connect, so questions, schedules and alerts there fail | Enter them again |
+| The key with which a database [checks who runs a query](#let-the-database-check-it) | Queries on this connection fail | Write the SQL again, let the owner of the database run it, and save |
+| Slack, and the addresses and signing secrets for Microsoft Teams and webhooks | Alerts and reports do not arrive there | Enter them again |
+| Second factors | Codes from the app do not work, also for administrators | Use a recovery code and set it up again, or have it reset |
+| Keys of other sites | Dashboards there show **This cannot be shown** | Make new keys, and give them to the sites |
+| Values in the history of alerts | They are missing | Nothing brings them back |
+
+#### Second factors that stay with the old key
+
+The query names people until they enter a code from the app, for example when they sign in with their password. Some never do. For everybody else, wait, or choose **Reset second factor** under **Users**. These may stay when you remove the old key:
+
+- **Deactivated people.** If you activate one later, reset the second factor then.
+- **People who sign in only through a provider.** They can go on doing so, because Plotgres does not ask them for a code there. But where it asks for their password and a code, such as for a new access token, the code from the app does not work any more. They need a recovery code or a reset.
+- **Everybody, if [signing in with a password is off](sign-in.md).** If you turn it on again, for example because the provider is down, they need a recovery code or a reset.
+
+You cannot reset your own second factor under **Users**. Enter a code from your app once, before you remove the old key. If you are the only administrator and cannot, sign in with a recovery code and set it up again, or run `plotgres password-link` [on the server](sign-in.md#if-no-administrator-can-sign-in), which removes it.
+
+#### If somebody may have seen the old key
+
+Whoever has the old key and a copy of the database, such as a backup, can read everything that the key protected. Encrypting it again does not change that. So replace the key as above, and also make all of this new:
+
+- **Passwords** of the database users: change them in the databases, then enter them in the connections.
+- **Client keys**: make new ones with new certificates, and let the databases refuse the old ones.
+- **SSH keys**: make new ones, and remove the old public keys from the SSH servers.
+- **Keys with which a database checks who runs a query**: write the SQL again, let the owner run it, and save. It takes the old key away.
+- **The token or the webhook of Slack**, if it was entered in Plotgres: make a new one, and revoke the old one in Slack.
+- **Addresses and signing secrets** for Microsoft Teams and webhooks, if they were entered in Plotgres: make new ones, and turn off the old ones there.
+- **Second factors**: everybody sets up theirs again. Do not wait for the others, but reset theirs.
+- **Keys of other sites**: [replace them](embedding.md#stop-it), and delete the old ones at once.
+
+[Stored results](#stored-results), and values in the history of alerts, can be read in such a copy too. Nothing changes that afterwards.
+
+#### What still needs the old key
+
+Run this in the database of Plotgres. Each row is a key, with everything that it encrypts. In this command and those below it, write the name of the schema instead of `plotgres` if you [chose another](configuration.md#the-schema), in double quotes if it has capital letters, spaces or other special characters:
+
+```sql
+SELECT key_id, string_agg(name, ', ') AS connections FROM (
+  SELECT key_id, name FROM plotgres.connections WHERE key_id IS NOT NULL
+  UNION ALL SELECT k.key_id, c.name || ' (key for who runs a query)' FROM plotgres.connection_identity_keys k JOIN plotgres.connections c ON c.id = k.connection_id
+  UNION ALL SELECT client_key_key_id, name || ' (client key)' FROM plotgres.connections WHERE client_key_key_id IS NOT NULL
+  UNION ALL SELECT ssh_key_key_id, name || ' (SSH key)' FROM plotgres.connections WHERE ssh_key_key_id IS NOT NULL
+  UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || CASE WHEN active THEN '' ELSE ', deactivated' END || ')'
+    FROM plotgres.second_factors JOIN plotgres.users ON users.id = user_id
+  UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
+  UNION ALL SELECT key_id, '(key of the site ' || name || ')' FROM plotgres.embed_keys
+  UNION ALL SELECT address_key_id, '(' || channel || ') ' || name FROM plotgres.webhooks
+) AS encrypted GROUP BY key_id;
+```
+
+If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks.
+
+What Plotgres stored of your data is not in the list. It makes [stored results](#stored-results) again. The values in the history of alerts can only be read with the key of their time. A report that was waiting to be sent at that moment can be lost.
 
 ### Stored results
 
@@ -155,13 +223,13 @@ With an [access token](public-api.md), a program reads data without signing in. 
 
 What Plotgres does:
 
-- A token never does more than its person may at that moment, and less if it has fewer scopes. It cannot sign in, change accounts, users, tokens, settings and connections, or make public links. The token of an administrator does not administer anything.
+- A token never does more than its person may at that moment, and less if it has fewer scopes. It cannot sign in, change accounts, users, tokens, settings and connections, or make public links or show a dashboard in another site. The token of an administrator does not administer anything.
 - It stops within a second, also what it runs, when it is revoked or expires, when its person is deactivated or loses the access, and when an administrator turns tokens off. All tokens of a person end when their password changes or is reset, because someone else could have made one. **Ending the sessions of a person does not end their tokens**: revoke those too if someone else used the account.
 - **Whoever leaves the company has to be deactivated in Plotgres**, also if you removed them at your provider. As a safety net, the tokens of people without a password in Plotgres, or with something from [a group](#groups-at-a-sign-in-provider), [pause 30 days after their last sign-in](public-api.md#when-people-leave), with what they run. You can choose fewer days. With 0 there is no such net, except for the time that you chose for groups. It does not exist for other people with a password.
 - It has 260 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log.
 - Making one needs the password, and a code if the person has a [second factor](#a-second-factor). People who only sign in through a provider have none, so whoever takes over their session can make a token. You see it in the audit log.
 - Pages of other sites cannot use the API, also not with a token.
-- **A token cannot publish.** It cannot change a dashboard with a public link or a report, a question on it, or one with an alert, unless the report or alert is of its person and tells only them. Its own alerts tell only its person. So a program that was misled, such as an AI application, does not send your data out in this way. See [what it builds](public-api.md#what-it-builds).
+- **A token cannot publish.** It cannot change a dashboard with a public link, with a report or that [another site shows](#dashboards-inside-of-other-sites), a question on it, or one with an alert, unless the report or alert is of its person and tells only them. Its own alerts tell only its person. So a program that was misled, such as an AI application, does not send your data out in this way. See [what it builds](public-api.md#what-it-builds).
 - It can overwrite the shared questions and dashboards that its person can edit, and write data into texts that others read. It takes away nothing that others depend on. The log has the `token_id` of each change.
 - With the scope `schedule:write`, it makes schedules and alerts that go on when the token has ended. They end with the access of their person.
 - Service tokens are no users. They have only the access that you name, and nothing from groups.
@@ -179,7 +247,7 @@ People can [connect an application by signing in](public-api.md#connect-by-signi
 - **The hosts are what you trust.** An application is what the document at its host says. The page shows the host, and nobody can use a name such as Claude from a host that you did not allow. Do not add a host where everybody can put files.
 - Plotgres sends the answer only to an address on that host, or to a program on the computer of the person. It cannot tell which program that is, and the page says so.
 - Agreeing needs a click, and the password of people who have one. Nothing happens by opening a link.
-- What the application holds changes at least every hour. A code or a refresh token that comes twice ends the connection, because somebody else has it. The log has a warning then.
+- What the application holds changes at least every hour. A code or a refresh token that comes twice ends the connection, because somebody else has it. The log has a warning then. There is one exception: a refresh token that was just replaced still works for a minute, because an answer can get lost on its way.
 - Plotgres opens only `https://` addresses at the hosts of the list, only for people who are signed in, and only if the name leads to an address of the internet. These hosts need not be in `PLOTGRES_ALLOWED_HOSTS`.
 
 [ADR 23](adr/0023-public-api.md), [ADR 27](adr/0027-building-with-tokens.md) and [ADR 34](adr/0034-sign-in-for-applications.md) have the reasons.
@@ -472,7 +540,7 @@ If you let [groups at a provider](sign-in.md#groups) decide about roles and acce
 
 - Groups can make someone an administrator only if you allow it for that provider, with a setting of the server.
 - **What a group gave lasts only as long as sign-ins confirm it.** It ends when the person signs in through that provider without the group, and also when they sign in with a password or through another provider. So nobody keeps it by going around the provider.
-- **Without a new sign-in, nothing ends it.** A session goes on until it was not used for 7 days, and for 30 days at most, unless you choose a shorter time under **Settings**. Alerts, reports and public links of the person need no session, and go on without a limit. To take access away at once, deactivate the person. **End all sessions** makes them sign in again.
+- **Without a new sign-in, nothing ends it.** A session goes on until it was not used for 7 days, and for 30 days at most, unless you choose a shorter time under **Settings**. Alerts, reports and public links of the person need no session, and go on without a limit. So do the dashboards that they show [in other sites](embedding.md), also to people outside. To take access away at once, deactivate the person. **End all sessions** makes them sign in again.
 - The groups are read only from what the provider signed or answered about this person. If they cannot be read, the person keeps what they had, and administrators see it. By default there is no limit for that, however often they sign in there. [Choose a shorter time](sign-in.md#when-changes-apply) to set one.
 - Nobody gets a higher role because a group was not confirmed. A lower role from a group stays until the provider confirms the same account again, or an administrator chooses a role.
 - Plotgres stores only which of the groups in your list a person is in, and how many groups the provider named. The names of others are not stored and not logged.

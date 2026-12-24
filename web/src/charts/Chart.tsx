@@ -155,6 +155,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
       {/* A single series is named by the title of the question. */}
       {(pie !== undefined || entries.length > 1) && (
         <ul className={styles.legend} aria-label="Series">
+          {map?.scale !== undefined && <li className={styles.scale} title={map.scale}>{map.scale}</li>}
           {entries.map(({ key, label: name, color, mark, detail }, index) => (
             <li key={index}>
               <button

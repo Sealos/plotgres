@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { ResultBuilder, resultFromColumns } from "../results/resultSet";
@@ -7,6 +7,7 @@ import type { ChartSpec } from "./model";
 
 // It draws on a canvas, which jsdom does not have.
 vi.mock("./ChartCanvas", () => ({ default: () => <p>On a canvas</p> }));
+vi.mock("./MapCanvas", () => ({ default: () => <p>On a map</p> }));
 
 const products = (count: number, type = "text") =>
   resultFromColumns(
@@ -104,4 +105,17 @@ it("shades the cells of a pivot table, and those below zero in another colour", 
   await show(result, { type: "pivot", shading: true, totals: false });
   // jsdom does not know color-mix, so only that there is a table can be seen here. See axes.test.ts for the shares.
   expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["-10", "5", "NULL"]);
+});
+
+it("says what the numbers of a map are, and nothing before names", async () => {
+  const places = resultFromColumns(
+    [{ name: "lat", type: "numeric" }, { name: "lng", type: "numeric" }, { name: "revenue", type: "numeric" }, { name: "kind", type: "text" }],
+    [["1", "2"], ["1", "2"], ["10", "20"], ["Shop", "Market"]],
+  );
+  const spec = { type: "map", x: "", latitude: "lat", longitude: "lng", series: [] } as const;
+  await show(places, { ...spec, group: "revenue" });
+  expect(items()).toEqual(["revenue", "10", "20"]);
+  cleanup();
+  await show(places, { ...spec, group: "kind" });
+  expect(items()).toEqual(["Shop", "Market"]);
 });

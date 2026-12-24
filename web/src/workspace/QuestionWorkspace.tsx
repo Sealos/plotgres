@@ -504,11 +504,11 @@ function Failure({ error, action }: { error: QueryError; action: ReactNode }) {
 }
 
 function Status({ execution, stored, note }: { execution: Execution; stored: StoredInfo | undefined; note: string | false | undefined }) {
-  // A phone has the age only above, with the schedule.
+  // A phone has room for the number of rows only. Their age is above, with the schedule.
   const wide = useWide();
   let text = "";
   if (execution.state === "succeeded") {
-    text = stored === undefined ? `${rowsText(execution.result)} in ${formatDuration(execution.duration)}` : rowsText(execution.result);
+    text = stored === undefined && wide ? `${rowsText(execution.result)} in ${formatDuration(execution.duration)}` : rowsText(execution.result);
   } else if (execution.state === "failed" && execution.duration !== undefined) {
     text = `Failed after ${formatDuration(execution.duration)}`;
   } else if (execution.state === "cancelled" && execution.duration !== undefined) {

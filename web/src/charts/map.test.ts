@@ -105,7 +105,10 @@ describe("a map", () => {
       ["1 to 2", "step-1"], ["3 to 4", "step-2"], ["5 to 6", "step-3"], ["7 to 8", "step-4"], ["9 to 100000", "step-5"], ["No number", "other"],
     ]);
     expect(chart.places[10]?.group.label).toBe("9 to 100000");
+    expect(chart.scale).toBe("amount");
+    expect(map({ x: "place", group: "amount", series: [{ column: "amount", label: "Revenue" }] }, { place: ["geometry", [point(1, 1)]], amount: ["numeric", ["1"]] }).chart.scale).toBe("Revenue");
     // A year is a name.
+    expect(map({ x: "place", group: "year" }, { place: ["geometry", [point(1, 1)]], year: ["integer", ["2025"]] }).chart.scale).toBeUndefined();
     expect(map({ x: "place", group: "year" }, { place: ["geometry", [point(1, 1), point(2, 2)]], year: ["integer", ["2025", "2026"]] }).chart.series.map(({ label }) => label)).toEqual(["2025", "2026"]);
   });
 

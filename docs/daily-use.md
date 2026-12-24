@@ -126,6 +126,7 @@ A formula makes a number of others in the same row, such as price × quantity. C
 - **Dividing** keeps what is behind the point, also between whole numbers. Dividing by zero gives an empty value.
 - **If a value is missing**, the result is empty. **Count a missing value as 0** changes that for one of them.
 - **To calculate with sums**, such as revenue by the number of orders, save the question that has them, and start another one from it.
+- A question has at most 20 formulas, with at most 10 values in each.
 
 ### Start from another question
 
@@ -239,6 +240,7 @@ How they work:
 Edit a dashboard and choose **Add tab**. The cards that are there go onto the first tab, and you name both. **More for the tab**, beside the names, renames, orders and removes a tab. To move a card, choose the tab in the menu of the card.
 
 - **Only the tab that you look at asks the database.** Another one runs when you open it.
+- A dashboard has at most 20 tabs.
 - **Filters are for all tabs.**
 - The address of the page has the tab, so you can send it to a colleague. The arrow keys go from tab to tab.
 - If you remove a tab, you decide whether its cards go with it. If you remove the last one, its cards stay, on one page.
@@ -375,7 +377,7 @@ A text column with encoded polylines, as many route planners return them, works 
 SELECT name, kind, revenue, place FROM stores
 ```
 
-- **Colour by** gives each name a colour. More than eight names share a grey. Numbers get a scale of five blues, with about as many places in each. A number that names something, such as a year, counts as a name.
+- **Colour by** gives each name a colour. More than eight names share a grey. Numbers get a scale of five blues, with about as many places in each. The name of their column stands before the colours. A number that names something, such as a year, counts as a name.
 - **Size by** makes the area of a point follow a number, and the width of a line.
 - **Shown of a place** is what people read when they click on one. With a [public link](sharing.md), visitors get these columns and no others.
 - **With the keyboard**, go to the map with Tab. The arrow keys move it, plus and minus zoom. The arrow button goes through the places one by one. The table button shows all rows, with places in words.
@@ -567,7 +569,7 @@ Only you and administrators see your reports. Administrators see all of them und
 
 ## Export as CSV
 
-**Export as CSV**, above the result, runs the question again and saves the whole result, not only the rows on the screen. If the result on the screen was stored by a schedule, the file has exactly that one, unless it was cut at a limit. Everyone who may open a question may also export it.
+**Export as CSV**, above the result, runs the question again and saves the whole result, not only the rows on the screen. If the result on the screen was stored by a schedule, the file has exactly that one, unless it was cut at a limit. Everyone who may open a question may also export it. The file has the name of the question, or `result` if it was not saved as it is.
 
 - **An export has its own limits**: 1,000,000 rows or 1,000 MB, unless [the server is set differently](configuration.md#all-settings). The time limit of the connection applies too.
 - **Look at the last row.** If it starts with `INCOMPLETE:`, the export reached a limit and rows are missing. If an export fails, you get an error, and normally no file.
