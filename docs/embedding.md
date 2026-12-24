@@ -89,8 +89,8 @@ const page = (customer) => `<!doctype html>
 </script>`;
 
 createServer((request, response) => {
-  const { pathname, searchParams } = new URL(request.url, "http://localhost");
-  const name = searchParams.get("as");
+  const [pathname, query] = request.url.split("?");
+  const name = new URLSearchParams(query).get("as");
   if (pathname === "/sign-in" && Object.hasOwn(customers, name)) {
     const session = randomUUID();
     sessions.set(session, customers[name]);
@@ -136,7 +136,8 @@ It is a [JSON Web Token](https://jwt.io/introduction), so a library in your lang
 | Claims | `exp` | When it ends, at most 600 seconds after `iat` |
 
 - `filters` needs every signed filter, and nothing else. A value that is empty or `null`, or an empty list, is refused: it would show everything. If a customer may see nothing, do not show the frame.
-- `nbf`, `iss`, `sub` and `jti` can be there. Any other claim is refused, so that you notice a mistake.
+- `nbf`, `iss`, `sub` and `jti` can be there. Any other claim is refused, so that you notice a mistake. So is a name that is there twice or in capital letters.
+- The whole token can have at most 8,192 characters. A filter with a list of hundreds of values can reach that. Give the customer a group in your database then, and sign the group.
 - **Visitors can read their token**, but not change it. Do not put a secret into it.
 - If somebody renames a filter in Plotgres, the name in the token stays the same. If somebody deletes a signed filter, the dashboard is not shown until an editor chooses again.
 
@@ -158,7 +159,7 @@ A token ends after a few minutes, and a page can be open for hours. So the page 
 |---|---|
 | Everything | Turn it off in the settings |
 | One site | Delete its key in the settings |
-| One dashboard | Press **Stop showing it** under **Share** |
+| One dashboard | Press **Stop showing it** under **Share**. That is for whoever saved it last, the owner of the dashboard, and administrators |
 | One customer | Do not sign tokens for them any more. Their last one ends after 10 minutes at most |
 
 The first three act within a second, also on what is running. What is on a screen already stays there until the page loads something again.
@@ -173,6 +174,7 @@ The page in the frame never says why, because a customer reads it. **The log of 
 |---|---|
 | Nothing, and the console of the browser names `frame-ancestors` | Your site is not in the list, or embedding is off. With several frames inside of each other, all of the sites have to be in the list |
 | **This cannot be shown** | Something is wrong with the token, the key or the embed. The log has the reason |
+| **This cannot be shown**, but only for customers with many values | The token has more than 8,192 characters. The log says how many |
 | **This has been open for too long** | The token ended and your page sent no other. Or the clock of your server is wrong |
 | A card with **This card cannot be shown now** | The question fails, or the signed value does not fit the type of the filter |
 | A card is missing | A signed filter does not act on it. The dialog under **Share** says which cards these are |

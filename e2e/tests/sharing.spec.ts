@@ -503,6 +503,12 @@ test.describe("inside of a site with signed tokens", () => {
     const site = await portal({ EMBED_KEY_ID: key, EMBED_SECRET: secret, EMBED_ID: embed });
     try {
       await library.send("PUT", "/api/sharing", { enabled: false, embed_origins: [site.origin] });
+      // Any address, also before somebody signed in.
+      await expect(async () => {
+        for (const path of ["//", "/%", "//[", "/?%", "/sign-in?as=toString"]) {
+          expect((await fetch(`${site.origin}${path}`)).status).toBe(401);
+        }
+      }).toPass();
       const visit = async (customer: string) => {
         const context = await browser.newContext({ storageState: signedOut, locale: "en-US", timezoneId: "UTC" });
         const visitor = await context.newPage();

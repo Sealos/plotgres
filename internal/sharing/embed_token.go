@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 
 // The token of an embed. docs/adr/0040 has the rules, and docs/embedding.md tells them to whoever makes one.
 const (
+	// maxEmbedToken is in characters. docs/embedding.md names it.
 	maxEmbedToken = 8 << 10
 	// maxEmbedLife is how long a token can live.
 	maxEmbedLife = 10 * time.Minute
@@ -98,8 +100,11 @@ type openedToken struct {
 
 // openToken reads only which key a token names. The errors of this file are for the log.
 func openToken(token string) (openedToken, error) {
-	if token == "" || len(token) > maxEmbedToken {
-		return openedToken{}, errors.New("there is no token, or it is too long")
+	if token == "" {
+		return openedToken{}, errors.New("there is no token")
+	}
+	if len(token) > maxEmbedToken {
+		return openedToken{}, fmt.Errorf("it has %d characters, and at most %d are accepted", len(token), maxEmbedToken)
 	}
 	signature, err := jose.ParseSignedCompact(token, []jose.SignatureAlgorithm{signingAlgorithm})
 	if err != nil {
@@ -119,13 +124,9 @@ func (t openedToken) verify(key []byte, now time.Time) (embedClaims, error) {
 	if err != nil {
 		return claims, errors.New("the signature does not fit the key")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&claims); err != nil {
+	// It also refuses a name that is there twice, at every level, names in another case, and what comes after the claims.
+	if err := jsonv2.Unmarshal(content, &claims, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return claims, fmt.Errorf("the claims are wrong: %w", err)
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return claims, errors.New("there is something after the claims")
 	}
 	if claims.Issued == nil || claims.Expires == nil {
 		return claims, errors.New("iat and exp are required")
