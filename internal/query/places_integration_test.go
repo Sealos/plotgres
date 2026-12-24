@@ -71,8 +71,7 @@ func TestConvertingPlacesKeepsTheStatement(t *testing.T) {
 	d.exec("CREATE TABLE places (id int, owner text, at "+in+"geometry(Point, 28992))",
 		"INSERT INTO places SELECT i, CASE WHEN i % 2 = 0 THEN 'anna' ELSE 'ben' END, "+in+"ST_SetSRID("+in+"ST_MakePoint(100000 + i, 400000), 28992) FROM generate_series(1, 5000) i",
 		"ALTER TABLE places ENABLE ROW LEVEL SECURITY", "CREATE POLICY own ON places USING (owner = current_setting('plotgres.user', true))",
-		"GRANT SELECT ON places TO "+d.reader,
-		"CREATE SEQUENCE calls", "GRANT USAGE ON calls TO "+d.reader)
+		"GRANT SELECT ON places TO "+d.reader)
 	d.conn.ExposeUserIdentity, d.conn.RowLimit = true, 10
 	m := newManager(t, nil)
 	ask := func(sql string, parameters ...string) (*table, Summary, error) {
@@ -91,10 +90,19 @@ func TestConvertingPlacesKeepsTheStatement(t *testing.T) {
 	}
 
 	// An expression is computed once for each row, although its value is used several times.
-	d.exec("CREATE FUNCTION counted() RETURNS " + in + "geometry LANGUAGE sql STABLE AS $$ SELECT " + in + "ST_SetSRID(" + in + "ST_MakePoint(1, 2), 4326) FROM pg_sleep(0.05) $$")
-	d.conn.StatementTimeout = 1_500_000_000
-	if _, _, err := ask("SELECT counted() FROM generate_series(1, 20)"); err != nil {
-		t.Errorf("a slow expression: %v", err)
+	// This one returns how often it was computed.
+	d.exec("CREATE FUNCTION counted() RETURNS " + in + `geometry LANGUAGE plpgsql STABLE AS $$ BEGIN
+		PERFORM set_config('test.calls', (coalesce(nullif(current_setting('test.calls', true), ''), '0')::int + 1)::text, true);
+		RETURN ` + in + "ST_SetSRID(" + in + `ST_MakePoint(current_setting('test.calls')::int, 2), 4326);
+	END $$`)
+	result, _, err = ask("SELECT counted() FROM generate_series(1, 5)")
+	if err != nil || len(result.rows) != 5 {
+		t.Fatalf("an expression that counts: %v, %v", result.rows, err)
+	}
+	for i, row := range result.rows {
+		if want := fmt.Sprintf(`{"type":"Point","coordinates":[%d,2]}`, i+1); row[0] != want {
+			t.Errorf("row %d is %s, want %s", i+1, row[0], want)
+		}
 	}
 
 	for sql, want := range map[string]struct {
