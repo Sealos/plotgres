@@ -87,8 +87,8 @@ func (in copyInput) fill(ctx context.Context, tx pgx.Tx, id string, next *input,
 	if err != nil {
 		return err
 	}
-	c := copying{ctx: ctx, tx: tx, user: user, copyInput: in, folderID: folderID, left: left, used: usedParameters(ctx, tx, user), copies: map[string]string{}}
-	*next = input{Name: in.Name, Description: original.Description, RefreshSeconds: original.RefreshSeconds, FolderID: in.FolderID, Tags: &original.Tags}
+	c := copying{ctx: ctx, tx: tx, user: user, copyInput: in, folderID: folderID, left: left, copies: map[string]string{}}
+	*next = input{Name: in.Name, Description: original.Description, RefreshSeconds: original.RefreshSeconds, FolderID: in.FolderID, Tags: &original.Tags, keepsMappings: true}
 	next.Tabs = &[]tab{}
 	for _, t := range original.Tabs {
 		*next.Tabs = append(*next.Tabs, tab{Name: t.Name})
@@ -98,7 +98,7 @@ func (in copyInput) fill(ctx context.Context, tx pgx.Tx, id string, next *input,
 			left.Cards++
 			continue
 		}
-		copied, err := c.card(card, original.Filters)
+		copied, err := c.card(card)
 		if err != nil {
 			return err
 		}
@@ -148,7 +148,6 @@ type copying struct {
 	user     server.User
 	folderID *string
 	left     *leftOut
-	used     parametersOf
 	// copies has the identifier of what stands for a question, which can be the same.
 	copies map[string]string
 }
@@ -181,7 +180,7 @@ func (c copying) question(q questions.Question) (string, error) {
 	return id, nil
 }
 
-func (c copying) card(card cardBody, filters []filterBody) (cardInput, error) {
+func (c copying) card(card cardBody) (cardInput, error) {
 	copied := cardInput{Kind: card.Kind, Title: card.Title, Body: card.Body, Format: card.Format, place: card.place}
 	if card.Question == nil {
 		return copied, nil
@@ -193,19 +192,7 @@ func (c copying) card(card cardBody, filters []filterBody) (cardInput, error) {
 	if copied.QuestionID = &id; id != card.Question.ID && textOf(card.Title) == "" {
 		copied.Title = &card.Question.Name // That of the copy says that it is one.
 	}
-	declared, err := c.used(card.Question.ID)
-	if err != nil {
-		return copied, err
-	}
-	copied.Mappings = &[]mapping{}
-	for _, m := range card.Mappings {
-		for _, f := range filters {
-			// One that stopped to fit is left out, as when somebody adds the question to another dashboard.
-			if f.Name == m.Filter && f.checkParameter(card.Question.Name, declared, m.Parameter) == nil {
-				*copied.Mappings = append(*copied.Mappings, m)
-			}
-		}
-	}
+	copied.Mappings = &card.Mappings // Also those that stopped to fit, see input.keepsMappings.
 	return copied, nil
 }
 

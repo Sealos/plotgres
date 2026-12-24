@@ -187,6 +187,8 @@ type input struct {
 
 	// tabs are those after the change, for programs whose cards get places.
 	tabs []tab
+	// keepsMappings is for a copy: a filter that stopped to fit its card goes along, so that the card says it there too.
+	keepsMappings bool
 }
 
 func (in *input) validate() error {

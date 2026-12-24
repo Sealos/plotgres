@@ -316,6 +316,33 @@ func TestCopyOfADashboard(t *testing.T) {
 	s.person("Other", server.RoleEditor).send("POST", "/api/dashboards/"+mine+"/copy", object{"name": "X", "folder_id": library.Personal}).wantError(http.StatusNotFound, "not_found")
 }
 
+// The question of a card can change after a filter was mapped to it. The copy must not show rows that nobody filtered.
+func TestCopyWithAFilterThatDoesNotFit(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	question := a.question(connection, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "D", "tabs": []object{{"name": "One"}}, "filters": []object{filter("city", "text")},
+		"cards": []object{with(cardFor(question), "mappings", feeds("city", "city"))}}).want(http.StatusCreated).decode()
+	for i, change := range [][]any{
+		{"sql", "SELECT coalesce({{town}}::text, 'all')", "parameters", []object{parameter("town", "text")}},
+		{"sql", "SELECT coalesce({{city}}::text, 'all')", "parameters", []object{parameter("city", "integer")}},
+	} {
+		a.admin.send("PUT", "/api/questions/"+question, questionOn(connection, "", append(change, "version", i+1)...)).want(http.StatusOK)
+		for _, withQuestions := range []bool{false, true} {
+			made := a.admin.send("POST", "/api/dashboards/"+board["id"].(string)+"/copy", object{"name": "Copy", "folder_id": library.Top, "with_questions": withQuestions}).want(http.StatusCreated).id()
+			copied := a.admin.send("GET", "/api/dashboards/"+made, nil).want(http.StatusOK).decode()
+			for _, d := range []object{board, copied} {
+				run := runPath(d, cardsOf(d)[0])
+				a.admin.send("POST", run, object{"filters": object{"city": "7"}}).wantError(http.StatusUnprocessableEntity, "filter_outdated")
+				if got := a.admin.rowOf(run, object{}); got != "all" {
+					t.Errorf("without a value: %q", got)
+				}
+			}
+		}
+	}
+}
+
 func TestOwnersWithdrawLinksOfOthers(t *testing.T) {
 	t.Parallel()
 	s := newShop(t)
