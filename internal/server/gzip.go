@@ -60,7 +60,7 @@ func (g *gzipWriter) Write(p []byte) (int, error) {
 
 // storedBlock begins a block of deflate that is not compressed, by RFC 1951.
 func storedBlock(isLast bool, size int) []byte {
-	block := make([]byte, 5, 5+size)
+	block := make([]byte, 5)
 	if isLast {
 		block[0] = 1
 	}
