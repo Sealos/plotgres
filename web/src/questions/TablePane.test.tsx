@@ -29,7 +29,7 @@ const answers: Record<string, unknown> = {
   "/api/dashboards/d1": { filters: [{ id: "f1", name: "town", label: "Town", type: "text", default_value: null }, { id: "f2", name: "days", label: "Days", type: "period", default_value: null }] },
 };
 
-async function show(start: readonly TableColumn[] = []) {
+async function show(start: readonly TableColumn[] = [], shownResult = result) {
   let latest = start;
   const session = testSession();
   vi.spyOn(session.api, "request").mockImplementation((path) => Promise.resolve(answers[path] as never));
@@ -37,7 +37,7 @@ async function show(start: readonly TableColumn[] = []) {
   function Page() {
     const [settings, setSettings] = useState(start);
     latest = settings;
-    return <TablePane result={result} label="Orders" settings={settings} open onChange={setSettings} />;
+    return <TablePane result={shownResult} label="Orders" settings={settings} open onChange={setSettings} />;
   }
   render(
     <SessionContext value={session}>
@@ -69,6 +69,24 @@ it("moves, hides and renames columns", async () => {
   expect(settings().map(({ column, hidden }) => [column, hidden])).toEqual([["total", true], ["city", false], ["day", true]]);
   press("Reset all columns");
   expect(headings()).toEqual(["id", "city", "total", "day"]);
+});
+
+it("hides columns that share a name, all together", async () => {
+  const joined = resultFromColumns(
+    [{ name: "id", type: "integer" }, { name: "city", type: "text" }, { name: "id", type: "integer" }],
+    [["1"], ["Oslo"], ["2"]],
+  );
+  const { headings, settings } = await show([], joined);
+  expect(headings()).toEqual(["id", "city", "id"]);
+  press("Hide 2 columns named id");
+  expect(headings()).toEqual(["city"]);
+  expect(settings()).toEqual([{ ...plainColumn("id"), hidden: true }]);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Hide city" }).disabled).toBe(true);
+  press("Show 2 columns named id");
+  expect(headings()).toEqual(["id", "city", "id"]);
+  expect(settings()).toEqual([]);
+  press("Hide city");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Hide 2 columns named id" }).disabled).toBe(true);
 });
 
 it("formats numbers and dates, and colours values", async () => {

@@ -220,7 +220,7 @@ If a badge says "Rows of an earlier query" or "Rows of earlier values", you chan
 - **Move** a column with its arrows, or drag it. **Hide** it with the eye. If the query gets a new column later, that one follows the column which is before it in the query.
 - **Press the name of a column** for the rest: its heading, its width, how its numbers and dates are written, where it leads, and its colours. While the settings are open, a width that you change in the table is saved too. Otherwise it is only on your screen.
 - **Colours** depend on the value. The first rule that is true counts. "Is less than" and its like compare numbers and dates. If you write only a day, the time of a value does not matter. "Contains" does not distinguish capitals, and "Is" does.
-- **The settings belong to the name of a column.** If you change the name in the SQL, the column loses them, and shows if it was hidden. A question without SQL takes care of that. Two columns with the same name can only be hidden, both together.
+- **The settings belong to the name of a column.** If you change the name in the SQL, the column loses them, and shows if it was hidden. A question without SQL takes care of that. Columns that share a name are one entry in the list, and can only be hidden, all together.
 - **Hiding is not a protection.** Whoever may open the question can still read the column, for example in a CSV file. Visitors with a public link do not get it, unless a link needs its value. The CSV files of reports do not have it.
 
 A single row with up to 6 numbers is shown as large numbers on a dashboard. They have the same settings.

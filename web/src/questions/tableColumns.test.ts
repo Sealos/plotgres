@@ -6,7 +6,7 @@ import { followTable, listed, plainColumn, toSave } from "./tableColumns";
 
 const named = (column: string, changes: Partial<TableColumn> = {}): TableColumn => ({ ...plainColumn(column), ...changes });
 const names = ["a", "b", "c"];
-const saved = (columns: readonly TableColumn[], gone: readonly TableColumn[] = []) => toSave(names, { columns, gone }).map(({ column }) => column);
+const saved = (columns: readonly TableColumn[], gone: readonly TableColumn[] = []) => toSave(names, { columns, shared: [], gone }).map(({ column }) => column);
 
 it("saves only columns with settings, and all of them once one was moved", () => {
   expect(saved([named("a"), named("b"), named("c")])).toEqual([]);
@@ -17,9 +17,17 @@ it("saves only columns with settings, and all of them once one was moved", () =>
 });
 
 it("lists what has a name of its own, and what is gone", () => {
-  const { columns, gone } = listed(["a", "x", "x", ""], [named("x", { hidden: true }), named("old")]);
+  const { columns, shared, gone } = listed(["a", "x", "x", ""], [named("x", { hidden: true }), named("old")]);
   expect(columns.map(({ column }) => column)).toEqual(["a"]);
-  expect(gone.map(({ column }) => column)).toEqual(["x", "old"]);
+  expect(shared).toEqual([named("x", { hidden: true })]);
+  expect(gone.map(({ column }) => column)).toEqual(["old"]);
+});
+
+it("saves a name that several columns have only if it is hidden", () => {
+  const all = listed(["id", "a", "id"], []);
+  expect(all.shared).toEqual([named("id")]);
+  expect(toSave(["id", "a", "id"], all)).toEqual([]);
+  expect(toSave(["id", "a", "id"], { ...all, shared: [named("id", { hidden: true })] })).toEqual([named("id", { hidden: true })]);
 });
 
 it("follows the names of a built question, also in links", () => {

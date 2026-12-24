@@ -72,6 +72,10 @@
   cursor: pointer;
 }
 
+.name:not(button) {
+  cursor: default;
+}
+
 .name > span {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -22,13 +22,13 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
   const id = useId();
   const names = result.columns.map(({ name }) => name);
   const all = listed(names, settings);
-  const { columns, gone } = all;
+  const { columns, shared, gone } = all;
   const [open, setOpen] = useState<string>();
   const [dragged, setDragged] = useState<string>();
   const [over, setOver] = useState<string>();
   const [moved, setMoved] = useState("");
   const described = new Map(result.columns.map((column) => [column.name, column]));
-  const save = (next: readonly TableColumn[]) => { onChange(toSave(names, { columns: next, gone })); };
+  const save = (next: readonly TableColumn[]) => { onChange(toSave(names, { ...all, columns: next })); };
   const change = (next: TableColumn) => { save(columns.map((each) => (each.column === next.column ? next : each))); };
   const nameOf = (each: TableColumn) => {
     const column = described.get(each.column);
@@ -42,7 +42,7 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
       setMoved(`${nameOf(moving)} is number ${String(to + 1)} of ${String(columns.length)}`);
     }
   };
-  const shown = columns.filter(({ hidden }) => !hidden);
+  const shown = [...columns, ...shared].filter(({ hidden }) => !hidden);
   return (
     <form className={styles.settings} aria-label="Columns of the table" onSubmit={(event) => { event.preventDefault(); }}>
       <div className={styles.heading}>Columns</div>
@@ -80,13 +80,7 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
                   setOver(undefined);
                 }}
               >
-                <IconButton
-                  icon={hidden ? "eye-off" : "eye"}
-                  label={hidden ? `Show ${name}` : `Hide ${name}`}
-                  // A table without columns says nothing.
-                  disabled={!hidden && shown.length === 1}
-                  onClick={() => { change({ ...each, hidden: !hidden }); }}
-                />
+                <HideButton name={name} hidden={hidden} isLast={!hidden && shown.length === 1} onClick={() => { change({ ...each, hidden: !hidden }); }} />
                 <button type="button" className={styles.name} data-hidden={hidden || undefined} aria-expanded={isOpen} aria-controls={isOpen ? `${id}-${String(index)}` : undefined} onClick={() => { setOpen(isOpen ? undefined : column); }}>
                   <Icon name={isOpen ? "chevron-down" : "chevron-right"} size={12} />
                   <span>{name}</span>
@@ -102,18 +96,41 @@ export function TableSettings({ result, settings, onChange }: TableSettingsProps
             </li>
           );
         })}
+        {shared.map((each) => {
+          const { column, hidden } = each;
+          const name = `${String(names.filter((other) => other === column).length)} columns named ${column}`;
+          return (
+            <li key={column}>
+              <div className={styles.row}>
+                <HideButton
+                  name={name}
+                  hidden={hidden}
+                  isLast={!hidden && shown.length === 1}
+                  onClick={() => { onChange(toSave(names, { ...all, shared: shared.map((other) => (other === each ? { ...each, hidden: !hidden } : other)) })); }}
+                />
+                <span className={styles.name} data-hidden={hidden || undefined}><span>{name}</span></span>
+              </div>
+            </li>
+          );
+        })}
       </ul>
+      {shared.length > 0 && <p className={styles.hint}>Columns that share a name can only be hidden, all together. Give them different names in the query for the rest.</p>}
       <span role="status" className="visually-hidden">{moved}</span>
       {gone.length > 0 && (
         <div className={styles.group}>
-          <p className={styles.hint}>The result does not have these columns, or has several with one name: {gone.map(({ column }) => column).join(", ")}</p>
-          <div><Button onClick={() => { onChange(toSave(names, { columns, gone: [] })); }}>Forget their settings</Button></div>
+          <p className={styles.hint}>The result does not have these columns: {gone.map(({ column }) => column).join(", ")}</p>
+          <div><Button onClick={() => { onChange(toSave(names, { ...all, gone: [] })); }}>Forget their settings</Button></div>
         </div>
       )}
       {settings.length > 0 && <div><Button variant="quiet" onClick={() => { onChange([]); }}>Reset all columns</Button></div>}
       <p className={styles.hint}>Hiding a column does not protect it: whoever may open the question can still read it. Visitors with a public link do not get it, unless a link needs it.</p>
     </form>
   );
+}
+
+function HideButton({ name, hidden, isLast, onClick }: { name: string; hidden: boolean; isLast: boolean; onClick: () => void }) {
+  // A table without columns says nothing.
+  return <IconButton icon={hidden ? "eye-off" : "eye"} label={hidden ? `Show ${name}` : `Hide ${name}`} disabled={isLast} onClick={onClick} />;
 }
 
 interface ColumnSettingsProps {

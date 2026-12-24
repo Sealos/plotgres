@@ -9,28 +9,36 @@ export const plainColumn = (column: string): TableColumn => ({
 
 const isPlain = (settings: TableColumn) => JSON.stringify(settings) === JSON.stringify(plainColumn(settings.column));
 
-const hasNameOfItsOwn = (names: readonly string[]) => (name: string) => name !== "" && names.filter((other) => other === name).length === 1;
+interface Listed {
+  /** Those with a name of their own, in the order of the table. */
+  columns: readonly TableColumn[];
+  /** One for each name that several columns have. Nobody knows which one is meant, so they can only be hidden, all together. */
+  shared: readonly TableColumn[];
+  /** The settings of columns that the result does not have. */
+  gone: readonly TableColumn[];
+}
 
-/**
- * What the settings are about: each column of the result that has a name of its own, in the order of the table. `gone` are the
- * settings of columns that the result does not have.
- */
-export function listed(names: readonly string[], settings: readonly TableColumn[]): { columns: readonly TableColumn[]; gone: readonly TableColumn[] } {
-  const isNamed = hasNameOfItsOwn(names);
+/** What the settings are about. */
+export function listed(names: readonly string[], settings: readonly TableColumn[]): Listed {
+  const counts = new Map<string, number>();
+  for (const name of names.filter((each) => each !== "")) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
   return {
     columns: inTableOrder(names, settings).flatMap(({ position, settings: own }) => {
       const name = names[position] ?? "";
-      return own !== undefined ? [own] : isNamed(name) ? [plainColumn(name)] : [];
+      return own !== undefined ? [own] : counts.get(name) === 1 ? [plainColumn(name)] : [];
     }),
-    gone: settings.filter(({ column }) => !isNamed(column)),
+    shared: [...counts].flatMap(([name, count]) => (count === 1 ? [] : [settings.find(({ column }) => column === name) ?? plainColumn(name)])),
+    gone: settings.filter(({ column }) => !counts.has(column)),
   };
 }
 
 /** What has to be saved of them: only columns with settings, unless some were moved. So a query can get other columns later. */
-export function toSave(names: readonly string[], { columns, gone }: ReturnType<typeof listed>): readonly TableColumn[] {
+export function toSave(names: readonly string[], { columns, shared, gone }: Listed): readonly TableColumn[] {
   const changed = columns.filter((each) => !isPlain(each));
   const orderOf = (settings: readonly TableColumn[]) => listed(names, settings).columns.map(({ column }) => column).join("\0");
-  return [...(orderOf(changed) === orderOf(columns) ? changed : columns), ...gone];
+  return [...(orderOf(changed) === orderOf(columns) ? changed : columns), ...shared.filter((each) => !isPlain(each)), ...gone];
 }
 
 /** Without what only answers of the server have, to compare and to send them. */

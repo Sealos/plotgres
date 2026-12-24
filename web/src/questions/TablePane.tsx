@@ -24,11 +24,11 @@ interface TablePaneProps {
 export function TablePane({ result, label, settings, open, onChange, onSort, canSort }: TablePaneProps) {
   const names = result.columns.map(({ name }) => name);
   const setWidth = ({ name }: ResultColumn, width: number) => {
-    const { columns, gone } = listed(names, settings);
+    const { columns, ...others } = listed(names, settings);
     if (!columns.some(({ column }) => column === name)) {
       return false; // Several columns have this name, so nothing can be saved about it.
     }
-    onChange(toSave(names, { columns: columns.map((each) => (each.column === name ? { ...plainColumn(name), ...each, width } : each)), gone }));
+    onChange(toSave(names, { columns: columns.map((each) => (each.column === name ? { ...plainColumn(name), ...each, width } : each)), ...others }));
     return true;
   };
   return (
