@@ -286,7 +286,7 @@ function ConnectionChoice({ connection, choices, onChange }: { connection: Impor
         hint={`${connection.database} at ${connection.address}${chosen.action === "use" && chosen.connection_id === connection.connection_id ? `. Access to this connection for everyone: ${accessNames[connection.default_access]}` : ""}`}
         error={connection.problem === undefined || chosen.action !== "create" ? undefined : `This cannot be created: ${connection.problem} Use another one, or leave it out.`}
       />
-      <Notes notes={chosen.action === "create" ? connection.notes : []} />
+      <Notes notes={chosen.action === connection.action && chosen.connection_id === (connection.connection_id ?? "") ? connection.notes : []} />
     </div>
   );
 }

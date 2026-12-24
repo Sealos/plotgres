@@ -60,6 +60,12 @@ func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID str
 	}
 	for _, id := range p.order {
 		r := p.of[id]
+		if r.instead != "" {
+			_, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET external_id = $3 WHERE source_id = $1 AND kind = 'question' AND external_id = $2", sourceID, r.instead, r.ID)
+			if err != nil {
+				return fmt.Errorf("remember a question by its new name: %w", err)
+			}
+		}
 		folder, err := place(library.Question, r)
 		if err != nil {
 			return err

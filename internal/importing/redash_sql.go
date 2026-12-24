@@ -2,6 +2,7 @@ package importing
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -63,9 +64,15 @@ func (p rdParameter) quotes() bool {
 // convertSQL writes the query of Redash for Plotgres. Redash puts the text of a value into the SQL, and Plotgres gives it to
 // PostgreSQL apart from the SQL. So the quotes around it go.
 func (q *rdQuestion) convertSQL() error {
+	if len(q.query.Query) > maxBytesOfSQL {
+		return errors.New("it is too long")
+	}
 	pieces, err := split(q.query.Query, false)
 	if err != nil {
 		return err
+	}
+	if len(pieces) > 2*maxTags {
+		return errors.New("it uses parameters in too many places")
 	}
 	given, inputs := newNames(), map[string]*rdInput{}
 	order := []*rdInput{}

@@ -3,18 +3,26 @@ package importing
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
+	"github.com/Sealos/plotgres/internal/server"
 )
 
 // replay converts the answers of a product that TestLive recorded.
-func replay(t *testing.T, product Product, name string) *found {
+func replay(t *testing.T, product Product, name string, change ...func(map[string]json.RawMessage)) *found {
 	t.Helper()
 	encoded, err := os.ReadFile("testdata/" + name + ".json")
 	if err != nil {
@@ -23,6 +31,9 @@ func replay(t *testing.T, product Product, name string) *found {
 	answers := &recorded{}
 	if err := json.Unmarshal(encoded, &answers.Answers); err != nil {
 		t.Fatal(err)
+	}
+	for _, f := range change {
+		f(answers.Answers)
 	}
 	f, err := readFrom(t.Context(), product, answers)
 	if err != nil {
@@ -409,4 +420,71 @@ func TestTwoFiltersOnOneParameter(t *testing.T) {
 		t.Errorf("the filters are %+v", d.Filters)
 	}
 	d.says(t, "the filter a acts on the same there")
+}
+
+// Metabase compares as the filter of the dashboard says, also with a field filter of another kind.
+func TestFiltersThatCompareInAnotherWay(t *testing.T) {
+	for _, widget := range []string{"string/!=", "string/contains", "number/>="} {
+		f := replay(t, Metabase, "metabase-66", func(answers map[string]json.RawMessage) {
+			var d map[string]any
+			if err := json.Unmarshal(answers["/api/dashboard/1"], &d); err != nil {
+				t.Fatal(err)
+			}
+			d["parameters"].([]any)[1].(map[string]any)["type"] = widget
+			answers["/api/dashboard/1"], _ = json.Marshal(d)
+		})
+		d := f.Dashboards[0]
+		d.says(t, "compares in another way")
+		if slices.ContainsFunc(d.Filters, func(p parameters.Parameter) bool { return p.Name == "country" }) {
+			t.Errorf("%s is connected to a condition that says =", widget)
+		}
+	}
+}
+
+// Each snippet has the next one ten times, which would be ten thousand million in the end.
+func TestSnippetsThatGrow(t *testing.T) {
+	for _, last := range []string{"", "x"} {
+		r := &mbReader{databases: map[int]mbDatabase{1: {Engine: "postgres"}}, open: map[string]bool{"root": true}, snippets: map[string]string{"s9": last}}
+		for i := range 9 {
+			r.snippets["s"+strconv.Itoa(i)] = strings.Repeat("{{snippet: s"+strconv.Itoa(i+1)+"}} ", 10)
+		}
+		card := &mbCard{ID: 1, Name: "Large", DatabaseID: 1, Query: json.RawMessage(`{"native": {"query": "SELECT {{snippet: s0}}"}}`)}
+		q, err := r.question(t.Context(), card, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Why == nil {
+			t.Fatal("it was converted")
+		}
+		q.says(t, "too long")
+	}
+}
+
+func TestReadingEndsInTime(t *testing.T) {
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/session/properties":
+			_, _ = io.WriteString(w, `{"version": {"tag": "v0.66.3"}}`)
+		case "/api/dashboard":
+			_, _ = io.WriteString(w, `[{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}]`)
+		case "/api/collection", "/api/card", "/api/native-query-snippet":
+			_, _ = io.WriteString(w, "[]")
+		case "/api/collection/graph", "/api/database":
+			_, _ = io.WriteString(w, "{}")
+		default:
+			<-release
+		}
+	}))
+	defer slow.Close()
+	defer close(release)
+	from := newSource(Metabase, slow.URL, config.NewSecret([]byte("key")), func(ctx context.Context, host string, port uint16) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(int(port))))
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	_, err := from.readAll(ctx)
+	if known := new(server.APIError); !errors.As(err, &known) || known.Code != "source_too_slow" {
+		t.Errorf("the error is %v", err)
+	}
 }

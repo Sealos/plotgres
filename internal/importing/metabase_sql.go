@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Sealos/plotgres/internal/parameters"
+	"github.com/Sealos/plotgres/internal/questions"
 )
 
 // mbConverter makes the SQL of Plotgres from that of one question of Metabase.
@@ -23,7 +24,14 @@ type mbConverter struct {
 	inside []int
 	// settings are those that the question itself has for its tags, by the name of the tag.
 	settings map[string]mbParameter
+	// tags counts those that were replaced, also in snippets and other questions.
+	tags int
 }
+
+// maxTags and maxBytesOfSQL are more than Plotgres accepts in one question. Snippets in snippets can grow without an end.
+const maxTags, maxBytesOfSQL = 2000, 4 * questions.MaxSQLLength
+
+var errTooLong = because("Its SQL is too long, with everything that is put into it.", "")
 
 // text is SQL that is being written. In an optional part, it is apart until that is complete.
 type text struct {
@@ -75,11 +83,23 @@ func (c *mbConverter) finish(sql string) string {
 }
 
 func (c *mbConverter) write(ctx context.Context, out *text, sql string, tags map[string]mbTag) error {
+	if len(sql) > maxBytesOfSQL {
+		return errTooLong
+	}
 	pieces, err := split(sql, true)
 	if err != nil {
 		return because("Plotgres cannot convert its SQL, because "+err.Error()+".", "Copy the SQL by hand.")
 	}
 	for _, p := range pieces {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if p.kind == tag || p.kind == quoted {
+			c.tags += max(1, len(p.parts))
+		}
+		if c.tags > maxTags || out.to().Len() > maxBytesOfSQL {
+			return errTooLong
+		}
 		switch p.kind {
 		case code:
 			out.add(p.text)
@@ -352,6 +372,7 @@ func (c *mbConverter) condition(ctx context.Context, out *text, t mbTag) error {
 	if err != nil {
 		return err
 	}
+	c.question.compares[t.Name] = operatorOf(t.Widget)
 	column := field.sql()
 	if t.Alias != "" {
 		column = t.Alias
@@ -443,6 +464,21 @@ func (c *mbConverter) filter(original, key, label, widget, column string, field 
 		return one("COLUMN = ANY(VALUE)")
 	}
 	return condition{}, because(fmt.Sprintf("The filter %q is of the kind %q, which Plotgres does not know.", cut(original, 60), cut(widget, 40)), "Copy the SQL by hand.")
+}
+
+// operatorOf returns how a kind of filter compares. Kinds with the same one give the same rows for the same value.
+func operatorOf(widget string) string {
+	group, operator, _ := strings.Cut(widget, "/")
+	switch group {
+	case "date": // A period can also be one day.
+		if operator == "single" {
+			return "day"
+		}
+		return "period"
+	case "string", "number", "boolean":
+		return operator
+	}
+	return "=" // Such as id, category and location/city.
 }
 
 // between needs two parameters, because Plotgres has no range of numbers.

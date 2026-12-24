@@ -63,7 +63,7 @@ function Item({ row: { kind, item }, choices, onChange }: { row: Row; choices: C
       onChange?.({ ...choices, [name]: has(list) ? list.filter((other) => other.kind !== kind || other.id !== item.id) : [...list, key] });
     }
   };
-  const isChanged = item.action === "changed_here" || item.action === "deleted_here" || has(choices?.overwrite);
+  const isChanged = item.action === "changed_here" || item.action === "deleted_here" || item.action === "closed_there" || has(choices?.overwrite);
   const canLeaveOut = item.action === "create" || item.action === "update" || item.action === "left_out";
   return (
     <li className={styles.item}>
@@ -84,7 +84,7 @@ function Item({ row: { kind, item }, choices, onChange }: { row: Row; choices: C
           {isChanged && (
             <label>
               <input type="checkbox" checked={has(choices?.overwrite)} onChange={() => { change("overwrite"); }} />{" "}
-              {item.local_id === undefined ? "Import it again" : "Take it from there, and lose what was changed here"}
+              {item.local_id === undefined ? "Import it again" : item.action === "closed_there" ? "Update it, so that others see what is new" : "Take it from there, and lose what was changed here"}
               <span className="visually-hidden">: {item.name}</span>
             </label>
           )}

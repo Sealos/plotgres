@@ -142,7 +142,7 @@ func (s *Service) read(r *http.Request, in *input) (*found, error) {
 	}
 	in.Address = address
 	if in.FolderID == "" {
-		in.FolderID = library.Top
+		in.FolderID = library.Personal // Nothing is shared by accident.
 	}
 	in.Key = strings.TrimSpace(in.Key)
 	if in.Key == "" || len(in.Key) > 1000 || strings.ContainsFunc(in.Key, func(c rune) bool { return c <= ' ' || c > '~' }) {
@@ -164,7 +164,7 @@ func (s *Service) read(r *http.Request, in *input) (*found, error) {
 	defer cancel()
 	from := newSource(in.Product, address, config.NewSecret([]byte(in.Key)), s.dial)
 	defer from.close()
-	f, err := readFrom(ctx, in.Product, from)
+	f, err := from.readAll(ctx)
 	if err != nil {
 		return nil, err
 	}

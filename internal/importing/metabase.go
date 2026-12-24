@@ -150,6 +150,8 @@ type mbQuestion struct {
 	card *mbCard
 	// inputs has the name of the parameter for a target, see targetOf.
 	inputs map[string]string
+	// compares has how the field filter of a tag compares, see operatorOf.
+	compares map[string]string
 }
 
 const maxQuestions, maxDashboards = 5000, 1000
@@ -350,7 +352,7 @@ func (r *mbReader) place(i *item, collectionID *int) {
 
 // question converts a card. wanted are the columns on which filters of dashboards act.
 func (r *mbReader) question(ctx context.Context, c *mbCard, wanted []fieldTarget) (*mbQuestion, error) {
-	q := &mbQuestion{card: c, inputs: map[string]string{}, foundQuestion: &foundQuestion{
+	q := &mbQuestion{card: c, inputs: map[string]string{}, compares: map[string]string{}, foundQuestion: &foundQuestion{
 		item: item{ID: strconv.Itoa(c.ID), Name: c.Name, Description: c.Description}, ConnectionID: strconv.Itoa(c.DatabaseID),
 	}}
 	r.place(&q.item, c.CollectionID)

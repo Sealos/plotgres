@@ -86,6 +86,23 @@ func (o *other) replace(name, before, after string) {
 	o.answers[name] = json.RawMessage(changed)
 }
 
+// edit changes the object in one of the answers.
+func (o *other) edit(name string, change func(object)) {
+	o.t.Helper()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var answer object
+	if err := json.Unmarshal(o.answers[name], &answer); err != nil {
+		o.t.Fatal(err)
+	}
+	change(answer)
+	encoded, err := json.Marshal(answer)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	o.answers[name] = encoded
+}
+
 func (o *other) body(changes object) object {
 	body := object{"product": o.product, "address": o.URL, "key": importKey, "folder_id": library.Personal}
 	for name, value := range changes {
@@ -484,5 +501,105 @@ func TestImportMeetsWhatIsPrivate(t *testing.T) {
 		if source := one.(object); source["product"] == "metabase" {
 			a.admin.send("POST", "/api/imports/preview", n.body(object{"same_as": source["id"]})).wantError(http.StatusConflict, "other_installation")
 		}
+	}
+}
+
+// A chart that takes the place of the table of a query stays the question that the table became.
+func TestImportKeepsAQuestionThatGetsAChart(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	const name = "Customers with a name"
+	first := itemOf(t, o.run(a.admin, nil), "questions", name)
+	before := a.counts()
+	o.edit("/api/queries/3", func(q object) {
+		q["visualizations"] = append(q["visualizations"].([]any), object{"id": 900, "type": "CHART", "name": "Bars",
+			"options": object{"globalSeriesType": "column", "columnMapping": object{"country": "x", "id": "y"}}})
+	})
+	report := o.run(a.admin, nil)
+	second := itemOf(t, report, "questions", name)
+	if second["action"] != "update" || second["local_id"] != first["local_id"] || a.counts() != before {
+		t.Errorf("it became %v, and %s became %s", second, before, a.counts())
+	}
+	if kind := a.admin.send("GET", "/api/questions/"+first["local_id"].(string), nil).decode()["visualization"].(object)["type"]; kind != "bar" {
+		t.Errorf("it is drawn as %v", kind)
+	}
+	wantAction(t, o.run(a.admin, nil), "questions", name, "unchanged")
+}
+
+func TestImportWithoutAFolderIsPrivate(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	body := o.body(nil)
+	delete(body, "folder_id")
+	body["plan"] = a.admin.send("POST", "/api/imports/preview", body).want(http.StatusOK).decode()["plan"]
+	for _, item := range a.admin.send("POST", "/api/imports", body).want(http.StatusOK).decode()["dashboards"].([]any) {
+		if item.(object)["private"] != true {
+			t.Errorf("others see %v", item.(object)["name"])
+		}
+	}
+}
+
+// What was closed there after the import does not reach those who see it here.
+func TestImportBringsNothingPrivateIntoWhatIsShared(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	team := object{"folder_id": library.Top}
+	id := itemOf(t, o.run(a.admin, team), "questions", "Total")["local_id"].(string)
+	sql := func() string { return a.admin.send("GET", "/api/questions/"+id, nil).decode()["sql"].(string) }
+	o.edit("/api/queries/4", func(q object) { q["is_draft"], q["query"] = true, "SELECT 'secret' AS total" })
+	o.edit("/api/dashboards/1", func(d object) { d["is_draft"], d["name"] = true, "Secret plans" })
+	report := o.run(a.admin, team)
+	wantAction(t, report, "questions", "Total", "closed_there")
+	wantAction(t, report, "dashboards", "Secret plans", "closed_there")
+	if strings.Contains(sql(), "secret") {
+		t.Error("others see what is a draft there")
+	}
+	o.run(a.admin, object{"folder_id": library.Top, "overwrite": []object{{"kind": "question", "id": itemOf(t, report, "questions", "Total")["id"]}}})
+	if !strings.Contains(sql(), "secret") {
+		t.Error("the person chose to update it")
+	}
+}
+
+func TestImportSharesNothingOfAnotherAdministrator(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	first := o.run(a.admin, nil)
+	second := a.person("Second", server.RoleAdministrator)
+	o.run(second, object{"folder_id": library.Top})
+	for _, list := range []string{"questions", "dashboards"} {
+		for name := range actions(first, list) {
+			id := itemOf(t, first, list, name)["local_id"]
+			if id == nil {
+				continue
+			}
+			if got := a.admin.send("GET", "/api/"+list+"/"+id.(string), nil).decode(); got["folder_id"] != library.Personal {
+				t.Errorf("%s of the first administrator was shared", name)
+			}
+		}
+	}
+	if itemOf(t, o.run(a.admin, object{"folder_id": library.Top}), "questions", "Total")["moves"] != true {
+		t.Error("the first administrator cannot share it")
+	}
+}
+
+func TestImportSaysWhatOthersDoNotGet(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	o.edit("/api/queries/1", func(q object) { q["is_draft"] = true })
+	report := o.preview(a.admin, object{"folder_id": library.Top})
+	if notes := fmt.Sprint(itemOf(t, report, "questions", "Revenue by day")["notes"]); !strings.Contains(notes, "Others do not get the list of values of State") {
+		t.Errorf("the notes are %s", notes)
+	}
+
+	m := newOther(t, "metabase-66")
+	m.edit("/api/session/properties", func(p object) { p["report-timezone"] = "Europe/Rome" })
+	report = m.preview(a.admin, object{"connections": []object{{"id": "1", "action": "use", "connection_id": a.connection()}}})
+	if notes := fmt.Sprint(report["connections"]); !strings.Contains(notes, "Europe/Rome") || !strings.Contains(notes, "Weeks begin on sunday") {
+		t.Errorf("the connection says %s", notes)
 	}
 }

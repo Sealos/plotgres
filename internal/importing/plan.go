@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -24,7 +25,7 @@ import (
 // Action is what the import does with something.
 type Action string
 
-// The actions. The last five change nothing.
+// The actions. Those after Use change nothing.
 const (
 	Create     Action = "create"
 	Update     Action = "update"
@@ -34,6 +35,8 @@ const (
 	ArchivedIn Action = "archived_here"
 	DeletedIn  Action = "deleted_here"
 	LeftOut    Action = "left_out"
+	// ClosedThere is for what others see here, and not everybody may see there any more.
+	ClosedThere Action = "closed_there"
 	// Impossible is for what is skipped.
 	Impossible Action = "none"
 )
@@ -103,13 +106,18 @@ type itemReport struct {
 	hash  []byte
 	// reconnected is whether the person chose another connection than the one that it has here.
 	reconnected bool
+	// instead is the identifier under which an earlier import remembered it, if that is another one.
+	instead string
+	kind    library.Kind
+	// closed is whether not everybody may see it there.
+	closed bool
 }
 
 func (r *itemReport) writes() bool { return r.Action == Create || r.Action == Update }
 
 // exists is whether it is in Plotgres after the import, and not in the archive.
 func (r *itemReport) exists() bool {
-	return r.writes() || r.Action == Unchanged || r.Action == ChangedIn || (r.Action == LeftOut || r.Action == Impossible) && r.local.isThere()
+	return r.writes() || r.Action == Unchanged || r.Action == ChangedIn || r.Action == ClosedThere || (r.Action == LeftOut || r.Action == Impossible) && r.local.isThere()
 }
 
 // Report is what a dry run and an import say.
@@ -215,6 +223,7 @@ type connectionHere struct {
 	ID, Name, Host, Database, Username string
 	Port                               int
 	DefaultAccess                      access.Level
+	TimeZone, FirstWeekday             string
 }
 
 func hashOf(parts ...any) []byte {
@@ -245,18 +254,25 @@ func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, 
 	if err := decideConnections(ctx, tx, p, f, local); err != nil {
 		return nil, err
 	}
+	present := map[string]bool{}
+	for _, q := range f.Questions {
+		present[q.ID] = true
+	}
 	for _, q := range f.Questions {
 		copied := *q
 		copied.Notes, copied.Parameters = slices.Clone(q.Notes), slices.Clone(q.Parameters)
 		copied.clean()
 		p.questions[q.ID] = &copied
 		p.unread[q.ID] = q.Why != nil
-		p.decideQuestion(&copied, local.items[library.Question][q.ID])
+		before, instead := remembered(q, local.items[library.Question], present)
+		p.decideQuestion(&copied, before)
+		p.of[q.ID].instead = instead
 	}
 	p.settleLists()
 	for _, r := range p.Questions {
 		p.finishQuestion(r)
 	}
+	p.noteHiddenLists()
 	fits, err := parametersHere(ctx, tx, p)
 	if err != nil {
 		return nil, err
@@ -272,6 +288,21 @@ func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, 
 	return p, nil
 }
 
+// remembered returns what an earlier import made of a question. A new one of a query takes the place of one that is gone
+// there, such as a chart that of the table, so that nothing is there twice. instead is then the identifier of that one.
+func remembered(q *foundQuestion, items map[string]localItem, present map[string]bool) (l localItem, instead string) {
+	if l, ok := items[q.ID]; ok || q.Origin == "" {
+		return l, ""
+	}
+	for _, id := range slices.Sorted(maps.Keys(items)) {
+		if strings.HasPrefix(id, q.Origin+"/") && !present[id] {
+			present[id] = true // Only one can have it.
+			return items[id], id
+		}
+	}
+	return localItem{}, ""
+}
+
 // fingerprint covers what the report says, what is written, and from which versions it began.
 func (p *plan) fingerprint() string {
 	parts := []any{p.Report, p.in.FolderID}
@@ -280,7 +311,7 @@ func (p *plan) fingerprint() string {
 	}
 	for _, list := range [][]*itemReport{p.Questions, p.Dashboards} {
 		for _, r := range list {
-			parts = append(parts, r.hash, r.local.version, r.reconnected)
+			parts = append(parts, r.hash, r.local.version, r.reconnected, r.instead)
 		}
 	}
 	return hex.EncodeToString(hashOf(parts...))
@@ -290,7 +321,7 @@ func (p *plan) fingerprint() string {
 const maxNewPlaces = 15
 
 func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local localState) error {
-	rows, _ := tx.Query(ctx, "SELECT id::text, name, host, database, username, port, default_access FROM plotgres.connections ORDER BY created_at, id")
+	rows, _ := tx.Query(ctx, "SELECT id::text, name, host, database, username, port, default_access, time_zone, first_weekday FROM plotgres.connections ORDER BY created_at, id")
 	here, err := pgx.CollectRows(rows, pgx.RowToStructByPos[connectionHere])
 	if err != nil {
 		return fmt.Errorf("list connections: %w", err)
@@ -329,8 +360,14 @@ func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local 
 			}
 			r.ConnectionID, r.ConnectionName, r.DefaultAccess = id, here[i].Name, here[i].DefaultAccess
 			r.Notes = []note{} // They are about a new one.
+			if zone := here[i].TimeZone; c.TimeZone != "" && c.TimeZone != zone {
+				r.Notes = append(r.Notes, note{fmt.Sprintf("Days begin in the time zone %s there, and in %s with this connection. Numbers for days and periods can differ.", cut(oneLine(c.TimeZone), 60), zone), "Change the time zone of the connection, or make a new one."})
+			}
+			if first := c.draft.FirstWeekday; first != "" && first != here[i].FirstWeekday {
+				r.Notes = append(r.Notes, note{fmt.Sprintf("Weeks begin on %s there, and on %s with this connection.", first, here[i].FirstWeekday), "Change it in the connection, or make a new one."})
+			}
 		case LeftOut:
-		case Update, Unchanged, ChangedIn, ArchivedIn, DeletedIn, Impossible:
+		case Update, Unchanged, ChangedIn, ArchivedIn, DeletedIn, ClosedThere, Impossible:
 			fallthrough
 		default:
 			return server.Invalid("invalid_action", "A connection can be created, used or left out.")
@@ -343,6 +380,7 @@ func decideConnections(ctx context.Context, tx pgx.Tx, p *plan, f *found, local 
 func (p *plan) decideItem(r *itemReport, kind library.Kind) {
 	named := reference{kind, r.ID}
 	again := slices.Contains(p.in.Overwrite, named)
+	r.kind = kind
 	same := slices.Equal(r.local.hash, r.hash) && !r.reconnected
 	switch l := r.local; {
 	case r.Result == Skipped:
@@ -371,16 +409,22 @@ func (p *plan) decideItem(r *itemReport, kind library.Kind) {
 
 // decidePrivacy says who sees something afterwards. reason is why it cannot be shared, or empty.
 func (p *plan) decidePrivacy(r *itemReport, reason string) {
+	if r.Action == Update && r.closed && !r.local.private && !slices.Contains(p.in.Overwrite, reference{r.kind, r.ID}) {
+		r.Action = ClosedThere
+	}
 	team := p.in.FolderID != library.Personal && reason == ""
 	r.PrivateReason = reason
 	if r.Action == Create {
 		r.Private = !team
 		return
 	}
-	r.Moves = team && r.exists() && r.Action != LeftOut && r.Action != Impossible && r.local.private && r.local.wasPrivate
+	r.Moves = team && r.exists() && r.Action != LeftOut && r.Action != Impossible && r.local.private && r.local.wasPrivate && r.local.ownerID == p.userID
 	r.Private = r.local.private && !r.Moves
-	if !r.Private {
+	switch {
+	case !r.Private:
 		r.PrivateReason = ""
+	case r.local.ownerID != p.userID:
+		r.PrivateReason = "It belongs to another administrator, who can share it."
 	}
 }
 
@@ -393,7 +437,7 @@ func (p *plan) connection(id string) *connectionReport {
 }
 
 func newReport(i *item, l localItem) *itemReport {
-	return &itemReport{ID: i.ID, Name: i.Name, Folder: i.Folder, local: l}
+	return &itemReport{ID: i.ID, Name: i.Name, Folder: i.Folder, local: l, closed: i.Private != ""}
 }
 
 // decideQuestion comes before the lists of values are settled, which depend on other questions.
@@ -478,6 +522,21 @@ func ownerOf(r *itemReport, userID string) string {
 		return r.local.ownerID
 	}
 	return userID
+}
+
+// noteHiddenLists comes once it is known what is private.
+func (p *plan) noteHiddenLists() {
+	for _, r := range p.Questions {
+		q := p.questions[r.ID]
+		for _, declared := range q.Parameters {
+			list := declared.Choices
+			if r.Private || !r.writes() && !r.Moves || list == nil || list.From != parameters.FromQuestion || !p.of[list.QuestionID].Private {
+				continue
+			}
+			q.approximate(fmt.Sprintf("Others do not get the list of values of %s, because the question %q is private.", labelOf(declared), p.of[list.QuestionID].Name), "Share that question too.")
+			r.Result, r.Notes = q.result(), notesOf(&q.item)
+		}
+	}
 }
 
 func notesOf(i *item) []note {

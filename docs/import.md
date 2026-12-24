@@ -37,6 +37,9 @@ You can import as often as you want. Nothing is there twice.
 - What changed only there is updated.
 - What somebody changed here stays, unless you choose in the report to take it from there again.
 - What somebody deleted here stays deleted.
+- What others see here, and not everybody may see there any more, is only updated if you choose it.
+- A chart that takes the place of a table or of another chart of the same query in Redash updates that question.
+- What another administrator imported for themself stays theirs until they share it.
 - What was deleted there stays here.
 
 If the other product got a new address, choose the earlier installation in the form, enter the new address and say that it is the same installation. Otherwise Redash counts as another installation.
@@ -73,6 +76,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 - *Tabs*: one below the other, with their names.
 - *What happens after a click, colours of cells, formats of columns in tables, frames with other sites*: left out.
 - *Columns that are hidden in a table*: shown. **Look at these before you share them.**
+- *A filter of a dashboard that compares in another way than the field filter in the SQL*, such as "is not" with one for "is": it is not connected.
 - *Ranges of numbers as a filter*: two parameters, which you connect with filters yourself.
 - *Explorations by clicking, X-rays, and several databases other than PostgreSQL*: nothing.
 

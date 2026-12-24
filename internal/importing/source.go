@@ -188,7 +188,7 @@ func (s *source) explain(ctx context.Context, err error) error {
 	case errors.As(err, new(*tls.CertificateVerificationError)):
 		return sourceError("source_certificate", "The certificate of this address is not valid, or comes from an authority that Plotgres does not know.")
 	case errors.Is(err, context.DeadlineExceeded), isTimeout(err):
-		return sourceError("source_too_slow", "%s did not answer in time.", s.product.name())
+		return s.tooSlow()
 	}
 	return sourceError("source_unreachable", "Plotgres cannot read from this address. Look whether it begins with http:// or with https://.")
 }
@@ -236,4 +236,17 @@ func each(ctx context.Context, count int, f func(ctx context.Context, i int) err
 	}
 	wg.Wait()
 	return context.Cause(ctx)
+}
+
+// readAll reads and converts everything. Once there is no time left, it says so.
+func (s *source) readAll(ctx context.Context) (*found, error) {
+	f, err := readFrom(ctx, s.product, s)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, s.tooSlow()
+	}
+	return f, err
+}
+
+func (s *source) tooSlow() error {
+	return sourceError("source_too_slow", "%s did not answer in time.", s.product.name())
 }

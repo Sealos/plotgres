@@ -32,7 +32,7 @@ export interface ImportedConnection {
   notes: readonly Note[];
 }
 
-export type ItemAction = "create" | "update" | "unchanged" | "changed_here" | "archived_here" | "deleted_here" | "left_out" | "none";
+export type ItemAction = "create" | "update" | "unchanged" | "changed_here" | "archived_here" | "deleted_here" | "left_out" | "closed_there" | "none";
 
 export interface ImportedItem {
   id: string;
@@ -81,6 +81,7 @@ const plans: Record<ItemAction, string> = {
   archived_here: "Stays in the archive",
   deleted_here: "Stays deleted, because somebody deleted it here",
   left_out: "Left out",
+  closed_there: "Stays as it is: it changed there, and not everybody may see it there any more, but others see it here",
   none: "Not imported",
 };
 

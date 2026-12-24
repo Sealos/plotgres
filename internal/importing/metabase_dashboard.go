@@ -113,6 +113,11 @@ func (r *mbReader) candidate(p mbParameter, cards []mbDashcard, places map[int]i
 			if !ok || t.parameter == "" {
 				t.missing = "it is not clear where it comes into the SQL"
 			}
+			// Metabase compares as the filter of the dashboard says, and the SQL here as that of the question.
+			own, isFilter := q.compares[tagName]
+			if wanted := operatorOf(p.Type); isFilter && own != wanted && (own != "period" || wanted != "day") {
+				t.missing = "it compares in another way there than the SQL of the question"
+			}
 			next.targets = append(next.targets, t)
 		}
 	}

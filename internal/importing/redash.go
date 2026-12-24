@@ -293,7 +293,7 @@ func (r *rdReader) convert(q *rdQuery, used map[int]bool) []*rdQuestion {
 	for i, v := range kept {
 		one := &rdQuestion{query: q, inputs: map[string]string{}, foundQuestion: &foundQuestion{
 			item:         item{ID: strconv.Itoa(q.ID) + "/" + strconv.Itoa(v.ID), Name: q.Name, Description: q.Description, Tags: slices.Clone(q.Tags)},
-			ConnectionID: strconv.Itoa(q.SourceID),
+			ConnectionID: strconv.Itoa(q.SourceID), Origin: strconv.Itoa(q.ID),
 		}}
 		if q.IsDraft {
 			one.Private = "It is a draft in Redash."

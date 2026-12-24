@@ -114,7 +114,9 @@ type foundConnection struct {
 type foundQuestion struct {
 	item
 	ConnectionID string
-	SQL          string
+	// Origin is the query, if one can become several questions. When one of these is gone there, a new one takes its place.
+	Origin string
+	SQL    string
 	// Parameters can have a list from another question. Its QuestionID is then the one there.
 	Parameters    []parameters.Parameter
 	Visualization questions.Visualization
