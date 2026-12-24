@@ -6,8 +6,9 @@ import { holdFocus } from "../app/late";
 import { PageSection } from "../app/PageSection";
 import { TimeAgo } from "../app/TimeAgo";
 import { goTo, rememberStart } from "../session/goTo";
+import { OwnProof, proofErrorFields, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, ListTable, PasswordField, requireFields, textOf, useToast } from "../ui";
+import { Button, Dialog, Form, type FormErrors, ListTable, requireFields, textOf, useToast } from "../ui";
 import { identityName } from "./identityName";
 import styles from "./ProviderSection.module.css";
 
@@ -83,26 +84,26 @@ export function ProviderSection({ signIn, onChanged }: { signIn: OwnSignIn; onCh
         </div>
       )}
       <Dialog open={adding !== undefined} title={`Connect ${adding?.name ?? ""}`} onClose={() => { setAdding(undefined); }}>
-        {adding !== undefined && <ConnectForm provider={adding} />}
+        {adding !== undefined && <ConnectForm provider={adding} needsCode={(signIn.second_factor?.since ?? null) !== null} />}
       </Dialog>
     </PageSection>
   );
 }
 
 /** Asks for the password, so that nobody can add a way in for themselves at an open browser. */
-function ConnectForm({ provider: { id, name } }: { provider: SignInProvider }) {
-  const { api, user } = useSession();
+function ConnectForm({ provider: { id, name }, needsCode }: { provider: SignInProvider; needsCode: boolean }) {
+  const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
-  async function start(password: string) {
+  async function start(proof: { password: string; code?: string }) {
     setPending(true);
     try {
-      const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, { method: "POST", body: { password } });
+      const { url } = await api.request<{ url: string }>(`/api/account/identities/${id}`, { method: "POST", body: proof });
       rememberStart("/account");
       goTo(url);
     } catch (error) {
-      setErrors(toFormErrors(error, { wrong_password: "password" }));
+      setErrors(toFormErrors(error, proofErrorFields));
     }
     // Also when it worked: Back can show this page again as it was left.
     setPending(false);
@@ -112,12 +113,11 @@ function ConnectForm({ provider: { id, name } }: { provider: SignInProvider }) {
     <Form
       pending={pending}
       errors={errors}
-      validate={(values) => requireFields(values, { password: "Enter your password." })}
-      onSubmit={(values) => { void start(textOf(values, "password")); }}
+      validate={(values) => requireFields(values, proofRequired(needsCode))}
+      onSubmit={(values) => { void start({ password: textOf(values, "password"), ...(needsCode ? { code: textOf(values, "code") } : {}) }); }}
     >
       <p>You go to {name} and sign in there. From then on, that account opens yours here too.</p>
-      <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-      <PasswordField name="password" label="Your password in Plotgres" autoComplete="current-password" data-autofocus />
+      <OwnProof needsCode={needsCode} autoFocus />
       <div><Button type="submit" variant="primary" pending={pending}>Go to {name}</Button></div>
     </Form>
   );

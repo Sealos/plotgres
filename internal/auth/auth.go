@@ -204,6 +204,9 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		err = errNoGroup
 	}
 	attempt.outcome(ctx, err)
+	if asksForFactor(err) {
+		s.recordAsked(r, user)
+	}
 	if err != nil {
 		if isRejection(err) {
 			attrs := []slog.Attr{slog.Bool("known_account", user.ID != "")}
@@ -244,18 +247,28 @@ func (s *Service) endReplacedSession(tx pgx.Tx, r *http.Request) error {
 // recordFailedSignIn does the same work whether the account exists or not. The email
 // that was tried is left out: people also type their password there.
 func (s *Service) recordFailedSignIn(r *http.Request, user accountBody, changes ...audit.Change) {
+	s.recordAttempt(r, user, audit.SignInFailed, changes...)
+}
+
+// recordAsked is for a right password that is not enough by itself.
+func (s *Service) recordAsked(r *http.Request, user accountBody) {
+	s.info(r, "right password, second factor asked for", slog.String("user_id", user.ID))
+	s.recordAttempt(r, user, audit.SecondFactorAsked)
+}
+
+func (s *Service) recordAttempt(r *http.Request, user accountBody, action audit.Action, changes ...audit.Change) {
 	// Whoever hangs up early must not go unnoticed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), recordTimeout)
 	defer cancel()
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		event := audit.Event{Action: audit.SignInFailed, Changes: changes}
+		event := audit.Event{Action: action, Changes: changes}
 		if user.ID != "" {
 			event.Target = audit.User(user.ID, user.Name)
 		}
 		return audit.Record(ctx, tx, event)
 	})
 	if err != nil {
-		s.warn(r, "a failed sign-in could not be recorded", slog.Any("error", err))
+		s.warn(r, "an attempt to sign in could not be recorded", slog.Any("error", err))
 	}
 }
 

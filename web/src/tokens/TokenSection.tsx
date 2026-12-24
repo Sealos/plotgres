@@ -48,7 +48,7 @@ export function TokenSection() {
         {data.enabled && <div><Button icon="plus" onClick={() => { setAdding(true); }}>New token</Button></div>}
         <Dialog open={adding} title={created === undefined ? "New access token" : "Your new token"} onClose={close}>
           {created === undefined
-            ? <NewPersonalToken path={ownTokensPath} maxDays={data.max_days} needsPassword={data.needs_password} onCreated={(token) => { setCreated(token); own.reload(); }} />
+            ? <NewPersonalToken path={ownTokensPath} maxDays={data.max_days} needsPassword={data.needs_password} needsCode={data.needs_code === true} onCreated={(token) => { setCreated(token); own.reload(); }} />
             : <NewestToken created={created} mcp={data.mcp} onDone={close} />}
         </Dialog>
       </PageSection>

@@ -152,3 +152,22 @@ it("replaces the app of an account only with a code of the present one", async (
   expect(screen.queryByRole("button", { name: "Close" })).toBeNull(); // They are not shown again.
   expect(sent(`PUT ${path}`)).toEqual([{ ticket: "T1", code: "222222" }]);
 });
+
+it("connects a provider only with a code too", async () => {
+  const connect = "POST /api/account/identities/google";
+  const { sent } = start("/account", {
+    "GET /api/account/identities": () => Response.json({
+      password: true, has_password: true, providers: [{ id: "google", name: "Google", can_connect: true }], identities: [],
+      second_factor: { since: "2026-12-01T12:00:00Z", recovery_codes: 9, required: false },
+    }),
+    [connect]: () => refusal("wrong_code"),
+  }, true);
+  fireEvent.click(await screen.findByRole("button", { name: /Connect/ }));
+  type("Your password in Plotgres", "secret words");
+  press("Go to Google");
+  expect(screen.getByText("Enter a code.")).toBeDefined();
+  type(appCode, "123456");
+  press("Go to Google");
+  expect(await screen.findByText("Refused: wrong_code")).toBeDefined();
+  expect(sent(connect)).toEqual([{ password: "secret words", code: "123456" }]);
+});

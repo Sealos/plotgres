@@ -27,6 +27,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   account_started: () => "Got an account by signing in through a provider",
   identity_added: () => "Connected their account to a provider",
   identity_removed: (target) => (target === undefined ? "Disconnected their account from a provider" : `Disconnected ${target} from a provider`),
+  second_factor_asked: (target) => `Someone entered the right password of ${target ?? ""}, and was asked for a second factor`,
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
   setup_completed: () => "Completed the setup",

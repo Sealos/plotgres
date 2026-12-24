@@ -93,6 +93,10 @@ func TestSigningInWithASecondFactor(t *testing.T) {
 	if c.cookie != nil {
 		t.Fatal("a session began without the code")
 	}
+	// Whoever goes no further has the password, so there is a trace of it.
+	if a.actions("second_factor_asked") != 1 || !strings.Contains(a.logs.String(), "second factor asked for") {
+		t.Error("a right password without a code left no trace")
+	}
 	// Nothing tells a stranger that there is a second factor.
 	c.signIn(adminEmail, "wrong password").wantError(http.StatusUnauthorized, "invalid_credentials")
 	c.signInWith(adminEmail, "wrong password", p.code()).wantError(http.StatusUnauthorized, "invalid_credentials")
@@ -260,6 +264,9 @@ func TestRequiringASecondFactor(t *testing.T) {
 	c.send("POST", "/api/session", credentials).wantError(http.StatusForbidden, "second_factor_setup_required")
 	c.send("POST", "/api/second-factor", object{"email": "bo@example.com", "password": "wrong password"}).wantError(http.StatusUnauthorized, "invalid_credentials")
 	setup := c.send("POST", "/api/second-factor", credentials).want(http.StatusOK).decode()
+	if n := a.actions("second_factor_asked"); n != 2 {
+		t.Errorf("%d traces of a right password without a second factor", n)
+	}
 	phoneOfBo := a.phoneFrom(setup)
 	with := func(code string) object {
 		return object{"email": credentials["email"], "password": credentials["password"], "ticket": setup["ticket"], "code": code}

@@ -22,11 +22,11 @@ A password that leaks opens an account of Plotgres, and with it the databases be
 
 **A code works once.** The period of the last code is stored, and only later ones count. Two sign-ins at the same time wait for each other at the row of the user.
 
-**Attempts are counted for each user in the database**, besides the limits of ADR 7. Only someone who knows the password gets this far, so stopping them cannot lock out a stranger's victim. From the fifth wrong code in a row, each one stops further codes, first for a minute, then twice as long each time, up to an hour. That leaves about 24 guesses a day, each with a chance of 3 in a million. Every wrong code is in the activity log, with a sentence of its own, because it means that somebody has the password.
+**Attempts are counted for each user in the database**, besides the limits of ADR 7. Only someone who knows the password gets this far, so stopping them cannot lock out a stranger's victim. From the fifth wrong code in a row, each one stops further codes, first for a minute, then twice as long each time, up to an hour. That leaves about 24 guesses a day, each with a chance of 3 in a million. Every wrong code is in the activity log, with a sentence of its own, because it means that somebody has the password. So is each right password without a code, which is also the first step of every sign-in with a second factor: without a sign-in after it, somebody went no further.
 
 **Ten recovery codes** of 80 random bits, shown once and stored as SHA-256 hashes. They are too long to guess, so they also work while codes of the app are stopped, and need no slow hash. Each works once. New ones come only with a new second factor, which is one part less.
 
-**Sessions and tokens.** Setting up or removing a second factor ends every other session of the person. Access tokens go on: a program cannot enter a code, each token has rights and an end of its own, and the account page lists them. Making a token, or connecting a provider, still asks for the password only: the session that asks has passed the second factor, so both are proven. The QR code is made in the browser by `uqr`, which has 27 kB, no dependencies, and is loaded only for this.
+**Sessions and tokens.** Setting up or removing a second factor ends every other session of the person. Access tokens go on: a program cannot enter a code, each token has rights and an end of its own, and the account page lists them. Making a token, or connecting a provider, needs the password and a code: both are ways in that never ask for one, so a stolen session and the password must not be enough. The QR code is made in the browser by `uqr`, which has 27 kB, no dependencies, and is loaded only for this.
 
 **Requiring it** is a switch for administrators, or `PLOTGRES_REQUIRE_SECOND_FACTOR`, which then decides alone. Someone without one sets it up during the next sign-in, before they get a session. Each session remembers whether it was started with only a password. These end when it becomes required, and at every start and once an hour while it is, so that the variable has the same effect as the switch. An administrator who signs in with a password has to have a second factor before they can turn the switch on.
 
@@ -61,7 +61,7 @@ What an attacker could try:
 - The SSH server connects to the database, and resolves its name. An address is checked by the same rules. For a name, Plotgres cannot know the address. With `PLOTGRES_ALLOWED_HOSTS`, the name itself has to be in the list: a network does not count for it. Names that end in a number, such as `2852039166` or `0xa9fea9fe`, are refused, because many systems read them as addresses.
 - So without a list, an administrator can reach what the SSH server can. The account at the SSH server should be allowed only this destination (`PermitOpen` or `permitopen=`). The guide shows it.
 
-**One tunnel for all sessions with the same settings**, key included. Someone who tests a wrong key therefore never gets through on a tunnel that another key opened. A tunnel closes with its last session, so the limits and the idle time of sessions are also those of tunnels, and there is no second clock. If it breaks, its sessions break too, and the next query opens a new one, as after a restart of the database. A question every 15 seconds finds a tunnel that nobody answers any more.
+**One tunnel for all sessions with the same settings**, key included. Someone who tests a wrong key therefore never gets through on a tunnel that another key opened. A tunnel closes with its last session, so the limits and the idle time of sessions are also those of tunnels, and there is no second clock. If it breaks, its sessions break too, and the next query opens a new one, as after a restart of the database. A question every 15 seconds finds a tunnel that is dead. It closes only if nothing at all arrived for twice that time: behind a large result on a slow line, the answer can be late.
 
 **A server that does not let go of a closed session** gets no new ones through that tunnel. The next query opens another tunnel, and the old one closes with its last session.
 
@@ -81,11 +81,13 @@ What an attacker could try:
 
 ### Client certificates
 
-**A certificate and its key for each connection**, in PEM form, for `require`, `verify-ca` and `verify-full`. They are always entered together and have to fit. The key is stored encrypted, bound to the certificate and to everything that the password is bound to. The certificate is public and is shown again.
+**A certificate and its key for each connection**, in PEM form, for `require`, `verify-ca` and `verify-full`. They are always entered together and have to fit. Many files have both, and the certificate is stored and shown as it is, so the field for it takes nothing but certificates, and stores only those parts of what was entered. The CA certificate takes nothing else either. The key is stored encrypted, bound to the certificate and to everything that the password is bound to. The certificate is public and is shown again.
 
 **The key must not have a passphrase.** The standard library cannot read encrypted PKCS #8 keys. The message says how to remove it.
 
 **An expired certificate** fails before connecting, with its date. The form shows until when it is valid. One that the database refuses has a message of its own: with TLS 1.3, that answer comes only after the handshake and would otherwise look like a lost connection.
+
+**Public tables.** [ADR 28](0028-public-tables.md) marks tables that public links use, also through another connection to the same database. `localhost` behind a tunnel counts as the SSH host. If the names still differ, and the port and the name of the database are the same, nobody can tell whether it is one database. Then its tables show that they may be public, and why.
 
 ## Alternatives
 

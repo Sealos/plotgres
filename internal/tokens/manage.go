@@ -149,6 +149,10 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	hasFactor, err := hasSecondFactor(ctx, s.db, user.ID)
+	if err != nil {
+		return nil, err
+	}
 	found, err := find(ctx, s.db, "t.user_id = $2", nil, user.ID)
 	if err == nil {
 		err = s.addPauses(ctx, s.db, found)
@@ -158,9 +162,11 @@ func (s *Service) listOwn(r *http.Request) (any, error) {
 		MCP     bool `json:"mcp"`
 		MaxDays int  `json:"max_days"`
 		// NeedsPassword is whether a new token needs the password of the user.
-		NeedsPassword bool        `json:"needs_password"`
-		Tokens        []tokenBody `json:"tokens"`
-	}{now.Enabled, now.Enabled && now.MCP, now.MaxDays, password != nil, found}, err
+		NeedsPassword bool `json:"needs_password"`
+		// NeedsCode is whether it also needs one of their second factor.
+		NeedsCode bool        `json:"needs_code"`
+		Tokens    []tokenBody `json:"tokens"`
+	}{now.Enabled, now.Enabled && now.MCP, now.MaxDays, password != nil, password != nil && hasFactor, found}, err
 }
 
 // passwordOf returns the hash of the password that a new token needs. It is nil for people who have
@@ -174,6 +180,14 @@ func (s *Service) passwordOf(ctx context.Context, db access.DB, userID string) (
 		return nil, fmt.Errorf("find whether a user has a password: %w", err)
 	}
 	return hash, nil
+}
+
+func hasSecondFactor(ctx context.Context, db access.DB, userID string) (has bool, err error) {
+	rows, _ := db.Query(ctx, "SELECT EXISTS (SELECT FROM plotgres.second_factors WHERE user_id = $1)", userID)
+	if has, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool]); err != nil {
+		return false, fmt.Errorf("find whether a user has a second factor: %w", err)
+	}
+	return has, nil
 }
 
 var errPasswordChanged = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "Your password has changed meanwhile. Try again."}
@@ -218,6 +232,8 @@ type input struct {
 	// Password is that of the user, if they have one. So nobody can turn a session that they stole into
 	// something that lasts.
 	Password string `json:"password"`
+	// Code is that of their second factor, if they have one: programs are not asked for it.
+	Code string `json:"code"`
 }
 
 func (in *input) validate(role server.Role) error {
@@ -365,7 +381,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefi
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	if password != nil && !s.confirm(w, r, in.Password) {
+	if password != nil && !s.confirm(w, r, in.Password, in.Code) {
 		return
 	}
 	secret := newToken(prefix)

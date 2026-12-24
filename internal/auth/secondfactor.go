@@ -135,6 +135,11 @@ func refusesCode(err error) bool {
 	return errors.Is(err, errWrongCode) || errors.Is(err, errCodesStopped)
 }
 
+// asksForFactor reports whether an error means that the password was right, and that it takes more.
+func asksForFactor(err error) bool {
+	return errors.Is(err, errCodeRequired) || errors.Is(err, errSetupRequired)
+}
+
 func (s *Service) useRecoveryCode(ctx context.Context, tx pgx.Tx, user accountBody, code string) (refusal, err error) {
 	tag, err := tx.Exec(ctx, "DELETE FROM plotgres.recovery_codes WHERE user_id = $1 AND code_hash = $2", user.ID, hashToken(code))
 	if err != nil {
@@ -347,6 +352,9 @@ func (s *Service) beginRequiredSetup(w http.ResponseWriter, r *http.Request) {
 		return s.newSetup(user, passwordHash, nil), user, nil
 	}()
 	attempt.outcome(ctx, err)
+	if err == nil || asksForFactor(err) {
+		s.recordAsked(r, user)
+	}
 	if err != nil {
 		if isRejection(err) {
 			s.recordFailedSignIn(r, user)
@@ -378,6 +386,9 @@ func (s *Service) confirmBoth(w http.ResponseWriter, r *http.Request, password, 
 		passed, err = s.passSecondFactor(ctx, owner, passwordHash, code, func(tx pgx.Tx) error { return s.CheckOwnSession(tx, r) })
 	}
 	attempt.outcome(ctx, err)
+	if asksForFactor(err) {
+		s.recordAsked(r, owner)
+	}
 	if refusesCode(err) {
 		s.recordFailedSignIn(r, owner, audit.Change{Field: "second_factor"})
 	}

@@ -234,3 +234,19 @@ it("says nothing about a pause after the end of a token", async () => {
   expect(await screen.findByText(/^Expires /)).toBeDefined();
   expect(screen.queryByText(/pause/i)).toBeNull();
 });
+
+it("asks for a code too from somebody with a second factor", async () => {
+  const { sent } = open("/account", "editor", {
+    "GET /api/account/tokens": () => Response.json({ ...own, needs_code: true }),
+    "POST /api/account/tokens": () => Response.json({ error: { code: "wrong_code", message: "This code is wrong." } }, { status: 403 }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "New token" }));
+  type("Name", "Nightly export");
+  type("Your password in Plotgres", "a long password");
+  press("Create token");
+  expect(screen.getByText("Enter a code.")).toBeDefined();
+  type("Code from your authenticator app", "123456");
+  press("Create token");
+  expect(await screen.findByText("This code is wrong.")).toBeDefined();
+  expect(sent("POST /api/account/tokens")).toEqual([{ name: "Nightly export", scopes: ["library:read"], expires_in_days: 30, password: "a long password", code: "123456" }]);
+});

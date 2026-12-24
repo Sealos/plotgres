@@ -52,6 +52,17 @@ func TestClientKeyRules(t *testing.T) {
 	a.admin.send("POST", "/api/connections", with(settings, "client_key", nil)).wantError(http.StatusUnprocessableEntity, "client_key_required")
 	a.admin.send("POST", "/api/connections", with(settings, "client_key", otherKey)).wantError(http.StatusUnprocessableEntity, "invalid_connection")
 	a.admin.send("POST", "/api/connections", with(settings, "tls_mode", "disable")).wantError(http.StatusUnprocessableEntity, "invalid_connection")
+	for _, path := range []string{"/api/connections", "/api/connections/test"} {
+		refused := a.admin.send("POST", path, with(settings, "client_certificate", certificate+key))
+		refused.wantError(http.StatusUnprocessableEntity, "invalid_client_certificate")
+		if !strings.Contains(refused.body, "the field for the key") {
+			t.Error(refused.body)
+		}
+		a.admin.send("POST", path, with(settings, "tls_mode", "verify-ca", "ca_certificate", testCertificate+key)).wantError(http.StatusUnprocessableEntity, "invalid_ca_certificate")
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.connections"); n != 0 {
+		t.Fatal("a connection with a key in the wrong field was stored")
+	}
 	created := a.admin.send("POST", "/api/connections", settings).want(http.StatusCreated)
 	id := created.id()
 	path := "/api/connections/" + id
@@ -234,4 +245,35 @@ func TestReadingTheHostKeyOfAnSSHServer(t *testing.T) {
 	if last != http.StatusTooManyRequests {
 		t.Errorf("the last of many answered %d", last)
 	}
+}
+
+func TestANewWayInNeedsTheSecondFactorToo(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn, withGroups)
+	ada := a.person("Ada", server.RoleAdministrator)
+	a.admin.send("PUT", "/api/users/"+ada.id+"/password", object{"password": latePassword}).want(http.StatusNoContent)
+	*ada = *ada.again("another session")
+	begun := ada.send("POST", "/api/account/second-factor", object{"password": latePassword}).want(http.StatusOK).decode()
+	secret := begun["secret"].(string)
+	recovery := ada.send("PUT", "/api/account/second-factor", object{"ticket": begun["ticket"], "code": appCode(t, secret, 0)}).want(http.StatusOK).decode()["recovery_codes"].([]any)
+	for path, key := range map[string]string{"/api/account/tokens": "needs_code", "/api/api-settings": "needs_code"} {
+		if ada.send("GET", path, nil).want(http.StatusOK).decode()[key] != true {
+			t.Errorf("%s does not say that a code is needed", path)
+		}
+	}
+	token := object{"name": "Program", "scopes": []string{"library:read"}, "expires_in_days": 30, "password": latePassword}
+	for i, way := range []struct {
+		path   string
+		body   object
+		status int
+	}{
+		{"/api/account/tokens", token, http.StatusCreated},
+		{"/api/tokens", with(token, "role", "viewer"), http.StatusCreated},
+	} {
+		ada.send("POST", way.path, way.body).wantError(http.StatusForbidden, "second_factor_required")
+		ada.send("POST", way.path, with(way.body, "code", "aaaa-aaaa-aaaa-aaaa")).wantError(http.StatusForbidden, "wrong_code")
+		ada.send("POST", way.path, with(way.body, "code", recovery[i])).want(way.status)
+	}
+	// The way to a provider begins only after that.
+	ada.send("POST", "/api/account/identities/oidc", object{"password": latePassword}).wantError(http.StatusForbidden, "second_factor_required")
 }

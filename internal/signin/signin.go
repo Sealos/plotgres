@@ -90,6 +90,7 @@ func (s *Flows) ReadStart(w http.ResponseWriter, r *http.Request) (Flow, bool) {
 func (s *Flows) ReadAdding(w http.ResponseWriter, r *http.Request, exists bool) (Flow, bool) {
 	var input struct {
 		Password string `json:"password"`
+		Code     string `json:"code"` // of the second factor, if they have one
 	}
 	if !server.ReadJSON(w, r, &input) {
 		return Flow{}, false
@@ -98,7 +99,7 @@ func (s *Flows) ReadAdding(w http.ResponseWriter, r *http.Request, exists bool) 
 		server.WriteFailure(w, r, s.logger, ErrProviderNotFound)
 		return Flow{}, false
 	}
-	if !s.auth.ConfirmPassword(w, r, input.Password) {
+	if !s.auth.ConfirmPassword(w, r, input.Password, input.Code) {
 		return Flow{}, false
 	}
 	return Flow{ReturnTo: "/account", AddTo: server.CurrentUser(r.Context()).ID}, true

@@ -3,20 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSummary } from "../api/types";
 import { accessNames } from "../connections/access";
+import { OwnProof, proofErrorFields, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
 import { type Role } from "../shell/navigation";
 import { CopyField } from "../sharing/CopyField";
-import { Button, Checkbox, Form, type FormErrors, FormFields, PasswordField, requireFields, Select, textOf, TextField } from "../ui";
+import { Button, Checkbox, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField } from "../ui";
 import { McpConnection } from "./McpConnection";
 import styles from "./tokens.module.css";
 import { type CreatedToken, endsWithin, type Scope, scopes, usualEnd } from "./types";
 
-const fieldOf = { invalid_name: "name", invalid_scopes: "scopes", invalid_expires_in_days: "expires", wrong_password: "password" };
+const fieldOf = { invalid_name: "name", invalid_scopes: "scopes", invalid_expires_in_days: "expires", ...proofErrorFields };
 
 const chosenScopes = (values: FormData): Scope[] => scopes.map(({ value }) => value).filter((scope) => values.has(scope));
 
 function validate(values: FormData) {
-  const problems = requireFields(values, { name: "Enter a name.", ...(values.has("password") ? { password: "Enter your password." } : {}) });
+  const problems = requireFields(values, { name: "Enter a name.", ...(values.has("password") ? proofRequired(values.has("code")) : {}) });
   return chosenScopes(values).length === 0 ? { ...problems, scopes: "Choose what the token may be used for." } : problems;
 }
 
@@ -32,26 +33,17 @@ function ScopeFields({ role, service = false }: { role: Role; service?: boolean 
   );
 }
 
-/** So that nobody can make a token at an open browser. */
-function OwnPassword() {
-  const { user } = useSession();
-  return (
-    <>
-      <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-      <PasswordField name="password" label="Your password in Plotgres" autoComplete="current-password" />
-    </>
-  );
-}
-
 interface NewTokenProps {
   path: string;
   maxDays: number;
   needsPassword: boolean;
+  /** Whether it also needs one of the second factor. */
+  needsCode: boolean;
   onCreated: (created: CreatedToken) => void;
 }
 
 /** A token with the access of the person. */
-export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: NewTokenProps) {
+export function NewPersonalToken({ path, maxDays, needsPassword, needsCode, onCreated }: NewTokenProps) {
   const { api, user } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -63,7 +55,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: Ne
         method: "POST",
         body: {
           name: textOf(values, "name"), scopes: chosenScopes(values), expires_in_days: Number(textOf(values, "expires")),
-          ...(needsPassword ? { password: textOf(values, "password") } : {}),
+          ...(needsPassword ? { password: textOf(values, "password"), ...(needsCode ? { code: textOf(values, "code") } : {}) } : {}),
         },
       }));
     } catch (error) {
@@ -81,7 +73,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: Ne
         <TextField name="name" label="Name" hint="Where you use it, such as Nightly export. It is in the history of its queries." maxLength={100} data-autofocus />
         <ScopeFields role={user.role} />
         <Select name="expires" label="It expires" defaultValue={usualEnd(maxDays)} options={endsWithin(maxDays)} />
-        {needsPassword && <OwnPassword />}
+        {needsPassword && <OwnProof needsCode={needsCode} />}
       </FormFields>
       <div><Button type="submit" variant="primary" pending={pending}>Create token</Button></div>
     </Form>
@@ -91,7 +83,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: Ne
 const levels: Record<"editor" | "viewer", readonly AccessLevel[]> = { editor: ["none", "view", "explore", "sql"], viewer: ["none", "view"] };
 
 /** A token that belongs to nobody, with a role and access levels of its own. */
-export function NewServiceToken({ path, maxDays, needsPassword, connections, onCreated }: NewTokenProps & { connections: readonly ConnectionSummary[] }) {
+export function NewServiceToken({ path, maxDays, needsPassword, needsCode, connections, onCreated }: NewTokenProps & { connections: readonly ConnectionSummary[] }) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -107,7 +99,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
           grants: connections
             .map(({ id }) => ({ connection_id: id, access: textOf(values, `access-${id}`) }))
             .filter(({ access }) => access !== "none"),
-          ...(needsPassword ? { password: textOf(values, "password") } : {}),
+          ...(needsPassword ? { password: textOf(values, "password"), ...(needsCode ? { code: textOf(values, "code") } : {}) } : {}),
         },
       }));
     } catch (error) {
@@ -138,7 +130,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
           ))}
         </div>
         {connections.length === 0 && <p className={styles.muted}>There are no connections yet, so it cannot read any data.</p>}
-        {needsPassword && <OwnPassword />}
+        {needsPassword && <OwnProof needsCode={needsCode} />}
       </FormFields>
       <div><Button type="submit" variant="primary" pending={pending}>Create token</Button></div>
     </Form>

@@ -20,10 +20,13 @@ type Action string
 // The values are stored in the metadata database. Each one also needs a kind below,
 // and words in web/src/activity/audit.ts.
 const (
-	SignedIn      Action = "signed_in"
-	SignInFailed  Action = "sign_in_failed"
-	SignedOut     Action = "signed_out"
-	SessionsEnded Action = "sessions_ended"
+	SignedIn     Action = "signed_in"
+	SignInFailed Action = "sign_in_failed"
+	SignedOut    Action = "signed_out"
+	// SecondFactorAsked is for a right password that is not enough. It is a part of every sign-in with a
+	// second factor. Without a sign-in after it, somebody has the password and nothing else.
+	SecondFactorAsked Action = "second_factor_asked"
+	SessionsEnded     Action = "sessions_ended"
 
 	// AccountStarted is for someone who got an account by signing in through a provider.
 	AccountStarted  Action = "account_started"
@@ -132,7 +135,7 @@ const (
 
 // kinds group the actions, to filter by them.
 var kinds = map[string][]Action{
-	"sign_in": {SignedIn, SignInFailed, SignedOut, SessionsEnded, RecoveryCodeUsed, SignInSettingsChanged},
+	"sign_in": {SignedIn, SignInFailed, SecondFactorAsked, SignedOut, SessionsEnded, RecoveryCodeUsed, SignInSettingsChanged},
 	"user": {SetupCompleted, UserCreated, UserChanged, PasswordChanged, PasswordSet, PasswordLinkCreated, PasswordEmailAsked, InvitationAsked, PasswordForgotten, PasswordReset, PasswordChosen,
 		SecondFactorAdded, SecondFactorRemoved, SecondFactorReset, RecoveryCodeUsed, SignInSettingsChanged,
 		AccountStarted, IdentityAdded, IdentityRemoved, GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned},

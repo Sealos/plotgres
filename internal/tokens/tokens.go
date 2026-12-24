@@ -55,7 +55,7 @@ func Retention() retention.Rule {
 }
 
 // ConfirmPassword is auth.Service.ConfirmPassword.
-type ConfirmPassword func(w http.ResponseWriter, r *http.Request, password string) bool
+type ConfirmPassword func(w http.ResponseWriter, r *http.Request, password, code string) bool
 
 // Service manages tokens.
 type Service struct {

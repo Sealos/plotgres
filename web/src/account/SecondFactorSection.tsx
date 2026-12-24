@@ -5,10 +5,10 @@ import type { OwnSignIn, SecondFactorSetup } from "../api/types";
 import { PageSection } from "../app/PageSection";
 import { exactTime } from "../app/time";
 import { AppSetup } from "../secondFactor/AppSetup";
-import { CodeField } from "../secondFactor/CodeField";
+import { OwnProof, proofErrorFields, proofRequired } from "../secondFactor/OwnProof";
 import { RecoveryCodes } from "../secondFactor/RecoveryCodes";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, PasswordField, requireFields, textOf, useToast } from "../ui";
+import { Button, Dialog, Form, type FormErrors, requireFields, textOf, useToast } from "../ui";
 import styles from "./AccountPage.module.css";
 
 const path = "/api/account/second-factor";
@@ -53,8 +53,6 @@ export function SecondFactorSection({ factor, onChanged }: { factor: NonNullable
   );
 }
 
-const fieldOf = { wrong_password: "password", wrong_code: "code", codes_stopped: "code", second_factor_required: "code", second_factor_unreadable: "code" };
-
 function Proof({ withCode, submit, label, danger = false, onDone }: {
   withCode: boolean;
   submit: (body: { password: string; code: string }) => Promise<void>;
@@ -62,7 +60,6 @@ function Proof({ withCode, submit, label, danger = false, onDone }: {
   danger?: boolean;
   onDone?: () => void;
 }) {
-  const { user } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
 
@@ -72,7 +69,7 @@ function Proof({ withCode, submit, label, danger = false, onDone }: {
       await submit({ password: textOf(values, "password"), code: withCode ? textOf(values, "code") : "" });
       onDone?.();
     } catch (error) {
-      setErrors(toFormErrors(error, fieldOf));
+      setErrors(toFormErrors(error, proofErrorFields));
       setPending(false);
     }
   }
@@ -81,12 +78,10 @@ function Proof({ withCode, submit, label, danger = false, onDone }: {
     <Form
       pending={pending}
       errors={errors}
-      validate={(values) => requireFields(values, { password: "Enter your password.", ...(withCode ? { code: "Enter a code." } : {}) })}
+      validate={(values) => requireFields(values, proofRequired(withCode))}
       onSubmit={(values) => { void send(values); }}
     >
-      <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-      <PasswordField name="password" label="Your password" autoComplete="current-password" data-autofocus />
-      {withCode && <CodeField />}
+      <OwnProof label="Your password" needsCode={withCode} autoFocus />
       <div><Button type="submit" variant={danger ? "danger" : "primary"} pending={pending}>{label}</Button></div>
     </Form>
   );
@@ -109,7 +104,7 @@ function SetUp({ isActive, onCodes, onDone }: { isActive: boolean; onCodes: (ste
       setCodes(made);
       onCodes("shown");
     } catch (error) {
-      setErrors(toFormErrors(error, fieldOf));
+      setErrors(toFormErrors(error, proofErrorFields));
       onCodes(undefined);
     }
     setPending(false);

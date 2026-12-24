@@ -400,33 +400,12 @@ func addIdentity(ctx context.Context, tx pgx.Tx, person Person, provider string,
 }
 
 // ConfirmPassword checks the password of the current user before they add another way in,
-// such as a provider or a token. Otherwise a stolen session could open the account for ever. It
-// answers a request that fails.
-func (s *Service) ConfirmPassword(w http.ResponseWriter, r *http.Request, password string) bool {
-	if err := errors.Join(s.checkPasswordsOn(), checkPasswordSize(password)); err != nil {
-		s.fail(w, r, err)
-		return false
-	}
-	ctx, user := r.Context(), server.CurrentUser(r.Context())
-	attempt, ok := s.throttle(w, r, user.Email)
-	if !ok {
-		return false
-	}
-	defer attempt.end()
-	owner, _, err := s.checkCredentials(ctx, user.Email, password)
-	if err == nil && owner.ID != user.ID {
-		err = errInvalidCredentials // Someone else has got the email since the request started.
-	}
-	attempt.outcome(ctx, err)
-	if isRejection(err) {
-		s.warn(r, "another way in was refused: wrong password", slog.String("user_id", user.ID))
-		err = errWrongPassword
-	}
-	if err != nil {
-		s.fail(w, r, err)
-		return false
-	}
-	return true
+// such as a provider or a token, and a code if they have a second factor, which the new way does
+// not ask for. Otherwise a stolen session could open the account for ever. It answers a request
+// that fails.
+func (s *Service) ConfirmPassword(w http.ResponseWriter, r *http.Request, password, code string) bool {
+	_, _, ok := s.confirmBoth(w, r, password, code)
+	return ok
 }
 
 // AddIdentityFrom connects someone who comes back from a provider to the user who asked

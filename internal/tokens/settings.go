@@ -103,11 +103,16 @@ func (s *Service) ForMCP(ctx context.Context) (context.Context, error) {
 type settingsBody struct {
 	settings
 	NeedsPassword bool `json:"needs_password"`
+	NeedsCode     bool `json:"needs_code"`
 }
 
 func (s *Service) describe(r *http.Request, now settings) (settingsBody, error) {
 	password, err := s.passwordOf(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
-	return settingsBody{now, password != nil}, err
+	if err != nil {
+		return settingsBody{}, err
+	}
+	hasFactor, err := hasSecondFactor(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
+	return settingsBody{now, password != nil, password != nil && hasFactor}, err
 }
 
 func (s *Service) getSettings(r *http.Request) (any, error) {

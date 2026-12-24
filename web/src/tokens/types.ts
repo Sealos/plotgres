@@ -17,6 +17,8 @@ export interface ApiSettings {
   sign_in_days_source: Source;
   /** Whether a new service token needs the password of the administrator. */
   needs_password: boolean;
+  /** Whether it also needs a code of their second factor. */
+  needs_code?: boolean;
 }
 
 export type Scope = "library:read" | "library:write" | "schema:read" | "sql:run" | "schedule:write";
@@ -60,6 +62,8 @@ export interface OwnTokens {
   max_days: number;
   /** Whether a new token needs the password of the person. */
   needs_password: boolean;
+  /** Whether it also needs a code of their second factor. */
+  needs_code?: boolean;
   tokens: readonly Token[];
 }
 
