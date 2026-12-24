@@ -65,6 +65,9 @@ it("says what changed about what a built question asks", () => {
   expect(asked({ columns: [{ alias: "orders", column: "paid_at", time_bucket: "week" }, { alias: "orders", column: "total", aggregate: "sum", label: "Sales" }] })).toEqual([
     "Column “paid_at by month” changed to “paid_at by week”", "Column “Sum of total”: name set to “Sales”"]);
   expect(asked({ columns: [...(definition.columns ?? [])].reverse() })).toEqual(["Order of the columns changed"]);
+  expect(asked({ columns: [{ alias: "orders", column: "total", aggregate: "sum", label: "Sales" }, { alias: "orders", column: "paid_at", time_bucket: "month" }] })).toEqual([
+    "Column “Sum of total”: name set to “Sales”", "Order of the columns changed"]);
+  expect(asked({ filters: [{ ...second, operands: ["old"] }, country] }, { filters: [country, second] })).toEqual(["Filter on state changed from “is new” to “is old”", "Order of the filters changed"]);
   expect(asked({ sorts: [{ column: 1, descending: true }], row_limit: 1000, fill_periods: true })).toEqual(["Sorted by “Sum of total”, descending", "Limited to 1,000 rows", "Periods without rows are shown"]);
   const join = { type: "left" as const, left_alias: "orders", alias: "customers", schema: "crm", table: "customers", left_columns: ["customer_id"], right_columns: ["id"] };
   expect(asked({ joins: [join] })).toEqual(["Table “crm.customers” added"]);
@@ -136,6 +139,7 @@ it("says what changed about the columns of a table", () => {
     "Column “id” of the table: name set to “Number”", "Column “id” of the table: hidden", "Column “id” of the table: width set to 90 pixels", "Column “id” of the table: decimals set to 2"]);
   expect(said({ colors: [{ operator: "less", value: "0", color: "red" }, { operator: "is_empty", value: "", color: "gray" }] })).toEqual(["Column “id” of the table: colours set to red if less than 0, gray if is empty"]);
   expect(shown([column, { ...column, column: "n" }], [{ ...column, column: "n" }, column])).toEqual(["Order of the columns in the table changed"]);
+  expect(shown([column, { ...column, column: "n" }], [{ ...column, column: "n", hidden: true }, column])).toEqual(["Column “n” of the table: hidden", "Order of the columns in the table changed"]);
   const link = { kind: "dashboard" as const, url: "", dashboard_id: "d1", dashboard_name: "Orders" as string | null, filters: [{ filter_id: "f", column: "id", name: "order" }] };
   expect(said({ link })).toEqual(["Column “id” of the table: link set to the dashboard “Orders”, which sets order from “id”"]);
   expect(said({ link: { ...link, dashboard_id: null, dashboard_name: null, filters: [{ filter_id: null, column: "id" }] } })).toEqual([

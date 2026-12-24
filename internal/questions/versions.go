@@ -270,7 +270,7 @@ func (in *input) leaveOut(ctx context.Context, tx pgx.Tx, now Question) ([]strin
 				f.FilterID = nil
 			}
 			if f.FilterID == nil {
-				left = append(left, fmt.Sprintf("The filter that the link of the column %s sets with %s, because the dashboard does not have it any more. The link does not work until you choose another one.", c.Column, f.Column))
+				left = append(left, fmt.Sprintf("The filter that the link of the column %s sets with %s, because the dashboard does not have it any more, or it is for a period now. The link does not work until you choose another one.", c.Column, f.Column))
 			}
 		}
 	}
@@ -359,30 +359,30 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return saved, err
 		}
-		read := func(ctx context.Context, tx pgx.Tx) (input, error) {
+		read := func(ctx context.Context, tx pgx.Tx) (input, []string, error) {
 			now, sight, err := openForVersions(ctx, tx, id)
 			if err != nil {
-				return input{}, err
+				return input{}, nil, err
 			}
 			kept, err := versions.Find(ctx, tx, library.Question, id, sight, number)
 			if err != nil {
-				return input{}, err
+				return input{}, nil, err
 			}
 			contents, err := readContents(ctx, tx, id, []versions.Kept{kept})
 			if err != nil {
-				return input{}, err
+				return input{}, nil, err
 			}
-			leftOut, err = contents[0].leaveOut(ctx, tx, now)
-			return contents[0], err
+			left, err := contents[0].leaveOut(ctx, tx, now)
+			return contents[0], left, err
 		}
 		var in input
-		if err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) { in, err = read(r.Context(), tx); return err }); err != nil {
+		if err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) { in, leftOut, err = read(r.Context(), tx); return err }); err != nil {
 			return saved, err
 		}
 		in.Version, in.restores = given.Version, &number
 		return s.store(r, id, in, "version of a question restored", func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
 			// With the present rights. What a version has never changes.
-			if _, err := read(ctx, tx); err != nil {
+			if _, _, err := read(ctx, tx); err != nil {
 				return "", err
 			}
 			return s.replace(ctx, tx, id, in)

@@ -356,6 +356,10 @@ type restoring struct {
 	differs map[string]bool
 	// lists has the filters whose list is the same as now, also if the user may not see where it comes from.
 	lists map[string]bool
+	// secret has the filters of the version that the user may not know of in it, because all of their cards are hidden or gone.
+	secret map[string]bool
+	// narrowed has the filters whose list depended on one of those, and does not now.
+	narrowed map[string]bool
 	// leftOut is what cannot come back.
 	leftOut []string
 }
@@ -387,13 +391,23 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 		at := slices.IndexFunc(present.Cards, func(other keptCard) bool { return other.ID == old.ID })
 		differs[old.ID] = at >= 0 && !old.saysTheSame(present.Cards[at])
 	}
-	lists := map[string]bool{}
+	lists, secret, narrowed := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, f := range c.Filters {
 		now, ok := withID(present.Filters, f.ID)
 		lists[f.ID] = ok && reflect.DeepEqual(now.Choices, f.Choices)
+		at := slices.IndexFunc(seen[0].Filters, func(shown filterBody) bool { return shown.ID == f.ID })
+		if at < 0 {
+			secret[f.ID] = true
+			continue
+		}
+		if shown := seen[0].Filters[at].Choices; f.Choices != nil && shown != nil && !shown.Hidden {
+			narrowed[f.ID] = slices.ContainsFunc(f.Choices.DependsOn, func(d parameters.Dependency) bool {
+				return !slices.Contains(shown.DependsOn, d) && (now.Choices == nil || !slices.Contains(now.Choices.DependsOn, d))
+			})
+		}
 	}
 	now, err := open(ctx, tx, user, id)
-	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, leftOut: []string{}}, err
+	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, secret: secret, narrowed: narrowed, leftOut: []string{}}, err
 }
 
 func (r *restoring) leave(format string, args ...any) {
@@ -408,6 +422,11 @@ func (r *restoring) input() (input, error) {
 	}
 	in.Filters = &filters
 	for _, f := range r.now.Filters {
+		if r.secret[f.ID] {
+			// The version has it, so it is not one to remove.
+			r.leave("What the filter %s was, because it acted only on cards that you cannot see, or whose question was deleted.", f.title())
+			continue
+		}
 		in.KnownFilters = append(in.KnownFilters, f.ID)
 	}
 	for _, c := range r.then.Cards {
@@ -425,6 +444,9 @@ func (r *restoring) input() (input, error) {
 // filter returns a filter to send. A list whose source is gone, or that the user may not know, does not come back: a
 // hidden one stands for what the filter has now, if it has one.
 func (r *restoring) filter(f filter) filter {
+	if r.narrowed[f.ID] {
+		r.leave("A part of the list of values of the filter %s, because of what you cannot see.", f.title())
+	}
 	if f.Choices == nil || !f.Choices.Hidden || r.lists[f.ID] {
 		return f
 	}
@@ -449,7 +471,15 @@ func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) 
 		// Such a card is only moved. It also has another question if its first one stayed with somebody else.
 		if then.Status != statusReady || now.Status != statusReady {
 			if r.differs[then.ID] {
-				r.leave("The title and the filters of a card that you cannot see, or could not see then.")
+				which := "that you cannot see, or could not see then"
+				switch {
+				case then.Status == statusNoAccess || now.Status == statusNoAccess:
+				case now.Status == statusQuestionDeleted:
+					which = "whose question was deleted"
+				case now.Status == statusQuestionArchived:
+					which = "whose question is in the archive"
+				}
+				r.leave("The title and the filters of a card %s.", which)
 			}
 			return next, true, nil
 		}

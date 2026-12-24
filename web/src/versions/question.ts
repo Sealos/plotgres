@@ -127,7 +127,9 @@ const visualizationWords: Words<Visualization> = {
       nameOf: nameOfColumn,
       differences: (old, next) => about(nameOfColumn(next), compare(columnWords, old, next)),
     });
-    return said.length > 0 ? said : ["Order of the columns in the table changed"];
+    const stayed = (columns: readonly TableColumn[], others: readonly TableColumn[]) =>
+      columns.map(({ column }) => column).filter((name) => others.some(({ column }) => column === name));
+    return said.length > 0 && isSame(stayed(before, after), stayed(after, before)) ? said : [...said, "Order of the columns in the table changed"];
   },
 };
 
@@ -159,7 +161,9 @@ function pair<Part extends Field>(before: readonly Part[], after: readonly Part[
   };
   take(isSame);
   take((a, b) => a.alias === b.alias && a.column === b.column && isSame(a.json_path, b.json_path));
-  return { added: next, removed: old, changed: pairs.filter(({ old: a, next: b }) => !isSame(a, b)) };
+  const places = pairs.sort((a, b) => after.indexOf(a.next) - after.indexOf(b.next)).map((each) => before.indexOf(each.old));
+  const moved = places.some((at, index) => index > 0 && at < (places[index - 1] ?? 0));
+  return { added: next, removed: old, changed: pairs.filter(({ old: a, next: b }) => !isSame(a, b)), moved };
 }
 
 const describeSorts = ({ sorts, ...definition }: Definition) =>
@@ -206,7 +210,7 @@ const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definitio
     order: "Order of the tables changed",
   }),
   columns: (before, after, contents) => {
-    const { added, removed, changed } = pair<Column>(before, after);
+    const { added, removed, changed, moved } = pair<Column>(before, after);
     const [oldName, newName] = [contents.before, contents.after].map((definition) => (column: Column) => columnName(column, definition, "other"));
     const said = [
       ...added.map((column) => `Column ${quote(newName?.(column) ?? "")} added`),
@@ -220,12 +224,12 @@ const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definitio
         ];
       }),
     ];
-    return said.length > 0 ? said : ["Order of the columns changed"];
+    return moved || said.length === 0 ? [...said, "Order of the columns changed"] : said;
   },
   filters: (before, after, contents) => {
     // The number of a group says nothing on its own.
     const alone = (filters: readonly Filter[]) => filters.map((filter) => ({ ...filter, group: 0 }));
-    const { added, removed, changed } = pair<Filter>(alone(before), alone(after));
+    const { added, removed, changed, moved } = pair<Filter>(alone(before), alone(after));
     const condition = (filter: Filter) => `${operatorName(filter.operator, "other")} ${filterValue(filter, labelOf)}`.trim();
     const [oldName, newName] = [contents.before, contents.after].map((definition) => (filter: Filter) => fieldName(filter, definition));
     const said = [
@@ -234,13 +238,13 @@ const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definitio
       ...changed.map(({ old, next }) =>
         `Filter on ${newName?.(next) ?? ""} changed${condition(old) === condition(next) ? "" : ` from ${quote(condition(old))} to ${quote(condition(next))}`}`),
     ];
+    if (moved) {
+      said.push("Order of the filters changed");
+    }
     if (!isSame(groupsByField(contents.before), groupsByField(contents.after))) {
       return [...said, "Groups of the filters changed"];
     }
-    if (said.length > 0) {
-      return said;
-    }
-    return !isSame(alone(before), alone(after)) ? ["Order of the filters changed"] : isSame(groupsOf(contents.before), groupsOf(contents.after)) ? [] : ["Groups of the filters changed"];
+    return said.length > 0 ? said : isSame(groupsOf(contents.before), groupsOf(contents.after)) ? [] : ["Groups of the filters changed"];
   },
   match_any: (_, after) => [after ? "One of the filters is enough" : "All of the filters have to match"],
   sorts: (_, __, { before, after }) => {

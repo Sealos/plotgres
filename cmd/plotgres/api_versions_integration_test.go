@@ -595,6 +595,33 @@ func TestWhatARestoredCardDoesNotGetBack(t *testing.T) {
 	}
 }
 
+// A filter that acted only on a card whose question is gone looks as if the version did not have it. It must not be
+// removed for that, together with what it does now.
+func TestRestoringKeepsAFilterOfDeletedCards(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	asks := func() string {
+		return a.question(connection, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text")})
+	}
+	gone, other := asks(), asks()
+	first := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{filter("city", "text", "label", "City")},
+		"cards": []object{with(cardFor(gone), "mappings", feeds("city", "city")), with(cardFor(other), "y", 4, "mappings", feeds())}}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + first["id"].(string)
+	cards := cardsOf(first)
+	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "cards": []object{keep(cards[0]), with(keep(cards[1]), "mappings", feeds("city", "city"))}}).want(http.StatusOK)
+	for _, step := range []string{"archive", "delete"} {
+		a.admin.send("POST", "/api/library/"+step, these(ref("question", gone))).want(http.StatusNoContent)
+	}
+	restored := a.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode()
+	if got := fmt.Sprint(restored["left_out"]); got != "[What the filter City was, because it acted only on cards that you cannot see, or whose question was deleted.]" {
+		t.Errorf("left out %s", got)
+	}
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.dashboard_filters f JOIN plotgres.filter_mappings m ON m.filter_id = f.id"); n != 1 {
+		t.Errorf("%d mappings of the filter are left", n)
+	}
+}
+
 // Tabs, and cards that are still there, become again what they were.
 func TestTabsOfEarlierVersions(t *testing.T) {
 	t.Parallel()
