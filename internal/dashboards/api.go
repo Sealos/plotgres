@@ -351,7 +351,7 @@ func (e Edit) applyCards(in *input, before body) error {
 		}
 		c := &in.Cards[i]
 		if (change.Title != nil || change.Parameters != nil) && slices.ContainsFunc(before.Cards, func(b cardBody) bool { return b.ID == *c.ID && b.Status != statusReady }) {
-			return invalidCard("You cannot see what this card has, so you can only move it, change its size or remove it.")
+			return errHiddenCard
 		}
 		if change.Tab != nil {
 			name, err := in.knownTab(*change.Tab)

@@ -210,6 +210,10 @@ func TestDashboardShowsOnlyAllowedCards(t *testing.T) {
 		return object{"name": "Changed", "version": 1, "refresh_seconds": 60, "cards": cards}
 	}
 	editor.send("PUT", path, change(cardFor(hidden))).wantError(http.StatusNotFound, "not_found")
+	// Not even to the title that it has, because the answer would tell.
+	for _, title := range []string{"Chosen by the editor", "Secret title"} {
+		editor.send("PUT", path, change(with(keep(cards[1], 20), "title", title), keep(cards[2], 0))).wantError(http.StatusUnprocessableEntity, "invalid_card")
+	}
 	moved := editor.send("PUT", path, change(keep(cards[1], 20), keep(cards[2], 0))).want(http.StatusOK)
 	if strings.Contains(moved.body, "Secret") {
 		t.Errorf("the editor sees %s", moved.body)

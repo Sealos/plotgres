@@ -357,7 +357,7 @@ func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (
 	if err != nil {
 		return body{}, nil, err
 	}
-	ids, err = writeCards(ctx, tx, user, id, in.Cards, tabs)
+	ids, err = writeCards(ctx, tx, user, id, old.cards, in.Cards, tabs)
 	if err != nil {
 		return body{}, nil, err
 	}
