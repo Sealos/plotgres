@@ -129,6 +129,12 @@ func (s *Service) passSecondFactor(ctx context.Context, user accountBody, passwo
 	return passed, errors.Join(err, refusal)
 }
 
+// refusesCode reports whether an error of passSecondFactor means that somebody has the password but
+// no valid code. That is in the activity log, wherever it happens.
+func refusesCode(err error) bool {
+	return errors.Is(err, errWrongCode) || errors.Is(err, errCodesStopped)
+}
+
 func (s *Service) useRecoveryCode(ctx context.Context, tx pgx.Tx, user accountBody, code string) (refusal, err error) {
 	tag, err := tx.Exec(ctx, "DELETE FROM plotgres.recovery_codes WHERE user_id = $1 AND code_hash = $2", user.ID, hashToken(code))
 	if err != nil {
@@ -310,13 +316,22 @@ func (s *Service) beginRequiredSetup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	ctx := r.Context()
+	// Before the password. Otherwise this would tell whether it is right, without a trace of that.
+	required, err := s.secondFactorRequired(ctx, s.db)
+	if err == nil && !required {
+		err = errNoSecondFactor
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	email := normalizeEmail(input.Email)
 	attempt, ok := s.throttle(w, r, email)
 	if !ok {
 		return
 	}
 	defer attempt.end()
-	ctx := r.Context()
 	setup, user, err := func() (setup setupBody, user accountBody, err error) {
 		user, passwordHash, err := s.checkCredentials(ctx, email, input.Password)
 		if err != nil {
@@ -328,13 +343,6 @@ func (s *Service) beginRequiredSetup(w http.ResponseWriter, r *http.Request) {
 		}
 		if found != nil {
 			return setup, user, errCodeRequired
-		}
-		required, err := s.secondFactorRequired(ctx, s.db)
-		if err != nil {
-			return setup, user, err
-		}
-		if !required {
-			return setup, user, errNoSecondFactor
 		}
 		return s.newSetup(user, passwordHash, nil), user, nil
 	}()
@@ -370,6 +378,9 @@ func (s *Service) confirmBoth(w http.ResponseWriter, r *http.Request, password, 
 		passed, err = s.passSecondFactor(ctx, owner, passwordHash, code, func(tx pgx.Tx) error { return s.CheckOwnSession(tx, r) })
 	}
 	attempt.outcome(ctx, err)
+	if refusesCode(err) {
+		s.recordFailedSignIn(r, owner, audit.Change{Field: "second_factor"})
+	}
 	if errors.Is(err, errInvalidCredentials) {
 		err = errWrongPassword
 	}

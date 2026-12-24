@@ -219,6 +219,11 @@ func TestSettingUpNeedsThePasswordAndTheCode(t *testing.T) {
 	a.client().signInWith(adminEmail, adminPassword, p.code()).want(http.StatusOK)
 
 	advance(codePeriod)
+	warnings := a.count("audit_event_changes WHERE field = 'second_factor'")
+	admin.send("DELETE", secondFactorPath, object{"password": adminPassword, "code": p.wrongCode()}).wantError(http.StatusForbidden, "wrong_code")
+	if a.count("audit_event_changes WHERE field = 'second_factor'") != warnings+1 {
+		t.Error("a wrong code in the account is not recorded")
+	}
 	admin.send("DELETE", secondFactorPath, object{"password": adminPassword}).wantError(http.StatusForbidden, "second_factor_required")
 	admin.send("DELETE", secondFactorPath, object{"password": adminPassword, "code": p.code()}).want(http.StatusNoContent)
 	a.client().signIn(adminEmail, adminPassword).want(http.StatusOK)
@@ -237,6 +242,9 @@ func TestRequiringASecondFactor(t *testing.T) {
 	bo := a.signedIn("bo@example.com", passwordOf("bo@example.com"))
 	const settings = "/api/sign-in/settings"
 	a.client().send("POST", "/api/second-factor", object{"email": "bo@example.com", "password": passwordOf("bo@example.com")}).
+		wantError(http.StatusConflict, "no_second_factor")
+	// The same for a wrong password, so that nobody can try some there.
+	a.client().send("POST", "/api/second-factor", object{"email": "bo@example.com", "password": "wrong password"}).
 		wantError(http.StatusConflict, "no_second_factor")
 	bo.send("PUT", settings, object{"second_factor_required": true}).want(http.StatusForbidden)
 	admin.send("PUT", settings, object{"second_factor_required": true}).wantError(http.StatusConflict, "own_second_factor_first")

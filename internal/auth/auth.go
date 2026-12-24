@@ -157,7 +157,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	codeRefused := false
 	if err == nil {
 		passed, err = s.passSecondFactor(ctx, user, passwordHash, input.Code, func(pgx.Tx) error { return nil })
-		codeRefused = errors.Is(err, errWrongCode) || errors.Is(err, errCodesStopped)
+		codeRefused = refusesCode(err)
 	}
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
