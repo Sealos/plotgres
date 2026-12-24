@@ -95,6 +95,13 @@ func (s *Service) carryOut(ctx context.Context, tx pgx.Tx, p *plan, sourceID str
 			}
 		}
 	}
+	present := make([]string, len(p.Questions))
+	for i, r := range p.Questions {
+		present[i] = r.ID
+	}
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET present = external_id = ANY ($2) WHERE source_id = $1 AND kind = 'question'", sourceID, present); err != nil {
+		return fmt.Errorf("remember which questions are gone: %w", err)
+	}
 	return record(ctx, tx, p)
 }
 

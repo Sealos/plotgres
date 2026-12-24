@@ -525,6 +525,18 @@ func TestImportKeepsAQuestionThatGetsAChart(t *testing.T) {
 		t.Errorf("it is drawn as %v", kind)
 	}
 	wantAction(t, o.run(a.admin, nil), "questions", name, "unchanged")
+
+	// Once it has been gone for a while, a new chart is another question.
+	o.edit("/api/queries/3", func(q object) { q["is_archived"] = true })
+	o.run(a.admin, nil)
+	o.edit("/api/queries/3", func(q object) {
+		q["is_archived"] = false
+		q["visualizations"] = append(q["visualizations"].([]any)[:1], object{"id": 901, "type": "CHART", "name": "New",
+			"options": object{"globalSeriesType": "line", "columnMapping": object{"country": "x", "id": "y"}}})
+	})
+	if third := itemOf(t, o.run(a.admin, nil), "questions", name); third["action"] != "create" || third["local_id"] == first["local_id"] {
+		t.Errorf("it took the place of a chart that was gone for long: %v", third)
+	}
 }
 
 func TestImportWithoutAFolderIsPrivate(t *testing.T) {
@@ -556,6 +568,15 @@ func TestImportBringsNothingPrivateIntoWhatIsShared(t *testing.T) {
 	wantAction(t, report, "dashboards", "Secret plans", "closed_there")
 	if strings.Contains(sql(), "secret") {
 		t.Error("others see what is a draft there")
+	}
+	if itemOf(t, report, "questions", "Total")["publishes"] != true || itemOf(t, report, "questions", "Pivot")["publishes"] != false {
+		t.Error("the report does not say what an update would show to others")
+	}
+	// The same if somebody changed it here too.
+	a.exec("UPDATE plotgres.questions SET version = version + 1 WHERE id = $1", id)
+	report = o.preview(a.admin, team)
+	if total := itemOf(t, report, "questions", "Total"); total["action"] != "changed_here" || total["publishes"] != true {
+		t.Errorf("after a change here, it says %v", total)
 	}
 	o.run(a.admin, object{"folder_id": library.Top, "overwrite": []object{{"kind": "question", "id": itemOf(t, report, "questions", "Total")["id"]}}})
 	if !strings.Contains(sql(), "secret") {

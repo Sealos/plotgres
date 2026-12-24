@@ -7,7 +7,7 @@ import { matches } from "../app/search";
 import { Badge, Button, Select } from "../ui";
 import styles from "./ImportPage.module.css";
 import { Notes } from "./Notes";
-import { type Choices, describePlan, type ImportedItem, type ImportReport, type ItemKind, resultNames } from "./report";
+import { type Choices, describeOverwrite, describePlan, type ImportedItem, type ImportReport, type ItemKind, resultNames } from "./report";
 
 interface Row {
   kind: ItemKind;
@@ -84,7 +84,7 @@ function Item({ row: { kind, item }, choices, onChange }: { row: Row; choices: C
           {isChanged && (
             <label>
               <input type="checkbox" checked={has(choices?.overwrite)} onChange={() => { change("overwrite"); }} />{" "}
-              {item.local_id === undefined ? "Import it again" : item.action === "closed_there" ? "Update it, so that others see what is new" : "Take it from there, and lose what was changed here"}
+              {describeOverwrite(item)}
               <span className="visually-hidden">: {item.name}</span>
             </label>
           )}

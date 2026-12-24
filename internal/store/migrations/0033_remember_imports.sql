@@ -25,6 +25,8 @@ CREATE TABLE plotgres.imported_items (
     content_hash  bytea,
     -- Whether the import made it private. If it still is, it was not shared yet.
     was_private   boolean NOT NULL DEFAULT false,
+    -- Whether it was still there at the last import.
+    present       boolean NOT NULL DEFAULT true,
     PRIMARY KEY (source_id, kind, external_id),
     CHECK (connection_id IS NULL OR kind = 'connection'),
     CHECK (question_id IS NULL OR kind = 'question'),

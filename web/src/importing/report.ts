@@ -44,6 +44,8 @@ export interface ImportedItem {
   private: boolean;
   private_reason?: string;
   moves: boolean;
+  /** Whether an update shows others what not everybody may see there. */
+  publishes: boolean;
   notes: readonly Note[];
   local_id?: string;
 }
@@ -94,6 +96,17 @@ export function describePlan({ action, moves }: ImportedItem): string {
     return "Moved to a folder of the team, with what somebody changed here";
   }
   return action === "update" ? "Updated, and moved to a folder of the team" : "Moved to a folder of the team";
+}
+
+/** What it means to take something from there although it was left alone. */
+export function describeOverwrite({ local_id: id, action, publishes }: ImportedItem): string {
+  if (id === undefined) {
+    return "Import it again";
+  }
+  if (action === "closed_there") {
+    return "Update it, so that others see what is private there now";
+  }
+  return `Take it from there, and lose what was changed here${publishes ? ". Others then see what is private there now" : ""}`;
 }
 
 /** Whether something is written or moved. */

@@ -123,7 +123,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_values` | list_id, position, value, label |
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
 | `import_sources` | product, instance (what the installation calls itself, or its address), address, last_imported_at |
-| `imported_items` | source_id, kind (`connection`, `question`, `dashboard` or `card`), external_id, connection_id, question_id, dashboard_id or card_id (null once it was deleted), version (the one that the import wrote), content_hash, was_private |
+| `imported_items` | source_id, kind (`connection`, `question`, `dashboard` or `card`), external_id, connection_id, question_id, dashboard_id or card_id (null once it was deleted), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links |
 | `api_tokens` | token_hash, user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |

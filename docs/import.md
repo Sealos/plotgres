@@ -38,7 +38,7 @@ You can import as often as you want. Nothing is there twice.
 - What somebody changed here stays, unless you choose in the report to take it from there again.
 - What somebody deleted here stays deleted.
 - What others see here, and not everybody may see there any more, is only updated if you choose it.
-- A chart that takes the place of a table or of another chart of the same query in Redash updates that question.
+- A new chart of a query in Redash updates the question of the table or chart that has gone since the last import, if there is only one. Otherwise it is a new question.
 - What another administrator imported for themself stays theirs until they share it.
 - What was deleted there stays here.
 

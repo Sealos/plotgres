@@ -488,3 +488,55 @@ func TestReadingEndsInTime(t *testing.T) {
 		t.Errorf("the error is %v", err)
 	}
 }
+
+func TestIsAfterOrder(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"SELECT * FROM t ORDER BY ": true, "SELECT a FROM t GROUP  BY f(a, (b)), ": true, "SELECT sum(x) OVER (ORDER BY a, ": true,
+		"SELECT * FROM t ORDER BY a LIMIT ": false, "SELECT f(ORDER BY a), ": false, "SELECT a FROM t ORDER BY f(": false,
+		"(SELECT a FROM t ORDER BY a) UNION SELECT b, ": false, "SELECT 'order by ', ": false, "SELECT border_by, ": false,
+	} {
+		if got := isAfterOrder(sql); got != want {
+			t.Errorf("%q: %t", sql, got)
+		}
+	}
+	// Removing one pair after the other took minutes for this.
+	const depth = 100_000
+	done := make(chan bool, 1)
+	go func() {
+		done <- isAfterOrder("SELECT 1 ORDER BY " + strings.Repeat("(", depth) + strings.Repeat(")", depth) + ", ")
+	}()
+	select {
+	case got := <-done:
+		if !got {
+			t.Error("deep parentheses hide the order")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("deep parentheses take too long")
+	}
+}
+
+func TestANewChartTakesOnlyAClearPlace(t *testing.T) {
+	id := "here"
+	there, longGone, deleted := localItem{known: true, id: &id, wasPresent: true}, localItem{known: true, id: &id}, localItem{known: true, wasPresent: true}
+	archived := there
+	archived.archived = true
+	for name, c := range map[string]struct {
+		items map[string]localItem
+		want  string
+	}{
+		"gone now":           {map[string]localItem{"5/7": there}, "5/7"},
+		"gone now, not then": {map[string]localItem{"5/10": longGone, "5/7": there}, "5/7"},
+		"gone for long":      {map[string]localItem{"5/7": longGone}, ""},
+		"deleted here":       {map[string]localItem{"5/7": deleted}, ""},
+		"archived here":      {map[string]localItem{"5/7": archived}, ""},
+		"two are gone":       {map[string]localItem{"5/7": there, "5/8": there}, ""},
+		"another query":      {map[string]localItem{"55/7": there}, ""},
+		"still there":        {map[string]localItem{"5/6": there}, ""},
+	} {
+		q := &foundQuestion{Origin: "5"}
+		q.ID = "5/9"
+		if _, got := remembered(q, c.items, map[string]bool{"5/6": true, "5/9": true}); got != c.want {
+			t.Errorf("%s: it took %q", name, got)
+		}
+	}
+}

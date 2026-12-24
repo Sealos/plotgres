@@ -10,10 +10,10 @@ import { testSession } from "../test/api";
 import { serve } from "../test/server";
 import { ToastProvider } from "../ui";
 import { ImportPage } from "./ImportPage";
-import { describePlan, type ImportedConnection, type ImportedItem, type ImportReport, summarize } from "./report";
+import { describeOverwrite, describePlan, type ImportedConnection, type ImportedItem, type ImportReport, summarize } from "./report";
 
 const item = (id: string, name: string, changes: Partial<ImportedItem> = {}): ImportedItem =>
-  ({ id, name, folder: ["Sales"], result: "converted", action: "create", private: true, moves: false, notes: [], ...changes });
+  ({ id, name, folder: ["Sales"], result: "converted", action: "create", private: true, moves: false, publishes: false, notes: [], ...changes });
 
 const shop: ImportedConnection = { id: "1", name: "Shop there", address: "db:5432", database: "shop", action: "create", default_access: "none", notes: [{ text: "It has a tunnel.", todo: "Enter a host." }] };
 
@@ -130,4 +130,10 @@ it("says in words what happens", () => {
   expect(describePlan(item("1", "a", { action: "unchanged", moves: true }))).toBe("Moved to a folder of the team");
   expect(describePlan(item("1", "a", { action: "changed_here" }))).toMatch(/somebody changed it here/);
   expect(summarize(report())).toEqual(["New: one question and one dashboard", "New connections: Shop there", "Not changed: one question", "Skipped: one question"]);
+});
+
+it("says when a choice shows others what is private there", () => {
+  const changed = item("1", "a", { action: "changed_here", local_id: "q1" });
+  expect(describeOverwrite(changed)).toBe("Take it from there, and lose what was changed here");
+  expect(describeOverwrite({ ...changed, publishes: true })).toMatch(/lose what was changed here. Others then see what is private there now$/);
 });

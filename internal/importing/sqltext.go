@@ -319,18 +319,40 @@ func (q *foundQuestion) keepUsed() {
 	}
 }
 
-// orderedBy is the end of SQL after which a number would be the place of a column.
-var orderedBy = regexp.MustCompile(`(?i)\b(?:order|group)\s+by\s+(?:[^,()]*,\s*)*$`)
-
-var closedParentheses = regexp.MustCompile(`\([^()]*\)`)
-
-// isAfterOrder reports whether the SQL ends where a number would be the place of a column.
+// isAfterOrder reports whether the SQL ends where a number would be the place of a column: right after ORDER BY or GROUP BY,
+// or after a comma in what follows them. It reads the SQL once, because that comes from elsewhere and can be long.
 func isAfterOrder(sql string) bool {
 	sql = withoutTexts(sql)
-	for closedParentheses.MatchString(sql) { // From the inside to the outside.
-		sql = closedParentheses.ReplaceAllString(sql, "x")
+	var (
+		outer    []bool // what ordered was outside of each parenthesis that is open
+		ordered  bool   // whether this is a part of ORDER BY or GROUP BY
+		previous string // the last word in lower case, or the last sign
+	)
+	for at := 0; at < len(sql); {
+		end := at + 1
+		for isNameByte(sql[at]) && end < len(sql) && isNameByte(sql[end]) {
+			end++
+		}
+		word := sql[at:end]
+		at = end
+		switch {
+		case strings.TrimSpace(word) == "":
+			continue
+		case word == "(":
+			outer, ordered = append(outer, ordered), false
+		case word == ")" && len(outer) > 0:
+			ordered, outer = outer[len(outer)-1], outer[:len(outer)-1]
+		case len(word) > 1 && len(word) < 10:
+			switch word = strings.ToLower(word); word {
+			case "by":
+				ordered = previous == "order" || previous == "group"
+			case "select", "having", "limit", "offset", "union", "intersect", "except":
+				ordered = false
+			}
+		}
+		previous = word
 	}
-	return orderedBy.MatchString(sql)
+	return ordered && (previous == "by" || previous == ",")
 }
 
 var errOrder = errors.New("a value decides by which column the rows are ordered or grouped. Plotgres gives PostgreSQL only values")

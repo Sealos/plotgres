@@ -97,8 +97,10 @@ type itemReport struct {
 	Private       bool   `json:"private"`
 	PrivateReason string `json:"private_reason,omitempty"`
 	// Moves is whether it leaves the personal folder into which an earlier import put it.
-	Moves bool   `json:"moves"`
-	Notes []note `json:"notes"`
+	Moves bool `json:"moves"`
+	// Publishes is whether an update shows others what not everybody may see there.
+	Publishes bool   `json:"publishes"`
+	Notes     []note `json:"notes"`
 	// LocalID is that of Plotgres, once there is one.
 	LocalID string `json:"local_id,omitempty"`
 
@@ -158,6 +160,7 @@ type localItem struct {
 	archived   bool
 	private    bool
 	wasPrivate bool
+	wasPresent bool // there, at the last import
 	ownerID    string
 	// connectionID is that of a question.
 	connectionID string
@@ -196,11 +199,11 @@ func readLocal(ctx context.Context, tx pgx.Tx, sourceID string) (localState, err
 			private = `ARRAY(SELECT q.id::text FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id WHERE c.dashboard_id = t.id AND q.folder_id IS NULL AND q.archived_at IS NULL ORDER BY q.id)`
 		}
 		rows, _ := tx.Query(ctx, `
-			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, coalesce(t.owner_id::text, t.created_by::text, ''), `+connection+`, `+private+`
+			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, i.present, coalesce(t.owner_id::text, t.created_by::text, ''), `+connection+`, `+private+`
 			FROM plotgres.imported_items i LEFT JOIN plotgres.`+string(kind)+`s t ON t.id = i.`+string(kind)+`_id
 			WHERE i.source_id = $1 AND i.kind = $2`, sourceID, kind)
 		var l localItem
-		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.ownerID, &l.connectionID, &l.privateQuestions}, func() error {
+		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.wasPresent, &l.ownerID, &l.connectionID, &l.privateQuestions}, func() error {
 			l.known = true
 			state.items[kind][external] = l
 			return nil
@@ -288,19 +291,25 @@ func decide(ctx context.Context, tx pgx.Tx, f *found, address, sourceID string, 
 	return p, nil
 }
 
-// remembered returns what an earlier import made of a question. A new one of a query takes the place of one that is gone
-// there, such as a chart that of the table, so that nothing is there twice. instead is then the identifier of that one.
+// remembered returns what an earlier import made of a question. A new one of a query takes the place of the one that has
+// gone there since the last import, such as a chart that of the table, so that nothing is there twice. Only if there is one
+// such, and it was not deleted here: otherwise nobody can tell, and it is a new question. instead is then the identifier of
+// that one.
 func remembered(q *foundQuestion, items map[string]localItem, present map[string]bool) (l localItem, instead string) {
 	if l, ok := items[q.ID]; ok || q.Origin == "" {
 		return l, ""
 	}
-	for _, id := range slices.Sorted(maps.Keys(items)) {
-		if strings.HasPrefix(id, q.Origin+"/") && !present[id] {
-			present[id] = true // Only one can have it.
-			return items[id], id
+	gone := []string{}
+	for id, l := range items {
+		if strings.HasPrefix(id, q.Origin+"/") && !present[id] && l.wasPresent && l.isThere() {
+			gone = append(gone, id)
 		}
 	}
-	return localItem{}, ""
+	if len(gone) != 1 {
+		return localItem{}, ""
+	}
+	present[gone[0]] = true // Only one can have it.
+	return items[gone[0]], gone[0]
 }
 
 // fingerprint covers what the report says, what is written, and from which versions it began.
@@ -409,7 +418,8 @@ func (p *plan) decideItem(r *itemReport, kind library.Kind) {
 
 // decidePrivacy says who sees something afterwards. reason is why it cannot be shared, or empty.
 func (p *plan) decidePrivacy(r *itemReport, reason string) {
-	if r.Action == Update && r.closed && !r.local.private && !slices.Contains(p.in.Overwrite, reference{r.kind, r.ID}) {
+	r.Publishes = r.closed && r.local.isThere() && !r.local.private
+	if r.Action == Update && r.Publishes && !slices.Contains(p.in.Overwrite, reference{r.kind, r.ID}) {
 		r.Action = ClosedThere
 	}
 	team := p.in.FolderID != library.Personal && reason == ""
