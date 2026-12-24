@@ -417,13 +417,13 @@ test.describe("on a phone", () => {
       sorts: [{ column: 1, descending: true }],
     });
     await page.goto(`/questions/${question.id}`);
-    await expect(page.getByText(/^6 rows in/)).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^6 rows$/ })).toBeVisible();
     await page.getByRole("button", { name: "Change", exact: true }).click();
     await add(page, "Add a filter", "status");
     await page.getByRole("checkbox", { name: "paid" }).check();
     await screenshot(page, "builder-phone");
     await page.getByRole("button", { name: "Answer" }).click();
-    await expect(page.getByText(/^1 row in/)).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^1 row$/ })).toBeVisible();
   });
 
   test("a comparison of months can be read and changed", async ({ page, library }) => {
@@ -435,7 +435,7 @@ test.describe("on a phone", () => {
       fill_periods: true,
     });
     await page.goto(`/questions/${question.id}`);
-    await expect(page.getByText(/^24 rows in/)).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /^24 rows$/ })).toBeVisible();
     await page.getByRole("button", { name: "Change", exact: true }).click();
     await page.getByRole("button", { name: /^ordered_at by month/ }).click();
     await expect(page.getByRole("checkbox", { name: "Show every month, also without rows" })).toBeChecked();
