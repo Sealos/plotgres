@@ -78,8 +78,9 @@ func New(t *testing.T) *Server {
 	return NewFor(t, key)
 }
 
-// NewFor is New for a key of a kind that matters.
-func NewFor(t *testing.T, key config.Secret) *Server {
+// NewFor is New for a key of a kind that matters. The server takes only these algorithms for
+// signatures, or the usual ones.
+func NewFor(t *testing.T, key config.Secret, algorithms ...string) *Server {
 	t.Helper()
 	s := &Server{UserKey: key}
 	_, s.HostKey = NewKey(t)
@@ -96,7 +97,7 @@ func NewFor(t *testing.T, key config.Secret) *Server {
 		_ = listener.Close()
 		s.Drop()
 	})
-	cfg := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	cfg := &ssh.ServerConfig{PublicKeyAuthAlgorithms: algorithms, PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		if PublicLine(key) != PublicLine(user.PublicKey()) {
 			return nil, io.EOF
 		}

@@ -258,6 +258,12 @@ func TestAStuckTunnelGetsNoNewSessions(t *testing.T) {
 	}
 	_ = stuck.Close()
 	eventually(t, "the tunnel is retired", func() bool { return d.tunnels.count() == 0 })
+	// The channel is closed too, although the tunnel stays for the other session.
+	select {
+	case <-stuck.(*channelConn).copied:
+	case <-time.After(20 * time.Second):
+		t.Error("the channel is still open")
+	}
 	// The other session goes on.
 	if _, err := healthy.Write([]byte{0, 0, 0, 8, 4, 210, 22, 47}); err != nil {
 		t.Error(err)
@@ -291,6 +297,22 @@ func TestNothingUsesSHA1(t *testing.T) {
 	destination := through(server, newFakeServer(t, nil))
 	if _, err := connect(t, NewDialer(nil, nil), destination); err != nil {
 		t.Errorf("RSA key: %v (%v)", err, errors.Unwrap(err))
+	}
+}
+
+func TestAnRSAKeyAndAServerWithoutSHA2(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(key, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := testssh.NewFor(t, config.NewSecret(pem.EncodeToMemory(block)), ssh.KeyAlgoRSA)
+	_, err = connect(t, NewDialer(nil, nil), through(server, newFakeServer(t, nil)))
+	if known := new(Error); category(err) != SSHAuthentication || !errors.As(err, &known) || !strings.Contains(known.Detail(), "ed25519") {
+		t.Errorf("%v (%v)", err, errors.Unwrap(err))
 	}
 }
 

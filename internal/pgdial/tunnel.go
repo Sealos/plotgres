@@ -386,6 +386,8 @@ func (d *Dialer) openTunnel(ctx context.Context, settings Tunnel) (*ssh.Client, 
 			return nil, known
 		case strings.Contains(err.Error(), "unable to authenticate"):
 			return nil, &Error{SSHAuthentication, err}
+		case strings.Contains(err.Error(), "no common public key signature algorithm"):
+			return nil, &Error{SSHAuthentication, errors.Join(detail("it does not say that it takes signatures of RSA keys with SHA-2, and Plotgres makes no others. Use an ed25519 key"), err)}
 		case strings.Contains(err.Error(), "no common algorithm for host key"):
 			// It has no key of this kind any more.
 			return nil, &Error{SSHHostKey, err}
@@ -474,6 +476,7 @@ func (a throughAddress) String() string { return string(a) }
 // place would also end a session whose deadline is taken back in time.
 type channelConn struct {
 	net.Conn // our end of the pipe
+	channel  net.Conn
 	remote   throughAddress
 	leave    func()
 	// retire is for a server that does not let go of the channel. What waits for it ends only
@@ -484,7 +487,7 @@ type channelConn struct {
 
 func newChannelConn(channel net.Conn, remote throughAddress, retire, leave func()) net.Conn {
 	ours, theirs := net.Pipe()
-	c := &channelConn{Conn: ours, remote: remote, leave: sync.OnceFunc(leave), retire: retire, copied: make(chan struct{})}
+	c := &channelConn{Conn: ours, channel: channel, remote: remote, leave: sync.OnceFunc(leave), retire: retire, copied: make(chan struct{})}
 	var copying sync.WaitGroup
 	forward := func(to io.Writer, from io.Reader) {
 		_, _ = io.Copy(to, from)
@@ -510,6 +513,9 @@ func (c *channelConn) Close() error {
 		case <-c.copied:
 		default:
 			c.retire()
+			// Whoever copies still waits, and has not closed it. The answer of the server ends the
+			// wait, and the server lets go of the database. In the background, as sending can wait too.
+			go func() { _ = c.channel.Close() }()
 		}
 		c.leave()
 	})
