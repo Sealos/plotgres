@@ -34,7 +34,7 @@ func TestPeriodFilters(t *testing.T) {
 				"last-2-quarters", "last-2-years", "last-9999-years", "last-9999-days", "2026-01-01..2026-01-31", "2026-06-01..", "..2026-06-01",
 			} {
 				for _, f := range []Field{field("facts", "d"), field("facts", "t"), field("facts", "z"), {Alias: "facts", Column: "doc", JSONPath: []string{"d"}, JSONType: JSONDate}, {Alias: "facts", Column: "doc", JSONPath: []string{"t"}, JSONType: JSONTimestamp}} {
-					d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "d")}}, Sorts: []Sort{{}},
+					d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "d")}}, Sorts: []Sort{{}},
 						Filters: []Filter{{Field: f, Operator: InPeriod, Operands: []string{period}}}}
 					query := mustCompile(t, c, d)
 					query.FirstWeekday = first
@@ -86,7 +86,7 @@ func TestSeveralValuesFromAParameter(t *testing.T) {
 			kind = ParameterText
 		}
 		for operator, want := range map[Operator]string{In: "1", NotIn: "2, 3"} {
-			d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}},
+			d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}},
 				Filters: []Filter{{Field: field("facts", column), Operator: operator, Parameter: "p"}}, Parameters: []Parameter{{Name: "p", Type: kind, Multiple: true}}}
 			statement, err := mustCompile(t, c, d).BindAll(map[string][]string{"p": values}, parameters.Calendar{})
 			if err != nil {
@@ -118,13 +118,13 @@ func TestParametersThatDoNotFitTheirOperator(t *testing.T) {
 		"a period of a text":  {Filter{Field: field("facts", "text"), Operator: InPeriod}, Parameter{Type: ParameterPeriod}},
 	} {
 		test.f.Parameter, test.p.Name = "p", "p"
-		d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Filters: []Filter{test.f}, Parameters: []Parameter{test.p}}
+		d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Filters: []Filter{test.f}, Parameters: []Parameter{test.p}}
 		if _, err := Compile(c, d); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
 	for _, period := range []string{"", "last week", "2026-01-01"} {
-		d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Filters: []Filter{{Field: field("facts", "day"), Operator: InPeriod, Operands: []string{period}}}}
+		d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Filters: []Filter{{Field: field("facts", "day"), Operator: InPeriod, Operands: []string{period}}}}
 		if _, err := Compile(c, d); err == nil {
 			t.Errorf("the period %q was accepted", period)
 		}

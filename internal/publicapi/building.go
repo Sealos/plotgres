@@ -20,11 +20,12 @@ import (
 // and describes them with the same types, so that both do the same. The rules are those of the packages that own the
 // questions, the dashboards and the rest.
 
-// source is a table with a name for this use of it.
+// source is a table with a name for this use of it, or another question.
 type source struct {
-	Alias  string `json:"alias,omitempty" doc:"What the columns call it. Without one, it is the name of the table."`
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
+	Alias      string `json:"alias,omitempty" doc:"What the columns call it. Without one, it is the name of the table, or source for a question."`
+	Schema     string `json:"schema,omitempty"`
+	Table      string `json:"table,omitempty"`
+	QuestionID string `json:"question_id,omitempty" doc:"Another question of the kind builder on the same connection, in place of schema and table. Its columns have the names that its result has. Its parameters have their defaults, and its row_limit counts."`
 }
 
 type join struct {
@@ -44,6 +45,19 @@ type field struct {
 	JSONPath    []string         `json:"json_path,omitempty" doc:"The keys to a value inside of a json or jsonb column. It needs json_type."`
 	JSONType    builder.JSONType `json:"json_type,omitempty" enum:"text,number,boolean,date,timestamp"`
 	JSONLenient bool             `json:"json_lenient,omitempty" doc:"Makes a value that does not fit json_type empty, in place of an error."`
+	Formula     string           `json:"formula,omitempty" doc:"The name of a formula, in place of a column."`
+}
+
+type formula struct {
+	Name     string           `json:"name" doc:"Columns, filters and later formulas use it with this name."`
+	Operands []formulaOperand `json:"operands" doc:"At least two. They are worked out from the first to the last: 2 plus 3 times 4 is 20. Use another formula for parentheses."`
+}
+
+type formulaOperand struct {
+	Operator builder.Arithmetic `json:"operator,omitempty" enum:"plus,minus,times,divide" doc:"Between what comes before and this one. The first one has none. Dividing by zero gives an empty value."`
+	field
+	Number      string `json:"number,omitempty" doc:"A fixed number, such as 1.19, in place of a column. Always a text."`
+	EmptyAsZero bool   `json:"empty_as_zero,omitempty" doc:"Takes 0 for a missing value. Without it, the result is empty then."`
 }
 
 type definedColumn struct {
@@ -60,6 +74,7 @@ type condition struct {
 	Operator  builder.Operator `json:"operator" enum:"equals,not_equals,in,not_in,less,less_or_equal,greater,greater_or_equal,between,in_period,contains,not_contains,starts_with,ends_with,includes,not_includes,is_empty,is_not_empty"`
 	Operands  []string         `json:"operands,omitempty" doc:"Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none."`
 	Parameter string           `json:"parameter,omitempty" doc:"The parameter of the question that gives the value, in place of operands. Without a value, the filter is skipped."`
+	Group     int              `json:"group,omitempty" doc:"Filters with the same number, from 1, count as one: any of them must be true, or all of them with match_any."`
 }
 
 type sorting struct {
@@ -70,8 +85,10 @@ type sorting struct {
 type definition struct {
 	Source      source          `json:"source"`
 	Joins       []join          `json:"joins,omitempty"`
+	Formulas    []formula       `json:"formulas,omitempty" doc:"Numbers that are made of others in the same row, such as price times quantity. To calculate with sums, use this question as the source of another one."`
 	Columns     []definedColumn `json:"columns" doc:"The columns of the result."`
-	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true."`
+	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true, unless match_any or a group says otherwise."`
+	MatchAny    bool            `json:"match_any,omitempty" doc:"One filter, or one group of them, is enough."`
 	Sorts       []sorting       `json:"sorts,omitempty"`
 	RowLimit    int             `json:"row_limit,omitempty"`
 	FillPeriods bool            `json:"fill_periods,omitempty" doc:"Adds the periods without rows. It needs exactly one time_bucket, and an aggregate."`
@@ -95,18 +112,25 @@ func (d *definition) internal() *builder.Definition {
 	if d == nil {
 		return nil
 	}
-	from := or(d.Source.Alias, d.Source.Table)
-	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods}
+	from := or(d.Source.Alias, or(d.Source.Table, "source"))
+	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table, QuestionID: d.Source.QuestionID}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
 	for _, j := range d.Joins {
 		j.LeftAlias, j.Alias = or(j.LeftAlias, from), or(j.Alias, j.Table)
 		built.Joins = append(built.Joins, builder.Join(j))
+	}
+	for _, f := range d.Formulas {
+		made := builder.Formula{Name: f.Name}
+		for _, o := range f.Operands {
+			made.Operands = append(made.Operands, builder.FormulaOperand{Operator: o.Operator, Field: o.internal(from), Number: o.Number, EmptyAsZero: o.EmptyAsZero})
+		}
+		built.Formulas = append(built.Formulas, made)
 	}
 	for _, c := range d.Columns {
 		built.Columns = append(built.Columns, builder.Column{Field: c.internal(from), TimeBucket: c.TimeBucket, EachElement: c.EachElement,
 			Aggregate: c.Aggregate, WindowFunction: c.WindowFunction, Label: c.Label})
 	}
 	for _, f := range d.Filters {
-		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter})
+		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter, Group: f.Group})
 	}
 	for _, s := range d.Sorts {
 		built.Sorts = append(built.Sorts, builder.Sort(s))
@@ -118,15 +142,22 @@ func definitionOf(d *builder.Definition) *definition {
 	if d == nil {
 		return nil
 	}
-	shown := &definition{Source: source(d.Source), Columns: []definedColumn{}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods}
+	shown := &definition{Source: source{d.Source.Alias, d.Source.Schema, d.Source.Table, d.Source.QuestionID}, Columns: []definedColumn{}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
 	for _, j := range d.Joins {
 		shown.Joins = append(shown.Joins, join(j))
+	}
+	for _, f := range d.Formulas {
+		made := formula{Name: f.Name}
+		for _, o := range f.Operands {
+			made.Operands = append(made.Operands, formulaOperand{o.Operator, field(o.Field), o.Number, o.EmptyAsZero})
+		}
+		shown.Formulas = append(shown.Formulas, made)
 	}
 	for _, c := range d.Columns {
 		shown.Columns = append(shown.Columns, definedColumn{field(c.Field), c.TimeBucket, c.EachElement, c.Aggregate, c.WindowFunction, c.Label})
 	}
 	for _, f := range d.Filters {
-		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter})
+		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter, f.Group})
 	}
 	for _, s := range d.Sorts {
 		shown.Sorts = append(shown.Sorts, sorting(s))

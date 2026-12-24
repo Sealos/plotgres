@@ -158,7 +158,7 @@ A new question or dashboard needs a `folder_id`: `personal`, or a folder from `G
 |---|---|---|
 | `GET /connections` | any | Lists the connections that you may use |
 | `GET /connections/{id}/schema` | `schema:read` | Reads the tables and columns. Needs the access Explore |
-| `POST /connections/{id}/run` | `sql:run` | Runs SQL, or a `definition` without SQL. Needs the access SQL, or Explore |
+| `POST /connections/{id}/run` | `sql:run` | Runs SQL, or a `definition` without SQL. Needs the access SQL, or Explore. A definition can calculate with `formulas`, join filters with `match_any` and `group`, and start from another question |
 | `GET /questions`, `GET /questions/{id}` | `library:read` | Finds and reads questions |
 | `POST /questions/{id}/run` | `library:read` | Runs a question |
 | `POST /questions` | `library:write` and `sql:run` | Creates a question, in SQL or with a `definition` |

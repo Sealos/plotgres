@@ -4,7 +4,7 @@ import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
 import { isSortable } from "../builder/choices";
-import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain } from "../builder/definition";
+import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withSource } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { UnfinishedFilters } from "../builder/UnfinishedFilters";
 import { useChoices, useCompiled } from "../builder/useBuilder";
@@ -89,7 +89,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const parameters = useMemo(() => withoutLists(parametersToSend(draft)), [draft]);
   /** What is asked: a filter without a value does nothing yet. */
   const whole = useMemo(() => definition && asAsked(definition), [definition]);
-  const compiling = useCompiled(connection?.id, whole, parameters, loadedAt);
+  const compiling = useCompiled(connection?.id, whole, parameters, loadedAt, editing.saved?.id);
   const choices = useChoices(connection?.id, definition, loadedAt);
   const { data } = compiling;
   const compiled = useMemo(
@@ -309,7 +309,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   };
   const canSort = ({ name }: ResultColumn) => {
     const column = definition?.columns[columnNames(columns).indexOf(name)];
-    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(schema.catalog, definition), column);
+    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(withSource(schema.catalog, choices.data?.source), definition), column);
   };
 
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
@@ -340,6 +340,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         browser={(done) => (
           <BuilderPanel
             connectionId={connectionId}
+            questionId={editing.saved?.id}
             schema={schema}
             definition={definition}
             onChange={(next) => { change(redefine(draft, next)); }}

@@ -441,6 +441,14 @@
             "description": "Only the aggregate count can be without a column: then it counts rows.",
             "type": "string"
           },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
+          "group": {
+            "description": "Filters with the same number, from 1, count as one: any of them must be true, or all of them with match_any.",
+            "type": "integer"
+          },
           "json_lenient": {
             "description": "Makes a value that does not fit json_type empty, in place of an error.",
             "type": "boolean"
@@ -782,6 +790,10 @@
             "description": "Makes a group for each element of an array.",
             "type": "boolean"
           },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
           "json_lenient": {
             "description": "Makes a value that does not fit json_type empty, in place of an error.",
             "type": "boolean"
@@ -847,9 +859,16 @@
             "type": "boolean"
           },
           "filters": {
-            "description": "All of them must be true.",
+            "description": "All of them must be true, unless match_any or a group says otherwise.",
             "items": {
               "$ref": "#/components/schemas/condition"
+            },
+            "type": "array"
+          },
+          "formulas": {
+            "description": "Numbers that are made of others in the same row, such as price times quantity. To calculate with sums, use this question as the source of another one.",
+            "items": {
+              "$ref": "#/components/schemas/formula"
             },
             "type": "array"
           },
@@ -858,6 +877,10 @@
               "$ref": "#/components/schemas/join"
             },
             "type": "array"
+          },
+          "match_any": {
+            "description": "One filter, or one group of them, is enough.",
+            "type": "boolean"
           },
           "row_limit": {
             "type": "integer"
@@ -1073,6 +1096,82 @@
           "columns",
           "references"
         ],
+        "type": "object"
+      },
+      "formula": {
+        "properties": {
+          "name": {
+            "description": "Columns, filters and later formulas use it with this name.",
+            "type": "string"
+          },
+          "operands": {
+            "description": "At least two. They are worked out from the first to the last: 2 plus 3 times 4 is 20. Use another formula for parentheses.",
+            "items": {
+              "$ref": "#/components/schemas/formulaOperand"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "operands"
+        ],
+        "type": "object"
+      },
+      "formulaOperand": {
+        "properties": {
+          "alias": {
+            "description": "The table that has the column. Without one, it is the source.",
+            "type": "string"
+          },
+          "column": {
+            "description": "Only the aggregate count can be without a column: then it counts rows.",
+            "type": "string"
+          },
+          "empty_as_zero": {
+            "description": "Takes 0 for a missing value. Without it, the result is empty then.",
+            "type": "boolean"
+          },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
+          "json_lenient": {
+            "description": "Makes a value that does not fit json_type empty, in place of an error.",
+            "type": "boolean"
+          },
+          "json_path": {
+            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "json_type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "date",
+              "timestamp"
+            ],
+            "type": "string"
+          },
+          "number": {
+            "description": "A fixed number, such as 1.19, in place of a column. Always a text.",
+            "type": "string"
+          },
+          "operator": {
+            "description": "Between what comes before and this one. The first one has none. Dividing by zero gives an empty value.",
+            "enum": [
+              "plus",
+              "minus",
+              "times",
+              "divide"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "goal": {
@@ -2019,7 +2118,11 @@
       "source": {
         "properties": {
           "alias": {
-            "description": "What the columns call it. Without one, it is the name of the table.",
+            "description": "What the columns call it. Without one, it is the name of the table, or source for a question.",
+            "type": "string"
+          },
+          "question_id": {
+            "description": "Another question of the kind builder on the same connection, in place of schema and table. Its columns have the names that its result has. Its parameters have their defaults, and its row_limit counts.",
             "type": "string"
           },
           "schema": {
@@ -2029,10 +2132,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "schema",
-          "table"
-        ],
         "type": "object"
       },
       "sqlRun": {

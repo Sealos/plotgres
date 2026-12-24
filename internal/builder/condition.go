@@ -15,6 +15,53 @@ type condition struct {
 	parameter     string
 	parameterType ParameterType
 	valueType     valueType
+	group         int
+}
+
+// where joins conditions. Those of a group are together, where the first of them is, and joined the other way
+// than the groups.
+func where(conditions []condition, matchAny bool, line string) []any {
+	var parts []any
+	between, inside := line+"  AND ", " OR "
+	if matchAny {
+		between, inside = line+"   OR ", " AND "
+	}
+	written := map[int]bool{}
+	for _, c := range conditions {
+		if c.group != 0 && written[c.group] {
+			continue
+		}
+		together := []condition{c}
+		if c.group != 0 {
+			written[c.group] = true
+			together = slices.DeleteFunc(slices.Clone(conditions), func(other condition) bool { return other.group != c.group })
+		}
+		if len(parts) > 0 {
+			parts = append(parts, between)
+		}
+		isGroup := len(together) > 1
+		if isGroup {
+			parts = append(parts, "(")
+		}
+		for i, each := range together {
+			if i > 0 {
+				parts = append(parts, inside)
+			}
+			// AND binds more tightly than OR, but not everybody knows that.
+			isPair := slices.Contains(each.parts, any(" AND ")) && (isGroup && !matchAny || !isGroup && matchAny)
+			if isPair {
+				parts = append(parts, "(")
+			}
+			parts = append(parts, each.parts...)
+			if isPair {
+				parts = append(parts, ")")
+			}
+		}
+		if isGroup {
+			parts = append(parts, ")")
+		}
+	}
+	return parts
 }
 
 // comparisons are the operators that compare with one operand. A date on a column

@@ -120,6 +120,14 @@ describe("two axes", () => {
     }
   });
 
+  it("keep the tick at an end that is no exact number for a computer", () => {
+    for (const largest of [0.3, 0.6]) {
+      const [left, right] = ticksBeside({ min: undefined, max: largest }, [largest / 2], [55], 3) ?? [];
+      expect(left && placesOf(left).at(-1)).toBe(largest);
+      expect(right && placesOf(right).at(-1)).toBe(right?.max);
+    }
+  });
+
   it("have ticks that can be read on both sides, whatever ends a person fixed", () => {
     const read = (text: string) => Number(text.replace(/[€%,]/g, ""));
     const plain: ChartSpec = { ...both, type: "line", format: { prefix: "€", numbers: "plain" } };

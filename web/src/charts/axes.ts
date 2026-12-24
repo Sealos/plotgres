@@ -106,14 +106,17 @@ export interface Ticks {
   interval: number;
 }
 
+/** Without the rest that 3 * 0.1 has, or 0.3 / 0.1. A tick that is outside of its axis by so little would not be drawn. */
+const withoutRest = (number: number) => Number(number.toPrecision(12));
+
 /**
  * The multiples of the step between the ends. ECharts would begin at an end that a person fixed, wherever that is, and
  * then no tick would be at zero, and none at the same height as a round number on the other axis.
  */
 export function placesOf({ min, max, interval }: Ticks): number[] {
   const [first, last] = [Math.ceil(min / interval - 1e-9), Math.floor(max / interval + 1e-9)];
-  // Without the rest that 3 * 0.1 has. Zero has no sign.
-  return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * interval).toPrecision(12)) + 0);
+  // Zero has no sign.
+  return Array.from({ length: last - first + 1 }, (_, index) => withoutRest((first + index) * interval) + 0);
 }
 
 /** What an axis has to show. Zero is always a part of it. */
@@ -165,8 +168,8 @@ export function ticksBeside(limits: SeriesChart["limits"], left: readonly number
   const interval = roundStep((largest - least) / Math.max(most, 2), own.whole && Number.isInteger(least) && Number.isInteger(largest));
   // An end that nobody fixed is at a tick, and leaves room for the right axis.
   const steps = (size: number, isNeeded: boolean) => Math.max(Math.ceil(size / interval - 1e-9), isNeeded ? 1 : 0);
-  const below = limits.min === undefined ? steps(-least, other.min < 0) : -least / interval;
-  const above = limits.max === undefined ? steps(largest, other.max > 0) : largest / interval;
+  const below = limits.min === undefined ? steps(-least, other.min < 0) : withoutRest(-least / interval);
+  const above = limits.max === undefined ? steps(largest, other.max > 0) : withoutRest(largest / interval);
   if ((other.min < 0 && below < 1) || (other.max > 0 && above < 1)) {
     return undefined;
   }

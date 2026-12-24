@@ -648,6 +648,8 @@ export interface QuestionUsage {
   dashboards: readonly Named[];
   /** Those of the person, or all for an administrator. */
   alerts: readonly Named[];
+  /** Those that read it, also through others. */
+  questions: readonly Named[];
 }
 
 /** What depends on a dashboard. */
