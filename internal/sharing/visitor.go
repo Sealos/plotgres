@@ -63,6 +63,11 @@ func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visit
 	})
 }
 
+// ForVisitors makes a handler answer only to visitors whose link works, within their limits.
+func (s *Service) ForVisitors(next http.Handler) http.Handler {
+	return s.forVisitor(func(w http.ResponseWriter, r *http.Request, _ visitedLink) { next.ServeHTTP(w, r) })
+}
+
 func (s *Service) refuseBusy(w http.ResponseWriter, r *http.Request, retryAfter float64) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter))))
 	s.fail(w, r, runs.ErrBusy)

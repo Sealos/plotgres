@@ -3,20 +3,21 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 // The places of a map are GeoJSON for everybody who looks at it, and what PostGIS writes in a file.
 func TestPlacesOfPostGIS(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, publicLinksOn)
-	if scan[int](t, a.metadata, "SELECT count(*) FROM pg_available_extensions WHERE name = 'postgis'") == 0 {
-		t.Skip("this PostgreSQL has no PostGIS")
-	}
+	testdb.NeedPostGIS(t)
+	a := newAPI(t, publicLinksOn, tokensOn)
 	a.execData("CREATE SCHEMA gis; CREATE EXTENSION postgis SCHEMA gis; GRANT USAGE ON SCHEMA gis TO PUBLIC")
 	const (
 		sql     = "SELECT 'Shop' AS name, 'hidden note' AS note, gis.ST_Transform(gis.ST_SetSRID(gis.ST_MakePoint(4.9, 52.37), 4326), 28992) AS place"
@@ -55,17 +56,54 @@ func TestPlacesOfPostGIS(t *testing.T) {
 	}
 	isMap("a stored result", stored)
 	isFile("an export with a stored result", object{"stored": true})
+
+	// Programs get what PostgreSQL writes. What the screen gets from then on is not that.
+	token := a.admin.issue("Script", allScopes...)
+	const exact = `"0101000020407100`
+	for what, asked := range map[string]object{"a program": {}, "a program that accepts a stored result": {"stored": true}} {
+		if got := token.send("POST", "/api/v1/questions/"+question+"/run", asked).want(http.StatusOK).body; !strings.Contains(got, exact) || !strings.Contains(got, `"stored_at":null`) {
+			t.Errorf("%s: %s", what, got)
+		}
+	}
+	stored = a.admin.send("POST", path+"/run", object{"stored": true}).want(http.StatusOK).body
+	if !strings.Contains(stored, `"stored":{`) {
+		t.Errorf("the result for the screen is gone: %s", stored)
+	}
+	isMap("a stored result after a program ran the question", stored)
+	// An application with a model reads the answer itself.
+	if got := token.tool("run_question", object{"id": question}); !strings.Contains(fmt.Sprint(got), "Point") || strings.Contains(fmt.Sprint(got), "0101000020") {
+		t.Errorf("a tool: %+v", got)
+	}
 }
 
 func TestTheServerForMapsIsKnown(t *testing.T) {
 	t.Parallel()
-	if got := newAPI(t).nobody().send("GET", "/api/map", nil).want(http.StatusOK).body; got != `{"tiles_url":"","attribution":""}`+"\n" {
+	if got := newAPI(t).admin.send("GET", "/api/map", nil).want(http.StatusOK).body; got != `{"tiles_url":"","attribution":""}`+"\n" {
 		t.Errorf("without a server: %s", got)
 	}
-	a := newAPI(t, func(c *config.Config) {
-		c.Maps = config.Maps{TilesURL: "https://tiles.example.com/{z}/{x}/{y}.png", Attribution: "© Example"}
+	s := newShop(t, func(c *config.Config) {
+		c.Maps = config.Maps{TilesURL: "https://tiles.example.com/{z}/{x}/{y}.png?key=zebra", Attribution: "© Example"}
 	})
-	if got := a.nobody().send("GET", "/api/map", nil).want(http.StatusOK).body; got != `{"tiles_url":"https://tiles.example.com/{z}/{x}/{y}.png","attribution":"© Example"}`+"\n" {
+	const known = `{"tiles_url":"https://tiles.example.com/{z}/{x}/{y}.png?key=zebra","attribution":"© Example"}` + "\n"
+	if got := s.person("Viewer", server.RoleViewer).send("GET", "/api/map", nil).want(http.StatusOK).body; got != known {
 		t.Errorf("with a server: %s", got)
+	}
+
+	// The address can have a key, so it is only for people who are signed in and for visitors.
+	s.allowLinks()
+	link, id := s.editor.share(s.dashboardID, object{})
+	if got := link.send("GET", "/api/public/map", nil).want(http.StatusOK).body; got != known {
+		t.Errorf("for a visitor: %s", got)
+	}
+	refused := []answer{s.nobody().send("GET", "/api/map", nil), link.send("GET", "/api/map", nil), (&visitor{a: s.api, token: "x"}).send("GET", "/api/public/map", nil)}
+	s.admin.send("PUT", "/api/sharing", object{"enabled": false}).want(http.StatusOK)
+	refused = append(refused, link.send("GET", "/api/public/map", nil))
+	s.allowLinks()
+	s.editor.send("DELETE", "/api/share-links/"+id, nil).want(http.StatusNoContent)
+	refused = append(refused, link.send("GET", "/api/public/map", nil))
+	for i, got := range refused {
+		if want := map[bool]int{true: http.StatusUnauthorized, false: http.StatusNotFound}[i < 2]; got.status != want || strings.Contains(got.body, "zebra") {
+			t.Errorf("%d: %d %s", i, got.status, got.body)
+		}
 	}
 }

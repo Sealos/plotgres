@@ -9,7 +9,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | Route | Role | Level |
 |---|---|---|
 | `GET` and `POST /api/setup`, `POST` and `DELETE /api/session` | nobody needs to be signed in | |
-| `GET /api/map` | nobody needs to be signed in: visitors with a public link see maps too | |
+| `GET /api/map` | any | |
 | `POST /api/password-link/check`, `POST /api/password-link` | nobody needs to be signed in: the token in the body counts | |
 | `POST /api/password-reset` | nobody needs to be signed in | |
 | `GET` and `PATCH /api/account`, `PUT /api/account/password` | any | |
@@ -74,7 +74,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/dashboards/{id}/public-tables` | editor | cards without `view` are left out |
 | `GET /api/connections/{id}/public-tables` | editor | `explore` |
 | `GET /api/share-links`, `GET` and `PUT /api/sharing` | administrator | |
-| `GET /api/public/dashboard`, `POST /api/public/cards/{key}/run`, `POST /api/public/filters/{name}/choices` | nobody needs to be signed in: the public link in the header counts | |
+| `GET /api/public/dashboard`, `GET /api/public/map`, `POST /api/public/cards/{key}/run`, `POST /api/public/filters/{name}/choices` | nobody needs to be signed in: the public link in the header counts | |
 | `GET /api/executions` (one's own), `POST /api/executions/{id}/cancel` | any | |
 | `GET /api/executions/all` | administrator | |
 | `GET /api/schedules`, `PUT /api/schedules/{id}/owner`, `POST /api/schedules/{id}/pause`, `POST /api/schedules/{id}/resume`, `GET /api/schedule-runs` | administrator | |
@@ -273,6 +273,7 @@ Some filters act on cards that a person cannot see:
 The routes for visitors take the token in the header `Plotgres-Link`. They never look at the session.
 
 - `GET /api/public/dashboard` answers with the name, texts, filters and cards. A card has a `key`, which only this link knows.
+- `GET /api/public/map` answers as `GET /api/map`: where the pictures below maps are, as `tiles_url` and `attribution`. Both are empty if there are none.
 - `POST /api/public/cards/{key}/run` takes `version`, that of the dashboard, and `filters`. It answers with lines as in the [result stream](#result-stream), but with less in them: `{"stored_at"}` if the result was stored, `{"state": "waiting"}` or `{"state": "running"}`, `{"columns"}` without the time zone and with shorter titles for values inside JSON, the rows, and at the end `{"row_count", "truncated", "has_gaps", "limited", "error"}`. If the visualization is not a table, `columns` and the rows have only the columns that it draws, and of a key figure only the first row. If the result does not have them, there are none, and the error is `card_failed`.
 - Every reason for which a link or a card is not there is 404 `link_not_found`. The other errors are 409 `dashboard_changed`, 429 `busy`, 422 `card_slow`, 422 `card_empty` if there is no data yet, 422 `card_failed`, and those about the value of a filter. After the first line, they are in the last one.
 

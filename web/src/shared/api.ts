@@ -2,6 +2,7 @@ import { ApiError, errorFromResponse, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { readLines } from "../api/ndjson";
 import type { Place, Visualization } from "../api/types";
+import { readTiles, type Tiles } from "../charts/mapBackground";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Choices, FoundChoices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
@@ -109,6 +110,12 @@ async function whileBusy<T>(attempt: () => Promise<T>, signal: AbortSignal): Pro
 
 export const loadShared = (token: string, signal: AbortSignal): Promise<SharedDashboard> =>
   whileBusy(async () => (await (await send(token, "/api/public/dashboard", undefined, signal)).json()) as SharedDashboard, signal);
+
+/** Finds the pictures below maps. */
+export const loadSharedTiles = (token: string): Promise<Tiles | null> => {
+  const { signal } = new AbortController(); // The answer is for all maps, so none of them ends it.
+  return whileBusy(async () => readTiles(await send(token, "/api/public/map", undefined, signal)), signal);
+};
 
 /** Runs a card. The values are those of its own filters. */
 export const runShared = (token: string, key: string, body: { version: number; filters: Readonly<Record<string, SentValue>> }, signal: AbortSignal): Promise<SharedAnswer> =>

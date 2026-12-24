@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { use, useEffect, useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { MapBackgroundContext, type Tiles } from "../charts/mapBackground";
 import { tableVisualization } from "../questions/visualization";
 import { columnsLine, ndjson } from "../test/api";
 import { serve } from "../test/server";
@@ -42,6 +44,29 @@ it("shows the cards, and sends the token only in a header", async () => {
   // There is nothing that leads into the app.
   expect(screen.queryAllByRole("link")).toEqual([]);
   expect(screen.queryByRole("navigation")).toBeNull();
+});
+
+it("asks for the pictures below a map with the link", async () => {
+  // Nothing draws on a canvas here.
+  vi.doMock("../charts/MapCanvas", () => ({
+    default: function Makers() {
+      const load = use(MapBackgroundContext);
+      const [tiles, setTiles] = useState<Tiles | null>(null);
+      useEffect(() => { void load().then(setTiles); }, [load]);
+      return <p>{tiles?.makers.map(({ text }) => text)}</p>;
+    },
+  }));
+  const visualization = { ...tableVisualization, type: "map" as const, x_column: "place" };
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({ ...dashboard, cards: [{ ...card, visualization }] }),
+    [run]: () => ndjson([columnsLine(["place", "geometry"]), ['{"type":"Point","coordinates":[1,2]}'], { row_count: 1, truncated: false }]),
+    "GET /api/public/map": () => Response.json({ tiles_url: "/tiles/{z}/{x}/{y}.png", attribution: "© Example" }),
+  });
+  expect(await screen.findByText(/© Example/)).toBeDefined();
+  expect(sent("GET /api/public/map")).toHaveLength(1);
+  for (const [, options] of vi.mocked(fetch).mock.calls) {
+    expect(new Headers(options?.headers).get("Plotgres-Link")).toBe("the-token");
+  }
 });
 
 it("keeps the filters in the part of the address that nobody gets", async () => {

@@ -1,13 +1,13 @@
 import "leaflet/dist/leaflet.css";
 
 import L from "leaflet";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useTheme } from "../theme/theme";
 import { IconButton } from "../ui";
 import { decodePolyline } from "./geometry";
 import styles from "./Map.module.css";
-import { loadBackground, type Tiles } from "./mapBackground";
+import { MapBackgroundContext, type Tiles } from "./mapBackground";
 import type { MapChart, MapPlace } from "./mapModel";
 import { colorReader } from "./readColors";
 
@@ -78,6 +78,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
   /** Whether a person moved the map. Until then it shows all places. */
   const moved = useRef(false);
   const theme = useTheme();
+  const loadBackground = use(MapBackgroundContext);
   const [tiles, setTiles] = useState<Tiles | null>();
   const visible = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
   /** What the details go through: all places, or those under the pointer. */
@@ -159,7 +160,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       }
     });
     return () => { isGone = true; };
-  }, []);
+  }, [loadBackground]);
 
   // What is below the places.
   useEffect(() => {
@@ -330,8 +331,9 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       <p className={styles.makers}>
         <a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>
         {tiles === null && <>, <a href="https://www.naturalearthdata.com" target="_blank" rel="noreferrer">Natural Earth</a></>}
-        {tiles !== null && tiles !== undefined && <>, {tiles.makers.map(({ text, href }, index) =>
-          (href === undefined ? text : <a key={index} href={href} target="_blank" rel="noreferrer">{text}</a>))}</>}
+        {tiles?.makers.map(({ text, href }, index) => (
+          <Fragment key={index}>, {href === undefined ? text : <a href={href} target="_blank" rel="noreferrer">{text}</a>}</Fragment>
+        ))}
       </p>
     </div>
   );
