@@ -64,6 +64,7 @@ var quietRoutes = map[string]quiet{
 	"DELETE /api/account/identities/{id}":     {not: oneself},
 	"POST /api/account/identities/{provider}": {not: oneself},
 	"POST /api/account/identities/saml":       {not: oneself},
+	"GET /api/map":                            {not: "It has only what an administrator configured for everybody."},
 
 	"POST /api/connections/{id}/run":               {not: onlyRecorded},
 	"POST /api/connections/{id}/export":            {not: onlyRecorded},
