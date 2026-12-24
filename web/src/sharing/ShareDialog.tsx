@@ -124,7 +124,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
           }}
         />
       )}
-      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They and administrators can withdraw it.</p>}
+      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They, the owner of the dashboard and administrators can withdraw it.</p>}
     </>
   );
 }
@@ -202,8 +202,8 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
         change the filters. The link runs with your access and stops when you lose it, and while the dashboard is private or in the archive.
       </p>
       <p>
-        <strong>All columns of a table can be read</strong>, so leave out of its question what is not for everybody. Of a chart, a key figure or
-        a pivot table, only the columns that it draws can be read.
+        <strong>All columns of a table that are not hidden can be read</strong>, and a hidden one too if a visible link needs its value. Leave out of
+        the question what must never be public. Of a chart, a key figure or a pivot table, only the columns that it draws can be read.
       </p>
       <FormFields saving={pending}>
         <div className={styles.choices}>

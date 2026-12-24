@@ -146,6 +146,48 @@ func (s *Service) listMappings(w http.ResponseWriter, r *http.Request) {
 	server.WriteJSON(w, http.StatusOK, body)
 }
 
+// getMapping also says who was in the group at their last sign-in.
+func (s *Service) getMapping(w http.ResponseWriter, r *http.Request) {
+	type member struct {
+		ID     string      `json:"id"`
+		Name   string      `json:"name"`
+		Email  string      `json:"email"`
+		Role   server.Role `json:"role"`
+		Active bool        `json:"active"`
+	}
+	var body struct {
+		mapping
+		People []member `json:"people"`
+	}
+	ctx := r.Context()
+	id, err := pathID(r, errGroupNotFound)
+	if err == nil {
+		err = store.InSnapshot(ctx, s.db, func(tx pgx.Tx) error {
+			found, err := readMappings(ctx, tx, &id)
+			if err != nil {
+				return err
+			}
+			if len(found) == 0 {
+				return errGroupNotFound
+			}
+			body.mapping = found[0]
+			body.RoleFromEnvironment = s.fixedRole(found[0])
+			rows, _ := tx.Query(ctx, `SELECT u.id::text, u.name, u.email, u.role, u.active FROM plotgres.users u
+				WHERE EXISTS (SELECT FROM plotgres.identity_groups g JOIN plotgres.user_identities i ON i.id = g.identity_id WHERE g.mapping_id = $1 AND i.user_id = u.id)
+				ORDER BY lower(u.name), u.email`, id)
+			if body.People, err = pgx.CollectRows(rows, pgx.RowToStructByPos[member]); err != nil {
+				return fmt.Errorf("list the people of a group: %w", err)
+			}
+			return nil
+		})
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, body)
+}
+
 type mappingInput struct {
 	Role   *server.Role `json:"role"`
 	Access []struct {

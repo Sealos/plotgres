@@ -71,3 +71,11 @@
     margin-top: var(--space-1);
   }
 }
+
+.join {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) auto;
+  align-items: end;
+  justify-content: start;
+  gap: var(--space-3);
+}

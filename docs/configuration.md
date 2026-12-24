@@ -18,8 +18,8 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` |
 | `PLOTGRES_TRUSTED_PROXIES` | none | Comma-separated addresses or networks of your reverse proxies, for example `10.0.0.5, 172.30.0.0/24` |
 | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Address and port to listen on. In a container, leave it as it is |
-| `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
-| `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one CSV export |
+| `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one export, as CSV or to Excel |
+| `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one export |
 | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the [history of queries](#history-and-audit-log) is kept |
 | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most. The oldest are deleted first |
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
@@ -36,6 +36,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest, from 1 to 3650 |
 | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | [The tokens of people without a password, or with something from a group,](public-api.md#when-people-leave) pause after this many days without a sign-in, from 0 to 3650. **With 0 they pause only when [the time for groups](sign-in.md#when-changes-apply) is over, if there is one**, and whoever leaves keeps their access through a token until you deactivate them in Plotgres |
 | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows [the MCP server](public-api.md#the-mcp-server), with which AI applications read data with an access token. It also needs access tokens. `false` forbids it |
+| `PLOTGRES_MCP_APPLICATION_HOSTS` | an administrator decides, none at first | Comma-separated hosts whose applications people can [connect to the MCP server by signing in](public-api.md#connect-by-signing-in), for example `claude.ai, vscode.dev`. No `https://`, no path and no `*`. It needs `PLOTGRES_PUBLIC_URL` with `https://`, and access tokens and the MCP server. `none` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
@@ -51,6 +52,12 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_SLACK_BOT_TOKEN_FILE` | none | Path of a file that contains the token. Set this or the variable above, not both |
 | `PLOTGRES_SLACK_DEFAULT_CHANNEL` | required with a token | Channel that is suggested: a name such as `#alerts`, or an ID such as `C0123456789` |
 | `PLOTGRES_SLACK_CHANNELS` | only the default one | Comma-separated names or IDs of other channels that may be used |
+| `PLOTGRES_TEAMS_WEBHOOKS` | none | Addresses of workflows in [Microsoft Teams](#microsoft-teams), each with a name: `Sales=https://…, Stock=https://…`, or one on each line |
+| `PLOTGRES_TEAMS_WEBHOOKS_FILE` | none | Path of a file that contains the list. Set this or the variable above, not both |
+| `PLOTGRES_WEBHOOKS` | none | Addresses of [webhooks](#webhooks), written in the same way |
+| `PLOTGRES_WEBHOOKS_FILE` | none | Path of a file that contains the list. Set this or the variable above, not both |
+| `PLOTGRES_WEBHOOK_SECRETS` | required with webhooks | What signs the messages, for each name in the list: `Stock=whsec_…` |
+| `PLOTGRES_WEBHOOK_SECRETS_FILE` | none | Path of a file that contains the secrets. Set this or the variable above, not both |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ### Sign-in providers
@@ -231,7 +238,7 @@ Plotgres assumes that people open it with HTTPS. Then `PLOTGRES_PUBLIC_URL` is o
 - **You use plain HTTP**, for example `http://localhost:8080` for a test. Without the setting, signing in fails with an explanation, because browsers do not send a protected cookie over plain HTTP. [When you add a proxy](reverse-proxy.md), change it to the `https://` address: with an `http://` address the session cookie is not protected.
 - **A reverse proxy changes the `Host` header.** Without the setting, Plotgres can take requests of its own page for requests of another site and refuse them. Current browsers send another header that prevents this. Older ones do not.
 - **People sign in through a [provider](sign-in.md)**, which sends them back to this address.
-- **Plotgres sends email or messages to Slack.** The links in them start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
+- **Plotgres sends email, or messages to Slack, Microsoft Teams or a webhook.** The links in them start with this address. Plotgres never takes it from a request, because whoever sends a request can write any address into it.
 
 **With an `https://` address**, Plotgres sends the header `Strict-Transport-Security`. Browsers that opened it once then use only HTTPS for this host name for one year, on every port. Do not run something else with plain HTTP under the same name. Other names, also below this one, are not affected.
 
@@ -239,7 +246,7 @@ The address must not have a path. Plotgres cannot run below a path such as `http
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack), whose two hosts are fixed.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) that administrators enter have to follow it.
 
 Two kinds of addresses are special:
 
@@ -250,7 +257,7 @@ If an address is refused, the message tells administrators why and what helps.
 
 ## Email
 
-With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. [Alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) can go to email addresses too. Without one, administrators hand over the links, and alerts and reports can go only to [Slack](#slack). While [passwords are turned off](sign-in.md#turn-off-passwords), new users get a message that says how to sign in, and no one gets a link to choose a password. Every provider of email has an SMTP server, so no particular one is needed.
+With an SMTP server, Plotgres sends new users the link to choose a password, and people who forgot theirs can ask for a link at the sign-in. [Alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) can go to email addresses too. Without one, administrators hand over the links, and alerts and reports can go only to [Slack](#slack), [Microsoft Teams](#microsoft-teams) and [webhooks](#webhooks). While [passwords are turned off](sign-in.md#turn-off-passwords), new users get a message that says how to sign in, and no one gets a link to choose a password. Every provider of email has an SMTP server, so no particular one is needed.
 
 Four settings are usually enough, besides the [public address](#the-public-address):
 
@@ -301,6 +308,52 @@ Then send a test under **Settings**. If it fails, the page says what Slack answe
 - **Requests go only to `slack.com` and `hooks.slack.com`**, at port 443. `PLOTGRES_ALLOWED_HOSTS` does not need to list them. A proxy for outgoing requests is not supported, and neither is GovSlack.
 - **When Slack asks for a pause**, all messages to Slack wait at least that long. After other errors that can pass, they are tried again as [email](#email) is. If the token was revoked, or the channel was archived or removed, there is no other attempt. **Settings** lists the message with the reason, and its owner gets an email if email is set up, at most once a day for each channel.
 - **A message can arrive twice**, if Slack took it but its answer got lost.
+
+## Microsoft Teams
+
+[Alerts](daily-use.md#alerts) and [reports](daily-use.md#reports) can go to channels and chats of Teams. Microsoft turned off the older connectors, with addresses at `webhook.office.com`, in [May 2026](https://devblogs.microsoft.com/microsoft365dev/retirement-of-office-365-connectors-within-microsoft-teams/). What works now is a workflow, which gets a message from Plotgres and posts it.
+
+In Teams, once for each channel:
+
+1. Open **More options (…)** beside the channel, and choose **Workflows**.
+2. Choose the template **Send webhook alerts to a channel**. The others, for specific people or for people in your organization, ask for a sign-in that Plotgres cannot do.
+3. Choose the team and the channel, save, and copy the address. It looks like `https://….environment.api.powerplatform.com/powerautomate/…&sig=…`.
+4. Add a second owner to the workflow. It belongs to the person who made it, and can stop when that person leaves.
+
+Your organization has to allow the app **Workflows** in the admin center of Teams. [Microsoft](https://support.microsoft.com/en-us/office/create-incoming-webhooks-with-workflows-for-microsoft-teams-8ae491c7-0394-4861-ba59-055e33f75498) says that these templates need no premium licence.
+
+Then add the address under **Settings**, with a name that people choose, or set it with environment variables, together with the [public address](#the-public-address):
+
+```yaml
+      PLOTGRES_PUBLIC_URL: "https://plotgres.example.com"
+      PLOTGRES_TEAMS_WEBHOOKS: ${PLOTGRES_TEAMS_WEBHOOKS:?}
+```
+
+- **The address is a secret**: whoever has it can post in the channel. In the settings it is stored encrypted with [the encryption key](security.md#the-encryption-key), and nothing shows it again. The environment variables win, as for Slack.
+- **“Sent” means that the workflow took the message.** It answers before it posts, so Plotgres does not learn whether that worked. The history of the workflow in Power Automate shows it.
+- **Values from your databases stay text.** They cannot mention people or become links.
+- **A message has at most 28 KB** there. Cards of a report that do not fit are counted, and tables have at most 10 rows and 4 columns.
+- **Requests go only to hosts below `api.powerplatform.com`**, at port 443. `PLOTGRES_ALLOWED_HOSTS` does not need to list them. The clouds for governments and China have other hosts and are not supported.
+- **Attempts** are those of [webhooks](webhooks.md#answers-and-attempts). If there is no other one, the owner of the alert or report gets an email if email is set up, at most once a day for each name.
+
+## Webhooks
+
+Any other program can get alerts and reports as JSON. [Webhooks](webhooks.md) describes the requests, and how the program checks that they come from Plotgres.
+
+Add the address under **Settings**. Plotgres then makes a signing secret and shows it once. Or set both with environment variables, together with the [public address](#the-public-address). The names have to be the same, and `echo whsec_$(openssl rand -base64 32)` makes a secret:
+
+```yaml
+      PLOTGRES_PUBLIC_URL: "https://plotgres.example.com"
+      PLOTGRES_WEBHOOKS: ${PLOTGRES_WEBHOOKS:?}
+      PLOTGRES_WEBHOOK_SECRETS: ${PLOTGRES_WEBHOOK_SECRETS:?}
+```
+
+- **HTTPS is required**, with a certificate that is valid for the host. For an authority of your own, mount its certificate and set `SSL_CERT_DIR` to its folder.
+- **The address follows the [allowed hosts](#allowed-hosts)** each time that something is sent, whatever its name leads to then. Without a list, that includes private networks. The hosts in `PLOTGRES_WEBHOOKS` count as listed. Redirects are not followed, and a proxy for outgoing requests is not supported.
+- **Addresses are secrets**, because many contain a key. Nothing shows them again: not the settings, the list of messages, the log or an error.
+- **A comma inside an address** has to be written as `%2C` in the variable.
+- **To change a signing secret**, choose **Change** beside the name. The earlier one ends at once.
+- **Everyone who can make an alert or a report** can choose from the names.
 
 ## Trusted proxies
 

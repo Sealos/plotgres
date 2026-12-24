@@ -1,0 +1,58 @@
+.operands {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.operand {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.fields {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.operator,
+.value,
+.number {
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: var(--text-control);
+}
+
+.operator {
+  flex: none;
+  width: 7rem;
+}
+
+.value {
+  flex: 1 1 5rem;
+}
+
+.number {
+  flex: 0 1 4rem;
+}
+
+.order {
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  line-height: 1.4;
+}

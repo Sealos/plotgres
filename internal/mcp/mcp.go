@@ -42,10 +42,15 @@ var withHandshake = []string{"2025-11-25", "2025-06-18"}
 // is tokens.Service.ForMCP.
 type Switch func(context.Context) (context.Context, error)
 
+// SignIn returns the address where an application learns how its person can sign in, or nothing while that is not
+// possible. It is tokens.Service.ResourceMetadata.
+type SignIn func(context.Context) string
+
 // Service is the server.
 type Service struct {
 	logger      *slog.Logger
 	allowed     Switch
+	signIn      SignIn
 	programs    *publicapi.Service
 	connections *connections.Service
 	questions   *questions.Service
@@ -56,14 +61,14 @@ type Service struct {
 }
 
 // New returns a Service.
-func New(logger *slog.Logger, allowed Switch, programs *publicapi.Service, connections *connections.Service, questions *questions.Service, dashboards *dashboards.Service,
+func New(logger *slog.Logger, allowed Switch, signIn SignIn, programs *publicapi.Service, connections *connections.Service, questions *questions.Service, dashboards *dashboards.Service,
 	library *library.Service, catalog *catalog.Service, runs *runs.Service) *Service {
-	return &Service{logger, allowed, programs, connections, questions, dashboards, library, catalog, runs}
+	return &Service{logger, allowed, signIn, programs, connections, questions, dashboards, library, catalog, runs}
 }
 
 // Routes returns the endpoint of this package. Each tool checks its own scope.
 func (s *Service) Routes() []server.Route {
-	return []server.Route{{Method: http.MethodPost, Path: Path, Access: server.SignedIn, Scopes: server.Scopes, Handler: http.HandlerFunc(s.serve)}}
+	return []server.Route{{Method: http.MethodPost, Path: Path, Access: server.SignedIn, Scopes: server.Scopes, ForApplications: s.signIn, Handler: http.HandlerFunc(s.serve)}}
 }
 
 type object = map[string]any

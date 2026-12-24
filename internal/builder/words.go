@@ -65,9 +65,18 @@ func sign(n int) string {
 
 func abs(n int) int { return max(n, -n) }
 
-// UsesPeriods returns the values of the filters on periods that are fixed, whose meaning depends on the day.
+// UsesPeriods returns the values of the filters on periods that are fixed, whose meaning depends on the day. Those of
+// the question that it reads are too, also with a parameter.
 func (d Definition) UsesPeriods() []string {
 	var all []string
+	if nested := d.Source.Nested; nested != nil {
+		all = nested.Definition.UsesPeriods()
+		for _, p := range nested.Definition.Parameters {
+			if p.Type == ParameterPeriod {
+				all = append(all, nested.Values[p.Name]...)
+			}
+		}
+	}
 	for _, f := range d.Filters {
 		if f.Operator == InPeriod && f.Parameter == "" && len(f.Operands) == 1 {
 			all = append(all, f.Operands[0])

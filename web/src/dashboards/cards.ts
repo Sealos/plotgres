@@ -2,6 +2,8 @@ import type { Card, CardInput, Dashboard, DashboardFilter, DashboardInput, Filte
 import { fromSeveral, toSeveral } from "../sql/several";
 import type { CardContent } from "./CardFrame";
 import type { DashboardDetails } from "./DashboardDialog";
+import { arrange, withPlaces } from "./layout";
+import { type EditedTab, tabFor } from "./tabs";
 
 /** A card while the dashboard is edited. New ones have no id yet. */
 export interface EditedCard extends CardContent {
@@ -9,6 +11,8 @@ export interface EditedCard extends CardContent {
   key: string;
   id?: string | undefined;
   place: Place;
+  /** The key of its tab. */
+  tab?: string | undefined;
   /** The filters of the parameters. What is absent stays as it is saved. */
   mappings?: readonly FilterMapping[];
 }
@@ -17,12 +21,14 @@ export interface EditedCard extends CardContent {
 export interface EditedDetails extends DashboardDetails {
   /** Absent in a draft from before there were filters. */
   filters?: readonly DashboardFilter[];
+  /** Absent in a draft from before there were tabs. */
+  tabs?: readonly EditedTab[];
   /** The ids of the saved filters that this person saw. A save removes no others. */
   known?: readonly string[];
 }
 
 export const toEdited = (card: Card): EditedCard => {
-  const { id, kind, status, title, body, question, mappings, x, y, width, height } = card;
+  const { id, kind, status, title, body, format, tab_id: tab, question, mappings, x, y, width, height } = card;
   return {
     key: id,
     id,
@@ -30,6 +36,8 @@ export const toEdited = (card: Card): EditedCard => {
     status,
     ...(title === undefined ? {} : { title }),
     ...(body === undefined ? {} : { body }),
+    ...(format === undefined ? {} : { format }),
+    ...(tab == null ? {} : { tab }),
     ...(question === undefined ? {} : { question }),
     ...(mappings === undefined ? {} : { mappings }),
     place: { x, y, width, height },
@@ -46,14 +54,16 @@ export const newQuestionCard = (key: string, question: Question, place: Place): 
 });
 
 /** undefined for a new card that shows nothing, which cannot be saved. */
-function toCardInput({ id, kind, status, title = "", body = "", question, mappings, place }: EditedCard): CardInput | undefined {
+function toCardInput({ id, kind, status, title = "", body = "", format = "plain", question, mappings, place: at, tab }: EditedCard, tabs: readonly EditedTab[] = []): CardInput | undefined {
   const filters = mappings === undefined ? {} : { mappings };
+  const name = tabFor(tabs, tab)?.name;
+  const place = { ...at, ...(name === undefined ? {} : { tab: name }) };
   if (id !== undefined) {
     // What this person cannot see stays as it is.
-    return { ...place, id, ...(status === "ready" ? { title, ...(kind === "text" ? { body } : filters) } : {}) };
+    return { ...place, id, ...(status === "ready" ? { title, ...(kind === "text" ? { body, format } : filters) } : {}) };
   }
   if (kind === "text") {
-    return { ...place, kind, body, title };
+    return { ...place, kind, body, format, title };
   }
   return question && { ...place, kind, question_id: question.id, title, ...filters };
 }
@@ -61,13 +71,13 @@ function toCardInput({ id, kind, status, title = "", body = "", question, mappin
 export const idsOf = (filters: readonly DashboardFilter[]): readonly string[] => filters.flatMap(({ id }) => (id === undefined ? [] : [id]));
 
 export function toDashboardInput(
-  { filters, known = [], knownTags, ...details }: EditedDetails,
+  { filters, known = [], knownTags, tabs, ...details }: EditedDetails,
   cards: readonly EditedCard[],
   version: number,
 ): DashboardInput {
   const sent = filters?.map(({ id, name, label, type, choices, ...rest }) =>
     ({ ...(id === undefined ? {} : { id }), name, label, type, ...fromSeveral(toSeveral(rest)), ...(choices === undefined ? {} : { choices }) }));
-  return { ...details, ...(knownTags === undefined ? {} : { known_tags: knownTags }), ...(sent === undefined ? {} : { filters: sent, known_filters: known }), version, cards: cards.map(toCardInput).filter((card) => card !== undefined) };
+  return { ...details, ...(knownTags === undefined ? {} : { known_tags: knownTags }), ...(sent === undefined ? {} : { filters: sent, known_filters: known }), ...(tabs === undefined ? {} : { tabs: tabs.map(({ id, name }) => ({ ...(id === undefined ? {} : { id }), name })) }), version, cards: cards.map((card) => toCardInput(card, tabs)).filter((card) => card !== undefined) };
 }
 
 /**
@@ -117,6 +127,13 @@ const isAdded = ({ id, locked }: DashboardFilter, known: readonly string[]) => !
 export function rebaseFilters({ filters = [], known = [] }: Pick<EditedDetails, "filters" | "known">, newest: Pick<Dashboard, "filters">): readonly DashboardFilter[] {
   const mine = filters.map((filter) => newest.filters.find(({ id, locked }) => locked && id === filter.id) ?? filter);
   return [...mine, ...newest.filters.filter((filter) => (filter.locked || isAdded(filter, known)) && !mine.some(({ id }) => id === filter.id))];
+}
+
+/** Moves the cards of each tab up as far as they go. Only those on the same tab can be in the way of each other. */
+export function arrangeCards(cards: readonly EditedCard[]): readonly EditedCard[] {
+  const places = new Map([...new Set(cards.map(({ tab }) => tab))].flatMap((tab) =>
+    arrange(cards.filter((card) => card.tab === tab)).map(({ key, place }) => [key, place] as const)));
+  return withPlaces(cards, ({ key }) => places.get(key));
 }
 
 /** A name that two filters have. */

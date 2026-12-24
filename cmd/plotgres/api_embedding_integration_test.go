@@ -825,7 +825,7 @@ func TestEmbeddedAnswersContainNothingElse(t *testing.T) {
 	p := newPortal(t)
 	ada := p.ada()
 	dashboard := ada.open().want(http.StatusOK).decode()
-	if got := strings.Join(slices.Sorted(maps.Keys(dashboard)), " "); got != "cards description embed_origins filters name refresh_seconds version" {
+	if got := strings.Join(slices.Sorted(maps.Keys(dashboard)), " "); got != "cards description embed_origins filters name refresh_seconds tabs version" {
 		t.Errorf("a dashboard has %s", got)
 	}
 	ran := ada.run(dashboard, cardsOf(dashboard)[0], nil).want(http.StatusOK)
@@ -901,4 +901,165 @@ func TestWhoStopsAnEmbed(t *testing.T) {
 	stops("an administrator", p.admin, true)
 	p.exec("UPDATE plotgres.dashboards SET owner_id = $2 WHERE id = $1", p.board, yak.id)
 	stops("the owner of the dashboard", yak, true)
+}
+
+var embedOrders = object{"alias": "o", "schema": "public", "table": "embed_orders"}
+
+// ordersOf is a built question about the rows of one customer, with more filters.
+func ordersOf(source object, more ...object) object {
+	alias := source["alias"].(string)
+	return object{"source": source, "columns": []object{column(alias, "item")}, "sorts": []object{{"column": 0}},
+		"filters": append([]object{column(alias, "customer", "operator", "equals", "parameter", "customer")}, more...)}
+}
+
+// A filter that is joined with or lets rows through that belong to others.
+func TestAttackJoinASignedFilterWithOr(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t)
+	declared := textParameters("customer", "city")
+	oslo := column("o", "city", "operator", "equals", "operands", []string{"Oslo"})
+	city := column("o", "city", "operator", "equals", "parameter", "city")
+	grouped := func(group int, d object) object {
+		var filters []object
+		for _, f := range d["filters"].([]object) {
+			filters = append(filters, with(f, "group", group))
+		}
+		return with(d, "filters", filters)
+	}
+	embed := func(definition object) answer {
+		t.Helper()
+		p.count++
+		question := p.admin.build(p.orders, definition, "name", fmt.Sprintf("Built %d", p.count), "parameters", declared)
+		made := p.admin.send("POST", "/api/dashboards", object{"name": "Built", "filters": p.filters,
+			"cards": []object{with(cardFor(question), "mappings", p.mappings[:1])}}).want(http.StatusCreated).decode()
+		p.question, p.board = question, made["id"].(string)
+		p.customer = made["filters"].([]any)[0].(object)["id"].(string)
+		return p.save(p.editor, object{"signed": []string{p.customer}})
+	}
+	for what, definition := range map[string]object{
+		"any filter":             with(ordersOf(embedOrders, oslo), "match_any", true),
+		"a group":                grouped(1, ordersOf(embedOrders, oslo)),
+		"a group with a city":    grouped(1, ordersOf(embedOrders, city)),
+		"any group":              with(ordersOf(embedOrders, with(oslo, "group", 1), with(city, "group", 1)), "match_any", true),
+		"the same filter, twice": with(ordersOf(embedOrders, column("o", "city", "operator", "equals", "parameter", "customer")), "match_any", true),
+	} {
+		if got := embed(definition); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "cards_not_filtered") {
+			t.Errorf("%s: %d %s", what, got.status, got.body)
+		}
+	}
+	for what, definition := range map[string]object{
+		"all filters":              ordersOf(embedOrders, oslo),
+		"beside a group":           ordersOf(embedOrders, with(oslo, "group", 1), with(city, "group", 1)),
+		"all of the only group":    with(grouped(1, ordersOf(embedOrders, oslo)), "match_any", true),
+		"any filter, if it is one": with(ordersOf(embedOrders), "match_any", true),
+	} {
+		id := embed(definition).want(http.StatusOK).decode()["embed"].(object)["id"].(string)
+		if got := p.site.visitor(id, object{"customer": "bob"}).rows(nil); !strings.HasPrefix(got, `["b1"]`) || strings.Contains(got, "a1") {
+			t.Errorf("%s: Bob sees %s", what, got)
+		}
+	}
+	// Somebody changes it while the page is open.
+	id := embed(ordersOf(embedOrders, oslo)).want(http.StatusOK).decode()["embed"].(object)["id"].(string)
+	bob := p.site.visitor(id, object{"customer": "bob"})
+	dashboard := bob.open().want(http.StatusOK).decode()
+	p.admin.send("PUT", "/api/questions/"+p.question, builtOn(p.orders, with(ordersOf(embedOrders, oslo), "match_any", true), "parameters", declared, "version", 1)).want(http.StatusOK)
+	if got := bob.run(dashboard, cardsOf(dashboard)[0], nil); got.status == http.StatusOK || strings.Contains(got.body, "a1") {
+		t.Errorf("after the change, Bob gets %d %s", got.status, got.body)
+	}
+	bob.open().gone("the only card is not always filtered")
+	if left := p.leftOut(); len(left) != 1 {
+		t.Errorf("the editor reads %v", left)
+	}
+}
+
+// The signed value narrows what the source returns, and the embed follows the source.
+func TestAnEmbedOfAQuestionThatReadsAnother(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, tokensOn)
+	list := object{"source": embedOrders, "columns": []object{column("o", "customer"), column("o", "item")}, "filters": []object{column("o", "item", "operator", "not_equals", "operands", []string{"a2"})}}
+	source := p.admin.build(p.orders, list, "name", "Source")
+	question := p.admin.build(p.orders, ordersOf(readingFrom(source)), "name", "Reader", "parameters", textParameters("customer"))
+	p.make(with(cardFor(question), "mappings", p.mappings[:1]))
+	ada, bob := p.ada(), p.site.visitor(p.embed, object{"customer": "bob"})
+	if a, b := ada.rows(nil), bob.rows(nil); a != `["a1"]` || b != `["b1"] ["b2"]` {
+		t.Errorf("Ada sees %s and Bob %s", a, b)
+	}
+
+	// The table of the source is marked, and changes of the source are recorded.
+	p.grant(p.orders, p.editor, access.Explore)
+	marks := p.editor.send("GET", "/api/connections/"+p.orders+"/public-tables", nil).want(http.StatusOK).decode()
+	isMarked := slices.ContainsFunc(marks["tables"].([]any), func(table any) bool {
+		return table.(object)["name"] == "embed_orders" && slices.ContainsFunc(table.(object)["places"].([]any), func(at any) bool {
+			place := marks["places"].([]any)[int(at.(float64))].(object)
+			return place["embedded"] == true && place["paused"] == false && place["question"].(object)["id"] == question
+		})
+	})
+	if !isMarked {
+		t.Errorf("the marks are %v", marks)
+	}
+	list["filters"] = []object{}
+	p.admin.send("PUT", "/api/questions/"+source, builtOn(p.orders, list, "name", "Source", "version", 1)).want(http.StatusOK)
+	if got := ada.rows(nil); got != `["a1"] ["a2"]` {
+		t.Errorf("after the source changed, Ada sees %s", got)
+	}
+	if events := p.admin.events("?kind=sharing"); !slices.ContainsFunc(events, func(e object) bool { return e["action"] == "embedded_dashboard_changed" }) {
+		t.Errorf("the change of the source is not in the audit log: %v", events)
+	}
+	token := p.admin.issue("Assistant", allScopes...)
+	if got := token.send("PATCH", "/api/v1/questions/"+source, object{"version": 2, "name": "All customers"}); !strings.Contains(got.body, "goes_out") {
+		t.Errorf("a token changes the source: %d %s", got.status, got.body)
+	}
+
+	// Without the source there are no rows, also for a page that is open.
+	dashboard := ada.open().want(http.StatusOK).decode()
+	fails := func(what string) {
+		t.Helper()
+		got := ada.run(dashboard, cardsOf(dashboard)[0], nil)
+		if got.status == http.StatusOK || strings.Contains(got.body, "a1") || strings.Contains(got.body, "Source") {
+			t.Errorf("%s: %d %s", what, got.status, got.body)
+		}
+	}
+	p.admin.send("POST", "/api/library/archive", these(ref("question", source))).want(http.StatusNoContent)
+	fails("in the archive")
+	p.admin.send("POST", "/api/library/restore", these(ref("question", source))).want(http.StatusNoContent)
+	if got := ada.rows(nil); got != `["a1"] ["a2"]` {
+		t.Errorf("after the source came back, Ada sees %s", got)
+	}
+	p.exec("UPDATE plotgres.questions SET folder_id = NULL, owner_id = created_by WHERE id = $1", source)
+	fails("private")
+}
+
+// What a table hides, and the tabs that show nothing, are not sent. A copy of the dashboard is shown nowhere.
+func TestAnEmbedOfARicherDashboard(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t)
+	settings := object{"type": "table", "columns": []object{{"column": "customer", "hidden": true}, {"column": "item", "label": "Thing"}}}
+	table := p.api.question(p.orders, "SELECT customer, item FROM embed_orders WHERE customer = {{customer}} ORDER BY item", "name", "Table", "parameters", textParameters("customer"), "visualization", settings)
+	open := p.api.question(p.orders, "SELECT item FROM embed_orders", "name", "Everything")
+	made := p.admin.send("POST", "/api/dashboards", object{"name": "Tabs", "filters": p.filters, "tabs": []object{{"name": "Mine"}, {"name": "Zebra"}},
+		"cards": []object{with(cardFor(table), "mappings", p.mappings[:1], "tab", "Mine")}}).want(http.StatusCreated).decode()
+	p.board, p.customer = made["id"].(string), made["filters"].([]any)[0].(object)["id"].(string)
+	p.embed = p.save(p.editor, object{"signed": []string{p.customer}}).want(http.StatusOK).decode()["embed"].(object)["id"].(string)
+	card := cardsOf(made)[0]
+	p.admin.send("PUT", "/api/dashboards/"+p.board, object{"name": "Tabs", "version": 1, "cards": []object{
+		{"id": card["id"], "x": 0, "y": 0, "width": 6, "height": 4, "tab": "Mine"}, with(cardFor(open), "tab", "Zebra")}}).want(http.StatusOK)
+
+	ada := p.ada()
+	shown := ada.open().want(http.StatusOK)
+	dashboard := shown.decode()
+	if tabs := dashboard["tabs"].([]any); len(tabs) != 1 || tabs[0].(object)["name"] != "Mine" || strings.Contains(shown.body, "Zebra") {
+		t.Errorf("Ada gets %s", shown.body)
+	}
+	ran := ada.run(dashboard, cardsOf(dashboard)[0], nil).want(http.StatusOK)
+	if embeddedRows(ran) != `["a1"] ["a2"]` || strings.Contains(shown.body+ran.body, "customer") {
+		t.Errorf("Ada gets %s and %s", shown.body, ran.body)
+	}
+	if !strings.Contains(shown.body, "Thing") {
+		t.Errorf("the settings of the table are missing: %s", shown.body)
+	}
+
+	copied := p.admin.send("POST", "/api/dashboards/"+p.board+"/copy", object{"name": "Copy", "folder_id": library.Top, "with_questions": false}).want(http.StatusCreated).id()
+	if got := p.admin.send("GET", "/api/dashboards/"+copied+"/embed", nil).want(http.StatusOK).decode()["embed"]; got != nil {
+		t.Errorf("the copy has the embed %v", got)
+	}
 }

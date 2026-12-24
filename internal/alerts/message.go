@@ -120,8 +120,9 @@ type told struct {
 // if the owner chose it, because the recipient may not be allowed to see it in Plotgres.
 func (a *alert) message(check told, origin string) delivery.Message {
 	m := delivery.Message{
-		Link: &delivery.Link{Label: "Open the question", URL: origin + "/questions/" + a.questionID},
-		Note: "This alert belongs to " + check.owner + " in Plotgres, who decides where it is sent. You need an account there to open the link.",
+		About: &delivery.About{Kind: delivery.Alert, ID: a.id, Name: a.name, State: string(check.state), Time: check.at},
+		Link:  &delivery.Link{Label: "Open the question", URL: origin + "/questions/" + a.questionID},
+		Note:  "This alert belongs to " + check.owner + " in Plotgres, who decides where it is sent. You need an account there to open the link.",
 	}
 	var what string
 	switch check.state {
@@ -145,6 +146,7 @@ func (a *alert) message(check told, origin string) delivery.Message {
 		m.Fields = append(m.Fields, delivery.Field{Name: "Condition", Value: a.condition.words(a.titleOf)})
 	}
 	if a.include.Value && check.value != "" {
+		m.About.Value = check.value
 		label, value := "Rows", check.value
 		if a.condition.compares() {
 			label = a.titleOf(a.condition.Column)

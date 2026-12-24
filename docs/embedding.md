@@ -20,6 +20,8 @@ SELECT id, placed_at, status FROM orders WHERE customer_id = {{customer}} ORDER 
 
 - **Plotgres never shows a card on which the filter does not act.** If you add one later, visitors do not get it, and the dialog says so.
 - Do not put the condition into an [optional part](daily-use.md#optional-parts) together with another parameter. `[[ AND customer_id = {{customer}} AND status = {{status}} ]]` disappears when the status is empty. Plotgres refuses such a card.
+- In a question without SQL, the filter for the customer must not be joined with another one by **or**. Rows of others would match too, so Plotgres refuses such a card.
+- **If a question starts from another one**, put the filter for the customer into the one on the dashboard. It then narrows what the source returns. What the source calculates over all rows, such as a rank or a percentage of the total, is still about all customers.
 - **Plotgres cannot check what your SQL does with the value.** `SELECT {{customer}}, * FROM orders` uses it and shows everything. Look at the dashboard with two different customers.
 
 The dashboard has to be in a folder of the team, and not in a personal one.
@@ -186,7 +188,7 @@ A proxy before Plotgres must pass on the header `Plotgres-Embed`, and must [not 
 - **Whoever has the key can sign for every customer, and for every dashboard that other sites can show.** Treat it like the password of the database.
 - **Take the customer from the session of your site.** If your server takes it from the address or from a form, visitors choose it themselves.
 - A token can be copied. Whoever has it sees the same until it ends, so keep the time short.
-- Of a table, visitors can read all columns, also those that you would not look at. Of a chart, they get only the columns that it draws. The titles, texts and names of the open filters are the same for all customers.
+- Of a table, visitors can read all columns that are not [hidden](daily-use.md#tables), and a hidden one too if a visible link has its value in the address. A column that gets another name in the query is not hidden any more, so leave out of the question what customers must never see. Of a chart, they get only the columns that it draws. The titles, texts, tabs, goals with a fixed number and names of the open filters are the same for all customers.
 - Everybody who can edit the dashboard or its questions changes what customers see. The dashboard has the mark **In another site**, and changes are in the audit log.
 - Connections that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query) are never shown, because a visitor is nobody there.
 - **For a second line of defence**, use a connection with a role of its own that can read only what customers may see, such as views without internal columns.

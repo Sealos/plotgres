@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,10 +22,7 @@ import (
 	"github.com/Sealos/plotgres/internal/store"
 )
 
-const (
-	testsPerMinute = 5
-	testTimeout    = 25 * time.Second // Less than a proxy usually waits.
-)
+const testTimeout = 25 * time.Second // Less than a proxy usually waits.
 
 var (
 	errNotConfigured  = &server.APIError{Status: http.StatusConflict, Code: "slack_not_configured", Message: "Slack is not connected."}
@@ -51,8 +47,7 @@ type Service struct {
 	fixed  *config.Slack
 	client *http.Client
 
-	mu     sync.Mutex
-	recent []time.Time // tests of the last minute, oldest first
+	tests delivery.TestLimit
 }
 
 // New returns a Service. fixed is nil if the environment does not set up Slack. The channel
@@ -257,7 +252,7 @@ func (s *Service) sendTest(ctx context.Context, channel string) error {
 	if !slices.Contains(allowed, channel) {
 		return errOtherChannel
 	}
-	if !s.allowTest() {
+	if !s.tests.Allow() {
 		return errTooManyTests
 	}
 	ctx, cancel := context.WithTimeout(ctx, testTimeout)
@@ -268,20 +263,6 @@ func (s *Service) sendTest(ctx context.Context, channel string) error {
 		Link:       &delivery.Link{Label: "Open Plotgres", URL: s.publicOrigin},
 		Note:       server.CurrentUser(ctx).Name + " asked for it.",
 	})
-}
-
-func (s *Service) allowTest() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for len(s.recent) > 0 && now.Sub(s.recent[0]) >= time.Minute {
-		s.recent = s.recent[1:]
-	}
-	if len(s.recent) >= testsPerMinute {
-		return false
-	}
-	s.recent = append(s.recent, now)
-	return true
 }
 
 func (s *Service) log(r *http.Request, level slog.Level, event string, attrs ...slog.Attr) {

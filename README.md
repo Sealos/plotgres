@@ -6,7 +6,7 @@ Plotgres is a lightweight, self-hosted business intelligence platform for teams 
 
 ![A dashboard in Plotgres with invented data of a shop.](docs/images/dashboard-light.webp)
 
-You build a question from a table, or write it in SQL, draw the answer as a chart, and put it on a dashboard. Questions can run on a schedule, alerts tell people by email or in Slack when a result needs attention, and reports send them a whole dashboard. If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database.
+You build a question from a table, or write it in SQL, draw the answer as a chart, and put it on a dashboard. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard. If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database.
 
 **Status:** young, with [releases](https://github.com/Sealos/plotgres/releases). [Make backups](docs/installation.md#back-up). The [roadmap](docs/roadmap.md#what-is-missing) says what is missing.
 
@@ -17,7 +17,7 @@ You build a question from a table, or write it in SQL, draw the answer as a char
 - [Combine databases](docs/combine-databases.md): tables of several databases in one question
 - [Share a dashboard](docs/sharing.md), also with people who have no account, or inside of another site
 - [Show each customer their own data](docs/embedding.md) in your site, with signed tokens
-- [Configuration](docs/configuration.md), with email and Slack, and [sign-in with Google, Microsoft, OpenID Connect or SAML](docs/sign-in.md)
+- [Configuration](docs/configuration.md), with email, Slack, Microsoft Teams and [webhooks](docs/webhooks.md), and [sign-in with Google, Microsoft, OpenID Connect or SAML](docs/sign-in.md)
 - [Security](docs/security.md), before you connect a database that matters
 - [Development](docs/development.md), to work on it
 

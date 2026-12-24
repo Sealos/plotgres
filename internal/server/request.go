@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -52,7 +53,7 @@ func withOriginCheck(publicOrigin string, routes []Route, next http.Handler) (ht
 }
 
 // requireType applies to every state-changing request, even without a body. The type is
-// JSON, because an HTML form cannot send it, except for a route with FormFromAnySite.
+// JSON, because an HTML form cannot send it, except for a route with FormFromAnySite or Form.
 func requireType(expected string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -83,27 +84,60 @@ func tooManyTokens(body []byte) bool {
 	return true
 }
 
+// ReadForm is ReadJSON for a route with Form. Like the standards that have such forms, it refuses a name that is
+// there twice.
+func ReadForm(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
+	body, ok := readBody(w, r)
+	if !ok {
+		return nil, false
+	}
+	values, err := url.ParseQuery(string(body))
+	for _, all := range values {
+		if len(all) > 1 {
+			err = errors.New("a name is there twice")
+		}
+	}
+	if err != nil {
+		WriteError(w, r, http.StatusBadRequest, "invalid_form", "The request body is not a form in which each name is there once.")
+		return nil, false
+	}
+	return values, true
+}
+
+// readBody returns the whole body. If it cannot, it answers the request.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(r.Body)
+	switch {
+	case err == nil:
+		return body, true
+	case errors.As(err, new(*http.MaxBytesError)):
+		writeBodyTooLarge(w, r)
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		closeAfter(w)
+		WriteError(w, r, http.StatusRequestTimeout, "body_too_slow", "The request took too long to arrive.")
+	default:
+		WriteError(w, r, http.StatusBadRequest, "invalid_json", "The request body is not the JSON object this address expects.")
+	}
+	return nil, false
+}
+
 // ReadJSON decodes the request body into target. If it cannot, it answers the
 // request and returns false. Unknown fields are errors, so that a misspelled
 // one is not silently ignored.
 func ReadJSON(w http.ResponseWriter, r *http.Request, target any) bool {
-	body, err := io.ReadAll(r.Body)
-	if errors.As(err, new(*http.MaxBytesError)) || err == nil && tooManyTokens(body) {
+	body, ok := readBody(w, r)
+	if !ok {
+		return false
+	}
+	if tooManyTokens(body) {
 		writeBodyTooLarge(w, r)
 		return false
 	}
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		closeAfter(w)
-		WriteError(w, r, http.StatusRequestTimeout, "body_too_slow", "The request took too long to arrive.")
-		return false
-	}
-	if err == nil {
-		decoder := json.NewDecoder(bytes.NewReader(body))
-		decoder.DisallowUnknownFields()
-		if err = decoder.Decode(target); err == nil {
-			if _, err = decoder.Token(); errors.Is(err, io.EOF) {
-				return true
-			}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(target) == nil {
+		if _, err := decoder.Token(); errors.Is(err, io.EOF) {
+			return true
 		}
 	}
 	WriteError(w, r, http.StatusBadRequest, "invalid_json", "The request body is not the JSON object this address expects.")

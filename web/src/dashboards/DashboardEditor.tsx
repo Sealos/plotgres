@@ -1,10 +1,10 @@
-import { type KeyboardEvent, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { GridLayout, type Layout, useContainerWidth } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 
 import { ApiError } from "../api/errors";
 import { describeError, toApiError } from "../api/failures";
-import type { Dashboard, Question, QuestionSummary } from "../api/types";
+import type { Dashboard, Question, QuestionSummary, TextFormat } from "../api/types";
 import { useLatest } from "../app/late";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
 import { dropDraft, writeDraft } from "../session/drafts";
@@ -12,17 +12,20 @@ import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
 import { noteLostTags, withoutSameTags } from "../app/TagsField";
 import { PageHeader } from "../shell/AppShell";
-import { Badge, Button, Dialog, EmptyState, IconButton, Menu, MenuItem, useToast } from "../ui";
+import { Badge, Button, Dialog, EmptyState, IconButton, Menu, MenuGroup, MenuItem, useToast } from "../ui";
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf, withAnswer } from "./CardFrame";
-import { type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
+import { arrangeCards, type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
 import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
+import { DashboardTabs } from "./DashboardTabs";
 import { type DashboardDraft, dashboardDraftName, toDashboardDraft } from "./draft";
-import { fitted, titleOfFilter } from "./filters";
+import { fitAll, titleOfFilter } from "./filters";
 import { FiltersDialog } from "./FiltersDialog";
 import { gap, gridColumns, rowHeight } from "./grid";
-import { arrange, type Direction, freePlace, moveStep, withPlaces } from "./layout";
+import { type Direction, freePlace, moveStep, withPlaces } from "./layout";
+import { TabDialog, type TabTask } from "./TabDialog";
+import { type EditedTab, newTabKey, tabFor, toEditedTabs } from "./tabs";
 import { TextDialog } from "./TextDialog";
 import type { CardJob, CardRun } from "./useCardRuns";
 
@@ -41,12 +44,24 @@ export interface DashboardEditorProps {
   onSaved: (dashboard: Dashboard) => void;
   /** The dashboard does not exist any more. */
   onGone: () => void;
-  onClose: () => Promise<void> | void;
+  /** With the saved tab that is open. */
+  onClose: (tab: string | undefined) => Promise<void> | void;
+  /** The saved tab that is open at first. */
+  tab?: string | undefined;
+  /** Receives the ids of the saved cards on the tab that is open. Only these need answers. */
+  onShow?: (ids: ReadonlySet<string>) => void;
   /** Whether people without an account see what is saved, through a public link. */
   isPublic?: boolean;
   /** Whether another site shows it to its visitors. */
   isEmbedded?: boolean;
 }
+
+/** The rows that a new text probably needs. Three lines fit into one. */
+const heightOf = (text: string) => Math.min(8, 1 + Math.ceil(text.split("\n").reduce((lines, line) => lines + 1 + Math.floor(line.length / 80), 0) / 3));
+
+const noTabs: readonly EditedTab[] = [];
+/** As many as the server takes. */
+const mostTabs = 20;
 
 const gridConfig = { cols: gridColumns, rowHeight, margin: [gap, gap], containerPadding: [0, 0] } as const;
 const dragConfig = { handle: "[data-drag-handle]", cancel: "[data-no-drag]" };
@@ -86,16 +101,21 @@ const previewsOf = (cards: readonly EditedCard[]): CardJob[] =>
   );
 
 /** Arranges the cards of a dashboard. Nothing is saved until the person says so. */
-export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose, isPublic = false, isEmbedded = false }: DashboardEditorProps) {
+export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop, onSaved, onGone, onClose, tab: firstTab, onShow, isPublic = false, isEmbedded = false }: DashboardEditorProps) {
   const { api, user } = useSession();
   const toast = useToast();
-  const [before] = useState(() => ({ details: detailsOf(dashboard), cards: arrange(dashboard.cards.map(toEdited)) }));
+  const [before] = useState(() => ({ details: detailsOf(dashboard), cards: arrangeCards(dashboard.cards.map(toEdited)) }));
   const [details, setDetails] = useState<EditedDetails>({ ...before.details, ...draft?.details });
   const [cards, setCards] = useState<readonly EditedCard[]>(
     // New cards get other keys, because the count started again if the page was reloaded.
     () => draft?.cards.map((card) => (card.id === undefined ? { ...card, key: newKey() } : card)) ?? before.cards,
   );
   const [version] = useState(draft?.version ?? dashboard.version);
+  const tabs = details.tabs ?? noTabs;
+  const [chosenTab, setChosenTab] = useState(firstTab);
+  const open = tabFor(tabs, chosenTab);
+  const [tabTask, setTabTask] = useState<TabTask>();
+  const onOpen = useMemo(() => cards.filter((card) => tabFor(tabs, card.tab)?.key === open?.key), [cards, tabs, open?.key]);
   /** Those of a draft that are not on the saved dashboard, also because someone else removed them. */
   const [restored] = useState(() => draft && cards.filter(({ id }) => !newest.cards.some((card) => card.id === id)));
   const adding = useLatest();
@@ -118,11 +138,21 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   useEffect(() => {
     if (restored !== undefined) {
       toast("success", "Your unsaved changes are back.");
-      onRun(previewsOf(restored));
     }
-  }, [restored, onRun, toast]);
+  }, [restored, toast]);
+  /** Those of them that ran, once their tab was open. */
+  const previewed = useRef(new Set<string>());
+  useEffect(() => {
+    const due = (restored ?? []).filter(({ key }) => !previewed.current.has(key) && onOpen.some((card) => card.key === key));
+    if (due.length > 0) {
+      due.forEach(({ key }) => previewed.current.add(key));
+      onRun(previewsOf(due));
+    }
+  }, [restored, onOpen, onRun]);
+  const shown = onOpen.flatMap(({ id }) => id ?? []).join(" ");
+  useEffect(() => { onShow?.(new Set(shown.split(" "))); }, [onShow, shown]);
   const { dialog: leaving, leave } = useUnsavedChanges(changed, forget);
-  const layout = useMemo(() => cards.map(toItem), [cards]);
+  const layout = useMemo(() => onOpen.map(toItem), [onOpen]);
   const close = () => {
     // Closing a dialog also gives up what it was waiting for.
     adding.stop();
@@ -156,7 +186,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     if (card === undefined) {
       return;
     }
-    setCards((current) => arrange([...current, ...added]));
+    setCards((current) => arrangeCards([...current, ...added.map((other) => ({ ...other, tab: open?.key }))]));
     // It is at the end, where it can be out of sight.
     window.requestAnimationFrame(() => {
       const element = document.querySelector<HTMLElement>(`[data-card="${card.key}"]`);
@@ -180,7 +210,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       return;
     }
     close();
-    const places = cards.map((card) => card.place);
+    const places = onOpen.map((card) => card.place);
     const added = questions.map((question) => {
       const free = freePlace(places, 6, 5);
       places.push(free);
@@ -190,7 +220,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     onRun(previewsOf(added));
   }
 
-  function writeText(card: EditedCard | "new", title: string, body: string) {
+  function writeText(card: EditedCard | "new", title: string, body: string, format: TextFormat) {
     setWriting(undefined);
     if (card === "new") {
       add([{
@@ -199,12 +229,13 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
         status: "ready",
         title,
         body,
-        place: freePlace(cards.map((other) => other.place), 6, 2),
+        format,
+        place: freePlace(onOpen.map((other) => other.place), 6, heightOf(body)),
       }]);
       return;
     }
     setCards((current) =>
-      current.map((other) => (other.key === card.key ? { ...other, title, ...(card.kind === "text" ? { body } : {}) } : other)),
+      current.map((other) => (other.key === card.key ? { ...other, title, ...(card.kind === "text" ? { body, format } : {}) } : other)),
     );
   }
 
@@ -213,46 +244,97 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
     if (id === undefined) {
       onStop((other) => other === key);
     }
-    setCards((current) => arrange(current.filter((card) => card.key !== key)));
+    setCards((current) => arrangeCards(current.filter((card) => card.key !== key)));
     // The button that had the focus is gone.
     document.getElementById("content")?.focus({ preventScroll: true });
+  };
+
+  /** Puts cards below what is on another tab. */
+  const movedTo = (all: readonly EditedCard[], isMoved: (card: EditedCard) => boolean, to: string | undefined): readonly EditedCard[] => {
+    const end = Math.max(0, ...all.filter((card) => tabFor(tabs, card.tab)?.key === to && !isMoved(card)).map(({ place: { y, height } }) => y + height));
+    return arrangeCards(all.map((card) => (isMoved(card) ? { ...card, tab: to, place: { ...card.place, y: card.place.y + end } } : card)));
+  };
+
+  function addTab(name: string, first: string | undefined) {
+    setTabTask(undefined);
+    const known = first === undefined ? tabs : [{ key: newTabKey(tabs), name: first }];
+    const added = { key: newTabKey(known), name };
+    const [home = added] = known;
+    setDetails({ ...details, tabs: [...known, added] });
+    if (tabs.length === 0) {
+      setCards(cards.map((card) => ({ ...card, tab: home.key })));
+    }
+    setChosenTab(added.key);
+  }
+
+  function removeTab(gone: EditedTab, to: EditedTab | undefined) {
+    setTabTask(undefined);
+    const isOn = (card: EditedCard) => tabFor(tabs, card.tab)?.key === gone.key;
+    const left = tabs.filter(({ key }) => key !== gone.key);
+    setDetails({ ...details, tabs: left });
+    if (to !== undefined || left.length === 0) {
+      setCards(movedTo(cards, isOn, to?.key));
+    } else {
+      const lost = cards.filter((card) => isOn(card) && card.id === undefined).map(({ key }) => key);
+      onStop((key) => lost.includes(key));
+      setCards(cards.filter((card) => !isOn(card)));
+    }
+    setChosenTab(to?.key);
+    document.getElementById("content")?.focus({ preventScroll: true });
+  }
+
+  const askToRemove = (tab: EditedTab) => {
+    // The cards of the last tab stay, and an empty one takes nothing with it.
+    if (tabs.length === 1 || onOpen.length === 0) {
+      removeTab(tab, undefined);
+    } else {
+      setTabTask({ does: "remove", tab });
+    }
+  };
+
+  const shiftTab = (tab: EditedTab, by: -1 | 1) => {
+    const next = tabs.filter(({ key }) => key !== tab.key);
+    next.splice(tabs.indexOf(tab) + by, 0, tab);
+    setDetails({ ...details, tabs: next });
+    setMoved(`${tab.name} is tab ${String(next.indexOf(tab) + 1)} of ${String(next.length)}.`);
   };
 
   /** What to save, over the version that was edited or a newer one. */
   async function inputFor(over: Dashboard | undefined) {
     if (over === undefined) {
-      return toDashboardInput(details, cards, version);
+      return { sent: toDashboardInput(details, cards, version), note: "" };
     }
     const filters = rebaseFilters(details, over);
     const taken = sharedName(filters);
     if (taken !== undefined) {
       throw new ApiError("filter_name_taken", `Someone else added a filter named ${taken}. Give yours another name.`);
     }
-    const rebased = arrange(rebase(cards, over, details));
-    const fitting = await Promise.all(rebased.map(async (card) => (card.id === undefined ? await fitted(api, card, filters) : card)));
-    return toDashboardInput({ ...details, filters }, fitting, over.version);
+    const rebased = arrangeCards(rebase(cards, over, details));
+    const fitting = await fitAll(api, rebased, filters);
+    return { sent: toDashboardInput({ ...details, filters }, fitting.cards, over.version), note: fitting.note };
   }
 
   async function save(over?: Dashboard) {
     setSaving(true);
     const signal = editing.begin();
     try {
-      const input = withoutSameTags(await inputFor(over), before.details.tags);
+      const { sent, note } = await inputFor(over);
+      const input = withoutSameTags(sent, before.details.tags);
       const saved = await api.request<Dashboard>(`/api/dashboards/${dashboard.id}`, { method: "PUT", body: input });
       if (signal.aborted) {
         // The person left, and may be anywhere by now.
         dropDraft(user.id, draftName, toDashboardDraft(details, cards, version));
         onSaved(saved);
-        toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}`);
+        toast("success", `${saved.name} was saved.${note}${noteLostTags(input.tags, saved.tags)}`);
         return;
       }
       forget();
       leave();
       // First, so that the old arrangement does not flash.
       onSaved(saved);
-      await onClose();
+      await onClose(saved.tabs?.find(({ name }) => name === open?.name)?.id);
       const lost = (input.filters ?? []).filter(({ name }) => !saved.filters.some((filter) => filter.name === name)).map(titleOfFilter);
-      toast("success", `${saved.name} was saved.${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
+      toast("success", `${saved.name} was saved.${note}${noteLostTags(input.tags, saved.tags)}${lost.length === 0 ? "" : ` You cannot see or change these filters any more: ${lost.join(", ")}.`}`);
     } catch (error) {
       setSaving(false);
       if (over !== undefined) {
@@ -331,15 +413,36 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       return;
     }
     event.preventDefault();
-    const next = moveStep(cards, card.key, direction);
+    const next = moveStep(onOpen, card.key, direction);
     const end = next.find(({ key }) => key === card.key)?.place;
-    setCards(next);
+    setCards(withPlaces(cards, ({ key }) => next.find((other) => other.key === key)?.place));
     setMoved(
-      next === cards || end === undefined
+      next === onOpen || end === undefined
         ? `${nameOf(card)} cannot move further.`
         : `${nameOf(card)} is at column ${String(end.x + 1)}, row ${String(end.y + 1)}.`,
     );
   }
+
+  const inTabs = (content: ReactNode) => (open === undefined ? content : (
+    <DashboardTabs
+      tabs={tabs}
+      selected={open.key}
+      onSelect={setChosenTab}
+      aside={
+        <>
+          <Menu label={open.name} trigger={(props) => <IconButton {...props} icon="more" label={`More for the tab ${open.name}`} />}>
+            <MenuItem onSelect={() => { setTabTask({ does: "rename", tab: open }); }}>Rename</MenuItem>
+            {tabs[0] !== open && <MenuItem onSelect={() => { shiftTab(open, -1); }}>Move to the left</MenuItem>}
+            {tabs.at(-1) !== open && <MenuItem onSelect={() => { shiftTab(open, 1); }}>Move to the right</MenuItem>}
+            <MenuItem danger onSelect={() => { askToRemove(open); }}>Remove</MenuItem>
+          </Menu>
+          {tabs.length < mostTabs && <IconButton icon="plus" label="Add a tab" onClick={() => { setTabTask({ does: "add" }); }} />}
+        </>
+      }
+    >
+      {content}
+    </DashboardTabs>
+  ));
 
   return (
     <>
@@ -351,7 +454,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
           : isEmbedded && { status: <Badge tone="warning">In another site: its visitors see what you save</Badge> })}
         actions={
           <>
-            <Button variant="quiet" onClick={() => { void onClose(); }}>Cancel</Button>
+            <Button variant="quiet" onClick={() => { void onClose(open?.id); }}>Cancel</Button>
             <Button variant="primary" pending={saving} onClick={() => { void save(); }}>Save</Button>
           </>
         }
@@ -359,26 +462,30 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
       <div className={styles.tools} data-sheet="quiet">
         <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("question"); }}>Add question</Button>
         <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("text"); }}>Add text</Button>
+        {tabs.length === 0 && <Button icon="plus" aria-disabled={saving} onClick={() => { if (!saving) { setTabTask({ does: "add" }); } }}>Add tab</Button>}
         <Button aria-disabled={saving} onClick={() => { openUnlessSaving("filters"); }}>Filters</Button>
         <Button aria-disabled={saving} onClick={() => { openUnlessSaving("details"); }}>Name and refresh</Button>
-        {cards.length > 0 && (
+        {onOpen.length > 0 && (
           <p className={styles.help}>
             Drag cards by their title, or use the arrow keys on <span className={styles.name}>Move</span>. The corner changes
             the size, also with the arrow keys.
           </p>
         )}
       </div>
-      {cards.length === 0 && (
-        <EmptyState title="No cards yet">
-          Add a saved question to show its answer, or a text to explain what is on the dashboard.
-        </EmptyState>
-      )}
       <div className="visually-hidden" role="status">{moved}</div>
       {/* What would change while it is saved would be lost. */}
       <div inert={saving}>
-        <div ref={containerRef}>
+        {/* It stays while tabs open, because its width is measured once. */}
+        <div ref={containerRef} />
+        {inTabs(<>
+          {onOpen.length === 0 && (
+            <EmptyState title="No cards yet">
+              Add a saved question to show its answer, or a text to explain what is on the dashboard.
+            </EmptyState>
+          )}
           {mounted && (
             <GridLayout
+              key={open?.key}
               width={width}
               className={styles.grid ?? ""}
               gridConfig={gridConfig}
@@ -387,7 +494,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
               layout={layout}
               onLayoutChange={place}
             >
-              {cards.map((edited) => withAnswer(withNewest(edited, newest), runs.get(edited.key))).map((card) => (
+              {onOpen.map((edited) => withAnswer(withNewest(edited, newest), runs.get(edited.key))).map((card) => (
                 <div key={card.key} data-card={card.key} role="group" aria-label={nameOf(card)} className={styles.item}>
                   <CardFrame
                     card={card}
@@ -412,6 +519,16 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
                                 {card.kind === "text" ? "Edit text" : "Change title"}
                               </MenuItem>
                             )}
+                            {tabs.length > 1 && (
+                              <MenuGroup label="Move to the tab">
+                                {tabs.filter(({ key }) => key !== open?.key).map(({ key, name }) => (
+                                  <MenuItem key={key} onSelect={() => {
+                                    setCards(movedTo(cards, (other) => other.key === card.key, key));
+                                    setMoved(`${nameOf(card)} is on the tab ${name} now.`);
+                                  }}>{name}</MenuItem>
+                                ))}
+                              </MenuGroup>
+                            )}
                             <MenuItem danger onSelect={() => { remove(card); }}>Remove</MenuItem>
                           </Menu>
                         </span>
@@ -422,8 +539,12 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
               ))}
             </GridLayout>
           )}
-        </div>
+        </>)}
       </div>
+      <TabDialog task={tabTask} tabs={tabs} cards={onOpen.length} onClose={() => { setTabTask(undefined); }} onAdd={addTab} onRemove={removeTab} onRename={(tab, name) => {
+        setTabTask(undefined);
+        setDetails({ ...details, tabs: tabs.map((other) => (other.key === tab.key ? { ...other, name } : other)) });
+      }} />
       <AddQuestionDialog open={dialog === "question"} onClose={close} onAdd={addQuestions} folderId={dashboard.folder_id} />
       <TextDialog card={writing} onClose={() => { setWriting(undefined); }} onSubmit={writeText} />
       <FiltersDialog
@@ -489,5 +610,5 @@ function withNewest(card: EditedCard, { cards }: Dashboard): EditedCard {
 
 const contentOf = (details: EditedDetails, cards: readonly EditedCard[]) => JSON.stringify(toDashboardInput({ ...details, knownTags: undefined }, cards, 0));
 
-const detailsOf = ({ name, description, refresh_seconds, tags, filters }: Dashboard): EditedDetails =>
-  ({ name, description, refresh_seconds, tags, knownTags: tags, filters, known: idsOf(filters) });
+const detailsOf = ({ name, description, refresh_seconds, tags, filters, tabs }: Dashboard): EditedDetails =>
+  ({ name, description, refresh_seconds, tags, knownTags: tags, filters, tabs: toEditedTabs(tabs), known: idsOf(filters) });

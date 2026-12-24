@@ -1,7 +1,9 @@
 import { type ReactNode, useMemo } from "react";
+import { Link } from "react-router";
 
 import type { Card, Question } from "../api/types";
 import { toChartSpec } from "../questions/chartSpec";
+import { FormattedText, type TextLink } from "../richtext/FormattedText";
 import { StoredAge } from "../schedules/ScheduleStrip";
 import { ErrorBoundary, LoadingState } from "../ui";
 import { Answer } from "../workspace/QuestionWorkspace";
@@ -10,7 +12,7 @@ import { CardResult } from "./CardResult";
 import { type CardRun, newestQuestion, runFor } from "./useCardRuns";
 
 /** What a card shows, whether it is saved or not. */
-export type CardContent = Pick<Card, "kind" | "status" | "title" | "body" | "question">;
+export type CardContent = Pick<Card, "kind" | "status" | "title" | "body" | "format" | "question">;
 
 /** A card with the question that its answer belongs to. */
 export const withAnswer = <Card extends CardContent>(card: Card, run: CardRun | undefined): Card =>
@@ -78,6 +80,10 @@ export function CardFrame({ card, run: last, heading, showsAge = false, ask, act
   );
 }
 
+/** Pages of Plotgres open here, and everything else in a new tab of the browser. */
+const PageLink: TextLink = ({ address, children }) =>
+  (address.startsWith("/") ? <Link to={address}>{children}</Link> : <a href={address} target="_blank" rel="noopener noreferrer">{children}</a>);
+
 function Content({ card, run, ask = [] }: Pick<CardFrameProps, "card" | "run" | "ask">) {
   if (card.status === "no_access") {
     return <p className={styles.note}>{`You do not have access to the data of this card. ${ask.length === 0 ? "An administrator" : ask.join(" or ")} can give it to you.`}</p>;
@@ -89,7 +95,9 @@ function Content({ card, run, ask = [] }: Pick<CardFrameProps, "card" | "run" | 
     return <p className={styles.note}>The question of this card is in the archive. An editor can restore it in the library, or remove the card.</p>;
   }
   if (card.kind === "text") {
-    return <p className={styles.text}>{card.body}</p>;
+    return card.format === "markdown"
+      ? <div className={styles.formatted}><FormattedText text={card.body ?? ""} link={PageLink} titled={titleOf(card) !== ""} /></div>
+      : <p className={styles.text}>{card.body}</p>;
   }
   return card.question === undefined ? null : <QuestionContent question={card.question} title={nameOf(card)} run={run} />;
 }
@@ -103,7 +111,7 @@ function QuestionContent({ question, title, run }: { question: Question; title: 
     <Answer
       execution={run.execution}
       shape={spec === undefined ? "rows" : "bars"}
-      draw={(result) => <CardResult result={result} spec={spec} title={title} />}
+      draw={(result) => <CardResult result={result} spec={spec} columns={question.visualization.columns} title={title} />}
     />
   );
 }

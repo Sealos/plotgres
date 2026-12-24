@@ -1,0 +1,55 @@
+/* The quiet ground of a dashboard, up to the edges. */
+.screen {
+  min-height: 100dvh;
+  padding: var(--space-4);
+  background: var(--color-sunken);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-height: var(--control-height);
+  margin-bottom: var(--space-3);
+}
+
+.header h1 {
+  font-size: 1.375rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.filters {
+  color: var(--color-text-muted);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.state[data-warning] {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-weight: 650;
+}
+
+/* It appears with the pointer or the keyboard. A finger has neither, so it stays there. */
+@media (hover: hover) {
+  .leave {
+    opacity: 0;
+    transition: opacity var(--quick);
+  }
+
+  .screen:hover .leave,
+  .leave:focus-within {
+    opacity: 1;
+  }
+}

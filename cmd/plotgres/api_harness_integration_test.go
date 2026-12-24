@@ -213,6 +213,14 @@ func (a *api) person(name string, role server.Role) *person {
 	return p
 }
 
+// sessionCookie is what the browser of a person sends. Without TLS, it has another name.
+func (p *person) sessionCookie() string {
+	if strings.HasPrefix(p.a.config.PublicOrigin, "http://") {
+		return "plotgres_session=" + p.cookie
+	}
+	return "__Host-plotgres_session=" + p.cookie
+}
+
 // incoming is an answer that is still arriving. The end of the test closes it.
 type incoming struct {
 	StatusCode int
@@ -239,7 +247,7 @@ func (p *person) start(ctx context.Context, method, path string, body any) incom
 		r.Header.Set("Plotgres-Result-States", "1")
 	}
 	if p.cookie != "" {
-		r.Header.Set("Cookie", "__Host-plotgres_session="+p.cookie)
+		r.Header.Set("Cookie", p.sessionCookie())
 	}
 	if p.meant != "" {
 		r.Header.Set("Plotgres-User-Id", p.meant)

@@ -40,7 +40,7 @@ export interface DashboardSharing {
   embedded?: boolean;
   /** Whether there cannot be one, because the dashboard is in a personal folder. */
   private: boolean;
-  /** Those of the person. Administrators get all. */
+  /** Those that the person can withdraw: their own, or all as the owner of the dashboard or an administrator. */
   links: readonly ShareLink[];
 }
 

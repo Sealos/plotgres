@@ -42,7 +42,9 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 	answer := struct {
 		Dashboards []questions.Named `json:"dashboards"`
 		Alerts     []questions.Named `json:"alerts"`
-	}{Dashboards: []questions.Named{}}
+		// Questions are those that read it, also through others.
+		Questions []questions.Named `json:"questions"`
+	}{Dashboards: []questions.Named{}, Questions: []questions.Named{}}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if _, _, err := questions.Open(ctx, tx, user, id); err != nil {
 			return err
@@ -55,8 +57,30 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 		for _, d := range found {
 			answer.Dashboards = append(answer.Dashboards, questions.Named{ID: d.ID, Name: d.Name})
 		}
-		answer.Alerts, err = findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id)
-		return err
+		if answer.Alerts, err = findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id); err != nil {
+			return err
+		}
+		readers, err := library.ReadersOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		reading, err := questions.Find(ctx, tx, readers...)
+		if err != nil {
+			return err
+		}
+		for _, reader := range readers {
+			q, exists := reading[reader]
+			level := access.None
+			if exists {
+				if level, err = access.On(ctx, tx, user, q.Connection.ID); err != nil {
+					return err
+				}
+			}
+			if q.MaySee(user, level) {
+				answer.Questions = append(answer.Questions, questions.Named{ID: q.ID, Name: q.Name})
+			}
+		}
+		return nil
 	})
 }
 

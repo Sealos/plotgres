@@ -171,6 +171,38 @@ func TestBuildADashboardWithTools(t *testing.T) {
 	}
 }
 
+func TestProgramsBuildChartsWithTwoAxesAndGoals(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	a.createItems()
+	connection := a.connection()
+	token := a.sql(connection, "Owner").issue("Assistant", allScopes...)
+	series := []object{{"column": "revenue"}, {"column": "rate", "as_line": true, "right_axis": true}}
+	drawn := object{"type": "bar", "x_column": "month", "series": series, "goals": []object{{"value": 50, "label": "Target"}, {"column": "limit", "right_axis": true}}}
+	draft := object{"connection_id": connection, "sql": "SELECT 'May' AS month, 40 AS revenue, 0.5 AS rate, 0.9 AS \"limit\"", "visualization": drawn}
+	if tried := token.does("try_question", draft); !strings.Contains(fmt.Sprint(tried["cut"]), "same unit") {
+		t.Errorf("tried = %v", tried)
+	}
+	drawn["right_number_style"], drawn["right_title"], drawn["right_decimals"] = "percent", "Rate", 1
+	if tried := token.does("try_question", draft); tried["cut"] != nil {
+		t.Errorf("tried = %v", tried)
+	}
+	token.refused("create_question", with(draft, "name", "Bars", "folder_id", library.Personal, "visualization", with(drawn, "series", []object{{"column": "revenue"}, {"column": "rate", "right_axis": true}})), "as_line")
+
+	made := token.does("create_question", with(draft, "name", "Revenue", "folder_id", library.Personal))
+	read := token.does("get_question", object{"id": made["id"]})
+	saved := read["visualization"].(object)
+	for _, words := range []string{"map[column:limit right_axis:true]", "map[label:Target value:50]", "right_title:Rate", "right_decimals:1", "as_line:true"} {
+		if !strings.Contains(fmt.Sprint(saved), words) {
+			t.Errorf("%s is not in %v", words, saved)
+		}
+	}
+	token.does("change_question", object{"id": made["id"], "version": read["version"], "visualization": saved})
+	if now := token.does("get_question", object{"id": made["id"]}); fmt.Sprint(now["visualization"]) != fmt.Sprint(saved) {
+		t.Errorf("read %v, then %v", saved, now["visualization"])
+	}
+}
+
 // Models make mistakes, and have to learn from the answer how to correct them.
 func TestToolsExplainWhatIsWrong(t *testing.T) {
 	t.Parallel()

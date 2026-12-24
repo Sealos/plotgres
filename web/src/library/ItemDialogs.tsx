@@ -14,6 +14,7 @@ import { ResourceView } from "../app/ResourceView";
 import { dashboardDraftName } from "../dashboards/draft";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
+import { CopyForm } from "./CopyForm";
 import { Details } from "./Details";
 import { Button, Checkbox, Dialog, Form, type FormErrors, LoadingState, Select, useToast } from "../ui";
 
@@ -31,6 +32,7 @@ export function ItemDialogs({ action, items, open, onChanged, onClose }: ItemDia
   const [first] = items;
   return (
     <>
+      <Dialog open={open && action === "copy"} title={`Copy ${nameOf(items)}`} onClose={onClose}>{first !== undefined && <CopyForm item={first} onClose={onClose} />}</Dialog>
       <Dialog open={open && action === "move"} title={`Move ${nameOf(items)}`} onClose={onClose}><MoveForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
       <Dialog open={open && action === "transfer"} title={`Give ${nameOf(items)} to someone else`} onClose={onClose}><TransferForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
       <Dialog open={open && action === "details"} title={nameOf(items)} onClose={onClose}>{first !== undefined && <Details item={first} onClose={onClose} />}</Dialog>

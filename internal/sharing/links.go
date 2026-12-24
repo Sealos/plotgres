@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,7 +53,7 @@ type named struct {
 	Name string `json:"name"`
 }
 
-// link is a public link as its maker and administrators see it. Nobody sees its token again.
+// link is a public link as its maker, the owner of the dashboard and administrators see it. Nobody sees its token again.
 type link struct {
 	ID        string `json:"id"`
 	Dashboard named  `json:"dashboard"`
@@ -126,7 +127,7 @@ func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 }
 
 // listOfDashboard answers with what an editor needs to share a dashboard. Everyone who may
-// change it learns whether it is public, but only the maker of a link and administrators see it.
+// change it learns whether it is public, but only those who may withdraw a link see it, see mayWithdraw.
 func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 	answer := struct {
 		Enabled      bool     `json:"enabled"`
@@ -149,6 +150,11 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 			if err := tx.QueryRow(ctx, "SELECT folder_id IS NULL FROM plotgres.dashboards WHERE id = $1", id).Scan(&answer.Private); err != nil {
 				return err
 			}
+			rows, _ := tx.Query(ctx, "SELECT l.id::text FROM plotgres.share_links l JOIN plotgres.dashboards d ON d.id = l.dashboard_id WHERE d.id = $1 AND "+mayWithdraw(user, "$2"), id, user.ID)
+			own, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
 			now, err := s.current(ctx, tx)
 			if err != nil {
 				return err
@@ -162,11 +168,11 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 				id, signed).Scan(&answer.Embedded); err != nil {
 				return err
 			}
-			rows, _ := tx.Query(ctx, selectLink()+"WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC, l.id DESC", id)
+			rows, _ = tx.Query(ctx, selectLink()+"WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC, l.id DESC", id)
 			links, err := pgx.CollectRows(rows, scanLink)
 			for _, l := range links {
 				answer.Public = answer.Public || now.Enabled && l.Works
-				if l.CreatedBy.ID == user.ID || user.Role == server.RoleAdministrator {
+				if slices.Contains(own, l.ID) {
 					answer.Links = append(answer.Links, l)
 				}
 			}
@@ -193,9 +199,9 @@ var (
 	errTooMany     = server.Invalid("too_many_links", fmt.Sprintf("A dashboard can have at most %d public links. Withdraw one first.", maxLinks))
 	// The other two are for people who do not see all of the links.
 	errTooManyOfAll = server.Invalid("too_many_links",
-		fmt.Sprintf("A dashboard can have at most %d public links, and other people made some of those of this one. Withdraw one of yours, or ask an administrator to withdraw one.", maxLinks))
+		fmt.Sprintf("A dashboard can have at most %d public links, and other people made some of those of this one. Withdraw one of yours, or ask the owner of the dashboard or an administrator to withdraw one.", maxLinks))
 	errTooManyOfOthers = server.Invalid("too_many_links",
-		fmt.Sprintf("A dashboard can have at most %d public links, and other people made all of those of this one. Ask an administrator to withdraw one.", maxLinks))
+		fmt.Sprintf("A dashboard can have at most %d public links, and other people made all of those of this one. Ask the owner of the dashboard or an administrator to withdraw one.", maxLinks))
 )
 
 type linkInput struct {
@@ -303,14 +309,15 @@ func checkCount(ctx context.Context, tx pgx.Tx, dashboardID string) error {
 	user := server.CurrentUser(ctx)
 	var count, own int
 	err := tx.QueryRow(ctx, `
-		SELECT count(*), count(*) FILTER (WHERE created_by = $2)
-		FROM plotgres.share_links WHERE dashboard_id = $1 AND (expires_at IS NULL OR expires_at > now())`, dashboardID, user.ID).Scan(&count, &own)
+		SELECT count(*), count(*) FILTER (WHERE `+mayWithdraw(user, "$2")+`)
+		FROM plotgres.share_links l JOIN plotgres.dashboards d ON d.id = l.dashboard_id
+		WHERE d.id = $1 AND (l.expires_at IS NULL OR l.expires_at > now())`, dashboardID, user.ID).Scan(&count, &own)
 	switch {
 	case err != nil:
 		return err
 	case count < maxLinks:
 		return nil
-	case own == count || user.Role == server.RoleAdministrator:
+	case own == count:
 		return errTooMany
 	case own > 0:
 		return errTooManyOfAll
@@ -368,10 +375,24 @@ func checkCards(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *stri
 	return nil
 }
 
-// findOwn returns a link that the user made, or any for an administrator. lock comes at the end of the SQL.
+// mayWithdraw is SQL for whether a user may end the link l to the dashboard d. id is the parameter with their identifier.
+// That is whoever made the link, and whoever decides who sees the dashboard, as in package library: its owner, while they
+// may edit it, and administrators.
+func mayWithdraw(user server.User, id string) string {
+	switch user.Role {
+	case server.RoleAdministrator:
+		return "(" + id + "::uuid IS NOT NULL)"
+	case server.RoleEditor:
+		return "(l.created_by = " + id + " OR " + library.OwnerOf("d") + " = " + id + ")"
+	case server.RoleViewer:
+	}
+	return "(l.created_by = " + id + ")"
+}
+
+// findOwn returns a link that the user may withdraw. lock comes at the end of the SQL.
 func findOwn(ctx context.Context, tx pgx.Tx, id, lock string) (link, error) {
 	user := server.CurrentUser(ctx)
-	rows, _ := tx.Query(ctx, selectLink()+"WHERE l.id = $1 AND ($2 OR l.created_by = $3) "+lock, id, user.Role == server.RoleAdministrator, user.ID)
+	rows, _ := tx.Query(ctx, selectLink()+"WHERE l.id = $1 AND "+mayWithdraw(user, "$2")+" "+lock, id, user.ID)
 	found, err := pgx.CollectExactlyOneRow(rows, scanLink)
 	if isNoRows(err) {
 		return link{}, access.ErrNotFound

@@ -65,7 +65,11 @@ This is checked on the server in each of these places. None of them trusts anoth
 3. **When a card runs.** `dashboards.CardQuery` ignores nothing silently: a value from the visitor for a filter that is not open is an error, and so is a signed value that reaches no parameter.
 4. **When the SQL is made.** An optional part, `[[ AND customer = {{customer}} AND city = {{city}} ]]`, disappears if one of its parameters has no value. A visitor who leaves the city empty would remove the condition for the customer with it. So a query is refused if a part with a signed parameter was left out, in any place, also if the parameter is used elsewhere too. When the embed is saved, this is tried with as few values as a visitor can send.
 
-**What Plotgres cannot know** is what the SQL does with the value. `SELECT {{customer}}, * FROM orders` uses it and filters nothing. Whoever writes the question is responsible for that, and the dialog and the guide say so. A query of the builder uses a parameter only in a filter, and all of its filters have to be true, so there it is certain.
+**What Plotgres cannot know** is what the SQL does with the value. `SELECT {{customer}}, * FROM orders` uses it and filters nothing. Whoever writes the question is responsible for that, and the dialog and the guide say so. A query of the builder uses a parameter only in a filter.
+
+**Filters of the builder can be joined with or** ([ADR 32](0032-calculations-and-questions-as-a-source.md)). `customer = 42 OR city = 'Oslo'` shows the rows of others. So a signed filter acts on a built question only if every row has to match it, whatever the other filters are and whether they have a value now. This is checked when the embed is saved, when the page is opened and when a card runs.
+
+**A question can start from another one.** The signed value narrows what the source returns. The parameters of the source keep their defaults, and no value reaches them. What the source calculates over all of its rows, such as a rank or a percentage of the total, is from the rows of all customers, and its row limit counts before the filter. The guide says so. If the source is private or in the archive, the card has no rows.
 
 ### What an attacker could try
 
@@ -81,6 +85,8 @@ This is checked on the server in each of these places. None of them trusts anoth
 | Use a token for a public link, or the other way round | They have different addresses and headers |
 | Open the page outside of the site | It works while the token does. The list of sites protects against pages that trick somebody, and not against the visitor |
 | Export, or read SQL | There is no such address for visitors |
+| Read a hidden column of a table | It is not sent, as with a public link. The only exception is a column whose value a visible link has in its address |
+| Learn that a tab was left out | A tab that shows nothing is left out without a word, as a card is |
 | Read the names of other customers in the list of a filter | A list is shown only if it depends on every signed filter, so that it is narrowed by their values, and if no other filter gives the same parameter of its question a value. There is no setting for more. A list that somebody wrote by hand cannot depend on anything, so it is not shown |
 | Try whether another customer is in a list that accepts nothing else | Such a list is not asked for embeds. It helps to write, and protects nothing ([ADR 26](0026-filters-and-parameters.md)) |
 | Learn from errors | There are two: the token ended, or it cannot be shown. The log of the server has the reason, for whoever builds the site |
@@ -132,4 +138,4 @@ This is checked on the server in each of these places. None of them trusts anoth
 - Whoever gets a key can see the data of all customers in all embeds, until an administrator deletes it.
 - An editor who changes the SQL of a question can remove the condition and keep the parameter. The audit log has the change.
 - If an instance loses its encryption key, new keys for sites are needed. The list shows which keys cannot be read.
-- One dashboard cannot have two embeds with different signed filters. A copy of the dashboard can have the second one.
+- One dashboard cannot have two embeds with different signed filters. A copy of the dashboard can have the second one. The embed itself is never copied.

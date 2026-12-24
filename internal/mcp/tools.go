@@ -168,6 +168,9 @@ func (s *Service) use(w http.ResponseWriter, r *http.Request, p params) (object,
 	t := all[i]
 	if missing := t.missing(token); len(missing) > 0 {
 		server.ChallengeScope(w, t.scopes...)
+		if address := s.signIn(r.Context()); address != "" { // So an application can ask its person for more.
+			w.Header().Set("WWW-Authenticate", w.Header().Get("WWW-Authenticate")+`, resource_metadata="`+address+`"`)
+		}
 		refused := server.ErrScope(missing[0])
 		return nil, &rpcError{refused.Status, codeInvalidRequest, refused.Message, nil}
 	}

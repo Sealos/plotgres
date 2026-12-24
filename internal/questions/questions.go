@@ -112,8 +112,9 @@ func (q Question) UsedParameters() ([]parameters.Parameter, error) {
 	return used, nil
 }
 
-// AlwaysUses reports whether each place that uses a parameter is in what the question runs, and there is one. has says which
-// parameters have a value, see parameters.Template.Drops. What the SQL does with the parameter is up to whoever wrote it.
+// AlwaysUses reports whether each place that uses a parameter is in what the question runs, and there is one. A filter of a
+// built question that is joined with or does not count: the others let rows through without it. has says which parameters
+// have a value, see parameters.Template.Drops. What the SQL does with the parameter is up to whoever wrote it.
 // The question must come from Open.
 func (q Question) AlwaysUses(name string, has func(name string) bool) (bool, error) {
 	used, err := q.UsedParameters()
@@ -121,7 +122,7 @@ func (q Question) AlwaysUses(name string, has func(name string) bool) (bool, err
 		return false, err
 	}
 	if q.Kind == KindBuilder {
-		return true, nil // Each of its filters is a condition by itself.
+		return q.Definition.AlwaysFilters(name), nil
 	}
 	template, err := parameters.Parse(*q.SQL)
 	return !template.Drops(name, has), err
@@ -147,6 +148,7 @@ func (q Question) For(level access.Level) Question {
 	q.Access = level
 	if !level.Allows(q.Kind.Editing()) {
 		q.SQL, q.Definition = nil, nil
+		q.Visualization.Columns = withoutBrokenLinks(q.Visualization.Columns)
 	}
 	if !level.Allows(access.Explore) { // The names of tables are not for everybody.
 		q.Parameters = slices.Clone(q.Parameters)
@@ -177,7 +179,7 @@ type Results interface {
 
 // New returns a Service.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source) *Service {
-	return &Service{db, logger, recheck, newCompiler(catalogs), results, calendars}
+	return &Service{db, logger, recheck, newCompiler(db, catalogs), results, calendars}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -229,7 +231,8 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 	withOptional := map[string]string{}
 	_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
 		&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
-		q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
+		q.Parameters = []parameters.Parameter{}
+		q.Visualization.Series, q.Visualization.Goals, q.Visualization.Columns = []Series{}, []Goal{}, []Column{}
 		q.UpdatedBy = NamedOrNil(editorID, editorName)
 		found[q.ID] = q
 		if optional != nil {
@@ -276,7 +279,13 @@ func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[s
 			}
 		}
 	}
-	return found, findSeries(ctx, db, ids, found)
+	if err := findSeries(ctx, db, ids, found); err != nil {
+		return nil, err
+	}
+	if err := findGoals(ctx, db, ids, found); err != nil {
+		return nil, err
+	}
+	return found, findColumns(ctx, db, ids, found)
 }
 
 // Open returns a question that the user may see and run, and their level on its
@@ -307,6 +316,11 @@ func findWith(ctx context.Context, db access.DB, user server.User, id string, ne
 	}
 	if !q.MaySee(user, level) {
 		return Question{}, access.None, access.ErrNotFound
+	}
+	if q.Definition != nil {
+		if err := findNested(ctx, db, user, q.Connection.ID, q.Definition, id); err != nil {
+			return Question{}, access.None, err
+		}
 	}
 	return q, level, level.Check(needed(q))
 }
@@ -476,6 +490,9 @@ func (s *Service) compileBuilt(r *http.Request, id string, in input) error {
 	if asksTheSame, err := s.asksTheSame(r, id, in); err != nil || asksTheSame {
 		return err
 	}
+	if err := s.compiler.Nest(r, in.ConnectionID, in.Definition, id); err != nil {
+		return err
+	}
 	query, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
 	if problems := new(Problems); errors.As(err, problems) {
 		return problems.APIError(in.Kind.Editing())
@@ -599,7 +616,7 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
 			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil)
 	if err == nil && !same {
-		err = s.results.QuestionChanged(ctx, tx, q.ID)
+		err = errors.Join(s.results.QuestionChanged(ctx, tx, q.ID), s.settleReaders(ctx, tx, q.ID))
 	}
 	return q.ID, err
 }
@@ -635,6 +652,50 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 		return "", fmt.Errorf("copy a question: %w", err)
 	}
 	return copied, nil
+}
+
+// Duplicate saves a question once more for the current user, in a folder or, with nil, in their personal one. The copy has a
+// name that tells it apart, and neither a schedule nor alerts. It leaves out lists of values from questions that the user
+// cannot see, and returns how many. The caller has locked the question, and checked that the user may change it.
+func Duplicate(ctx context.Context, tx pgx.Tx, id string, folderID *string) (copied string, lists int, err error) {
+	user := server.CurrentUser(ctx)
+	q, _, err := findWith(ctx, tx, user, id, func(q Question) access.Level { return q.Kind.Editing() })
+	if err != nil {
+		return "", 0, err
+	}
+	for i, p := range q.Parameters {
+		if p.Choices == nil || p.Choices.From != parameters.FromQuestion || p.Choices.QuestionID == "" {
+			continue
+		}
+		if _, _, err := Open(ctx, tx, user, p.Choices.QuestionID); errors.Is(err, access.ErrNotFound) {
+			q.Parameters[i].Choices = nil
+			lists++
+		} else if err != nil {
+			return "", 0, err
+		}
+	}
+	// A name that is as long as allowed has no room for more.
+	name := []rune(q.Name)
+	in := input{ConnectionID: q.Connection.ID, Name: string(name[:min(len(name), 190)]) + " (copy)", Description: q.Description, Kind: q.Kind, SQL: q.SQL,
+		Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization, FolderID: library.Personal}
+	if folderID != nil {
+		in.FolderID = *folderID
+	}
+	copied, err = insert(ctx, tx, in)
+	if err == nil {
+		err = writeParts(ctx, tx, copied, in)
+	}
+	if err == nil {
+		err = library.WriteTags(ctx, tx, library.Question, copied, true, q.Tags, nil)
+	}
+	if err == nil {
+		// It can be in a folder of the team, and what it starts from is still private.
+		err = library.CheckReaders(ctx, tx, user, copied)
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("duplicate a question: %w", err)
+	}
+	return copied, lists, nil
 }
 
 // lockForEditing returns a question if the user may change it. It
@@ -701,8 +762,15 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
 				return err
 			}
+			readsAnother, err := checkNested(ctx, tx, id, in)
+			if err != nil {
+				return err
+			}
 			savedID, err := write(ctx, tx, in)
 			if err != nil {
+				return err
+			}
+			if err := checkLinks(ctx, tx, savedID, in.Visualization.Columns); err != nil {
 				return err
 			}
 			if err := writeParts(ctx, tx, savedID, in); err != nil {
@@ -710,6 +778,11 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			}
 			if in.Tags != nil {
 				if err := library.WriteTags(ctx, tx, library.Question, savedID, id == "", *in.Tags, in.KnownTags); err != nil {
+					return err
+				}
+			}
+			if readsAnother {
+				if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
 					return err
 				}
 			}
@@ -775,8 +848,12 @@ func ListError(err error) error {
 }
 
 // recordPublicChange records the change of a question for each dashboard with a public link or an embed that
-// shows it, because people without an account see what it returns from now on.
+// shows it, or another question that reads it, because people without an account see what it returns from now on.
 func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
+	readers, err := library.ReadersOf(ctx, tx, id)
+	if err != nil {
+		return err
+	}
 	for _, way := range []struct {
 		action audit.Action
 		exists string
@@ -787,9 +864,9 @@ func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
 		type dashboard struct{ ID, Name string }
 		rows, _ := tx.Query(ctx, `
 			SELECT d.id::text, d.name FROM plotgres.dashboards d
-			WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $1)
+			WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1))
 				AND `+way.exists+` AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
-			ORDER BY d.id`, id)
+			ORDER BY d.id`, append(slices.Clone(readers), id))
 		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
 		if err != nil {
 			return fmt.Errorf("find the public dashboards of a question: %w", err)

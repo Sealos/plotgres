@@ -216,7 +216,7 @@ type questionBody struct {
 	listBody
 	// Refusal is why there cannot be an alert on this question.
 	Refusal *string `json:"refusal"`
-	// Channels has email if it is configured. The channels of Slack have a list of their own.
+	// Channels has email if it is configured. Slack and the webhooks have lists of their own.
 	Channels []string `json:"channels"`
 	// MayIncludeValue is false if messages cannot have the value.
 	MayIncludeValue bool `json:"may_include_value"`

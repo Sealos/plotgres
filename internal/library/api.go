@@ -78,6 +78,9 @@ func goesOut(ctx context.Context, tx pgx.Tx, kind Kind, ids []string) (out bool,
 	}
 	boards, alerts := "d.id = ANY ($1)", "false"
 	if kind == Question {
+		if ids, err = withReaders(ctx, tx, ids); err != nil {
+			return false, err
+		}
 		// It is on a dashboard, or gives the values for a filter there.
 		boards = `d.id IN (
 			SELECT c.dashboard_id FROM plotgres.cards c WHERE c.question_id = ANY ($1)
@@ -126,6 +129,7 @@ func keepForOthers(ctx context.Context, tx pgx.Tx, ids selection) error {
 			OR EXISTS (SELECT FROM plotgres.choice_lists l JOIN plotgres.dashboard_filters f ON f.id = l.filter_id JOIN plotgres.dashboards i ON i.id = f.dashboard_id
 				WHERE l.list_question_id = ANY ($1) AND `+byOthers+`)
 			OR EXISTS (SELECT FROM plotgres.choice_lists l JOIN plotgres.questions i ON i.id = l.question_id WHERE l.list_question_id = ANY ($1) AND `+byOthers+`)
+			OR EXISTS (SELECT FROM plotgres.builder_sources b JOIN plotgres.questions i ON i.id = b.question_id WHERE b.source_question_id = ANY ($1) AND `+byOthers+`)
 			OR EXISTS (SELECT FROM plotgres.question_schedules t JOIN plotgres.schedules s ON s.id = t.schedule_id WHERE t.question_id = ANY ($1) AND s.owner_id <> $2)`,
 		ids[Question], server.CurrentUser(ctx).ID).Scan(&needed)
 	if err != nil {

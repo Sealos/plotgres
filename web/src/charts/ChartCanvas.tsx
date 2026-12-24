@@ -1,5 +1,5 @@
 import { BarChart, LineChart, PieChart as PieSeries, ScatterChart } from "echarts/charts";
-import { GridComponent, TooltipComponent } from "echarts/components";
+import { GridComponent, MarkLineComponent, TooltipComponent } from "echarts/components";
 import { type EChartsType, init, use as register } from "echarts/core";
 import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
@@ -10,7 +10,7 @@ import styles from "./Chart.module.css";
 import { describeChart, type Drawing } from "./model";
 import { type ChartColors, pieOption, seriesOption } from "./options";
 
-register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, TooltipComponent, LabelLayout, CanvasRenderer]);
+register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, LabelLayout, CanvasRenderer]);
 
 /** Lets the browser turn the variables into colours for the theme of `parent`. */
 function readColors(parent: HTMLElement): ChartColors {

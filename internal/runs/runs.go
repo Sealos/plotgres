@@ -34,7 +34,7 @@ import (
 	"github.com/Sealos/plotgres/internal/store"
 )
 
-// ExportLimits bound a CSV export, instead of the limits of its connection.
+// ExportLimits bound an export to a file, instead of the limits of its connection.
 type ExportLimits struct {
 	Rows, Bytes int64
 }
@@ -80,12 +80,12 @@ func New(db *pgxpool.Pool, logger *slog.Logger, connections *connections.Service
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
 		{Method: http.MethodPost, Path: "/api/connections/{id}/run", Access: server.Editor, Handler: s.handler(s.adHoc, s.stream)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/export", Access: server.Editor, Handler: s.handler(s.adHoc, s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.stream)},
-		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, Handler: s.handler(s.adHocBuilder, s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, Handler: s.handler(s.preview, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, Handler: s.handler(s.question, s.stream)},
-		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportCSV)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, Handler: s.handler(s.question, s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, Handler: s.handler(s.card, s.stream)},
 
 		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOfQuestion)},
@@ -141,8 +141,8 @@ type job struct {
 	rebuild func(context.Context) (questions.Built, error)
 	// forList is whether it reads the values that people can choose from. The history has it apart.
 	forList bool
-	// export is whether the result becomes a file.
-	export bool
+	// export is whether the result becomes a file, and excel whether that is one of Excel.
+	export, excel bool
 	// scheduled is whether nobody waits for it, see RunForJob.
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
@@ -212,6 +212,7 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 		Parameters []parameters.Parameter `json:"parameters"`
 		Values     parameters.Values      `json:"values"`
 		QuestionID string                 `json:"question_id"`
+		fileInput
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -221,6 +222,9 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 		return job{}, false, err
 	}
 	j, err = s.written(r, id, in.SQL, in.Parameters, in.Values)
+	if err == nil {
+		err = in.apply(&j)
+	}
 	if err != nil {
 		return job{}, false, err
 	}
@@ -284,6 +288,7 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 		Parameters []parameters.Parameter `json:"parameters"`
 		Values     parameters.Values      `json:"values"`
 		QuestionID string                 `json:"question_id"`
+		fileInput
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return job{}, false, nil
@@ -292,7 +297,10 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	if err != nil {
 		return job{}, false, err
 	}
-	j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values)
+	j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values, in.QuestionID)
+	if err == nil {
+		err = in.apply(&j)
+	}
 	if err != nil {
 		return job{}, false, err
 	}
@@ -302,12 +310,15 @@ func (s *Service) adHocBuilder(w http.ResponseWriter, r *http.Request) (job, boo
 	return j, err == nil, err
 }
 
-// defined is written for a definition.
-func (s *Service) defined(r *http.Request, connectionID string, d *builder.Definition, declared []parameters.Parameter, values parameters.Values) (job, error) {
+// defined is written for a definition. changes is the saved question that it is a change of, or empty.
+func (s *Service) defined(r *http.Request, connectionID string, d *builder.Definition, declared []parameters.Parameter, values parameters.Values, changes string) (job, error) {
 	j := job{connectionID: connectionID, name: "result", kind: questions.KindBuilder, showSQL: true}
 	err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 		j.setLevel(level)
 		if err := questions.CheckDefinition(d, declared); err != nil {
+			return err
+		}
+		if err := s.compiler.Nest(r, connectionID, d, changes); err != nil {
 			return err
 		}
 		now, err := s.calendar(r.Context(), &j, declared, values, len(d.UsesPeriods()) > 0)
@@ -321,6 +332,9 @@ func (s *Service) defined(r *http.Request, connectionID string, d *builder.Defin
 	})
 	if err != nil {
 		return job{}, err
+	}
+	if d.Source.QuestionID != "" { // Its rows end when they may not see that one any more.
+		j.needed = &access.Need{ConnectionID: connectionID, Level: j.kind.Editing(), QuestionID: d.Source.QuestionID}
 	}
 	return j, nil
 }
@@ -412,6 +426,7 @@ type valuesInput struct {
 	Values parameters.Values `json:"values"`
 	// Stored accepts the stored result of a scheduled question.
 	Stored bool `json:"stored"`
+	fileInput
 }
 
 func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, error) {
@@ -425,7 +440,10 @@ func (s *Service) question(w http.ResponseWriter, r *http.Request) (job, bool, e
 	}
 	j, ok, err := s.saved(r, questionWith(id, in.Values), true)
 	j.acceptStored = in.Stored
-	return j, ok, err
+	if ok && err == nil {
+		err = in.apply(&j)
+	}
+	return j, ok && err == nil, err
 }
 
 // questionWith finds a question for these values.
@@ -560,6 +578,10 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 		j.source = source.AskedOn(now, q.Periods())
 	}
 	if q.Kind == questions.KindBuilder {
+		// Otherwise it would seem to be missing itself, because it may not run without what it reads.
+		if problems := builder.CheckSources(*q.Definition); problems != nil {
+			return job{}, false, j.apiError(questions.Problems{Errors: problems})
+		}
 		err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 			j.setLevel(level)
 			j.headings, j.order = builder.Headings(*q.Definition), questions.OrderOfDefinition(*q.Definition)
@@ -667,6 +689,14 @@ func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 		return
 	}
 	s.run(w, r, j, b, &csv{w: w, r: r, name: j.name, batches: b})
+}
+
+func (s *Service) exportFile(w http.ResponseWriter, r *http.Request, j job) {
+	if j.excel {
+		s.exportExcel(w, r, j)
+		return
+	}
+	s.exportCSV(w, r, j)
 }
 
 func (s *Service) run(w http.ResponseWriter, asked *http.Request, j job, b *batches, out output) {

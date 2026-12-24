@@ -49,6 +49,7 @@ const (
 	oneself        = "It is about the account of whoever asks, and names no question or dashboard."
 	onlyConnection = "It is about a connection and what its database has. Whoever has the access to it sees the same, whatever is saved."
 	onlyRecorded   = onlyConnection + " That a question_id of something hidden changes nothing is in TestRunsDoNotTellOfHiddenQuestions."
+	onlySources    = "A question that is read looks the same whether it is hidden or missing: see TestHiddenSources."
 	onlyFolders    = "Everybody sees all folders of the team. What is private is in none of them."
 )
 
@@ -72,10 +73,10 @@ var quietRoutes = map[string]quiet{
 	"GET /api/connections/{id}/materialized-view":  {not: onlyConnection},
 	"POST /api/connections/{id}/schema/refresh":    {not: onlyConnection},
 	"GET /api/connections/{id}/public-tables":      {lists: []string{"/api/connections/{connection}/public-tables"}},
-	"POST /api/connections/{id}/builder/compile":   {not: onlyConnection},
-	"POST /api/connections/{id}/builder/choices":   {not: onlyConnection},
-	"POST /api/connections/{id}/builder/run":       {not: onlyRecorded},
-	"POST /api/connections/{id}/builder/export":    {not: onlyRecorded},
+	"POST /api/connections/{id}/builder/compile":   {not: onlySources},
+	"POST /api/connections/{id}/builder/choices":   {not: onlySources},
+	"POST /api/connections/{id}/builder/run":       {not: onlyRecorded + " " + onlySources},
+	"POST /api/connections/{id}/builder/export":    {not: onlyRecorded + " " + onlySources},
 	"POST /api/connections/{id}/builder/json-keys": {not: onlyConnection},
 	"POST /api/connections/{id}/column-values":     {not: onlyConnection},
 	"GET /api/connections":                         {lists: []string{"/api/connections"}},
@@ -87,7 +88,7 @@ var quietRoutes = map[string]quiet{
 	"GET /api/folders":         {lists: []string{"/api/folders"}},
 
 	"GET /api/questions":         {lists: []string{"/api/questions"}},
-	"POST /api/questions":        {not: "It answers with what was sent. That it says nothing about tags that only hidden items have is in TestTagsThatWereRenamedMeanwhile."},
+	"POST /api/questions":        {not: "It answers with what was sent. A question that it reads is in TestHiddenSources. That it says nothing about tags that only hidden items have is in TestTagsThatWereRenamedMeanwhile."},
 	"GET /api/questions/{id}":    {hidden: one("question", "/api/questions/ID", nil)},
 	"PUT /api/questions/{id}":    {hidden: one("question", "/api/questions/ID", questionOn("{connection}", "SELECT 1", "version", 1))},
 	"DELETE /api/questions/{id}": {hidden: one("question", "/api/questions/ID", nil)},
@@ -105,11 +106,12 @@ var quietRoutes = map[string]quiet{
 	"POST /api/questions/{id}/alerts/test":               {hidden: one("question", "/api/questions/ID/alerts/test", object{"condition": object{"kind": "rows"}})},
 	"POST /api/questions/{id}/parameters/{name}/choices": {hidden: one("question", "/api/questions/ID/parameters/city/choices", object{})},
 
-	"GET /api/dashboards":         {lists: []string{"/api/dashboards"}},
-	"POST /api/dashboards":        {hidden: one("question", "/api/dashboards", object{"name": "New", "cards": []object{cardFor("ID")}})},
-	"GET /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", nil), own: []string{"/api/dashboards/{dashboard}"}},
-	"PUT /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", object{"name": "New", "version": 7, "cards": []any{}})},
-	"DELETE /api/dashboards/{id}": {hidden: one("dashboard", "/api/dashboards/ID", nil)},
+	"GET /api/dashboards":            {lists: []string{"/api/dashboards"}},
+	"POST /api/dashboards":           {hidden: one("question", "/api/dashboards", object{"name": "New", "cards": []object{cardFor("ID")}})},
+	"GET /api/dashboards/{id}":       {hidden: one("dashboard", "/api/dashboards/ID", nil), own: []string{"/api/dashboards/{dashboard}"}},
+	"PUT /api/dashboards/{id}":       {hidden: one("dashboard", "/api/dashboards/ID", object{"name": "New", "version": 7, "cards": []any{}})},
+	"POST /api/dashboards/{id}/copy": {hidden: one("dashboard", "/api/dashboards/ID/copy", object{"name": "New", "folder_id": library.Personal})},
+	"DELETE /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {hidden: []naming{
 		{"dashboard", "/api/dashboards/ID/cards/{card}/run", object{}},
 		{"card", "/api/dashboards/{dashboard}/cards/ID/run", object{}},
@@ -150,6 +152,7 @@ var quietRoutes = map[string]quiet{
 	"POST /api/reports/{id}/pause":  {hidden: one("report", "/api/reports/ID/pause", nil)},
 	"POST /api/reports/{id}/resume": {hidden: one("report", "/api/reports/ID/resume", nil)},
 	"GET /api/slack/channels":       {not: "It has the names of channels, which administrators choose."},
+	"GET /api/webhooks/names":       {not: "It has the names of webhooks, which administrators choose."},
 
 	"POST /api/library/move": {hidden: append(both("/api/library/move", object{"folder_id": library.Top}),
 		naming{"dashboard", "/api/library/move", object{"items": []object{ref("dashboard", "ID")}, "folder_id": library.Top, "with_questions": true}})},
@@ -169,12 +172,14 @@ var quietRoutes = map[string]quiet{
 	"GET /api/account/tokens":         {not: oneself},
 	"POST /api/account/tokens":        {not: oneself},
 	"DELETE /api/account/tokens/{id}": {not: oneself},
+	"POST /api/oauth/check":           {not: oneself},
+	"POST /api/oauth/agree":           {not: oneself},
 
 	"GET /api/v1/connections":             {lists: []string{"/api/v1/connections"}},
 	"GET /api/v1/connections/{id}/schema": {not: onlyConnection},
-	"POST /api/v1/connections/{id}/run":   {not: onlyConnection},
+	"POST /api/v1/connections/{id}/run":   {not: onlySources},
 	"GET /api/v1/questions":               {lists: []string{"/api/v1/questions", "/api/v1/questions?q=zebra", "/api/v1/questions?q=savanna", "/api/v1/questions?q=owner"}},
-	"POST /api/v1/questions":              {not: "It answers with what was sent."},
+	"POST /api/v1/questions":              {not: "It answers with what was sent. " + onlySources},
 	"GET /api/v1/questions/{id}":          {hidden: one("question", "/api/v1/questions/ID", nil)},
 	"PATCH /api/v1/questions/{id}":        {hidden: one("question", "/api/v1/questions/ID", object{"version": 1, "name": "New"})},
 	"POST /api/v1/questions/{id}/run": {hidden: []naming{
