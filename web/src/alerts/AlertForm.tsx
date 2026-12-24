@@ -163,7 +163,12 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
         <TextField name="name" label="Name" data-autofocus maxLength={longestName} value={name} onChange={(event) => { setName(event.target.value); }}
           hint="Every message has it, so write nothing secret." />
         {/* Only on request, because the recipients then know what the question is called. */}
-        {name === "" && suggestedName !== "" && <div><Button onClick={() => { setName(suggestedName); }}>{`Use “${suggestedName}”`}</Button></div>}
+        {name === "" && suggestedName !== "" && (
+          <div className={styles.try}>
+            <Button aria-label={`Use “${suggestedName}”`} onClick={() => { setName(suggestedName); }}>Use this name</Button>
+            <span>{suggestedName}</span>
+          </div>
+        )}
         <Select name="condition" label="Tell people when" options={optionsOf(conditionNames)} value={kind}
           onChange={(event) => { setKind(event.target.value as ConditionKind); }}
           {...(kind === "failure" ? { hint: "PostgreSQL returns an error for the query, the query takes too long, or the database cannot be reached. For any other reason, the check has no answer." } : {})} />

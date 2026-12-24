@@ -86,8 +86,9 @@ export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, 
 
   /** Below each field: what its value means, the default once another value took its place, and which cards it changes. */
   const below = Object.fromEntries(filters.flatMap((filter) => {
-    const { name, defaultValue } = filter;
-    const isOther = defaultValue !== null && of(values, name) !== "" && of(values, name) !== defaultValue;
+    const { name, type, defaultValue } = filter;
+    // A date has it in its label.
+    const isOther = defaultValue !== null && type !== "date" && type !== "timestamp" && of(values, name) !== "" && of(values, name) !== defaultValue;
     const parts = [of(hints, name), isOther ? `Default: ${describeValue(filter, defaultValue)}` : "", of(reach, name)].filter((part) => part !== "");
     return parts.length === 0 ? [] : [[name, parts.join(" · ")]];
   }));
