@@ -16,6 +16,11 @@ export interface NamedChartSpec extends ChartSpec {
   size?: string;
   series: readonly (ChartSpec["series"][number] & { column: string })[];
   goals?: readonly NamedGoalSpec[];
+  /**
+   * What the chart had before its type changed, and its type cannot show: all of the chart, and the map that it was. It is
+   * never saved, so it is there until the question is left.
+   */
+  formerly?: { chart?: NamedChartSpec; map?: NamedChartSpec };
 }
 
 export type NamedGoalSpec = GoalSpec & { column?: string };

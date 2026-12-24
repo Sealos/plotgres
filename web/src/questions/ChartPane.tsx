@@ -9,10 +9,11 @@ import { chartTypes, kindOf } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
 import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextField, useWide } from "../ui";
+import { changeType } from "./changeType";
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
 import { withOptional } from "./optional";
-import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, suggestMap, suggestSeries, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -113,22 +114,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
               className="visually-hidden"
               aria-label={kindOf(next).name}
               checked={type === next}
-              onChange={() => {
-                if (kindOf(next).located || kind.located) {
-                  // Its columns have other roles, so nothing of them stays.
-                  const { format = {}, legend = true } = spec;
-                  const start = kindOf(next).located
-                    ? (suggestMap(result) ?? { x: "", series: named.slice(0, 8).map((column) => ({ column })) })
-                    : (suggestSeries(result) ?? { x: "", series: [] });
-                  onChange({ ...start, type: next, format, legend });
-                  return;
-                }
-                // A card has no axis, so what comes after it needs one.
-                const x = kindOf(next).places !== undefined && spec.x === "" ? (suggestSeries(result)?.x ?? "") : spec.x;
-                // What is on the right among bars has to be a line.
-                const series = kindOf(next).lines ? spec.series.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : spec.series;
-                change({ type: next, x, series, stacked: spec.stacked === true && canStack(next) });
-              }}
+              onChange={() => { onChange(changeType(result, spec, next)); }}
             />
             <Icon name={kindOf(next).icon} />
             <span>{kindOf(next).short}</span>
