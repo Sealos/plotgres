@@ -46,7 +46,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
         const whole = await api.request<Question>(`/api/questions/${question.id}`, { signal });
         const values = Object.fromEntries(Object.entries(run?.about.values ?? {}).map(([name, value]) =>
           [name, typeof value === "string" ? toSentValue(value, whole.parameters.find((each) => each.name === name)?.multiple) : value]));
-        return whole.version === question.version ? askedQuestion(whole, values, run?.periods) : undefined;
+        return whole.version === question.version ? askedQuestion(whole, values, { periods: run?.periods, storedAt: run?.stored?.at }) : undefined;
       };
       setChosen((before) => ({ part, at, load, rowsOnly: kind === "rows", key: (before?.key ?? 0) + 1 }));
       return;

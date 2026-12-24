@@ -7,6 +7,7 @@ import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { PartContext } from "../charts/part";
 import { Button, Dialog } from "../ui";
+import { describeAge, withinSentence } from "../schedules/words";
 import { resultOf } from "../workspace/execution";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./NextSteps.module.css";
@@ -25,7 +26,7 @@ interface RowsBehindProps {
 }
 
 /** The rows of the tables of which a part of a chart is made. */
-export function RowsBehind({ label, asked: { connectionId, definition, parameters }, values, groups, onClose }: RowsBehindProps) {
+export function RowsBehind({ label, asked: { connectionId, definition, parameters, storedAt }, values, groups, onClose }: RowsBehindProps) {
   const { answer: { execution }, start } = useRun();
   const { exporting, start: startExport } = useExport();
   const requestFor = (action: "run" | "export", format?: FileFormat) => ({
@@ -54,6 +55,7 @@ export function RowsBehind({ label, asked: { connectionId, definition, parameter
         </>
       }
     >
+      {storedAt !== undefined && <p className={styles.hint}>The number is {withinSentence(describeAge(storedAt))}. These rows are those of now, so there can be more or fewer.</p>}
       {isCut && <p className={styles.hint}>These are the first {mostRows.toLocaleString("en")} rows. A file has all of them, up to the limit for exports.</p>}
       <div className={styles.rows}>
         {/* A cell in here leads no further. */}

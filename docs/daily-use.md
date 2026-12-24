@@ -473,6 +473,7 @@ The last three open a new question that is not saved, with ordinary filters that
 
 - **The rows are exactly those of the part**: a value that is missing is not an empty text, a month begins in the time zone of the connection, and "Other" has the rows of all groups in it. Each row counts once, also if a column with several values has the value twice.
 - **They are the rows of the group.** For a running total or a share, these are the rows of that month, and not of all months before it.
+- **The rows are those of now.** If the number comes from a [schedule](#schedules), or the data changed since, there can be more or fewer. For a stored result, the list says so.
 - **If the result was cut at a limit** and a part stands for several of its rows, nobody can say what belongs to it. The menu then says that. Choose a single row in the table.
 - **In a table**, press a cell, and then **Go deeper** below the table. If the question lists rows, only the rows with the same value are offered.
 - **On a map**, press a place, and then **Go deeper** in its details.

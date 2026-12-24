@@ -316,7 +316,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
 
   /** What the rows on the screen are about, so that somebody can go on from a part of them. */
   const parts = useMemo<AskedQuestion | undefined>(() => (outdated !== undefined || asked === undefined || connection === undefined ? undefined : {
-    connectionId, definition: asked, parameters: parametersToSend(draft), values: answer.about?.values ?? {}, periods: answer.periods, chart: draft.chart, columns: draft.columns,
+    connectionId, definition: asked, parameters: parametersToSend(draft), values: answer.about?.values ?? {}, periods: answer.periods, storedAt: answer.stored?.at, chart: draft.chart, columns: draft.columns,
   }), [outdated, asked, connection, connectionId, draft, answer]);
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
   return (

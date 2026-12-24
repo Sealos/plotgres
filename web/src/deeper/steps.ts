@@ -16,18 +16,21 @@ export interface AskedQuestion {
   values: Readonly<Record<string, SentValue>>;
   /** The days that its periods meant, so that a new day changes nothing. */
   periods?: Readonly<Record<string, PeriodDays>> | undefined;
+  /** When its query ran, if the result was stored. The rows behind it are those of now. */
+  storedAt?: string | undefined;
   chart: NamedChartSpec | undefined;
   columns: readonly TableColumn[];
 }
 
 /** A question as the server has it, with the values of its answer. Undefined if this person may not know how it was built. */
-export const askedQuestion = (question: Question, values: AskedQuestion["values"], periods?: AskedQuestion["periods"]): AskedQuestion | undefined =>
+export const askedQuestion = (question: Question, values: AskedQuestion["values"], { periods, storedAt }: Pick<AskedQuestion, "periods" | "storedAt"> = {}): AskedQuestion | undefined =>
   question.definition === undefined ? undefined : {
     connectionId: question.connection.id,
     definition: fromSent(question.definition),
     parameters: question.parameters,
     values,
     periods,
+    storedAt,
     chart: toChartSpec(question.visualization),
     columns: question.visualization.columns,
   };

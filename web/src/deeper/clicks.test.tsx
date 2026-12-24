@@ -113,6 +113,15 @@ describe("a card of a question made without SQL", () => {
     expect(sent(behind)[0]).toMatchObject({ values: { state: "open" } });
   });
 
+  it("says that the rows are those of now if the number was stored", async () => {
+    start(built, { kind: "rows", works: true }, { more: {
+      [run]: () => ndjson([{ ...sourceLine(3), stored: { at: "2026-01-31T07:00:00Z", old: false } }, columns, ["IT", "5"], ["DE", "3"], { ...lastLine, row_count: 2 }]),
+      "POST /api/connections/c1/builder/run": () => ndjson([{ columns: [{ name: "id", type: "integer" }] }, ["41"], lastLine]),
+    } });
+    click(await cell("Orders by land", "IT"));
+    expect((await screen.findByText(/These rows are those of now/)).textContent).toMatch(/^The number is from .* 2026\. These rows/);
+  });
+
   it("says when nobody knows what belongs to a value", async () => {
     start(built, undefined, { more: { "GET /api/questions/q1": () => Response.json({ ...built, definition, version: 9 }) } });
     fireEvent.focus(await cell("Orders by land", "IT"));
