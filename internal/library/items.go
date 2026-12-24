@@ -504,7 +504,7 @@ func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next
 	if err != nil {
 		return nil, err
 	}
-	dashboards, given, copied := idsOf(items)[Dashboard], []item{}, 0
+	dashboards, given, copied, changed := idsOf(items)[Dashboard], []item{}, 0, map[string]bool{}
 	for _, i := range items {
 		if !needed[i.ID] || i.owner.ID == next.ID {
 			given = append(given, i)
@@ -518,12 +518,7 @@ func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next
 		if err != nil {
 			return nil, err
 		}
-		// With another version, so that an editor who has the dashboard open does not put the old question back.
-		// Nobody changed what the dashboard shows, so its history does not have the one before.
-		_, err = tx.Exec(ctx, `
-			WITH changed AS (UPDATE plotgres.cards SET question_id = $2 WHERE question_id = $1 AND dashboard_id = ANY ($3) RETURNING dashboard_id)
-			UPDATE plotgres.dashboards d SET version = version + 1, updated_by = `+EditorOf("d")+` WHERE id IN (SELECT dashboard_id FROM changed)`, i.ID, id, dashboards)
-		if err != nil {
+		if err := s.useCopy(ctx, tx, i.ID, id, dashboards, changed); err != nil {
 			return nil, fmt.Errorf("use the copy of a question: %w", err)
 		}
 		if err := CheckReaders(ctx, tx, server.CurrentUser(ctx), id); err != nil {
@@ -535,6 +530,31 @@ func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next
 		}
 	}
 	return given, nil
+}
+
+// useCopy puts the copy of a question in its place on dashboards. Each gets one other version, however many questions are
+// copied, so that an editor who has the dashboard open does not put the old question back. changed has those that did.
+func (s *Service) useCopy(ctx context.Context, tx pgx.Tx, questionID, copyID string, dashboards []string, changed map[string]bool) error {
+	rows, _ := tx.Query(ctx, "SELECT DISTINCT dashboard_id::text FROM plotgres.cards WHERE question_id = $1 AND dashboard_id = ANY ($2) ORDER BY 1", questionID, dashboards)
+	shownOn, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, id := range shownOn {
+		if changed[id] {
+			continue
+		}
+		changed[id] = true
+		if err := s.content.DashboardChanging(ctx, tx, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE plotgres.dashboards SET version = version + 1, updated_at = now(), updated_by = $2, updated_with_token = false, restored_from = NULL WHERE id = $1", id, server.CurrentUser(ctx).ID)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, "UPDATE plotgres.cards SET question_id = $2 WHERE question_id = $1 AND dashboard_id = ANY ($3)", questionID, copyID, dashboards)
+	return err
 }
 
 var errInvalidOwner = server.Invalid("invalid_owner", "Choose an active person who is an editor or an administrator.")

@@ -656,6 +656,46 @@ func TestTheLibraryKeepsVersionsToo(t *testing.T) {
 	}
 }
 
+// The new owner of a dashboard gets copies of private questions that the old one still needs. That changes the cards.
+func TestATransferKeepsAVersion(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	owner, next := a.sql(connection, "Owner"), a.sql(connection, "Next")
+	first, second := owner.questionIn(library.Personal, connection), owner.questionIn(library.Personal, connection)
+	board := owner.dashboardIn(library.Personal, with(cardFor(first), "title", "Old"), with(cardFor(second), "y", 4))
+	owner.dashboardIn(library.Personal, cardFor(first), with(cardFor(second), "y", 4)) // It needs them too.
+	path := "/api/dashboards/" + board
+	owner.send("PUT", path, object{"name": "Other", "version": 1, "cards": []any{}}).want(http.StatusOK)
+	owner.restoreVersion(path, 1, 2).want(http.StatusOK)
+	a.admin.send("POST", "/api/library/transfer", with(these(ref("dashboard", board)), "owner_id", next.id, "with_questions", true)).want(http.StatusNoContent)
+
+	all, _ := a.admin.versions(path + "/versions")
+	if got := describeVersions(all); got != "4 Admin; 3 Owner from 1; 2 Owner; 1 Owner" {
+		t.Errorf("versions = %s", got)
+	}
+	question := func(v object) string { return cardsOf(v["content"].(object))[0]["question"].(object)["id"].(string) }
+	if question(all[1]) != first || question(all[0]) == first {
+		t.Errorf("the cards show %s, and showed %s", question(all[0]), question(all[1]))
+	}
+	// What was private stays with the old owner, also the last version before.
+	if all, page := next.versions(path + "/versions"); describeVersions(all) != "4 Admin" || page["hidden"] != true {
+		t.Errorf("the new owner sees %s", describeVersions(all))
+	}
+
+	// The card has another question now, and it keeps it.
+	current := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
+	card := cardsOf(current)[0]
+	next.send("PUT", path, object{"name": "Other", "version": 4, "cards": []object{with(keep(card), "title", "New"), keep(cardsOf(current)[1])}}).want(http.StatusOK)
+	restored := a.admin.restoreVersion(path, 1, 5).want(http.StatusOK).decode()
+	if got := cardsOf(restored)[0]; got["title"] != "New" || got["question"].(object)["id"] != question(all[0]) {
+		t.Errorf("the card is %v", got)
+	}
+	if left := fmt.Sprint(restored["left_out"]); strings.Count(left, "because it has another question now") != 2 || !strings.Contains(left, "What the card New showed") {
+		t.Errorf("left out %s", left)
+	}
+}
+
 // The live demo has one connection to its metadata. Whatever needs a second one meanwhile waits forever there.
 func TestVersionsNeedOneConnection(t *testing.T) {
 	t.Parallel()
