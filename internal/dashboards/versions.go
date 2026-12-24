@@ -34,6 +34,8 @@ type content struct {
 type keptCard struct {
 	card
 	Feeds feeds `json:"feeds,omitempty"`
+	// ConnectionID is that of its question then. The title and the filters are about what was there.
+	ConnectionID string `json:"connection_id,omitempty"`
 }
 
 // saysTheSame reports whether a card had the same title, text and filters. The place does not count.
@@ -59,13 +61,41 @@ func contentOf(ctx context.Context, tx pgx.Tx, id string) (content, error) {
 		return c, err
 	}
 	for _, found := range cards {
-		c.Cards = append(c.Cards, keptCard{found, mappings[found.ID]})
+		c.Cards = append(c.Cards, keptCard{card: found, Feeds: mappings[found.ID]})
+	}
+	if err := addConnections(ctx, tx, c.Cards); err != nil {
+		return c, err
 	}
 	if c.Tabs, err = findTabs(ctx, tx, id); err != nil {
 		return c, err
 	}
 	c.Filters, err = findFilters(ctx, tx, id)
 	return c, err
+}
+
+// addConnections says of each card on which connection its question is.
+func addConnections(ctx context.Context, tx pgx.Tx, cards []keptCard) error {
+	asked := []string{}
+	for _, c := range cards {
+		if c.QuestionID != nil {
+			asked = append(asked, *c.QuestionID)
+		}
+	}
+	if len(asked) == 0 {
+		return nil
+	}
+	connections := map[string]string{}
+	var question, connection string
+	rows, _ := tx.Query(ctx, "SELECT id::text, connection_id::text FROM plotgres.questions WHERE id = ANY ($1::uuid[])", asked)
+	if _, err := pgx.ForEachRow(rows, []any{&question, &connection}, func() error { connections[question] = connection; return nil }); err != nil {
+		return fmt.Errorf("find the connections of cards: %w", err)
+	}
+	for i, c := range cards {
+		if c.QuestionID != nil {
+			cards[i].ConnectionID = connections[*c.QuestionID]
+		}
+	}
+	return nil
 }
 
 // KeepVersion stores what a dashboard is, right before a change gives it another version. The caller has locked it.
@@ -110,12 +140,20 @@ func see(ctx context.Context, tx pgx.Tx, user server.User, all []content) ([]ver
 	if err != nil {
 		return nil, err
 	}
+	levels, err := access.All(ctx, tx, user)
+	if err != nil {
+		return nil, err
+	}
 	seen := make([]versionContent, len(all))
 	for i, c := range all {
 		own, mappings := shown[:len(c.Cards):len(c.Cards)], map[string]feeds{}
 		shown = shown[len(c.Cards):]
-		for _, kept := range c.Cards {
+		for j, kept := range c.Cards {
 			mappings[kept.ID] = kept.Feeds
+			// The question can be on another connection now. Who has no access to the one of then sees only the place.
+			if own[j].Question != nil && !levels.Of(kept.ConnectionID).Allows(access.View) {
+				own[j] = cardBody{ID: kept.ID, Kind: kept.Kind, Status: statusNoAccess, TabID: kept.TabID, place: kept.place}
+			}
 		}
 		filters, err := arrangeFilters(ctx, tx, user, c.Filters, mappings, own)
 		if err != nil {

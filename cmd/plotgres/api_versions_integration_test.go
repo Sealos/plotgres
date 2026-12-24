@@ -527,6 +527,42 @@ func TestARestoredFilterIsLocked(t *testing.T) {
 	a.admin.restoreVersion(path, 1, 2).want(http.StatusOK)
 }
 
+// The title and the filters of a card can tell what was on the connection that its question had then.
+func TestCardsOfEarlierVersionsNeedTheirConnection(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	shop, secret := a.connection(), a.connection("name", "Secret")
+	editor := a.sql(shop, "Editor")
+	parameters := []object{parameter("person", "text")}
+	question := a.question(secret, "SELECT {{person}}::text", "name", "Moves", "parameters", parameters)
+	first := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{filter("person", "text", "label", "Quagga")},
+		"cards": []object{with(cardFor(question), "title", "Zebra", "mappings", feeds("person", "person"))}}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + first["id"].(string)
+	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "filters": []any{}, "known_filters": known(first),
+		"cards": []object{with(keep(cardsOf(first)[0]), "title", "Harmless", "mappings", feeds())}}).want(http.StatusOK)
+	a.admin.send("PUT", "/api/questions/"+question, questionOn(shop, "SELECT {{person}}::text", "name", "Moves", "parameters", parameters, "version", 1)).want(http.StatusOK)
+
+	all, page := editor.versions(path + "/versions")
+	if body := encoded(t, page); strings.Contains(body, "Zebra") || strings.Contains(body, "Quagga") || !strings.Contains(body, "Harmless") {
+		t.Errorf("the editor reads %s", body)
+	}
+	if card := cardsOf(all[1]["content"].(object))[0]; card["status"] != "no_access" || card["question"] != nil {
+		t.Errorf("the card is %v", card)
+	}
+	restored := editor.restoreVersion(path, 1, 2).want(http.StatusOK).decode()
+	if cardsOf(restored)[0]["title"] != "Harmless" || len(restored["left_out"].([]any)) != 1 || strings.Contains(encoded(t, restored), "Quagga") {
+		t.Errorf("the editor restored %v", restored)
+	}
+	if _, page = a.admin.versions(path + "/versions"); !strings.Contains(encoded(t, page), "Zebra") {
+		t.Errorf("an administrator reads %s", encoded(t, page))
+	}
+	// Nobody knows any more who could read about a connection that is gone.
+	a.admin.send("DELETE", "/api/connections/"+secret, nil).want(http.StatusNoContent)
+	if _, page = a.admin.versions(path + "/versions"); strings.Contains(encoded(t, page), "Zebra") {
+		t.Errorf("it tells about a connection that is gone: %s", encoded(t, page))
+	}
+}
+
 // Whatever is not restored is said, also about a card that stays and a filter that became a secret.
 func TestWhatARestoredCardDoesNotGetBack(t *testing.T) {
 	t.Parallel()
@@ -636,6 +672,64 @@ func TestARestoredPublicDashboardIsAudited(t *testing.T) {
 	a.admin.restoreVersion(path, 1, 2).want(http.StatusOK)
 	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_dashboard_changed'"); n != 1 {
 		t.Errorf("%d events", n)
+	}
+}
+
+// Going back changes what visitors of another site see, and never whose rows. They get no versions themselves.
+func TestRestoringBehindAnEmbed(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, publicLinksOn)
+	path, question := "/api/dashboards/"+p.board, "/api/questions/"+p.question
+	open := with(cardFor(p.sql("SELECT item FROM embed_orders")), "y", 4, "title", "Everybody")
+	first := p.admin.send("GET", path, nil).want(http.StatusOK).decode()
+	card := cardsOf(first)[0]
+	put := func(version int, cards ...object) {
+		t.Helper()
+		p.admin.send("PUT", path, object{"name": "Items", "version": version, "cards": cards}).want(http.StatusOK)
+	}
+	put(1, keep(card), open)
+	put(2, keep(card))
+	if got := p.ada().rows(nil); got != `["a1"] ["a2"]` {
+		t.Fatalf("Ada sees %s", got)
+	}
+	events := func() int {
+		return scan[int](t, p.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'embedded_dashboard_changed'")
+	}
+	// The card that the signed filter does not act on comes back for editors, and not for visitors.
+	before := events()
+	if restored := p.admin.restoreVersion(path, 2, 3).want(http.StatusOK).decode(); len(cardsOf(restored)) != 2 {
+		t.Fatalf("restored %v", restored)
+	}
+	if got := p.ada().rows(nil); got != `["a1"] ["a2"]` || len(p.leftOut()) != 1 {
+		t.Errorf("Ada sees %s, and the editor reads %v", got, p.leftOut())
+	}
+	if events() != before+1 {
+		t.Errorf("%d events for the restored dashboard", events()-before)
+	}
+
+	// The same for a question that asked for all rows once.
+	parameters := textParameters("customer", "city")
+	p.admin.send("PUT", question, questionOn(p.orders, "SELECT item FROM embed_orders", "name", "Items", "parameters", parameters, "version", 1)).want(http.StatusOK)
+	p.admin.send("PUT", question, questionOn(p.orders, customerRows, "name", "Items", "parameters", parameters, "version", 2)).want(http.StatusOK)
+	before = events()
+	p.admin.restoreVersion(question, 2, 3).want(http.StatusOK)
+	p.ada().open().gone("no card is filtered")
+	if events() != before+1 {
+		t.Errorf("%d events for the restored question", events()-before)
+	}
+	p.admin.restoreVersion(question, 1, 4).want(http.StatusOK)
+	if got := p.ada().rows(nil); got != `["a1"] ["a2"]` {
+		t.Errorf("Ada sees %s after the question came back", got)
+	}
+
+	// Once the signed filter was deleted, nothing is shown, also not when it comes back: somebody has to choose it again.
+	current := p.admin.send("GET", path, nil).want(http.StatusOK).decode()
+	p.admin.send("PUT", path, object{"name": "Items", "version": 4, "filters": []any{}, "known_filters": known(current), "cards": []object{with(keep(card), "mappings", feeds())}}).want(http.StatusOK)
+	p.admin.restoreVersion(path, 1, 5).want(http.StatusOK)
+	p.ada().open().gone("the signed filter was deleted")
+
+	for _, address := range []string{path + "/versions", question + "/versions"} {
+		p.ada().send("GET", address, nil).want(http.StatusUnauthorized)
 	}
 }
 
