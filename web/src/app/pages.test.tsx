@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DashboardSummary, QuestionSummary } from "../api/types";
 import { routes as pages } from "../routes";
@@ -172,6 +172,28 @@ describe("a large library", () => {
     expect(screen.getAllByRole("option").slice(0, 3).map(({ textContent }) => textContent)).toEqual(["BoardQuestion on Shop in Sales", "board planDashboard", "The Board 0000Dashboard"]);
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => { expect(router.state.location.pathname).toBe(`/questions/${idOf("a", 999)}`); });
+  });
+
+  it("says beside an open dashboard that the rest could not be loaded, and tries again", async () => {
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+    const { asked, fail } = open(`/dashboards/${idOf("b", 0)}`);
+    const side = await screen.findByRole("navigation", { name: "Dashboards" });
+    const count = () => within(side).getAllByRole("listitem")[0]?.getAttribute("aria-setsize");
+    await waitFor(() => { expect(count()).toBe("100"); });
+    fail(true);
+    side.scrollTop = 1_000_000;
+    fireEvent.scroll(side);
+    const again = await within(side).findByRole("button", { name: "Try again" });
+    expect(within(side).getByRole("alert").textContent).toContain("Not all dashboards could be loaded.");
+    expect(count()).toBe("100");
+    // It is not asked again and again.
+    const before = asked.length;
+    fireEvent.scroll(side);
+    expect(asked).toHaveLength(before);
+    fail(false);
+    fireEvent.click(again);
+    await waitFor(() => { expect(Number(count())).toBeGreaterThan(100); });
+    expect(within(side).queryByRole("alert")).toBeNull();
   });
 
   it("names the open tabs, and drops those of what is gone", async () => {

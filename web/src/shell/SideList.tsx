@@ -125,6 +125,12 @@ export function SideList({ kind, folders, current, heading = true, search, actio
                 )}
               </LongList>
             </div>
+            {error !== undefined && (
+              <div role="alert" className={styles.failure}>
+                <p>Not all {kind} could be loaded. {error.message}</p>
+                <Button pending={pages.loading} onClick={pages.onMore ?? reload}>Try again</Button>
+              </div>
+            )}
           </Suspense>
         ) : (
           placed.filter((group) => group.items.length > 0).map((group) => (
