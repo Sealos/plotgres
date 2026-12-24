@@ -236,7 +236,7 @@ func TestSignedIdentityDoesNotPrintItsKey(t *testing.T) {
 	// Bytes are numbers in a plan, with a sign or without one, depending on the processor.
 	signed, unsigned := "", ""
 	for _, b := range d.scalarBytes("SELECT inner_key FROM plotgres_identity.keys")[:16] {
-		signed += strconv.Itoa(int(int8(b))) //nolint:gosec // As C does it.
+		signed += strconv.Itoa(int(int8(b)))
 		unsigned += strconv.Itoa(int(b))
 	}
 	shows := func(text string) bool { return strings.Contains(text, signed) || strings.Contains(text, unsigned) }
