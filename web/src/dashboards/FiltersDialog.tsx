@@ -6,9 +6,10 @@ import { ListSettings, problemWithList } from "../lists/ListSettings";
 import { useSession } from "../session/session";
 import { canBeSeveral, canHaveList, type ParameterType, problemWith } from "../sql/parameters";
 import { fromSeveral, readList, toSeveral, writeList } from "../sql/several";
+import { describeValue } from "../sql/values";
 import { Button, Checkbox, Dialog, Form, Icon, Select, TextField, textOf } from "../ui";
 import { nameOf } from "./CardFrame";
-import { feedsInto, type FilterState, listFrom, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, titleOfFilter } from "./filters";
+import { feedsInto, type FilterState, listFrom, namesOfCards, outdatedCards, putFilter, removeFilter, suggestFilter, targetsOn, titleOfFilter } from "./filters";
 import styles from "./FiltersDialog.module.css";
 
 const maxFilters = 20;
@@ -73,15 +74,17 @@ function Filters({ filters, cards, onChange, onClose }: Omit<FiltersDialogProps,
           {filters.map((filter) => {
             const title = titleOfFilter(filter);
             const outdated = outdatedCards(filter, cards);
-            const count = targets.filter((target) => target.filter === filter.name).length;
+            const cardsOf = [...new Set(targets.filter((target) => target.filter === filter.name).map(({ card }) => card))].map(nameOf);
+            const { defaultValue, ...several } = toSeveral(filter);
             return (
               <li key={filter.name} aria-label={title}>
                 <div>
                   <strong>{title}</strong>
                   <span className={styles.note}>
-                    {typeOptions.find(({ value }) => value === filter.type)?.label},{" "}
-                    {count === 1 ? "1 parameter" : `${String(count)} parameters`}
+                    {typeOptions.find(({ value }) => value === filter.type)?.label}
                   </span>
+                  <p className={styles.note}>{defaultValue === null ? "No default" : `Default: ${describeValue({ ...filter, ...several }, defaultValue)}`}</p>
+                  <p className={styles.note}>{cardsOf.length === 0 ? "Changes no card yet" : `Changes ${namesOfCards(cardsOf)}`}</p>
                   {filter.locked && <p className={styles.note}>It also acts on cards that you cannot see, so you cannot change it.</p>}
                   {outdated.length > 0 && (
                     <p className={styles.warning}>

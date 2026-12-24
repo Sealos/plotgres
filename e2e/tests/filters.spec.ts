@@ -70,7 +70,7 @@ test.describe("as an editor", () => {
       }
       await page.keyboard.press("Enter");
     }
-    await expect(dialog.getByRole("listitem", { name: "Country" })).toContainText("2 parameters");
+    await expect(dialog.getByRole("listitem", { name: "Country" })).toContainText(/No default\s*Changes /);
     await expect(dialog.getByRole("button", { name: "Add filter" })).toBeFocused();
     await screenshot(page, "dashboard-filters-dialog");
     await page.keyboard.press("Escape");

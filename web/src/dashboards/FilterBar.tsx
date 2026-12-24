@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { ParameterInputs } from "../editor/Parameters";
 import type { LoadList } from "../sql/choices";
 import { type ParameterDeclaration, type ParameterInput, problemWith, resolveParameters } from "../sql/parameters";
+import { describeValue } from "../sql/values";
 import { Button, Icon, useWide } from "../ui";
 import styles from "./FilterBar.module.css";
 import { sameValues, summaryOf } from "./values";
@@ -18,6 +19,8 @@ interface FilterBarProps {
   expensive: boolean;
   /** Such as the days that a period means, by the name of the filter. */
   hints?: Readonly<Record<string, string>>;
+  /** Which cards each one changes, by the name of the filter. */
+  reach?: Readonly<Record<string, string>>;
   /** Asks for the lists of the filters that have one. */
   loadList?: LoadList;
   onApply: (values: ParameterInput) => void;
@@ -35,7 +38,7 @@ const of = (input: ParameterInput, name: string) => (Object.hasOwn(input, name) 
  * The filters above the cards. What is chosen counts at once. What is typed counts with Enter or
  * when the field is left, because half a word is no value.
  */
-export function FilterBar({ filters, values, expensive, hints, loadList, onApply }: FilterBarProps) {
+export function FilterBar({ filters, values, expensive, hints = {}, reach = {}, loadList, onApply }: FilterBarProps) {
   const id = useId();
   const wide = useWide();
   const [open, setOpen] = useState(false);
@@ -81,6 +84,14 @@ export function FilterBar({ filters, values, expensive, hints, loadList, onApply
     }
   };
 
+  /** Below each field: what its value means, the default once another value took its place, and which cards it changes. */
+  const below = Object.fromEntries(filters.flatMap((filter) => {
+    const { name, defaultValue } = filter;
+    const isOther = defaultValue !== null && of(values, name) !== "" && of(values, name) !== defaultValue;
+    const parts = [of(hints, name), isOther ? `Default: ${describeValue(filter, defaultValue)}` : "", of(reach, name)].filter((part) => part !== "");
+    return parts.length === 0 ? [] : [[name, parts.join(" · ")]];
+  }));
+
   const collapses = !wide && filters.length > mostOnPhone;
   const summary = summaryOf(filters, values);
   return (
@@ -97,7 +108,7 @@ export function FilterBar({ filters, values, expensive, hints, loadList, onApply
           label="Filters"
           parameters={filters}
           values={fields}
-          hints={hints}
+          hints={below}
           loadList={loadList}
           round={round}
           onChange={(next) => {

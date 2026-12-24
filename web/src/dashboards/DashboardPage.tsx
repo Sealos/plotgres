@@ -32,7 +32,7 @@ import { DashboardTabs } from "./DashboardTabs";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
-import { givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
+import { describeReach, givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { FullScreen } from "./FullScreen";
 import { cardsOn, tabFor, tabParameter, toEditedTabs, withTab } from "./tabs";
 import { UnsavedDashboard } from "./UnsavedDashboard";
@@ -410,6 +410,7 @@ function OpenDashboard({
                 const run = runs.get(onTab[index]?.id ?? "");
                 return run?.outdated === true ? undefined : run?.periods;
               }))}
+              reach={describeReach(dashboard.filters.filter(({ name }) => fields.some((field) => field.name === name)), onTab)}
               // Not replaced, so that Back returns to the values before.
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />

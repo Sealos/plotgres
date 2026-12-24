@@ -25,6 +25,14 @@ it("gives a phone one line that says what is chosen, and opens the fields", () =
   expect(onApply).toHaveBeenCalledWith({});
 });
 
+it("shows the default once another value took its place, and which cards change", () => {
+  const filters = [declare("city", { label: "City", defaultValue: "Rome" }), declare("size", { label: "Size", defaultValue: "large" })];
+  const hint = (label: RegExp) => screen.getByLabelText(label).getAttribute("aria-describedby")?.split(" ").map((id) => document.getElementById(id)?.textContent).join("");
+  render(<FilterBar filters={filters} values={{ city: "Milan" }} expensive={false} hints={{ size: "Shoes" }} reach={{ city: "Changes Orders", size: "Changes every card" }} onApply={vi.fn()} />);
+  expect(hint(/^City/)).toBe("Default: Rome · Changes Orders");
+  expect(hint(/^Size/)).toBe("Shoes · Changes every card");
+});
+
 /** A bar whose values are in an address with a history, as on a dashboard. The test answers for the list of cities. */
 function openWithHistory(country: ParameterDeclaration, first: ParameterInput, expensive = false) {
   const city = declare("city", { label: "City", choices: { from: "", hidden: true, depends_on: [{ on: "country" }] } });

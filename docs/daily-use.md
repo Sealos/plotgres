@@ -277,6 +277,7 @@ An editor adds one with **Edit**, then **Filters**. Plotgres suggests the parame
 - **A filter has one type**, and so do its parameters. If one question asks for a date and another for a date and time, change one of them or make two filters.
 - **The title of a card leads to its question**, which opens with the values of the filters.
 - **What you choose counts at once.** What you type counts when you press Enter or leave the field. If a card of the dashboard took more than 5 seconds, there is a button **Apply**, so that you can change several filters first. A [public link](sharing.md) always has it.
+- **Below a field** is which cards it changes, unless every filter changes all of them, and its default once you chose something else.
 - **An empty field** uses the default of the filter. Without a default, each question does what it does without the filter: it uses its own default, or `NULL`.
 - **A filter with several values** fits only parameters that can have several. The address has them one after the other: `?country=IT&country=DE`.
 - **If a question changes** and loses the parameter, or its type changes, its card says so as soon as the filter has a value. The other cards go on. Open **Filters** and choose again.
@@ -343,7 +344,7 @@ A single row with up to 6 numbers is shown as large numbers on a dashboard and i
 
 ## Charts
 
-Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
+Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it. Where the window is too narrow for both, **Chart settings** changes between the chart and its settings.
 
 | Type | What it shows |
 |---|---|
@@ -362,7 +363,7 @@ The table button above a chart shows the rows behind it, with the [settings of t
 - **More than 2,000 points** can be a solid block. If there are also more than fit on the screen, the line shows averages of neighbours, and a note says so and suggests to summarize them, for example for each week. Other lines in the same chart keep their peaks.
 - **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
 - **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
-- **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing.
+- **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing. **Suggest a new chart** begins again with the columns that are there.
 
 ### Maps
 
