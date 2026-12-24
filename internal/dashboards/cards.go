@@ -216,8 +216,6 @@ func checkOptional(check func(string, string, int, int) error, field string, val
 
 var errUnknownCard = invalidCard("A card with an id must be on this dashboard, and only once.")
 
-var errHiddenCard = invalidCard("You cannot see what this card has, so you can only move it, change its size or remove it.")
-
 // writeCards makes the cards of a dashboard the given ones, and returns their identifiers. shown
 // are the present ones as the user sees them.
 func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, shown []cardBody, cards []cardInput, tabs []tab) (ids []string, err error) {
@@ -278,9 +276,9 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 		if err := in.checkUnchanged(existing); err != nil {
 			return nil, err
 		}
-		// Also if the title is the same, because the answer would tell what it is.
-		if in.Title != nil && slices.ContainsFunc(shown, func(b cardBody) bool { return b.ID == existing.ID && b.Status == statusNoAccess }) {
-			return nil, errHiddenCard
+		// The title stays. This is no error, because somebody can lose the access while they edit the dashboard.
+		if slices.ContainsFunc(shown, func(b cardBody) bool { return b.ID == existing.ID && b.Status == statusNoAccess }) {
+			in.Title = nil
 		}
 		tabID, err := tabOf(in, existing.TabID, tabs)
 		if err != nil {
