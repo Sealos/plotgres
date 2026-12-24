@@ -261,13 +261,18 @@ func settleSigned(ctx context.Context, tx pgx.Tx, before map[string]signedBoard)
 
 const chooseAgain = " That stays so until somebody chooses the filters there again."
 
+// setUp is about an embed that does not work now.
+func setUp(dashboard string) string {
+	return "Another site is set up to show " + dashboard + ", and shows nothing at the moment."
+}
+
 // doubt says that an embed ends because its signed filters may act on something else.
 func doubt(dashboard string, shows bool, titles []string) string {
 	why := "because the signed filter " + strings.Join(titles, " and the signed filter ") + " may act on something else now."
 	if shows {
 		return "Another site shows " + dashboard + ". Its visitors see nothing after this, " + why + chooseAgain
 	}
-	return "Another site is set up to show " + dashboard + ", and shows nothing at the moment. It can show nothing after this either, " + why + chooseAgain
+	return setUp(dashboard) + " It can show nothing after this either, " + why + chooseAgain
 }
 
 // ofQuestion says it for a question whose change is the reason.

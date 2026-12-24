@@ -501,7 +501,7 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 	case losesSigned && shows:
 		end("Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes." + chosen)
 	case losesSigned:
-		end("Another site is set up to show this dashboard, and shows nothing at the moment. It can show nothing after this either, because a signed filter goes." + chosen)
+		end("%s It can show nothing after this either, because a signed filter goes."+chosen, setUp("this dashboard"))
 	case len(doubtful) > 0:
 		effects.Ends = append(effects.Ends, doubt("this dashboard", shows, doubtful))
 	case len(open) > 0:
@@ -509,13 +509,18 @@ func endings(now body, before, after uses, words versions.Wording, again *restor
 	}
 	outside := compareAudiences(before.audience, after.audience, words, func(audience) string { return "This dashboard" })
 	effects.Ends, effects.Outside = append(effects.Ends, outside.Ends...), outside.Outside
-	if slices.ContainsFunc(slices.Collect(maps.Values(after.audience)), func(a *audience) bool { return a.embedShows }) {
-		for _, f := range before.content.Filters {
-			if count := after.added[f.ID]; count > 0 {
-				effects.Outside = append(effects.Outside, fmt.Sprintf("The signed filter %s acts on %s. Look at what it narrows there, because visitors of the other site see %s.",
-					f.title(), plural(count, "1 new card", "%d new cards"), plural(count, "that card", "those cards")))
-			}
+	works := slices.ContainsFunc(slices.Collect(maps.Values(after.audience)), func(a *audience) bool { return a.embedShows })
+	for _, f := range before.content.Filters {
+		count := after.added[f.ID]
+		if count == 0 {
+			continue
 		}
+		start, end := "", "."
+		if !works { // It can work again later, for example once whoever saved it is active again.
+			start, end = setUp("this dashboard")+" ", " once it works again."
+		}
+		effects.Outside = append(effects.Outside, fmt.Sprintf("%sThe signed filter %s acts on %s. Look at what it narrows there, because visitors of the other site see %s%s",
+			start, f.title(), plural(count, "1 new card", "%d new cards"), plural(count, "that card", "those cards"), end))
 	}
 	return effects
 }
@@ -567,6 +572,10 @@ func Watch(ctx context.Context, tx pgx.Tx, user server.User, dashboardIDs, quest
 	if err != nil {
 		return nil, err
 	}
+	asked := slices.Clone(questionIDs)
+	for _, ids := range readers {
+		asked = append(asked, ids...)
+	}
 	all := slices.Clone(dashboardIDs)
 	for _, ids := range showing {
 		all = append(all, ids...)
@@ -608,7 +617,7 @@ func Watch(ctx context.Context, tx pgx.Tx, user server.User, dashboardIDs, quest
 	}
 	return func(ctx context.Context, tx pgx.Tx) (dashboards, questions map[string]versions.Effects, err error) {
 		dashboards, questions = map[string]versions.Effects{}, map[string]versions.Effects{}
-		if err := checkShowing(ctx, tx, questionIDs, all); err != nil {
+		if err := checkShowing(ctx, tx, asked, all); err != nil {
 			return nil, nil, err
 		}
 		settled, err := settleSigned(ctx, tx, signed)
@@ -699,20 +708,27 @@ func findShowing(ctx context.Context, tx pgx.Tx, questionIDs []string) (readers,
 	}); err != nil {
 		return nil, nil, fmt.Errorf("find the dashboards of questions: %w", err)
 	}
+	for id, ids := range showing { // One can show a question, and another one that reads it.
+		slices.Sort(ids)
+		showing[id] = slices.Compact(ids)
+	}
 	return readers, showing, nil
 }
 
 // errMeanwhile is for a dashboard that began to show a question, and is seen from outside, after somebody looked.
 var errMeanwhile = &server.APIError{Status: http.StatusConflict, Code: "version_conflict",
-	Message: "Somebody has just put one of these questions on a dashboard that others see. Try again."}
+	Message: "Somebody has just used one of these questions on a dashboard that others see. Try again."}
 
-// checkShowing looks whether a question is on a dashboard with a public link or an embed that is not watched. Adding a card
-// does not wait for whoever watches the question.
+// checkShowing looks whether a dashboard with a public link or an embed shows one of the questions, or takes a list of values
+// from it, and is not watched. Saving such a dashboard does not wait for whoever watches the question.
 func checkShowing(ctx context.Context, tx pgx.Tx, questionIDs, watched []string) error {
 	var isShown bool
 	err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT FROM plotgres.cards c WHERE c.question_id = ANY ($1::uuid[]) AND c.dashboard_id <> ALL ($2::uuid[])
-			AND (EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = c.dashboard_id) OR EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = c.dashboard_id)))`,
+		SELECT EXISTS (SELECT FROM (
+				SELECT dashboard_id FROM plotgres.cards WHERE question_id = ANY ($1::uuid[])
+				UNION SELECT f.dashboard_id FROM plotgres.choice_lists l JOIN plotgres.dashboard_filters f ON f.id = l.filter_id WHERE l.list_question_id = ANY ($1::uuid[])) d
+			WHERE d.dashboard_id <> ALL ($2::uuid[])
+				AND (EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.dashboard_id) OR EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.dashboard_id)))`,
 		questionIDs, watched).Scan(&isShown)
 	if err != nil {
 		return fmt.Errorf("look for other dashboards: %w", err)

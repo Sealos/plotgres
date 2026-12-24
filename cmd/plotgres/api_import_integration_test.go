@@ -994,42 +994,116 @@ func TestImportLocksWhatItWatches(t *testing.T) {
 	s.replace("/api/card", "sum(total) AS total", "max(total) AS total")
 	body := s.body(s.team)
 	body["plan"] = s.preview(s.admin, s.team)["plan"]
-	// The import stops at a question, after it looked.
-	held, err := s.pool.Begin(t.Context()) // Not that of the test, which would see the activity of its beginning.
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = held.Rollback(context.WithoutCancel(t.Context())) }()
-	if _, err := held.Exec(t.Context(), "SELECT FROM plotgres.questions WHERE name = 'Total' FOR UPDATE"); err != nil {
-		t.Fatal(err)
-	}
-	waiting := func(statement string) func() bool {
-		return func() bool {
-			return scan[bool](t, s.metadata, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%' || $1 || '%')", statement)
-		}
-	}
-	imported, shared := make(chan answer, 1), make(chan answer, 1)
-	go func() { imported <- s.admin.send("POST", "/api/imports", body) }()
-	for isWaiting := waiting("plotgres.questions WHERE id = $1 FOR UPDATE"); !isWaiting(); time.Sleep(10 * time.Millisecond) {
-		select {
-		case done := <-imported:
-			t.Fatalf("the import did not wait: %s", done.body)
-		default:
-		}
-	}
+	imported, release := s.importUntil("Total", body)
+	shared := make(chan answer, 1)
 	go func() { shared <- s.admin.send("POST", s.path+"/share-links", object{}) }()
-	for isWaiting := waiting("plotgres.dashboards WHERE id = $1 FOR NO KEY UPDATE"); !isWaiting(); time.Sleep(10 * time.Millisecond) {
+	for !s.isWaiting("plotgres.dashboards WHERE id = $1 FOR NO KEY UPDATE") {
 		select {
 		case <-shared:
 			t.Fatal("there is a public link of which the import does not know")
-		default:
+		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	if err := held.Rollback(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	release()
 	(<-imported).want(http.StatusOK)
 	(<-shared).want(http.StatusCreated)
+}
+
+// A dashboard that takes a list from a question only since the import looked is not watched, so the import cannot say what
+// becomes of its signed filter.
+func TestImportSeesNewLists(t *testing.T) {
+	t.Parallel()
+	s := newOutsideShop(t)
+	own := s.question(s.connection(), "SELECT 1 AS a WHERE 'x' = {{customer}}", "parameters", textParameters("customer"))
+	board := s.admin.send("POST", "/api/dashboards", object{"name": "Portal", "filters": []object{{"name": "customer", "label": "Customer", "type": "text"}},
+		"cards": []object{with(cardFor(own), "mappings", []object{{"parameter": "customer", "filter": "customer"}})}}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + board["id"].(string)
+	customer := board["filters"].([]any)[0].(object)
+	s.admin.send("PUT", path+"/embed", object{"signed": []any{customer["id"]}, "open": []string{}}).want(http.StatusOK)
+
+	list := itemOf(t, s.preview(s.admin, s.team), "questions", "Orders by country")["local_id"]
+	s.replace("/api/card", "sum(total) AS revenue", "max(total) AS revenue")
+	s.replace("/api/card", "count(*) AS orders", "count(*) + 0 AS orders")
+	body := s.body(s.team)
+	body["plan"] = s.preview(s.admin, s.team)["plan"]
+	imported, release := s.importUntil("Revenue by day", body)
+	card := cardsOf(board)[0]
+	s.admin.send("PUT", path, object{"name": "Portal", "description": "", "version": board["version"], "known_filters": []any{customer["id"]},
+		"filters": []object{{"id": customer["id"], "name": "customer", "label": "Customer", "type": "text"}, {"name": "state", "label": "State", "type": "text",
+			"choices": object{"from": "question", "question_id": list, "value_column": "status", "depends_on": []object{{"on": "customer", "target": "country"}}}}},
+		"cards": []object{{"id": card["id"], "x": 0, "y": 0, "width": 6, "height": 4, "mappings": card["mappings"]}}}).want(http.StatusOK)
+	release()
+	(<-imported).wantError(http.StatusConflict, "version_conflict")
+}
+
+// importUntil starts an import that stops at a question, after it looked at who sees what. release lets it go on.
+func (s *outsideShop) importUntil(question string, body object) (imported chan answer, release func()) {
+	t := s.api.t
+	t.Helper()
+	held, err := s.pool.Begin(t.Context()) // Not the connection of the test, which would see the activity of its beginning.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Rollback(context.WithoutCancel(t.Context())) })
+	if _, err := held.Exec(t.Context(), "SELECT FROM plotgres.questions WHERE name = $1 FOR UPDATE", question); err != nil {
+		t.Fatal(err)
+	}
+	imported = make(chan answer, 1)
+	go func() { imported <- s.admin.send("POST", "/api/imports", body) }()
+	for !s.isWaiting("plotgres.questions WHERE id = $1 FOR UPDATE") {
+		select {
+		case done := <-imported:
+			t.Fatalf("the import did not wait: %s", done.body)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	return imported, func() {
+		if err := held.Rollback(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// isWaiting reports whether a statement waits for a lock.
+func (s *outsideShop) isWaiting(statement string) bool {
+	return scan[bool](s.api.t, s.metadata, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%' || $1 || '%')", statement)
+}
+
+// An embed that does not work now can work again later.
+func TestImportSpeaksOfNewCardsWhileAnEmbedStandsStill(t *testing.T) {
+	t.Parallel()
+	s, _ := newEmbeddedShop(t)
+	gone := s.person("Gone", server.RoleEditor)
+	s.exec("UPDATE plotgres.embeds SET created_by = $1", gone.id)
+	s.admin.send("PATCH", "/api/users/"+gone.id, object{"active": false}).want(http.StatusOK)
+	s.change(func(d object) {
+		cards := d["dashcards"].([]any)
+		d["dashcards"] = append(cards, with(cards[1].(object), "id", 98, "row", 40))
+	})
+	const want = "Another site is set up to show this dashboard, and shows nothing at the moment. The signed filter Country acts on 1 new card. " +
+		"Look at what it narrows there, because visitors of the other site see that card once it works again."
+	if ends, outside := s.says("dashboards", "Shop today"); ends != "" || outside != want {
+		t.Errorf("it ends %q, and others see %q", ends, outside)
+	}
+}
+
+// A dashboard can show a question, and another one that reads it. It is named once.
+func TestImportNamesEachDashboardOnce(t *testing.T) {
+	t.Parallel()
+	s, _ := newEmbeddedShop(t)
+	reader := s.question(s.connection(), "SELECT 1 AS a")
+	board, cards := s.board(), []object{}
+	for _, c := range cardsOf(board) {
+		cards = append(cards, object{"id": c["id"], "x": c["x"], "y": c["y"], "width": c["width"], "height": c["height"]})
+	}
+	s.admin.send("PUT", s.path, object{"name": board["name"], "description": "", "version": board["version"], "cards": append(cards, with(cardFor(reader), "y", 50))}).want(http.StatusOK)
+	// Nobody can make this now, because the one that is read is in SQL.
+	s.exec("UPDATE plotgres.questions SET kind = 'builder', sql = NULL WHERE id = $1", reader)
+	s.exec("INSERT INTO plotgres.builder_sources (question_id, alias, source_question_id) SELECT $1, 'orders', id FROM plotgres.questions WHERE name = 'Orders by country'", reader)
+	s.replace("/api/card", `"alias": "c.country"`, `"alias": "o.status"`)
+	if ends, _ := s.says("questions", "Orders by country"); strings.Count(ends, "Another site shows the dashboard Shop today.") != 1 {
+		t.Errorf("it ends %q", ends)
+	}
 }
 
 // A filter that a restored version brings back is the one of the import again, also if it has another name there then.
