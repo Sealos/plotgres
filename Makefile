@@ -209,9 +209,22 @@ test-terraform: ## Test the Terraform module without a cluster (needs Terraform,
 smoke-test: image ## Test the container image against a fresh PostgreSQL
 	scripts/smoke-test.sh plotgres:dev
 
+.PHONY: import-examples
+import-examples: ## Test the import with a real Metabase and Redash, and record their answers
+	scripts/import-examples.sh
+
 .PHONY: quick-start
 quick-start: ## Follow the installation and the first steps of docs on clean machines, with the released image
 	node e2e/quick-start/run.ts
+
+# See docs/benchmarks.md for SET, MACHINE, ROUNDS, TRIAL, BEFORE, AFTER and BENCHMARK_PORT.
+.PHONY: benchmark
+benchmark: test-benchmark ## Measure what Plotgres needs, beside its last release or, with SET=products, beside others
+	node e2e/benchmark/run.ts
+
+.PHONY: test-benchmark
+test-benchmark: ## Test how the benchmark judges and publishes numbers
+	node --test e2e/benchmark/*.test.ts
 
 # What fails and what is only reported: see scripts/scan.sh.
 .PHONY: scan-go

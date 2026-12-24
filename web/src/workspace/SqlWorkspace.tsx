@@ -87,6 +87,8 @@ export interface SqlWorkspaceProps {
   plan?: unknown;
   planOutdated?: Outdated | undefined;
   keepsChart?: (earlier: ResultSet) => boolean;
+  /** The table with its settings, see QuestionWorkspace. */
+  table?: (result: ResultSet) => ReactNode;
   chart: (result: ResultSet) => ReactNode;
   view: ResultView;
   onViewChange: (view: ResultView) => void;
@@ -206,6 +208,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         onSave={props.onSave}
         saving={props.saving ?? false}
         {...(props.keepsChart === undefined ? {} : { keepsChart: props.keepsChart })}
+        table={props.table}
         chart={props.chart}
         view={props.view}
         onViewChange={props.onViewChange}

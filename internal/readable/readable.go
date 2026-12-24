@@ -127,3 +127,37 @@ func Date(text, period string) string {
 	}
 	return Midnight.ReplaceAllString(text, "")
 }
+
+// Styled writes a date or a time in one of the styles that people choose for charts and tables, as browsers do in
+// British English: iso, short, long, month or year. The time is left out if it says nothing.
+func Styled(text, style string) string {
+	stamp, ok := Parse(text)
+	plain := Midnight.ReplaceAllString(text, "")
+	if !ok {
+		return plain
+	}
+	at := stamp.At
+	clock, separator := "", ", "
+	if len(plain) > len("2006-01-02") {
+		clock = at.Format("15:04")
+		if at.Second() != 0 || at.Nanosecond() != 0 {
+			clock = at.Format("15:04:05")
+		}
+	}
+	switch style {
+	case "short":
+		plain = at.Format("02/01/2006")
+	case "long":
+		plain, separator = at.Format("2 January 2006"), " at "
+	case "month":
+		return fmt.Sprintf("%s %d", months[(at.Month()+11)%12], at.Year())
+	case "year":
+		return fmt.Sprint(at.Year())
+	default:
+		return plain
+	}
+	if clock != "" {
+		plain += separator + clock
+	}
+	return plain
+}

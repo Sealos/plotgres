@@ -155,7 +155,7 @@ test("a tab follows a new role, and a new session of another tab, without losing
   await page.getByRole("link", { name: connection.name, exact: true }).click();
   await expect(page.getByRole("tree")).toBeVisible();
   await become("administrator");
-  await expect(page.getByLabel("Host")).toHaveValue("postgres");
+  await expect(page.getByLabel("Host", { exact: true })).toHaveValue("postgres");
 
   await page.goto(`/questions/new?connection=${connection.id}`);
   const editor = page.getByRole("textbox", { name: "SQL of New question" });

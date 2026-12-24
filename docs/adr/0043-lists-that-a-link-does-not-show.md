@@ -21,6 +21,8 @@ Until now, a visitor who did not see a strict list could enter a value, and was 
 - **The dialog for sharing names the filters** that visitors could not change, for the whole dashboard or the chosen card. The server finds them, because a list of a parameter counts too.
 - Without a default, a card that needs a value shows nothing but the reason. The dialog says so before the link is made. Give the filter a default, or show the lists.
 
+**Dashboards in other sites are different.** For an [embed](0040-signed-embedding.md), no strict list is asked at all, neither that of a filter nor that of a parameter. An open filter takes every value, and one that is not in the list is answered like any other: with the rows that it has among those of the signed values. So visitors learn nothing about the list there either, and no filter is fixed. Whoever makes an embed says for each filter whether visitors can change it, and that has to stay true.
+
 ## What visitors can still learn
 
 - **Whatever the cards show.** A filter that accepts other values than those of its list gives rows or none for each value. This is about the tables of the question, which have the mark, and not about the list.

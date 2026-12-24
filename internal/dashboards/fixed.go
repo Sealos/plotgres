@@ -20,10 +20,11 @@ import (
 // has the reasons.
 
 // isFixed reports whether a visitor cannot choose the value that a filter gives to the parameter p of a question on this
-// connection. all are the parameters of the question, and fed has the filter of each one that has one.
+// connection. No list is asked for an embed, so nobody learns anything from it there, and its open filters take every value: see
+// docs/adr/0040. all are the parameters of the question, and fed has the filter of each one that has one.
 func isFixed(link server.Link, f filter, p parameters.Parameter, connectionID string, all []parameters.Parameter, fed map[string]filter) bool {
-	return f.Choices.IsStrict() && !link.ShowLists ||
-		p.Choices.IsStrict() && (!link.ShowLists || !showsListOf(f, p, connectionID, all, fed))
+	return link.Signed == nil && (f.Choices.IsStrict() && !link.ShowLists ||
+		p.Choices.IsStrict() && (!link.ShowLists || !showsListOf(f, p, connectionID, all, fed)))
 }
 
 // showsListOf reports whether the list of a filter is also that of the parameter. Then whoever sees it learns nothing from

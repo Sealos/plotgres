@@ -20,7 +20,7 @@ You need to be an administrator of Plotgres, and somebody who can create a user 
 
 1. Open the connection and choose **Other databases**.
 2. Choose another connection, or **Another PostgreSQL server** and enter it. Of a connection, only the host, the port and the database go into the SQL.
-3. Check the **Host**. The database server of this connection uses it, not Plotgres. `localhost` is then that server itself, and names inside of Docker or Kubernetes may not work.
+3. Check the **Host**. The database server of this connection uses it, not Plotgres. `localhost` is then that server itself, and names inside of Docker or Kubernetes may not work. It does not use the [SSH tunnel](security.md#ssh-tunnels) of a connection either: if Plotgres reaches the other database only through one, the two database servers need another way to each other. The SQL sets up no client certificate, so the other server has to accept the new user with a password.
 4. Choose the tables and a name for the new schema. A table of which the other connection may read only some columns is not offered, because the SQL grants whole tables. Add a view with the other columns left out. Then press **Write the SQL**.
 5. Part 1 runs on the other server. It makes a user that may read these tables. Put a new password in the place of `<password>`, in single quotes. PostgreSQL refuses the SQL as long as the placeholder is there.
 6. Part 2 runs in the database of the connection, with the same password. If a statement fails, all of it is taken back.

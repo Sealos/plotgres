@@ -67,6 +67,12 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 		if err != nil || stored == nil || j.export && (stored.Summary.Truncation != query.Complete || stored.Summary.Rows > s.export.Rows) {
 			return err
 		}
+		if j.exact {
+			// It was stored for the screen, where places are GeoJSON.
+			if converted, err := hasPlaces(ctx, stored); err != nil || converted {
+				return err
+			}
+		}
 		if j.export {
 			if err := store.InTx(ctx, s.db, func(tx pgx.Tx) error { return recordExport(ctx, tx, *j) }); err != nil {
 				return err
@@ -90,6 +96,28 @@ func (s *Service) deliverStored(w http.ResponseWriter, asked *http.Request, j *j
 	}
 	return true
 }
+
+// hasPlaces reports whether a stored result has columns of PostGIS.
+func hasPlaces(ctx context.Context, stored *results.Stored) (bool, error) {
+	var found placesFound
+	err := stored.Read(ctx, &found)
+	if errors.Is(err, errColumnsKnown) {
+		err = nil
+	}
+	return bool(found), err
+}
+
+// placesFound is a query.Consumer that reads nothing but the columns.
+type placesFound bool
+
+var errColumnsKnown = errors.New("the columns are known")
+
+func (f *placesFound) Columns(_ context.Context, columns []query.Column) error {
+	*f = placesFound(slices.ContainsFunc(columns, query.Column.IsPlace))
+	return errColumnsKnown
+}
+
+func (*placesFound) Row(context.Context, [][]byte) error { return nil }
 
 // explainStored describes why a stored result ends early.
 func (s *Service) explainStored(asked *http.Request, err error) *failure {
@@ -123,7 +151,7 @@ func (s *Service) recorded(ctx context.Context, j job, to query.Consumer) (query
 		s.logger.LogAttrs(ctx, slog.LevelWarn, "a result is not stored", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
 		return to, nil
 	}
-	return recording{to, recorder}, recorder
+	return recording{to, recorder, j.exact}, recorder
 }
 
 // recording gives a result to people and to a recorder. They get it also if it cannot be
@@ -131,9 +159,14 @@ func (s *Service) recorded(ctx context.Context, j job, to query.Consumer) (query
 type recording struct {
 	query.Consumer
 	recorder *results.Recorder
+	// exact is job.exact. What is stored is for the screen, so a result with places is not.
+	exact bool
 }
 
 func (o recording) Columns(ctx context.Context, columns []query.Column) error {
+	if o.exact && slices.ContainsFunc(columns, query.Column.IsPlace) {
+		o.recorder.Refuse()
+	}
 	_ = o.recorder.Columns(ctx, columns)
 	return o.Consumer.Columns(ctx, columns)
 }
@@ -328,6 +361,8 @@ func isUnreachable(code string) bool {
 	category, found := strings.CutPrefix(code, "data_server_")
 	return found && slices.Contains([]pgdial.Category{
 		pgdial.NameResolution, pgdial.Unreachable, pgdial.TimedOut, pgdial.TLS, pgdial.Authentication, pgdial.NoDatabase,
+		pgdial.ClientCertificateRefused, pgdial.ClientCertificateExpired, pgdial.ClientCertificateEarly,
+		pgdial.SSHUnreachable, pgdial.SSHHostKey, pgdial.SSHAuthentication, pgdial.SSHForwarding, pgdial.SSHTarget,
 		pgdial.TooMany, pgdial.Unavailable, pgdial.Lost, pgdial.Rejected,
 	}, pgdial.Category(category))
 }

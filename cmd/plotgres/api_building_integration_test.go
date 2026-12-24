@@ -171,6 +171,38 @@ func TestBuildADashboardWithTools(t *testing.T) {
 	}
 }
 
+func TestProgramsBuildChartsWithTwoAxesAndGoals(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	a.createItems()
+	connection := a.connection()
+	token := a.sql(connection, "Owner").issue("Assistant", allScopes...)
+	series := []object{{"column": "revenue"}, {"column": "rate", "as_line": true, "right_axis": true}}
+	drawn := object{"type": "bar", "x_column": "month", "series": series, "goals": []object{{"value": 50, "label": "Target"}, {"column": "limit", "right_axis": true}}}
+	draft := object{"connection_id": connection, "sql": "SELECT 'May' AS month, 40 AS revenue, 0.5 AS rate, 0.9 AS \"limit\"", "visualization": drawn}
+	if tried := token.does("try_question", draft); !strings.Contains(fmt.Sprint(tried["cut"]), "same unit") {
+		t.Errorf("tried = %v", tried)
+	}
+	drawn["right_number_style"], drawn["right_title"], drawn["right_decimals"] = "percent", "Rate", 1
+	if tried := token.does("try_question", draft); tried["cut"] != nil {
+		t.Errorf("tried = %v", tried)
+	}
+	token.refused("create_question", with(draft, "name", "Bars", "folder_id", library.Personal, "visualization", with(drawn, "series", []object{{"column": "revenue"}, {"column": "rate", "right_axis": true}})), "as_line")
+
+	made := token.does("create_question", with(draft, "name", "Revenue", "folder_id", library.Personal))
+	read := token.does("get_question", object{"id": made["id"]})
+	saved := read["visualization"].(object)
+	for _, words := range []string{"map[column:limit right_axis:true]", "map[label:Target value:50]", "right_title:Rate", "right_decimals:1", "as_line:true"} {
+		if !strings.Contains(fmt.Sprint(saved), words) {
+			t.Errorf("%s is not in %v", words, saved)
+		}
+	}
+	token.does("change_question", object{"id": made["id"], "version": read["version"], "visualization": saved})
+	if now := token.does("get_question", object{"id": made["id"]}); fmt.Sprint(now["visualization"]) != fmt.Sprint(saved) {
+		t.Errorf("read %v, then %v", saved, now["visualization"])
+	}
+}
+
 // Models make mistakes, and have to learn from the answer how to correct them.
 func TestToolsExplainWhatIsWrong(t *testing.T) {
 	t.Parallel()
@@ -417,7 +449,7 @@ func TestAChangeKeepsWhatIsHidden(t *testing.T) {
 func TestATokenPublishesNothing(t *testing.T) {
 	t.Parallel()
 	mail := (&testsmtp.Server{}).Start(t)
-	a := newAPI(t, withMail(mail), publicLinksOn, tokensOn)
+	a := newAPI(t, withMail(mail), publicLinksOn, embeddingOn, tokensOn)
 	connection := a.connection()
 	owner := a.sql(connection, "Owner")
 	token := owner.issue("Assistant", allScopes...)
@@ -459,6 +491,10 @@ func TestATokenPublishesNothing(t *testing.T) {
 	token.send("PATCH", "/api/v1/questions/"+linked.question, object{"version": 1, "tags": []string{"a"}}).want(200)
 	owner.send("DELETE", "/api/share-links/"+link, nil).want(204)
 	token.send("PATCH", "/api/v1/dashboards/"+linked.board, object{"version": 2, "name": "Inside"}).want(200)
+
+	embedded := scene(library.Top)
+	a.exec("INSERT INTO plotgres.embeds (dashboard_id, created_by) VALUES ($1, $2)", embedded.board, owner.id)
+	goesOut("an embed", embedded)
 
 	reported := scene(library.Top)
 	owner.report(reported.board, weekly())

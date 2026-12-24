@@ -57,7 +57,7 @@ const isObject = ({ types }: Pick<Key, "types">) => types.includes("object");
 const isList = ({ types }: Pick<Key, "types">) => types.includes("array");
 
 /** Chooses a value inside a JSON column, key by key, from what some of the rows have. */
-export function JsonPath({ field, onChange }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type" | "json_lenient">) => void }) {
+export function JsonPath({ field, onChange, isNumber = false }: { field: Field; onChange: (changes: Pick<Field, "json_path" | "json_type" | "json_lenient">) => void; /** Only a number is wanted, so there is no choice. */ isNumber?: boolean }) {
   const { api } = useSession();
   const { connectionId, definition } = useBuilding();
   const id = useId();
@@ -68,7 +68,11 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
   const { json_path: path, json_type: type, json_lenient: isLenient } = field;
   const use = [definition.source, ...definition.joins].find(({ alias }) => alias === field.alias);
   const about = JSON.stringify({ schema: use?.schema, table: use?.table, column: field.column, path });
+  const isOfQuestion = use?.table === ""; // Its keys are not looked for.
   useEffect(() => {
+    if (isOfQuestion) {
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     api.request<{ keys: readonly Key[]; rows?: number }>(`/api/connections/${connectionId}/builder/json-keys`, {
@@ -89,9 +93,9 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
       },
     );
     return () => { controller.abort(); };
-  }, [api, connectionId, about]);
-  const isKnown = found?.about === about;
-  const keys = isKnown ? found.keys : [];
+  }, [api, connectionId, about, isOfQuestion]);
+  const isKnown = isOfQuestion || found?.about === about;
+  const keys = found?.about === about ? found.keys : [];
 
   /** One value that does not fit should not stop everything, unless somebody wants that. */
   const readAs = (json_path: readonly string[], json_type: JsonType | "") => {
@@ -165,7 +169,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           <Button onClick={addTyped}>Use</Button>
         </div>
       )}
-      {type !== "" && (
+      {type !== "" && !isNumber && (
         <Select
           name="json-type"
           label="Read it as"
@@ -174,7 +178,7 @@ export function JsonPath({ field, onChange }: { field: Field; onChange: (changes
           onChange={(event) => { readAs(path, event.target.value as JsonType); }}
         />
       )}
-      {type !== "" && type !== "text" && (
+      {type !== "" && type !== "text" && !isNumber && (
         <Checkbox
           name="json-lenient"
           label={`Leave a value empty if it is not ${fittingNames[type]}`}

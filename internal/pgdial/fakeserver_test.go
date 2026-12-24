@@ -50,9 +50,12 @@ func sign(t *testing.T, template *x509.Certificate, issuer *authority) (*x509.Ce
 		t.Fatal(err)
 	}
 	template.SerialNumber = big.NewInt(time.Now().UnixNano())
-	template.Subject = pkix.Name{CommonName: "Plotgres test"}
-	template.NotBefore = time.Now().Add(-time.Hour)
-	template.NotAfter = time.Now().Add(time.Hour)
+	if template.Subject.CommonName == "" {
+		template.Subject = pkix.Name{CommonName: "Plotgres test"}
+	}
+	if template.NotAfter.IsZero() {
+		template.NotBefore, template.NotAfter = time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	}
 	parent, parentKey := template, key
 	if issuer != nil {
 		parent, parentKey = issuer.certificate, issuer.key
@@ -83,6 +86,10 @@ type fakeServer struct {
 	// ask is what it asks to authenticate, or nil for nothing. passwords are the answers.
 	ask       pgproto3.BackendMessage
 	passwords []string
+	// clients are the authorities whose certificates it wants from clients, if it wants any.
+	clients *x509.CertPool
+	// clientNames are the names in those that it accepted.
+	clientNames []string
 }
 
 func newFakeServer(t *testing.T, certificate *tls.Certificate) *fakeServer {
@@ -168,8 +175,20 @@ func (s *fakeServer) serve(conn net.Conn) {
 			if _, err := conn.Write([]byte("S")); err != nil {
 				return
 			}
-			conn = tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{*certificate}})
-			encrypted = true
+			settings := &tls.Config{Certificates: []tls.Certificate{*certificate}}
+			if s.clients != nil {
+				settings.ClientAuth, settings.ClientCAs = tls.RequireAndVerifyClientCert, s.clients
+			}
+			protected := tls.Server(conn, settings)
+			if err := protected.Handshake(); err != nil {
+				return
+			}
+			for _, shown := range protected.ConnectionState().PeerCertificates {
+				s.mu.Lock()
+				s.clientNames = append(s.clientNames, shown.Subject.CommonName)
+				s.mu.Unlock()
+			}
+			conn, encrypted = protected, true
 		case *pgproto3.CancelRequest:
 			s.count(&s.cancels, encrypted)
 			return

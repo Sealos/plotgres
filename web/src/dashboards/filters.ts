@@ -116,11 +116,25 @@ function withFitting(card: EditedCard, filters: readonly Filter[]): EditedCard {
 }
 
 /** A new card without the mappings that do not fit its question as it is now, which can be newer than what this page knows. */
-export async function fitted(api: ApiClient, card: EditedCard, filters: readonly Filter[]): Promise<EditedCard> {
+async function fitted(api: ApiClient, card: EditedCard, filters: readonly Filter[]): Promise<EditedCard> {
   if (card.question === undefined || (card.mappings ?? []).length === 0) {
     return card;
   }
   return withFitting({ ...card, question: await api.request<Question>(`/api/questions/${card.question.id}`) }, filters);
+}
+
+/**
+ * The new ones among these cards as `fitted` makes them. The note says which filters do not act on them any more, so that
+ * nobody takes their rows for filtered ones.
+ */
+export async function fitAll(api: ApiClient, cards: readonly EditedCard[], filters: readonly Filter[]): Promise<{ cards: readonly EditedCard[]; note: string }> {
+  const fitting = await Promise.all(cards.map(async (card) => (card.id === undefined ? await fitted(api, card, filters) : card)));
+  const lost = fitting.flatMap((card, index) =>
+    (cards[index]?.mappings ?? []).filter((mapping) => card.mappings?.includes(mapping) !== true).map(({ filter }) => {
+      const from = filters.find(({ name }) => name === filter);
+      return `${from === undefined ? filter : titleOfFilter(from)} on ${nameOf(card)}`;
+    }));
+  return { cards: fitting, note: lost.length === 0 ? "" : ` Some filters do nothing on a card any more, because its question changed: ${lost.join(", ")}.` };
 }
 
 /** A parameter of a card on the dashboard. */

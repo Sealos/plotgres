@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
@@ -233,6 +234,19 @@ func (s *Service) throttleWithin(w http.ResponseWriter, r *http.Request, places 
 // large, counts as a failed attempt, so nobody can keep places with one after the other. What the request asks for is
 // another attempt. Its places are others, so slow bodies do not keep out those who sent theirs.
 func (s *Service) ReadPublic(w http.ResponseWriter, r *http.Request, target any) bool {
+	return s.readPublic(w, r, func() bool { return server.ReadJSON(w, r, target) })
+}
+
+// ReadPublicForm is ReadPublic for server.ReadForm.
+func (s *Service) ReadPublicForm(w http.ResponseWriter, r *http.Request) (form url.Values, ok bool) {
+	ok = s.readPublic(w, r, func() (ok bool) {
+		form, ok = server.ReadForm(w, r)
+		return ok
+	})
+	return form, ok
+}
+
+func (s *Service) readPublic(w http.ResponseWriter, r *http.Request, read func() bool) bool {
 	attempt, ok := s.throttleWithin(w, r, s.bodies)
 	if !ok {
 		return false
@@ -240,7 +254,7 @@ func (s *Service) ReadPublic(w http.ResponseWriter, r *http.Request, target any)
 	defer attempt.end()
 	body := &watchedBody{ReadCloser: r.Body}
 	r.Body = body
-	ok = server.ReadJSON(w, r, target)
+	ok = read()
 	attempt.succeeded = !body.failed
 	return ok
 }

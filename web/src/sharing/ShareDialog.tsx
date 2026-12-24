@@ -12,6 +12,7 @@ import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFie
 import { Audience } from "./Audience";
 import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
+import { EmbedSection } from "./EmbedSection";
 import { LinkTable } from "./LinkTable";
 import styles from "./sharing.module.css";
 import { isUnanswered, ShownTables, type ShownTablesAnswer } from "./ShownTables";
@@ -61,6 +62,12 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
               {(data) => <PublicLinks dashboard={dashboard} sharing={data} created={created} onCreated={setCreated} onChanged={sharing.reload} />}
             </ResourceView>
           )}
+        </section>
+      )}
+      {sharing !== undefined && !inDemo && open && (
+        <section className={styles.section} aria-labelledby="share-embed">
+          <h3 id="share-embed">People who sign in at another site</h3>
+          <EmbedSection dashboard={dashboard} onChanged={sharing.reload} />
         </section>
       )}
     </Dialog>
@@ -117,7 +124,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
           }}
         />
       )}
-      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They and administrators can withdraw it.</p>}
+      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They, the owner of the dashboard and administrators can withdraw it.</p>}
     </>
   );
 }
@@ -202,8 +209,8 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
         change the filters. The link runs with your access and stops when you lose it, and while the dashboard is private or in the archive.
       </p>
       <p>
-        <strong>All columns of a table can be read</strong>, so leave out of its question what is not for everybody. Of a chart, a key figure or
-        a pivot table, only the columns that it draws can be read.
+        <strong>All columns of a table that are not hidden can be read</strong>, and a hidden one too if a visible link needs its value. Leave out of
+        the question what must never be public. Of a chart, a key figure or a pivot table, only the columns that it draws can be read.
       </p>
       <FormFields saving={pending}>
         <div className={styles.choices}>

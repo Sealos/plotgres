@@ -633,3 +633,22 @@ func TestPasswordIsSentInClearTextOnlyToAVerifiedServer(t *testing.T) {
 		})
 	}
 }
+
+func TestAPublicDialerReachesOnlyTheInternet(t *testing.T) {
+	for _, address := range []string{"160.79.104.10", "8.8.8.8", "2606:4700::1", "64:ff9b::808:808", "::ffff:8.8.8.8"} {
+		r := &recorder{answers: [][]netip.Addr{addresses(address)}}
+		if _, err := r.attach(NewPublicDialer()).Dial(t.Context(), "app.example", 443); err == nil || len(r.dialled) != 1 {
+			t.Errorf("%s: %v, dialled %v", address, err, r.dialled)
+		}
+	}
+	for _, address := range []string{
+		"127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "100.64.0.1", "169.254.169.254", "0.0.0.0", "0.1.2.3", "192.0.0.8", "192.0.2.1", "198.18.0.1", "224.0.0.1", "240.0.0.1", "255.255.255.255",
+		"::1", "::", "fd00::1", "fe80::1", "ff02::1", "2001:db8::1", "2001::1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "64:ff9b::7f00:1", "64:ff9b:1::808:808", "2002:a00:1::1", "::a00:1", "100::1",
+	} {
+		// One bad address refuses all.
+		r := &recorder{answers: [][]netip.Addr{addresses("8.8.8.8", address)}}
+		if _, err := r.attach(NewPublicDialer()).Dial(t.Context(), "app.example", 443); Categorize(err).Category != NotAllowed || len(r.dialled) != 0 {
+			t.Errorf("%s: %v, dialled %v", address, err, r.dialled)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/netip"
+	"slices"
 )
 
 // The kinds of addresses that are refused, for people.
@@ -11,6 +12,7 @@ const (
 	unspecified = "an unspecified address, which means the machine itself"
 	linkLocal   = "a link-local address, where cloud providers keep credentials"
 	multicast   = "a multicast or broadcast address, which cannot be one database"
+	notPublic   = "not an address of the internet"
 	metadata    = "an address where a cloud provider keeps credentials or other services"
 )
 
@@ -67,6 +69,34 @@ func alwaysRefused(address netip.Addr) (kind string) {
 		return "an address that stands for an IPv4 address which cannot be a database"
 	}
 	return ""
+}
+
+// privateNetworks are those that only a part of the internet can reach or that nobody uses, beside what netip knows.
+var privateNetworks = []netip.Prefix{
+	thisNetwork,
+	netip.MustParsePrefix("100.64.0.0/10"), // between a provider and its customers
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"), // for documentation, as the next ones
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"), // for measurements
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("2001::/23"), // for protocols
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("3fff::/20"),
+}
+
+// globalIPv6 is all that is given out there.
+var globalIPv6 = netip.MustParsePrefix("2000::/3")
+
+// isPublic reports whether an address belongs to the internet, also what a gateway makes of it.
+func isPublic(address netip.Addr) bool {
+	address = address.WithZone("").Unmap()
+	if !address.IsGlobalUnicast() || address.IsPrivate() || address.Is6() && !globalIPv6.Contains(address) && !nat64.Contains(address) ||
+		slices.ContainsFunc(privateNetworks, func(network netip.Prefix) bool { return network.Contains(address) }) {
+		return false
+	}
+	return !slices.ContainsFunc(embeddedIPv4(address), func(form netip.Addr) bool { return !isPublic(form) })
 }
 
 func refusedKind(address netip.Addr) string {

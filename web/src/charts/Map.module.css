@@ -1,0 +1,152 @@
+.map {
+  position: relative;
+  height: 100%;
+  min-height: 8rem;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  /* Leaflet gives its parts numbers up to 1000, which must not get above menus and dialogs. */
+  isolation: isolate;
+}
+
+.canvas.canvas {
+  height: 100%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.canvas:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.canvas :global(.leaflet-bar) {
+  border: 1px solid var(--color-control-border);
+  box-shadow: none;
+}
+
+.canvas :global(.leaflet-bar a) {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.canvas :global(.leaflet-bar a:hover) {
+  background: var(--color-hover);
+}
+
+.canvas :global(.leaflet-bar a.leaflet-disabled) {
+  color: var(--color-text-muted);
+  opacity: 0.6;
+}
+
+/* Pictures are made for a light page. This keeps their hues. */
+.map[data-theme="dark"] .tiles {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+
+.tooltip.tooltip {
+  max-width: 16rem;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: none;
+  color: var(--color-text);
+  font-size: var(--text-label);
+  text-overflow: ellipsis;
+}
+
+.tooltip.tooltip::before {
+  display: none;
+}
+
+.tools {
+  position: absolute;
+  z-index: 1000;
+  top: var(--space-2);
+  left: 3.25rem;
+  display: flex;
+  gap: var(--space-1);
+}
+
+.tools button {
+  border: 1px solid var(--color-control-border);
+  background: var(--color-surface);
+}
+
+.details {
+  position: absolute;
+  z-index: 1000;
+  right: var(--space-2);
+  bottom: 1.75rem;
+  width: max-content;
+  max-width: min(20rem, calc(100% - 2 * var(--space-2)));
+  max-height: calc(100% - 4.5rem);
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: var(--text-label);
+}
+
+.details:has(dl) {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  border: 1px solid var(--color-control-border);
+}
+
+.steps {
+  display: flex;
+  align-items: center;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.back svg {
+  transform: rotate(180deg);
+}
+
+.steps > :last-child {
+  margin-left: auto;
+}
+
+.details dl {
+  margin: 0;
+}
+
+.details dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.details dt {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.makers {
+  position: absolute;
+  z-index: 1000;
+  right: 0;
+  bottom: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 var(--space-2);
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+}
+
+.makers a {
+  color: inherit;
+}

@@ -137,7 +137,8 @@
 }
 
 .note,
-.text {
+.text,
+.formatted {
   padding: 0.25rem var(--card-x) var(--space-3);
 }
 
@@ -153,7 +154,7 @@
 }
 
 /* A text without a title has no header above it. */
-.content:first-child > .text {
+.content:first-child > :is(.text, .formatted) {
   padding-top: var(--space-3);
 }
 

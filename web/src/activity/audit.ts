@@ -13,6 +13,7 @@ export const eventKinds = [
   { value: "report", label: "Reports" },
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
+  { value: "webhook", label: "Teams and webhooks" },
   { value: "sharing", label: "Public links" },
   { value: "api", label: "API and access tokens" },
   { value: "export", label: "Exports" },
@@ -27,6 +28,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   account_started: () => "Got an account by signing in through a provider",
   identity_added: () => "Connected their account to a provider",
   identity_removed: (target) => (target === undefined ? "Disconnected their account from a provider" : `Disconnected ${target} from a provider`),
+  second_factor_asked: (target) => `Someone entered the right password of ${target ?? ""}, and was asked for a second factor`,
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
   setup_completed: () => "Completed the setup",
@@ -40,6 +42,11 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   invitation_requested: (target) => `Asked for an email that tells ${target ?? ""} how to sign in`,
   password_forgotten: (target) => `Someone asked for a new password for ${target ?? ""}`,
   password_chosen: () => "Chose a password with a link",
+  second_factor_added: () => "Set up a second factor",
+  second_factor_removed: () => "Turned off their second factor",
+  second_factor_reset: (target) => `Reset the second factor of ${target ?? ""}`,
+  recovery_code_used: () => "Signed in with a recovery code, or used one to change their second factor",
+  sign_in_settings_changed: () => "Changed whether everyone needs a second factor",
   access_granted: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""}`,
   access_removed: (target, connection) => `Set the access of ${target ?? ""} to ${connection ?? ""} back to the default`,
   group_mapping_created: (target) => `Added the group ${target ?? ""} of a sign-in provider`,
@@ -83,10 +90,19 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   slack_connected: () => "Connected Slack",
   slack_changed: () => "Changed the settings for Slack",
   slack_disconnected: () => "Disconnected Slack",
+  webhook_created: (target) => `Added the address ${target ?? ""} for messages`,
+  webhook_changed: (target) => `Changed the address ${target ?? ""} for messages`,
+  webhook_deleted: (target) => `Removed the address ${target ?? ""} for messages`,
   public_links_changed: () => "Changed the settings for public links",
   share_link_created: (target) => `Made a public link to ${target ?? ""}`,
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
+  embedding_changed: () => "Changed whether other sites can show dashboards with signed tokens",
+  embed_key_created: () => "Made a key for another site",
+  embed_key_deleted: () => "Deleted a key of another site",
+  embed_saved: (target) => `Let other sites show ${target ?? ""} with signed tokens`,
+  embed_removed: (target) => `Stopped other sites from showing ${target ?? ""}`,
+  embedded_dashboard_changed: (target) => `Changed ${target ?? ""}, which other sites can show`,
   api_settings_changed: () => "Changed the settings for the API",
   token_created: (target) => `Made the access token ${target ?? ""}`,
   token_revoked: (target) => `Revoked the access token ${target ?? ""}`,
@@ -101,6 +117,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   library_shared: (target) => `Shared ${target ?? ""}, which was private`,
   library_made_private: (target) => `Moved ${target ?? ""} to their personal folder`,
   library_transferred: (target) => `Gave ${target ?? ""} to another owner`,
+  library_imported: () => "Imported questions and dashboards from another product",
   folder_deleted: (target) => `Deleted the folder ${target ?? ""}`,
   tag_renamed: () => "Renamed a tag",
 };
@@ -108,6 +125,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
 export function describeEvent({ action, target, connection, changes }: AuditEvent): string {
   if (action === "sign_in_failed" && target === null && changes.some(({ field }) => field === "provider")) {
     return "Refused someone who came from a provider";
+  }
+  if (action === "sign_in_failed" && target !== null && changes.some(({ field }) => field === "second_factor")) {
+    return `Failed sign-in as ${target.name}, with the right password but no valid code`;
   }
   const sentence = sentences[action];
   // Another instance can already have a newer version, with events that this page does not know.
@@ -117,21 +137,35 @@ export function describeEvent({ action, target, connection, changes }: AuditEven
 /** The names of the fields in the forms where they are changed. */
 const fieldNames: Record<string, string> = {
   active: "Active",
+  second_factor: "Second factor",
+  second_factor_required: "Second factor for everyone with a password",
   access: "Access",
   default_access: "Default access",
   username: "Database user",
   tls_mode: "TLS mode",
   ca_certificate: "CA certificate",
+  client_certificate: "Client certificate",
+  client_key: "Key of the client certificate",
+  ssh_host: "SSH host",
+  ssh_port: "SSH port",
+  ssh_username: "SSH user",
+  ssh_host_key: "Public key of the SSH server",
+  ssh_key: "SSH key",
   statement_timeout_seconds: "Query time limit",
   byte_limit_megabytes: "Size limit",
   connect_by_email: "Connecting to a provider by email",
   first_weekday: "First day of the week",
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
-  forbid_public_links: "Never in public links",
+  forbid_public_links: "Never in public links and other sites",
   forbid_value_suggestions: "Not suggesting values of the data",
   public_links: "Public links",
-  embed_origins: "Sites that may show them",
+  embed_origins: "Sites that may show dashboards",
+  signed_embedding: "Allowed",
+  embed_key: "Key",
+  embed_key_id: "Identifier",
+  embed: "Identifier",
+  signed_filters: "Signed filters",
   share_link: "Link",
   share_link_maker: "Made by",
   share_card: "Only the card",
@@ -141,6 +175,8 @@ const fieldNames: Record<string, string> = {
   token_max_days: "Longest time of a token in days",
   token_sign_in_days: "Days without a sign-in until tokens pause",
   mcp: "MCP server",
+  application_hosts: "Applications that people connect by signing in",
+  application: "Application of",
   scopes: "Used for",
   expires_at: "End",
   allow_server_programs: "Allowing a user that can control the database server",
@@ -149,6 +185,9 @@ const fieldNames: Record<string, string> = {
   slack_default_channel: "Default channel",
   slack_channels: "Channels that may be used",
   slack_secret: "Token or address of the webhook",
+  webhook_channel: "Channel",
+  webhook_address: "Address",
+  webhook_secret: "Signing secret",
 };
 
 const nameOfField = (field: string) => {
@@ -157,19 +196,25 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
+  if (field === "application_hosts" && value === "") {
+    return "none";
+  }
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
+  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {
     return value.split(", ").map(scopeName).join(", ");
   }
+  if (field === "webhook_channel") {
+    return value === "teams" ? "Microsoft Teams" : "a webhook";
+  }
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

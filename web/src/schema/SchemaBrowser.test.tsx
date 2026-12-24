@@ -195,6 +195,27 @@ describe("SchemaBrowser", () => {
       expect(screen.getByLabelText("Details").textContent).toContain("By city on Sales calls peek, and a function of the database can read any table");
     });
 
+    it("keeps the question mark beside the mark of another site, also on a schema that is closed", () => {
+      show({ tables: [table("orders"), table("bins", [0], "Stock")], places: [place({ embedded: true }), place({ doubt: "function", dashboard: { id: "d2", name: "Linked" } })] });
+      expect(row(/^orders/).textContent).toContain("used in a dashboard of another site, and may be used by a public link");
+      expect(row(/^orders/).textContent).toContain("?");
+      expect(row(/^Stock/).textContent).toContain("has tables used in dashboards of another site, and tables that may be used by public links");
+      fireEvent.click(row(/^orders/));
+      const details = screen.getByLabelText("Details").textContent;
+      expect(details).toContain("Used in a dashboard of another site.");
+      expect(details).toContain("May be used by a public link.");
+      expect(details).toContain("on Linked");
+    });
+
+    it("does not call the doubt about another site one about public links", () => {
+      show({ tables: [table("orders")], places: [place({ embedded: true, doubt: "function" })] });
+      expect(row(/^customers/).textContent).toContain("may be used in a dashboard of another site");
+      expect(screen.getByText("Other sites may show other tables too")).toBeDefined();
+      expect(screen.queryByText(/^Public links may use/)).toBeNull();
+      fireEvent.click(row(/^customers/));
+      expect(screen.getByLabelText("Details").textContent).not.toContain("public link");
+    });
+
     it("says so while it is not known", () => {
       const retry = vi.fn();
       const { unmount } = render(<SchemaBrowser catalog={shop} onRefresh={vi.fn()} publicTables={toPublicTables(undefined, undefined, retry)} />);

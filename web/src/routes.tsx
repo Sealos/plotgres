@@ -11,6 +11,7 @@ import { ChoosePasswordPage } from "./session/ChoosePasswordPage";
 import { ForgotPasswordPage } from "./session/ForgotPasswordPage";
 import { ProviderCallbackPage, ProviderStartPage } from "./session/ProviderPages";
 import { QuestionsPage } from "./questions/QuestionsPage";
+import { keepRequest } from "./tokens/request";
 
 // Constant at build time, so production builds contain neither the route nor the
 // files behind it. The mode "gallery" builds them to check the compiled result.
@@ -43,6 +44,12 @@ export const routes: RouteObject[] = [
     errorElement: <LoadFailure />,
     HydrateFallback: Opening,
     children: [
+      // Where applications send people. Without the navigation, because there is one thing to decide.
+      {
+        path: "connect",
+        loader: keepRequest,
+        lazy: async () => ({ Component: (await import("./tokens/ConnectPage")).ConnectPage }),
+      },
       {
         element: <SignedInLayout />,
         children: [
@@ -108,6 +115,10 @@ export const routes: RouteObject[] = [
           {
             path: "settings",
             lazy: async () => ({ Component: (await import("./settings/SettingsPage")).SettingsPage }),
+          },
+          {
+            path: "import",
+            lazy: async () => ({ Component: (await import("./importing/ImportPage")).ImportPage }),
           },
           {
             path: "account",

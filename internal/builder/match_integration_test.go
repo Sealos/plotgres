@@ -26,7 +26,7 @@ func TestMatchingTextsOfEveryType(t *testing.T) {
 	find := func(column string, match Match, operator Operator, texts ...string) string {
 		t.Helper()
 		d := Definition{
-			Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}},
+			Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}},
 			Filters: []Filter{{Field: field("facts", column), Operator: operator, Operands: texts, Match: match}},
 		}
 		return flat(answer(t, conn, c, d, nil))

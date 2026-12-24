@@ -4,7 +4,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base32"
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"net/http"
@@ -22,6 +26,7 @@ import (
 	"github.com/Sealos/plotgres/internal/testdb"
 	"github.com/Sealos/plotgres/internal/testslack"
 	"github.com/Sealos/plotgres/internal/testsmtp"
+	"github.com/Sealos/plotgres/internal/testssh"
 )
 
 // lateRequest is a request that changes something, sent by someone who may do it until it
@@ -103,6 +108,14 @@ func onDashboard(path string, body any) func(*lateScene, *person) request {
 	}
 }
 
+// filtered makes a dashboard whose only card has a filter, and returns both identifiers.
+func (l *lateScene) filtered() (board, filter string) {
+	question := l.question(l.connection, "SELECT {{a}} AS a", "parameters", textParameters("a"))
+	made := l.admin.send("POST", "/api/dashboards", object{"name": "Filtered", "filters": []object{{"name": "a", "label": "", "type": "text"}},
+		"cards": []object{with(cardFor(question), "mappings", []object{{"parameter": "a", "filter": "a"}})}}).want(http.StatusCreated).decode()
+	return made["id"].(string), made["filters"].([]any)[0].(object)["id"].(string)
+}
+
 // onAlert is about an alert of the person, on a question of an administrator.
 func onAlert(path string, body any) func(*lateScene, *person) request {
 	return func(l *lateScene, who *person) request {
@@ -160,6 +173,14 @@ func withSlack(method string, body any) func(*lateScene, *person) request {
 	}
 }
 
+// onWebhook is a request about a webhook.
+func onWebhook(body any) func(*lateScene, *person) request {
+	return func(l *lateScene, _ *person) request {
+		id, _ := l.hook("Stock " + rand.Text())
+		return request{"/api/webhooks/" + id, body}
+	}
+}
+
 const (
 	demote   = "UPDATE plotgres.users SET role = 'viewer' WHERE id = $1"
 	noGrant  = "UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1"
@@ -190,6 +211,32 @@ func onTool(name string, arguments object) func(*lateScene, *person) request {
 	}
 }
 
+const latePassword = "a long enough password"
+
+// beginFactor gives a person a password, and returns what stores their second factor.
+func (l *lateScene) beginFactor(who *person) (secret string, setup object) {
+	l.t.Helper()
+	l.admin.send("PUT", "/api/users/"+who.id+"/password", object{"password": latePassword}).want(http.StatusNoContent)
+	*who = *who.again(rand.Text()) // That ended the first session.
+	begun := who.send("POST", "/api/account/second-factor", object{"password": latePassword}).want(http.StatusOK).decode()
+	secret = begun["secret"].(string)
+	return secret, object{"ticket": begun["ticket"], "code": appCode(l.t, secret, 0)}
+}
+
+// appCode is what an authenticator app shows some periods from now.
+func appCode(t *testing.T, secret string, later int64) string {
+	t.Helper()
+	key, err := base32.StdEncoding.DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha1.New, key)
+	_ = binary.Write(mac, binary.BigEndian, time.Now().Unix()/30+later)
+	sum := mac.Sum(nil)
+	start := sum[len(sum)-1] & 15
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[start:])&0x7fffffff)%1_000_000)
+}
+
 const nobodySignedIn = "Nobody is signed in there, so there is no access to lose."
 
 // lateRequests has every route that changes something. If one does different things, there is another request
@@ -201,6 +248,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/password-link/check":           {not: nobodySignedIn},
 	"POST /api/password-link":                 {not: nobodySignedIn},
 	"POST /api/password-reset":                {not: nobodySignedIn},
+	"POST /api/second-factor":                 {not: nobodySignedIn},
+	"POST /api/account/second-factor":         {not: "It stores nothing. The session is checked when somebody uses the ticket that it answers with."},
 	"POST /api/sign-in/{provider}":            {not: nobodySignedIn},
 	"POST /api/sign-in/saml":                  {not: nobodySignedIn},
 	"POST /api/sign-in/saml/acs":              {not: nobodySignedIn},
@@ -208,6 +257,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/sign-in/saml/complete":         {not: "As for the other providers. The package auth checks the session for both."},
 	"POST /api/account/identities/{provider}": {not: "It changes nothing. It answers with an address, and the session is checked when the person comes back from there."},
 	"POST /api/account/identities/saml":       {not: "The same."},
+	"POST /api/oauth/token":                   {not: "The code or the refresh token takes the place of the session: see TestApplicationsLoseWhatTheirPersonLoses."},
+	"POST /api/oauth/check":                   {not: "It changes nothing, and says only what the application says about itself."},
 	"DELETE /api/session":                     {not: "It ends the session itself. If that has ended already, there is nothing left to do."},
 	"POST /api/public/cards/{key}/run":        {not: "A link takes the place of the session: see TestVisitorsStopWithTheLink."},
 	"POST /api/public/filters/{name}/choices": {not: "The same: see TestVisitorsSeeListsOnlyIfTheMakerAllowsIt."},
@@ -218,6 +269,25 @@ var lateRequests = map[string]lateRequest{
 		l.admin.send("PUT", "/api/users/"+who.id+"/password", object{"password": password}).want(http.StatusNoContent)
 		*who = *who.again(rand.Text()) // That ended the first session.
 		return request{"/api/account/password", object{"current_password": password, "new_password": "another long password"}}
+	}},
+	"PUT /api/account/second-factor": {password: true, make: func(l *lateScene, who *person) request {
+		_, setup := l.beginFactor(who)
+		return request{"/api/account/second-factor", setup}
+	}},
+	"DELETE /api/account/second-factor": {password: true, make: func(l *lateScene, who *person) request {
+		secret, setup := l.beginFactor(who)
+		who.send("PUT", "/api/account/second-factor", setup).want(http.StatusOK)
+		// That of the next period, because each works once.
+		return request{"/api/account/second-factor", object{"password": latePassword, "code": appCode(l.t, secret, 1)}}
+	}},
+	"PUT /api/sign-in/settings": {make: func(l *lateScene, _ *person) request {
+		l.exec("UPDATE plotgres.instance_settings SET second_factor_required = true")
+		return request{"/api/sign-in/settings", object{"second_factor_required": false}}
+	}},
+	"DELETE /api/users/{id}/second-factor": {make: func(l *lateScene, _ *person) request {
+		bo := l.person("Bo", server.RoleViewer)
+		l.exec("INSERT INTO plotgres.second_factors (user_id, secret, last_period) VALUES ($1, 'x', 0)", bo.id)
+		return request{"/api/users/" + bo.id + "/second-factor", nil}
 	}},
 	"DELETE /api/account/sessions": {make: func(_ *lateScene, who *person) request {
 		who.again(rand.Text())
@@ -247,6 +317,9 @@ var lateRequests = map[string]lateRequest{
 
 	"POST /api/connections":      {make: func(l *lateScene, _ *person) request { return request{"/api/connections", l.settings} }},
 	"POST /api/connections/test": {make: func(l *lateScene, _ *person) request { return request{"/api/connections/test", l.settings} }},
+	"POST /api/connections/ssh-host-key": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/connections/ssh-host-key", object{"host": "127.0.0.1", "port": int(testssh.New(l.t).Port)}}
+	}},
 	"PUT /api/connections/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/connections/" + l.api.connection(), with(l.settings, "name", "Changed")}
 	}},
@@ -268,12 +341,21 @@ var lateRequests = map[string]lateRequest{
 		"host": "db.example.com", "port": 5432, "database": "x", "tls_mode": "disable", "server": "x", "local_schema": "x", "schemas": []object{{"name": "x"}},
 	})},
 	"POST /api/connections/{id}/foreign-servers/check": {make: ask("/api/connections/{connection}/foreign-servers/check", object{"server": "x"})},
-	"POST /api/connections/{id}/builder/compile":       {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/choices":       {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/run":           {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
-	"POST /api/connections/{id}/builder/export":        {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
-	"POST /api/connections/{id}/column-values":         {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
-	"POST /api/connections/{id}/builder/json-keys":     {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
+	"POST /api/imports/preview": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/imports/preview", newOther(l.t, "redash-26").body(nil)}
+	}},
+	"POST /api/imports": {make: func(l *lateScene, _ *person) request {
+		o := newOther(l.t, "redash-26")
+		body := o.body(nil)
+		body["plan"] = o.preview(l.admin, nil)["plan"]
+		return request{"/api/imports", body}
+	}},
+	"POST /api/connections/{id}/builder/compile":   {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/choices":   {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/run":       {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/column-values":     {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
+	"POST /api/connections/{id}/builder/json-keys": {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 
 	"POST /api/questions": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/questions", questionOn(l.connection, "SELECT 2", "name", "New")}
@@ -320,6 +402,7 @@ var lateRequests = map[string]lateRequest{
 	"PUT /api/dashboards/{id}": {private: true, make: func(l *lateScene, _ *person) request {
 		return request{"/api/dashboards/" + l.dashboard()["id"].(string), object{"name": "New", "version": 1, "cards": []object{cardFor(l.question(l.connection, "SELECT 1"))}}}
 	}},
+	"POST /api/dashboards/{id}/copy":                {private: true, make: onDashboard("/copy", object{"name": "New", "folder_id": library.Personal})},
 	"DELETE /api/dashboards/{id}":                   {private: true, make: onDashboard("", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {private: true, make: onDashboard("/cards/{card}/run", object{})},
 	"POST /api/dashboards/{id}/share-links":         {private: true, more: noCards, make: onDashboard("/share-links", object{})},
@@ -417,16 +500,52 @@ var lateRequests = map[string]lateRequest{
 		l.exec("UPDATE plotgres.instance_settings SET group_session_hours = NULL")
 		return request{"/api/group-settings", object{"session_hours": 700}}
 	}},
+	"PUT /api/dashboards/{id}/embed": {private: true, more: noCards, change: embeddingOn, make: func(l *lateScene, _ *person) request {
+		board, filter := l.filtered()
+		return request{"/api/dashboards/" + board + "/embed", object{"signed": []string{filter}}}
+	}},
+	"DELETE /api/dashboards/{id}/embed": {private: true, change: embeddingOn, make: func(l *lateScene, who *person) request {
+		board, filter := l.filtered()
+		who.send("PUT", "/api/dashboards/"+board+"/embed", object{"signed": []string{filter}}).want(http.StatusOK)
+		return request{"/api/dashboards/" + board + "/embed", nil}
+	}},
+	"PUT /api/embedding": {make: func(l *lateScene, _ *person) request {
+		l.admin.send("PUT", "/api/embedding", object{"enabled": false}).want(http.StatusOK)
+		return request{"/api/embedding", object{"enabled": true}}
+	}},
+	"POST /api/embedding/keys": {make: func(l *lateScene, who *person) request {
+		l.exec("UPDATE plotgres.users SET password_hash = NULL WHERE id = $1", who.id) // Otherwise it needs the password.
+		return request{"/api/embedding/keys", object{"name": "New"}}
+	}},
+	"DELETE /api/embedding/keys/{id}": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/embedding/keys/" + l.site("Portal").id, nil}
+	}},
+	"POST /api/embed/cards/{key}/run":        {not: "It has no session: see TestWhatStopsAnEmbed."},
+	"POST /api/embed/filters/{name}/choices": {not: "It has no session: see TestWhatStopsAnEmbed."},
 	"PUT /api/sharing": {make: func(l *lateScene, _ *person) request {
 		l.admin.send("PUT", "/api/sharing", object{"embed_origins": []string{}}).want(http.StatusOK)
 		return request{"/api/sharing", object{"embed_origins": []string{"https://example.com"}}}
 	}},
-	"PUT /api/slack":       {make: withSlack("", viaToken("default_channel", "#other"))},
-	"DELETE /api/slack":    {make: withSlack("", nil)},
-	"POST /api/slack/test": {make: withSlack("/test", object{})},
+	"PUT /api/slack":            {make: withSlack("", viaToken("default_channel", "#other"))},
+	"DELETE /api/slack":         {make: withSlack("", nil)},
+	"POST /api/slack/test":      {make: withSlack("/test", object{})},
+	"POST /api/webhooks":        {make: func(*lateScene, *person) request { return request{"/api/webhooks", hook("Late " + rand.Text())} }},
+	"PUT /api/webhooks/{id}":    {make: onWebhook(object{"new_signing_secret": true})},
+	"DELETE /api/webhooks/{id}": {make: onWebhook(nil)},
+	"POST /api/webhooks/test": {make: func(l *lateScene, _ *person) request {
+		name := "Tried " + rand.Text()
+		l.hook(name)
+		return request{"/api/webhooks/test", object{"channel": "webhook", "name": name}}
+	}},
 	"POST /api/email/test": {make: ask("/api/email/test", nil)},
 
 	"POST /api/account/tokens": {make: newToken("/api/account/tokens", object{})},
+	"POST /api/oauth/agree": {change: applicationsPossible, make: func(l *lateScene, who *person) request {
+		app := l.application()
+		l.exec("INSERT INTO plotgres.application_hosts (host, position) VALUES ($1, 1)", app.host)
+		r := newToken("/api/oauth/agree", nil)(l, who)
+		return request{r.path, app.agreement("library:read")}
+	}},
 	"DELETE /api/account/tokens/{id}": {make: func(_ *lateScene, who *person) request {
 		return request{"/api/account/tokens/" + who.issue("Program", "library:read").id, nil}
 	}},
@@ -609,13 +728,14 @@ func TestLateRequestsDoNothing(t *testing.T) {
 
 func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	t.Helper()
-	mail, slack := (&testsmtp.Server{}).Start(t), new(testslack.Server).Start(t)
+	mail, slack := (&testsmtp.Server{}).Start(t), (&testslack.Server{Hosts: []string{"slack.com", "hooks.slack.com", "hooks.example.com"}}).Start(t)
 	changes := []func(*config.Config){withMail(mail), func(c *config.Config) { c.SchedulesPerUser = 1000 }}
 	if change != nil {
 		changes = append(changes, change)
 	}
 	l := &lateScene{api: newAPI(t, changes...), mail: mail, slack: slack}
 	l.useSlack(slack)
+	l.useWebhooks(slack)
 	l.createItems()
 	l.allowLinks()
 	l.exec("UPDATE plotgres.instance_settings SET api_tokens_enabled = true, mcp_enabled = true")

@@ -35,6 +35,10 @@ func TestVisitorsLearnOnlyWhatIsListed(t *testing.T) {
 
 // drawn returns the visualization with the columns that the page draws of it.
 func drawn(kind questions.ChartType, x, group, compare string, series ...string) questions.Visualization {
+	return visualizationOf(kind, x, group, compare, series...).Drawn()
+}
+
+func visualizationOf(kind questions.ChartType, x, group, compare string, series ...string) questions.Visualization {
 	optional := func(name string) *string {
 		if name == "" {
 			return nil
@@ -45,7 +49,7 @@ func drawn(kind questions.ChartType, x, group, compare string, series ...string)
 	for _, column := range series {
 		v.Series = append(v.Series, questions.Series{Column: column})
 	}
-	return v.Drawn()
+	return v
 }
 
 func TestVisitorsGetOnlyTheColumnsThatAreDrawn(t *testing.T) {
@@ -83,6 +87,29 @@ func TestVisitorsGetOnlyTheColumnsThatAreDrawn(t *testing.T) {
 	}
 }
 
+// withGoals is before Drawn in the server, so it is done again.
+func withGoals(v questions.Visualization, columns []string) questions.Visualization {
+	for i := range columns {
+		v.Goals = append(v.Goals, questions.Goal{Column: &columns[i]})
+	}
+	return v.Drawn()
+}
+
+// Hiding is about the table. A chart sends what it draws, whatever its table hides, and nothing else.
+func TestVisitorsGetTheGoalOfAChartWhoseTableHidesIt(t *testing.T) {
+	columns := []query.Column{{Name: "secret", Type: "integer"}, {Name: "day", Type: "date"}, {Name: "orders", Type: "integer"}, {Name: "target", Type: "integer"}}
+	v := drawn(questions.Line, "day", "", "", "orders")
+	v.Columns = []questions.Column{{Column: "target", Hidden: true}, {Column: "secret", Label: "What they get"}}
+	v = withGoals(v, []string{"target"})
+	if got, fits := drawnColumns(v, columns); !fits || !slices.Equal(got, []int{1, 2, 3}) || len(v.Columns) != 0 {
+		t.Errorf("a chart sends %v, %t, with the settings %v", got, fits, v.Columns)
+	}
+	v.Type, v.Columns = questions.Table, []questions.Column{{Column: "target", Hidden: true}}
+	if got := v.SentToVisitors(namesOf(columns)); !slices.Equal(got, []int{0, 1, 2}) || len(v.Drawn().Goals) != 0 {
+		t.Errorf("a table sends %v, with the goals %v", got, v.Drawn().Goals)
+	}
+}
+
 // The page draws a chart of a visitor from what it gets. web/src/charts/drawnCases.test.tsx has the same
 // cases, and tests that prepareChart needs all of it, and nothing else.
 func TestVisitorsGetWhatThePageDraws(t *testing.T) {
@@ -98,6 +125,11 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 			Group   string              `json:"group_column"`
 			Compare string              `json:"compare_column"`
 			Series  []string            `json:"series"`
+			Goals   []string            `json:"goals"`
+
+			Latitude  *string `json:"latitude_column"`
+			Longitude *string `json:"longitude_column"`
+			Size      *string `json:"size_column"`
 		} `json:"visualization"`
 		Columns []string `json:"columns"` // nil if the chart cannot be drawn
 		Rows    int      `json:"rows"`
@@ -107,8 +139,8 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	}
 	var columns []query.Column
 	var row [][]byte
-	for _, name := range strings.Fields("secret day city orders returns m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice") {
-		kind := map[string]string{"secret": "text", "day": "date", "city": "text"}[name]
+	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east") {
+		kind := map[string]string{"secret": "text", "day": "date", "city": "text", "place": "geometry"}[name]
 		if kind == "" {
 			kind = "integer"
 		}
@@ -117,7 +149,9 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	for _, test := range cases {
 		w := httptest.NewRecorder()
 		v := test.Visualization
-		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: drawn(v.Type, v.X, v.Group, v.Compare, v.Series...)}
+		all := drawn(v.Type, v.X, v.Group, v.Compare, v.Series...)
+		all.LatitudeColumn, all.LongitudeColumn, all.SizeColumn = v.Latitude, v.Longitude, v.Size
+		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: withGoals(all, v.Goals)}
 		out.begin("")
 		err := (&result{described: true, columns: columns, rows: [][][]byte{row, row, row, row}}).sendTo(t.Context(), out)
 		out.end(query.Summary{Truncation: query.TruncatedRows}, nil)
