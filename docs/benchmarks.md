@@ -1,12 +1,54 @@
 # Benchmarks
 
-Plotgres is made to run on a small server, and issue 1 set targets for that. This page says how we measure them, what came out, and what the numbers cannot tell. Metabase and Redash are measured in the same way, so that we know where Plotgres stands. We choose features over speed, and these numbers are a tool for us, not a promise.
+Plotgres is made to run on a small server, and [issue 1](https://github.com/Sealos/plotgres/issues/1) set [targets](#the-targets) for that. This page says how we measure them, what came out, and what the numbers cannot tell. Metabase and Redash are measured in the same way, so that we know where Plotgres stands. We choose features over speed, and these numbers are a tool for us, not a promise.
 
 ## Results
 
 <!-- results -->
 [The newest results, and those of all runs](https://github.com/Sealos/plotgres/tree/benchmark-results), are on a branch of their own, to which the workflow adds each run.
 <!-- end of results -->
+
+### The first run
+
+[This run](https://github.com/Sealos/plotgres/actions/runs/51462656490) of 24 December 2026 measured commit d7d33b3, which is 0.3.0 with groups of people, Metabase 0.66.3 and Redash 26.9.0. Each column is the median of three rounds. All products took turns on one machine, an AMD EPYC 9V74 with 4 processors and 16 GB. This is the server for a team:
+
+| | Plotgres | Metabase | Redash |
+|---|---:|---:|---:|
+| Images of the application, on the disk | 26.5 MB | 1,124 MB | 1,701 MB |
+| Images of the database and the queue | 319 MB | 319 MB | 359 MB |
+| Containers of the application, and others | 1 and 1 | 1 and 1 | 5 and 2 |
+| Start, until the first query is answered | 0.62 s | 45 s | 31 s |
+| Idle: memory of the application | 30 MB | 1,806 MB | 3,169 MB |
+| Idle: memory of the database and the queue | 49 MB | 66 MB | 46 MB |
+| Idle: processor of the application, in % of one | 0.3 | 1.1 | 0.7 |
+| Team: highest memory of the application | 39 MB | 1,924 MB | 3,256 MB |
+| Team: processor of the application, in % of one | 5 | 67 | 162 |
+| Team: processor of the database and the queue, in % of one | 15 | 10 | 34 |
+| Team: a card, median | 51 ms | 77 ms | 1,619 ms |
+| Team: a card, 95 of 100 are quicker | 163 ms | 175 ms | 2,450 ms |
+| Team: a query in the editor, median | 10 ms | 34 ms | 1,092 ms |
+| Without pauses: cards and queries per second | 64 | 62 | 9 |
+| 500,000 rows as CSV, until the end | 0.3 s | 4.9 s | 16.7 s |
+| 500,000 rows as CSV, highest memory of the application | 42 MB | 1,940 MB | 4,657 MB |
+
+- Without pauses, Plotgres and Metabase do the same amount, although Plotgres needs much less of its own two processors. We have not looked for the reason. Both wait for databases, which share the other two processors with the program that makes the requests.
+- Plotgres uses more processor time in its own database than Metabase does.
+- [Redash is not measured in quite the same way](#what-is-not-the-same). With the large result it came near the limit of 5 GB.
+
+On the small server, Plotgres completed all rounds. Metabase was ended for want of memory while it was set up. Redash completed the work with failures: 88 requests failed, processes were ended for want of memory in every round, and the large result never arrived. Its times there are those of a server that is overloaded, and say no more than that. Both ask for more memory than this server has.
+
+### The targets
+
+The numbers of Plotgres are from the same run, from the two jobs with seven rounds.
+
+| Target of issue 1 | For a team | Small | |
+|---|---:|---:|---|
+| Idle, below 100 MB for the application | 30 MB | 30 MB | Met |
+| Small team, below 256 MB for the application | 36 MB | 35 MB | Met |
+| The same without pauses, and with a large result | 44 MB | 47 MB | Met |
+| Modest work on a server with 1 processor and 1 GB | | No request failed | Met, with 1 GB for the containers alone |
+
+No target was missed. For idle processor use, time to start, size of the image and large results, the issue asks for numbers and sets no target.
 
 ## What is measured
 
@@ -61,6 +103,7 @@ The requests are those of the web app of each product, with as many cards at a t
 - The machines of GitHub are virtual, are shared with others and are not all alike. Times of two runs, or of two tables on this page, cannot be compared. Those within one table can: the products took turns on one machine.
 - A round takes two to five minutes. Nothing here says how memory grows over days.
 - Ten people, one dashboard, small library. What happens with 10,000 questions or 40 people is another question.
+- "Without pauses" does not say how much a product can do. The databases and the program that makes the requests can be the limit.
 - The small server has 1 GB for the containers alone. A real one also has an operating system and Docker, which need part of it.
 - A restarted application is not one that has run for a week.
 - Nothing between the containers is slow: they are on one machine, without TLS.
