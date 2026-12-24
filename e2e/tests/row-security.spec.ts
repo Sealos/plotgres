@@ -20,7 +20,9 @@ test("a database checks who runs a query", async ({ page, library, browser, brow
       ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
       CREATE POLICY own_rows ON orders USING (owner = current_setting('plotgres.user', true));
       GRANT SELECT ON orders TO ${sample.reader.user}`);
-    const connection = await library.connection({ database, default_access: "sql" });
+    // Only for this person: other tests take the first connection that they may use.
+    const connection = await library.connection({ database, default_access: "none" });
+    await library.grant(connection, person, "sql");
 
     await page.goto(`/connections/${connection.id}`);
     await page.getByLabel("Tell the database who runs a query").check();
