@@ -78,7 +78,7 @@ function LinkTables({ link, works }: { link: ShareLink; works: boolean }) {
 }
 
 function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefined; onClose: () => void; onRevoked: (id: string) => void }) {
-  const { api } = useSession();
+  const { api, user } = useSession();
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -109,6 +109,7 @@ function RevokeDialog({ link, onClose, onRevoked }: { link: ShareLink | undefine
       onCancel={close}
       onConfirm={() => { if (link !== undefined) { void revoke(link.id); } }}
     >
+      {link !== undefined && link.created_by.id !== user.id && `${link.created_by.name} made it. `}
       It stops working at once, everywhere, also in pages of other sites that show it. This cannot be undone, but you can make a new link.
     </ConfirmDialog>
   );

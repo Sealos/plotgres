@@ -7,7 +7,7 @@ import { toFields } from "../dashboards/filters";
 import { ValueField } from "../editor/Parameters";
 import { listsOfDashboard } from "../lists/load";
 import { RecipientFields } from "../recipients/RecipientFields";
-import { type SlackChannels, useRecipients } from "../recipients/recipients";
+import { type Channels, useRecipients } from "../recipients/recipients";
 import styles from "../schedules/owned.module.css";
 import { TimingFields, TimingWords } from "../schedules/TimingFields";
 import { timingRefusals, useTiming } from "../schedules/timing";
@@ -24,7 +24,7 @@ interface ReportFormProps {
   /** Without one, a new report is made. */
   report: ReportOnDashboard | undefined;
   settings: DashboardReports;
-  slack: SlackChannels;
+  channels: Channels;
   /** The values of the filters on the screen, for a new one. */
   values: ParameterInput;
   /** Called with whether something was entered that is not saved. */
@@ -36,7 +36,7 @@ interface ReportFormProps {
 const fieldOf = (filter: string) => `filter ${filter}`;
 
 /** What to send, when, and to whom. */
-export function ReportForm({ dashboard, report, settings, slack, values: onScreen, onChanged, onCancel, onSaved }: ReportFormProps) {
+export function ReportForm({ dashboard, report, settings, channels, values: onScreen, onChanged, onCancel, onSaved }: ReportFormProps) {
   const { api } = useSession();
   const toast = useToast();
   const requests = useLatest();
@@ -44,7 +44,7 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
   const [values, setValues] = useState<ParameterInput>(() => (report === undefined ? onScreen : Object.fromEntries(
     Object.entries(report.filters).map(([filter, value]) => [filter, fromSentValue(value, dashboard.filters.find((other) => other.name === filter)?.multiple)]))));
   const [includeFiles, setIncludeFiles] = useState(report?.include_files ?? false);
-  const recipients = useRecipients(report?.destinations, slack);
+  const recipients = useRecipients(report?.destinations, channels);
   const timing = useTiming(report?.schedule ?? null, "weekly");
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -119,7 +119,7 @@ export function ReportForm({ dashboard, report, settings, slack, values: onScree
       <TimingWords timing={timing} />
       <FormFields saving={pending}>
         <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} hint="One on each line, at most 10."
-          nowhere="An administrator has to set up email or Slack before a report can be sent." />
+          nowhere="An administrator has to set up email, Slack, Teams or a webhook before a report can be sent." />
         <Checkbox name="includeFiles" label="Add a CSV file for each result" checked={includeFiles} onChange={(event) => { setIncludeFiles(event.target.checked); }}
           hint="Only to emails. A file has at most 2 MB, and all together 4 MB." />
       </FormFields>

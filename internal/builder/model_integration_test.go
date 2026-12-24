@@ -174,7 +174,7 @@ func TestAgainstModel(t *testing.T) {
 		}
 
 		d := Definition{
-			Source: Source{"s", "public", "sales"},
+			Source: Source{Alias: "s", Schema: "public", Table: "sales"},
 			Columns: []Column{
 				{Field: field("s", "at"), TimeBucket: bucket},
 				{Field: amount, Aggregate: aggregate, WindowFunction: window},
@@ -321,7 +321,7 @@ func TestWindowFunctions(t *testing.T) {
 		return Column{Field: field("sales", "amount"), Aggregate: Sum, WindowFunction: window}
 	}
 	d := Definition{
-		Source:  Source{"sales", "public", "sales"},
+		Source:  Source{Alias: "sales", Schema: "public", Table: "sales"},
 		Columns: []Column{month, sum(""), sum(RunningTotal), sum(Change)},
 		Sorts:   []Sort{{}},
 	}
@@ -356,7 +356,7 @@ func TestWindowFunctions(t *testing.T) {
 	d = Definition{Source: d.Source, Columns: []Column{month, kept}, Sorts: []Sort{{}}}
 	equal(t, "intervals", flat(answer(t, conn, c, d, nil)), "2026-01-01 02:00:00, 2026-02-01 02:00:00, 2026-04-01 05:00:00")
 
-	d = Definition{Source: Source{"zero", "public", "zero"}, Columns: []Column{
+	d = Definition{Source: Source{Alias: "zero", Schema: "public", Table: "zero"}, Columns: []Column{
 		{Field: field("zero", "day")}, {Field: field("zero", "amount"), Aggregate: Sum, WindowFunction: PercentOfTotal}}}
 	equal(t, "total of zero", flat(sorted(answer(t, conn, c, d, nil))), "2026-01-01 NULL, 2026-02-01 NULL")
 
@@ -376,7 +376,7 @@ func TestNullsDespiteNotNull(t *testing.T) {
 	}
 	conn, c := database(t, child+`INSERT INTO sales VALUES ('2026-01-01'), ('2026-01-02'), ('2026-02-01'); INSERT INTO old_sales VALUES (NULL)`)
 	d := Definition{
-		Source:  Source{"sales", "public", "sales"},
+		Source:  Source{Alias: "sales", Schema: "public", Table: "sales"},
 		Columns: []Column{{Field: field("sales", "day"), TimeBucket: Month}, {Aggregate: Count, WindowFunction: Change}},
 		Sorts:   []Sort{{Descending: true}},
 	}
@@ -395,7 +395,7 @@ func TestNullsDespiteNotNull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.Source = Source{"sales", "public", "parts"}
+	d.Source = Source{Alias: "sales", Schema: "public", Table: "parts"}
 	equal(t, "changes with a foreign partition", flat(answer(t, conn, c, d, nil)), want)
 }
 
@@ -407,7 +407,7 @@ func TestPercentOfHugeSums(t *testing.T) {
 	percent := func(column string) Column {
 		return Column{Field: field("facts", column), Aggregate: Sum, WindowFunction: PercentOfTotal}
 	}
-	d := Definition{Source: Source{"facts", "public", "facts"}, Sorts: []Sort{{}},
+	d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Sorts: []Sort{{}},
 		Columns: []Column{{Field: field("facts", "kind")}, percent("double"), percent("exact"), percent("real")}}
 	equal(t, "percents", flat(answer(t, conn, c, d, nil)), "a 75 33.3333333333333333 75, b 25 66.6666666666666667 25")
 }
@@ -420,7 +420,7 @@ func TestNarrowTypes(t *testing.T) {
 	change := func(column string) Column {
 		return Column{Field: field("facts", column), Aggregate: Maximum, WindowFunction: Change}
 	}
-	d := Definition{Source: Source{"facts", "public", "facts"}, Sorts: []Sort{{}},
+	d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Sorts: []Sort{{}},
 		Columns: []Column{{Field: field("facts", "day"), TimeBucket: Month}, change("small"), change("big")}}
 	equal(t, "changes", flat(answer(t, conn, c, d, nil)), "2026-01-01 NULL NULL, 2026-02-01 -60000 -9223372036854775812")
 	d.Sorts, d.Columns = nil, []Column{{Field: field("facts", "real"), Aggregate: Sum}}
@@ -449,10 +449,10 @@ func TestBucketTypes(t *testing.T) {
 		Quarter: "2026-01-01 2026-01-01 00:00:00 2026-01-01 00:00:00-05 2026-01-01 00:00:00-05",
 		Year:    "2026-01-01 2026-01-01 00:00:00 2026-01-01 00:00:00-05 2026-01-01 00:00:00-05",
 	} {
-		d := Definition{Source: Source{"moments", "public", "moments"}, Columns: columns(bucket)}
+		d := Definition{Source: Source{Alias: "moments", Schema: "public", Table: "moments"}, Columns: columns(bucket)}
 		equal(t, string(bucket), flat(answer(t, conn, c, d, nil)), want)
 	}
-	d := Definition{Source: Source{"moments", "public", "moments"}, Columns: columns(Hour)[1:3]}
+	d := Definition{Source: Source{Alias: "moments", Schema: "public", Table: "moments"}, Columns: columns(Hour)[1:3]}
 	equal(t, "hour", flat(answer(t, conn, c, d, nil)), "2026-03-08 03:00:00 2026-03-08 03:00:00-04")
 }
 
@@ -467,7 +467,7 @@ func TestDatesInASkippedDay(t *testing.T) {
 			FROM (VALUES (date '2011-12-29'), ('2011-12-30'), ('2011-12-31')) days(day)`)
 	inJSON := Field{Alias: "facts", Column: "doc", JSONPath: []string{"day"}, JSONType: JSONDate}
 	for _, f := range []Field{field("facts", "day"), inJSON} {
-		d := Definition{Source: Source{"facts", "public", "facts"}, Sorts: []Sort{{}},
+		d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Sorts: []Sort{{}},
 			Columns: []Column{{Field: f, TimeBucket: Day}, {Aggregate: Count}}}
 		equal(t, "days of "+f.Column, flat(answer(t, conn, c, d, nil)), "2011-12-29 1, 2011-12-30 1, 2011-12-31 1")
 	}
@@ -476,7 +476,7 @@ func TestDatesInASkippedDay(t *testing.T) {
 		{Field: field("facts", "plain"), Operator: Equals}, {Field: field("facts", "days"), Operator: Includes},
 		{Field: field("facts", "span"), Operator: Includes},
 	} {
-		d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "day")}}}
+		d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "day")}}}
 		f.Operands = []string{"2011-12-30"}
 		d.Filters = []Filter{f}
 		equal(t, "fixed day in "+f.Column, flat(answer(t, conn, c, d, nil)), "2011-12-30")
@@ -507,7 +507,7 @@ func TestJoinedSums(t *testing.T) {
 		{"customers", "credit"}, {"orders", "total"}, {"items", "quantity"}, {"visits", "spent"},
 	} {
 		d := Definition{
-			Source:  Source{source.table, "public", source.table},
+			Source:  Source{Alias: source.table, Schema: "public", Table: source.table},
 			Columns: []Column{{Field: field(source.table, source.column), Aggregate: Sum}},
 		}
 		for _, suggestion := range SuggestJoins(c, d) {
@@ -522,7 +522,7 @@ func TestJoinedSums(t *testing.T) {
 
 	// Joins that lose or keep rows, by two pairs of columns, and twice the same table.
 	d := Definition{
-		Source: Source{"o", "public", "orders"},
+		Source: Source{Alias: "o", Schema: "public", Table: "orders"},
 		Joins: []Join{
 			{JoinLeft, "o", "c", "public", "customers", []string{"customer_id"}, []string{"id"}},
 			{JoinLeft, "c", "r", "public", "customers", []string{"referred_by"}, []string{"id"}},

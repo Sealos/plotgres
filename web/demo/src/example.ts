@@ -8,9 +8,12 @@ const visitor = { email: "visitor@example.com", password: "also only in this bro
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie";
+  type: "table" | "line" | "area" | "bar" | "pie" | "map";
   x_column: string | null;
   group_column: string | null;
+  latitude_column?: string;
+  longitude_column?: string;
+  size_column?: string;
   stacked: boolean;
   show_legend: boolean;
   show_labels: boolean;
@@ -126,6 +129,23 @@ ORDER BY day`,
     parameters: [country],
     visualization: chart("area", "Month", { Customers: "" }),
     place: [8, 6, 4, 5],
+  },
+  {
+    name: "Customers on a map",
+    description: "The size is their number, the colour the revenue of each",
+    sql: `SELECT places.country, count(DISTINCT customers.id) AS customers,
+  round(sum(total) / count(DISTINCT customers.id), 2) AS revenue_of_each, latitude, longitude
+FROM (VALUES ('Germany', 51.1, 10.4), ('France', 46.6, 2.5), ('Italy', 42.8, 12.8), ('Spain', 40.2, -3.6), ('Netherlands', 52.2, 5.5), ('Austria', 47.6, 14.1))
+  AS places (country, latitude, longitude)
+JOIN customers ON customers.country = places.country
+JOIN orders ON customer_id = customers.id AND status <> 'cancelled'
+GROUP BY places.country, latitude, longitude
+ORDER BY customers DESC`,
+    visualization: {
+      ...table, type: "map", latitude_column: "latitude", longitude_column: "longitude", size_column: "customers", group_column: "revenue_of_each",
+      series: [{ column: "country", label: "Country", color: null }],
+    },
+    place: [0, 17, 12, 7],
   },
   {
     name: "Best sellers",

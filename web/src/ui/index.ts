@@ -3,7 +3,7 @@ export { ConfirmDialog, Dialog } from "./Dialog";
 export { ErrorBoundary } from "./ErrorBoundary";
 export { cx } from "./cx";
 export { Checkbox, PasswordField, Select, type SelectOption, TextArea, TextField } from "./fields";
-export { Form, type FormErrors, FormFields, FormProblems, requireFields, textOf } from "./Form";
+export { Form, type FormErrors, FormFields, FormProblems, requireFields, textOf, useFieldError } from "./Form";
 export { Icon, type IconName } from "./Icon";
 export { Hint, Kbd, isMac, nameKeys } from "./Kbd";
 export { type ListColumn, ListTable } from "./ListTable";

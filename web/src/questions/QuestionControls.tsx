@@ -8,6 +8,7 @@ import { DeleteDialog } from "../app/DeleteDialog";
 import { personalFolder } from "../app/folders";
 import { FilingItems, useItemActions } from "../app/ItemActions";
 import { usePageNavigate } from "../app/late";
+import { ListNote } from "../app/ListNote";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
 import type { ResultSet } from "../results/resultSet";
 import type { StoredInfo } from "../runs/run";
@@ -43,13 +44,18 @@ export function QuestionSubtitle<D extends Draft>({ editing, onChange }: { editi
 }
 
 /** What stands above the answer about its schedule, its alerts and the dashboards that a change concerns, or undefined without any. */
-export function noticeOf<D extends Draft>({ saved, schedule, alerts, usedOn, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
+export function noticeOf<D extends Draft>({ saved, schedule, alerts, usedOn, readBy, setDialog }: QuestionDraft<D>, stored: StoredInfo | undefined): ReactNode {
   const isScheduled = saved?.scheduled === true;
-  return isScheduled || alerts.length > 0 || usedOn.length > 0 ? (
+  return isScheduled || alerts.length > 0 || usedOn.length > 0 || readBy.length > 0 ? (
     <>
       {usedOn.length > 0 && (
         <p role="status" className={styles.used}>
           {`${usedOn.length === 1 ? "1 dashboard shows" : `${String(usedOn.length)} dashboards show`} this question, and what you change once you save it: ${usedOn.slice(0, 3).map(({ name }) => name).join(", ")}${usedOn.length > 3 ? " and others" : ""}.`}
+        </p>
+      )}
+      {readBy.length > 0 && (
+        <p role="status" className={styles.used}>
+          {`${readBy.length === 1 ? "1 question reads" : `${String(readBy.length)} questions read`} the result of this one, by the names of its columns: ${readBy.slice(0, 3).map(({ name }) => name).join(", ")}${readBy.length > 3 ? " and others" : ""}.`}
         </p>
       )}
       {isScheduled && <ScheduleStrip schedule={schedule} stored={stored} onChange={() => { setDialog("schedule"); }} />}
@@ -173,6 +179,7 @@ export function QuestionDialogs<D extends Draft>({ editing, view, suggestion, re
         onDeleted={editing.leaveDeleted}
       >
         <ArchiveNote questions={1} dashboards={0} />
+        {dialog === "delete" && saved !== undefined && <ListNote questions={[saved]} />}
       </DeleteDialog>
     </>
   );

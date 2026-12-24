@@ -1,5 +1,9 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type { Browser, Page } from "@playwright/test";
 
@@ -22,7 +26,7 @@ async function otherSite(content: () => string) {
 /** What an editor made to share: a chart, a table and a text, with a filter. */
 async function sales(library: Library) {
   const connection = await library.connection();
-  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", visualization: { ...chart("line", "month", "revenue").visualization, goals: [{ label: "Target", value: 100_000 }] } });
   const cities = await library.question(connection, "select country, count(*) as customers from customers where country = coalesce({{country}}, country) group by 1 order by 2 desc, 1 limit 5", {
     name: "Customers by country", parameters: [{ name: "country", label: "", type: "text", default_value: null, required: false }],
   });
@@ -67,13 +71,13 @@ test.describe("as an administrator", () => {
     await expect(page.getByText("Public links are turned off.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Make public link" })).toHaveCount(0);
 
-    await page.getByRole("dialog").getByRole("link", { name: "settings" }).click();
+    await page.getByRole("region", { name: "Everybody with a public link" }).getByRole("link", { name: "settings" }).click();
     const settings = page.getByRole("region", { name: "Public links" });
     await settings.getByLabel("Allow public links").check();
-    await settings.getByLabel("Sites that may show them in a frame").fill("https://intranet.example.com/path");
+    await settings.getByLabel("Sites that may show dashboards in a frame").fill("https://intranet.example.com/path");
     await settings.getByRole("button", { name: "Save" }).click();
     await expect(settings.getByText("Each site must be an address")).toBeVisible();
-    await settings.getByLabel("Sites that may show them in a frame").fill("https://intranet.example.com");
+    await settings.getByLabel("Sites that may show dashboards in a frame").fill("https://intranet.example.com");
     await settings.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("status").getByText("Saved. Public links are allowed.")).toBeVisible();
     await settings.scrollIntoViewIfNeeded();
@@ -112,7 +116,7 @@ test.describe("as an editor", () => {
     });
     await visitor.goto(address);
     await expect(visitor.getByRole("heading", { name: dashboard.name })).toBeVisible();
-    await expect(card(visitor, "Revenue by month").getByRole("img")).toBeVisible();
+    await expect(card(visitor, "Revenue by month").getByRole("img", { name: /Target: 100,000/ })).toBeVisible();
     await expect(card(visitor, "Customers by country").getByRole("gridcell").first()).toBeVisible();
     await expect(visitor.getByRole("navigation")).toHaveCount(0);
     await expect(visitor.getByRole("link")).toHaveCount(0);
@@ -138,6 +142,118 @@ test.describe("as an editor", () => {
     await visitor.reload();
     await expect(visitor.getByRole("heading", { name: "This link does not work" })).toBeVisible();
     await screenshot(visitor, "shared-gone");
+    await context.close();
+  });
+
+  test("a filter that takes only the values of its list keeps its default unless the link shows the list", async ({ page, browser, library }) => {
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const connection = await library.connection({ default_access: "sql" });
+    const cities = await library.question(connection, "select country, count(*) as customers from customers where country = {{country}} group by 1", {
+      name: "Customers", parameters: [{ name: "country", label: "", type: "text", default_value: null, required: true }],
+    });
+    const dashboard = await library.dashboard([{ question: cities, width: 12, mappings: [{ parameter: "country", filter: "country" }] }], {
+      name: unique("Customers"),
+      filters: [{ name: "country", label: "Country", type: "text", default_value: "IT",
+        choices: { from: "column", only: true, connection_id: connection.id, schema: "public", table: "customers", value_column: "country" } }],
+    });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Visitors cannot change this filter: Country.")).toBeVisible();
+    await screenshot(page, "sharing-dialog-strict-list");
+    const share = async () => {
+      await dialog.getByRole("button", { name: "Make public link" }).click();
+      return dialog.getByLabel("Public link", { exact: true }).inputValue();
+    };
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    // A value in the address is as good as none.
+    await visitor.goto(`${await share()}?country=FR`);
+    await expect(visitor.getByRole("region", { name: "Fixed filters" })).toContainText("Country");
+    await expect(card(visitor, "Customers").getByRole("gridcell", { name: "IT", exact: true })).toBeVisible();
+    await expect(visitor.getByRole("button", { name: "Apply" })).toHaveCount(0);
+    await screenshot(visitor, "shared-fixed-filter");
+    await expectAccessible(visitor, async () => { await expect(card(visitor, "Customers").getByRole("gridcell", { name: "IT", exact: true })).toBeVisible(); });
+
+    await dialog.getByRole("button", { name: "Make another link" }).click();
+    await dialog.getByLabel("Visitors may see the lists of the filters").check();
+    const open = await context.newPage();
+    await open.goto(`${await share()}?country=FR`);
+    await expect(card(open, "Customers").getByRole("gridcell", { name: "FR", exact: true })).toBeVisible();
+    await expect(open.getByRole("button", { name: "Apply" })).toBeVisible();
+    await context.close();
+  });
+
+  test("tabs and formatted texts through a public link, which the owner of the dashboard withdraws", async ({ page, browser, library, browserErrors }) => {
+    browserErrors.expect(/status of 404/);
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const question = await library.question(await library.connection(), "select 7 as seven");
+    // The administrator makes a link for the dashboard of the editor.
+    const mine = await (await page.request.post("/api/dashboards", { data: { name: unique("Tabs"), tabs: [{ name: "Numbers" }, { name: "About" }], cards: [
+      { kind: "question", question_id: question.id, title: "Seven", tab: "Numbers", x: 0, y: 0, width: 6, height: 4 },
+      { kind: "text", title: "", body: "# About\nSee **our** [handbook](https://example.com/handbook).\n\n- one\n- two", tab: "About", x: 0, y: 0, width: 6, height: 4 },
+    ] } })).json() as { id: string; name: string };
+    const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${mine.id}/share-links`, {});
+
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    await visitor.goto(`/shared#${token}`);
+    await expect(card(visitor, "Seven").getByText("7", { exact: true })).toBeVisible();
+    await visitor.getByRole("tab", { name: "Numbers" }).focus();
+    await visitor.keyboard.press("ArrowRight");
+    await expect(visitor.getByRole("heading", { name: "About" })).toBeVisible();
+    const link = visitor.getByRole("link", { name: "handbook" });
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await screenshot(visitor, "shared-tabs");
+    await visitor.reload();
+    await expect(link).toBeVisible();
+    await expectAccessible(visitor, async () => { await expect(link).toBeVisible(); });
+
+    await page.goto(`/dashboards/${mine.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Withdraw the link/ }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("made it.");
+    await page.getByRole("button", { name: "Withdraw link" }).click();
+    await expect(page.getByText("The link does not work any more.").first()).toBeVisible();
+    await visitor.reload();
+    await expect(visitor.getByRole("heading", { name: "This link does not work" })).toBeVisible();
+    await context.close();
+  });
+
+  test("visitors see a table with its settings, without what is hidden and without links into Plotgres", async ({ browser, library }) => {
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const { connection, dashboard: target } = await sales(library);
+    const column = (name: string, changes: object = {}) => ({ column: name, ...changes });
+    const question = await library.question(connection, "select id, name, email, country, id * 100.5 as total from customers order by id limit 10", {
+      visualization: { type: "table", columns: [
+        column("total", { label: "Total", number_prefix: "€", decimals: 2, colors: [{ operator: "less", value: "500", color: "red" }] }),
+        column("name", { link: { kind: "url", url: "https://crm.example/customers/{{id}}" } }),
+        column("country", { link: { kind: "dashboard", dashboard_id: target.id, filters: [{ filter_id: target.filters[0]?.id, column: "country" }] } }),
+        column("email", { hidden: true }),
+        column("id", { hidden: true }),
+      ] },
+    });
+    const dashboard = await library.dashboard([{ question, title: "Customers", width: 12, height: 6 }], { name: unique("Customers") });
+    const { token } = await library.send<{ token: string }>("POST", `/api/dashboards/${dashboard.id}/share-links`, {});
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    await visitor.goto(`/shared#${token}`);
+    await expect(visitor.getByRole("gridcell", { name: "€100.50" })).toBeVisible();
+    await expect(visitor.getByRole("columnheader", { name: /^(Total|name|country)/ })).toHaveCount(3);
+    await expect(visitor.getByRole("columnheader", { name: /^(id|email)/ })).toHaveCount(0);
+    const links = visitor.getByRole("gridcell").getByRole("link");
+    await expect(links).toHaveCount(10);
+    await expect(links.first()).toHaveAttribute("href", "https://crm.example/customers/1");
+    // What the page got, which tests of the server look at more closely.
+    const headers = { "Plotgres-Link": token };
+    const shown = await context.request.get("/api/public/dashboard", { headers });
+    const { version, cards } = (await shown.json()) as { version: number; cards: { key: string }[] };
+    const rows = await context.request.post(`/api/public/cards/${cards[0]?.key ?? ""}/run`, { headers, data: { version, filters: {} } });
+    const all = `${await shown.text()}\n${await rows.text()}`;
+    expect(all).toContain("€");
+    expect(all).not.toContain(target.id);
+    expect(all).not.toContain("@");
+    await screenshot(visitor, "table-shared");
     await context.close();
   });
 
@@ -189,7 +305,7 @@ async function joined(library: Library, more: readonly string[] = []) {
   await Promise.all(links.map(({ id }) => library.send("DELETE", `/api/share-links/${id}`)));
   const connection = await library.connection({ default_access: "sql" });
   const orders = await library.question(connection, "select o.id, c.name from orders o left join customers c on c.id = o.customer_id order by o.id limit 5", { name: "Newest orders" });
-  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", ...chart("line", "month", "revenue") });
+  const months = await library.question(connection, "select month, sum(revenue) as revenue from monthly_sales group by month order by month limit 12", { name: "Revenue by month", visualization: { ...chart("line", "month", "revenue").visualization, goals: [{ label: "Target", value: 100_000 }] } });
   const others = await Promise.all(more.map((sql) => library.question(connection, sql, { name: "Something else" })));
   const dashboard = await library.dashboard([
     { question: orders, width: 6, height: 5 },
@@ -413,4 +529,138 @@ test("one card of a dashboard is shown alone, in light colours", async ({ page, 
   expect(await inFrame(page, () => getComputedStyle(document.documentElement).colorScheme)).toBe("light");
   await screenshot(page, "embedded-card");
   await site.close();
+});
+
+/** The first block of code in this language in the guide, as it stands there. */
+async function exampleIn(guide: string, language: string): Promise<string> {
+  const text = await readFile(new URL(`../../docs/${guide}`, import.meta.url), "utf8");
+  const [, code] = new RegExp(`\`\`\`${language}\\n([\\s\\S]*?)\n\`\`\``).exec(text) ?? [];
+  if (code === undefined) {
+    throw new Error(`${guide} has no example in ${language}`);
+  }
+  return code;
+}
+
+/** Runs the site of the guide. Only its environment is ours. */
+async function portal(settings: Readonly<Record<string, string>>) {
+  const folder = await mkdtemp(join(tmpdir(), "plotgres-portal-"));
+  await writeFile(join(folder, "portal.mjs"), await exampleIn("embedding.md", "js"));
+  const free = await otherSite(() => "");
+  await free.close();
+  const process = spawn("node", [join(folder, "portal.mjs")], { env: { PATH: globalThis.process.env.PATH, PORT: new URL(free.origin).port, PLOTGRES_URL: url, ...settings }, stdio: "inherit" });
+  return {
+    origin: `http://localhost:${new URL(free.origin).port}`,
+    close: async () => {
+      process.kill();
+      await rm(folder, { recursive: true });
+    },
+  };
+}
+
+test.describe("inside of a site with signed tokens", () => {
+  test.use({ role: "administrator" });
+
+  test.afterAll(async ({ playwright, sessionOf }) => {
+    const request = await playwright.request.newContext({ baseURL: url, storageState: await sessionOf("administrator") });
+    await request.put("/api/embedding", { data: { enabled: false } });
+    await request.dispose();
+  });
+
+  test("the site of the guide shows each customer their own rows", async ({ page, browser, library, browserErrors }) => {
+    browserErrors.expect(/status of (?:401|404)|frame-ancestors|Framing/);
+    const connection = await library.connection();
+    const integer = (name: string) => ({ name, label: "", type: "integer", default_value: null, required: false });
+    const text = (name: string) => ({ name, label: "", type: "text", default_value: null, required: false });
+    const orders = await library.question(connection, "select 'Customer ' || customer_id as customer, status, count(*) as orders from orders where customer_id = {{customer}} [[ and status = {{status}} ]] group by 1, 2 order by 2", {
+      name: "My orders", parameters: [integer("customer"), text("status")],
+    });
+    const mappings = [{ parameter: "customer", filter: "customer" }, { parameter: "status", filter: "status" }];
+    const dashboard = await library.dashboard([{ question: orders, width: 12, height: 5, mappings }], {
+      name: unique("Portal"), filters: [{ name: "customer", label: "Customer", type: "integer", default_value: null }, { name: "status", label: "Status", type: "text", default_value: null }],
+    });
+
+    await page.goto("/settings#embedding");
+    const settings = page.getByRole("region", { name: "Dashboards inside of other sites" });
+    await settings.getByLabel("Allow other sites to show dashboards with signed tokens").check();
+    await settings.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Saved. Other sites can show dashboards with a token.").first()).toBeVisible();
+    await settings.getByRole("button", { name: "New key" }).click();
+    const dialog = page.getByRole("dialog");
+    const name = unique("Portal");
+    await dialog.getByLabel("Name").fill(name);
+    await dialog.getByRole("textbox", { name: "Your password in Plotgres" }).fill(accounts.administrator.password);
+    await dialog.getByRole("button", { name: "Create key" }).click();
+    const secret = await dialog.getByLabel("Secret").inputValue();
+    const key = await dialog.getByLabel("Identifier").inputValue();
+    expect(secret).toMatch(/^plotgres_embed_[\w-]{43}$/);
+    await screenshot(page, "embedding-key");
+    await dialog.getByRole("button", { name: "Done" }).click();
+
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    const share = page.getByRole("dialog").getByRole("region", { name: "People who sign in at another site" });
+    await share.getByLabel("Filter Customer").selectOption("signed");
+    await share.getByLabel("Filter Status").selectOption("open");
+    await share.scrollIntoViewIfNeeded();
+    await screenshot(page, "embedding-choices");
+    await share.getByRole("button", { name: "Allow other sites to show it" }).click();
+    const embed = await share.getByLabel("Identifier for the token").inputValue();
+    await share.scrollIntoViewIfNeeded();
+    await screenshot(page, "embedding-dialog");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await share.scrollIntoViewIfNeeded();
+    await screenshot(page, "embedding-dialog-phone");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expectAccessible(page, async () => { await expect(share.getByLabel("Identifier for the token")).toBeVisible(); });
+
+    const site = await portal({ EMBED_KEY_ID: key, EMBED_SECRET: secret, EMBED_ID: embed });
+    try {
+      await library.send("PUT", "/api/sharing", { enabled: false, embed_origins: [site.origin] });
+      // Any address, also before somebody signed in.
+      await expect(async () => {
+        for (const path of ["//", "/%", "//[", "/?%", "/sign-in?as=toString"]) {
+          expect((await fetch(`${site.origin}${path}`)).status).toBe(401);
+        }
+      }).toPass();
+      const visit = async (customer: string) => {
+        const context = await browser.newContext({ storageState: signedOut, locale: "en-US", timezoneId: "UTC" });
+        const visitor = await context.newPage();
+        await expect(async () => { await visitor.goto(`${site.origin}/sign-in?as=${customer}`); }).toPass();
+        return visitor;
+      };
+      const [ada, bo] = [await visit("ada"), await visit("bo")];
+      const table = (visitor: Page) => visitor.frameLocator("iframe").getByRole("region", { name: "My orders" });
+      await expect(table(ada).getByRole("gridcell", { name: "Customer 42" }).first()).toBeVisible();
+      await expect(table(bo).getByRole("gridcell", { name: "Customer 43" }).first()).toBeVisible();
+      await expect(table(ada).getByRole("gridcell", { name: "Customer 43" })).toHaveCount(0);
+      // What decides whose rows it is cannot be seen, and the frame is as high as its content.
+      const inside = ada.frameLocator("iframe");
+      await expect(inside.getByLabel(/^Status/)).toBeVisible();
+      await expect(inside.getByLabel(/^Customer/)).toHaveCount(0);
+      await expect.poll(async () => (await ada.getByTitle("Your orders").boundingBox())?.height).not.toBe(600);
+      await screenshot(ada, "embedded");
+      await ada.setViewportSize({ width: 390, height: 844 });
+      await screenshot(ada, "embedded-phone");
+      expect(await inFrame(ada, () => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+      // A site that is not in the list shows nothing, and no other page can be shown.
+      const token = (await ada.request.get(`${site.origin}/token`)).text();
+      const stranger = await otherSite(() => `<iframe src="${url}/embed/signed#x"></iframe>`);
+      const refused = await ada.context().newPage();
+      await refused.goto(stranger.origin);
+      await expect(refused.frameLocator("iframe").getByText("This cannot be shown")).toHaveCount(0);
+      await stranger.close();
+      expect((await ada.request.get(`${url}/dashboards/${dashboard.id}`)).headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+
+      // Without the key, nothing works any more.
+      await library.send("DELETE", `/api/embedding/keys/${key}`);
+      const late = await ada.request.get(`${url}/api/embed/dashboard`, { headers: { "Plotgres-Embed": await token } });
+      expect(late.status()).toBe(404);
+      await ada.reload();
+      await expect(inside.getByText("This cannot be shown")).toBeVisible();
+      await screenshot(ada, "embedded-gone");
+    } finally {
+      await site.close();
+    }
+  });
 });

@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { Figures } from "../dashboards/Figures";
 import { rangeToText } from "./clipboard";
 import { ResultsTable } from "./ResultsTable";
+import { viewOf } from "./looks";
 import { isReference, resultFromColumns } from "./resultSet";
 
 // The language is read when the page loads.
@@ -36,7 +37,7 @@ it("keeps the digits of a reference together, with the same mark before its deci
 });
 
 it("writes key figures alike", () => {
-  render(<Figures result={resultFromColumns([{ name: "total", type: "numeric" }, { name: "customerid", type: "bigint" }], [["1234.5"], ["1004233"]])} />);
+  render(<Figures result={viewOf(resultFromColumns([{ name: "total", type: "numeric" }, { name: "customerid", type: "bigint" }], [["1234.5"], ["1004233"]]))} />);
   expect(screen.getAllByRole("definition").map(({ textContent }) => textContent)).toEqual(["1.234,5", "1004233"]);
 });
 

@@ -20,7 +20,7 @@ const dashboard: Dashboard = {
   folder_id: "f1", owner: { id: "u1", name: "Ada" }, tags: [],
   filters: [], cards: [card],
 };
-const off: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, links: [] };
+const off: DashboardSharing = { enabled: false, embed_origins: [], public: false, private: false, fixed_filters: [], blocked_cards: [], links: [] };
 const path = "/api/dashboards/d1/share-links";
 
 function open(address: string, role: string, more: Record<string, Handler> = {}) {
@@ -186,7 +186,7 @@ it("lists the tables of the lists of filters once visitors may see these", async
       filters: [{ id: "f", name: "city", label: "City", type: "text", default_value: null, locked: false, choices: { from: "", hidden: true } }],
     }),
     "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
-    [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true, fixed_filters: [{ name: "City", card_id: null, with_lists: false }, { name: "Status", card_id: null, with_lists: true }, { name: "Region", card_id: "b", with_lists: true }], blocked_cards: [{ card_id: "a", with_lists: false }, { card_id: "b", with_lists: true }] }),
     "GET /api/dashboards/d1/public-tables": () => Response.json({
       connections: [
         { connection: { id: "c1", name: "Shop" }, tables: [{ schema: "public", name: "orders" }], cards: [{ id: "a", tables: [0], doubt: "" }, { id: "b", tables: [0], doubt: "" }], lists: [] },
@@ -197,12 +197,18 @@ it("lists the tables of the lists of filters once visitors may see these", async
   await share();
   const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
   expect(tables.queryByText("cities")).toBeNull();
+  expect(screen.getByText("Visitors cannot change these filters: City, Status.").parentElement?.textContent).toContain("so they stay as the dashboard has them.");
+  expect(screen.getByText(/^Visitors never see the data of .+, Salaries\.$/)).toBeDefined();
+  expect(screen.getByText(/visitors type a value, except where only the values of a list are accepted\.$/)).toBeDefined();
   fireEvent.click(screen.getByLabelText("Visitors may see the lists of the filters"));
   expect(tables.getByText("cities")).toBeDefined();
+  expect(screen.getByText("Visitors cannot change this filter: Status.")).toBeDefined();
+  expect(screen.getByText("Visitors never see the data of Salaries.")).toBeDefined();
   expect(tables.getByText("There can be more: the list of the filter “City” does not work now, so PostgreSQL does not say what it reads.")).toBeDefined();
   expect(screen.getByText(/^The link uses these tables/).textContent).toContain("2 tables, and there can be more.");
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
   expect(tables.queryByText("cities")).toBeNull();
+  expect(screen.getByText("Visitors cannot change this filter: Region.")).toBeDefined();
 });
 
 it("asks before it makes a link without knowing the tables", async () => {
@@ -293,7 +299,8 @@ it("makes a link, shows it once with the code for other sites, and withdraws it"
     },
   });
   await share();
-  expect(await screen.findByText("All columns of a table can be read")).toBeDefined();
+  expect(await screen.findByText("All columns of a table that are not hidden can be read")).toBeDefined();
+  expect(screen.getByText(/a hidden one too if a visible link needs its value/)).toBeDefined();
   fireEvent.change(await screen.findByLabelText("Show"), { target: { value: "a" } });
   fireEvent.change(screen.getByLabelText("The link ends"), { target: { value: "" } });
   await makeLink();
@@ -389,7 +396,7 @@ it("lets an administrator allow links, list the sites and withdraw any link", as
   });
   const region = await screen.findByRole("region", { name: "Public links" });
   fireEvent.click(within(region).getByLabelText("Allow public links"));
-  fireEvent.input(within(region).getByLabelText(/^Sites that may show them/), { target: { value: "https://a.example, b\nhttps://c.example\n" } });
+  fireEvent.input(within(region).getByLabelText(/^Sites that may show dashboards/), { target: { value: "https://a.example, b\nhttps://c.example\n" } });
   fireEvent.click(within(region).getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Each site must be an address.")).toBeDefined();
   expect(server.sent("PUT /api/sharing")).toEqual([{ enabled: true, embed_origins: ["https://a.example", "b", "https://c.example"] }]);
@@ -435,5 +442,5 @@ it("describes the events of the audit log", () => {
   const event = { id: "1", occurred_at: "", actor: null, connection: null, ip_address: null, changes: [], target: { kind: "dashboard", id: "d1", name: "Sales" } };
   expect(describeEvent({ ...event, action: "share_link_created" })).toBe("Made a public link to Sales");
   expect(describeChange({ field: "public_links", old: "false", new: "true" })).toBe("Public links: from no to yes");
-  expect(describeChange({ field: "embed_origins", old: "", new: "https://a.example" })).toBe("Sites that may show them: from nobody to https://a.example");
+  expect(describeChange({ field: "embed_origins", old: "", new: "https://a.example" })).toBe("Sites that may show dashboards: from nobody to https://a.example");
 });

@@ -17,6 +17,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 const secretOfBob = "bobs-secret"
@@ -574,6 +576,38 @@ func TestSignedIdentityWhileTheStatementRuns(t *testing.T) {
 				t.Errorf("alice sees %v", result.rows)
 			}
 		})
+	}
+}
+
+// A map runs another statement around that of the person, behind a savepoint. If a place cannot be converted, that of the
+// person runs again by itself. The signature holds in both, and its refusal ends the run and starts nothing again.
+func TestSignedIdentityWithPlaces(t *testing.T) {
+	t.Parallel()
+	testdb.NeedPostGIS(t)
+	d := signedDatabase(t)
+	d.exec(`CREATE SCHEMA "my = gis"`, `CREATE EXTENSION postgis SCHEMA "my = gis"`, `GRANT USAGE ON SCHEMA "my = gis" TO `+d.reader)
+	m := newManager(t, nil)
+	for place, start := range map[string]string{
+		in + "ST_SetSRID(" + in + "ST_MakePoint(4.9, 52.37), 4326)": `{"type":"Point"`,
+		// Far outside of what the reference system covers.
+		in + "ST_SetSRID(" + in + "ST_MakePoint(1e8, 1e8), 3035)": "0101000020",
+	} {
+		ask := func() Request {
+			r := d.as("alice", "SELECT item, "+place+" FROM orders")
+			r.ConvertPlaces = true
+			return r
+		}
+		result, _, err := execute(t, m, ask())
+		if err != nil || len(result.rows) != 1 || result.rows[0][0] != "alices-secret" || !strings.HasPrefix(result.rows[0][1], start) {
+			t.Errorf("%s: %v, %v", start, result.rows, err)
+		}
+		keys := d.scalar("SELECT format('INSERT INTO plotgres_identity.keys VALUES (%L, %L, %L)', id, inner_key, outer_key) FROM plotgres_identity.keys")
+		r := ask()
+		r.Began = func(time.Time) { d.exec("DELETE FROM plotgres_identity.keys") }
+		if result, _, err := execute(t, m, r); refusal(err) != RefusedIdentityKey || len(result.rows) != 0 {
+			t.Errorf("%s without the key: %v, %v", start, result.rows, err)
+		}
+		d.exec(keys)
 	}
 }
 

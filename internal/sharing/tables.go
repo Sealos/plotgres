@@ -39,6 +39,8 @@ type place struct {
 	List *listPlace `json:"list,omitempty"`
 	// Links is how many links show it.
 	Links int `json:"links"`
+	// Embedded means that it is no public link: another site shows the dashboard, and signs whose rows each visitor sees.
+	Embedded bool `json:"embedded,omitempty"`
 	// Paused means that these links show it to nobody now, and that this can change without a new link.
 	Paused bool `json:"paused"`
 	// Doubt is why it can read more tables than those that name this place, or empty.
@@ -83,7 +85,8 @@ type linkedQuestion struct {
 	list                            *filterList // instead of the question
 	maker                           string
 	works                           bool
-	links                           []string
+	links                           []string // or the embed
+	embedded                        bool
 }
 
 // filterList is a list of a filter that comes from the database, with a card on which the filter acts. Visitors get
@@ -167,13 +170,99 @@ func sourcesOf(ctx context.Context, tx pgx.Tx, ids []string, lists []*filterList
 	return sources, nil
 }
 
-// sameDatabase is the condition that the connection o leads to the same database as the connection asked, as catalog.databaseOf
-// compares them.
-const sameDatabase = "lower(o.host) = lower(asked.host) AND o.port = asked.port AND o.database = asked.database"
+// addressOf is the host of a connection. Behind an SSH tunnel, localhost is the SSH server.
+func addressOf(connection string) string {
+	return strings.ReplaceAll("CASE WHEN o.ssh_host <> '' AND lower(o.host) ~ '^(localhost|127[.].*|::1)$' THEN lower(o.ssh_host) ELSE lower(o.host) END", "o.", connection+".")
+}
 
-// linkedOn returns the questions about the database of a connection to which links lead that did not end. Another connection can
-// lead to the same database, for example with another role.
+var (
+	// sameDatabase is the condition that the connection o leads to the same database as the connection asked, as
+	// catalog.databaseOf compares them.
+	sameDatabase = "(" + addressOf("o") + " = " + addressOf("asked") + " AND o.port = asked.port AND o.database = asked.database)"
+	// maybeSameDatabase is that nobody can tell. A tunnel often leads to a server under another name than the direct way, and to
+	// take the two for different ones would make a public table look private.
+	maybeSameDatabase = "(" + addressOf("o") + " <> " + addressOf("asked") + " AND o.port = asked.port AND o.database = asked.database AND (o.ssh_host <> '' OR asked.ssh_host <> ''))"
+	possiblySame      = "(" + sameDatabase + " OR " + maybeSameDatabase + ")"
+)
+
+// uncertainConnections are those of which nobody can tell whether they lead to the database of a connection.
+func uncertainConnections(ctx context.Context, tx pgx.Tx, connectionID string) (map[string]bool, error) {
+	rows, _ := tx.Query(ctx, "SELECT o.id::text FROM plotgres.connections asked JOIN plotgres.connections o ON "+maybeSameDatabase+" WHERE asked.id = $1", connectionID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find connections that can lead to the same database: %w", err)
+	}
+	uncertain := map[string]bool{}
+	for _, id := range ids {
+		uncertain[id] = true
+	}
+	return uncertain, nil
+}
+
+// linkedOn returns the questions about the database of a connection to which links lead that did not end, or embeds. Another connection
+// can lead to the same database, for example with another role. Those of uncertainConnections are there too.
 func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) ([]linkedQuestion, error) {
+	found, err := s.linksOn(ctx, tx, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	embedded, err := s.embedsOn(ctx, tx, connectionID)
+	return append(found, embedded...), err
+}
+
+// narrowedByEmbed is the condition that an embed shows the list cl of the filter f: visitors can change the filter, and the list depends
+// on every signed one. It is what dashboards.isNarrowed says.
+const narrowedByEmbed = `EXISTS (SELECT FROM plotgres.embed_filters open WHERE open.filter_id = f.id AND NOT open.is_signed AND NOT EXISTS (
+	SELECT FROM plotgres.embed_filters s JOIN plotgres.dashboard_filters signed ON signed.id = s.filter_id
+	WHERE s.embed_id = open.embed_id AND s.is_signed
+		AND NOT EXISTS (SELECT FROM plotgres.choice_dependencies n WHERE n.list_id = cl.id AND n.depends_on = signed.name
+			AND NOT (cl.source = 'question' AND EXISTS (SELECT FROM plotgres.choice_dependencies o WHERE o.list_id = cl.id AND o.depends_on <> n.depends_on AND o.target = n.target)))))`
+
+// embedsOn is linksOn for embeds. A card on which a signed filter does not act counts too, although nobody gets it: that can change
+// with the next edit.
+func (s *Service) embedsOn(ctx context.Context, tx pgx.Tx, connectionID string) ([]linkedQuestion, error) {
+	alwaysOn := isFixed(s.fixed.SignedEmbedding, true)
+	rows, _ := tx.Query(ctx, `
+		SELECT d.id::text, d.name, `+library.FolderOf("d")+`, `+library.OwnerOf("d")+`::text, d.archived_at IS NOT NULL,
+			q.id::text, q.name, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, q.archived_at IS NOT NULL, q.connection_id::text,
+			u.id::text, `+access.ValidEmbed("$2::boolean")+`, ARRAY[e.id::text]
+		FROM plotgres.connections asked
+		JOIN plotgres.connections o ON `+possiblySame+`
+		JOIN plotgres.questions q ON q.connection_id = o.id
+		JOIN plotgres.dashboards d ON EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = q.id)
+		JOIN plotgres.embeds e ON e.dashboard_id = d.id
+		JOIN plotgres.users u ON u.id = e.created_by
+		WHERE asked.id = $1
+		ORDER BY lower(d.name), d.id, lower(q.name), q.id`, connectionID, alwaysOn)
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (linkedQuestion, error) {
+		l := linkedQuestion{embedded: true}
+		return l, row.Scan(&l.dashboard.ID, &l.dashboard.Name, &l.dashboardFolder, &l.dashboardOwner, &l.dashboardArchived,
+			&l.question.ID, &l.question.Name, &l.question.folder, &l.question.owner, &l.question.archived, &l.question.connection, &l.maker, &l.works, &l.links)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find the embedded questions of a database: %w", err)
+	}
+	lists, err := findLists(ctx, tx, `EXISTS (SELECT FROM plotgres.connections asked WHERE asked.id = $1 AND `+possiblySame+`) AND `+narrowedByEmbed, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	for _, list := range lists {
+		l := linkedQuestion{list: list, embedded: true, links: []string{""}}
+		err := tx.QueryRow(ctx, `
+			SELECT d.id::text, d.name, `+library.FolderOf("d")+`, `+library.OwnerOf("d")+`::text, d.archived_at IS NOT NULL, u.id::text, `+access.ValidEmbed("$2::boolean")+`, e.id::text
+			FROM plotgres.embeds e JOIN plotgres.dashboards d ON d.id = e.dashboard_id JOIN plotgres.users u ON u.id = e.created_by
+			WHERE d.id = $1`, list.dashboardID, alwaysOn).
+			Scan(&l.dashboard.ID, &l.dashboard.Name, &l.dashboardFolder, &l.dashboardOwner, &l.dashboardArchived, &l.maker, &l.works, &l.links[0])
+		if err != nil {
+			return nil, fmt.Errorf("find the embed that shows a list: %w", err)
+		}
+		found = append(found, l)
+	}
+	return found, nil
+}
+
+// linksOn returns those to which public links lead.
+func (s *Service) linksOn(ctx context.Context, tx pgx.Tx, connectionID string) ([]linkedQuestion, error) {
 	link := `
 		JOIN plotgres.users u ON u.id = l.created_by
 		WHERE (l.expires_at IS NULL OR l.expires_at > now()) AND `
@@ -182,7 +271,7 @@ func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) 
 			q.id::text, q.name, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, q.archived_at IS NOT NULL, q.connection_id::text,
 			u.id::text, `+access.ValidLink("$2::boolean")+` AS works, array_agg(DISTINCT l.id::text)
 		FROM plotgres.connections asked
-		JOIN plotgres.connections o ON `+sameDatabase+`
+		JOIN plotgres.connections o ON `+possiblySame+`
 		JOIN plotgres.questions q ON q.connection_id = o.id
 		JOIN plotgres.cards c ON c.question_id = q.id
 		JOIN plotgres.dashboards d ON d.id = c.dashboard_id
@@ -196,7 +285,7 @@ func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) 
 	if err != nil {
 		return nil, fmt.Errorf("find the public questions of a database: %w", err)
 	}
-	lists, err := findLists(ctx, tx, `EXISTS (SELECT FROM plotgres.connections asked WHERE asked.id = $1 AND `+sameDatabase+`)
+	lists, err := findLists(ctx, tx, `EXISTS (SELECT FROM plotgres.connections asked WHERE asked.id = $1 AND `+possiblySame+`)
 		AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id AND l.show_lists)`, connectionID)
 	if err != nil || len(lists) == 0 {
 		return found, err
@@ -267,13 +356,14 @@ func (s *Service) placesOn(ctx context.Context, tx pgx.Tx, user server.User, con
 	}
 	type key struct {
 		dashboard, source, list string
-		paused                  bool
+		paused, embedded        bool
 	}
 	var places []foundPlace
 	index := map[key]int{}
 	for _, l := range linked {
 		visitor, public := visitorOf(l.maker), makers[l.maker]
-		k, p := key{dashboard: l.dashboard.ID}, foundPlace{list: l.list, links: map[string]bool{}}
+		k, p := key{dashboard: l.dashboard.ID, embedded: l.embedded}, foundPlace{list: l.list, links: map[string]bool{}}
+		p.Embedded = l.embedded
 		var isShown, seesSource bool
 		if l.list != nil {
 			// The name of a filter can say something about the cards on which it acts.
@@ -299,7 +389,11 @@ func (s *Service) placesOn(ctx context.Context, tx pgx.Tx, user server.User, con
 			}
 		}
 		p.level = mine.Of(p.connection)
-		p.Paused = s.isForbidden() || !l.works || !isShown
+		isForbidden := s.isForbidden()
+		if l.embedded {
+			isForbidden = isFixed(s.fixed.SignedEmbedding, false)
+		}
+		p.Paused = isForbidden || !l.works || !isShown
 		seesDashboard := !l.dashboardArchived && library.MaySee(user, l.dashboardFolder, l.dashboardOwner)
 		if seesDashboard {
 			p.Dashboard = &l.dashboard
@@ -327,7 +421,7 @@ func (s *Service) placesOn(ctx context.Context, tx pgx.Tx, user server.User, con
 	var left []foundPlace
 	for _, p := range places {
 		if p.list != nil && p.Paused {
-			if at, isPublic := index[key{p.list.dashboardID, p.source, p.list.id, false}]; isPublic {
+			if at, isPublic := index[key{p.list.dashboardID, p.source, p.list.id, false, p.Embedded}]; isPublic {
 				maps.DeleteFunc(p.links, func(id string, _ bool) bool { return places[at].links[id] })
 				if p.Links = len(p.links); p.Links == 0 {
 					continue
@@ -369,7 +463,11 @@ func (s *Service) tablesOfConnection(w http.ResponseWriter, r *http.Request) {
 // publicOn finds the places and the tables. The caller has checked the access to the connection.
 func (s *Service) publicOn(r *http.Request, connectionID string) (places []foundPlace, tables []publicTable, err error) {
 	byConnection := map[string]map[string]questions.Source{}
+	var uncertain map[string]bool
 	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+		if uncertain, err = uncertainConnections(r.Context(), tx, connectionID); err != nil {
+			return err
+		}
 		if places, err = s.placesOn(r.Context(), tx, server.CurrentUser(r.Context()), connectionID); err != nil {
 			return err
 		}
@@ -398,13 +496,20 @@ func (s *Service) publicOn(r *http.Request, connectionID string) (places []found
 	}
 	reads := map[string]catalog.Reads{}
 	for connection, sources := range byConnection {
+		if uncertain[connection] {
+			// Its tables can be others with the same names, so they are not looked up.
+			for source := range sources {
+				reads[source] = catalog.Reads{Doubt: catalog.DoubtConnection}
+			}
+			continue
+		}
 		found, err := questions.ReadsOf(r, s.tables, connection, sources, catalog.AnyAge)
 		if err != nil {
 			return nil, nil, err
 		}
 		maps.Copy(reads, found)
 	}
-	isOther := func(p foundPlace) bool { return p.connection != connectionID }
+	isOther := func(p foundPlace) bool { return p.connection != connectionID && !uncertain[p.connection] }
 	isWhole := func(p foundPlace) bool {
 		return slices.ContainsFunc(reads[p.source].Relations, func(t catalog.Relation) bool { return t.Whole })
 	}

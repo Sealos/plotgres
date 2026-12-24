@@ -49,7 +49,7 @@ export function IdentityFields({ initial, onPrepare }: { initial: ConnectionValu
         onChange={(event) => { setExposes(event.target.checked); }}
         hint={
           <>
-            For row-level security. Policies can read the user from <code>plotgres.user</code>. That protects saved questions, but people who may write SQL can change it. Questions here cannot be scheduled, and never appear in public links.
+            For row-level security. Policies can read the user from <code>plotgres.user</code>. That protects saved questions, but people who may write SQL can change it. Questions here cannot be scheduled, and never appear in public links or on other sites.
           </>
         }
       />

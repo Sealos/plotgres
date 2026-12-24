@@ -11,7 +11,6 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
-	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
@@ -30,10 +29,10 @@ const maxReplacedKeys = 20
 // identityKeyID is a column of a query on the connections. It is empty without a key.
 const identityKeyID = "coalesce((SELECT k.name FROM plotgres.connection_identity_keys k WHERE k.connection_id = connections.id), '')"
 
-// identityBinding is what the key of a connection is encrypted with. A password has a port, so neither can take the
-// place of the other. The host is not in it, because the key is never sent there.
+// identityBinding is what the key of a connection is encrypted with. The host is not in it, because the key is never
+// sent there.
 func identityBinding(connectionID string) secret.Binding {
-	return secret.Binding{ConnectionID: connectionID, Username: "identity key"}
+	return secret.Binding{Kind: "identity key", ConnectionID: connectionID}
 }
 
 // setUpIdentity makes a key and the SQL for whoever owns the database. It stores neither: the form sends the key back
@@ -109,9 +108,9 @@ func (s *Service) storedIdentityKey(ctx context.Context, db access.DB, connectio
 	if err != nil || stored == nil {
 		return query.IdentityKey{}, err
 	}
-	text, err := s.keys.Decrypt(*stored, identityBinding(connectionID))
+	text, err := s.reveal(nil, stored, identityBinding(connectionID), errIdentityKeyUnreadable)
 	if err != nil {
-		return query.IdentityKey{}, errors.Join(errIdentityKeyUnreadable, err)
+		return query.IdentityKey{}, err
 	}
 	key, ok := query.ParseIdentityKey(string(text.Reveal()))
 	if !ok {
@@ -163,24 +162,20 @@ func (s *Service) saveIdentityKey(ctx context.Context, tx pgx.Tx, connectionID s
 		}
 		return nil
 	}
-	var text config.Secret // Its name comes from the key.
-	if in.IdentityKey != nil {
-		text = config.NewSecret([]byte(*in.IdentityKey))
-	} else {
-		stored, err := findIdentityKey(ctx, tx, connectionID)
-		if err != nil || stored == nil || !s.keys.Outdated(*stored) {
-			return err
-		}
-		if text, err = s.keys.Decrypt(*stored, identityBinding(connectionID)); err != nil {
-			return errors.Join(errIdentityKeyUnreadable, err)
-		}
+	stored, err := findIdentityKey(ctx, tx, connectionID)
+	if err != nil || in.IdentityKey == nil && (stored == nil || !s.keys.Outdated(*stored)) {
+		return err
+	}
+	text, err := s.reveal(in.IdentityKey, stored, identityBinding(connectionID), errIdentityKeyUnreadable)
+	if err != nil {
+		return err
 	}
 	key, ok := query.ParseIdentityKey(string(text.Reveal()))
 	if !ok {
 		return errInvalidIdentityKey
 	}
 	encrypted := s.keys.Encrypt(text, identityBinding(connectionID))
-	_, err := tx.Exec(ctx, `INSERT INTO plotgres.connection_identity_keys (connection_id, name, ciphertext, key_id) VALUES ($1, $2, $3, $4)
+	_, err = tx.Exec(ctx, `INSERT INTO plotgres.connection_identity_keys (connection_id, name, ciphertext, key_id) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (connection_id) DO UPDATE SET name = excluded.name, ciphertext = excluded.ciphertext, key_id = excluded.key_id`,
 		connectionID, key.ID(), encrypted.Ciphertext, encrypted.KeyID)
 	if err != nil {

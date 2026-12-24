@@ -41,7 +41,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | 1 to 9, [ and ] | Go to an open tab, the one before or the next one |
 | W | Close the tab |
 | B | Show or hide the list or the schema at the side |
-| R and E | Refresh or edit the dashboard |
+| R, E and F | Refresh or edit the dashboard, or show it in full screen |
 | T and V | Show the result of a question as a table or as a chart |
 
 | In the SQL editor | |
@@ -77,7 +77,14 @@ After `status = '` or in `status IN ('`, the editor suggests the values that the
 - **Allowed by the type** or **by a check of the table**: the schema fixes them. These are enums, true and false, and columns or domains with a `CHECK` such as `status IN ('new', 'paid')`. All of them are there, in the order of the enum or of the check. A check counts only if PostgreSQL has made sure that every row follows it, so not with `NOT VALID`. A check of a table counts only for its first 80 columns, including those that were dropped since.
 - **One of the most common values**: the column has at most 50 different ones, all of them short, such as countries. They come from the statistics of PostgreSQL. Without statistics, for example for a view, Plotgres reads the column once if that takes less than a second. The list can miss values that are new or rare. Plotgres keeps it for five minutes, only for you, or until somebody refreshes the schema. It never reads a foreign table that was not analyzed.
 
-There are no suggestions for names, emails and other columns with many different values. The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
+There are no suggestions for names, emails and other columns with many different values. A column with few values gets none either in these cases:
+
+- Each value is there fewer than three times on average, as in a small table of names.
+- One of them has more than 60 characters or a line break.
+- It is a number that belongs to a primary, unique or foreign key, or has another type than text, a whole number or `numeric`, such as a date.
+- PostgreSQL has no statistics that cover nearly all rows, and reading the column would take longer than about a second, or means more than 100,000 rows or about 80 MB.
+
+The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
 
 ## Look at a table
 
@@ -92,6 +99,8 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 
 - **Table** adds others. Those that a foreign key connects come first. Tables of [another database](combine-databases.md) have no such keys, so Plotgres suggests them by the names of their columns, and you confirm. If it says that rows are repeated, counts and sums of the first table can be too high: the place where this happens has a warning.
 - **Filter** keeps the rows that fit. A date starts with **is within**, which takes a [period](#periods) such as the last 7 days. For **is**, **is not**, **is any of** and **is none of**, the values that the column has can be chosen, or [those that the schema allows](#values-while-you-write), also if no row has them. Without a value, a filter is left out, and the panel and the result say **Not applied**. If you clear a value to type another one, the rows from before stay until then. Give it a value or remove it before you save, export or continue in SQL. **Between** needs both values.
+- **Or another filter**, in the settings of a filter, adds one that is enough instead: Rome *or* more than 100. Both then count as one. With two filters or more, you also choose whether rows have to match all of them or any of them.
+- **New formula**, at the end of the lists for columns and calculations, [calculates between columns](#calculate-between-columns).
 - **Summarize** counts and calculates, and **For each** says for what: each country, or each month. The first calculation replaces the list of rows.
 - **Show it as**, in a calculation, compares its results: a running total, the change since the period before, a percentage, or a rank. A sentence below says how it treats groups and gaps.
 - **Show every month, also without rows**, in a group by time, adds the months that have none, with 0 for counts and sums. A change turns this on, because it compares only with the month right before, and is empty if that one is missing. It works for hours, days, weeks, quarters and years too. A gap of more than 1,000 of them stays open, so that one wrong date does no harm, and nothing is added if there would be more than a million rows. The result then says **Some periods without rows are missing**.
@@ -108,6 +117,25 @@ The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Con
 A **materialized view** is a table that the database computes from others and refreshes only when it is told to. The schema shows its size and when the database last made statistics about it, which is often, but not always, soon after a refresh. If the view was never filled, it has no data to ask for. Plotgres then says that there is no data yet, and to people who may write SQL also how to fill it.
 
 If a table or a column was renamed or removed, the question says which one is missing. An editor can open it and choose another.
+
+### Calculate between columns
+
+A formula makes a number of others in the same row, such as price × quantity. Choose **New formula** where you add a column, or under **Summarize**, where it is summed up at once. Then choose its values and what is between them. It has a name, and you use it like a column, also in filters.
+
+- **It is worked out from the top to the bottom**, and the panel shows it with parentheses: (price + shipping) × quantity. For another order, make a formula of what comes first, and use it in another one.
+- **Dividing** keeps what is behind the point, also between whole numbers. Dividing by zero gives an empty value.
+- **If a value is missing**, the result is empty. **Count a missing value as 0** changes that for one of them.
+- **To calculate with sums**, such as revenue by the number of orders, save the question that has them, and start another one from it.
+
+### Start from another question
+
+Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the answer of the other one like a table.
+
+- **It follows the other one.** If that one changes, so does what is made from it. If a column that is used gets another name, the question says which one is missing.
+- **Fields of the other question** have their defaults. If one must have a value and has no default, it cannot be used.
+- **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so, also if that list is further below. Remove the limit in the other question to use all rows.
+- **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
+- **Details**, in the menu of a question, has the questions that read it.
 
 ## Parameters
 
@@ -181,10 +209,61 @@ How they work:
 - **People see only what they may see.** A list from a question is there only for people who can open that question, and a list from a column needs access to its connection. This is checked each time. Only someone who may explore a connection can offer its columns.
 - **A list is kept for two minutes** for the person who opened it. **Load again** reads it at once.
 - **Long lists are searched by typing.** 100 values are shown at a time. What is exactly what you typed comes first. If names are shown in place of the values, Enter takes a name that is exactly this or begins with it. A column is searched completely. A search in the result of a question ends after 5,000 values. With **Only values of this list**, a whole value is found behind them too. Without it, type the whole value and use it: its name appears then.
-- **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports, in public links and for [programs](public-api.md). The default always works. If a list is longer than its connection allows, or takes too long, a value that was not found is accepted, and a note says that it could not be checked.
+- **Other values can be typed too**, unless **Only values of this list** is on. Then every other value is refused, also in the address, in exports, in public links and for [programs](public-api.md). Only [dashboards in other sites](embedding.md) take every value, because their visitors would learn from a refusal what is in the list. The default always works. If a list is longer than its connection allows, or takes too long, a value that was not found is accepted, and a note says that it could not be checked.
 - **Somebody without access to where a list comes from** does not get its values. They can type one. With **Only values of this list**, they have only the default, so choose a question that everybody can open who needs the filter.
 - **Narrowed by:** a list can follow another value, such as the cities of the chosen country. Choose which column, or which parameter of the question, has that value. If you choose another country, or type one and leave the field, cities that are not in the list any more are taken away, and a note says so. Then both count together, and Back brings both of them back. What cannot be checked stays, with a note. A question then does not run, and is not exported, until you ask again.
 - **A public link** shows lists only if you allow it when you make the link, because a list shows all of its values.
+
+## Texts on a dashboard
+
+**Add text**, while you edit a dashboard, makes a card with a text. You see below the field what it will look like.
+
+| Write | To get |
+|---|---|
+| `# Sales`, `## Sales`, `### Sales` | Headings, the largest first |
+| `- one` or `* one`, each in its own line | A list |
+| `1. one`, each in its own line | A list with numbers |
+| `**bold**`, `*italic*` | **bold**, *italic* |
+| `` `orders.total` `` | Code, in which nothing else has a meaning |
+| `[our handbook](https://example.com)` | A link. It can begin with `https://`, `http://` or `mailto:` |
+| `[costs](/dashboards/…)` | A link to a page of Plotgres: its address without the part before the first slash |
+| `\*` | The sign itself |
+
+- An empty line begins a new paragraph. Other line breaks stay as you made them. A line below an item belongs to it if it begins with two spaces.
+- Everything else stays as you typed it, also HTML. A link that could do something else than open a page is not a link.
+- Without **Format it**, every sign means only itself. That is how texts are that were written before there was any formatting.
+- The text looks the same through a public link, inside of another site and in a report by email.
+
+## Tabs of a dashboard
+
+Edit a dashboard and choose **Add tab**. The cards that are there go onto the first tab, and you name both. **More for the tab**, beside the names, renames, orders and removes a tab. To move a card, choose the tab in the menu of the card.
+
+- **Only the tab that you look at asks the database.** Another one runs when you open it.
+- **Filters are for all tabs.**
+- The address of the page has the tab, so you can send it to a colleague. The arrow keys go from tab to tab.
+- If you remove a tab, you decide whether its cards go with it. If you remove the last one, its cards stay, on one page.
+- Everybody who may open the dashboard sees the names of its tabs, also if they have no access to the cards there.
+- A report has all tabs, one after the other. A public link has those that show something, and one to a single card has none.
+
+## Copy a dashboard
+
+**Make a copy**, in the menu of a dashboard, saves it once more. The copy belongs to you, and goes into your personal folder unless you choose another one.
+
+- It has the texts, the tabs, the filters and the cards that you can see. A card without access is missing in the copy, and a message says how many are.
+- If a filter does not fit a card any more, because its question changed, the card of the copy says so too.
+- **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one.
+- A private question cannot be on a copy that others see. Copy the questions too, or share it first. If you may not change the question, only sharing it helps.
+- Public links, reports, schedules and alerts stay with the original. Other sites do not show the copy.
+
+## Show a dashboard on a screen on the wall
+
+Choose **Full screen** in the menu of a dashboard, or press F. It has no menus. Escape ends it.
+
+- It refreshes itself as often as **Name and refresh** says, while you edit the dashboard. If that is never, it stays as it is.
+- At the top is from when the numbers are. **If the connection is lost, a refresh fails or the numbers are old, it says so**, and they stay.
+- The filters keep the values that you chose before, and are written there.
+- The screen stays awake if the browser can do that and Plotgres is opened with HTTPS. Otherwise change the settings of the computer.
+- To open it by itself when a computer starts, use its address, `/dashboards/…/screen`, and the full screen or kiosk mode of the browser. Someone has to be signed in, and has to sign in again after 30 days. Where nobody can, use a [public link](sharing.md), which refreshes at most once a minute.
 
 ## Filters of a dashboard
 
@@ -213,27 +292,93 @@ A result ends at 10,000 rows or 50 MB, unless an administrator changed the conne
 
 If a badge says "Rows of an earlier query" or "Rows of earlier values", you changed something after the last run. Run again.
 
+## Tables
+
+**Columns**, above the table of a question that you may change, opens the settings of its columns. They are saved with the question, and hold wherever its table is shown: on dashboards, behind public links and in reports. If the question is shown as a chart, its table keeps them.
+
+- **Move** a column with its arrows, or drag it. **Hide** it with the eye. If the query gets a new column later, that one follows the column which is before it in the query.
+- **Press the name of a column** for the rest: its heading, its width, how its numbers and dates are written, where it leads, and its colours. While the settings are open, a width that you change in the table is saved too. Otherwise it is only on your screen.
+- **Colours** depend on the value. The first rule that is true counts. "Is less than" and its like compare numbers and dates. If you write only a day, the time of a value does not matter. "Contains" does not distinguish capitals, and "Is" does.
+- **The settings belong to the name of a column.** If you change the name in the SQL, the column loses them, and shows if it was hidden. A question without SQL takes care of that. Columns that share a name are one entry in the list, and can only be hidden, all together.
+- **Hiding is not a protection.** Whoever may open the question can still read the column, for example in a CSV file. Visitors with a public link or of another site do not get it, unless a link needs its value. The CSV files of reports do not have it.
+
+A single row with up to 6 numbers is shown as large numbers on a dashboard and in reports. They have the same settings.
+
+### Links in cells
+
+| Leads to | What it does |
+|---|---|
+| The value is an address | A value that starts with `https://` or `http://` becomes a link. Others stay texts |
+| An address with values | You write the address, with columns in it: `https://example.org/orders/{{id}}`. It can also be a page of Plotgres, such as `/questions/…` |
+| A dashboard | Opens another dashboard. Choose which of its filters get a value, and from which column |
+
+- A link can use any column of the row, also a hidden one. So a column can show a name and lead to its number.
+- **You write the protocol and the host yourself.** Values are only possible after them, and are encoded, so that no value can lead to another site.
+- A cell without a value has no link, and neither has one whose link needs a column that is `NULL`.
+- A filter for a date takes the day of a time. A filter for a period cannot be set.
+- If the dashboard is deleted, archived or becomes private, or if one of the filters is deleted, there is no link until you change it. Otherwise it would show more than you meant. A new name of the filter changes nothing.
+- Visitors with a public link or of another site see links to other sites only, because they cannot open anything in Plotgres.
+- With the keyboard, go to the cell. **Open link** is below the table then.
+
 ## Charts
 
 Open **Chart** above the result. Plotgres suggests one from the result: lines over time, bars over names, and a card for a number alone. You choose the type, the axis and the values beside it.
 
 | Type | What it shows |
 |---|---|
-| Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead |
+| Line, area, bar | Values along an axis. Areas and bars can be stacked. Areas with values above and below zero are drawn as lines instead. [Bars and lines](#bars-and-lines-together-and-a-second-axis) can be in one chart |
 | Pie | Parts of a whole. The seven largest and the sum of the others, if there are more than eight |
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
-| Pivot table | The values of one column as rows, and those of another one as columns |
+| Map | [Places](#maps) as points, lines or areas |
+| Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
 
-The table button above a chart shows the rows behind it.
+The table button above a chart shows the rows behind it, with the [settings of the table](#tables). A column that is hidden there stays hidden, also if the chart draws it.
 
-- **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes.
+- **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes, or a goal.
 - **A period that is not over yet** has a dashed line or a pale bar, and is named: “593 so far in Dec 2026, which is not over yet. Nov 2026: 812”. It begins and ends in the time zone of the connection. Plotgres knows the periods of the builder. In SQL it takes dates for periods if all are the start of a month, for example, and follow each other.
 - **Several rows for one point** make a line run up and down between them. The chart then says so, and offers to group by the column that tells them apart.
 - **More than 2,000 points** can be a solid block. If there are also more than fit on the screen, the line shows averages of neighbours, and a note says so and suggests to summarize them, for example for each week. Other lines in the same chart keep their peaks.
 - **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
 - **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
 - **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing.
+
+### Maps
+
+A result with places becomes a map. Plotgres suggests one if it finds:
+
+- a column of the type `geometry` or `geography` of PostGIS, with points, lines or areas
+- two columns with numbers called `latitude` and `longitude`, or `lat` and `lng`, also `store_lat` and `store_lng`. This needs no PostGIS
+- GeoJSON in a `jsonb`, `json` or `text` column
+
+A text column with encoded polylines, as many route planners return them, works too. Plotgres suggests it if the column is called `polyline` or `route`, for example. Otherwise choose it under **Places**. The lines need five decimals, which is the usual form.
+
+```sql
+SELECT name, kind, revenue, place FROM stores
+```
+
+- **Colour by** gives each name a colour. More than eight names share a grey. Numbers get a scale of five blues, with about as many places in each. A number that names something, such as a year, counts as a name.
+- **Size by** makes the area of a point follow a number, and the width of a line.
+- **Shown of a place** is what people read when they click on one. With a [public link](sharing.md), visitors get these columns and no others.
+- **With the keyboard**, go to the map with Tab. The arrow keys move it, plus and minus zoom. The arrow button goes through the places one by one. The table button shows all rows, with places in words.
+- **The wheel zooms** after a click on the map. Before, it scrolls the page. On a phone, two fingers move the map.
+- **What is missing is said below the map**: rows without a place, places outside of the Earth, and what is above the limits of 20,000 places and 300,000 points. If a row has several points, each counts as a place.
+- **Shapes with more than 200 points are simplified**, so that they look the same as long as the whole shape is on the screen. Closer than that, small bends are missing.
+
+PostGIS converts every place to longitude and latitude, whichever reference system it has. If a place has none, only you can know where it is, so it is not drawn. Say it in the query, for example `ST_SetSRID(place, 28992)`.
+
+**If places are not converted**, the map says so, and a table shows “Place that was not converted”. The rows are all there. Usually the user of the connection lacks a right, which the owner of the database can give. Here PostGIS is in the schema `public`:
+
+```sql
+GRANT USAGE ON SCHEMA public TO plotgres_reader;
+GRANT SELECT ON public.spatial_ref_sys TO plotgres_reader;
+```
+
+Otherwise the search path of this user names another schema before `pg_catalog`, the table `spatial_ref_sys` does not have the reference system, or one of the places is far outside of the area of its own. PostGIS then fails for all of them. If it does so after the first 2 MiB of a result, the query fails. Leave such places out, or return them with `ST_AsEWKT(place)`.
+
+In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. The files that a report attaches have GeoJSON, with large shapes simplified. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
+
+Below the places are coastlines and borders, which show a country but no city. An administrator can add [a map with streets](configuration.md#maps).
 
 ### Group by a column
 
@@ -250,6 +395,29 @@ FROM orders GROUP BY month, country ORDER BY month
 - **The order** of names is that of the query. If the groups have them in different orders, dates and numbers go upwards, or downwards if the query has them so.
 - **A group without a row** leaves a gap in a line. It is not zero, because only the query knows that.
 
+### Bars and lines together, and a second axis
+
+If a bar chart has several values, **Lines and second axis** draws some of them as lines over the bars. In charts of lines or areas, **Second axis** is there too.
+
+The axis on the right is for another unit, such as a percentage beside euros. It has its own title, and its own way to write numbers. The legend says which series belongs to it. If there are lines on both axes, those on the right are dotted.
+
+**Two axes can mislead.** Where two lines meet or cross says nothing, because it depends on the scales. That one line is steeper than the other says nothing either. So both axes have zero, at the same height, and the settings tell you if both have the same unit: then one axis is better. If you want to compare how two things change, two charts below each other are more honest.
+
+In a bar chart, the right axis is only for lines. With **Group by**, there is one axis, and all groups are drawn in the same way.
+
+### Goals and limits
+
+**Goals and limits** adds up to four dashed lines with a name. Each has a number that is the same everywhere, or takes its numbers from a column of the result, for a goal that differs from month to month:
+
+```sql
+SELECT month, revenue, target FROM revenue_with_targets ORDER BY month
+```
+
+- **The axis is always long enough** for a goal, also if you fixed its ends.
+- **The table of the chart** has a column for each goal, and an email with the chart says the number.
+- **With groups**, all rows of a place need the same goal. Where they differ, it is left out, and a note says so.
+- **A new alert** offers the goals of the chart as its limits. It copies the number: if you change the goal later, the alert stays as it is.
+
 ### Totals and incomplete results
 
 Sums, averages and totals are exact, also for numbers with more digits than a browser can calculate with. The total of averages is the average of all rows. An average has up to four digits more than the values, unless you choose **Decimals**.
@@ -261,7 +429,7 @@ If the result ended at a limit, a badge says so. Values that were combined can t
 What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. In a table of results the numbers follow the language too, and everything else is the text of PostgreSQL, except for what the builder made: `ordered_at_month` has the heading “Month of ordered at”, and a month is “Jan 2025”. Charts, alerts and reports say the same. What is copied, exported and used in the conditions of alerts keeps the real name and the whole date. Point at a heading, or open a cell, to see them.
 
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
-- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside.
+- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside. They are those of the axis on the left. An axis on the right follows them: zero and the lines behind the chart stay the same for both. Then an end that you fixed has its number only if there is room beside the next line. If the ends leave out zero, or leave no room for values of the right axis below or above it, each axis has its own scale.
 - **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
 ## Schedules
@@ -322,7 +490,7 @@ Alerts from before this choice, up to version 0.2.0, go on reading the first row
 ### What else to know
 
 - **If Plotgres cannot tell**, the check has failed, and is never counted as normal. This happens if the value is `NULL` or a text, if there is no row or no such column, or if the question fails and the alert looks for something else. It also happens if the query did not run because of Plotgres, for example because of its limits, a parameter without a default, or a question [without SQL](#questions-without-sql) whose columns are gone. That is not "the question fails". Use `coalesce(…, 0)` in the query if `NULL` means zero to you, and `::numeric` for numbers that are stored as text.
-- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack) that an administrator allows. Without recipients, the alert only shows its state in the list.
+- **Messages.** Recipients are told once when the condition is met, at every check, or again after a pause. They are also told when an alert cannot be checked, and once when all is normal again. A recipient whom you add while the condition is met is told at the next check. They go to email addresses, which needs [a mail server](configuration.md#email), and to the [channels of Slack](configuration.md#slack), the [channels of Microsoft Teams](configuration.md#microsoft-teams) and the [webhooks](configuration.md#webhooks) that an administrator allows. Without recipients, the alert only shows its state in the list.
 - **If a message cannot be sent**, the recipient is told again at a later check that still needs attention, at most once a day.
 - **At most 200 messages a day** come from all alerts of a person together. Those above that are not sent. The alert and its history say so, and the recipients are told once there is room.
 - **Recipients may have no access to Plotgres.** A message has the name of the alert, your name and a link, so do not write a secret into the name. The name of the question, the condition and the value with the date of its row are in it only if you choose them.
@@ -337,11 +505,11 @@ Only you and administrators see your alerts. Administrators see all of them unde
 
 ## Reports
 
-A report sends a dashboard to people regularly, by email or to Slack. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
+A report sends a dashboard to people regularly, by email, to Slack or Microsoft Teams, or to a webhook. Everyone who may open a dashboard can make one: choose **Reports** in its menu. All your reports are under **Reports** in the navigation.
 
 - **Filters.** A new report begins with the values that are on the screen. A field that you leave empty has the default of the dashboard, as it is on the day of the report. If a filter with a value is removed from the dashboard later, nothing is sent until you save the report again.
 - **When.** Every hour, every day, on chosen days or every month, at a time in a time zone.
-- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and [channels of Slack](configuration.md#slack) that an administrator allows. Each one gets a message of their own.
+- **To whom.** Up to 10 recipients: email addresses, which need [a mail server](configuration.md#email), and the [channels of Slack](configuration.md#slack), [channels of Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks) that an administrator allows. Each one gets a message of their own.
 - **Recipients may have no access to Plotgres**, and see everything that is in the report. **Preview** shows the email before you save, and **Send a test to me** sends it to your own address.
 
 **What is in an email:**
@@ -356,7 +524,9 @@ A report sends a dashboard to people regularly, by email or to Slack. Everyone w
 
 - A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).
-- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files.
+- **Tables have [their settings](#tables)**: the order and the headings of the columns, their formats, links and colours. A width does not matter there. Hidden columns are neither in the table nor in the file.
+- Slack gets the numbers, 10 rows and 5 columns of tables, and a link, but no files. Microsoft Teams gets the same with 4 columns.
+- A [webhook](webhooks.md) gets what the email shows, as data and without files.
 - **Cards that could not be included** keep their place and say why. The history has more details for you. If a database was not available, the report is tried again for about 15 minutes before it goes out without the card.
 - A report runs at most 30 questions, for 5 minutes together.
 - Each instance of Plotgres makes one report at a time, and people take turns. If the next time comes before a report could be made, or you change its schedule before, the history has it as **Missed**, with the reason.
@@ -373,7 +543,7 @@ Only you and administrators see your reports. Administrators see all of them und
 
 ## Share a dashboard
 
-**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md).
+**Share**, above a dashboard, has the address for people with an account. If an administrator allows it, you can also make a public link for everybody else, and show the dashboard inside of another site. See [Share a dashboard](sharing.md). Another site can also show each of its visitors [only their own rows](embedding.md).
 
 ## Export as CSV
 
@@ -383,6 +553,23 @@ Only you and administrators see your reports. Administrators see all of them und
 - **Look at the last row.** If it starts with `INCOMPLETE:`, the export reached a limit and rows are missing. If an export fails, you get an error, and normally no file.
 - `NULL` is an empty field. An empty text is `""`. In a file with a single column, both are `""`.
 - **Formulas.** A text that a spreadsheet would run as a formula gets a `'` in front. This is safe only if the spreadsheet separates the fields at commas. In some countries it separates them at semicolons. Then the second half of a text such as `a;=1+1` can become a cell of its own, and a formula. If other people can write into the data, do not open the file with a double click. Import it, and choose the comma as the only separator.
+
+## Export to Excel
+
+**Export to Excel**, beside it, makes a workbook with the same limits. It looks as the table on your screen: hidden columns are missing, and the others have their order, headings, widths and formats. For every column under its own name, export as CSV.
+
+- **Numbers, dates, times and booleans are real ones**, so you can calculate and sort. Money, durations and everything else are texts. `NULL` is an empty cell.
+- **A text never becomes a formula**, also not when somebody edits its cell.
+- Links and colours are not in the file. A short format such as 1.2M becomes the whole number.
+
+Excel cannot keep everything that PostgreSQL has. If a file has something of this, a sheet **Notes** says so:
+
+- **Long numbers.** Excel keeps 15 digits. A longer whole number, such as an identifier, stays a text with all its digits, and sums leave it out. A number with more digits after the point is rounded.
+- **Dates** before March 1900 and after the year 9999 are texts, and so is `infinity`.
+- **Time zones.** Excel has none. Times are those of a clock in the time zone of the connection. Fractions below a millisecond can get lost.
+- **More than 1,048,575 rows** go on in another sheet.
+- **A text** with more than 32,767 characters is cut.
+- **Many formats.** If more than 150 different ones have a text before or after the number, such as `€`, the columns after these show only the number.
 
 ## Query plans
 

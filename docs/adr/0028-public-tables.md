@@ -86,6 +86,8 @@ It is found out when somebody looks, and kept in memory: by the connection with 
 
 The mark is there while somebody without an account can see something of the table: a link that works, to a whole dashboard or to one card, whose question is neither private nor in the archive, on a connection that is open to links, with the access that the maker has now. This is what `access.ValidLink`, the levels of a visitor and `library.MaySee` say, and nothing else decides it. It never waits for a click or a filter.
 
+**A dashboard inside of another site** ([ADR 40](0040-signed-embedding.md)) is found in the same way, by `sharing.embedsOn`, and has words and a mark of its own: people without an account see something of the table, but only the rows for a value that the other site signed. If a public link shows the table too, the mark is that of the link. If a public link only may show it, the question mark stays beside that of the other site, and a question that only another site shows is never called a public link.
+
 **All connections to one database count together.** Often there is one with more rights and one with less. A question on either reads the same tables, so both have the mark. They are the same if host, port and name of the database are. The tree of one never names a table that only the other can read, nor a question that the person cannot see. Two names of one host are not recognised.
 
 **A link that stands still is no mark, and is named in the details**: when an administrator turned public links off, when a connection is closed to them, or when the maker lost the access. Nobody can see anything then, and a mark that is also there when nothing is public soon means nothing. But the table is public again as soon as that ends, without anybody making a link, so the details say which links that would be. A link that ended for good is not named.
@@ -112,7 +114,7 @@ Columns are not named. PostgreSQL does not tell them after parsing, so they woul
 - One function of the customer in one public question gives every other table of the connection a question mark. That is true, and the summary above the tree names the question.
 - A view that changes in the database is noticed after 5 minutes, on an open page after up to 10, or when the schema is read again.
 - Answers that visitors share in memory live for one minute, and those of lists for two. After a view changed, they can have rows of a table without a mark for that time. So can a page that somebody left open.
-- A list that accepts no other values tells a visitor whether a value is in it, also if the link shows no lists ([ADR 26](0026-filters-and-parameters.md)). Its table has no mark for that: nobody can read it, only try values one at a time.
+- A list that the link does not show has no mark, and visitors learn nothing of it, also not whether a value is in it ([ADR 43](0043-lists-that-a-link-does-not-show.md)).
 - Somebody who can create functions in the database can call one like a function of a trusted extension, but not make it a part of that extension.
 - A new version of PostgreSQL can bring another function that reads a table by its name. `readingFunctions` in `internal/catalog/reads.go` has them.
 - If `pg_locks` is not readable for a role, everything is unknown.

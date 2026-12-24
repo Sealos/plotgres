@@ -30,6 +30,8 @@ on:
       - web/**
       - website/**
 
+  workflow_dispatch: # The benchmark starts it when there are new results, see benchmark.yml.
+
 permissions:
   contents: read
 
@@ -78,6 +80,8 @@ jobs:
           go-version-file: go.mod
       - if: steps.demo.outputs.build == 'true'
         run: make demo
+      - if: github.ref == 'refs/heads/master'
+        run: scripts/show-benchmark.sh
       - run: make site-check
       - if: steps.demo.outputs.build == 'true'
         run: |
@@ -93,12 +97,12 @@ jobs:
           path: e2e/test-results/demo
           retention-days: 7
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         with:
           path: website/dist
 
   publish:
-    if: github.repository == 'Sealos/plotgres' && github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.repository == 'Sealos/plotgres' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

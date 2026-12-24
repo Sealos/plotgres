@@ -24,9 +24,11 @@ import (
 	"github.com/Sealos/plotgres/internal/email"
 	"github.com/Sealos/plotgres/internal/foreign"
 	"github.com/Sealos/plotgres/internal/groups"
+	"github.com/Sealos/plotgres/internal/importing"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/mcp"
+	"github.com/Sealos/plotgres/internal/oauth"
 	"github.com/Sealos/plotgres/internal/openid"
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/publicapi"
@@ -43,6 +45,7 @@ import (
 	"github.com/Sealos/plotgres/internal/slack"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/tokens"
+	"github.com/Sealos/plotgres/internal/webhooks"
 )
 
 const bytesPerMegabyte = 1_000_000
@@ -67,6 +70,7 @@ type modules struct {
 	calendars      *calendar.Source
 	email          *email.Service
 	slack          *slack.Service
+	webhooks       *webhooks.Service
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
 	alerts         *alerts.Service
@@ -75,6 +79,8 @@ type modules struct {
 	tokens         *tokens.Service
 	publicAPI      *publicapi.Service
 	mcp            *mcp.Service
+	importing      *importing.Service
+	maps           config.Maps
 }
 
 // kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
@@ -144,22 +150,26 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	var sender *email.Sender
 	workspace := slack.New(db, logger, keys, cfg.PublicOrigin, cfg.Slack)
-	channels := []delivery.Channel{workspace}
+	addresses := webhooks.New(db, logger, keys, cfg.PublicOrigin, dialer, cfg.TeamsWebhooks, cfg.Webhooks)
+	channels := append([]delivery.Channel{workspace}, addresses.Channels()...)
 	if cfg.SMTP != nil {
 		sender = email.NewSender(*cfg.SMTP, cfg.PublicOrigin)
 		channels = append(channels, sender)
 	}
 	outbox := delivery.New(db, logger, channels...)
 	authentication := auth.New(db, logger, cfg.PublicOrigin, outbox, auth.Methods{
+		Keys: keys, RequireSecondFactor: cfg.SignIn.RequireSecondFactor,
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
 	workspace.UseRecheck(authentication.Recheck)
+	addresses.UseRecheck(authentication.Recheck)
 	calendars := &calendar.Source{}
 	stored := results.New(db, logger, authentication.Recheck, keys, results.Limits{
 		Bytes: int64(cfg.ResultMegabytes) * bytesPerMegabyte, TotalBytes: int64(cfg.ResultTotalMegabytes) * bytesPerMegabyte,
 		Schedules: cfg.SchedulesPerUser,
 	}, calendars)
 	m := &modules{
+		maps:           cfg.Maps,
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
 		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
@@ -173,9 +183,10 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows),
 				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention()})...),
-		email:  email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
-		slack:  workspace,
-		outbox: outbox,
+		email:    email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
+		slack:    workspace,
+		webhooks: addresses,
+		outbox:   outbox,
 	}
 	m.library = library.New(db, logger, authentication.Recheck, func(kind string) access.Level { return questions.Kind(kind).Editing() }, kept{stored})
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
@@ -186,10 +197,13 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
-	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, cfg.Sharing)
-	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API)
+	proof := access.NewProof(authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff)
+	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, keys, proof, cfg.Sharing)
+	m.tokens = tokens.New(db, logger, authentication.Recheck, proof, !cfg.SignIn.PasswordsOff, cfg.API,
+		oauth.Site{Origin: cfg.PublicOrigin, MCPPath: mcp.Path}, authentication.ReadPublicForm)
 	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
-	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
+	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
+	m.importing = importing.New(db, logger, authentication.Recheck, dialer.Dial, m.connections, m.questions, m.dashboards)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
 	m.jobs.KeepToHalf(m.alerts.Name())
@@ -199,8 +213,8 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
-		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.outbox.Routes(), m.sharing.Routes(),
-		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes())
+		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
+		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

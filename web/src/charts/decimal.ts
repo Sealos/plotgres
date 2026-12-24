@@ -1,5 +1,6 @@
 import type { Value } from "../results/resultSet";
-import type { ChartSpec, ChartType } from "./model";
+import { type ChartType, kindOf } from "./kinds";
+import type { ChartSpec } from "./model";
 
 /**
  * An exact number: `digits` divided by ten to the power of `scale`. PostgreSQL has numbers
@@ -100,7 +101,7 @@ export function compareNumbers(a: string, b: string): number {
 export type Combine = "none" | "sum" | "average" | "min" | "max";
 
 /** Rows add up in a pivot table. A chart shows what it gets, so two rows for one place may be a mistake. */
-export const defaultCombine = (type: ChartType): Combine => (type === "pivot" ? "sum" : "none");
+export const defaultCombine = (type: ChartType): Combine => (kindOf(type).combines === "always" ? "sum" : "none");
 export const combineOf = ({ type, combine }: Pick<ChartSpec, "type" | "combine">): Combine => combine ?? defaultCombine(type);
 
 /**

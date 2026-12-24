@@ -3,43 +3,33 @@ import { useEffect, useRef, useState } from "react";
 import { toFormErrors } from "../api/failures";
 import type { AccessLevel, ConnectionSummary } from "../api/types";
 import { accessNames } from "../connections/access";
+import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
 import { type Role } from "../shell/navigation";
 import { CopyField } from "../sharing/CopyField";
-import { Button, Checkbox, Form, type FormErrors, FormFields, PasswordField, requireFields, Select, textOf, TextField } from "../ui";
+import { Button, Checkbox, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField } from "../ui";
 import { McpConnection } from "./McpConnection";
 import styles from "./tokens.module.css";
 import { type CreatedToken, endsWithin, type Scope, scopes, usualEnd } from "./types";
 
-const fieldOf = { invalid_name: "name", invalid_scopes: "scopes", invalid_expires_in_days: "expires", wrong_password: "password" };
+const fieldOf = { invalid_name: "name", invalid_scopes: "scopes", invalid_expires_in_days: "expires", ...proofErrorFields };
 
-const chosenScopes = (values: FormData): Scope[] => scopes.map(({ value }) => value).filter((scope) => values.has(scope));
+export const chosenScopes = (values: FormData): Scope[] => scopes.map(({ value }) => value).filter((scope) => values.has(scope));
 
-function validate(values: FormData) {
-  const problems = requireFields(values, { name: "Enter a name.", ...(values.has("password") ? { password: "Enter your password." } : {}) });
+export function validateToken(values: FormData) {
+  const problems = requireFields(values, { ...(values.has("name") ? { name: "Enter a name." } : {}), ...proofRequired(values) });
   return chosenScopes(values).length === 0 ? { ...problems, scopes: "Choose what the token may be used for." } : problems;
 }
 
-/** What it may be used for. Nothing more than reading is chosen at first. Without any choice, Form says so at the top. */
-function ScopeFields({ role, service = false }: { role: Role; service?: boolean }) {
+/** What it may be used for, at most what is offered. Nothing more than reading is chosen at first. Without any choice, Form says so at the top. */
+export function ScopeFields({ role, service = false, offered }: { role: Role; service?: boolean; offered?: readonly string[] }) {
   return (
     <fieldset className={styles.scopes}>
       <legend>What it may be used for</legend>
-      {scopes.filter(({ forViewers, onlyForPeople }) => (forViewers || role !== "viewer") && !(service && onlyForPeople)).map(({ value, label, hint }) => (
+      {scopes.filter(({ value, forViewers, onlyForPeople }) => (offered?.includes(value) ?? true) && (forViewers || role !== "viewer") && !(service && onlyForPeople)).map(({ value, label, hint }) => (
         <Checkbox key={value} name={value} label={label} hint={hint} defaultChecked={value === "library:read"} />
       ))}
     </fieldset>
-  );
-}
-
-/** So that nobody can make a token at an open browser. */
-function OwnPassword() {
-  const { user } = useSession();
-  return (
-    <>
-      <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-      <PasswordField name="password" label="Your password in Plotgres" autoComplete="current-password" />
-    </>
   );
 }
 
@@ -47,11 +37,13 @@ interface NewTokenProps {
   path: string;
   maxDays: number;
   needsPassword: boolean;
+  /** Whether it also needs one of the second factor. */
+  needsCode: boolean;
   onCreated: (created: CreatedToken) => void;
 }
 
 /** A token with the access of the person. */
-export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: NewTokenProps) {
+export function NewPersonalToken({ path, maxDays, needsPassword, needsCode, onCreated }: NewTokenProps) {
   const { api, user } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -63,7 +55,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: Ne
         method: "POST",
         body: {
           name: textOf(values, "name"), scopes: chosenScopes(values), expires_in_days: Number(textOf(values, "expires")),
-          ...(needsPassword ? { password: textOf(values, "password") } : {}),
+          ...proofOf(values),
         },
       }));
     } catch (error) {
@@ -73,7 +65,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: Ne
   }
 
   return (
-    <Form pending={pending} errors={errors} validate={validate} onSubmit={(values) => { void create(values); }}>
+    <Form pending={pending} errors={errors} validate={validateToken} onSubmit={(values) => { void create(values); }}>
       <p>
         A program with this token can do what you choose here, with your access at that time, and never more than you. It does not work for your account, users or settings.
       </p>
@@ -81,7 +73,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: Ne
         <TextField name="name" label="Name" hint="Where you use it, such as Nightly export. It is in the history of its queries." maxLength={100} data-autofocus />
         <ScopeFields role={user.role} />
         <Select name="expires" label="It expires" defaultValue={usualEnd(maxDays)} options={endsWithin(maxDays)} />
-        {needsPassword && <OwnPassword />}
+        {needsPassword && <OwnProof needsCode={needsCode} />}
       </FormFields>
       <div><Button type="submit" variant="primary" pending={pending}>Create token</Button></div>
     </Form>
@@ -91,7 +83,7 @@ export function NewPersonalToken({ path, maxDays, needsPassword, onCreated }: Ne
 const levels: Record<"editor" | "viewer", readonly AccessLevel[]> = { editor: ["none", "view", "explore", "sql"], viewer: ["none", "view"] };
 
 /** A token that belongs to nobody, with a role and access levels of its own. */
-export function NewServiceToken({ path, maxDays, needsPassword, connections, onCreated }: NewTokenProps & { connections: readonly ConnectionSummary[] }) {
+export function NewServiceToken({ path, maxDays, needsPassword, needsCode, connections, onCreated }: NewTokenProps & { connections: readonly ConnectionSummary[] }) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -107,7 +99,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
           grants: connections
             .map(({ id }) => ({ connection_id: id, access: textOf(values, `access-${id}`) }))
             .filter(({ access }) => access !== "none"),
-          ...(needsPassword ? { password: textOf(values, "password") } : {}),
+          ...proofOf(values),
         },
       }));
     } catch (error) {
@@ -117,7 +109,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
   }
 
   return (
-    <Form pending={pending} errors={errors} validate={validate} onSubmit={(values) => { void create(values); }}>
+    <Form pending={pending} errors={errors} validate={validateToken} onSubmit={(values) => { void create(values); }}>
       <p>For a program that belongs to nobody. It goes on when the person who made it leaves, and sees nothing that is private to someone.</p>
       <FormFields saving={pending}>
         <TextField name="name" label="Name" hint="What uses it, such as Data warehouse. It is in the history of its queries." maxLength={100} data-autofocus />
@@ -138,7 +130,7 @@ export function NewServiceToken({ path, maxDays, needsPassword, connections, onC
           ))}
         </div>
         {connections.length === 0 && <p className={styles.muted}>There are no connections yet, so it cannot read any data.</p>}
-        {needsPassword && <OwnPassword />}
+        {needsPassword && <OwnProof needsCode={needsCode} />}
       </FormFields>
       <div><Button type="submit" variant="primary" pending={pending}>Create token</Button></div>
     </Form>
@@ -165,7 +157,7 @@ export function NewestToken({ created: { token, secret }, mcp, onDone }: { creat
         />
       </div>
       <p>Programs send it in the header <code>Authorization: Bearer</code> to addresses below <code>{origin}/api/v1</code>.</p>
-      {mcp && <McpConnection titled secret={secret} />}
+      {mcp && <McpConnection titled secret={secret} hosts={[]} />}
       <div><Button onClick={onDone}>Done</Button></div>
     </>
   );

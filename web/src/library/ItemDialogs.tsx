@@ -10,10 +10,12 @@ import { noteFolder, personalFolder } from "../app/folders";
 import type { ItemAction } from "../app/ItemActions";
 import { useFolders, useLibrary, withoutQuestion } from "../app/library";
 import { type Chosen, kindOf, nameOf, referTo, useMove, useReloadLibrary } from "../app/moving";
+import { ListNote } from "../app/ListNote";
 import { ResourceView } from "../app/ResourceView";
 import { dashboardDraftName } from "../dashboards/draft";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
+import { CopyForm } from "./CopyForm";
 import { Details } from "./Details";
 import { Button, Checkbox, Dialog, Form, type FormErrors, LoadingState, Select, useToast } from "../ui";
 
@@ -31,6 +33,7 @@ export function ItemDialogs({ action, items, open, onChanged, onClose }: ItemDia
   const [first] = items;
   return (
     <>
+      <Dialog open={open && action === "copy"} title={`Copy ${nameOf(items)}`} onClose={onClose}>{first !== undefined && <CopyForm item={first} onClose={onClose} />}</Dialog>
       <Dialog open={open && action === "move"} title={`Move ${nameOf(items)}`} onClose={onClose}><MoveForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
       <Dialog open={open && action === "transfer"} title={`Give ${nameOf(items)} to someone else`} onClose={onClose}><TransferForm items={items} onChanged={onChanged} onClose={onClose} /></Dialog>
       <Dialog open={open && action === "details"} title={nameOf(items)} onClose={onClose}>{first !== undefined && <Details item={first} onClose={onClose} />}</Dialog>
@@ -125,6 +128,7 @@ interface TransferPreview {
   reports: readonly Named[];
   alerts: readonly Named[];
   public_links: number;
+  embeds?: number;
 }
 
 const nothing: TransferPreview = { moved: [], copied: [], reports: [], alerts: [], public_links: 0 };
@@ -170,11 +174,12 @@ function GoesAlong({ preview, error, retry }: ReturnType<typeof useTransferPrevi
   if (preview === undefined) {
     return <LoadingState>Looking for what goes along</LoadingState>;
   }
-  const { moved, copied, reports, alerts, public_links: links } = preview;
+  const { moved, copied, reports, alerts, public_links: links, embeds = 0 } = preview;
   const staying = [
     ...(reports.length > 0 ? [`reports (${namesOf(reports)})`] : []),
     ...(alerts.length > 0 ? [`alerts (${namesOf(alerts)})`] : []),
     ...(links > 0 ? [links === 1 ? "1 public link" : `${String(links)} public links`] : []),
+    ...(embeds > 0 ? ["what other sites show"] : []),
   ];
   return (
     <>
@@ -259,6 +264,7 @@ function ArchiveItems({ items, open, onChanged, onClose }: Omit<ItemDialogsProps
       }}
     >
       <ArchiveNote questions={questions.length} dashboards={items.length - questions.length} />
+      {open && <ListNote questions={questions} />}
     </DeleteDialog>
   );
 }

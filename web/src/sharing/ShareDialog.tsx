@@ -12,6 +12,7 @@ import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFie
 import { Audience } from "./Audience";
 import { CopyField } from "./CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
+import { EmbedSection } from "./EmbedSection";
 import { LinkTable } from "./LinkTable";
 import styles from "./sharing.module.css";
 import { isUnanswered, ShownTables, type ShownTablesAnswer } from "./ShownTables";
@@ -63,6 +64,12 @@ export function ShareDialog({ open, dashboard, sharing, onClose }: ShareDialogPr
           )}
         </section>
       )}
+      {sharing !== undefined && !inDemo && open && (
+        <section className={styles.section} aria-labelledby="share-embed">
+          <h3 id="share-embed">People who sign in at another site</h3>
+          <EmbedSection dashboard={dashboard} onChanged={sharing.reload} />
+        </section>
+      )}
     </Dialog>
   );
 }
@@ -94,7 +101,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
       )}
       {sharing.private && <p>This dashboard is in a personal folder, so nobody can open it with a public link. Move it to a folder of the team first.</p>}
       {enabled && !sharing.private && (created === undefined
-        ? <NewLink dashboard={dashboard} onCreated={(link) => { onCreated(link); onChanged(); }} />
+        ? <NewLink dashboard={dashboard} sharing={sharing} onCreated={(link) => { onCreated(link); onChanged(); }} />
         : (
           <NewestLink
             key={created.link.id}
@@ -117,7 +124,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
           }}
         />
       )}
-      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They and administrators can withdraw it.</p>}
+      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They, the owner of the dashboard and administrators can withdraw it.</p>}
     </>
   );
 }
@@ -149,7 +156,7 @@ function useTablesToShow(dashboardId: string, shown: { card: string | undefined;
   return { tables, isKnown, isWaiting: tables.loading && answer === undefined && !isLate };
 }
 
-function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (created: CreatedLink) => void }) {
+function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; sharing: DashboardSharing; onCreated: (created: CreatedLink) => void }) {
   const { api } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
@@ -163,6 +170,13 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
     setAsked(undefined); // The answer came meanwhile, and is to be read first.
   }
   const cards = dashboard.cards.filter(({ kind, status }) => kind === "question" && status === "ready");
+  const cardName = (id: string) => {
+    const card = cards.find((other) => other.id === id);
+    return card && nameOf(card);
+  };
+  const fixed = sharing.fixed_filters.filter((filter) => (filter.card_id ?? "") === chosen && (filter.with_lists || !showsLists)).map(({ name }) => name);
+  const blocked = sharing.blocked_cards.filter((card) => (chosen === "" || card.card_id === chosen) && (card.with_lists || !showsLists))
+    .map(({ card_id: id }) => cardName(id) ?? "one card");
 
   async function create(values: FormData) {
     const [card, days] = [textOf(values, "card"), textOf(values, "expires")];
@@ -195,8 +209,8 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
         change the filters. The link runs with your access and stops when you lose it, and while the dashboard is private or in the archive.
       </p>
       <p>
-        <strong>All columns of a table can be read</strong>, so leave out of its question what is not for everybody. Of a chart, a key figure or
-        a pivot table, only the columns that it draws can be read.
+        <strong>All columns of a table that are not hidden can be read</strong>, and a hidden one too if a visible link needs its value. Leave out of
+        the question what must never be public. Of a chart, a key figure or a pivot table, only the columns that it draws can be read.
       </p>
       <FormFields saving={pending}>
         <div className={styles.choices}>
@@ -209,17 +223,26 @@ function NewLink({ dashboard, onCreated }: { dashboard: Dashboard; onCreated: (c
             checked={showsLists}
             onChange={({ target }) => { setShowsLists(target.checked); }}
             label="Visitors may see the lists of the filters"
-            hint="A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value."
+            hint="A list shows all of its values, also those that no card shows, such as the names of all customers. Without it, visitors type a value, except where only the values of a list are accepted."
           />
         )}
       </FormFields>
+      {fixed.length > 0 && (
+        <p>
+          <strong>Visitors cannot change {fixed.length === 1 ? "this filter" : "these filters"}: {fixed.join(", ")}.</strong> {fixed.length === 1 ? "It takes" : "They take"} only
+          the values of a list that the link does not show, so {fixed.length === 1 ? "it stays" : "they stay"} as the dashboard has {fixed.length === 1 ? "it" : "them"}.
+        </p>
+      )}
+      {blocked.length > 0 && (
+        <p>
+          <strong>Visitors never see the data of {blocked.join(", ")}.</strong> {blocked.length === 1 ? "This card needs" : "These cards need"} a value for a filter
+          that visitors cannot change and that has no default. Give the filter a default first.
+        </p>
+      )}
       <ShownTables
         resource={tables}
         {...shown}
-        cardName={(id) => {
-          const card = cards.find((other) => other.id === id);
-          return card && nameOf(card);
-        }}
+        cardName={cardName}
       >
         {`The link uses these tables. People see of them what the cards${showsLists ? " and the lists" : ""} show:`}
       </ShownTables>

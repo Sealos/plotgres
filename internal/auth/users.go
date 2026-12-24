@@ -36,7 +36,8 @@ const (
 		"role_by_hand, role_held, group_account, " +
 		"ARRAY (SELECT h.issuer FROM plotgres.role_holds h JOIN plotgres.group_mappings m ON m.id = h.mapping_id WHERE h.user_id = users.id AND m.provider = users.role_held " +
 		"UNION SELECT i.issuer FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id JOIN plotgres.group_mappings m ON m.id = g.mapping_id " +
-		"WHERE i.user_id = users.id AND m.role IS NOT NULL AND m.provider = users.role_held)"
+		"WHERE i.user_id = users.id AND m.role IS NOT NULL AND m.provider = users.role_held), " +
+		"EXISTS (SELECT FROM plotgres.second_factors f WHERE f.user_id = users.id)"
 )
 
 type userBody struct {
@@ -68,6 +69,8 @@ type userBody struct {
 	GroupAccount *string      `json:"group_account"`
 	// HeldIssuers are the issuers that would have to confirm RoleHeld.
 	HeldIssuers []string `json:"-"`
+	// HasSecondFactor is whether a sign-in with the password also needs a code.
+	HasSecondFactor bool `json:"has_second_factor"`
 	// RoleHeldForGood is whether RoleHeld is a provider that cannot do that any more, so that no sign-in ends it:
 	// its groups are not read, or it has another issuer now.
 	RoleHeldForGood bool `json:"role_held_for_good" db:"-"`

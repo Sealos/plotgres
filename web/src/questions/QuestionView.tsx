@@ -7,13 +7,13 @@ import type { Question, QuestionSchedule } from "../api/types";
 import { useResource } from "../api/useResource";
 import { MissingValues } from "../editor/MissingValues";
 import { ParameterInputs } from "../editor/Parameters";
-import { takesTyped, useSettling } from "../editor/settling";
+import { useSettling } from "../editor/settling";
 import { SettlingContext } from "../editor/settlingContext";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
 import { listsOfQuestion } from "../lists/load";
 import { useSession } from "../session/session";
 import { answerFor, type Asked, outdatedBy } from "../runs/answer";
-import { savedExport, savedRun } from "../runs/run";
+import { exportAs, type FileFormat, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
 import { schedulePath } from "../schedules/ScheduleDialog";
@@ -27,6 +27,9 @@ import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
 import { ChartPane } from "./ChartPane";
 import { toDeclaration } from "./draft";
+import { ResultButtons } from "./ResultButtons";
+import { TablePane } from "./TablePane";
+import { toSent } from "./tableColumns";
 import { useFittingView } from "./useFittingView";
 import { useGivenValues } from "./useGivenValues";
 import { toAxis, toChartSpec } from "./visualization";
@@ -129,11 +132,11 @@ export function QuestionView({
     }
   };
   // What is typed first becomes a value, and changes the page.
-  const latest = useRef<Record<"run" | "exportRows", (counted: ParameterInput | undefined) => void>>(undefined);
+  const latest = useRef<{ run: (counted: ParameterInput | undefined) => void; exportRows: (counted: ParameterInput | undefined, format: FileFormat) => void }>(undefined);
   useLayoutEffect(() => {
     latest.current = {
       run: (counted) => { withValues(counted, (body) => { setAsked({ ...source, ...body, isFresh: true }); }); },
-      exportRows: (counted) => { withValues(counted, (body) => { void startExport(savedExport(question, body.values, stored)); }); },
+      exportRows: (counted, format) => { withValues(counted, (body) => { void startExport(exportAs(savedExport(question, body.values, stored), format, toSent(question.visualization.columns))); }); },
     };
   });
   const run = () => { settling.settle("run", (counted) => { latest.current?.run(counted); }); };
@@ -150,7 +153,8 @@ export function QuestionView({
         onCancel={cancel}
         view={view}
         onViewChange={setView}
-        chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} />}
+        table={(result) => <TablePane result={result} label={`Result of ${question.name}`} settings={question.visualization.columns} open={false} onChange={() => undefined} />}
+        chart={(result) => <ChartPane result={result} label={question.name} chart={chart} onChange={setChart} columns={question.visualization.columns} />}
         actions={
           <>
             {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
@@ -158,14 +162,7 @@ export function QuestionView({
           </>
         }
         resultActions={
-          <Button
-            {...takesTyped}
-            variant="quiet"
-            pending={exporting}
-            onClick={() => { settling.settle("export", (counted) => { latest.current?.exportRows(counted); }); }}
-          >
-            Export as CSV
-          </Button>
+          <ResultButtons exporting={exporting} onExport={(format) => { settling.settle("export", (counted) => { latest.current?.exportRows(counted, format); }); }} />
         }
         explanation={question.kind === "sql" && outdated === undefined && <MissingValues declarations={declarations} sql={question.sql} values={answer.about?.values} result={resultOf(execution)} />}
         runLabel={scheduled ? "Run now" : "Run"}

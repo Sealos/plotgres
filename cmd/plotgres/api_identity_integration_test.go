@@ -12,6 +12,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testssh"
 )
 
 // signedConnection sets everything up as an administrator does, and returns the key too.
@@ -186,6 +187,32 @@ func TestIdentityKeyGetsTheNewEncryptionKey(t *testing.T) {
 	a.config.EncryptionKey = old
 	d := a.another()
 	d.admin.at(d).send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).wantError(http.StatusConflict, "password_unreadable")
+}
+
+// The tunnel is another way to the same database, and the server there names the transaction. Two connections with the
+// same tunnel and different keys must not get the sessions of each other.
+func TestSignedIdentityThroughAnSSHTunnel(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	bastion := testssh.New(t)
+	connection, _ := a.signedConnection(through(bastion)...)
+	email := func() string { return a.admin.value(connection, "SELECT plotgres_identity.email()") }
+	if got := email(); got != a.admin.email {
+		t.Errorf("the database takes the administrator for %q", got)
+	}
+	if _, asked := bastion.Seen(); len(asked) == 0 {
+		t.Error("nothing went through the tunnel")
+	}
+	again := a.admin.send("POST", "/api/connections/identity-setup", object{}).want(http.StatusOK).decode()
+	a.execData("DELETE FROM plotgres_identity.keys; " + again["sql"].(string))
+	if got := a.admin.send("POST", "/api/connections/"+connection+"/run", object{"sql": "SELECT 1"}).body; !strings.Contains(got, "refused_identity_key_differs") {
+		t.Errorf("with the old key: %s", got)
+	}
+	settings := with(with(a.settings, through(bastion)...), "expose_user_identity", true, "identity_key", again["identity_key"])
+	a.admin.send("PUT", "/api/connections/"+connection, settings).want(http.StatusOK)
+	if got := email(); got != a.admin.email {
+		t.Errorf("with the new key, the database takes the administrator for %q", got)
+	}
 }
 
 // What is wrong is not always the user of the database, so others only read that the setup has to be checked.

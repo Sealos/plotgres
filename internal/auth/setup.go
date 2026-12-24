@@ -122,8 +122,14 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.info(r, "setup completed", slog.String("user_id", user.ID))
-	s.setSession(w, session)
-	server.WriteJSON(w, http.StatusCreated, accountBody{user.ID, user.Email, user.Name, user.Role})
+	if session != "" {
+		s.setSession(w, session)
+	}
+	server.WriteJSON(w, http.StatusCreated, struct {
+		accountBody
+		// SignedIn is false if they need a second factor, which they set up when they sign in.
+		SignedIn bool `json:"signed_in"`
+	}{accountBody{user.ID, user.Email, user.Name, user.Role}, session != ""})
 }
 
 func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, session string, err error) {
@@ -156,8 +162,14 @@ func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, s
 		if user, err = s.insertUser(ctx, tx, account, &passwordHash); err != nil {
 			return err
 		}
-		if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
+		required, err := s.secondFactorRequired(ctx, tx)
+		if err != nil {
 			return err
+		}
+		if !required {
+			if session, err = createSession(ctx, tx, user.ID, passwordHash, true); err != nil {
+				return err
+			}
 		}
 		return audit.Record(ctx, tx, audit.Event{Action: audit.SetupCompleted, Actor: &audit.Named{ID: user.ID, Name: user.Name}})
 	})

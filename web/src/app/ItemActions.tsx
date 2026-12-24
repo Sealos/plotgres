@@ -12,7 +12,7 @@ import { type Chosen, chosenFrom, referTo, useReloadLibrary } from "./moving";
 // Few visits need one of them.
 const ItemDialogs = lazy(async () => ({ default: (await import("../library/ItemDialogs")).ItemDialogs }));
 
-export type ItemAction = "details" | "move" | "transfer" | "delete" | "delete-for-good";
+export type ItemAction = "details" | "copy" | "move" | "transfer" | "delete" | "delete-for-good";
 
 export type Act = (action: ItemAction, items: readonly Chosen[]) => void;
 
@@ -59,6 +59,7 @@ export function FilingItems({ item, canChange, onAct }: FilingItemsProps) {
     <>
       <MenuItem onSelect={() => { onAct("details", [item]); }}>Details</MenuItem>
       {listed !== undefined && <MenuItem onSelect={() => { void mark(); }}>{isFavourite ? "Remove from favourites" : "Add to favourites"}</MenuItem>}
+      {canChange && item.kind === "dashboard" && <MenuItem onSelect={() => { onAct("copy", [item]); }}>Make a copy</MenuItem>}
       {canChange && <MenuItem onSelect={() => { onAct("move", [item]); }}>Move to a folder</MenuItem>}
       {canChange && (item.owner.id === user.id || user.role === "administrator") && <MenuItem onSelect={() => { onAct("transfer", [item]); }}>Give to someone else</MenuItem>}
     </>

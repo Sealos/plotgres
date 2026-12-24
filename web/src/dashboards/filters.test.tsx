@@ -360,6 +360,7 @@ describe("the filters of an open dashboard", () => {
     expect(sent("PUT /api/dashboards/d1")[1]).toMatchObject({
       version: 2, cards: [{ question_id: "q-Orders", mappings: [{ parameter: "since", filter: "since" }] }, { id: "Places" }],
     });
+    expect((await screen.findAllByText(/because its question changed: City on Orders\./)).length).toBeGreaterThan(0);
   });
 
   it("are not replaced by one with the same name that somebody else added", async () => {

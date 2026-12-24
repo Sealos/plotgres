@@ -18,6 +18,8 @@ type selection struct {
 	groups   []string
 	nullable []bool
 	fill     filling
+	// expressions are the columns before the window functions.
+	expressions []expression
 }
 
 // columns writes the select list, and fills the names of the result's columns.
@@ -37,6 +39,7 @@ func (b *compiler) columns(query *Query) selection {
 	b.checkElements(aggregated)
 	query.Columns = b.names(expressions)
 	var list selection
+	list.expressions = slices.Clone(expressions)
 	isFilling := b.isFilling()
 	if isFilling && len(b.errors) == 0 {
 		// The window functions come after the periods were added, and use the names.
@@ -93,7 +96,7 @@ func (b *compiler) checkElements(aggregated bool) {
 
 // isPlain says that PostgreSQL names the column of the result like that of the table.
 func isPlain(c Column) bool {
-	return c.TimeBucket == "" && c.Aggregate == "" && len(c.JSONPath) == 0 && !c.EachElement
+	return c.Formula == "" && c.TimeBucket == "" && c.Aggregate == "" && len(c.JSONPath) == 0 && !c.EachElement
 }
 
 func (b *compiler) column(part string, c Column, aggregated bool) expression {
@@ -108,7 +111,7 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 		b.fail(part+".each_element", "cannot be combined with a time period or a calculation")
 		return expression{}
 	}
-	if c.Alias == "" && c.Column == "" && len(c.JSONPath) == 0 && c.JSONType == "" && !c.JSONLenient && !c.EachElement {
+	if c.Alias == "" && c.Column == "" && len(c.JSONPath) == 0 && c.JSONType == "" && !c.JSONLenient && !c.EachElement && c.Formula == "" {
 		if c.Aggregate != Count {
 			b.fail(part+".column", "is required, except to count rows")
 			return expression{}
@@ -168,11 +171,14 @@ func (b *compiler) column(part string, c Column, aggregated bool) expression {
 	case Maximum:
 		sql = "max(" + e.sql + ")"
 	}
+	// Without groups there is always one row, also if it is made of none.
+	buckets, others := b.groupsOf()
+	canBeOfNothing := len(buckets)+len(others) == 0
 	return expression{
 		sql:      sql,
 		name:     windowName(string(c.Aggregate)+"_"+e.name, c),
 		t:        e.t,
-		nullable: e.nullable && c.Aggregate != Count && c.Aggregate != CountDistinct,
+		nullable: (e.nullable || canBeOfNothing) && c.Aggregate != Count && c.Aggregate != CountDistinct,
 	}
 }
 

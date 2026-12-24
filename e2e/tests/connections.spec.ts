@@ -14,7 +14,7 @@ test("editing keeps the password, unless it would go elsewhere", async ({ page, 
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText("The connection works")).toBeVisible();
 
-  await page.getByLabel("Host").fill("elsewhere.example");
+  await page.getByLabel("Host", { exact: true }).fill("elsewhere.example");
   await page.getByRole("button", { name: "Save connection" }).click();
   await expect(page.getByText(/^Enter the password again/)).toBeVisible();
   await expect(page.getByLabel(/^Password/)).toBeFocused();

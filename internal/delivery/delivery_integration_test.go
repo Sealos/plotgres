@@ -540,6 +540,41 @@ func TestAChannelSaysHowLongToWait(t *testing.T) {
 	}
 }
 
+// A recipient that is busy gets none of its other messages meanwhile, and the others get theirs.
+func TestARecipientSaysHowLongToWait(t *testing.T) {
+	t.Parallel()
+	b, slack := newSlackBox(t)
+	b.addTo("busy")
+	b.addTo("busy")
+	b.addTo("other")
+	b.exec("UPDATE plotgres.deliveries SET next_attempt_at = now() - interval '1 minute' WHERE recipient = 'busy'")
+	slack.send = func(context.Context) error {
+		return &Error{Reason: "Too many.", RetryAfter: 40 * time.Minute, OnlyRecipient: true}
+	}
+	b.attemptAt(slack)
+	if n := b.count("recipient = 'busy' AND status = 'waiting' AND NOT sending AND next_attempt_at BETWEEN now() + interval '39 minutes' AND now() + interval '40 minutes'"); n != 2 {
+		t.Errorf("%d of its messages wait as long as it said, want 2", n)
+	}
+	if n := b.count("attempts = 0 AND recipient = 'busy'"); n != 1 {
+		t.Error("the other message used up an attempt")
+	}
+	slack.send = nil
+	for b.attemptAt(slack) {
+	}
+	if n := b.count("status = 'sent'"); n != 1 || slack.count() != 1 {
+		t.Errorf("%d messages were sent, want that to the other recipient", n)
+	}
+	// It never takes the last attempt away.
+	b.exec("UPDATE plotgres.deliveries SET expires_at = now() + interval '20 minutes', next_attempt_at = now() WHERE status = 'waiting'")
+	slack.send = func(context.Context) error {
+		return &Error{Reason: "Too many.", RetryAfter: 40 * time.Minute, OnlyRecipient: true}
+	}
+	b.attemptAt(slack)
+	if n := b.count("attempts = 0 AND next_attempt_at BETWEEN now() + interval '17 minutes' AND now() + interval '18 minutes'") + b.count("attempts = 1 AND status = 'waiting' AND recipient = 'busy'"); n < 1 {
+		t.Error("the last attempt would come too late")
+	}
+}
+
 func TestTheOwnerLearnsOfAFailure(t *testing.T) {
 	t.Parallel()
 	b, slack := newSlackBox(t)

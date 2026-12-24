@@ -89,6 +89,22 @@ describe("the form of an alert", () => {
     }]);
   });
 
+  it("offers the goals of the chart as limits", async () => {
+    const question = testQuestion({});
+    const goal = (label: string, value: number) => ({ label, value, column: null, right_axis: false });
+    open("/questions/q1", {
+      "GET /api/questions/q1": () => Response.json({ ...question, access: "view", sql: undefined, visualization: { ...question.visualization, goals: [goal("Target", 50_000), goal("Tiny", 1e-9)] } }),
+      "GET /api/questions/q1/alerts": () => Response.json(settings),
+    }, "viewer");
+    fireEvent.click(await screen.findByRole("button", { name: "Alerts" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New alert" }));
+    await screen.findByLabelText("Name");
+    expect(screen.queryByRole("button", { name: /Tiny/ })).toBeNull(); // An alert takes no such number.
+    press("Use Target of the chart: 50000");
+    expect(screen.getByLabelText<HTMLInputElement>("Upper limit").value).toBe("50000");
+    expect(screen.queryByRole("button", { name: /Target/ })).toBeNull();
+  });
+
   const monthly = [{ name: "ordered_at_month", type: "timestamp with time zone", title: "Month of ordered at", period: "month" }, { name: "count", type: "bigint", title: "Number of rows" }];
   const months = () => ndjson([sourceLine(3), { columns: monthly }, ["2025-01-01 00:00:00+00", "851"], ["2026-12-01 00:00:00+00", "593"], lastLine]);
 

@@ -6,11 +6,13 @@ import { isSortable, noticesAt, optionsOf } from "./choices";
 import { useBuilding } from "./context";
 import {
   addColumn,
+  addFormula,
   addGroup,
   addSummary,
   type Aggregate,
   changeColumn,
   type Column,
+  emptyField,
   hasPeriods,
   isSummary,
   maxColumns,
@@ -23,7 +25,7 @@ import {
   type WindowFunction,
   withWindow,
 } from "./definition";
-import { columnGroups, fieldKey, fieldOf, insideKey, insideOf } from "./fields";
+import { columnGroups, fieldKey, fieldOf, formulaGroups, insideKey, insideOf, newFormulaKey, tableColumns } from "./fields";
 import { FieldSettings } from "./FieldSettings";
 import { Item, Section } from "./Item";
 import { aggregateName, bucketNames, columnName, fillHelp, windowHelp, windowNames } from "./words";
@@ -44,7 +46,7 @@ export function ColumnsSection() {
   const { columns } = definition;
   // A value inside of a column is not the column.
   const selected = new Set(columns.filter(({ json_path: path }) => path.length === 0).map(fieldKey));
-  const groups = columnGroups(definition, tables).map((group) => {
+  const groups = tableColumns(definition, tables).map((group) => {
     const all = allKey(group.label);
     if (group.options.every(({ key }) => selected.has(key))) {
       selected.add(all);
@@ -72,11 +74,17 @@ export function ColumnsSection() {
       section="columns"
       title="Columns"
       add="Choose columns"
-      groups={groups}
+      groups={[...groups, ...formulaGroups(definition, columns.length < maxColumns)]}
       empty="There is no column."
       selected={selected}
       onAdd={(key) => {
         setOpen(undefined);
+        if (key === newFormulaKey) {
+          const { definition: next, name } = addFormula(definition, tables);
+          onChange(addColumn(next, newColumn({ formula: name })));
+          setOpen(`formulas[${String(definition.formulas.length)}]`, true);
+          return;
+        }
         const inside = insideOf(key);
         if (inside !== undefined) {
           if (columns.length < maxColumns) {
@@ -126,6 +134,12 @@ const rowsKey = "\0rows";
 export function SummarySection() {
   const { definition, onChange, tables, choices, setOpen } = useBuilding();
   const add = (key: string) => {
+    if (key === newFormulaKey) {
+      const { definition: withFormula, name } = addFormula(definition, tables);
+      onChange(addSummary(withFormula, newColumn({ ...emptyField, formula: name, aggregate: "sum" })));
+      setOpen(`formulas[${String(definition.formulas.length)}]`, true);
+      return;
+    }
     const field = fieldOf(key);
     const column = newColumn(
       key === rowsKey
@@ -143,7 +157,8 @@ export function SummarySection() {
       add="Add a calculation"
       groups={[
         { label: "All", options: [{ key: rowsKey, label: "Number of rows", icon: "questions" }] },
-        ...columnGroups(definition, tables),
+        ...tableColumns(definition, tables),
+        ...formulaGroups(definition, true),
       ]}
       empty="There is nothing to calculate."
       onAdd={add}
@@ -219,7 +234,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
   const source = tables.table(definition.source.alias);
   const [key, ...otherKeys] = source?.has_children === true ? [] : (source?.primary_key ?? []);
   const canCountOnce =
-    column.aggregate === "count" && column.column === "" && column.window_function === "" && otherKeys.length === 0 &&
+    column.aggregate === "count" && column.column === "" && column.formula === "" && column.window_function === "" && otherKeys.length === 0 &&
     noticesAt(warnings, `columns[${String(index)}]`).length > 0;
   // A JSON document has no order. A value inside of it has.
   const needsPath = section === "groups" && options?.sortable !== true && options?.json_path === true;
@@ -256,7 +271,7 @@ function ColumnItem({ section, column, index }: { section: "columns" | "summarie
           });
         }}
       />
-      {section === "summaries" && column.column !== "" && options !== undefined && (
+      {section === "summaries" && (column.column !== "" || column.formula !== "") && options !== undefined && (
         <Select
           name="aggregate"
           label="Calculate"

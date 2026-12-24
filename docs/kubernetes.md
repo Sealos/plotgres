@@ -120,8 +120,8 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.publicUrl` | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres |
 | `settings.trustedProxies` | `PLOTGRES_TRUSTED_PROXIES` | none | Addresses or networks whose `X-Forwarded-For` is believed |
 | `settings.allowedHosts` | `PLOTGRES_ALLOWED_HOSTS` | every host | Host names, addresses and networks that connections may go to. [Some addresses](configuration.md#allowed-hosts) have to be listed or are always refused |
-| `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one CSV export |
-| `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of one CSV export |
+| `settings.exportMaxRows` | `PLOTGRES_EXPORT_MAX_ROWS` | 1000000 | Rows in one export, as CSV or to Excel |
+| `settings.exportMaxMegabytes` | `PLOTGRES_EXPORT_MAX_MEGABYTES` | 1000 | Size of the data in one export |
 | `settings.historyDays` | `PLOTGRES_HISTORY_DAYS` | 90 | Days that the history of queries is kept |
 | `settings.historyMaxRows` | `PLOTGRES_HISTORY_MAX_ROWS` | 500000 | Queries that the history has at most |
 | `settings.auditDays` | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the audit log is kept |
@@ -131,15 +131,20 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.schedulesPerUser` | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `settings.alertsPerUser` | `PLOTGRES_ALERTS_PER_USER` | 20 | Alerts that one person can have |
 | `settings.reportsPerUser` | `PLOTGRES_REPORTS_PER_USER` | 20 | Scheduled reports that one person can have |
+| `settings.mapTilesUrl` | `PLOTGRES_MAP_TILES_URL` | none | Server for the pictures [below maps](configuration.md#maps), for example `https://tiles.example.com/{z}/{x}/{y}.png` |
+| `settings.mapAttribution` | `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures. Needed with the setting above |
 | `settings.publicLinks` | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, `false` forbids them |
-| `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show them in a frame, or `[none]` |
+| `settings.signedEmbedding` | `PLOTGRES_SIGNED_EMBEDDING` | an administrator decides, off at first | `true` allows other sites to show dashboards [with signed tokens](embedding.md), `false` forbids it |
+| `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show dashboards in a frame, or `[none]` |
 | `settings.apiTokens` | `PLOTGRES_API_TOKENS` | an administrator decides, off at first | `true` allows access tokens for [the API](public-api.md), `false` forbids them |
 | `settings.apiTokenMaxDays` | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest |
 | `settings.apiTokenSignInDays` | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | After how many days without a sign-in the tokens of people without a password, or with something from a group, pause. 0 turns it off, except for the time that administrators chose for groups |
 | `settings.mcp` | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows the [MCP server](public-api.md#the-mcp-server), `false` forbids it |
+| `settings.mcpApplicationHosts` | `PLOTGRES_MCP_APPLICATION_HOSTS` | an administrator decides, none at first | List of hosts whose applications people can [connect by signing in](public-api.md#connect-by-signing-in), such as `claude.ai`, or `[none]`. Needs `settings.publicUrl` |
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 | `signIn.passwords` | `PLOTGRES_PASSWORD_SIGN_IN` | true | `false` turns off passwords |
+| `signIn.requireSecondFactor` | `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too |
 | `signIn.oidc.issuer` | `PLOTGRES_OIDC_ISSUER` | none | Address of the provider |
 | `signIn.oidc.clientId` | `PLOTGRES_OIDC_CLIENT_ID` | none | Client ID |
 | `signIn.oidc.clientSecret` or `signIn.oidc.existingSecret` | `PLOTGRES_OIDC_CLIENT_SECRET` | none | Client secret |
@@ -197,6 +202,12 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `slack.botTokenFile` | `PLOTGRES_SLACK_BOT_TOKEN_FILE` | none | Path of a file with the token, in place of the two above |
 | `slack.defaultChannel` | `PLOTGRES_SLACK_DEFAULT_CHANNEL` | required with a token | Channel that is suggested |
 | `slack.channels` | `PLOTGRES_SLACK_CHANNELS` | only the default one | Other channels that may be used |
+| `teams.webhooks` or `teams.webhooksSecret` | `PLOTGRES_TEAMS_WEBHOOKS` | none | Addresses of workflows in [Microsoft Teams](configuration.md#microsoft-teams), with their names. Also needs `settings.publicUrl` |
+| `teams.webhooksFile` | `PLOTGRES_TEAMS_WEBHOOKS_FILE` | none | Path of a file with the list, in place of the two above |
+| `webhooks.addresses` or `webhooks.addressesSecret` | `PLOTGRES_WEBHOOKS` | none | Addresses of [webhooks](configuration.md#webhooks), with their names. Also needs `settings.publicUrl` |
+| `webhooks.addressesFile` | `PLOTGRES_WEBHOOKS_FILE` | none | Path of a file with the list, in place of the two above |
+| `webhooks.signingSecrets` or `webhooks.signingSecretsSecret` | `PLOTGRES_WEBHOOK_SECRETS` | required with webhooks | What signs the messages, with the same names |
+| `webhooks.signingSecretsFile` | `PLOTGRES_WEBHOOK_SECRETS_FILE` | none | Path of a file with the secrets, in place of the two above |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 
@@ -265,7 +276,7 @@ extraVolumeMounts:
     readOnly: true
 ```
 
-If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address.
+If `networkPolicy.egress` is set, it must also allow port 443 to `slack.com` and `hooks.slack.com`. A NetworkPolicy knows no names and Slack has no fixed addresses, so that means port 443 to every public address. The same holds for Microsoft Teams, and for a webhook its own host and port.
 
 ### Secrets
 
@@ -341,7 +352,7 @@ Do it in this order, so that at every moment each pod, including one that Kubern
    kubectl --namespace plotgres rollout status deployment/plotgres
    ```
 
-4. Open each connection in Plotgres and save it, which encrypts its password with the new key.
+4. Open each connection in Plotgres and save it, which encrypts its password with the new key. Under **Settings**, also save Slack, and each address for Microsoft Teams and webhooks with **Change** and **Save**, if they were entered there.
 5. Remove the old key: set `previousEncryptionKeys.existingSecret.name` to empty again, run `helm upgrade`, and delete `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` from the Secret. A connection that was not saved in step 4 then needs its password again.
 
 If you replace the key because someone may have seen it, also change the passwords of the databases.

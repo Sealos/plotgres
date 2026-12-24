@@ -41,6 +41,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/dashboards", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/copy", Access: server.Editor, Handler: http.HandlerFunc(s.copy)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfQuestion)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/usage", Access: server.SignedIn, Handler: http.HandlerFunc(s.usageOfDashboard)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/audience", Access: server.Editor, Handler: http.HandlerFunc(s.listBlind)},
@@ -72,7 +73,9 @@ type Summary struct {
 type body struct {
 	Summary
 	Filters []filterBody `json:"filters"`
-	Cards   []cardBody   `json:"cards"`
+	// Tabs are there for everybody who may open the dashboard, as its name is.
+	Tabs  []tab      `json:"tabs"`
+	Cards []cardBody `json:"cards"` // in reading order
 	// Ask has the names of administrators if the person has no access to a card.
 	Ask []string `json:"ask,omitempty"`
 }
@@ -133,8 +136,12 @@ func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, er
 	if err != nil {
 		return body{}, err
 	}
+	tabs, err := findTabs(ctx, tx, id)
+	if err != nil {
+		return body{}, err
+	}
 	filters, err := showFilters(ctx, tx, user, id, shown)
-	b := body{Summary: found[0], Filters: filters, Cards: shown}
+	b := body{Summary: found[0], Filters: filters, Tabs: tabs, Cards: shown}
 	if err == nil && slices.ContainsFunc(shown, func(c cardBody) bool { return c.Status == statusNoAccess }) {
 		b.Ask, err = whomToAsk(ctx, tx)
 	}
@@ -165,8 +172,10 @@ type input struct {
 	// Filters stay as they are if they are left out.
 	Filters *[]filter `json:"filters"`
 	// KnownFilters are the IDs of those that the editor had seen. Without it, none is removed.
-	KnownFilters []string    `json:"known_filters"`
-	Cards        []cardInput `json:"cards"`
+	KnownFilters []string `json:"known_filters"`
+	// Tabs are all of them, in their order. They stay as they are if they are left out.
+	Tabs  *[]tab      `json:"tabs"`
+	Cards []cardInput `json:"cards"`
 	// FolderID is where a new dashboard goes, or empty for the folder at the top. It is ignored for others.
 	FolderID string `json:"folder_id"`
 	// Tags stay as they are if they are left out.
@@ -175,6 +184,11 @@ type input struct {
 	KnownTags []string `json:"known_tags"`
 	// Version is the one that was edited. It is ignored for a new dashboard.
 	Version int `json:"version"`
+
+	// tabs are those after the change, for programs whose cards get places.
+	tabs []tab
+	// keepsMappings is for a copy: a filter that stopped to fit its card goes along, so that the card says it there too.
+	keepsMappings bool
 }
 
 func (in *input) validate() error {
@@ -199,6 +213,11 @@ func (in *input) validate() error {
 	}
 	if in.Filters != nil {
 		if err := validateFilters(*in.Filters); err != nil {
+			return err
+		}
+	}
+	if in.Tabs != nil {
+		if err := validateTabs(*in.Tabs); err != nil {
 			return err
 		}
 	}
@@ -273,45 +292,8 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 		if err != nil {
 			return err
 		}
-		user, in := server.CurrentUser(ctx), given
-		id, err := write(ctx, tx, &in)
-		if err != nil {
-			return err
-		}
-		if in.Tags != nil {
-			if err := library.WriteTags(ctx, tx, library.Dashboard, id, isNew, *in.Tags, in.KnownTags); err != nil {
-				return err
-			}
-		}
-		// Also before the first look at the questions, so that they stay the same from then on.
-		if err := lockQuestions(ctx, tx, id); err != nil {
-			return err
-		}
-		// Also if the change removes the card that a link is for.
-		public, err := isPublic(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		old, err := findFilterState(ctx, tx, user, id)
-		if err != nil {
-			return err
-		}
-		ids, err := writeCards(ctx, tx, user, id, in.Cards)
-		if err != nil {
-			return err
-		}
-		if err := lockQuestions(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
-			return err
-		}
-		if saved, err = open(ctx, tx, user, id); err != nil || !public {
-			return err
-		}
-		return audit.Record(ctx, tx, audit.Event{
-			Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name),
-		})
+		saved, _, err = put(ctx, tx, isNew, given, write)
+		return err
 	})
 	if err != nil {
 		return body{}, fmt.Errorf("save dashboard: %w", err)
@@ -320,15 +302,77 @@ func (s *Service) store(r *http.Request, isNew bool, given input, event string, 
 	return saved, nil
 }
 
-// isPublic reports whether a dashboard has a public link, and is neither private nor in the
-// archive. Its changes are then in the audit log, because people without an account see them.
-func isPublic(ctx context.Context, tx pgx.Tx, id string) (public bool, err error) {
-	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.dashboards d ON d.id = l.dashboard_id
-		WHERE d.id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL)`, id).Scan(&public); err != nil {
-		return false, fmt.Errorf("find the public links of a dashboard: %w", err)
+// put writes a dashboard in a transaction, after the user was checked. It also returns the identifiers of the cards, in the
+// order of the input.
+func put(ctx context.Context, tx pgx.Tx, isNew bool, in input, write writeRow) (saved body, ids []string, err error) {
+	user := server.CurrentUser(ctx)
+	id, err := write(ctx, tx, &in)
+	if err != nil {
+		return body{}, nil, err
 	}
-	return public, nil
+	if in.Tags != nil {
+		if err := library.WriteTags(ctx, tx, library.Dashboard, id, isNew, *in.Tags, in.KnownTags); err != nil {
+			return body{}, nil, err
+		}
+	}
+	// Also before the first look at the questions, so that they stay the same from then on.
+	if err := lockQuestions(ctx, tx, id); err != nil {
+		return body{}, nil, err
+	}
+	// Also if the change removes the card that a link is for.
+	shownTo, err := shownOutside(ctx, tx, id)
+	if err != nil {
+		return body{}, nil, err
+	}
+	old, err := findFilterState(ctx, tx, user, id)
+	if err != nil {
+		return body{}, nil, err
+	}
+	tabs, err := writeTabs(ctx, tx, id, in.Tabs)
+	if err != nil {
+		return body{}, nil, err
+	}
+	ids, err = writeCards(ctx, tx, user, id, in.Cards, tabs)
+	if err != nil {
+		return body{}, nil, err
+	}
+	if err := removeTabs(ctx, tx, id, tabs); err != nil {
+		return body{}, nil, err
+	}
+	if err := lockQuestions(ctx, tx, id); err != nil {
+		return body{}, nil, err
+	}
+	if err := writeFilters(ctx, tx, user, id, old, in, ids); err != nil {
+		return body{}, nil, err
+	}
+	if saved, err = open(ctx, tx, user, id); err != nil {
+		return body{}, nil, err
+	}
+	for _, action := range shownTo {
+		if err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, saved.Name)}); err != nil {
+			return body{}, nil, err
+		}
+	}
+	return saved, ids, nil
+}
+
+// shownOutside returns how to record a change of a dashboard that has a public link or an embed, and is neither
+// private nor in the archive. Its changes are in the audit log, because people without an account see them.
+func shownOutside(ctx context.Context, tx pgx.Tx, id string) (actions []audit.Action, err error) {
+	var public, embedded bool
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id), EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id)
+		FROM plotgres.dashboards d WHERE d.id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL`, id).Scan(&public, &embedded)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("find who sees a dashboard from outside: %w", err)
+	}
+	if public {
+		actions = append(actions, audit.PublicDashboardChanged)
+	}
+	if embedded {
+		actions = append(actions, audit.EmbeddedDashboardChanged)
+	}
+	return actions, nil
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {

@@ -44,10 +44,11 @@ type User struct {
 	Token *Token
 }
 
-// Principal names who has the limits of queries: a user, or everyone who has a public link.
+// Principal names who has the limits of queries: a user, everyone who has a public link, or everyone who sees an embed
+// with the same signed values.
 func (u User) Principal() string {
 	if u.Link != nil {
-		return "link:" + u.Link.ID
+		return u.Link.Principal()
 	}
 	if u.IsService() {
 		return "service:" + u.ID
@@ -55,14 +56,45 @@ func (u User) Principal() string {
 	return "user:" + u.ID
 }
 
-// Link is a public link of a dashboard.
+// Link is a public link of a dashboard, or an embed of one. What holds for visitors asks only whether there is one.
 type Link struct {
 	ID string
-	// AlwaysOn is whether the settings of the server allow public links, whatever an
+	// AlwaysOn is whether the settings of the server allow public links, or embeds, whatever an
 	// administrator chose in Plotgres.
 	AlwaysOn bool
 	// ShowLists is whether visitors may see the lists of values of filters.
 	ShowLists bool
+	// Signed is there for an embed. Its visitors have no public link, but a token that another site signed.
+	Signed *Signed
+}
+
+// Signed is what a token fixes for the visitor of an embed. docs/adr/0040 has the rules.
+type Signed struct {
+	// KeyID is the key of the other site.
+	KeyID string
+	// Values are those of all signed filters, by the ID of the filter. None is empty.
+	Values map[string][]string
+	// Open are the IDs of the filters that the visitor can change. All others keep their default.
+	Open []string
+	// Digest is the same only for the same values of the same filters.
+	Digest string
+}
+
+// Principal names those who share limits, and answers in memory. The visitors of an embed do so only if they have the
+// same signed values: the others see other rows.
+func (l Link) Principal() string {
+	if l.Signed != nil {
+		return "embed:" + l.ID + ":" + l.Signed.Digest
+	}
+	return "link:" + l.ID
+}
+
+// LogAttr names it in log entries.
+func (l Link) LogAttr() slog.Attr {
+	if l.Signed != nil {
+		return slog.String("embed_id", l.ID)
+	}
+	return slog.String("share_link_id", l.ID)
 }
 
 // ErrNotSignedIn is what Options.Authenticate returns for a request without a

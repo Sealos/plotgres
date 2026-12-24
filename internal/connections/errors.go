@@ -15,13 +15,24 @@ import (
 
 var (
 	errPasswordRequired = server.Invalid("password_required",
-		"Enter the password again, because the host, port, user or TLS settings changed.")
+		"Enter the password again, because the host, port, user, TLS settings or SSH tunnel changed.")
 	errPasswordUnreadable = &server.APIError{Status: http.StatusConflict, Code: "password_unreadable",
 		Message: "The stored password of this connection cannot be read. An administrator has to enter it again."}
-	errInvalidFirstWeekday = server.Invalid("invalid_first_weekday", "A week can begin on monday, saturday or sunday.")
-	errInvalidTimeZone     = server.Invalid("invalid_time_zone", "Enter a time zone that PostgreSQL knows, for example UTC or Europe/Rome.")
-	errInvalidAccess       = server.Invalid("invalid_access", "The access level must be none, view, explore or sql.")
-	errTooManyTests        = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests",
+	errClientKeyRequired = server.Invalid("client_key_required",
+		"Enter the key of the client certificate again, because the certificate, host, port, user, TLS settings or SSH tunnel changed.")
+	errClientKeyUnreadable = &server.APIError{Status: http.StatusConflict, Code: "client_key_unreadable",
+		Message: "The stored client key of this connection cannot be read. An administrator has to enter it again."}
+	errSSHKeyRequired = server.Invalid("ssh_key_required",
+		"Enter the SSH key, also if it is the same as before, because the SSH host, port, user or key of the host changed.")
+	errSSHKeyUnreadable = &server.APIError{Status: http.StatusConflict, Code: "ssh_key_unreadable",
+		Message: "The stored SSH key of this connection cannot be read. An administrator has to enter it again."}
+	errHostKeyRequired = server.Invalid("ssh_host_key_required",
+		"Enter the public key of the SSH server. Plotgres never accepts one by itself, because someone could pretend to be that server.")
+	errClientCertificateNeedsTLS = server.Invalid("invalid_client_certificate", "A client certificate needs a TLS mode that encrypts: require, verify-ca or verify-full.")
+	errInvalidFirstWeekday       = server.Invalid("invalid_first_weekday", "A week can begin on monday, saturday or sunday.")
+	errInvalidTimeZone           = server.Invalid("invalid_time_zone", "Enter a time zone that PostgreSQL knows, for example UTC or Europe/Rome.")
+	errInvalidAccess             = server.Invalid("invalid_access", "The access level must be none, view, explore or sql.")
+	errTooManyTests              = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_tests",
 		Message: "Too many connection tests or new hosts. Wait a minute and try again."}
 )
 

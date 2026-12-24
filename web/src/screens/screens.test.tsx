@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode } from "./connection";
+import { type ConnectionTest, type ConnectionValues, describeWarning, newConnection, toConnectionInput, type WarningCode, withoutTunnel } from "./connection";
 import { ToastProvider } from "../ui";
 import { ConnectionForm } from "./ConnectionForm";
 import { SetupScreen } from "./SetupScreen";
@@ -58,6 +58,9 @@ describe("connection form", () => {
     password: "",
     tlsMode: "verify-full",
     caCertificate: "",
+    clientCertificate: "",
+    clientKey: null,
+    ...withoutTunnel,
     defaultAccess: "view",
     maxConnections: 5,
     statementTimeoutSeconds: 60,
@@ -179,6 +182,72 @@ describe("connection form", () => {
     press("Save connection");
     // Unchanged to the last byte, because the server compares it too.
     expect(onSave).toHaveBeenCalledWith({ ...stored, password: null, name: "Renamed", caCertificate });
+  });
+
+  it("wants a client certificate and its key together, and the key again when something changes", () => {
+    const { onSave } = setUp();
+    type(/^Certificate/, " CERT\r\n");
+    press("Save connection");
+    expect(screen.getByText("Enter the key that belongs to the certificate.")).toBeDefined();
+    type(/^Key of the certificate/, "KEY");
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, clientCertificate: "CERT", clientKey: "KEY\n" });
+    // Nothing is encrypted, so there is no certificate either.
+    fireEvent.change(screen.getByLabelText("TLS mode"), { target: { value: "disable" } });
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, tlsMode: "disable" });
+  });
+
+  it("keeps a stored client key until it would be used elsewhere", () => {
+    const { onSave } = setUp({ editing: "with-password", initial: { ...stored, clientCertificate: "CERT\n" } });
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, password: null, clientCertificate: "CERT\n" });
+    type("Host", "elsewhere.internal");
+    type("Password", "again");
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Enter the key again/)).toBeDefined();
+    type(/^Certificate/, "");
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, host: "elsewhere.internal", password: "again" });
+  });
+
+  it("never takes the key of an SSH server that nobody compared", async () => {
+    const onSave = vi.fn();
+    const readHostKey = vi.fn(() => Promise.resolve({ host_key: "ssh-ed25519 AAAA", fingerprint: "SHA256:abc" }));
+    render(<ConnectionForm initial={stored} onTest={vi.fn()} onSave={onSave} onCancel={vi.fn()} onPrepareIdentity={vi.fn()} readHostKey={readHostKey} />);
+    type(/^SSH host/, "bastion");
+    type("SSH port", "2222");
+    press("Save connection");
+    for (const problem of ["Enter the user at the SSH server.", /^Enter the public key of the SSH server/, /^Enter the private key/]) {
+      expect(screen.getByText(problem)).toBeDefined();
+    }
+    type("SSH user", "tunnel");
+    type("Private SSH key", "KEY");
+    press("Read the key from the server");
+    expect(await screen.findByText("SHA256:abc")).toBeDefined();
+    expect(readHostKey).toHaveBeenCalledWith("bastion", 2222);
+    press("Save connection");
+    expect(screen.getByText(/^Compare the fingerprint first/)).toBeDefined();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("The fingerprint is the same on the server"));
+    press("Save connection");
+    expect(onSave).toHaveBeenCalledWith({ ...stored, sshHost: "bastion", sshPort: 2222, sshUsername: "tunnel", sshHostKey: "ssh-ed25519 AAAA", sshKey: "KEY\n" });
+  });
+
+  it("asks for the secrets again when the tunnel changes, and forgets it without a host", () => {
+    const tunnel = { sshHost: "bastion", sshUsername: "tunnel", sshHostKey: "ssh-ed25519 AAAA" };
+    const { onSave } = setUp({ editing: "with-password", initial: { ...stored, ...tunnel } });
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, ...tunnel, password: null });
+    type(/^SSH host/, "other");
+    press("Save connection");
+    expect(screen.getByText(/^Enter the password again/)).toBeDefined();
+    expect(screen.getByText(/because you changed where it is used/)).toBeDefined();
+    type(/^SSH host/, "");
+    type("Password", "again");
+    press("Save connection");
+    expect(onSave).toHaveBeenLastCalledWith({ ...stored, password: "again" });
   });
 
   it("keeps the stored password unless another one is typed", () => {

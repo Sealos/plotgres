@@ -1,8 +1,13 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { describeError } from "../api/failures";
 import type { SignInSettings as Answer } from "../api/types";
 import { useResource } from "../api/useResource";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
-import { ListTable } from "../ui";
+import { useSession } from "../session/session";
+import { Button, ConfirmDialog, ListTable, useToast } from "../ui";
 import styles from "./settings.module.css";
 
 /** How people can sign in, as the server was started. */
@@ -10,7 +15,7 @@ export function SignInSettings() {
   const settings = useResource<Answer>("/api/sign-in/settings");
   return (
     <ResourceView resource={settings} loading="Loading the settings for signing in" failed="The settings for signing in could not be loaded">
-      {({ password, providers }) => (
+      {({ password, providers, second_factor_required: required, second_factor_set_by_environment: isFixed }) => (
         <div className={styles.group}>
           <PageSection title="Sign-in">
             <p>{password ? "People can sign in with a password." : "Passwords are turned off with PLOTGRES_PASSWORD_SIGN_IN. People sign in only through a provider."}</p>
@@ -18,6 +23,7 @@ export function SignInSettings() {
               <p>No provider is set up. With PLOTGRES_GOOGLE_CLIENT_ID and other variables, people can sign in with an account that they have elsewhere. The guide “Sign-in providers” in the documentation shows how.</p>
             )}
           </PageSection>
+          {password && required !== undefined && <RequiredFactor required={required} isFixed={isFixed === true} onChanged={settings.replace} />}
           {providers.map(({ id, name, redirect_url: redirectUrl, entity_id: entityId, metadata_url: metadataUrl, problem, settings: items }) => (
             <PageSection key={id} title={`Sign-in with ${name}`} description={entityId === undefined ? "Secrets are never shown." : "None of these settings is secret."}>
               {problem !== undefined && <p role="alert" className={styles.problem}>{problem}</p>}
@@ -44,5 +50,52 @@ export function SignInSettings() {
         </div>
       )}
     </ResourceView>
+  );
+}
+
+/** Whether everyone with a password also needs a code. */
+function RequiredFactor({ required, isFixed, onChanged }: { required: boolean; isFixed: boolean; onChanged: (settings: Answer) => void }) {
+  const { api } = useSession();
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function change() {
+    setPending(true);
+    try {
+      onChanged(await api.request<Answer>("/api/sign-in/settings", { method: "PUT", body: { second_factor_required: !required } }));
+      toast("success", required ? "A second factor is not required any more." : "A second factor is required now.");
+      setAsking(false);
+    } catch (failure) {
+      setError(describeError(failure));
+    }
+    setPending(false);
+  }
+
+  return (
+    <PageSection title="Second factor" description="A code from an app, asked for after the password. People who sign in through a provider are not asked: the provider decides that.">
+      <p>
+        {required
+          ? "Everyone with a password needs one. Who has none sets it up during the next sign-in."
+          : <>Everyone can set one up in <Link to="/account#second-factor">their account</Link>. Nobody has to.</>}
+      </p>
+      {isFixed
+        ? <p>Set by <code>PLOTGRES_REQUIRE_SECOND_FACTOR</code> of the server, so it cannot be changed here.</p>
+        : <div><Button onClick={() => { setError(undefined); setAsking(true); }}>{required ? "Stop requiring it" : "Require it"}</Button></div>}
+      <ConfirmDialog
+        open={asking}
+        title={required ? "Stop requiring a second factor?" : "Require a second factor?"}
+        confirmLabel={required ? "Stop requiring it" : "Require it"}
+        pending={pending}
+        error={error}
+        onCancel={() => { setAsking(false); }}
+        onConfirm={() => { void change(); }}
+      >
+        <p>{required
+          ? "Those who have one are still asked for a code, and can turn it off."
+          : "Everyone who signed in with only a password is signed out now, and can lose what they have not saved. They set up an app when they sign in again."}</p>
+      </ConfirmDialog>
+    </PageSection>
   );
 }

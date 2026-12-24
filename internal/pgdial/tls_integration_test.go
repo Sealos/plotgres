@@ -62,6 +62,10 @@ func TestTLSWithPostgreSQL(t *testing.T) {
 		exec("COPY (SELECT line FROM lines ORDER BY n) TO PROGRAM 'umask 077; cat > plotgres-test.pem'")
 		exec("ALTER SYSTEM SET ssl_cert_file = 'plotgres-test.pem'")
 		exec("ALTER SYSTEM SET ssl_key_file = 'plotgres-test.pem'")
+		exec("TRUNCATE lines")
+		exec("INSERT INTO lines (line) SELECT unnest(string_to_array($1, E'\\n'))", trusted.pem)
+		exec("COPY (SELECT line FROM lines ORDER BY n) TO PROGRAM 'cat > plotgres-test-ca.pem'")
+		exec("ALTER SYSTEM SET ssl_ca_file = 'plotgres-test-ca.pem'")
 		exec("ALTER SYSTEM SET ssl = on")
 		exec("SELECT pg_reload_conf()")
 	}
@@ -70,11 +74,11 @@ func TestTLSWithPostgreSQL(t *testing.T) {
 		t.Fatalf("server without TLS: %v (%v)", err, errors.Unwrap(err))
 	}
 	defer func() {
-		for _, setting := range []string{"ssl", "ssl_cert_file", "ssl_key_file"} {
+		for _, setting := range []string{"ssl", "ssl_cert_file", "ssl_key_file", "ssl_ca_file"} {
 			exec("ALTER SYSTEM RESET " + setting)
 		}
 		exec("SELECT pg_reload_conf()")
-		exec("COPY (SELECT 1) TO PROGRAM 'cat > /dev/null; rm plotgres-test.pem'")
+		exec("COPY (SELECT 1) TO PROGRAM 'cat > /dev/null; rm plotgres-test.pem plotgres-test-ca.pem'")
 	}()
 	// The server reads its settings again some time after it was told to.
 	eventually := func(want Category) {
@@ -119,6 +123,21 @@ func TestTLSWithPostgreSQL(t *testing.T) {
 	}
 	if err := <-sleep; err == nil {
 		t.Error("the query was not cancelled")
+	}
+
+	// PostgreSQL checks a client certificate whenever there is one.
+	known := destination
+	known.ClientCertificate, known.ClientKey = trusted.client(t, -time.Hour, time.Hour)
+	if conn, err = connect(t, NewDialer(nil, nil), known); err != nil {
+		t.Fatalf("with a client certificate: %v (%v)", err, errors.Unwrap(err))
+	}
+	result = conn.ExecParams(t.Context(), "SELECT client_dn FROM pg_stat_ssl WHERE pid = pg_backend_pid()", nil, nil, nil, nil).Read()
+	if result.Err != nil || string(result.Rows[0][0]) != "/CN=reader" {
+		t.Errorf("PostgreSQL does not know the client certificate: %v %q", result.Err, result.Rows)
+	}
+	known.ClientCertificate, known.ClientKey = newAuthority(t).client(t, -time.Hour, time.Hour)
+	if _, err := connect(t, NewDialer(nil, nil), known); category(err) != ClientCertificateRefused {
+		t.Errorf("client certificate of another authority: %v (%v)", err, errors.Unwrap(err))
 	}
 
 	install("other.example.com")

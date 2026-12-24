@@ -3,8 +3,6 @@ package slack
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,12 +11,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/outbound"
 	"github.com/Sealos/plotgres/internal/pgdial"
 )
 
@@ -33,49 +31,14 @@ const (
 
 	requestTimeout  = 20 * time.Second
 	maxResponseSize = 1 << 20
-	// maxRetryAfter is the longest pause that Slack can ask for. It usually asks for seconds.
-	maxRetryAfter = time.Hour
 )
 
 // Network is how to reach Slack. Tests replace it.
-type Network struct {
-	Dial func(ctx context.Context, host string, port uint16) (net.Conn, error)
-	// Roots are the trusted authorities. nil means those of the system.
-	Roots *x509.CertPool
-}
+type Network = outbound.Network
 
-// newClient returns a client that reaches nothing but the hosts of Slack. A proxy from the
-// environment would get around the policy for addresses, and a redirect could send the
-// token elsewhere.
+// newClient returns a client that reaches nothing but the hosts of Slack.
 func newClient(network Network) *http.Client {
-	return &http.Client{
-		Timeout: requestTimeout,
-		Transport: onlySlack{&http.Transport{
-			DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-				host, _, err := net.SplitHostPort(address)
-				if err != nil {
-					return nil, fmt.Errorf("address of Slack: %w", err)
-				}
-				return network.Dial(ctx, host, 443)
-			},
-			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: network.Roots},
-			ForceAttemptHTTP2:      true,
-			TLSHandshakeTimeout:    requestTimeout / 2,
-			MaxResponseHeaderBytes: 64 << 10,
-			MaxIdleConns:           2,
-			IdleConnTimeout:        30 * time.Second,
-		}},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
-
-type onlySlack struct{ next http.RoundTripper }
-
-func (t onlySlack) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Scheme != "https" || r.URL.Host != apiHost && r.URL.Host != webhookHost {
-		return nil, errors.New("the address does not belong to Slack")
-	}
-	return t.next.RoundTrip(r)
+	return outbound.NewClient(network, requestTimeout, func(address *url.URL) bool { return address.Host == apiHost || address.Host == webhookHost })
 }
 
 // post sends a message. Every error is a delivery.Error, without the token or the address
@@ -158,9 +121,7 @@ func judge(method config.SlackMethod, response *http.Response, answer []byte) er
 		said = ""
 	}
 	if response.StatusCode == http.StatusTooManyRequests || said == "ratelimited" || said == "rate_limited" {
-		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
-		wait := time.Duration(min(max(seconds, 0), int(maxRetryAfter/time.Second))) * time.Second
-		return &delivery.Error{Reason: "Slack takes no more messages for a moment, because there were too many.", RetryAfter: wait}
+		return &delivery.Error{Reason: "Slack takes no more messages for a moment, because there were too many.", RetryAfter: outbound.RetryAfter(response.Header)}
 	}
 	if said == "" {
 		return &delivery.Error{Reason: fmt.Sprintf("Slack gave an answer that Plotgres does not understand, with the HTTP status %d.", response.StatusCode)}

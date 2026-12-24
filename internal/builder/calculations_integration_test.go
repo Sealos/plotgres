@@ -17,7 +17,7 @@ import (
 func TestPeriodsWithoutRows(t *testing.T) {
 	t.Parallel()
 	conn, c := database(t, `CREATE TABLE visits (at timestamptz, plain timestamp, day date, pages integer);`)
-	source := Source{"visits", "public", "visits"}
+	source := Source{Alias: "visits", Schema: "public", Table: "visits"}
 	for _, zone := range []struct{ name, from, to string }{
 		{"UTC", "2024-01-30 10:00", "2025-03-02 10:00"},
 		{"Europe/Rome", "2025-10-20 23:30", "2026-04-02 02:30"},
@@ -86,7 +86,7 @@ func TestCalculationsByHand(t *testing.T) {
 			('2026-01-05', 'n', 10, 1.5, -32768), ('2026-01-20', 'n', 5, 2, 5), ('2026-01-31', 's', 100, -4, 7),
 			('2026-02-01', 's', NULL, NULL, NULL), ('2026-04-01', 'n', 1, 0, 3), ('2026-04-02', 's', 50, 3, 32767),
 			('2026-05-02', NULL, -20, 3, 1), ('2026-05-03', 's', 1, 3, 1), ('2026-05-03', 'n', 1, 2, 1), (NULL, 'n', 7, 1, 2);`)
-	source := Source{"Sales", "My shop", "Sales"}
+	source := Source{Alias: "Sales", Schema: "My shop", Table: "Sales"}
 	month := Column{Field: field("Sales", "day"), TimeBucket: Month}
 	region := Column{Field: field("Sales", "Region")}
 	for _, value := range []struct {
@@ -191,7 +191,7 @@ func TestEachElement(t *testing.T) {
 		CREATE TABLE replies (post integer REFERENCES posts, words integer);
 		INSERT INTO posts VALUES (1, '{a,b}', '{good,sad}', '2026-01-01'), (2, '{a,a}', '{sad}', '2026-03-01'), (3, '{}', NULL, '2026-03-01'), (4, '{NULL,b}', '{}', '2026-01-01');
 		INSERT INTO replies VALUES (1, 10), (1, 5), (2, 1)`)
-	source := Source{"posts", "public", "posts"}
+	source := Source{Alias: "posts", Schema: "public", Table: "posts"}
 	tag := Column{Field: field("posts", "tags"), EachElement: true}
 	d := Definition{Source: source, Columns: []Column{tag, {Aggregate: Count}, {Field: field("posts", "id"), Aggregate: CountDistinct}}, Sorts: []Sort{{}}}
 	equal(t, "tags", flat(answer(t, conn, c, d, nil)), "a 3 2, b 2 2, NULL 1 1")
@@ -248,7 +248,7 @@ func TestJSONThatDoesNotFit(t *testing.T) {
 	for jsonType, typeName := range types {
 		for _, column := range []string{"doc", "old"} {
 			f := Field{Alias: "facts", Column: column, JSONPath: []string{"v"}, JSONType: jsonType, JSONLenient: true}
-			d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}, {Field: f}}, Sorts: []Sort{{}}}
+			d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}, {Field: f}}, Sorts: []Sort{{}}}
 			got := answer(t, conn, c, d, nil)
 			want := mustRun(t, conn, fmt.Sprintf("SELECT id, cast_or_null(%s ->> 'v', '%s'), left(%[1]s ->> 'v', 300) FROM facts ORDER BY id", column, typeName))
 			fits := 0
@@ -313,7 +313,7 @@ func TestSuggestedTypesKeepTheirPromise(t *testing.T) {
 			t.Fatalf("%d keys: %v", len(found.Keys), err)
 		}
 		for _, key := range found.Keys {
-			d := Definition{Source: Source{"facts", "public", "facts"}}
+			d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}}
 			for _, jsonType := range JSONTypes() {
 				f := Field{Alias: "facts", Column: column, JSONPath: []string{key.Key}, JSONType: jsonType, JSONLenient: jsonType != JSONText}
 				d.Columns = append(d.Columns, Column{Field: f, Aggregate: Count})

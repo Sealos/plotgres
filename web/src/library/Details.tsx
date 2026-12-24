@@ -56,11 +56,34 @@ export function Details({ item: { kind, id }, onClose }: { item: Chosen; onClose
                   </ul>
                 )}
               </dd>
+              {usage.data !== undefined && usage.data.filters.length > 0 && (
+                <>
+                  <dt>List of filters</dt>
+                  <dd>
+                    <ul>
+                      {usage.data.filters.map(({ dashboard, name }, index) => (
+                        <li key={index}>{name} on <Link to={`/dashboards/${dashboard.id}`} onClick={onClose}>{dashboard.name}</Link></li>
+                      ))}
+                    </ul>
+                  </dd>
+                </>
+              )}
+              {usage.data !== undefined && usage.data.questions.length > 0 && (
+                <>
+                  <dt>Read by</dt>
+                  <dd>
+                    <ul>
+                      {usage.data.questions.map((reader) => <li key={reader.id}><Link to={`/questions/${reader.id}`} onClick={onClose}>{reader.name}</Link></li>)}
+                    </ul>
+                  </dd>
+                </>
+              )}
               {usage.data !== undefined && <Scheduled kind="alert" items={usage.data.alerts} onClose={onClose} />}
             </>
           )}
           {dashboardUsage.data !== undefined && <Scheduled kind="report" items={dashboardUsage.data.reports} onClose={onClose} />}
           {dashboardUsage.data !== undefined && dashboardUsage.data.public_links > 0 && <><dt>Public links</dt><dd>{`${String(dashboardUsage.data.public_links)}, which stop if it becomes private`}</dd></>}
+          {dashboardUsage.data?.embedded === true && <><dt>Other sites</dt><dd>Can show it, until it becomes private</dd></>}
           {dashboardUsage.error !== undefined && <><dt>Reports</dt><dd>{dashboardUsage.error.message}</dd></>}
         </dl>
       )}

@@ -24,6 +24,8 @@ const (
 	// can have.
 	maxPersonal = 50
 	maxService  = 200
+	// maxWaiting is how many agreements of one person can wait for their application. They do not count for maxPersonal.
+	maxWaiting = 10
 )
 
 type named struct {
@@ -50,18 +52,22 @@ type tokenBody struct {
 	Name   string         `json:"name"`
 	Scopes []server.Scope `json:"scopes"`
 	// User is the person whose access it has. It is nil for a service token, which has Role and Grants.
-	User       *named       `json:"user"`
-	Role       *server.Role `json:"role"`
-	Grants     []grant      `json:"grants"`
-	CreatedBy  *named       `json:"created_by"`
-	CreatedAt  time.Time    `json:"created_at"`
-	ExpiresAt  time.Time    `json:"expires_at"`
-	LastUsedAt *time.Time   `json:"last_used_at"`
-	Expired    bool         `json:"expired"`
+	User   *named       `json:"user"`
+	Role   *server.Role `json:"role"`
+	Grants []grant      `json:"grants"`
+	// Application is the host of the application that got it when its person signed in, or nil.
+	Application *string    `json:"application"`
+	CreatedBy   *named     `json:"created_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	Expired     bool       `json:"expired"`
 	// PausesAt is when it stops until its person signs in again. It is nil if that does not happen, or is not known here,
 	// see addPauses.
 	PausesAt *time.Time `json:"pauses_at"`
 	Paused   bool       `json:"paused"`
+	// Stopped is whether it is of an application whose host is not allowed any more.
+	Stopped bool `json:"stopped"`
 	// HasGroups is whether its person has something from groups of a provider. A sign-in with a password would end that, so
 	// they should sign in there.
 	HasGroups bool `json:"has_groups"`
@@ -75,15 +81,39 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 			people = append(people, t.User.ID)
 		}
 	}
+	now, err := s.current(ctx, db)
+	if err != nil {
+		return err
+	}
+	for i, t := range tokens {
+		tokens[i].Stopped = t.Application != nil && !slices.Contains(now.ApplicationHosts, *t.Application)
+	}
+	pauses, err := s.pausesOf(ctx, db, people...)
+	if err != nil {
+		return err
+	}
+	for i, t := range tokens {
+		if t.User != nil {
+			next := pauses[t.User.ID]
+			tokens[i].PausesAt, tokens[i].Paused, tokens[i].HasGroups = next.at, next.paused, next.hasGroups
+		}
+	}
+	return nil
+}
+
+// pause is when the tokens of a person stop until they sign in again, see tokenBody.
+type pause struct {
+	at        *time.Time
+	paused    bool
+	hasGroups bool
+}
+
+// pausesOf returns the pauses of people by their identifiers.
+func (s *Service) pausesOf(ctx context.Context, db access.DB, people ...string) (map[string]pause, error) {
 	fixed := s.token()
 	rows, _ := db.Query(ctx, `
 		SELECT id, at, coalesce(at <= now(), false), has_groups FROM (SELECT u.id::text, `+access.HasGroups+` AS has_groups, `+access.TokenPausesAt(access.TokenTerms{SignInDays: "$2::integer", OnlyProviders: "$3::boolean"})+` AS at
 			FROM plotgres.users u, plotgres.instance_settings i WHERE u.id = ANY ($1)) u`, people, fixed.SignInDays, fixed.PasswordsOff)
-	type pause struct {
-		at        *time.Time
-		paused    bool
-		hasGroups bool
-	}
 	var (
 		id    string
 		next  pause
@@ -94,15 +124,9 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("find when tokens pause: %w", err)
+		return nil, fmt.Errorf("find when tokens pause: %w", err)
 	}
-	for i, t := range tokens {
-		if t.User != nil {
-			next := known[t.User.ID]
-			tokens[i].PausesAt, tokens[i].Paused, tokens[i].HasGroups = next.at, next.paused, next.hasGroups
-		}
-	}
-	return nil
+	return known, nil
 }
 
 // find returns the tokens for which a condition is true, whose alias is t, the newest first. Its first
@@ -110,7 +134,7 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 func find(ctx context.Context, db access.DB, condition string, limit *int, args ...any) ([]tokenBody, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT t.id::text, t.name, ARRAY(SELECT scope FROM plotgres.api_token_scopes s WHERE s.token_id = t.id ORDER BY scope),
-			u.id::text, u.name, t.role, m.id::text, m.name, t.created_at, t.expires_at, t.last_used_at, t.expires_at <= now(), g.ids, g.names, g.levels
+			u.id::text, u.name, t.role, t.application_host, m.id::text, m.name, t.created_at, t.expires_at, t.last_used_at, t.expires_at <= now(), g.ids, g.names, g.levels
 		FROM plotgres.api_tokens t
 		LEFT JOIN plotgres.users u ON u.id = t.user_id
 		LEFT JOIN plotgres.users m ON m.id = t.created_by
@@ -126,7 +150,7 @@ func find(ctx context.Context, db access.DB, condition string, limit *int, args 
 			ids, names                   []string
 			levels                       []access.Level
 		)
-		err = row.Scan(&t.ID, &t.Name, &t.Scopes, &userID, &user, &t.Role, &makerID, &maker, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.Expired, &ids, &names, &levels)
+		err = row.Scan(&t.ID, &t.Name, &t.Scopes, &userID, &user, &t.Role, &t.Application, &makerID, &maker, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt, &t.Expired, &ids, &names, &levels)
 		t.User, t.CreatedBy, t.Grants = namedOrNil(userID, user), namedOrNil(makerID, maker), []grant{}
 		for i := range ids {
 			t.Grants = append(t.Grants, grant{named{ids[i], names[i]}, levels[i]})
@@ -139,55 +163,48 @@ func find(ctx context.Context, db access.DB, condition string, limit *int, args 
 	return found, nil
 }
 
+// fetched leaves out what an application did not fetch yet. If it never does, nothing came of it.
+const fetched = "NOT EXISTS (SELECT FROM plotgres.api_token_applications a WHERE a.token_id = t.id AND a.code_used_at IS NULL)"
+
 func (s *Service) listOwn(r *http.Request) (any, error) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	now, err := s.current(ctx, s.db)
 	if err != nil {
 		return nil, err
 	}
-	password, err := s.passwordOf(ctx, s.db, user.ID)
+	needs, err := s.proof.Needs(ctx, s.db, user.ID)
 	if err != nil {
 		return nil, err
 	}
-	found, err := find(ctx, s.db, "t.user_id = $2", nil, user.ID)
+	found, err := find(ctx, s.db, "t.user_id = $2 AND "+fetched, nil, user.ID)
 	if err == nil {
 		err = s.addPauses(ctx, s.db, found)
+	}
+	hosts := []string{}
+	if now.signsIn() {
+		hosts = now.ApplicationHosts
 	}
 	return struct {
 		Enabled bool `json:"enabled"`
 		MCP     bool `json:"mcp"`
-		MaxDays int  `json:"max_days"`
-		// NeedsPassword is whether a new token needs the password of the user.
-		NeedsPassword bool        `json:"needs_password"`
-		Tokens        []tokenBody `json:"tokens"`
-	}{now.Enabled, now.Enabled && now.MCP, now.MaxDays, password != nil, found}, err
+		// ApplicationHosts are the hosts whose applications can connect by signing in now.
+		ApplicationHosts []string    `json:"application_hosts"`
+		MaxDays          int         `json:"max_days"`
+		access.Needs                 // for a new token
+		Tokens           []tokenBody `json:"tokens"`
+	}{now.Enabled, now.Enabled && now.MCP, hosts, now.MaxDays, needs, found}, err
 }
-
-// passwordOf returns the hash of the password that a new token needs. It is nil for people who have
-// none, or while nobody uses one.
-func (s *Service) passwordOf(ctx context.Context, db access.DB, userID string) (hash *string, err error) {
-	if !s.passwords {
-		return nil, nil
-	}
-	rows, _ := db.Query(ctx, "SELECT password_hash FROM plotgres.users WHERE id = $1", userID)
-	if hash, err = pgx.CollectExactlyOneRow(rows, pgx.RowTo[*string]); err != nil {
-		return nil, fmt.Errorf("find whether a user has a password: %w", err)
-	}
-	return hash, nil
-}
-
-var errPasswordChanged = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "Your password has changed meanwhile. Try again."}
 
 // listAll answers with a page of the tokens of everybody.
 func (s *Service) listAll(r *http.Request) (any, error) {
-	condition, args := "true", []any{}
+	condition, args := fetched, []any{}
 	if value, last, found := server.ParseCursor(r); found {
 		at, timeErr := time.Parse(time.RFC3339Nano, value)
 		id, idErr := access.ParseID(last)
 		if timeErr != nil || idErr != nil {
 			return nil, server.ErrInvalidCursor
 		}
-		condition, args = "(t.created_at, t.id) < ($2, $3)", []any{at, id}
+		condition, args = fetched+" AND (t.created_at, t.id) < ($2, $3)", []any{at, id}
 	}
 	most := pageSize + 1
 	found, err := find(r.Context(), s.db, condition, &most, args...)
@@ -218,6 +235,8 @@ type input struct {
 	// Password is that of the user, if they have one. So nobody can turn a session that they stole into
 	// something that lasts.
 	Password string `json:"password"`
+	// Code is that of their second factor, if they have one: programs are not asked for it.
+	Code string `json:"code"`
 }
 
 func (in *input) validate(role server.Role) error {
@@ -255,18 +274,24 @@ func (s *Service) createOwn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.create(w, r, in.input, personalPrefix, func(ctx context.Context, tx pgx.Tx, new newRow) error {
-		user := server.CurrentUser(ctx)
-		if err := in.validate(user.Role); err != nil { // It can be another one by now.
-			return err
-		}
-		_, err := tx.Exec(ctx, `
-			INSERT INTO plotgres.api_tokens (id, token_hash, user_id, name, created_by, expires_at)
-			VALUES ($1, $2, $3, $4, $3, now() + make_interval(days => $5))`, new.id, new.hash, user.ID, in.Name, in.ExpiresInDays)
-		if err != nil {
-			return err
-		}
-		return s.checkCount(ctx, tx, "user_id = $1", maxPersonal, user.ID)
+		return s.insertPersonal(ctx, tx, in.input, new, nil)
 	})
+}
+
+// insertPersonal stores a token of the person who asks. application is the host of the one that gets it, if there is one.
+func (s *Service) insertPersonal(ctx context.Context, tx pgx.Tx, in input, new newRow, application *string) error {
+	user := server.CurrentUser(ctx)
+	if err := in.validate(user.Role); err != nil { // It can be another one by now.
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO plotgres.api_tokens (id, token_hash, application_host, user_id, name, created_by, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $4, now() + make_interval(days => $6))`, new.id, new.hash, application, user.ID, in.Name, in.ExpiresInDays)
+	if err != nil {
+		return err
+	}
+	// The new one counts here in any case: agree says only after this that an application has to fetch it.
+	return s.checkCount(ctx, tx, "t.user_id = $1 AND "+fetched, maxPersonal, user.ID)
 }
 
 // createService makes a token that belongs to nobody.
@@ -326,7 +351,7 @@ func (s *Service) createService(w http.ResponseWriter, r *http.Request) {
 		if int(tag.RowsAffected()) != len(connections) {
 			return errInvalidGrants
 		}
-		return s.checkCount(ctx, tx, "user_id IS NULL", maxService)
+		return s.checkCount(ctx, tx, "t.user_id IS NULL", maxService)
 	})
 }
 
@@ -338,10 +363,10 @@ type newRow struct {
 	hash []byte
 }
 
-// checkCount refuses a token that is one too many. The caller holds the lock of create.
+// checkCount refuses a token that is one too many of those for which a condition is true, whose alias is t. The caller holds the lock of create.
 func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, condition string, most int, args ...any) error {
 	var count int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.api_tokens WHERE expires_at > now() AND "+condition, args...).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.api_tokens t WHERE t.expires_at > now() AND "+condition, args...).Scan(&count); err != nil {
 		return err
 	}
 	if count > most {
@@ -352,35 +377,37 @@ func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, condition string, m
 
 // create stores a token and answers with its secret. insert writes the row, apart from the scopes.
 func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefix string, insert func(context.Context, pgx.Tx, newRow) error) {
+	secret := newToken(prefix)
+	if token, ok := s.add(w, r, in, hashToken(secret), insert); ok {
+		server.WriteJSON(w, http.StatusCreated, created{token, secret})
+	}
+}
+
+// add stores a token, once the person proved who they are. If that fails, it answers the request.
+func (s *Service) add(w http.ResponseWriter, r *http.Request, in input, hash []byte, insert func(context.Context, pgx.Tx, newRow) error) (token tokenBody, ok bool) {
 	userID := server.CurrentUser(r.Context()).ID
 	known, err := s.current(r.Context(), s.db)
-	var password *string
+	var needs access.Needs
 	if err == nil && !known.Enabled {
 		err = errOff
 	}
 	if err == nil {
-		password, err = s.passwordOf(r.Context(), s.db, userID)
+		needs, err = s.proof.Needs(r.Context(), s.db, userID)
 	}
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
-		return
+		return token, false
 	}
-	if password != nil && !s.confirm(w, r, in.Password) {
-		return
+	if !s.proof.Confirm(w, r, needs, in.Password, in.Code) {
+		return token, false
 	}
-	secret := newToken(prefix)
-	answer := created{Secret: secret}
 	err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 		ctx, err := s.recheck(tx, r)
 		if err != nil {
 			return err
 		}
-		// Someone who changes their password wants to end what others could make with the old one. Recheck has
-		// locked the user, so that comes before or after this.
-		if present, err := s.passwordOf(ctx, tx, userID); err != nil {
+		if err := s.proof.StillHolds(ctx, tx, userID, needs); err != nil {
 			return err
-		} else if (present == nil) != (password == nil) || present != nil && *present != *password {
-			return errPasswordChanged
 		}
 		// So that nobody gets more than the limit with several requests at once.
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres tokens', 0))"); err != nil {
@@ -396,7 +423,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefi
 		if in.ExpiresInDays < 1 || in.ExpiresInDays > now.MaxDays {
 			return server.Invalid("invalid_expires_in_days", fmt.Sprintf("A token must expire after 1 to %d days.", now.MaxDays))
 		}
-		row := newRow{hash: hashToken(secret)}
+		if err := deleteAbandoned(ctx, tx); err != nil {
+			return err
+		}
+		row := newRow{hash: hash}
 		if err := tx.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&row.id); err != nil {
 			return err
 		}
@@ -413,15 +443,15 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, in input, prefi
 		if err != nil {
 			return err
 		}
-		answer.Token = found[0]
-		return record(ctx, tx, audit.TokenCreated, audit.CurrentUser(ctx), answer.Token)
+		token = found[0]
+		return record(ctx, tx, audit.TokenCreated, audit.CurrentUser(ctx), token)
 	})
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, fmt.Errorf("create a token: %w", err))
-		return
+		return token, false
 	}
-	s.info(r, "token created", slog.String("token_id", answer.Token.ID))
-	server.WriteJSON(w, http.StatusCreated, answer)
+	s.info(r, "token created", slog.String("token_id", token.ID))
+	return token, true
 }
 
 // record says what a token could do, because that is gone with it.
@@ -437,6 +467,9 @@ func record(ctx context.Context, tx pgx.Tx, action audit.Action, actor *audit.Na
 		changes = append(changes, change("owner", t.User.Name))
 	} else {
 		changes = append(changes, change("role", string(*t.Role)))
+	}
+	if t.Application != nil {
+		changes = append(changes, change("application", *t.Application))
 	}
 	for _, g := range t.Grants {
 		changes = append(changes, change("access", g.Connection.Name+": "+string(g.Access)))

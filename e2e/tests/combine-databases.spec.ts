@@ -32,7 +32,7 @@ test("one question combines two databases", async ({ page, library }) => {
     await expect(page.getByRole("heading", { name: "What this means for access" })).toBeVisible();
     await expect(page.getByText("None yet.")).toBeVisible();
     await page.getByLabel("Other database", { exact: true }).selectOption({ label: other.name });
-    await expect(page.getByLabel("Host")).toHaveValue(sample.host);
+    await expect(page.getByLabel("Host", { exact: true })).toHaveValue(sample.host);
     await page.getByLabel("tickets").check();
     await page.getByLabel("New schema for them here").fill("support");
     await screenshot(page, "combine-databases-choose");

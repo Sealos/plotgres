@@ -55,6 +55,8 @@ Each way ran on PostgreSQL 14 and 18, directly and through PgBouncer 1.26 in tra
   - own a table with row-level security.
 - The key is stored encrypted, as passwords are, in a table of its own. No answer has it, except the one that makes it.
 
+**Making, replacing or removing a key asks for no password and no code.** The rule of [ADR 36](0036-safer-sign-in-and-connections.md) is for what lets somebody in later without a sign-in. This key opens nothing in Plotgres, and it is worth nothing until the owner of the database runs the SQL there. Even then it does not open the database: that takes the password of the database user, or an account here with the level SQL. A stolen session of an administrator that replaces or removes the key makes queries fail or show fewer rows, never more, and the audit log has it. The password of a connection has the same rule.
+
 The function depends on details, which the comment at `identitySetupSQL` lists. Do not write it in another way without the tests beside it.
 
 ## What it guarantees
@@ -64,6 +66,7 @@ Nobody can act as someone else in the SQL that they write, also not somebody who
 ## What it does not close
 
 - **SQL that somebody else wrote.** A question runs as the person who opens it. Its author can write SQL that passes on what that person sees. In the trials, the author read the rows of the other person in `application_name` of `pg_stat_activity` and in the numbers of advisory locks. With `dblink`, they arrived at another server. A signature cannot tell this from an honest question, because it is the right person who asks. **A role for each person does not close it either**: the trials had the same result. What helps: open only questions of authors whom you trust with your rows, and give the level SQL accordingly.
+- **Functions that catch every error.** A function in the database with `EXCEPTION WHEN OTHERS` can swallow the refusal of a signature. If the key goes in just the moment between the check and that function, the query can succeed with a wrong number.
 - **Traces of hidden rows.** `EXPLAIN` estimates how many rows have a value, from statistics about all rows. So somebody can find out whether a frequent value exists. This is so with every kind of row-level security in PostgreSQL.
 - Views and functions that run with the rights of an owner who is exempt from the policies, and materialized views. That was so before.
 - Foreign tables: the other server does not know who asks.
@@ -81,7 +84,7 @@ All rules of connections that tell the database who runs a query stay as they ar
 | | |
 |---|---|
 | Schedules and stored results | Not possible. There is no one person whose rows they could have |
-| Alerts, reports, public links | Not possible, or without the cards of this connection |
+| Alerts, reports, public links, signed embeds | Not possible, or without the cards of this connection |
 | Personal access tokens | Run as their person, whose email is signed |
 | Service tokens | Refused, because there is nobody to name |
 | AI applications | Run as the person who gave them the token. They can write SQL, so the signature matters most here: SQL that a model was misled to write cannot name another person either |

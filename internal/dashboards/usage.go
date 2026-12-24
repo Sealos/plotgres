@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -36,13 +38,46 @@ func findScheduled(ctx context.Context, tx pgx.Tx, user server.User, table, colu
 	return found, nil
 }
 
-// usageOfQuestion answers with the dashboards that show a question, of those that the user may know about, and
-// with its alerts.
+// listUse is a filter whose list comes from a question.
+type listUse struct {
+	Dashboard questions.Named `json:"dashboard"`
+	// Name is what people know the filter by.
+	Name string `json:"name"`
+}
+
+// findListUses returns the filters that have one of these questions as their list, of those whose source the user may know.
+func findListUses(ctx context.Context, tx pgx.Tx, user server.User, questionIDs []string) ([]listUse, error) {
+	uses := []listUse{}
+	found, err := selectSummaries(ctx, tx, library.Listed("d", "$1")+`
+		AND EXISTS (SELECT FROM plotgres.choice_lists l JOIN plotgres.dashboard_filters f ON f.id = l.filter_id
+			WHERE f.dashboard_id = d.id AND l.list_question_id = ANY ($2::uuid[]))`, user.ID, questionIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range found {
+		dashboard, err := open(ctx, tx, user, d.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range dashboard.Filters {
+			if f.Choices != nil && f.Choices.From == parameters.FromQuestion && slices.Contains(questionIDs, f.Choices.QuestionID) {
+				uses = append(uses, listUse{questions.Named{ID: d.ID, Name: d.Name}, f.title()})
+			}
+		}
+	}
+	return uses, nil
+}
+
+// usageOfQuestion answers with the dashboards that show a question, of those that the user may know about, with
+// the filters that have it, or a question that reads it, as their list, with its alerts and with these questions.
 func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 	answer := struct {
 		Dashboards []questions.Named `json:"dashboards"`
+		Filters    []listUse         `json:"filters"`
 		Alerts     []questions.Named `json:"alerts"`
-	}{Dashboards: []questions.Named{}}
+		// Questions are those that read it, also through others.
+		Questions []questions.Named `json:"questions"`
+	}{Dashboards: []questions.Named{}, Questions: []questions.Named{}}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if _, _, err := questions.Open(ctx, tx, user, id); err != nil {
 			return err
@@ -55,8 +90,33 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 		for _, d := range found {
 			answer.Dashboards = append(answer.Dashboards, questions.Named{ID: d.ID, Name: d.Name})
 		}
-		answer.Alerts, err = findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id)
-		return err
+		readers, err := library.ReadersOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if answer.Filters, err = findListUses(ctx, tx, user, append(slices.Clone(readers), id)); err != nil {
+			return err
+		}
+		if answer.Alerts, err = findScheduled(ctx, tx, user, "plotgres.alerts", "question_id", id); err != nil {
+			return err
+		}
+		reading, err := questions.Find(ctx, tx, readers...)
+		if err != nil {
+			return err
+		}
+		for _, reader := range readers {
+			q, exists := reading[reader]
+			level := access.None
+			if exists {
+				if level, err = access.On(ctx, tx, user, q.Connection.ID); err != nil {
+					return err
+				}
+			}
+			if q.MaySee(user, level) {
+				answer.Questions = append(answer.Questions, questions.Named{ID: q.ID, Name: q.Name})
+			}
+		}
+		return nil
 	})
 }
 
@@ -66,6 +126,8 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 	var answer struct {
 		Reports     []questions.Named `json:"reports"`
 		PublicLinks int               `json:"public_links"`
+		// Embedded is whether other sites show it with signed tokens.
+		Embedded bool `json:"embedded"`
 	}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if err := library.RequireDashboard(ctx, tx, user, id); err != nil {
@@ -77,8 +139,10 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		err = tx.QueryRow(ctx, `
-			SELECT count(*) FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
-			WHERE l.dashboard_id = $1 AND `+access.ValidLink("true"), id).Scan(&answer.PublicLinks)
+			SELECT (SELECT count(*) FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
+					WHERE l.dashboard_id = $1 AND `+access.ValidLink("true")+`),
+				EXISTS (SELECT FROM plotgres.embeds e JOIN plotgres.users u ON u.id = e.created_by WHERE e.dashboard_id = $1 AND `+access.ValidEmbed("true")+`)`,
+			id).Scan(&answer.PublicLinks, &answer.Embedded)
 		if err != nil {
 			return fmt.Errorf("count the public links of a dashboard: %w", err)
 		}

@@ -64,7 +64,7 @@ func TestTextFilters(t *testing.T) {
 						}
 					}
 					d := Definition{
-						Source:  Source{"facts", "public", "facts"},
+						Source:  Source{Alias: "facts", Schema: "public", Table: "facts"},
 						Columns: []Column{{Field: field("facts", "id")}},
 						Filters: []Filter{{Field: f, Operator: operator, Operands: []string{text}}},
 						Sorts:   []Sort{{}},
@@ -107,7 +107,7 @@ func TestTextFiltersWithCollations(t *testing.T) {
 		for _, operator := range []Operator{Contains, NotContains, StartsWith, EndsWith} {
 			for _, word := range words {
 				d := Definition{
-					Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}},
+					Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}},
 					Filters: []Filter{{Field: field("facts", column), Operator: operator, Operands: []string{word}}},
 				}
 				fixed := flat(answer(t, conn, c, d, nil))
@@ -187,7 +187,7 @@ func TestTypedFilters(t *testing.T) {
 	check := func(f Filter, parameter ParameterType, want string) {
 		t.Helper()
 		d := Definition{
-			Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: col("id")}}, Sorts: []Sort{{}},
+			Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: col("id")}}, Sorts: []Sort{{}},
 			Filters: []Filter{f},
 		}
 		if got := strings.ReplaceAll(flat(answer(t, conn, c, d, nil)), ", ", ""); got != want {
@@ -327,7 +327,7 @@ func TestNestedDomains(t *testing.T) {
 		INSERT INTO facts VALUES
 			('a', 1, '{1,2}', '{1,2}', 0.1, '{0.1}', '2026-01-01T00:00Z', '2026-01-01', '10.0.0.0/8', '{10.0.0.0/8}', '[2026-01-01,2026-02-01)', '08:00Z', '{08:00Z}'),
 			('b', 2147483647, '{3}', '{3}', 16777216, '{2}', '2026-01-02T00:00Z', '2026-01-02', '::/0', '{}', 'empty', '09:00Z', '{}')`)
-	source := Source{"facts", "public", "facts"}
+	source := Source{Alias: "facts", Schema: "public", Table: "facts"}
 	for _, test := range []struct {
 		column    string
 		operator  Operator
@@ -394,7 +394,7 @@ func TestCompositeValues(t *testing.T) {
 	conn, c := database(t, `CREATE TYPE pair AS (a integer, b integer); CREATE TABLE facts (id integer, pair pair);
 		INSERT INTO facts VALUES (1, '(1,)'), (2, NULL), (3, '(,)'), (4, '(1,2)')`)
 	for operator, want := range map[Operator]string{IsEmpty: "2", IsNotEmpty: "1, 3, 4"} {
-		d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}},
+		d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}},
 			Filters: []Filter{{Field: field("facts", "pair"), Operator: operator}}, Sorts: []Sort{{}}}
 		equal(t, string(operator), flat(answer(t, conn, c, d, nil)), want)
 	}
@@ -419,7 +419,7 @@ func TestHostileNames(t *testing.T) {
 		other := names[(i+1)%len(names)]
 		amount := Field{Alias: other, Column: other, JSONPath: []string{name}, JSONType: JSONNumber}
 		d := Definition{
-			Source: Source{name, name, name},
+			Source: Source{Alias: name, Schema: name, Table: name},
 			Joins:  []Join{{JoinInner, name, other, name, name, []string{name}, []string{name}}},
 			Columns: []Column{
 				{Field: field(name, name), Label: other},
@@ -473,7 +473,7 @@ func TestQuotesLikePostgreSQL(t *testing.T) {
 func TestJSONValueThatCannotBeCast(t *testing.T) {
 	t.Parallel()
 	conn, c := database(t, `CREATE TABLE facts (doc jsonb); INSERT INTO facts VALUES ('{"n": 1}'), ('{"n": "n/a"}')`)
-	d := Definition{Source: Source{"facts", "public", "facts"}, Columns: []Column{
+	d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{
 		{Field: Field{Alias: "facts", Column: "doc", JSONPath: []string{"n"}, JSONType: JSONNumber}, Aggregate: Sum}}}
 	_, err := run(t, conn, mustCompile(t, c, d).SQL(), nil)
 	if err == nil || !strings.Contains(err.Error(), `"n/a"`) {
@@ -497,7 +497,7 @@ func TestDateThatBecameATimestamp(t *testing.T) {
 	}
 	ask := func(q asked) string {
 		d := Definition{
-			Source: Source{"facts", "public", "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}}, Filters: []Filter{q.filter},
+			Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{{Field: field("facts", "id")}}, Sorts: []Sort{{}}, Filters: []Filter{q.filter},
 		}
 		var values map[string]string
 		if q.parameter != "" {
