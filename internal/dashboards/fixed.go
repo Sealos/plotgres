@@ -21,7 +21,7 @@ import (
 // connection. all are the parameters of the question, and fed has the filter of each one that has one.
 func isFixed(link server.Link, f filter, p parameters.Parameter, connectionID string, all []parameters.Parameter, fed map[string]filter) bool {
 	return f.Choices.IsStrict() && !link.ShowLists ||
-		p.Choices.IsStrict() && !(link.ShowLists && showsListOf(f, p, connectionID, all, fed))
+		p.Choices.IsStrict() && (!link.ShowLists || !showsListOf(f, p, connectionID, all, fed))
 }
 
 // showsListOf reports whether the list of a filter is also that of the parameter. Then whoever sees it learns nothing from

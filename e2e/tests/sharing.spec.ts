@@ -141,6 +141,45 @@ test.describe("as an editor", () => {
     await context.close();
   });
 
+  test("a filter that takes only the values of its list keeps its default unless the link shows the list", async ({ page, browser, library }) => {
+    await library.send("PUT", "/api/sharing", { enabled: true });
+    const connection = await library.connection({ default_access: "sql" });
+    const cities = await library.question(connection, "select country, count(*) as customers from customers where country = {{country}} group by 1", {
+      name: "Customers", parameters: [{ name: "country", label: "", type: "text", default_value: null, required: true }],
+    });
+    const dashboard = await library.dashboard([{ question: cities, width: 12, mappings: [{ parameter: "country", filter: "country" }] }], {
+      name: unique("Customers"),
+      filters: [{ name: "country", label: "Country", type: "text", default_value: "IT",
+        choices: { from: "column", only: true, connection_id: connection.id, schema: "public", table: "customers", value_column: "country" } }],
+    });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("They cannot change what takes only the values of its list: Country.")).toBeVisible();
+    await screenshot(page, "sharing-dialog-strict-list");
+    const share = async () => {
+      await dialog.getByRole("button", { name: "Make public link" }).click();
+      return dialog.getByLabel("Public link", { exact: true }).inputValue();
+    };
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    // A value in the address is as good as none.
+    await visitor.goto(`${await share()}?country=FR`);
+    await expect(visitor.getByRole("region", { name: "Fixed filters" })).toContainText("Country");
+    await expect(card(visitor, "Customers").getByRole("gridcell", { name: "IT", exact: true })).toBeVisible();
+    await expect(visitor.getByRole("button", { name: "Apply" })).toHaveCount(0);
+    await screenshot(visitor, "shared-fixed-filter");
+    await expectAccessible(visitor, async () => { await expect(card(visitor, "Customers").getByRole("gridcell", { name: "IT", exact: true })).toBeVisible(); });
+
+    await dialog.getByRole("button", { name: "Make another link" }).click();
+    await dialog.getByLabel("Visitors may see the lists of the filters").check();
+    const open = await context.newPage();
+    await open.goto(`${await share()}?country=FR`);
+    await expect(card(open, "Customers").getByRole("gridcell", { name: "FR", exact: true })).toBeVisible();
+    await expect(open.getByRole("button", { name: "Apply" })).toBeVisible();
+    await context.close();
+  });
+
   test("a public link stops while its dashboard is private or in the archive, and works again afterwards", async ({ page, browser, library, browserErrors }) => {
     browserErrors.expect(/status of 404/);
     await library.send("PUT", "/api/sharing", { enabled: true });

@@ -17,6 +17,8 @@ export interface SharedFilter {
   /** There if the link shows lists. */
   choices?: Choices;
   required: boolean;
+  /** Whether every value but the default is refused, because it takes only those of a list that the link does not show. */
+  fixed?: boolean;
 }
 
 export interface SharedCard extends Place {

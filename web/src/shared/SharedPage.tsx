@@ -11,11 +11,12 @@ import { useRepeat } from "../dashboards/useRepeat";
 import { toChartSpec } from "../questions/chartSpec";
 import { describeAge } from "../schedules/words";
 import type { LoadList } from "../sql/choices";
-import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
+import { labelOf, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
 import { readList, toSeveral, writeList } from "../sql/several";
+import { describeValue } from "../sql/values";
 import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, type SharedAddress, writeAddress } from "./address";
-import { isGone, listShared, loadShared, type SharedCard, type SharedDashboard } from "./api";
+import { isGone, listShared, loadShared, type SharedCard, type SharedDashboard, type SharedFilter } from "./api";
 import { useReportedHeight } from "./height";
 import styles from "./shared.module.css";
 import { type CardState, useSharedCards } from "./useSharedCards";
@@ -113,13 +114,16 @@ function Shared({ token, values, embedded, onChange }: SharedProps) {
 
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
+const toDeclaration = ({ name, label, type, required, choices, ...rest }: SharedFilter): ParameterDeclaration =>
+  ({ name, label, type, required, ...toSeveral(rest), ...(choices === undefined ? {} : { choices }) });
+
 function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "token" | "values" | "onChange"> & {
   dashboard: SharedDashboard;
   onOutdated: () => void;
 }) {
-  const filters = useMemo<readonly ParameterDeclaration[]>(
-    () => dashboard.filters.map(({ name, label, type, required, choices, ...rest }) =>
-      ({ name, label, type, required, ...toSeveral(rest), ...(choices === undefined ? {} : { choices }) })), [dashboard]);
+  // The values of fixed ones are left out, also those in the address: the server would refuse them.
+  const filters = useMemo(() => dashboard.filters.filter(({ fixed }) => fixed !== true).map(toDeclaration), [dashboard]);
+  const fixed = useMemo(() => dashboard.filters.filter((filter) => filter.fixed === true).map(toDeclaration), [dashboard]);
   const known = useMemo(() => Object.fromEntries(filters.flatMap(({ name, multiple }): [string, string][] =>
     (Object.hasOwn(values, name) ? [[name, multiple === true ? writeList(values[name] ?? []) : (values[name]?.[0] ?? "")]] : []))), [values, filters]);
   const apply = (next: ParameterInput) => {
@@ -133,6 +137,19 @@ function Cards({ token, dashboard, values, onChange, onOutdated }: Pick<SharedPr
       {filters.length > 0 && (
         // The queries run in the database of somebody else, and what visitors may ask for is limited.
         <FilterBar filters={filters} values={known} expensive loadList={loadList} onApply={apply} />
+      )}
+      {fixed.length > 0 && (
+        <section className={styles.fixed} aria-label="Fixed filters">
+          <p>This link does not let you change {fixed.length === 1 ? "this filter" : "these filters"}:</p>
+          <dl>
+            {fixed.map((filter) => (
+              <div key={filter.name}>
+                <dt>{labelOf(filter)}</dt>
+                <dd>{filter.defaultValue === null ? "No value" : describeValue(filter, filter.defaultValue)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       )}
       {dashboard.cards.length === 0 ? <EmptyState title="There is nothing here yet" /> : (
         <div className={viewStyles.grid} style={gridStyle}>

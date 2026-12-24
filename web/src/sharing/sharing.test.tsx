@@ -183,7 +183,7 @@ it("lists the tables of the lists of filters once visitors may see these", async
   open("/dashboards/d1", "editor", {
     "GET /api/dashboards/d1": () => Response.json({
       ...dashboard, cards: [card, { ...card, id: "b", title: "Salaries", y: 4 }],
-      filters: [{ id: "f", name: "city", label: "City", type: "text", default_value: null, locked: false, choices: { from: "", hidden: true } }],
+      filters: [{ id: "f", name: "city", label: "City", type: "text", default_value: null, locked: false, choices: { from: "", hidden: true, only: true } }],
     }),
     "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
     [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
@@ -197,6 +197,7 @@ it("lists the tables of the lists of filters once visitors may see these", async
   await share();
   const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
   expect(tables.queryByText("cities")).toBeNull();
+  expect(screen.getByText(/They cannot change what takes only the values of its list: City\.$/)).toBeDefined();
   fireEvent.click(screen.getByLabelText("Visitors may see the lists of the filters"));
   expect(tables.getByText("cities")).toBeDefined();
   expect(tables.getByText("There can be more: the list of the filter “City” does not work now, so PostgreSQL does not say what it reads.")).toBeDefined();
