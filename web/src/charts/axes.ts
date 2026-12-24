@@ -106,17 +106,20 @@ export interface Ticks {
   interval: number;
 }
 
+/** What an axis has to show. Zero is always a part of it. */
+const rangeOf = (numbers: readonly number[]) => ({
+  min: numbers.reduce((least, number) => Math.min(least, number), 0),
+  max: numbers.reduce((largest, number) => Math.max(largest, number), 0),
+  whole: numbers.every(Number.isInteger),
+});
+
 /**
  * Ends and ticks for axes that stand beside each other. All of them have zero, at the same height, and as many ticks, so
  * that the lines behind the chart belong to each. Otherwise a chart could show any two series as
  * close or as far apart as somebody wants. `numbers` are what each has to show, and `most` is about how many ticks fit.
  */
 export function alignedTicks(axes: readonly (readonly number[])[], most: number): Ticks[] {
-  const ranges = axes.map((numbers) => ({
-    min: numbers.reduce((least, number) => Math.min(least, number), 0),
-    max: numbers.reduce((largest, number) => Math.max(largest, number), 0),
-    whole: numbers.every(Number.isInteger),
-  }));
+  const ranges = axes.map(rangeOf);
   let best: { ticks: Ticks[]; waste: number } | undefined;
   for (let count = Math.max(most, 2); count >= Math.max(most - 2, 2); count--) {
     for (let below = 0; below <= count; below++) {
@@ -136,6 +139,32 @@ export function alignedTicks(axes: readonly (readonly number[])[], most: number)
     }
   }
   return best?.ticks ?? ranges.map(() => ({ min: 0, max: 1, interval: 1 }));
+}
+
+/**
+ * The same if a person fixed an end of the left axis. The right one follows it, with zero and the ticks at the same
+ * heights. Undefined if that is not possible: zero is not between the ends, or they leave less than a tick for what the
+ * right axis has on one side of zero.
+ */
+export function ticksBeside(limits: SeriesChart["limits"], left: readonly number[], right: readonly number[], most: number): [left: Ticks, right: Ticks] | undefined {
+  const [own, other] = [rangeOf(left), rangeOf(right)];
+  const [least, largest] = [limits.min ?? own.min, limits.max ?? own.max];
+  if (least > 0 || largest < 0 || least >= largest) {
+    return undefined;
+  }
+  const interval = roundStep((largest - least) / Math.max(most, 2), own.whole && Number.isInteger(least) && Number.isInteger(largest));
+  // An end that nobody fixed is at a tick, and leaves room for the right axis.
+  const steps = (size: number, isNeeded: boolean) => Math.max(Math.ceil(size / interval - 1e-9), isNeeded ? 1 : 0);
+  const below = limits.min === undefined ? steps(-least, other.min < 0) : -least / interval;
+  const above = limits.max === undefined ? steps(largest, other.max > 0) : largest / interval;
+  if ((other.min < 0 && below < 1) || (other.max > 0 && above < 1)) {
+    return undefined;
+  }
+  const beside = roundStep(Math.max(below === 0 ? 0 : -other.min / below, above === 0 ? 0 : other.max / above), other.whole);
+  return [
+    { min: limits.min ?? 0 - below * interval, max: limits.max ?? above * interval, interval },
+    { min: 0 - below * beside, max: above * beside, interval: beside },
+  ];
 }
 
 /** The names of the axes. With two of them, each has one: without a title, those of its series. */

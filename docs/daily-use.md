@@ -256,7 +256,7 @@ If a bar chart has several values, **Lines and second axis** draws some of them 
 
 The axis on the right is for another unit, such as a percentage beside euros. It has its own title, and its own way to write numbers. The legend says which series belongs to it. If there are lines on both axes, those on the right are dotted.
 
-**Two axes can mislead.** Where two lines meet or cross says nothing, because it depends on the scales. That one line is steeper than the other says nothing either. So both axes start at zero, at the same height, and the settings tell you if both have the same unit: then one axis is better. If you want to compare how two things change, two charts below each other are more honest.
+**Two axes can mislead.** Where two lines meet or cross says nothing, because it depends on the scales. That one line is steeper than the other says nothing either. So both axes have zero, at the same height, and the settings tell you if both have the same unit: then one axis is better. If you want to compare how two things change, two charts below each other are more honest.
 
 In a bar chart, the right axis is only for lines. With **Group by**, there is one axis, and all groups are drawn in the same way.
 
@@ -284,7 +284,7 @@ If the result ended at a limit, a badge says so. Values that were combined can t
 What is needed rarely is folded away: the legend, values in the chart, names and colours, titles and ends of the axes, and how numbers and dates are written. Without a choice, numbers and dates follow the language of the browser, so two people can see the same chart written differently. In a table of results the numbers follow the language too, and everything else is the text of PostgreSQL, except for what the builder made: `ordered_at_month` has the heading “Month of ordered at”, and a month is “Jan 2025”. Charts, alerts and reports say the same. What is copied, exported and used in the conditions of alerts keeps the real name and the whole date. Point at a heading, or open a cell, to see them.
 
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
-- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside. They are those of the axis on the left.
+- **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside. They are those of the axis on the left. An axis on the right follows them: zero and the lines behind the chart stay the same for both. If the ends leave out zero, or leave no room for values of the right axis below or above it, each axis has its own scale.
 - **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
 
 ## Schedules

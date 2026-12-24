@@ -2,7 +2,7 @@ import type { BarSeriesOption, LineSeriesOption, PieSeriesOption, ScatterSeriesO
 import type { GridComponentOption, MarkLineComponentOption, TooltipComponentOption } from "echarts/components";
 import type { ComposeOption } from "echarts/core";
 
-import { alignedTicks, type Goal, isDotted, type Ticks } from "./axes";
+import { alignedTicks, type Goal, isDotted, type Ticks, ticksBeside } from "./axes";
 import type { ColorSlot } from "./colors";
 import { browserLanguage, createFormat, type Format } from "./format";
 import { kindOf } from "./kinds";
@@ -288,15 +288,20 @@ function verticalAxes(chart: SeriesChart, series: readonly Series[], colors: Cha
   }
   const aligned = (ticks: Ticks | undefined, title: string, written: Format) => {
     const { min, max, interval } = ticks ?? { min: 0, max: 1, interval: 1 };
-    return { ...common(title), min, max, interval, axisLabel: { ...axisText(colors), formatter: (value: number) => written.tick(value, interval, Math.max(-min, max)) } };
+    // An end that somebody fixed on the left is seldom a round number on the right, so it has no label there.
+    const isTick = (value: number) => Math.abs(value / interval - Math.round(value / interval)) < 1e-6;
+    return { ...common(title), min, max, interval, axisLabel: { ...axisText(colors), formatter: (value: number) => (written === format || isTick(value) ? written.tick(value, interval, Math.max(-min, max)) : "") } };
   };
   const isFixed = limits.min !== undefined || limits.max !== undefined;
   // An axis whose series are all switched off says nothing.
   const isUsed = [false, true].map((isRight) => series.some((item) => item.right === isRight) || chart.goals.some((goal) => goal.right === isRight));
-  const ticks = alignedTicks([...(isFixed ? [] : [shownOn(false)]), shownOn(true)], splitNumber);
+  const beside = isFixed ? ticksBeside(limits, shownOn(false), shownOn(true), splitNumber) : undefined;
+  // Without zero between the fixed ends, each axis is on its own.
+  const isApart = isFixed && beside === undefined;
+  const ticks = beside ?? alignedTicks([...(isApart ? [] : [shownOn(false)]), shownOn(true)], splitNumber);
   return [
-    { ...(isFixed ? single() : aligned(ticks[0], titles.y, format)), show: isUsed[0] === true },
-    // The lines behind the chart belong to both, unless the ends on the left are fixed.
+    { ...(isApart ? single() : aligned(ticks[0], titles.y, format)), show: isUsed[0] === true },
+    // The lines behind the chart belong to both, unless they are apart.
     { ...aligned(ticks.at(-1), titles.right, right.format), position: "right", show: isUsed[1] === true, splitLine: { show: isUsed[0] !== true, lineStyle: { color: colors.line } } },
   ];
 }
@@ -307,11 +312,6 @@ export const smallWidth = 280;
 /** Beside each other as long as possible: at the start and the end, above and below the line. */
 const goalPlaces = ["insideStartTop", "insideEndTop", "insideStartBottom", "insideEndBottom"] as const;
 
-/** A dashed line in the colour of text, with its name. It is no series, so no colour of the palette stands for it. */
-function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartColors, width: number, labelLayout: ReturnType<ReturnType<typeof avoidOthers>>): AnySeries[] {
-  const { constant, numbers, key, right } = goal;
-  const place = goalPlaces[index % goalPlaces.length] ?? "insideStartTop";
-  const lineStyle = { color: colors.text, width: 1.5, type: [6, 4] };
 type Rect = Record<"x" | "y" | "width" | "height", number>;
 const meet = (one: Rect, other: Rect) =>
   one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
@@ -340,6 +340,11 @@ function avoidOthers(height: number) {
   };
 }
 
+/** A dashed line in the colour of text, with its name. It is no series, so no colour of the palette stands for it. */
+function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartColors, width: number, labelLayout: ReturnType<ReturnType<typeof avoidOthers>>): AnySeries[] {
+  const { constant, numbers, key, right } = goal;
+  const place = goalPlaces[index % goalPlaces.length] ?? "insideStartTop";
+  const lineStyle = { color: colors.text, width: 1.5, type: [6, 4] };
   const label = {
     show: true,
     color: colors.text,

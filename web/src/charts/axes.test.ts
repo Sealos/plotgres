@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resultFromColumns, type Value } from "../results/resultSet";
-import { alignedTicks, haveSameUnits, withGoals } from "./axes";
+import { alignedTicks, haveSameUnits, ticksBeside, withGoals } from "./axes";
 import { type ChartSpec, describeChart, outsideNotes, prepareChart, type SeriesChart } from "./model";
 import { type ChartColors, seriesOption } from "./options";
 
@@ -107,6 +107,28 @@ describe("two axes", () => {
       const series = names.map((column, index) => ({ column, ...(index === left ? {} : { rightAxis: true }) }));
       expect(axesOf(series)).toEqual(axesOf(series.slice(0, 8)));
     }
+  });
+
+  it("keep zero and the ticks together if a person fixed the ends on the left", () => {
+    for (const changes of [{ yMin: 0, yMax: 47_000 }, { yMax: 100_000 }, { yMin: -10_000 }]) {
+      const { axes: [left, right] } = drawn(sales, { ...both, type: "line", ...changes });
+      const [one, other] = [left, right].map(({ min = NaN, max = NaN, interval = NaN } = { axisLabel: { formatter: String } }) => [min / interval, max / interval]);
+      expect(one?.map((end) => end.toFixed(6))).toEqual(other?.map((end) => end.toFixed(6)));
+      expect(left).toMatchObject({ ...("yMin" in changes ? { min: changes.yMin } : {}), ...("yMax" in changes ? { max: changes.yMax } : {}) });
+      expect(right?.max).toBeGreaterThanOrEqual(0.35);
+    }
+    const [left, right] = drawn(sales, { ...both, yMax: 47_000 }).axes;
+    expect(left?.axisLabel.formatter(47_000)).toMatch(/^€47/);
+    // It would be 47%, which is no step.
+    expect(right?.axisLabel.formatter(right.max ?? 0)).toBe("");
+  });
+
+  it("are apart only if fixed ends have no room for zero, or for one side of it", () => {
+    expect(ticksBeside({ min: 10, max: 20 }, [12], [1], 5)).toBeUndefined();
+    expect(ticksBeside({ min: -20, max: -10 }, [-12], [1], 5)).toBeUndefined();
+    expect(ticksBeside({ min: 0, max: 20 }, [12], [-1, 1], 5)).toBeUndefined();
+    expect(ticksBeside({ min: undefined, max: 20 }, [12], [-1, 1], 5)).toEqual([{ min: -5, max: 20, interval: 5 }, { min: -1, max: 4, interval: 1 }]);
+    expect(drawn(sales, { ...both, type: "line", yMin: 30_000, yMax: 60_000 }).axes).toMatchObject([{ min: 30_000, max: 60_000 }, { min: 0 }]);
   });
 
   it("need different units", () => {

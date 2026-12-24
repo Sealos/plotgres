@@ -160,3 +160,9 @@ it("keeps one of the series that are drawn on the left", () => {
   expect(optionsOf("Axis of n8")).toEqual(["Left", "Right"]);
   expect(saved().series.map(({ right_axis: right }) => right)).toEqual([true, true, true, true, true, true, true, false, false]);
 });
+
+it("says when two axes do not share zero", () => {
+  show();
+  set("Axis of costs", "right");
+  expect(screen.getByText(/zero at the same height, unless fixed ends/)).toBeDefined();
+});

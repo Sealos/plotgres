@@ -283,7 +283,7 @@ function Placing({ result, spec, onChange }: SettingsProps) {
             <TextField name="chart-right-suffix" label="After, right" autoComplete="off" maxLength={20} placeholder=" kg" value={rightFormat.suffix ?? ""} onChange={(event) => { changeFormat({ suffix: event.target.value }); }} />
           </div>
           {haveSameUnits(format, rightFormat) && <p className={styles.warning}>Both axes have the same unit. One axis compares such numbers better. If the units differ, write them before or after the numbers.</p>}
-          <p className={styles.hint}>Where two axes meet or cross says nothing, because it depends on their scales. Both start at zero.</p>
+          <p className={styles.hint}>Where two axes meet or cross says nothing, because it depends on their scales. Both have zero at the same height, unless fixed ends of the left one leave no room for that.</p>
         </>
       )}
     </Fold>
