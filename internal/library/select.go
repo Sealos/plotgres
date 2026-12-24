@@ -3,12 +3,12 @@ package library
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -330,10 +330,12 @@ const FirstPage = 200
 type Rest struct {
 	// More is whether there are others.
 	More bool `json:"more"`
-	// Total is how many there are together, and ChangedAt when one of them changed last. Both are there so that the
-	// answer is another one when something changed that is not on the page. ChangedAt is only there with More.
-	Total     int        `json:"total"`
-	ChangedAt *time.Time `json:"changed_at,omitempty"`
+	// Total is how many there are together.
+	Total int `json:"total"`
+	// State is another one after every change of what a list shows of them, so that the answer is another one too when
+	// something changed that is not on the page: where an item is, whose it is, its tags, whether it is a favourite,
+	// the names around it, and what the user may do. It is only there with More, and nothing can be read in it.
+	State string `json:"state,omitempty"`
 }
 
 // CutFirstPage takes a list that was read with one item more than the first page has. levels are for questions only.
@@ -342,15 +344,34 @@ func CutFirstPage[T any](ctx context.Context, db access.DB, user server.User, le
 	if len(items) <= FirstPage {
 		return items, rest, nil
 	}
-	table, _ := kind.table()
+	table, reference := kind.table()
 	condition, args := Listed("i", "$1"), []any{user.ID}
+	connection := "''"
+	digest := sha256.New()
 	if kind == Question {
-		condition, args = condition+" AND i.connection_id = ANY ($2)", append(args, levels.Allowing(access.View))
+		viewed := levels.Allowing(access.View)
+		slices.Sort(viewed)
+		for _, id := range viewed {
+			_, _ = fmt.Fprintln(digest, id, levels[id]) // It never fails.
+		}
+		condition, args = condition+" AND i.connection_id = ANY ($2)", append(args, viewed)
+		connection = "(SELECT c.name FROM plotgres.connections c WHERE c.id = i.connection_id)"
 	}
 	rest.More = true
-	rows, _ := db.Query(ctx, "SELECT count(*), max(i.updated_at) FROM "+table+" i WHERE "+condition, args...)
-	if _, err := pgx.ForEachRow(rows, []any{&rest.Total, &rest.ChangedAt}, func() error { return nil }); err != nil {
+	var shown, tags, favourites string
+	rows, _ := db.Query(ctx, `
+		WITH items AS MATERIALIZED (
+			SELECT i.id, concat_ws(E'\n', i.id, i.updated_at, i.folder_id, o.id, o.name, u.name, e.name, `+connection+`) AS shown
+			FROM `+table+` i JOIN plotgres.users u ON u.id = i.created_by JOIN plotgres.users o ON o.id = `+OwnerOf("i")+` LEFT JOIN plotgres.users e ON e.id = `+EditorOf("i")+`
+			WHERE `+condition+`)
+		SELECT count(*), coalesce(sum(hashtextextended(shown, 0)), 0)::text,
+			(SELECT coalesce(sum(hashtextextended(concat_ws(E'\n', i.id, t.name), 0)), 0)::text FROM items i JOIN plotgres.`+string(kind)+`_tags t ON t.`+reference+` = i.id),
+			(SELECT coalesce(sum(hashtextextended(i.id::text, 0)), 0)::text FROM items i WHERE `+FavouriteOf(kind, "i.id", "$1")+`)
+		FROM items`, args...)
+	if _, err := pgx.ForEachRow(rows, []any{&rest.Total, &shown, &tags, &favourites}, func() error { return nil }); err != nil {
 		return nil, rest, fmt.Errorf("count the %ss: %w", kind, err)
 	}
+	_, _ = fmt.Fprintln(digest, shown, tags, favourites)
+	rest.State = base64.RawURLEncoding.EncodeToString(digest.Sum(nil)[:16])
 	return items[:FirstPage], rest, nil
 }

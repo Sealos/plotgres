@@ -76,16 +76,17 @@ func (s *Service) clearSession(w http.ResponseWriter) {
 // createSession starts a session if the user is still active and still has the
 // password that was checked. Updating the row, which locks it, makes a concurrent password change
 // or deactivation either prevent the session or revoke it.
-func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string) (token string, err error) {
+// passwordOnly is set if nothing else was proven.
+func createSession(ctx context.Context, tx pgx.Tx, userID, passwordHash string, passwordOnly bool) (token string, err error) {
 	token = newToken()
 	tag, err := tx.Exec(ctx, `
 		WITH signed_in AS (
 			UPDATE plotgres.users SET last_sign_in_at = now()
 			WHERE id = $3 AND active AND password_hash = $4
 			RETURNING id)
-		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
-		SELECT $1, id, now() + $2::interval FROM signed_in`,
-		hashToken(token), sessionLifetime, userID, passwordHash)
+		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at, password_only)
+		SELECT $1, id, now() + $2::interval, $5 FROM signed_in`,
+		hashToken(token), sessionLifetime, userID, passwordHash, passwordOnly)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
@@ -101,8 +102,8 @@ func createSessionWithoutPassword(ctx context.Context, tx pgx.Tx, userID string)
 	token = newToken()
 	_, err = tx.Exec(ctx, `
 		WITH signed_in AS (UPDATE plotgres.users SET last_sign_in_at = now() WHERE id = $3 AND active RETURNING id)
-		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at)
-		SELECT $1, id, now() + $2::interval FROM signed_in`, hashToken(token), sessionLifetime, userID)
+		INSERT INTO plotgres.sessions (token_hash, user_id, expires_at, password_only)
+		SELECT $1, id, now() + $2::interval, false FROM signed_in`, hashToken(token), sessionLifetime, userID)
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
@@ -326,6 +327,9 @@ func (s *Service) CleanUp(ctx context.Context) {
 			s.logger.LogAttrs(ctx, slog.LevelError, "session cleanup failed", slog.Any("error", err))
 		} else if deleted > 0 {
 			s.logger.LogAttrs(ctx, slog.LevelInfo, "ended sessions deleted", slog.Int64("count", deleted))
+		}
+		if err := s.endWeakSessions(ctx); err != nil && ctx.Err() == nil {
+			s.logger.LogAttrs(ctx, slog.LevelError, "sessions without a second factor not ended", slog.Any("error", err))
 		}
 		if err := s.deleteExpiredLinks(ctx); err != nil && ctx.Err() == nil {
 			s.logger.LogAttrs(ctx, slog.LevelError, "password link cleanup failed", slog.Any("error", err))

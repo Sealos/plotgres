@@ -160,6 +160,7 @@ function FolderPage({ view }: { view: LibraryView | undefined }) {
       {!isTop && <MenuItem onSelect={() => { setAction("rename"); }}>Rename folder</MenuItem>}
       {!isTop && <MenuItem onSelect={() => { setAction("move"); }}>Move folder</MenuItem>}
       {user.role === "administrator" && <MenuItem onSelect={() => { setAction("tags"); }}>Rename or merge a tag</MenuItem>}
+      {user.role === "administrator" && <MenuItem onSelect={() => { void navigate("/import"); }}>Import from Metabase or Redash</MenuItem>}
       {!isTop && <MenuItem danger onSelect={() => { setAction("delete"); }}>Delete folder</MenuItem>}
     </Menu>
   );

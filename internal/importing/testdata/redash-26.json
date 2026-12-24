@@ -1,0 +1,784 @@
+{
+ "/api/alerts": [
+  {
+   "id": 1,
+   "is_archived": false
+  }
+ ],
+ "/api/dashboards/1": {
+  "id": 1,
+  "name": "Shop today",
+  "is_draft": false,
+  "is_archived": false,
+  "dashboard_filters_enabled": false,
+  "tags": [
+   "daily"
+  ],
+  "widgets": [
+   {
+    "id": 1,
+    "text": "## Money\nNumbers from the *night*",
+    "visualization": null,
+    "options": {
+     "position": {
+      "col": 0,
+      "row": 0,
+      "sizeX": 12,
+      "sizeY": 2
+     },
+     "parameterMappings": null
+    }
+   },
+   {
+    "id": 2,
+    "text": "",
+    "visualization": {
+     "id": 3,
+     "type": "CHART",
+     "name": "Lines",
+     "options": {
+      "columnMapping": {
+       "day": "x",
+       "status": "series",
+       "revenue": "y"
+      },
+      "globalSeriesType": "line",
+      "legend": {
+       "enabled": true
+      },
+      "series": {
+       "stacking": null
+      },
+      "seriesOptions": {},
+      "xAxis": {
+       "type": "-",
+       "labels": {
+        "enabled": true
+       }
+      },
+      "yAxis": [
+       {
+        "type": "linear",
+        "title": {
+         "text": "EUR"
+        },
+        "rangeMin": 0
+       }
+      ]
+     },
+     "query": {
+      "id": 2
+     }
+    },
+    "options": {
+     "position": {
+      "col": 0,
+      "row": 2,
+      "sizeX": 8,
+      "sizeY": 8
+     },
+     "parameterMappings": {
+      "State": {
+       "type": "dashboard-level",
+       "mapTo": "State",
+       "title": "",
+       "value": null
+      },
+      "When": {
+       "type": "dashboard-level",
+       "mapTo": "When",
+       "title": "",
+       "value": null
+      },
+      "least": {
+       "type": "static-value",
+       "mapTo": "least",
+       "title": "",
+       "value": 50
+      }
+     }
+    }
+   },
+   {
+    "id": 3,
+    "text": "",
+    "visualization": {
+     "id": 7,
+     "type": "COUNTER",
+     "name": "Sum",
+     "options": {
+      "counterColName": "total",
+      "counterLabel": "Sold",
+      "rowNumber": 1,
+      "stringDecimal": 0,
+      "stringPrefix": "EUR ",
+      "targetColName": "goal",
+      "targetRowNumber": 1
+     },
+     "query": {
+      "id": 4
+     }
+    },
+    "options": {
+     "position": {
+      "col": 8,
+      "row": 2,
+      "sizeX": 4,
+      "sizeY": 5
+     },
+     "parameterMappings": {
+      "since": {
+       "type": "widget-level",
+       "mapTo": "since",
+       "title": "",
+       "value": null
+      }
+     }
+    }
+   },
+   {
+    "id": 4,
+    "text": "",
+    "visualization": {
+     "id": 4,
+     "type": "CHART",
+     "name": "Stacked bars",
+     "options": {
+      "columnMapping": {
+       "day": "x",
+       "status": "series",
+       "revenue": "y"
+      },
+      "globalSeriesType": "column",
+      "legend": {
+       "enabled": true
+      },
+      "series": {
+       "stacking": "stack"
+      },
+      "seriesOptions": {
+       "paid": {
+        "color": "#356AFF"
+       }
+      },
+      "xAxis": {
+       "type": "-",
+       "labels": {
+        "enabled": true
+       }
+      },
+      "yAxis": [
+       {
+        "type": "linear"
+       },
+       {
+        "type": "linear",
+        "opposite": true
+       }
+      ]
+     },
+     "query": {
+      "id": 2
+     }
+    },
+    "options": {
+     "position": {
+      "col": 0,
+      "row": 10,
+      "sizeX": 6,
+      "sizeY": 8
+     },
+     "parameterMappings": {
+      "State": {
+       "type": "dashboard-level",
+       "mapTo": "State",
+       "title": "",
+       "value": null
+      },
+      "When": {
+       "type": "dashboard-level",
+       "mapTo": "When",
+       "title": "",
+       "value": null
+      },
+      "least": {
+       "type": "widget-level",
+       "mapTo": "least",
+       "title": "",
+       "value": null
+      }
+     }
+    }
+   },
+   {
+    "id": 5,
+    "text": "",
+    "visualization": {
+     "id": 10,
+     "type": "PIVOT",
+     "name": "By country",
+     "options": {
+      "aggregatorName": "Sum",
+      "cols": [
+       "status"
+      ],
+      "controls": {
+       "enabled": true
+      },
+      "rendererOptions": {
+       "table": {
+        "colTotals": true,
+        "rowTotals": true
+       }
+      },
+      "rows": [
+       "country"
+      ],
+      "vals": [
+       "total"
+      ]
+     },
+     "query": {
+      "id": 6
+     }
+    },
+    "options": {
+     "position": {
+      "col": 6,
+      "row": 10,
+      "sizeX": 6,
+      "sizeY": 8
+     },
+     "parameterMappings": null
+    }
+   },
+   {
+    "id": 6,
+    "text": "",
+    "visualization": {
+     "id": 11,
+     "type": "FUNNEL",
+     "name": "Steps",
+     "options": {
+      "stepCol": {
+       "colName": "status"
+      },
+      "valueCol": {
+       "colName": "total"
+      }
+     },
+     "query": {
+      "id": 6
+     }
+    },
+    "options": {
+     "position": {
+      "col": 0,
+      "row": 18,
+      "sizeX": 6,
+      "sizeY": 8
+     },
+     "parameterMappings": null
+    }
+   },
+   {
+    "id": 7,
+    "text": "",
+    "visualization": {
+     "id": 1,
+     "type": "TABLE",
+     "name": "Table",
+     "options": {},
+     "query": {
+      "id": 1
+     }
+    },
+    "options": {
+     "position": {
+      "col": 6,
+      "row": 18,
+      "sizeX": 6,
+      "sizeY": 6
+     },
+     "parameterMappings": null
+    }
+   }
+  ]
+ },
+ "/api/dashboards/2": {
+  "id": 2,
+  "name": "An unfinished one",
+  "is_draft": true,
+  "is_archived": false,
+  "dashboard_filters_enabled": false,
+  "tags": [],
+  "widgets": []
+ },
+ "/api/dashboards?page=1\u0026page_size=100": {
+  "count": 2,
+  "results": [
+   {
+    "id": 2,
+    "is_archived": false
+   },
+   {
+    "id": 1,
+    "is_archived": false
+   }
+  ]
+ },
+ "/api/data_sources": [
+  {
+   "id": 2,
+   "name": "Not PostgreSQL",
+   "type": "url"
+  },
+  {
+   "id": 1,
+   "name": "Shop",
+   "type": "pg"
+  }
+ ],
+ "/api/data_sources/1": {
+  "id": 1,
+  "name": "Shop",
+  "type": "pg",
+  "options": {
+   "dbname": "shop",
+   "host": "shop",
+   "password": "--------",
+   "port": 5432,
+   "sslmode": "disable",
+   "user": "reader"
+  }
+ },
+ "/api/queries/1": {
+  "id": 1,
+  "name": "States",
+  "description": "",
+  "query": "SELECT DISTINCT status AS value, upper(status) AS name FROM orders ORDER BY 1",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 1,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   }
+  ]
+ },
+ "/api/queries/2": {
+  "id": 2,
+  "name": "Revenue by day",
+  "description": "Paid and open orders",
+  "query": "SELECT created_at::date AS day, status, sum(total) AS revenue\nFROM orders\nWHERE created_at BETWEEN '{{ When.start }}' AND '{{ When.end }}'\n  AND status IN ({{ State }}) AND total \u003e= {{ least }}\nGROUP BY 1, 2 ORDER BY 1",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [
+   "sales",
+   "daily"
+  ],
+  "schedule": null,
+  "options": {
+   "parameters": [
+    {
+     "name": "When",
+     "title": "When",
+     "type": "date-range",
+     "value": "d_last_30_days"
+    },
+    {
+     "name": "State",
+     "title": "State",
+     "type": "query",
+     "value": [
+      "paid",
+      "open"
+     ],
+     "queryId": 1,
+     "multiValuesOptions": {
+      "prefix": "'",
+      "suffix": "'",
+      "separator": ","
+     }
+    },
+    {
+     "name": "least",
+     "title": "least",
+     "type": "number",
+     "value": 10
+    }
+   ]
+  },
+  "visualizations": [
+   {
+    "id": 2,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   },
+   {
+    "id": 3,
+    "type": "CHART",
+    "name": "Lines",
+    "options": {
+     "columnMapping": {
+      "day": "x",
+      "status": "series",
+      "revenue": "y"
+     },
+     "globalSeriesType": "line",
+     "legend": {
+      "enabled": true
+     },
+     "series": {
+      "stacking": null
+     },
+     "seriesOptions": {},
+     "xAxis": {
+      "type": "-",
+      "labels": {
+       "enabled": true
+      }
+     },
+     "yAxis": [
+      {
+       "type": "linear",
+       "title": {
+        "text": "EUR"
+       },
+       "rangeMin": 0
+      }
+     ]
+    }
+   },
+   {
+    "id": 4,
+    "type": "CHART",
+    "name": "Stacked bars",
+    "options": {
+     "columnMapping": {
+      "day": "x",
+      "status": "series",
+      "revenue": "y"
+     },
+     "globalSeriesType": "column",
+     "legend": {
+      "enabled": true
+     },
+     "series": {
+      "stacking": "stack"
+     },
+     "seriesOptions": {
+      "paid": {
+       "color": "#356AFF"
+      }
+     },
+     "xAxis": {
+      "type": "-",
+      "labels": {
+       "enabled": true
+      }
+     },
+     "yAxis": [
+      {
+       "type": "linear"
+      },
+      {
+       "type": "linear",
+       "opposite": true
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "/api/queries/3": {
+  "id": 3,
+  "name": "Customers with a name",
+  "description": "",
+  "query": "SELECT * FROM customers WHERE name ILIKE '%{{ part of name }}%' AND country = '{{ country }}' AND created_at \u003c '{{ until }}'",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": [
+    {
+     "name": "part of name",
+     "title": "part of name",
+     "type": "text",
+     "value": "1"
+    },
+    {
+     "name": "country",
+     "title": "country",
+     "type": "enum",
+     "value": "Italy",
+     "enumOptions": "Italy\nFrance\nSweden"
+    },
+    {
+     "name": "until",
+     "title": "until",
+     "type": "datetime-local",
+     "value": "2026-02-20 10:00"
+    }
+   ]
+  },
+  "visualizations": [
+   {
+    "id": 5,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   }
+  ]
+ },
+ "/api/queries/4": {
+  "id": 4,
+  "name": "Total",
+  "description": "",
+  "query": "SELECT sum(total) AS total, 40000 AS goal FROM orders WHERE created_at \u003e= '{{ since }}'",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": [
+    {
+     "name": "since",
+     "title": "since",
+     "type": "date",
+     "value": "2026-01-15"
+    }
+   ]
+  },
+  "visualizations": [
+   {
+    "id": 6,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   },
+   {
+    "id": 7,
+    "type": "COUNTER",
+    "name": "Sum",
+    "options": {
+     "counterColName": "total",
+     "counterLabel": "Sold",
+     "rowNumber": 1,
+     "stringDecimal": 0,
+     "stringPrefix": "EUR ",
+     "targetColName": "goal",
+     "targetRowNumber": 1
+    }
+   }
+  ]
+ },
+ "/api/queries/5": {
+  "id": 5,
+  "name": "Sorted as you like",
+  "description": "",
+  "query": "SELECT * FROM orders ORDER BY {{ column }}",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": [
+    {
+     "name": "column",
+     "title": "column",
+     "type": "enum",
+     "value": "total",
+     "enumOptions": "total\nstatus"
+    }
+   ]
+  },
+  "visualizations": [
+   {
+    "id": 8,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   }
+  ]
+ },
+ "/api/queries/6": {
+  "id": 6,
+  "name": "Pivot",
+  "description": "",
+  "query": "SELECT c.country, o.status, o.total FROM orders o JOIN customers c ON c.id = o.customer_id",
+  "data_source_id": 1,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 9,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   },
+   {
+    "id": 10,
+    "type": "PIVOT",
+    "name": "By country",
+    "options": {
+     "aggregatorName": "Sum",
+     "cols": [
+      "status"
+     ],
+     "controls": {
+      "enabled": true
+     },
+     "rendererOptions": {
+      "table": {
+       "colTotals": true,
+       "rowTotals": true
+      }
+     },
+     "rows": [
+      "country"
+     ],
+     "vals": [
+      "total"
+     ]
+    }
+   },
+   {
+    "id": 11,
+    "type": "FUNNEL",
+    "name": "Steps",
+    "options": {
+     "stepCol": {
+      "colName": "status"
+     },
+     "valueCol": {
+      "colName": "total"
+     }
+    }
+   }
+  ]
+ },
+ "/api/queries/7": {
+  "id": 7,
+  "name": "A draft",
+  "description": "",
+  "query": "SELECT 'draft'",
+  "data_source_id": 1,
+  "is_draft": true,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 12,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   }
+  ]
+ },
+ "/api/queries/8": {
+  "id": 8,
+  "name": "Somewhere else",
+  "description": "",
+  "query": "path: /",
+  "data_source_id": 2,
+  "is_draft": false,
+  "is_archived": false,
+  "tags": [],
+  "schedule": null,
+  "options": {
+   "parameters": []
+  },
+  "visualizations": [
+   {
+    "id": 13,
+    "type": "TABLE",
+    "name": "Table",
+    "options": {}
+   }
+  ]
+ },
+ "/api/queries?page=1\u0026page_size=100": {
+  "count": 8,
+  "results": [
+   {
+    "id": 8,
+    "is_archived": false
+   },
+   {
+    "id": 7,
+    "is_archived": false
+   },
+   {
+    "id": 6,
+    "is_archived": false
+   },
+   {
+    "id": 5,
+    "is_archived": false
+   },
+   {
+    "id": 4,
+    "is_archived": false
+   },
+   {
+    "id": 3,
+    "is_archived": false
+   },
+   {
+    "id": 2,
+    "is_archived": false
+   },
+   {
+    "id": 1,
+    "is_archived": false
+   }
+  ]
+ },
+ "/api/session": {
+  "user": {
+   "permissions": [
+    "admin",
+    "super_admin",
+    "create_dashboard",
+    "create_query",
+    "edit_dashboard",
+    "edit_query",
+    "view_query",
+    "view_source",
+    "execute_query",
+    "list_users",
+    "schedule_query",
+    "list_dashboards",
+    "list_alerts",
+    "list_data_sources"
+   ]
+  },
+  "client_config": {
+   "version": "26.9.0"
+  }
+ }
+}

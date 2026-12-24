@@ -41,6 +41,7 @@ type Service struct {
 	// resets limits how often one address can ask for a new password.
 	resets    *limiter
 	forgotten chan forgottenPassword
+	now       func() time.Time // for second factors
 }
 
 // New returns a Service. publicOrigin is server.Options.PublicOrigin. It is required if
@@ -62,6 +63,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string, outbox *del
 		outbox:       outbox,
 		resets:       newLimiter(10, 30*time.Second, 10*time.Minute),
 		forgotten:    make(chan forgottenPassword, waitingRequests),
+		now:          time.Now,
 	}
 	outbox.Compose(delivery.Invitation, s.composeInvitation)
 	outbox.Compose(delivery.PasswordReset, s.composePasswordReset)
@@ -81,6 +83,8 @@ func (s *Service) Routes() []server.Route {
 
 		{Method: http.MethodGet, Path: "/api/sign-in", Access: server.Public, Handler: http.HandlerFunc(s.getMethods)},
 		{Method: http.MethodGet, Path: "/api/sign-in/settings", Access: server.Administrator, Handler: http.HandlerFunc(s.getMethodSettings)},
+		{Method: http.MethodPut, Path: "/api/sign-in/settings", Access: server.Administrator, Handler: http.HandlerFunc(s.putMethodSettings)},
+		{Method: http.MethodPost, Path: "/api/second-factor", Access: server.Public, Handler: http.HandlerFunc(s.beginRequiredSetup)},
 
 		{Method: http.MethodGet, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.getAccount)},
 		{Method: http.MethodPatch, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.updateAccount)},
@@ -90,6 +94,9 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodDelete, Path: "/api/account/sessions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.endOwnSession)},
 		{Method: http.MethodGet, Path: "/api/account/identities", Access: server.SignedIn, Handler: http.HandlerFunc(s.getOwnMethods)},
 		{Method: http.MethodDelete, Path: "/api/account/identities/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.removeOwnIdentity)},
+		{Method: http.MethodPost, Path: "/api/account/second-factor", Access: server.SignedIn, Handler: http.HandlerFunc(s.beginSetup)},
+		{Method: http.MethodPut, Path: "/api/account/second-factor", Access: server.SignedIn, Handler: http.HandlerFunc(s.finishSetup)},
+		{Method: http.MethodDelete, Path: "/api/account/second-factor", Access: server.SignedIn, Handler: http.HandlerFunc(s.removeOwnSecondFactor)},
 
 		// Public, because the token in the body is what identifies the person.
 		{Method: http.MethodPost, Path: "/api/password-link/check", Access: server.Public, Handler: http.HandlerFunc(s.checkPasswordLink)},
@@ -103,11 +110,13 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/users/{id}/password-link", Access: server.Administrator, Handler: http.HandlerFunc(s.resetPassword)},
 		{Method: http.MethodPost, Path: "/api/users/{id}/invitation", Access: server.Administrator, Handler: http.HandlerFunc(s.inviteAgain)},
 		{Method: http.MethodDelete, Path: "/api/users/{id}/sessions", Access: server.Administrator, Handler: http.HandlerFunc(s.endUserSessions)},
+		{Method: http.MethodDelete, Path: "/api/users/{id}/second-factor", Access: server.Administrator, Handler: http.HandlerFunc(s.resetSecondFactor)},
 		{Method: http.MethodGet, Path: "/api/users/{id}/identities", Access: server.Administrator, Handler: http.HandlerFunc(s.listIdentities)},
 		{Method: http.MethodDelete, Path: "/api/users/{id}/identities/{identity_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.removeIdentity)},
 
 		{Method: http.MethodGet, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.listMappings)},
 		{Method: http.MethodPost, Path: "/api/groups", Access: server.Administrator, Handler: http.HandlerFunc(s.createMapping)},
+		{Method: http.MethodGet, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.getMapping)},
 		{Method: http.MethodPut, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.updateMapping)},
 		{Method: http.MethodDelete, Path: "/api/groups/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteMapping)},
 		{Method: http.MethodPut, Path: "/api/group-settings", Access: server.Administrator, Handler: http.HandlerFunc(s.putGroupSettings)},
@@ -118,6 +127,11 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		// Code is from the authenticator app, or a recovery code. Everything comes at once, so there
+		// is no session that is only half signed in.
+		Code string `json:"code"`
+		// Ticket is that of beginRequiredSetup, whose second factor the code proves.
+		Ticket string `json:"ticket"`
 	}
 	if !s.ReadPublic(w, r, &input) {
 		return
@@ -136,22 +150,44 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, passwordHash, err := s.checkCredentials(ctx, email, input.Password)
 	var (
-		session string
-		ended   bool
+		session  string
+		ended    bool
+		passed   bool
+		recovery []string
 	)
+	codeRefused := false
+	if err == nil {
+		passed, err = s.passSecondFactor(ctx, user, passwordHash, input.Code, false, func(pgx.Tx) error { return nil })
+		codeRefused = refusesCode(err)
+		if errors.Is(err, errChangedMeanwhile) {
+			err = errInvalidCredentials // As createSession says it.
+		}
+	}
 	if err == nil {
 		err = store.InTx(ctx, s.db, func(tx pgx.Tx) (err error) {
 			ends, err := s.prepareGroups(ctx, tx, user.ID)
 			if err != nil {
 				return err
 			}
-			// First, because it locks the user. Revocations lock the user and then
-			// the sessions, and the opposite order could deadlock with them.
-			if session, err = createSession(ctx, tx, user.ID, passwordHash); err != nil {
+			// First, before the sessions. Revocations have the same order, and the opposite one could
+			// deadlock with them.
+			if err := lockUser(ctx, tx, user.ID); err != nil {
+				return err
+			}
+			var passwordOnly bool
+			if recovery, passwordOnly, err = s.settleSecondFactor(ctx, tx, user, passed, input.Ticket, input.Code); err != nil {
+				return err
+			}
+			if session, err = createSession(ctx, tx, user.ID, passwordHash, passwordOnly); err != nil {
 				return err
 			}
 			if err := s.endReplacedSession(tx, r); err != nil {
 				return err
+			}
+			if recovery != nil { // The others did not prove the second factor that is there now.
+				if _, _, err := deleteSessions(ctx, tx, "user_id = $1 AND token_hash <> $2", user.ID, hashToken(session)); err != nil {
+					return err
+				}
 			}
 			if ends {
 				active, err := s.endWithPassword(ctx, tx, &user)
@@ -172,21 +208,34 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		err = errNoGroup
 	}
 	attempt.outcome(ctx, err)
+	if asksForFactor(err) {
+		s.recordAsked(r, user)
+	}
 	if err != nil {
 		if isRejection(err) {
 			attrs := []slog.Attr{slog.Bool("known_account", user.ID != "")}
 			if user.ID != "" {
 				attrs = append(attrs, slog.String("user_id", user.ID))
 			}
+			var changes []audit.Change
+			if codeRefused {
+				// Somebody has the password. That is worth more attention than a wrong one.
+				attrs = append(attrs, slog.String("reason", reasonOf(err)))
+				changes = append(changes, audit.Change{Field: "second_factor"})
+			}
 			s.warn(r, "sign-in failed", attrs...)
-			s.recordFailedSignIn(r, user)
+			s.recordFailedSignIn(r, user, changes...)
 		}
 		s.fail(w, r, err)
 		return
 	}
 	s.info(r, "signed in", slog.String("user_id", user.ID))
 	s.setSession(w, session)
-	server.WriteJSON(w, http.StatusOK, user)
+	server.WriteJSON(w, http.StatusOK, struct {
+		accountBody
+		// RecoveryCodes are there only once, after a second factor was set up.
+		RecoveryCodes []string `json:"recovery_codes,omitempty"`
+	}{user, recovery})
 }
 
 // endReplacedSession is for a browser that is about to forget its old session.
@@ -202,18 +251,28 @@ func (s *Service) endReplacedSession(tx pgx.Tx, r *http.Request) error {
 // recordFailedSignIn does the same work whether the account exists or not. The email
 // that was tried is left out: people also type their password there.
 func (s *Service) recordFailedSignIn(r *http.Request, user accountBody, changes ...audit.Change) {
+	s.recordAttempt(r, user, audit.SignInFailed, changes...)
+}
+
+// recordAsked is for a right password that is not enough by itself.
+func (s *Service) recordAsked(r *http.Request, user accountBody) {
+	s.info(r, "right password, second factor asked for", slog.String("user_id", user.ID))
+	s.recordAttempt(r, user, audit.SecondFactorAsked)
+}
+
+func (s *Service) recordAttempt(r *http.Request, user accountBody, action audit.Action, changes ...audit.Change) {
 	// Whoever hangs up early must not go unnoticed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), recordTimeout)
 	defer cancel()
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		event := audit.Event{Action: audit.SignInFailed, Changes: changes}
+		event := audit.Event{Action: action, Changes: changes}
 		if user.ID != "" {
 			event.Target = audit.User(user.ID, user.Name)
 		}
 		return audit.Record(ctx, tx, event)
 	})
 	if err != nil {
-		s.warn(r, "a failed sign-in could not be recorded", slog.Any("error", err))
+		s.warn(r, "an attempt to sign in could not be recorded", slog.Any("error", err))
 	}
 }
 

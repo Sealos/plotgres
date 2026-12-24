@@ -109,6 +109,43 @@
   text-align: right;
 }
 
+.cell[data-color="red"] {
+  background: var(--color-danger-soft);
+}
+
+.cell[data-color="orange"] {
+  background: var(--color-warning-soft);
+}
+
+.cell[data-color="green"] {
+  background: var(--color-success-soft);
+}
+
+.cell[data-color="blue"] {
+  background: var(--color-info-soft);
+}
+
+.cell[data-color="gray"] {
+  background: var(--color-control);
+}
+
+.link {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-decoration-color: var(--color-control-border);
+  text-underline-offset: 2px;
+}
+
+.link:hover {
+  text-decoration-color: currentcolor;
+}
+
+.follow {
+  padding: 0 var(--space-2);
+  color: var(--color-link);
+  font-weight: 600;
+}
+
 .cell[aria-selected="true"] {
   background: var(--color-accent-soft);
 }

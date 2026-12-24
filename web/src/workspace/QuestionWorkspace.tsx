@@ -1,7 +1,7 @@
 import { lazy, type ReactNode, Suspense, use, useEffect, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 
-import type { ResultColumn, ResultSet } from "../results/resultSet";
+import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
 import type { StoredInfo } from "../runs/run";
 import { StoredAge } from "../schedules/ScheduleStrip";
@@ -75,11 +75,10 @@ export interface QuestionWorkspaceProps {
   onSave?: (() => void) | undefined;
   saving?: boolean;
 
-  /** Sorts the question by a column of its result, see ResultsTable. */
-  onSort?: ((column: ResultColumn, descending: boolean) => void) | undefined;
-  canSort?: ((column: ResultColumn) => boolean) | undefined;
   /** Whether the chart fits the rows of an earlier run, to keep it until new ones arrive. */
   keepsChart?: (earlier: ResultSet) => boolean;
+  /** The table with its settings. Without it, the rows are shown as they are. */
+  table?: ((result: ResultSet) => ReactNode) | undefined;
   /** Draws the result, and can hold the settings of the chart. */
   chart: (result: ResultSet) => ReactNode;
   /** The plan of the query. The tab is absent without one. */
@@ -128,9 +127,8 @@ export function QuestionWorkspace({
   onCancel,
   onSave,
   saving = false,
-  onSort,
-  canSort,
   keepsChart = () => true,
+  table,
   chart,
   plan,
   planOutdated,
@@ -417,13 +415,13 @@ export function QuestionWorkspace({
                 {
                   id: "table",
                   label: "Table",
-                  content: answer((result) => (
+                  content: answer(table ?? ((result) => (
                     <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
                       <div className={styles.table}>
-                        <ResultsTable result={result} label={`Result of ${title}`} onSort={onSort} canSort={canSort} />
+                        <ResultsTable result={result} label={`Result of ${title}`} />
                       </div>
                     </Suspense>
-                  )),
+                  ))),
                 },
                 {
                   id: "chart",

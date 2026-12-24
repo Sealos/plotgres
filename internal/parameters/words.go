@@ -2,6 +2,20 @@ package parameters
 
 import "strings"
 
+// WithoutEnd returns a query without the semicolons, comments and spaces after it, so that it can be a part of another
+// one. It changes nothing before them.
+func WithoutEnd(sql string) string {
+	end := 0
+	for at := 0; at < len(sql); {
+		rest, next := sql[at:], max(at+1, skipQuoted(sql, at))
+		if !strings.HasPrefix(rest, "--") && !strings.HasPrefix(rest, "/*") && !strings.ContainsRune("; \t\n\r\f\v", rune(rest[0])) {
+			end = next
+		}
+		at = next
+	}
+	return sql[:end]
+}
+
 // Words returns the parts of a query that are inside of no parentheses, without comments: names and numbers,
 // quoted names with their quotes, placeholders, and any other character by itself. Parentheses with what is in them are
 // "()", and a string is "'". It tells what the end of a query belongs to, and is no parser.

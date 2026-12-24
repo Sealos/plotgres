@@ -25,3 +25,4 @@ The API never returns a password. Changing any of those bound fields, or testing
 - Losing the key means entering every connection password again. Everything else survives.
 - Installation has one required secret. The quick start includes the command that creates it.
 - An attacker who controls the running process can still read credentials.
+- Client keys, SSH keys and the secrets of second factors follow the same rules, see [ADR 36](0036-safer-sign-in-and-connections.md).

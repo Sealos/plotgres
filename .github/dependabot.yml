@@ -31,6 +31,8 @@ updates:
       # The tests choose the versions of PostgreSQL that they need.
       - dependency-name: postgres
         update-types: ["version-update:semver-major"]
+      - dependency-name: postgis/postgis
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: gomod
     directory: /

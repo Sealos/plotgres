@@ -14,7 +14,7 @@ With 10,000 questions, every page loaded all of them, 6.5 MB, and drew all of th
 - "Go to" shows 60 items at most, so for it the server puts first what is called as somebody typed, or begins like it.
 - The numbers beside the filters come from the server too, in one request for all of them.
 
-**Lists are asked for with every page, and sent when they changed.** The answer has an `ETag` of its content, and the browser says which one it has. The server still reads the list, which takes a few milliseconds. A version number that every change has to raise would save that, but one forgotten change would leave people with an old list. What is not on the first page counts through the number of all items and the time of the last change.
+**Lists are asked for with every page, and sent when they changed.** The answer has an `ETag` of its content, and the browser says which one it has. The server still reads the list, which takes a few milliseconds. A version number that every change has to raise would save that, but one forgotten change would leave people with an old list. What is not on the first page counts through a number that the server makes of all that a list shows of it: also a folder, a tag or an access that changed.
 
 **A card needs one round trip for each thing that depends on another one.** Statements that do not depend on each other go to PostgreSQL together. A transaction begins with its first group of statements, and ends with its last.
 
@@ -25,7 +25,7 @@ No check was left out. These were joined:
 | The lock of the person, and whether their session, link or token works | PostgreSQL runs them one after the other. The second one begins when the first has its lock, and then sees what was committed until then |
 | The level on the connection, whether the question is private or archived, and the address and password of the connection | The connection is not looked at before the check has passed. Before, it was read first |
 | Whether the dashboard may be seen, its version, the card and its filters | They are judged in the old order, so somebody who may not see the dashboard gets 404 and hears nothing of a version |
-| The question, its definition, and the level of the person | All of it is one snapshot. A question that may not be seen is dropped in the server |
+| The question, its definition, the ones that it reads, and the level of the person on their connections | All of it is one snapshot. A question that may not be seen is dropped in the server, and one that is read by it counts as missing then |
 
 What was read before a check says no stays in the memory of the server, and no answer, error or log has it.
 
@@ -36,6 +36,7 @@ What was read before a check says no stays in the memory of the server, and no a
 **Answers are compressed, except those to changes.** The size of a compressed answer tells how much of it repeats. Somebody who can see the size on its way, and can put a text of their own into the same answer many times, can guess a secret in it. Plotgres shows a secret only once, in the answer to the request that made it: an access token, a public link, a link for a password. So the answers to `GET` are compressed, and those of the routes that run a query. No other answer is. A new route is not compressed until it says that it only reads.
 
 - The rows of a query can be secrets too, and somebody may be able to write into the database that is asked, for example their own name in a shop. They would also have to see the network, and to make somebody ask again and again, as a dashboard that refreshes does. An answer therefore has up to 255 random bytes more, so that a single comparison tells nothing. This makes it slower, not impossible. Whoever has to exclude it should not let strangers write into a table that is shown beside secrets.
+- The same is true for the rows that visitors of a public link or of another site get. Nobody can ask for them without the link or the token.
 - It is gzip at its fastest level: it is in the standard library, and makes lists 13 times smaller. Brotli would save a little more and needs a dependency.
 
 **Dashboards that refresh by themselves have a fifth of the history**, as visitors have, and their SQL is not stored either. The browser says that nobody asked. Whoever lies about it hides nothing: the entry is there, with their name and the question, and only leaves earlier.

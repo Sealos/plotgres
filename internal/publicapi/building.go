@@ -20,11 +20,12 @@ import (
 // and describes them with the same types, so that both do the same. The rules are those of the packages that own the
 // questions, the dashboards and the rest.
 
-// source is a table with a name for this use of it.
+// source is a table with a name for this use of it, or another question.
 type source struct {
-	Alias  string `json:"alias,omitempty" doc:"What the columns call it. Without one, it is the name of the table."`
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
+	Alias      string `json:"alias,omitempty" doc:"What the columns call it. Without one, it is the name of the table, or source for a question."`
+	Schema     string `json:"schema,omitempty"`
+	Table      string `json:"table,omitempty"`
+	QuestionID string `json:"question_id,omitempty" doc:"Another question of the kind builder on the same connection, in place of schema and table. Its columns have the names that its result has. Its parameters have their defaults, and its row_limit counts."`
 }
 
 type join struct {
@@ -44,6 +45,19 @@ type field struct {
 	JSONPath    []string         `json:"json_path,omitempty" doc:"The keys to a value inside of a json or jsonb column. It needs json_type."`
 	JSONType    builder.JSONType `json:"json_type,omitempty" enum:"text,number,boolean,date,timestamp"`
 	JSONLenient bool             `json:"json_lenient,omitempty" doc:"Makes a value that does not fit json_type empty, in place of an error."`
+	Formula     string           `json:"formula,omitempty" doc:"The name of a formula, in place of a column."`
+}
+
+type formula struct {
+	Name     string           `json:"name" doc:"Columns, filters and later formulas use it with this name."`
+	Operands []formulaOperand `json:"operands" doc:"At least two. They are worked out from the first to the last: 2 plus 3 times 4 is 20. Use another formula for parentheses."`
+}
+
+type formulaOperand struct {
+	Operator builder.Arithmetic `json:"operator,omitempty" enum:"plus,minus,times,divide" doc:"Between what comes before and this one. The first one has none. Dividing by zero gives an empty value."`
+	field
+	Number      string `json:"number,omitempty" doc:"A fixed number, such as 1.19, in place of a column. Always a text."`
+	EmptyAsZero bool   `json:"empty_as_zero,omitempty" doc:"Takes 0 for a missing value. Without it, the result is empty then."`
 }
 
 type definedColumn struct {
@@ -60,6 +74,7 @@ type condition struct {
 	Operator  builder.Operator `json:"operator" enum:"equals,not_equals,in,not_in,less,less_or_equal,greater,greater_or_equal,between,in_period,contains,not_contains,starts_with,ends_with,includes,not_includes,is_empty,is_not_empty"`
 	Operands  []string         `json:"operands,omitempty" doc:"Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none."`
 	Parameter string           `json:"parameter,omitempty" doc:"The parameter of the question that gives the value, in place of operands. Without a value, the filter is skipped."`
+	Group     int              `json:"group,omitempty" doc:"Filters with the same number, from 1, count as one: any of them must be true, or all of them with match_any."`
 }
 
 type sorting struct {
@@ -70,8 +85,10 @@ type sorting struct {
 type definition struct {
 	Source      source          `json:"source"`
 	Joins       []join          `json:"joins,omitempty"`
+	Formulas    []formula       `json:"formulas,omitempty" doc:"Numbers that are made of others in the same row, such as price times quantity. To calculate with sums, use this question as the source of another one."`
 	Columns     []definedColumn `json:"columns" doc:"The columns of the result."`
-	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true."`
+	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true, unless match_any or a group says otherwise."`
+	MatchAny    bool            `json:"match_any,omitempty" doc:"One filter, or one group of them, is enough."`
 	Sorts       []sorting       `json:"sorts,omitempty"`
 	RowLimit    int             `json:"row_limit,omitempty"`
 	FillPeriods bool            `json:"fill_periods,omitempty" doc:"Adds the periods without rows. It needs exactly one time_bucket, and an aggregate."`
@@ -95,18 +112,25 @@ func (d *definition) internal() *builder.Definition {
 	if d == nil {
 		return nil
 	}
-	from := or(d.Source.Alias, d.Source.Table)
-	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods}
+	from := or(d.Source.Alias, or(d.Source.Table, "source"))
+	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table, QuestionID: d.Source.QuestionID}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
 	for _, j := range d.Joins {
 		j.LeftAlias, j.Alias = or(j.LeftAlias, from), or(j.Alias, j.Table)
 		built.Joins = append(built.Joins, builder.Join(j))
+	}
+	for _, f := range d.Formulas {
+		made := builder.Formula{Name: f.Name}
+		for _, o := range f.Operands {
+			made.Operands = append(made.Operands, builder.FormulaOperand{Operator: o.Operator, Field: o.internal(from), Number: o.Number, EmptyAsZero: o.EmptyAsZero})
+		}
+		built.Formulas = append(built.Formulas, made)
 	}
 	for _, c := range d.Columns {
 		built.Columns = append(built.Columns, builder.Column{Field: c.internal(from), TimeBucket: c.TimeBucket, EachElement: c.EachElement,
 			Aggregate: c.Aggregate, WindowFunction: c.WindowFunction, Label: c.Label})
 	}
 	for _, f := range d.Filters {
-		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter})
+		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter, Group: f.Group})
 	}
 	for _, s := range d.Sorts {
 		built.Sorts = append(built.Sorts, builder.Sort(s))
@@ -118,15 +142,22 @@ func definitionOf(d *builder.Definition) *definition {
 	if d == nil {
 		return nil
 	}
-	shown := &definition{Source: source(d.Source), Columns: []definedColumn{}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods}
+	shown := &definition{Source: source{d.Source.Alias, d.Source.Schema, d.Source.Table, d.Source.QuestionID}, Columns: []definedColumn{}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
 	for _, j := range d.Joins {
 		shown.Joins = append(shown.Joins, join(j))
+	}
+	for _, f := range d.Formulas {
+		made := formula{Name: f.Name}
+		for _, o := range f.Operands {
+			made.Operands = append(made.Operands, formulaOperand{o.Operator, field(o.Field), o.Number, o.EmptyAsZero})
+		}
+		shown.Formulas = append(shown.Formulas, made)
 	}
 	for _, c := range d.Columns {
 		shown.Columns = append(shown.Columns, definedColumn{field(c.Field), c.TimeBucket, c.EachElement, c.Aggregate, c.WindowFunction, c.Label})
 	}
 	for _, f := range d.Filters {
-		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter})
+		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter, f.Group})
 	}
 	for _, s := range d.Sorts {
 		shown.Sorts = append(shown.Sorts, sorting(s))
@@ -135,40 +166,133 @@ func definitionOf(d *builder.Definition) *definition {
 }
 
 type series struct {
-	Column string `json:"column" doc:"A column of the result with numbers."`
+	Column string `json:"column" doc:"A column of the result with numbers, or for a map any column."`
 	Label  string `json:"label,omitempty"`
 	Color  *int   `json:"color,omitempty" doc:"A place in the palette, from 1 to 8. Without one, it is chosen."`
+	AsLine bool   `json:"as_line,omitempty" doc:"Only for bar: draws this series as a line over the bars of the others."`
+	// The doc is the only place where a model learns when not to use it.
+	RightAxis bool `json:"right_axis,omitempty" doc:"Gives this series a second axis, on the right. Only for another unit than that of the others, such as % beside €: where lines on two axes meet says nothing. For line, area and bar. In a bar chart it needs as_line too. Set right_title and the right_number_ settings with it."`
+}
+
+type goal struct {
+	Label     string   `json:"label,omitempty" doc:"What it is, such as Target. Without one it is Goal, or the name of the column."`
+	Value     *float64 `json:"value,omitempty" doc:"The same number everywhere. Give either this or a column."`
+	Column    *string  `json:"column,omitempty" doc:"A column of the result with the number for each place."`
+	RightAxis bool     `json:"right_axis,omitempty" doc:"Whether it belongs to the right axis."`
 }
 
 type visualization struct {
-	Type questions.ChartType `json:"type" enum:"table,line,area,bar,pie,scatter,kpi,pivot" doc:"kpi is one large number, from the first row."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn       *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one."`
-	GroupColumn   *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns."`
-	CompareColumn *string  `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
-	Combine       string   `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups or of a pivot."`
-	Stacked       bool     `json:"stacked,omitempty" doc:"Only for area and bar."`
-	ShowLegend    *bool    `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
-	ShowLabels    bool     `json:"show_labels,omitempty"`
-	ShowTotals    bool     `json:"show_totals,omitempty" doc:"Of a pivot."`
-	XTitle        string   `json:"x_title,omitempty"`
-	YTitle        string   `json:"y_title,omitempty"`
-	YMin          *float64 `json:"y_min,omitempty"`
-	YMax          *float64 `json:"y_max,omitempty"`
-	NumberStyle   string   `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
-	Decimals      *int     `json:"decimals,omitempty"`
-	NumberPrefix  string   `json:"number_prefix,omitempty" doc:"Such as €."`
-	NumberSuffix  string   `json:"number_suffix,omitempty"`
-	DateStyle     string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
-	Series        []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts."`
+	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table and kpi needs one, and a map can have a latitude and a longitude instead."`
+	GroupColumn     *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours."`
+	LatitudeColumn  *string  `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
+	LongitudeColumn *string  `json:"longitude_column,omitempty"`
+	SizeColumn      *string  `json:"size_column,omitempty" doc:"Only for map: a column with numbers that decide how large points and how wide lines are."`
+	CompareColumn   *string  `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
+	Combine         string   `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups or of a pivot."`
+	Stacked         bool     `json:"stacked,omitempty" doc:"Only for area and bar."`
+	ShowLegend      *bool    `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
+	ShowLabels      bool     `json:"show_labels,omitempty"`
+	ShowTotals      bool     `json:"show_totals,omitempty" doc:"Of a pivot."`
+	XTitle          string   `json:"x_title,omitempty"`
+	YTitle          string   `json:"y_title,omitempty"`
+	YMin            *float64 `json:"y_min,omitempty"`
+	YMax            *float64 `json:"y_max,omitempty"`
+	NumberStyle     string   `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
+	Decimals        *int     `json:"decimals,omitempty"`
+	NumberPrefix    string   `json:"number_prefix,omitempty" doc:"Such as €."`
+	NumberSuffix    string   `json:"number_suffix,omitempty"`
+	DateStyle       string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
+	Series          []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table and map needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type."`
+	Goals           []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart."`
+
+	RightTitle        string `json:"right_title,omitempty" doc:"The name of the right axis. Without one, it has the names of its series."`
+	RightNumberStyle  string `json:"right_number_style,omitempty" enum:"auto,plain,compact,percent"`
+	RightDecimals     *int   `json:"right_decimals,omitempty"`
+	RightNumberPrefix string `json:"right_number_prefix,omitempty"`
+	RightNumberSuffix string `json:"right_number_suffix,omitempty"`
+	ShowShading       bool   `json:"show_shading,omitempty" doc:"Only for pivot: shades each cell by its value, as a heat map."`
+
+	Columns []tableColumn `json:"columns,omitempty" doc:"How a table shows its columns, in this order. A column that is left out looks as usual, and follows the one before it in the result."`
+}
+
+type tableColumn struct {
+	Column       string       `json:"column" doc:"The name in the result."`
+	Label        string       `json:"label,omitempty" doc:"What people read in place of the name."`
+	Hidden       bool         `json:"hidden,omitempty" doc:"Whoever may open the question can still read its values."`
+	Width        *int         `json:"width,omitempty" doc:"In pixels, from 48 to 1200."`
+	NumberStyle  string       `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
+	Decimals     *int         `json:"decimals,omitempty"`
+	NumberPrefix string       `json:"number_prefix,omitempty"`
+	NumberSuffix string       `json:"number_suffix,omitempty"`
+	DateStyle    string       `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
+	Link         *tableLink   `json:"link,omitempty" doc:"Where the values lead."`
+	Colors       []tableColor `json:"colors,omitempty" doc:"The first rule that is true for a value gives it its colour."`
+}
+
+type tableLink struct {
+	Kind        questions.LinkKind `json:"kind" enum:"url,dashboard"`
+	URL         string             `json:"url,omitempty" doc:"Starts with https://, http:// or /, with values of the row behind the host, as in https://example.org/{{id}}. Without it, the value of the column is the address."`
+	DashboardID *string            `json:"dashboard_id,omitempty"`
+	Filters     []tableFilter      `json:"filters,omitempty" doc:"The filters of the dashboard that get a value of the row."`
+}
+
+type tableFilter struct {
+	FilterID *string `json:"filter_id,omitempty" doc:"The identifier of a filter of the dashboard. One that was deleted is missing, and the link does not work."`
+	Column   string  `json:"column" doc:"The column with the value."`
+}
+
+type tableColor struct {
+	Operator string `json:"operator" enum:"equals,not_equals,less,less_or_equal,greater,greater_or_equal,contains,is_empty"`
+	Value    string `json:"value,omitempty"`
+	Color    string `json:"color" enum:"red,orange,green,blue,gray"`
+}
+
+func (c tableColumn) internal() questions.Column {
+	shown := questions.Column{Column: c.Column, Label: c.Label, Hidden: c.Hidden, Width: c.Width, NumberStyle: c.NumberStyle, Decimals: c.Decimals,
+		NumberPrefix: c.NumberPrefix, NumberSuffix: c.NumberSuffix, DateStyle: c.DateStyle}
+	if c.Link != nil {
+		shown.Link = &questions.Link{Kind: c.Link.Kind, URL: c.Link.URL, DashboardID: c.Link.DashboardID}
+		for _, f := range c.Link.Filters {
+			shown.Link.Filters = append(shown.Link.Filters, questions.LinkFilter{FilterID: f.FilterID, Column: f.Column})
+		}
+	}
+	for _, rule := range c.Colors {
+		shown.Colors = append(shown.Colors, questions.Rule(rule))
+	}
+	return shown
+}
+
+func columnOf(c questions.Column) tableColumn {
+	shown := tableColumn{Column: c.Column, Label: c.Label, Hidden: c.Hidden, Width: c.Width, NumberStyle: c.NumberStyle, Decimals: c.Decimals,
+		NumberPrefix: c.NumberPrefix, NumberSuffix: c.NumberSuffix, DateStyle: c.DateStyle}
+	if c.Link != nil {
+		shown.Link = &tableLink{Kind: c.Link.Kind, URL: c.Link.URL, DashboardID: c.Link.DashboardID}
+		for _, f := range c.Link.Filters {
+			shown.Link.Filters = append(shown.Link.Filters, tableFilter{f.FilterID, f.Column})
+		}
+	}
+	for _, rule := range c.Colors {
+		shown.Colors = append(shown.Colors, tableColor(rule))
+	}
+	return shown
 }
 
 func (v visualization) internal() questions.Visualization {
 	drawn := questions.Visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
-		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
+		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
+		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn}
 	for _, s := range v.Series {
 		drawn.Series = append(drawn.Series, questions.Series(s))
+	}
+	for _, g := range v.Goals {
+		drawn.Goals = append(drawn.Goals, questions.Goal(g))
+	}
+	for _, c := range v.Columns {
+		drawn.Columns = append(drawn.Columns, c.internal())
 	}
 	return drawn
 }
@@ -176,9 +300,17 @@ func (v visualization) internal() questions.Visualization {
 func visualizationOf(v questions.Visualization) visualization {
 	shown := visualization{Type: v.Type, XColumn: v.XColumn, GroupColumn: v.GroupColumn, CompareColumn: v.CompareColumn, Combine: v.Combine,
 		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
-		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle}
+		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
+		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
+		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn}
 	for _, s := range v.Series {
 		shown.Series = append(shown.Series, series(s))
+	}
+	for _, g := range v.Goals {
+		shown.Goals = append(shown.Goals, goal(g))
+	}
+	for _, c := range v.Columns {
+		shown.Columns = append(shown.Columns, columnOf(c))
 	}
 	return shown
 }
@@ -365,19 +497,20 @@ func (t trial) Ask() (runs.Ask, error) {
 	return ask, err
 }
 
+// HasSameUnits is whether two axes only seem to be needed.
+func (t trial) HasSameUnits() bool {
+	return t.Visualization != nil && t.Visualization.internal().HasSameUnits()
+}
+
 // Columns are the names that the visualization needs in the result.
 func (t trial) Columns() []string {
 	if t.Visualization == nil {
 		return nil
 	}
-	var names []string
-	for _, name := range []*string{t.Visualization.XColumn, t.Visualization.GroupColumn, t.Visualization.CompareColumn} {
-		if name != nil {
-			names = append(names, *name)
-		}
-	}
-	for _, s := range t.Visualization.Series {
-		names = append(names, s.Column)
+	v := t.Visualization.internal()
+	names := v.UsedColumns()
+	for _, c := range v.Columns {
+		names = append(names, c.Column)
 	}
 	return names
 }
@@ -407,8 +540,10 @@ func (s cardSize) internal() dashboards.Size {
 
 type newCard struct {
 	QuestionID *string `json:"question_id,omitempty" doc:"Shows this question. Give either this or a text."`
-	Text       *string `json:"text,omitempty" doc:"Shows this text, in Markdown."`
+	Text       *string `json:"text,omitempty" doc:"Shows this text, in Markdown: # headings, lists, **bold**, *italic*, code between backticks, and [links](https://example.com) to http, https, mailto and pages of Plotgres such as /dashboards/ and an identifier."`
+	TextFormat *string `json:"text_format,omitempty" enum:"markdown,plain" doc:"Of a text. It is markdown unless you say plain, which shows every character as it is."`
 	Title      string  `json:"title,omitempty" doc:"Without one, a question has its name."`
+	Tab        string  `json:"tab,omitempty" doc:"The name of its tab. Without one, it is on the first tab, if there are any."`
 	cardSize
 	Parameters map[string]string `json:"parameters,omitempty" doc:"For each parameter of the question that a filter gives its value, the name of the filter, such as {\"country\": \"country\"}. The types of both must be the same."`
 }
@@ -417,6 +552,9 @@ type cardChange struct {
 	ID    string  `json:"id"`
 	Title *string `json:"title,omitempty"`
 	Text  *string `json:"text,omitempty"`
+
+	TextFormat *string `json:"text_format,omitempty" enum:"markdown,plain" doc:"Of a text. What was written before there was any formatting is plain. Send markdown to format it."`
+	Tab        *string `json:"tab,omitempty" doc:"The name of the tab to which it moves, below the cards that are there."`
 	cardSize
 	Parameters *map[string]string `json:"parameters,omitempty" doc:"All of them: for each parameter of the question that a filter gives its value, the name of the filter."`
 }
@@ -426,23 +564,28 @@ type newDashboard struct {
 	Description    string    `json:"description,omitempty"`
 	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"How often it runs its questions again while somebody looks at it, from 10. Without it, it does not."`
 	Filters        []filter  `json:"filters,omitempty" doc:"Inputs for the whole dashboard. A filter does nothing until a card names it in parameters."`
+	Tabs           []string  `json:"tabs,omitempty" doc:"The names of its tabs, in their order. Most dashboards need none. With tabs, only the open one runs its questions, and the filters are for all of them."`
 	Cards          []newCard `json:"cards,omitempty" doc:"In the order in which people read them."`
 	FolderID       string    `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. In a folder, everybody sees it. A private question can only be on a private dashboard."`
 	Tags           []string  `json:"tags,omitempty"`
 }
 
 type dashboardChange struct {
-	Version        int          `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
-	Name           *string      `json:"name,omitempty"`
-	Description    *string      `json:"description,omitempty"`
-	Tags           *[]string    `json:"tags,omitempty" doc:"All of them."`
-	RefreshSeconds *int         `json:"refresh_seconds,omitempty" doc:"0 for never."`
-	SetFilters     []filter     `json:"set_filters,omitempty" doc:"Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards."`
-	RemoveFilters  []string     `json:"remove_filters,omitempty" doc:"The names of filters to remove."`
-	AddCards       []newCard    `json:"add_cards,omitempty" doc:"They come below the others."`
-	ChangeCards    []cardChange `json:"change_cards,omitempty" doc:"Changes cards, by their identifiers. What is left out stays."`
-	RemoveCards    []string     `json:"remove_cards,omitempty" doc:"The identifiers of cards to remove. Their questions stay."`
-	OrderCards     []string     `json:"order_cards,omitempty" doc:"The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change."`
+	Version        int       `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
+	Name           *string   `json:"name,omitempty"`
+	Description    *string   `json:"description,omitempty"`
+	Tags           *[]string `json:"tags,omitempty" doc:"All of them."`
+	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"0 for never."`
+	SetFilters     []filter  `json:"set_filters,omitempty" doc:"Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards."`
+	RemoveFilters  []string  `json:"remove_filters,omitempty" doc:"The names of filters to remove."`
+	AddCards       []newCard `json:"add_cards,omitempty" doc:"They come below the others."`
+
+	RenameTabs map[string]string `json:"rename_tabs,omitempty" doc:"The new names of tabs, by their names now. Everything else in the same change uses the new ones."`
+	Tabs       *[]string         `json:"tabs,omitempty" doc:"The names of all tabs, in their order: it adds, orders and removes them. A tab that is removed must have no cards, so move them with change_cards in the same change. The first tabs of a dashboard take all of its cards onto the first one. An empty list puts all cards onto one page again."`
+
+	ChangeCards []cardChange `json:"change_cards,omitempty" doc:"Changes cards, by their identifiers. What is left out stays."`
+	RemoveCards []string     `json:"remove_cards,omitempty" doc:"The identifiers of cards to remove. Their questions stay."`
+	OrderCards  []string     `json:"order_cards,omitempty" doc:"The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change."`
 }
 
 func (f filter) internal() dashboards.FilterDraft {
@@ -460,7 +603,7 @@ func internalFilters(given []filter) []dashboards.FilterDraft {
 func internalCards(given []newCard) []dashboards.CardDraft {
 	drafts := make([]dashboards.CardDraft, len(given))
 	for i, c := range given {
-		drafts[i] = dashboards.CardDraft{QuestionID: c.QuestionID, Text: c.Text, Title: c.Title, Size: c.internal(), Parameters: c.Parameters}
+		drafts[i] = dashboards.CardDraft{QuestionID: c.QuestionID, Text: c.Text, Format: (*dashboards.Format)(c.TextFormat), Title: c.Title, Tab: c.Tab, Size: c.internal(), Parameters: c.Parameters}
 	}
 	return drafts
 }
@@ -474,16 +617,16 @@ func (s *Service) Dashboard(r *http.Request, id string) (dashboard, error) {
 // CreateDashboard saves a new dashboard.
 func (s *Service) CreateDashboard(r *http.Request, in NewDashboard) (dashboard, error) {
 	d, err := s.dashboards.Create(r, dashboards.Draft{Name: in.Name, Description: in.Description, RefreshSeconds: in.RefreshSeconds,
-		Filters: internalFilters(in.Filters), Cards: internalCards(in.Cards), FolderID: in.FolderID, Tags: in.Tags})
+		Filters: internalFilters(in.Filters), Tabs: in.Tabs, Cards: internalCards(in.Cards), FolderID: in.FolderID, Tags: in.Tags})
 	return s.dashboardOf(d), err
 }
 
 // ChangeDashboard edits a dashboard.
 func (s *Service) ChangeDashboard(r *http.Request, id string, in DashboardChange) (dashboard, error) {
 	edit := dashboards.Edit{Version: in.Version, Name: in.Name, Description: in.Description, Tags: in.Tags, RefreshSeconds: in.RefreshSeconds,
-		SetFilters: internalFilters(in.SetFilters), RemoveFilters: in.RemoveFilters, AddCards: internalCards(in.AddCards), RemoveCards: in.RemoveCards, Order: in.OrderCards}
+		SetFilters: internalFilters(in.SetFilters), RemoveFilters: in.RemoveFilters, RenameTabs: in.RenameTabs, Tabs: in.Tabs, AddCards: internalCards(in.AddCards), RemoveCards: in.RemoveCards, Order: in.OrderCards}
 	for _, c := range in.ChangeCards {
-		edit.ChangeCards = append(edit.ChangeCards, dashboards.CardEdit{ID: c.ID, Title: c.Title, Text: c.Text, Size: c.internal(), Parameters: c.Parameters})
+		edit.ChangeCards = append(edit.ChangeCards, dashboards.CardEdit{ID: c.ID, Title: c.Title, Text: c.Text, Format: (*dashboards.Format)(c.TextFormat), Tab: c.Tab, Size: c.internal(), Parameters: c.Parameters})
 	}
 	d, err := s.dashboards.Change(r, id, edit)
 	return s.dashboardOf(d), err

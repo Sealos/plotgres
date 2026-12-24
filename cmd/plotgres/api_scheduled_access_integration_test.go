@@ -241,13 +241,17 @@ func TestReadingAStoredResultEndsWithTheAccess(t *testing.T) {
 			"signed out":  "DELETE FROM plotgres.sessions WHERE user_id = $1",
 			"no access":   "UPDATE plotgres.connection_grants SET access = 'none' WHERE user_id = $1",
 			"no group":    leaveGroups,
+			"taken out":   leavePeopleGroups,
 			"private":     "UPDATE plotgres.questions SET folder_id = NULL WHERE $1::uuid IS NOT NULL",
 			"archived":    "UPDATE plotgres.questions SET archived_at = now(), archived_by = created_by WHERE $1::uuid IS NOT NULL",
 		} {
 			viewer := a.person("Viewer", server.RoleViewer)
-			if end == leaveGroups {
+			switch end {
+			case leaveGroups:
 				a.inGroup(connection, viewer, access.View)
-			} else {
+			case leavePeopleGroups:
+				a.inPeopleGroup(connection, viewer, access.View)
+			default:
 				a.grant(connection, viewer, access.View)
 			}
 			viewer.header = map[string]string{"Accept-Encoding": "identity"} // All of it would fit if it was compressed.

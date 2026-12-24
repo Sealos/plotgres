@@ -77,6 +77,8 @@ services:
       # In addition to the authorities of the image.
       SSL_CERT_DIR: /run/ca
     ports: ["127.0.0.1:${E2E_PORT}:8080"]
+    # An application that a test runs on this machine, for whose description the server asks.
+    extra_hosts: ["application.localhost:host-gateway"]
     volumes: ["${E2E_CA_DIR:-/tmp}:/run/ca:ro"]
     read_only: true
     cap_drop: [ALL]

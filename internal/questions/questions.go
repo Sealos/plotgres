@@ -114,6 +114,22 @@ func (q Question) UsedParameters() ([]parameters.Parameter, error) {
 	return used, nil
 }
 
+// AlwaysUses reports whether each place that uses a parameter is in what the question runs, and there is one. A filter of a
+// built question that is joined with or does not count: the others let rows through without it. has says which parameters
+// have a value, see parameters.Template.Drops. What the SQL does with the parameter is up to whoever wrote it.
+// The question must come from Open.
+func (q Question) AlwaysUses(name string, has func(name string) bool) (bool, error) {
+	used, err := q.UsedParameters()
+	if err != nil || !slices.ContainsFunc(used, func(p parameters.Parameter) bool { return p.Name == name }) {
+		return false, err
+	}
+	if q.Kind == KindBuilder {
+		return q.Definition.AlwaysFilters(name), nil
+	}
+	template, err := parameters.Parse(*q.SQL)
+	return !template.Drops(name, has), err
+}
+
 // Periods returns those that the question asks for with its default values, also in the filters of a
 // built one. Its answer is about other days when they mean others. The question must come from Open.
 func (q Question) Periods() []string {
@@ -134,6 +150,7 @@ func (q Question) For(level access.Level) Question {
 	q.Access = level
 	if !level.Allows(q.Kind.Editing()) {
 		q.SQL, q.Definition = nil, nil
+		q.Visualization.Columns = withoutBrokenLinks(q.Visualization.Columns)
 	}
 	if !level.Allows(access.Explore) { // The names of tables are not for everybody.
 		q.Parameters = slices.Clone(q.Parameters)
@@ -164,7 +181,7 @@ type Results interface {
 
 // New returns a Service.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, catalogs Catalogs, results Results, calendars *calendar.Source) *Service {
-	return &Service{db, logger, recheck, newCompiler(catalogs), results, calendars}
+	return &Service{db, logger, recheck, newCompiler(db, catalogs), results, calendars}
 }
 
 // Compiler returns what turns built questions into SQL.
@@ -198,15 +215,24 @@ const mayRelax = `strpos(q.sql, '[[') > 0 AND EXISTS (SELECT FROM plotgres.quest
 
 func find(ctx context.Context, db access.DB, withSQL bool, ids ...string) (map[string]Question, error) {
 	batch := &pgx.Batch{}
-	found := queueFind(batch, withSQL, ids...)
+	found := queueFind(batch, onlyThese, withSQL, ids...)
 	if err := db.SendBatch(ctx, batch).Close(); err != nil {
 		return nil, fmt.Errorf("find questions: %w", err)
 	}
 	return found, nil
 }
 
-// queueFind is find in a batch. The questions are in the result once the batch was read.
-func queueFind(batch *pgx.Batch, withSQL bool, ids ...string) map[string]Question {
+// reach is SQL for which questions a statement reads. The identifiers in $1 are those that somebody asks for.
+type reach string
+
+const onlyThese reach = "$1::uuid[]"
+
+// withSources adds the questions that they read, also through others.
+var withSources = reach(access.WithSources("$1"))
+
+// queueFind is find in a batch. The questions are in the result once the batch was read. The sources that which adds have
+// only what decides about them: not their SQL, and nothing of how they are drawn but the type.
+func queueFind(batch *pgx.Batch, which reach, withSQL bool, ids ...string) map[string]Question {
 	found, withOptional := make(map[string]Question, len(ids)), map[string]string{}
 	change := func(id string, change func(*Question)) {
 		// Created since the first statement if it is not there.
@@ -216,7 +242,7 @@ func queueFind(batch *pgx.Batch, withSQL bool, ids ...string) map[string]Questio
 		}
 	}
 	batch.Queue(`
-		SELECT q.id, c.id, c.name, c.time_zone, q.name, q.description, q.kind, CASE WHEN $2 THEN q.sql END, CASE WHEN `+mayRelax+` THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
+		SELECT q.id, c.id, c.name, c.time_zone, q.name, q.description, q.kind, CASE WHEN $2 AND q.id = ANY ($1::uuid[]) THEN q.sql END, CASE WHEN `+mayRelax+` THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
 			EXISTS (SELECT FROM plotgres.question_schedules s WHERE s.question_id = q.id), q.archived_at IS NOT NULL, e.id, e.name, q.updated_with_token, `+visualizationColumns+`
 		FROM plotgres.questions q
 		JOIN plotgres.connections c ON c.id = q.connection_id
@@ -224,7 +250,7 @@ func queueFind(batch *pgx.Batch, withSQL bool, ids ...string) map[string]Questio
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("q")+`
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
 		JOIN plotgres.visualizations v ON v.question_id = q.id
-		WHERE q.id = ANY ($1)`, ids, withSQL).Query(func(rows pgx.Rows) error {
+		WHERE q.id = ANY (`+string(which)+`)`, ids, withSQL).Query(func(rows pgx.Rows) error {
 		var (
 			q                    Question
 			editorID, editorName *string
@@ -232,7 +258,8 @@ func queueFind(batch *pgx.Batch, withSQL bool, ids ...string) map[string]Questio
 		)
 		_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.TimeZone, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
 			&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
-			q.Parameters, q.Visualization.Series = []parameters.Parameter{}, []Series{}
+			q.Parameters = []parameters.Parameter{}
+			q.Visualization.Series, q.Visualization.Goals, q.Visualization.Columns = []Series{}, []Goal{}, []Column{}
 			q.UpdatedBy = NamedOrNil(editorID, editorName)
 			found[q.ID] = q
 			if optional != nil {
@@ -248,7 +275,7 @@ func queueFind(batch *pgx.Batch, withSQL bool, ids ...string) map[string]Questio
 	}
 	batch.Queue(`
 		SELECT question_id, name, label, type, default_value, required, multiple, default_values
-		FROM plotgres.question_parameters WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
+		FROM plotgres.question_parameters WHERE question_id = ANY (`+string(which)+`) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
 		var (
 			id string
 			p  parameters.Parameter
@@ -266,18 +293,20 @@ func queueFind(batch *pgx.Batch, withSQL bool, ids ...string) map[string]Questio
 		return err
 	})
 	batch.Queue(`
-		SELECT question_id, column_name, label, color
+		SELECT question_id, column_name, label, color, as_line, right_axis
 		FROM plotgres.visualization_series WHERE question_id = ANY ($1) ORDER BY question_id, position`, ids).Query(func(rows pgx.Rows) error {
 		var (
 			id     string
 			series Series
 		)
-		_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color}, func() error {
+		_, err := pgx.ForEachRow(rows, []any{&id, &series.Column, &series.Label, &series.Color, &series.AsLine, &series.RightAxis}, func() error {
 			change(id, func(q *Question) { q.Visualization.Series = append(q.Visualization.Series, series) })
 			return nil
 		})
 		return err
 	})
+	queueFindGoals(batch, ids, change)
+	queueFindColumns(batch, ids, change)
 	return found
 }
 
@@ -307,21 +336,17 @@ func findWith(ctx context.Context, db access.DB, user server.User, id string, ne
 }
 
 func queueWith(batch *pgx.Batch, user server.User, id string, needed func(Question) access.Level) func() (Question, access.Level, error) {
-	found := queueFind(batch, true, id)
-	definition := queueReading(batch, id)
-	levels := access.QueueOfQuestion(batch, user, id)
+	read := queueFamily(batch, user, true, id)
 	return func() (Question, access.Level, error) {
-		q, ok := found[id]
-		if !ok {
-			return Question{}, access.None, access.ErrNotFound
-		}
-		level := levels.Of(q.Connection.ID)
-		if !q.MaySee(user, level) {
-			return Question{}, access.None, access.ErrNotFound
+		q, level, err := read.visible(id)
+		if err != nil {
+			return Question{}, access.None, err
 		}
 		if q.Kind == KindBuilder {
-			var err error
-			if q.Definition, err = definition(); err != nil {
+			if q.Definition, err = read.definitions.of(id); err != nil {
+				return Question{}, access.None, err
+			}
+			if err := read.nest(q.Connection.ID, q.Definition, id); err != nil {
 				return Question{}, access.None, err
 			}
 		}
@@ -518,6 +543,9 @@ func (s *Service) compileBuilt(r *http.Request, id string, in input) error {
 	if asksTheSame, err := s.asksTheSame(r, id, in); err != nil || asksTheSame {
 		return err
 	}
+	if err := s.compiler.Nest(r, in.ConnectionID, in.Definition, id); err != nil {
+		return err
+	}
 	query, err := s.compiler.Compile(r, in.ConnectionID, *in.Definition, in.Parameters)
 	if problems := new(Problems); errors.As(err, problems) {
 		return problems.APIError(in.Kind.Editing())
@@ -641,7 +669,7 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in input) (
 				query_version = query_version + CASE WHEN $6 THEN 0 ELSE 1 END
 			WHERE id = $1`, q.ID, in.ConnectionID, in.Name, in.Description, in.SQL, same, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil)
 	if err == nil && !same {
-		err = s.results.QuestionChanged(ctx, tx, q.ID)
+		err = errors.Join(s.results.QuestionChanged(ctx, tx, q.ID), s.settleReaders(ctx, tx, q.ID))
 	}
 	return q.ID, err
 }
@@ -677,6 +705,50 @@ func Copy(ctx context.Context, tx pgx.Tx, id, ownerID string) (string, error) {
 		return "", fmt.Errorf("copy a question: %w", err)
 	}
 	return copied, nil
+}
+
+// Duplicate saves a question once more for the current user, in a folder or, with nil, in their personal one. The copy has a
+// name that tells it apart, and neither a schedule nor alerts. It leaves out lists of values from questions that the user
+// cannot see, and returns how many. The caller has locked the question, and checked that the user may change it.
+func Duplicate(ctx context.Context, tx pgx.Tx, id string, folderID *string) (copied string, lists int, err error) {
+	user := server.CurrentUser(ctx)
+	q, _, err := findWith(ctx, tx, user, id, func(q Question) access.Level { return q.Kind.Editing() })
+	if err != nil {
+		return "", 0, err
+	}
+	for i, p := range q.Parameters {
+		if p.Choices == nil || p.Choices.From != parameters.FromQuestion || p.Choices.QuestionID == "" {
+			continue
+		}
+		if _, _, err := Open(ctx, tx, user, p.Choices.QuestionID); errors.Is(err, access.ErrNotFound) {
+			q.Parameters[i].Choices = nil
+			lists++
+		} else if err != nil {
+			return "", 0, err
+		}
+	}
+	// A name that is as long as allowed has no room for more.
+	name := []rune(q.Name)
+	in := input{ConnectionID: q.Connection.ID, Name: string(name[:min(len(name), 190)]) + " (copy)", Description: q.Description, Kind: q.Kind, SQL: q.SQL,
+		Definition: q.Definition, Parameters: q.Parameters, Visualization: q.Visualization, FolderID: library.Personal}
+	if folderID != nil {
+		in.FolderID = *folderID
+	}
+	copied, err = insert(ctx, tx, in)
+	if err == nil {
+		err = writeParts(ctx, tx, copied, in)
+	}
+	if err == nil {
+		err = library.WriteTags(ctx, tx, library.Question, copied, true, q.Tags, nil)
+	}
+	if err == nil {
+		// It can be in a folder of the team, and what it starts from is still private.
+		err = library.CheckReaders(ctx, tx, user, copied)
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("duplicate a question: %w", err)
+	}
+	return copied, lists, nil
 }
 
 // lockForEditing returns a question if the user may change it. It
@@ -732,33 +804,7 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			if err != nil {
 				return err
 			}
-			user := server.CurrentUser(ctx)
-			// The lock keeps the connection from being deleted until the end.
-			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", in.ConnectionID); err != nil {
-				return err
-			}
-			if err := access.Require(ctx, tx, user, in.ConnectionID, in.Kind.Editing()); err != nil {
-				return err
-			}
-			if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
-				return err
-			}
-			savedID, err := write(ctx, tx, in)
-			if err != nil {
-				return err
-			}
-			if err := writeParts(ctx, tx, savedID, in); err != nil {
-				return err
-			}
-			if in.Tags != nil {
-				if err := library.WriteTags(ctx, tx, library.Question, savedID, id == "", *in.Tags, in.KnownTags); err != nil {
-					return err
-				}
-			}
-			if err := recordPublicChange(ctx, tx, savedID, in.Name); err != nil {
-				return err
-			}
-			saved, level, err = Open(ctx, tx, user, savedID)
+			saved, level, err = put(ctx, tx, id, in, write)
 			return err
 		})
 		return saved, err
@@ -768,6 +814,50 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 	}
 	s.info(r, event, saved.ID)
 	return saved.For(level), nil
+}
+
+// put writes a valid question in a transaction, after the user was checked. id is empty for a new one.
+func put(ctx context.Context, tx pgx.Tx, id string, in input,
+	write func(ctx context.Context, tx pgx.Tx, in input) (id string, err error)) (Question, access.Level, error) {
+	user := server.CurrentUser(ctx)
+	// The lock keeps the connection from being deleted until the end.
+	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", in.ConnectionID); err != nil {
+		return Question{}, access.None, err
+	}
+	if err := access.Require(ctx, tx, user, in.ConnectionID, in.Kind.Editing()); err != nil {
+		return Question{}, access.None, err
+	}
+	if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
+		return Question{}, access.None, err
+	}
+	readsAnother, err := checkNested(ctx, tx, id, in)
+	if err != nil {
+		return Question{}, access.None, err
+	}
+	savedID, err := write(ctx, tx, in)
+	if err != nil {
+		return Question{}, access.None, err
+	}
+	if err := checkLinks(ctx, tx, savedID, in.Visualization.Columns); err != nil {
+		return Question{}, access.None, err
+	}
+	if err := writeParts(ctx, tx, savedID, in); err != nil {
+		return Question{}, access.None, err
+	}
+	if in.Tags != nil {
+		if err := library.WriteTags(ctx, tx, library.Question, savedID, id == "", *in.Tags, in.KnownTags); err != nil {
+			return Question{}, access.None, err
+		}
+	}
+	if readsAnother {
+		if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
+			return Question{}, access.None, err
+		}
+	}
+	if err := recordPublicChange(ctx, tx, savedID, in.Name); err != nil {
+		return Question{}, access.None, err
+	}
+	return Open(ctx, tx, user, savedID)
 }
 
 // checkLists makes sure that whoever gives a parameter the result of another question as its list may
@@ -816,26 +906,38 @@ func ListError(err error) error {
 	return err
 }
 
-// recordPublicChange records the change of a question for each dashboard with a public link that
-// shows it, because people without an account see what it returns from now on.
+// recordPublicChange records the change of a question for each dashboard with a public link or an embed that
+// shows it, or another question that reads it, because people without an account see what it returns from now on.
 func recordPublicChange(ctx context.Context, tx pgx.Tx, id, name string) error {
-	type dashboard struct{ ID, Name string }
-	rows, _ := tx.Query(ctx, `
-		SELECT d.id::text, d.name FROM plotgres.dashboards d
-		WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = $1)
-			AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
-		ORDER BY d.id`, id)
-	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
+	readers, err := library.ReadersOf(ctx, tx, id)
 	if err != nil {
-		return fmt.Errorf("find the public dashboards of a question: %w", err)
+		return err
 	}
-	for _, d := range found {
-		err := audit.Record(ctx, tx, audit.Event{
-			Action: audit.PublicDashboardChanged, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(d.ID, d.Name),
-			Changes: []audit.Change{{Field: "question", New: &name}},
-		})
+	for _, way := range []struct {
+		action audit.Action
+		exists string
+	}{
+		{audit.PublicDashboardChanged, "EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id)"},
+		{audit.EmbeddedDashboardChanged, "EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id)"},
+	} {
+		type dashboard struct{ ID, Name string }
+		rows, _ := tx.Query(ctx, `
+			SELECT d.id::text, d.name FROM plotgres.dashboards d
+			WHERE EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1))
+				AND `+way.exists+` AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
+			ORDER BY d.id`, append(slices.Clone(readers), id))
+		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dashboard])
 		if err != nil {
-			return err
+			return fmt.Errorf("find the public dashboards of a question: %w", err)
+		}
+		for _, d := range found {
+			err := audit.Record(ctx, tx, audit.Event{
+				Action: way.action, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(d.ID, d.Name),
+				Changes: []audit.Change{{Field: "question", New: &name}},
+			})
+			if err != nil {
+				return err
+			}
 		}
 	}
 	return nil

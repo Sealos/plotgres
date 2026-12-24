@@ -3,10 +3,13 @@ import type { TypeCategory } from "../sql/catalog";
 import { describePeriod } from "../sql/periods";
 import {
   type Aggregate,
+  type Arithmetic,
   type Column,
   type Definition,
   type Field,
   type Filter,
+  filterUnits,
+  type Formula,
   hasPeriods,
   isSummary,
   type Join,
@@ -137,9 +140,27 @@ export const categoryNames: Record<TypeCategory, string> = {
 export const keyName = (key: string) => (key === "" ? "(empty)" : key);
 
 /** The value, and its table if the question has several. */
-export function fieldName({ alias, column, json_path }: Field, definition: Pick<Definition, "joins">): string {
+export function fieldName({ alias, column, json_path, formula }: Field, definition: Pick<Definition, "joins">): string {
+  if (formula !== "") {
+    return formula;
+  }
   const table = definition.joins.length > 0 ? `${alias}.` : "";
   return [`${table}${column}`, ...json_path.map(keyName)].join(" › ");
+}
+
+export const arithmeticSymbols: Record<Arithmetic, string> = { plus: "+", minus: "−", times: "×", divide: "÷" };
+
+/** Such as "(price + shipping) × quantity". It has parentheses where people would otherwise read another order. */
+export function formulaWords({ operands }: Formula, definition: Pick<Definition, "joins">): string {
+  const isSum = (operator: Arithmetic | "") => operator === "plus" || operator === "minus";
+  return operands.reduce((before, operand, index) => {
+    const value = operand.column === "" && operand.formula === "" ? operand.number || "…" : fieldName(operand, definition);
+    if (operand.operator === "") {
+      return value;
+    }
+    const isMixed = index > 1 && !isSum(operand.operator) && isSum(operands[index - 1]?.operator ?? "");
+    return `${isMixed ? `(${before})` : before} ${arithmeticSymbols[operand.operator]} ${value}`;
+  }, "");
 }
 
 export function columnName(column: Column, definition: Pick<Definition, "joins">, category: TypeCategory): string {
@@ -150,7 +171,7 @@ export function columnName(column: Column, definition: Pick<Definition, "joins">
     }
     return column.time_bucket === "" ? field : `${field} by ${bucketNames[column.time_bucket]}`;
   }
-  const calculation = column.column === "" ? "Number of rows" : `${aggregateName(column.aggregate, category)} of ${field}`;
+  const calculation = column.column === "" && column.formula === "" ? "Number of rows" : `${aggregateName(column.aggregate, category)} of ${field}`;
   return column.window_function === "" ? calculation : `${calculation}, ${windowNames[column.window_function].toLowerCase()}`;
 }
 
@@ -177,17 +198,19 @@ export const filterName = (filter: Filter, definition: Pick<Definition, "joins">
   `${fieldName(filter, definition)} ${operatorName(filter.operator, category)} ${filterValue(filter, labelOf)}`.trim();
 
 /** The item of the panel that a part belongs to, such as filters[2] for filters[2].operands[0]. */
-export const itemOf = (part: string) => /^(joins|columns|filters|sorts)\[\d+\]/.exec(part)?.[0];
+export const itemOf = (part: string) => /^(joins|formulas|columns|filters|sorts)\[\d+\]/.exec(part)?.[0];
 
 /** What a part of a definition is called within a sentence: "the filter on country". */
 export function partName(part: string, definition: Definition): string {
-  const [, list, position] = /^(joins|columns|filters|sorts)\[(\d+)\]/.exec(part) ?? [];
+  const [, list, position] = /^(joins|formulas|columns|filters|sorts)\[(\d+)\]/.exec(part) ?? [];
   const index = Number(position);
   const [filter, column, join, sort] = [definition.filters[index], definition.columns[index], definition.joins[index], definition.sorts[index]];
   const named = (each: Column | undefined) => (each === undefined ? undefined : `“${columnName(each, definition, "other")}”`);
   switch (list) {
     case "filters":
       return filter === undefined ? "a filter" : `the filter on ${fieldName(filter, definition)}`;
+    case "formulas":
+      return `the formula ${definition.formulas[index]?.name ?? ""}`.trim();
     case "columns":
       return named(column) ?? "a column";
     case "joins":
@@ -217,7 +240,7 @@ export const guessWords = ({ left_alias, left_columns, right_columns }: Pick<Joi
 
 /** What a definition does, step by step, for places that do not show the builder. */
 export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
-  const { source, joins, columns, filters, sorts, row_limit, fill_periods } = definition;
+  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods } = definition;
   const nameOf = (column: Column) => columnName(column, definition, "other");
   const named = (all: readonly Column[]) => all.map(nameOf).join(", ");
   const isSum = isSummary(definition);
@@ -226,11 +249,16 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
     const by = columns[column];
     return by === undefined ? [] : [`${nameOf(by)}${descending ? ", descending" : ""}`];
   });
+  const units = filterUnits(filters).map((unit) => {
+    const words = unit.flatMap((index) => filters[index] ?? []).map((filter) => filterName(filter, definition, "other")).join(matchAny ? " and " : " or ");
+    return matchAny && unit.length > 1 ? `(${words})` : words;
+  });
   return [
-    { step: "Table", does: [source, ...joins].map(({ table }) => table).join(", ") },
+    { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table }) => table)].join(", ") },
+    ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
     ...(isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
     ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),
-    ...filters.map((filter) => ({ step: "Filter", does: filterName(filter, definition, "other") })),
+    ...(matchAny && units.length > 0 ? [units.join(" or ")] : units).map((does) => ({ step: "Filter", does })),
     ...(sorted.length > 0 ? [{ step: "Sort", does: sorted.join("; ") }] : []),
     ...(row_limit > 0 ? [{ step: "Limit", does: `${row_limit.toLocaleString("en")} rows` }] : []),
   ];

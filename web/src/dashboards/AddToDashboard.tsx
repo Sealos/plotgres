@@ -15,14 +15,15 @@ import { Badge, Button, Dialog, TextField } from "../ui";
 import styles from "./AddQuestionDialog.module.css";
 import { newQuestionCard, toDashboardInput, toEdited } from "./cards";
 import { freePlace } from "./layout";
+import { cardsOn } from "./tabs";
 
 /** The size of a new card, in columns and rows of the grid. */
 const [width, height] = [6, 5];
 
-/** Puts a question at the end of a saved dashboard, and leaves everything else there as it is. */
+/** Puts a question at the end of a saved dashboard, on its first tab if it has some, and leaves everything else there as it is. */
 async function append(api: ApiClient, dashboardId: string, question: Question, isAgain = false): Promise<Dashboard> {
-  const { name, description, refresh_seconds, cards, version } = await api.request<Dashboard>(`/api/dashboards/${dashboardId}`);
-  const card = newQuestionCard("new", question, freePlace(cards, width, height));
+  const { name, description, refresh_seconds, cards, tabs = [], version } = await api.request<Dashboard>(`/api/dashboards/${dashboardId}`);
+  const card = newQuestionCard("new", question, freePlace(cardsOn(cards, tabs[0]?.id), width, height));
   try {
     return await api.request<Dashboard>(`/api/dashboards/${dashboardId}`, {
       method: "PUT",
@@ -100,7 +101,7 @@ function Dashboards({ question, isChanged = false, onClose, onMoved }: Omit<AddT
   if (done !== undefined) {
     return (
       <div className={styles.picker}>
-        <p role="status"><strong>{question.name}</strong> is on the dashboard <strong>{done.name}</strong> now.</p>
+        <p role="status"><strong>{question.name}</strong> is on the dashboard <strong>{done.name}</strong> now{done.tabs?.[0] !== undefined && <>, on the tab <strong>{done.tabs[0].name}</strong></>}.</p>
         <div>
           <LinkButton to={`/dashboards/${done.id}`} variant="primary">Open the dashboard</LinkButton>{" "}
           <Button variant="quiet" data-autofocus onClick={onClose}>Stay here</Button>

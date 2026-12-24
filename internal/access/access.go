@@ -76,11 +76,19 @@ func Effective(role server.Role, byDefault Level, grant *Level, groups ...Level)
 	return None
 }
 
-// throughGroups are the levels that a user gets on the connection c from groups of
-// their sign-in providers. What administrators gave them is apart, in connection_grants.
+// GroupAccess is a relation with what people get from groups: user_id, connection_id, access, and either mapping_id, for
+// a group at a sign-in provider, or group_id, for one that was made in Plotgres. It is the only place that says who
+// has something from a group. What decides about access uses it, and so does what explains it to
+// administrators. Someone with two accounts at a provider can be there twice.
+const GroupAccess = `(SELECT i.user_id, a.connection_id, a.access, a.mapping_id, NULL::uuid AS group_id
+		FROM plotgres.user_identities i JOIN plotgres.identity_groups m ON m.identity_id = i.id JOIN plotgres.group_mapping_access a ON a.mapping_id = m.mapping_id
+	UNION ALL SELECT m.user_id, a.connection_id, a.access, NULL::uuid, a.group_id
+		FROM plotgres.people_group_members m JOIN plotgres.people_group_access a ON a.group_id = m.group_id)`
+
+// throughGroups are the levels that a user gets on the connection c from groups. What administrators
+// gave to them alone is apart, in connection_grants.
 func throughGroups(user string) string {
-	return `ARRAY (SELECT a.access FROM plotgres.user_identities i JOIN plotgres.identity_groups m ON m.identity_id = i.id
-		JOIN plotgres.group_mapping_access a ON a.mapping_id = m.mapping_id WHERE i.user_id = ` + user + ` AND a.connection_id = c.id)`
+	return "ARRAY (SELECT through.access FROM " + GroupAccess + " through WHERE through.user_id = " + user + " AND through.connection_id = c.id)"
 }
 
 // closedToVisitors is whether nothing of the connection c may be shown through a public link: an
@@ -105,18 +113,44 @@ func ValidLink(alwaysOn string) string {
 		" AND (" + alwaysOn + " OR (SELECT public_links_enabled FROM plotgres.instance_settings)))"
 }
 
+// ValidEmbed is ValidLink for a row e of plotgres.embeds, with the row u of the person who saved it. A signed filter that was
+// deleted stops it: without that value, everybody would see everything.
+func ValidEmbed(alwaysOn string) string {
+	return "(e.created_by = u.id AND u.active AND u.role IN ('administrator', 'editor')" +
+		" AND EXISTS (SELECT FROM plotgres.dashboards shared WHERE shared.id = e.dashboard_id AND shared.folder_id IS NOT NULL AND shared.archived_at IS NULL)" +
+		" AND EXISTS (SELECT FROM plotgres.embed_filters f WHERE f.embed_id = e.id AND f.is_signed)" +
+		" AND NOT EXISTS (SELECT FROM plotgres.embed_filters f WHERE f.embed_id = e.id AND f.is_signed AND f.filter_id IS NULL)" +
+		" AND (" + alwaysOn + " OR (SELECT embedding_enabled FROM plotgres.instance_settings)))"
+}
+
+// validVisit is the condition that what a visitor came with works now. key is null for a public link, and otherwise the
+// key that signed the token for an embed. id and alwaysOn are expressions too, and u is the row of its maker.
+func validVisit(id, key, alwaysOn string) string {
+	return "CASE WHEN " + key + " IS NULL THEN EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = " + id + " AND " + ValidLink(alwaysOn) + ")" +
+		" ELSE EXISTS (SELECT FROM plotgres.embeds e WHERE e.id = " + id + " AND " + ValidEmbed(alwaysOn) + ")" +
+		" AND EXISTS (SELECT FROM plotgres.embed_keys k WHERE k.id = " + key + ") END"
+}
+
+// keyID is nil for a public link.
+func keyID(link server.Link) *string {
+	if link.Signed == nil {
+		return nil
+	}
+	return &link.Signed.KeyID
+}
+
 // ErrLinkGone answers alike for every link that does not work, whatever the reason, and for
 // one that never existed.
 var ErrLinkGone = &server.APIError{Status: http.StatusNotFound, Code: "link_not_found",
 	Message: "This link does not work. It can be incomplete, too old or withdrawn. Ask the person who gave it to you."}
 
-// QueueLink asks in a batch whether the link works now, and for this user. The function that it returns is for
-// after the batch, and returns ErrLinkGone if not. An earlier statement has locked the user.
+// QueueLink asks in a batch whether the link, or the embed, works now, and for this user. The function that it returns is
+// for after the batch, and returns ErrLinkGone if not. An earlier statement has locked the user.
 func QueueLink(batch *pgx.Batch, userID string, link server.Link) (check func() error) {
 	valid := false
 	batch.Queue(`
-		SELECT EXISTS (SELECT FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
-			WHERE l.id = $1 AND u.id = $2 AND `+ValidLink("$3::boolean")+`)`, link.ID, userID, link.AlwaysOn).
+		SELECT coalesce((SELECT `+validVisit("$1::uuid", "$4::uuid", "$3::boolean")+` FROM plotgres.users u WHERE u.id = $2), false)`,
+		link.ID, userID, link.AlwaysOn, keyID(link)).
 		QueryRow(func(row pgx.Row) error { return row.Scan(&valid) })
 	return func() error {
 		if !valid {
@@ -174,10 +208,21 @@ func levels(ctx context.Context, db DB, user server.User, only *string) (Levels,
 	return found, nil
 }
 
-// QueueOfQuestion reads in a batch the level of a user on the connection of a question. The levels are there once
-// the batch was read, and only the one of that connection.
+// WithSources is an expression for an array with questions and with those that they read, also through others. ids is one
+// for the array of the first ones.
+func WithSources(ids string) string {
+	return `ARRAY (
+		WITH RECURSIVE needed (id) AS (
+			SELECT unnest(` + ids + `::uuid[])
+			UNION
+			SELECT b.source_question_id FROM needed JOIN plotgres.builder_sources b ON b.question_id = needed.id WHERE b.source_question_id IS NOT NULL)
+		SELECT id FROM needed)`
+}
+
+// QueueOfQuestion reads in a batch the level of a user on the connection of a question, and on those of the questions
+// that it reads. The levels are there once the batch was read, and only the ones of these connections.
 func QueueOfQuestion(batch *pgx.Batch, user server.User, questionID string) Levels {
-	return queueLevels(batch, user, "c.id = (SELECT connection_id FROM plotgres.questions WHERE id = $2)", questionID)
+	return queueLevels(batch, user, "c.id IN (SELECT connection_id FROM plotgres.questions WHERE id = ANY ("+WithSources("$2")+"))", []string{questionID})
 }
 
 // queueLevels fills the levels that it returns when the batch is read. condition is about the connection c and $2.
@@ -299,7 +344,7 @@ type Need struct {
 	ConnectionID string
 	Level        Level
 	// QuestionID is there if it is about a saved question. That can become private to someone else, or go to the
-	// archive.
+	// archive, and so can the questions that it reads.
 	QuestionID string
 }
 
@@ -432,13 +477,14 @@ func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 	var (
 		keys, connections []string
 		sessions, owners  []*string
-		links             []*string
+		links, embedKeys  []*string
 		alwaysOn          []bool
 		questions         []*string
 		tokens            []*string
 		needsMCP          []bool
 		signInDays        []*int
 		passwordsOff      []bool
+		applicationsOn    []bool
 	)
 	for key, use := range uses {
 		keys, connections = append(keys, key), append(connections, use.ConnectionID)
@@ -452,26 +498,34 @@ func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 			token = *use.Token
 		}
 		links, alwaysOn = append(links, orNil(link.ID)), append(alwaysOn, link.AlwaysOn || token.AlwaysOn)
+		embedKeys = append(embedKeys, keyID(link))
 		tokens, needsMCP = append(tokens, orNil(token.ID)), append(needsMCP, token.NeedsMCP)
 		signInDays, passwordsOff = append(signInDays, token.SignInDays), append(passwordsOff, token.PasswordsOff)
+		applicationsOn = append(applicationsOn, token.ApplicationAlwaysOn)
 	}
 	var ended []string
 	batch.Queue(`
 		SELECT use.key, coalesce(u.role, t.role, ''), CASE WHEN t.role IS NULL OR c.id IS NULL THEN c.default_access ELSE 'none' END, coalesce(g.access, tg.access),
 			`+throughGroups("u.id")+`, coalesce(`+closedToVisitors+`, true),
-			use.link_id IS NULL OR EXISTS (SELECT FROM plotgres.share_links l WHERE l.id = use.link_id AND `+ValidLink("use.always_on")+`),
-			use.question_id IS NOT NULL AND (q.id IS NULL OR q.archived_at IS NOT NULL
-				OR q.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND q.owner_id IS DISTINCT FROM u.id
-						OR coalesce(q.owner_id <> u.id AND u.role <> 'administrator', false)))
-		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[])
-			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off)
-		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off"})+` = '`+string(tokenWorks)+`'
+			use.link_id IS NULL OR `+validVisit("use.link_id", "use.embed_key_id", "use.always_on")+`,
+			use.question_id IS NOT NULL AND (q.id IS NULL OR EXISTS (
+				WITH RECURSIVE needed (id) AS (
+					SELECT q.id
+					UNION
+					SELECT b.source_question_id FROM needed JOIN plotgres.builder_sources b ON b.question_id = needed.id WHERE b.source_question_id IS NOT NULL)
+				SELECT FROM needed JOIN plotgres.questions n ON n.id = needed.id
+				WHERE n.archived_at IS NOT NULL
+					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
+						OR coalesce(n.owner_id <> u.id AND u.role <> 'administrator', false))))
+		FROM unnest($1::text[], $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[], $6::boolean[], $7::uuid[], $8::uuid[], $9::boolean[], $10::integer[], $11::boolean[], $12::boolean[], $13::uuid[])
+			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on, embed_key_id)
+		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off", "use.applications_on"})+` = '`+string(tokenWorks)+`'
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
 		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.token_id IS NOT NULL THEN t.user_id WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
 		LEFT JOIN plotgres.api_token_grants tg ON tg.connection_id = c.id AND tg.token_id = t.id AND t.role IS NOT NULL
-		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff).Query(func(rows pgx.Rows) error {
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff, applicationsOn, embedKeys).Query(func(rows pgx.Rows) error {
 		var (
 			key       string
 			role      server.Role

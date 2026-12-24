@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SessionContext } from "../session/session";
 import { testSession } from "../test/api";
 import { serve } from "../test/server";
-import { usePublicTables } from "./publicTables";
+import { type Doubt, type PublicPlace, statusOfAll, toPublicTables, usePublicTables } from "./publicTables";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -76,4 +76,26 @@ it("does not trust an answer from before a failure while it asks again", async (
   server.routes[route] = () => new Promise<Response>(() => undefined);
   act(() => { window.dispatchEvent(new Event("focus")); });
   expect(result.current.statusOf("public", "orders")).toBe("unknown");
+});
+
+it("keeps the doubt about public links beside what another site shows", () => {
+  const place = (embedded: boolean, doubt: Doubt = "", paused = false): PublicPlace => ({ dashboard: null, question: null, links: 1, paused, doubt, embedded });
+  const statuses = (places: PublicPlace[], error?: string) => {
+    const tables = toPublicTables({ tables: [{ schema: "public", name: "orders", places: [0] }], places }, error, () => undefined);
+    return [tables.statusOf("public", "orders"), tables.statusOf("public", "salaries")];
+  };
+  expect(statuses([place(true)])).toEqual(["embedded", "no"]);
+  expect(statuses([place(true), place(false, "function")])).toEqual(["embedded-maybe", "maybe"]);
+  expect(statuses([place(true)], "It failed.")).toEqual(["embedded-maybe", "maybe"]);
+  // A doubt about another site is none about public links.
+  expect(statuses([place(true, "function")])).toEqual(["embedded", "maybe-embedded"]);
+  expect(statuses([place(true), place(false, "function", true)])).toEqual(["embedded", "no"]);
+  expect(statuses([place(false), place(true, "function")])).toEqual(["yes", "maybe-embedded"]);
+
+  expect(statusOfAll(["embedded", "maybe"])).toBe("embedded-maybe");
+  expect(statusOfAll(["embedded", "maybe-embedded", "no"])).toBe("embedded");
+  expect(statusOfAll(["maybe-embedded", "maybe"])).toBe("maybe");
+  expect(statusOfAll(["embedded-maybe", "yes"])).toBe("yes");
+  expect(statusOfAll(["maybe-embedded", "no"])).toBe("maybe-embedded");
+  expect(statusOfAll([])).toBe("no");
 });

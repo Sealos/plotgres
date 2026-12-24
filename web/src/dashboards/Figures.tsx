@@ -1,8 +1,9 @@
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 
 import { nullLabel } from "../charts/format";
+import { CellLink } from "../results/links";
+import { colorOf, type View, writerFor } from "../results/looks";
 import { headingOf, isNumeric, type ResultSet } from "../results/resultSet";
-import { numberWriter } from "../results/writeNumber";
 import styles from "./Figures.module.css";
 
 const mostFigures = 6;
@@ -12,20 +13,25 @@ export const isFigures = ({ rowCount, columns }: ResultSet) =>
   rowCount === 1 && columns.length > 0 && columns.length <= mostFigures && columns.every(({ type }) => isNumeric(type));
 
 /** The numbers of a single row, large, each with the name of its column. All have one size, in which the longest fits. */
-export function Figures({ result }: { result: ResultSet }) {
+export function Figures({ result }: { result: View }) {
   const figures = result.columns.map((described, column) => {
-    const { name } = described;
     const value = result.value(0, column);
-    return { name: headingOf(described), text: value === null ? nullLabel : numberWriter(name, false)(value) };
+    const settings = result.placed[column]?.settings;
+    return {
+      name: headingOf(described),
+      text: value === null ? nullLabel : writerFor(described, settings, false)(value),
+      color: colorOf(settings, { text: value, type: described.type }),
+      address: result.link(0, column),
+    };
   });
   const longest = Math.max(...figures.map(({ text }) => text.length));
   return (
     // Digits are less than 0.64 as wide as high.
     <dl className={styles.figures} data-figures style={{ "--fitting": `${(100 / (longest * 0.64)).toFixed(1)}cqi` } as CSSProperties}>
-      {figures.map(({ name, text }, column) => (
+      {figures.map(({ name, text, color, address }, column) => (
         <div key={column}>
           <dt><Name>{name}</Name></dt>
-          <dd>{text}</dd>
+          <dd data-color={color}>{address === undefined ? text : <CellLink address={address}>{text}</CellLink>}</dd>
         </div>
       ))}
     </dl>

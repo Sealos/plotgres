@@ -96,7 +96,10 @@ func (s *Service) restore(w http.ResponseWriter, r *http.Request) {
 		if err := settlePrivate(ctx, tx, items, in.PrivateQuestions); err != nil {
 			return err
 		}
-		return checkPrivacy(ctx, tx, server.CurrentUser(ctx), idsOf(items))
+		if err := checkPrivacy(ctx, tx, server.CurrentUser(ctx), idsOf(items)); err != nil {
+			return err
+		}
+		return CheckReaders(ctx, tx, server.CurrentUser(ctx), idsOf(items)[Question]...)
 	}))
 }
 
@@ -157,6 +160,9 @@ func settlePrivate(ctx context.Context, tx pgx.Tx, items []item, choice string) 
 		for _, i := range private {
 			if _, err := tx.Exec(ctx, "UPDATE plotgres.questions SET folder_id = $2 WHERE id = $1", i.ID, folders[i.ID]); err != nil {
 				return fmt.Errorf("share a restored question: %w", err)
+			}
+			if _, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET was_private = false WHERE question_id = $1", i.ID); err != nil {
+				return fmt.Errorf("remember that an imported question was shared: %w", err)
 			}
 			if err := record(ctx, tx, audit.LibraryShared, i); err != nil {
 				return err

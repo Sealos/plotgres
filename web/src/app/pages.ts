@@ -78,7 +78,7 @@ interface Kinds {
 export interface Pages<Item = LibraryItem> {
   /** undefined until the first page is there. While somebody types, those of the last search stay. */
   items: readonly Item[] | undefined;
-  /** Loads the next page. Absent on the last one. */
+  /** Loads the next page. Absent on the last one, and after what is there could not be loaded again: only all of it helps then. */
   onMore?: (() => void) | undefined;
   /** The same for when somebody comes close to the end. Absent after a failure too, or it would be tried again and again. */
   onEnd?: (() => void) | undefined;
@@ -101,7 +101,7 @@ export function usePages(query: ItemQuery | undefined): Pages {
   const key = `${role} ${address ?? ""}`;
   /** The same for each search in it. */
   const place = query && `${role} ${addressOf({ ...query, search: "" })}`;
-  const [state, setState] = useState<{ key: string; place: string | undefined; pages?: readonly Page[]; error?: ApiError }>();
+  const [state, setState] = useState<{ key: string; place: string | undefined; pages?: readonly Page[]; error?: ApiError; isOld?: boolean }>();
   const [reloads, setReloads] = useState(0);
   const [busy, setBusy] = useState(false);
   const loads = useLatest();
@@ -135,7 +135,7 @@ export function usePages(query: ItemQuery | undefined): Pages {
           if (!stays) {
             seen.get(api)?.delete(key);
           }
-          setState({ key, place, error: failure, ...(stays && { pages: known }) });
+          setState({ key, place, error: failure, ...(stays && { pages: known, isOld: true }) });
           setBusy(false);
         }
       }
@@ -177,7 +177,7 @@ export function usePages(query: ItemQuery | undefined): Pages {
       const fitting = isAnswer ? items : items?.filter((item) => matches(text ?? "", item.name, item.description, "connection" in item ? item.connection.name : "", ...item.tags));
       return !isAnswer && fitting?.length === 0 ? undefined : fitting;
     }, [pages, isAnswer, text]),
-    onMore: next === null ? undefined : onMore,
+    onMore: next === null || current?.isOld === true ? undefined : onMore,
     onEnd: next === null || current?.error !== undefined ? undefined : onMore,
     loading: address !== undefined && (busy || current === undefined || search !== (text ?? "")),
     error: current?.error,
@@ -283,9 +283,9 @@ export function useFreshQuestions() {
   useEffect(() => { ask(); }, []);
 }
 
-/** What a search finds among those of one kind, for choosing from it. */
-export function useSearched<Kind extends LibraryKind>(kind: Kind, search: string): Pages<Kinds[Kind]> {
-  return useFiltered(kind, nothing, noFolders, search, noRecent);
+/** What a search finds among those of one kind, or of those that also fit `facets`, for choosing from it. */
+export function useSearched<Kind extends LibraryKind>(kind: Kind, search: string, facets: Facets = nothing): Pages<Kinds[Kind]> {
+  return useFiltered(kind, facets, noFolders, search, noRecent);
 }
 
 const nothing: Facets = {};

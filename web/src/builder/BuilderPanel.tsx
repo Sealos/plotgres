@@ -1,23 +1,29 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ApiError } from "../api/errors";
 import { describeError } from "../api/failures";
+import { useLatest } from "../app/late";
 import type { PublicTables } from "../schema/publicTables";
-import type { Catalog } from "../sql/catalog";
+import type { Catalog, CatalogTable } from "../sql/catalog";
 import type { ParameterDeclaration } from "../sql/parameters";
-import { Button, ErrorState, Icon, IconButton, LoadingState } from "../ui";
+import { Button, ErrorState, Icon, IconButton, LoadingState, useToast } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import type { Choices, Compiled } from "./choices";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
 import { type Building, BuildingContext, type Focus } from "./context";
-import { type Definition, isSummary, startWith, tablesOf } from "./definition";
-import { tableGroups, tableOf } from "./fields";
+import { changeSource, type Definition, isSummary, startWith, type Tables, tablesOf, withSource } from "./definition";
+import { questionOf, tableOf } from "./fields";
 import { FilterSection } from "./FilterSection";
+import { FormulaSection } from "./FormulaSection";
 import { OptionList } from "./Picker";
 import { TablesSection } from "./TablesSection";
+import { useSourceQuestion } from "./useBuilder";
+import { useNameOf, useSources } from "./useSources";
 
 interface BuilderPanelProps {
   connectionId: string;
+  /** The saved question that is changed, if there is one. */
+  questionId?: string | undefined;
   schema: { catalog: Catalog | undefined; loading?: boolean; error?: string | undefined; onRefresh: () => void; publicTables?: PublicTables };
   /** Undefined until a table is chosen. */
   definition: Definition | undefined;
@@ -53,11 +59,56 @@ const nothing: Compiled = { problems: [], warnings: [], columns: [], sql: null }
 export function BuilderPanel(props: BuilderPanelProps) {
   const { schema, definition, onChange, onDone } = props;
   const { catalog } = schema;
+  const { connectionId, questionId, choices } = props;
+  const toast = useToast();
+  const readName = useNameOf(definition?.source.question_id);
+  const loadSource = useSourceQuestion(connectionId, questionId);
+  const [isLoading, setLoading] = useState(false);
+  const sources = useSources(catalog, schema.publicTables, connectionId, questionId);
+  const latest = useLatest();
+  // People go on changing the question while the columns of another one are on their way.
+  const now = useRef({ definition, onChange });
+  useLayoutEffect(() => { now.current = { definition, onChange }; });
+  /** Finds what was chosen, and calls `take` with it. The columns of a question are not known before. */
+  const choose = (key: string, take: (schema: string, table: CatalogTable, question?: string) => void) => {
+    const id = questionOf(key);
+    if (id === undefined) {
+      latest.stop();
+      setLoading(false);
+      const found = tableOf(catalog, key);
+      if (found !== undefined) {
+        take(found.schema, found.table);
+      }
+      return;
+    }
+    const signal = latest.begin();
+    setLoading(true);
+    void loadSource(id).then((found) => {
+      if (signal.aborted) {
+        return;
+      }
+      setLoading(false);
+      if (typeof found === "string") {
+        toast("error", found);
+      } else {
+        take("", found.table, found.name);
+      }
+    });
+  };
   /** Whether the table was just chosen here, in a list that is gone now. */
   const [hasChosen, setHasChosen] = useState(false);
   let content;
   if (definition !== undefined) {
-    content = <Parts {...props} definition={definition} takesFocus={hasChosen} />;
+    content = (
+      <Parts
+        {...props}
+        definition={definition}
+        takesFocus={hasChosen}
+        sources={sources}
+        sourceName={choices?.source?.table.name === definition.source.question_id ? choices.source.name : readName}
+        onSource={(key, tables) => { choose(key, (found, table, question) => { now.current.onChange(changeSource(now.current.definition ?? definition, found, table, tables, question)); }); }}
+      />
+    );
   } else if (catalog !== undefined) {
     content = (
       <>
@@ -65,16 +116,14 @@ export function BuilderPanel(props: BuilderPanelProps) {
         <div className={styles.tables}>
           <OptionList
             label="Search tables"
-            groups={tableGroups(catalog, schema.publicTables)}
-            empty="The connection cannot read any table."
+            {...sources}
             autoFocus
             onChoose={(key) => {
-              const found = tableOf(catalog, key);
-              if (found !== undefined) {
+              choose(key, (found, table, question) => {
                 setHasChosen(true);
-                onChange(startWith(found.schema, found.table));
+                now.current.onChange(startWith(found, table, question));
                 onDone();
-              }
+              });
             }}
           />
         </div>
@@ -93,6 +142,7 @@ export function BuilderPanel(props: BuilderPanelProps) {
       {catalog?.truncated === true && (
         <p className={styles.warning}><Icon name="warning" size={14} />This database has too many tables to show all of them.</p>
       )}
+      {isLoading && <p role="status" className={styles.note}>Reading the question</p>}
       {content}
       <footer className={styles.footer}>
         <span>{catalog !== undefined && "Something is missing?"}</span>
@@ -102,11 +152,17 @@ export function BuilderPanel(props: BuilderPanelProps) {
   );
 }
 
-function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: boolean }) {
+interface PartsProps extends BuilderPanelProps, Pick<Building, "sources" | "sourceName"> {
+  definition: Definition;
+  takesFocus: boolean;
+  onSource: (key: string, tables: Tables) => void;
+}
+
+function Parts(props: PartsProps) {
   const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, areChoicesCurrent, fits, failure, note } = props;
   const id = useId();
   const compiled = props.compiled ?? nothing;
-  const tables = useMemo(() => tablesOf(schema.catalog, definition), [schema.catalog, definition]);
+  const tables = useMemo(() => tablesOf(withSource(schema.catalog, choices?.source), definition), [schema.catalog, choices?.source, definition]);
   const { open, onOpen } = props;
   const [wantsFocus, setWantsFocus] = useState<Focus>(false);
   const setOpen = useCallback((part: string | undefined, focus: Focus = false) => {
@@ -139,7 +195,8 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     const last = focused.current;
     if (last !== undefined && !last.control.isConnected && document.activeElement === document.body) {
       const place = [last.item, last.section].find((each) => each?.isConnected === true);
-      place?.querySelector("button")?.focus();
+      // The section of the formulas goes away with the last of them.
+      (place?.querySelector("button") ?? document.getElementById(sectionId("filters")))?.focus();
     }
   });
   const said = [
@@ -165,6 +222,12 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
     setOpen,
     wantsFocus,
     sectionId,
+    sources: props.sources,
+    sourceName: props.sourceName,
+    chooseSource: (key) => {
+      setOpen(undefined);
+      props.onSource(key, tables);
+    },
     focusSection: (section) => { document.getElementById(sectionId(section))?.focus(); },
   };
   return (
@@ -186,6 +249,7 @@ function Parts(props: BuilderPanelProps & { definition: Definition; takesFocus: 
           </div>
         )}
         <TablesSection catalog={schema.catalog} publicTables={schema.publicTables} />
+        <FormulaSection />
         <FilterSection />
         {!isSummary(definition) && <ColumnsSection />}
         <SummarySection />

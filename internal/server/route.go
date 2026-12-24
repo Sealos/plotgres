@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,8 +23,8 @@ const (
 	Editor
 	// Administrator routes accept administrators only.
 	Administrator
-	// PublicLink routes are for visitors with a public link, which the handler checks. They
-	// never look at the session.
+	// PublicLink routes are for visitors with a public link, or of an embed, which the handler
+	// checks. They never look at the session.
 	PublicLink
 )
 
@@ -55,6 +56,13 @@ type Route struct {
 	// OnlyReads is for a route that takes a body but changes nothing, and answers with nothing secret that was made for
 	// the request. Its answers are then compressed, as those of GET are.
 	OnlyReads bool
+	// ForApplications is for a route with Scopes that also accepts the tokens of applications for which people
+	// signed in, see Token.Application. It returns the address where such an application learns how that works, or
+	// nothing while it is not possible.
+	ForApplications func(context.Context) string
+	// Form is for a program that sends a form in place of JSON. Unlike with FormFromAnySite, pages of other sites
+	// are refused as everywhere.
+	Form bool
 	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
@@ -78,6 +86,10 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q is about what a token runs, but accepts no tokens", r.pattern())
 	case slices.ContainsFunc(r.Scopes, func(s Scope) bool { return !s.Valid() }):
 		return fmt.Errorf("route %q has an unknown scope", r.pattern())
+	case r.ForApplications != nil && len(r.Scopes) == 0:
+		return fmt.Errorf("route %q is for tokens of applications, but accepts no tokens", r.pattern())
+	case r.Form && (r.Access != Public || r.FormFromAnySite):
+		return fmt.Errorf("route %q takes the form of a program, so it must be public, and not for any site", r.pattern())
 	case r.ErrorPage != nil && !r.FormFromAnySite:
 		return fmt.Errorf("route %q has a page for errors, but takes no form", r.pattern())
 	}
@@ -107,7 +119,7 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 		}
 		if changesState(route.Method) {
 			mediaType := "application/json"
-			if route.FormFromAnySite {
+			if route.FormFromAnySite || route.Form {
 				mediaType = "application/x-www-form-urlencoded"
 			}
 			handler = requireType(mediaType, handler)

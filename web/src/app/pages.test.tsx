@@ -114,6 +114,25 @@ describe("a large library", () => {
     await waitFor(() => { expect(table.getAttribute("aria-rowcount")).toBe("201"); });
   });
 
+  it("is loaded again as a whole after what is there could not be refreshed", async () => {
+    const { asked, fail, router } = open("/questions");
+    const table = await screen.findByRole("table", { name: "Questions" });
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await waitFor(() => { expect(table.getAttribute("aria-rowcount")).toBe("201"); });
+    await act(() => router.navigate("/account"));
+    fail(true);
+    await act(() => router.navigate("/questions"));
+    const again = await screen.findByRole("button", { name: "Try again" });
+    questions = questions.map((item, n) => (n === 0 ? { ...item, name: "Another name" } : item));
+    fail(false);
+    const before = asked.length;
+    fireEvent.click(again);
+    await waitFor(() => { expect(names(screen.getByRole("table", { name: "Questions" }))[0]).toBe("Another name"); });
+    // The pages that were there, and no other one.
+    expect(asked.slice(before).filter((path) => !path.includes("item=")).map((path) => new URL(path, "http://localhost").searchParams.get("after"))).toEqual([null, "100"]);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("is searched and filtered by the server", async () => {
     const { router } = open("/questions");
     await screen.findByRole("table", { name: "Questions" });

@@ -30,7 +30,7 @@ const types = {
 };
 const jsonTypes = {
   text: { operators, aggregates: [{ aggregate: "count" }, { aggregate: "minimum" }], sortable: true },
-  number: { operators: [], aggregates: [{ aggregate: "count" }, { aggregate: "minimum", window_functions: ["change"] }], sortable: true },
+  number: { operators: [], aggregates: [{ aggregate: "count" }, { aggregate: "sum" }, { aggregate: "minimum", window_functions: ["change"] }], sortable: true },
 };
 const catalog = {
   loaded_at: "1",
@@ -115,7 +115,7 @@ it("shows the rows of a table as soon as it is chosen, with the keyboard", async
   fireEvent.keyDown(search, { key: "Enter" });
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a filter" }));
   expect(await screen.findByText("1 row in 0.01 s")).toBeDefined();
-  expect(ran()).toEqual([expect.objectContaining({ source: { alias: "orders", schema: "public", table: "orders" }, row_limit: 1000 })]);
+  expect(ran()).toEqual([expect.objectContaining({ source: { alias: "orders", schema: "public", table: "orders", question_id: "" }, row_limit: 1000 })]);
 });
 
 it("shows the answer of a saved question at once, and once", async () => {
@@ -1055,4 +1055,98 @@ it("says so while it is not known whether its table is public", async () => {
   await act(async () => { answer(Response.json({ tables: [{ schema: "public", name: "orders", places: [0] }], places: [{ dashboard: null, question: null, links: 1, paused: false, doubt: "" }] })); await Promise.resolve(); });
   expect(await screen.findByText(", used by a public link")).toBeDefined();
   expect(screen.queryByText("Looking for tables that public links use.")).toBeNull();
+});
+
+it("calculates between columns once somebody asks for it", async () => {
+  open(built());
+  await settled();
+  expect(screen.queryByText("Formulas")).toBeNull();
+  await pick("Add a calculation", /^New formula/);
+  // The table has only its key as a number, so the first guess is a fixed one.
+  const first = await screen.findByRole("combobox", { name: "Value 1" });
+  await waitFor(() => { expect(document.activeElement).toBe(first); });
+  fireEvent.change(first, { target: { value: within(first).getByRole<HTMLOptionElement>("option", { name: "id" }).value } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Number of value 2" }), { target: { value: "1,19" } });
+  await waitFor(() => {
+    expect(ran().at(-1)).toMatchObject({
+      formulas: [{ name: "id_times_1_19", operands: [{ alias: "orders", column: "id", operator: "" }, { operator: "times", number: "1.19" }] }],
+      columns: [{ aggregate: "count" }, { formula: "id_times_1_19", aggregate: "sum" }],
+    });
+  });
+  const name = screen.getByRole("textbox", { name: "Name" });
+  fireEvent.change(name, { target: { value: "" } });
+  expect(screen.getByText("Enter a name that no other formula has. Until then it is id_times_1_19.")).toBeDefined();
+  fireEvent.change(name, { target: { value: "gross" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ formulas: [{ name: "gross", operands: [{ column: "id", formula: "" }, {}] }], columns: [{ formula: "" }, { formula: "gross" }] }); });
+  press("Remove the formula gross");
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ formulas: [], columns: [{ aggregate: "count" }] }); });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a filter" }));
+});
+
+it("joins filters with or, and changes how the rest is joined", async () => {
+  open(built({ filters: [{ alias: "orders", column: "city", operator: "equals", operands: ["Rome"] }, { alias: "orders", column: "place", operator: "is_empty" }] }));
+  await settled();
+  fireEvent.click(screen.getByRole("button", { name: /^city is Rome/ }));
+  press("Or another filter");
+  fireEvent.click(within(await screen.findByRole("listbox")).getByRole("option", { name: /^place/ }));
+  const group = await screen.findByRole("group", { name: "Filters joined with or" });
+  fireEvent.change(within(group).getByRole("textbox", { name: "Value" }), { target: { value: "x" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ match_any: false, filters: [{ column: "city", group: 1 }, { column: "place", group: 1 }, { column: "place", group: 0 }] }); });
+  fireEvent.change(screen.getByRole("combobox", { name: "Rows have to match" }), { target: { value: "any" } });
+  await waitFor(() => { expect(ran().at(-1)).toMatchObject({ match_any: true }); });
+  expect(screen.getByRole("group", { name: "Filters joined with and" })).toBeDefined();
+});
+
+const totals = {
+  name: "Totals by city",
+  table: { name: "q7", kind: "view", columns: [{ name: "city", type: "text", type_oid: 2, position: 1 }, { name: "sum_total", type: "numeric", type_oid: 1700, position: 2 }] },
+  types: { 2: { category: "text" }, 1700: { category: "number" } },
+};
+const summary = (id: string, changes: object = {}) => ({ ...testQuestion({ kind: "builder", ...changes }), id, visualization_type: "table", favourite: false });
+
+it("starts from another question, whose columns come from the server", async () => {
+  server = serve({
+    "GET /api/connections/c1/schema": () => Response.json(catalog),
+    "GET /api/questions": () => Response.json({ questions: [
+      summary("q7", { name: "Totals by city", connection: { id: "c1", name: "Shop" } }),
+      summary("q8", { name: "Totals in SQL", kind: "sql", connection: { id: "c1", name: "Shop" } }),
+      summary("q9", { name: "Totals elsewhere", connection: { id: "c2", name: "Other" } }),
+    ] }),
+    [choose]: () => chooses({ source: totals as unknown as NonNullable<Choices["source"]>, types: { ...types, 1700: types[1] } as unknown as Choices["types"] }),
+    [compile]: () => works({ warnings: [{ part: "source", message: "Totals by city returns at most 1000 rows." }] }),
+    "GET /api/folders": () => Response.json({ folders: [{ id: topFolder, name: "Team", parent_id: null }] }),
+    [run]: () => ndjson([columnsLine(["city", "text"]), ["Rome"], lastLine]),
+  });
+  open();
+  const search = await screen.findByRole("combobox", { name: "Search tables" });
+  fireEvent.change(search, { target: { value: "totals" } });
+  const listed = () => within(screen.getByRole("listbox", { name: "Search tables" })).queryAllByRole("option");
+  await waitFor(() => { expect(listed()).not.toEqual([]); });
+  expect(listed().map((option) => option.textContent)).toEqual(["Totals by cityquestion"]);
+  fireEvent.click(listed()[0] ?? search);
+  await waitFor(() => {
+    expect(ran().at(-1)).toMatchObject({
+      source: { alias: "totals_by_city", schema: "", table: "", question_id: "q7" },
+      columns: [{ alias: "totals_by_city", column: "city" }, { alias: "totals_by_city", column: "sum_total" }],
+    });
+  });
+  expect(await screen.findByText("Totals by city", { selector: "strong" })).toBeDefined();
+  expect(await screen.findByText("Totals by city returns at most 1000 rows.", { selector: "li p" })).toBeDefined();
+  await pick("Add a calculation", /^sum_total/);
+  await waitFor(() => { expect(ran().at(-1)?.columns).toMatchObject([{ column: "sum_total", aggregate: "sum" }]); });
+});
+
+it("says why a question cannot be read, and changes nothing", async () => {
+  server = serve({
+    "GET /api/connections/c1/schema": () => Response.json(catalog),
+    "GET /api/questions": () => Response.json({ questions: [summary("q7", { name: "Totals by city", connection: { id: "c1", name: "Shop" } })] }),
+    [choose]: () => chooses({ source: null }),
+    [compile]: () => wrong("source.question_id", "The question \"Totals by city\" asks for \"from\", which has no default value."),
+  });
+  open();
+  fireEvent.change(await screen.findByRole("combobox", { name: "Search tables" }), { target: { value: "totals" } });
+  fireEvent.click(await screen.findByRole("option", { name: /^Totals by city/ }));
+  expect(await toast(/asks for "from", which has no default value/)).toBeDefined();
+  expect(screen.getByRole("combobox", { name: "Search tables" })).toBeDefined();
+  expect(ran()).toEqual([]);
 });

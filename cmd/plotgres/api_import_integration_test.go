@@ -1,0 +1,763 @@
+//go:build integration
+
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/server"
+)
+
+const importKey = "zebra-import-key"
+
+// other is Metabase or Redash with the answers that were recorded from a real one, see TestLive in internal/importing.
+type other struct {
+	*httptest.Server
+	t       *testing.T
+	product string
+	mu      sync.Mutex
+	answers map[string]json.RawMessage
+	asked   []string
+}
+
+func newOther(t *testing.T, name string) *other {
+	t.Helper()
+	encoded, err := os.ReadFile("../../internal/importing/testdata/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	product, _, _ := strings.Cut(name, "-")
+	o := &other{t: t, product: product}
+	if err := json.Unmarshal(encoded, &o.answers); err != nil {
+		t.Fatal(err)
+	}
+	o.Server = httptest.NewServer(http.HandlerFunc(o.serve))
+	t.Cleanup(o.Close)
+	return o
+}
+
+func (o *other) serve(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	name := r.URL.RequestURI()
+	if r.Method != http.MethodGet {
+		sum := sha256.Sum256(body)
+		name = r.Method + " " + name + " " + hex.EncodeToString(sum[:6])
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.asked = append(o.asked, r.Method+" "+r.URL.Path)
+	answer, ok := o.answers[name]
+	switch {
+	case r.Header.Get("X-Api-Key") != importKey && r.Header.Get("Authorization") != "Key "+importKey:
+		http.Error(w, "zebra is not allowed", http.StatusUnauthorized)
+	case !ok:
+		http.Error(w, "zebra is missing", http.StatusNotFound)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(answer)
+	}
+}
+
+// replace changes a text in one of the answers.
+func (o *other) replace(name, before, after string) {
+	o.t.Helper()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	changed := strings.ReplaceAll(string(o.answers[name]), before, after)
+	if changed == string(o.answers[name]) {
+		o.t.Fatalf("%s does not have %q", name, before)
+	}
+	o.answers[name] = json.RawMessage(changed)
+}
+
+// edit changes the object in one of the answers.
+func (o *other) edit(name string, change func(object)) {
+	o.t.Helper()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var answer object
+	if err := json.Unmarshal(o.answers[name], &answer); err != nil {
+		o.t.Fatal(err)
+	}
+	change(answer)
+	encoded, err := json.Marshal(answer)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	o.answers[name] = encoded
+}
+
+func (o *other) body(changes object) object {
+	body := object{"product": o.product, "address": o.URL, "key": importKey, "folder_id": library.Personal}
+	for name, value := range changes {
+		body[name] = value
+	}
+	return body
+}
+
+func (o *other) preview(p *person, changes object) object {
+	o.t.Helper()
+	return p.send("POST", "/api/imports/preview", o.body(changes)).want(http.StatusOK).decode()
+}
+
+// run looks and then imports what was seen.
+func (o *other) run(p *person, changes object) object {
+	o.t.Helper()
+	body := o.body(changes)
+	body["plan"] = o.preview(p, changes)["plan"]
+	return p.send("POST", "/api/imports", body).want(http.StatusOK).decode()
+}
+
+// actions has what happens to each item, such as "Total: create".
+func actions(report object, list string) map[string]string {
+	found := map[string]string{}
+	for _, one := range report[list].([]any) {
+		item := one.(object)
+		found[item["name"].(string)] = item["action"].(string)
+	}
+	return found
+}
+
+func itemOf(t *testing.T, report object, list, name string) object {
+	t.Helper()
+	for _, one := range report[list].([]any) {
+		if item := one.(object); item["name"] == name {
+			return item
+		}
+	}
+	t.Fatalf("there is no %q in %v", name, report[list])
+	return nil
+}
+
+func wantAction(t *testing.T, report object, list, name, want string) {
+	t.Helper()
+	if got := actions(report, list)[name]; got != want {
+		t.Errorf("%s: %q, and not %q", name, got, want)
+	}
+}
+
+// counts has how much there is of everything that an import could make twice.
+func (a *api) counts() string {
+	a.t.Helper()
+	return scan[string](a.t, a.metadata, `SELECT concat_ws(' ', (SELECT count(*) FROM plotgres.connections), (SELECT count(*) FROM plotgres.questions), (SELECT count(*) FROM plotgres.dashboards),
+		(SELECT count(*) FROM plotgres.cards), (SELECT count(*) FROM plotgres.dashboard_filters), (SELECT count(*) FROM plotgres.folders), (SELECT count(*) FROM plotgres.imported_items))`)
+}
+
+func TestImportFromMetabase(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "metabase-66")
+	before := a.counts()
+	report := o.preview(a.admin, nil)
+	if after := a.counts(); after != before {
+		t.Errorf("the dry run changed %s to %s", before, after)
+	}
+	connection := report["connections"].([]any)[0].(object)
+	if connection["action"] != "create" || !strings.HasSuffix(connection["address"].(string), ":5432") {
+		t.Errorf("the connection is %v", connection)
+	}
+
+	report = o.run(a.admin, nil)
+	id := report["connections"].([]any)[0].(object)["connection_id"].(string)
+	made := a.admin.send("GET", "/api/connections/"+id, nil).want(http.StatusOK).decode()
+	if made["has_password"] != false || made["default_access"] != "none" || made["username"] != "reader" || made["first_weekday"] != "sunday" {
+		t.Errorf("the connection became %v", made)
+	}
+	for name, action := range actions(report, "questions") {
+		if action != "create" {
+			t.Errorf("%s: %s", name, action)
+		}
+	}
+	board := a.admin.send("GET", "/api/dashboards/"+itemOf(t, report, "dashboards", "Shop today")["local_id"].(string), nil).want(http.StatusOK).decode()
+	if board["folder_id"] != library.Personal || len(board["filters"].([]any)) != 3 {
+		t.Errorf("the dashboard became %v", board)
+	}
+	editor := a.person("Editor", server.RoleEditor)
+	if list := editor.send("GET", "/api/dashboards", nil).decode()["dashboards"].([]any); len(list) != 0 {
+		t.Errorf("somebody else sees %v", list)
+	}
+
+	// Again, and nothing is there twice. The cards and filters are the same ones.
+	first := a.counts()
+	for _, action := range []map[string]string{actions(o.run(a.admin, nil), "questions"), actions(o.run(a.admin, nil), "dashboards")} {
+		for name, got := range action {
+			if got != "unchanged" {
+				t.Errorf("%s: %s", name, got)
+			}
+		}
+	}
+	if again := a.counts(); again != first {
+		t.Errorf("the second import made %s of %s", again, first)
+	}
+
+	events := a.admin.send("GET", "/api/audit-events?kind=library", nil).want(http.StatusOK).body
+	if !strings.Contains(events, "library_imported") || !strings.Contains(events, `"questions_created"`) {
+		t.Errorf("the activity log has %s", events)
+	}
+	for _, asked := range o.asked {
+		if !strings.HasPrefix(asked, "GET ") && asked != "POST /api/dataset/native" {
+			t.Errorf("it sent %s", asked)
+		}
+	}
+}
+
+func TestImportAgainAfterChanges(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	report := o.run(a.admin, nil)
+	local := func(list, name string) string { return itemOf(t, report, list, name)["local_id"].(string) }
+	total, pivot, search, draft := local("questions", "Total"), local("questions", "Pivot"), local("questions", "Customers with a name"), local("questions", "A draft")
+	board := local("dashboards", "Shop today")
+	parts := func() string {
+		return scan[string](t, a.metadata, `SELECT string_agg(id::text, ' ' ORDER BY id) FROM (SELECT id FROM plotgres.cards WHERE dashboard_id = $1 UNION SELECT id FROM plotgres.dashboard_filters WHERE dashboard_id = $1) all_parts`, board)
+	}
+	partsBefore := parts()
+
+	// It changed only there.
+	o.replace("/api/queries/4", "40000 AS goal", "50000 AS goal")
+	o.replace("/api/dashboards/1", `"Shop today"`, `"Shop now"`)
+	// It changed here, and there too.
+	edited := a.admin.send("GET", "/api/questions/"+pivot, nil).decode()
+	a.admin.send("PUT", "/api/questions/"+pivot, object{"connection_id": edited["connection"].(object)["id"], "name": "My pivot", "description": "", "kind": "sql", "sql": "SELECT 1 AS mine",
+		"parameters": []object{}, "visualization": object{"type": "table", "series": []object{}}, "version": edited["version"]}).want(http.StatusOK)
+	o.replace("/api/queries/6", "SELECT c.country", "SELECT upper(c.country) AS country")
+	// These are gone here.
+	a.admin.send("DELETE", "/api/questions/"+search, nil).want(http.StatusNoContent)
+	a.admin.destroy("question", draft)
+
+	report = o.run(a.admin, nil)
+	wantAction(t, report, "questions", "Total", "update")
+	wantAction(t, report, "questions", "Pivot", "changed_here")
+	wantAction(t, report, "questions", "Customers with a name", "archived_here")
+	wantAction(t, report, "questions", "A draft", "deleted_here")
+	wantAction(t, report, "dashboards", "Shop now", "update")
+	if sql := a.admin.send("GET", "/api/questions/"+total, nil).decode()["sql"].(string); !strings.Contains(sql, "50000") {
+		t.Errorf("the SQL is still %s", sql)
+	}
+	if name := a.admin.send("GET", "/api/questions/"+pivot, nil).decode()["name"]; name != "My pivot" {
+		t.Errorf("a change here became %v", name)
+	}
+	if partsAfter := parts(); partsAfter != partsBefore {
+		t.Errorf("public links and reports would lose their cards or filters:\n%s\n%s", partsBefore, partsAfter)
+	}
+
+	// Only when somebody asks for it.
+	overwrite := []object{{"kind": "question", "id": itemOf(t, report, "questions", "Pivot")["id"]}, {"kind": "question", "id": itemOf(t, report, "questions", "A draft")["id"]}}
+	report = o.run(a.admin, object{"overwrite": overwrite})
+	wantAction(t, report, "questions", "Pivot", "update")
+	wantAction(t, report, "questions", "A draft", "create")
+	if name := a.admin.send("GET", "/api/questions/"+pivot, nil).decode()["name"]; name != "Pivot" {
+		t.Errorf("it is still %v", name)
+	}
+
+	// With another address, it is another installation, unless somebody says that it is the same.
+	moved := newOther(t, "redash-26")
+	wantAction(t, moved.preview(a.admin, nil), "questions", "States", "create")
+	source := a.admin.send("GET", "/api/imports/sources", nil).want(http.StatusOK).decode()["sources"].([]any)[0].(object)["id"]
+	wantAction(t, moved.preview(a.admin, object{"same_as": source}), "questions", "States", "unchanged")
+}
+
+func TestAnImportDoesWhatWasShown(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	body := o.body(nil)
+	body["plan"] = o.preview(a.admin, nil)["plan"]
+	before := a.counts()
+	refused := func(why string) {
+		t.Helper()
+		a.admin.send("POST", "/api/imports", body).wantError(http.StatusConflict, "import_changed")
+		if after := a.counts(); after != before {
+			t.Errorf("%s: %s became %s", why, before, after)
+		}
+	}
+	o.replace("/api/queries/1", "ORDER BY 1", "ORDER BY 2")
+	refused("the SQL changed there")
+	o.replace("/api/queries/1", "ORDER BY 2", "ORDER BY 1")
+	body["folder_id"] = library.Top
+	refused("the person did not see that others get it")
+	body["folder_id"] = library.Personal
+	delete(body, "plan")
+	refused("nobody looked")
+
+	left := object{"leave_out": []object{{"kind": "question", "id": "1/1"}}}
+	report := o.preview(a.admin, left)
+	wantAction(t, report, "questions", "States", "left_out")
+	if notes := fmt.Sprint(itemOf(t, report, "questions", "Revenue by day")["notes"]); !strings.Contains(notes, "list of values of State is left out") {
+		t.Errorf("the notes are %s", notes)
+	}
+
+	// Another connection than the first time is a change too.
+	delete(body, "plan")
+	o.run(a.admin, nil)
+	elsewhere := o.preview(a.admin, object{"connections": []object{{"id": "1", "action": "use", "connection_id": a.connection()}}})
+	wantAction(t, elsewhere, "questions", "States", "update")
+}
+
+// TestImportShares is about who sees what was imported.
+func TestImportShares(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "metabase-66")
+	editor := a.person("Editor", server.RoleEditor)
+	id := o.run(a.admin, nil)["connections"].([]any)[0].(object)["connection_id"].(string)
+	a.grant(id, editor, access.SQL)
+	names := func() []string {
+		found := []string{}
+		for _, list := range []string{"questions", "dashboards"} {
+			for _, one := range editor.send("GET", "/api/"+list, nil).decode()[list].([]any) {
+				found = append(found, one.(object)["name"].(string))
+			}
+		}
+		return found
+	}
+	if got := names(); len(got) != 0 {
+		t.Errorf("before, somebody else sees %q", got)
+	}
+
+	// Once somebody has looked at it, it goes to the team, but not what was hidden there.
+	report := o.run(a.admin, object{"folder_id": library.Top})
+	got := names()
+	for _, name := range []string{"Revenue by day", "Built without SQL", "At the top", "Shop today"} {
+		if !slices.Contains(got, name) {
+			t.Errorf("%s is not shared", name)
+		}
+	}
+	for _, name := range []string{"For the board", "My own"} {
+		if slices.Contains(got, name) || itemOf(t, report, "questions", name)["private"] != true {
+			t.Errorf("%s became visible to others", name)
+		}
+	}
+	if paths := a.admin.paths(); !slices.Contains(paths, "Team/Sales/Weekly") && !slices.Contains(paths, "Sales/Weekly") {
+		t.Errorf("the folders are %q", paths)
+	}
+
+	// Without the connection, everything that is here stays, and so do the cards.
+	cards := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.cards")
+	left := o.run(a.admin, object{"folder_id": library.Top, "connections": []object{{"id": "1", "action": "left_out"}}})
+	wantAction(t, left, "dashboards", "Shop today", "unchanged")
+	if now := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.cards"); now != cards {
+		t.Errorf("%d cards became %d", cards, now)
+	}
+
+	// What the person took back stays private.
+	revenue := itemOf(t, report, "questions", "States")["local_id"].(string)
+	a.admin.send("POST", "/api/library/move", object{"items": []object{{"kind": "question", "id": revenue}}, "folder_id": library.Personal}).want(http.StatusNoContent)
+	report = o.run(a.admin, object{"folder_id": library.Top})
+	if item := itemOf(t, report, "questions", "States"); item["moves"] != false || slices.Contains(names(), "States") {
+		t.Errorf("it was shared again: %v", item)
+	}
+}
+
+// TestImportedQuestionsRun runs everything on a database like the one there.
+func TestImportedQuestionsRun(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"metabase-58", "metabase-66", "redash-10", "redash-26"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := newAPI(t)
+			a.execData(`CREATE TABLE customers (id int PRIMARY KEY, name text, country text, created_at timestamptz);
+				CREATE TABLE orders (id int PRIMARY KEY, customer_id int, status text, total numeric, created_at timestamptz, shipped_on date);
+				INSERT INTO customers VALUES (1, 'Customer 1', 'Italy', '2026-01-02');
+				INSERT INTO orders VALUES (1, 1, 'paid', 60, now() - interval '1 day', current_date), (2, 1, 'open', 70, now() - interval '3 years', current_date);
+				GRANT SELECT ON customers, orders TO ` + a.reader)
+			connection := a.connection()
+			report := newOther(t, name).run(a.admin, object{"connections": []object{{"id": "1", "action": "use", "connection_id": connection}}})
+			ran := 0
+			for _, one := range report["questions"].([]any) {
+				if item := one.(object); item["local_id"] != nil {
+					if got := a.admin.runAt("/api/questions/"+item["local_id"].(string)+"/run", object{}); got.failure() != nil {
+						t.Errorf("%s: %v", item["name"], got.failure())
+					}
+					ran++
+				}
+			}
+			if ran < 8 {
+				t.Errorf("only %d questions ran", ran)
+			}
+			board := a.admin.send("GET", "/api/dashboards/"+report["dashboards"].([]any)[0].(object)["local_id"].(string), nil).decode()
+			for _, one := range board["cards"].([]any) {
+				card := one.(object)
+				if card["kind"] != "question" {
+					continue
+				}
+				path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", board["id"], card["id"])
+				if got := a.admin.runAt(path, object{"version": board["version"], "filters": object{}}); got.failure() != nil {
+					t.Errorf("the card %v: %v", card["question"].(object)["name"], got.failure())
+				}
+			}
+		})
+	}
+}
+
+// TestImportOpensOnlyWhatItMay is about the address and the key.
+func TestImportOpensOnlyWhatItMay(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "metabase-66")
+	send := func(changes object) answer { return a.admin.send("POST", "/api/imports/preview", o.body(changes)) }
+	refused := send(object{"key": "wrong"}).want(http.StatusBadGateway)
+	if !strings.Contains(refused.body, "source_refused") || strings.Contains(refused.body, "zebra") {
+		t.Errorf("it says %s", refused.body)
+	}
+	send(object{"address": "http://169.254.169.254"}).wantError(http.StatusBadGateway, "source_unreachable")
+	send(object{"address": "file:///etc/passwd"}).wantError(http.StatusUnprocessableEntity, "invalid_address")
+	send(object{"key": "two\nlines"}).wantError(http.StatusUnprocessableEntity, "invalid_key")
+	send(object{"product": "excel"}).wantError(http.StatusUnprocessableEntity, "invalid_product")
+	redirects := httptest.NewServer(http.RedirectHandler(o.URL, http.StatusFound))
+	defer redirects.Close()
+	asked := len(o.asked)
+	send(object{"address": redirects.URL}).wantError(http.StatusBadGateway, "source_redirects")
+	if len(o.asked) != asked {
+		t.Error("the key went on to another address")
+	}
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "<p>an internal zebra page</p>")
+	}))
+	defer page.Close()
+	if got := send(object{"address": page.URL}).want(http.StatusBadGateway); strings.Contains(got.body, "zebra") {
+		t.Errorf("it quotes an internal page: %s", got.body)
+	}
+
+	o.run(a.admin, nil)
+	for _, table := range []string{"import_sources", "imported_items", "connections", "questions", "audit_events", "audit_event_changes"} {
+		if rows := scan[string](t, a.metadata, "SELECT coalesce(string_agg(t::text, ' '), '') FROM plotgres."+table+" t"); strings.Contains(rows, importKey) {
+			t.Errorf("the key is stored in %s", table)
+		}
+	}
+	if logs := a.logs.String(); strings.Contains(logs, "zebra") {
+		t.Error("the key or an answer is in the log")
+	}
+
+	b := newAPI(t, func(c *config.Config) { c.AllowedHosts = []string{"db.example.com"} })
+	got := b.admin.send("POST", "/api/imports/preview", o.body(nil)).want(http.StatusBadGateway)
+	if !strings.Contains(got.body, "PLOTGRES_ALLOWED_HOSTS") {
+		t.Errorf("it does not say what helps: %s", got.body)
+	}
+}
+
+// TestImportWithOneConnection would wait for ever if something in the transaction asked for another connection.
+func TestImportWithOneConnection(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	held := make([]*pgxpool.Conn, a.pool.Config().MaxConns-1)
+	for i := range held {
+		var err error
+		if held[i], err = a.pool.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer held[i].Release()
+	}
+	report := newOther(t, "metabase-66").run(a.admin, object{"folder_id": ""})
+	wantAction(t, report, "dashboards", "Shop today", "create")
+}
+
+// TestImportMeetsWhatIsPrivate has the cases in which a card would show something private to others. They must not stop the
+// whole import.
+func TestImportMeetsWhatIsPrivate(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	first := o.run(a.admin, object{"leave_out": []object{{"kind": "dashboard", "id": "1"}}})
+	second := a.person("Second", server.RoleAdministrator)
+	report := o.run(second, nil)
+	wantAction(t, report, "dashboards", "Shop today", "create")
+	if notes := fmt.Sprint(itemOf(t, report, "dashboards", "Shop today")["notes"]); !strings.Contains(notes, "private to somebody else") {
+		t.Errorf("the notes are %s", notes)
+	}
+
+	// Somebody shared it by hand, and took it back later.
+	id := itemOf(t, first, "questions", "Pivot")["local_id"].(string)
+	for _, folder := range []string{library.Top, library.Personal} {
+		a.admin.send("POST", "/api/library/move", object{"items": []object{{"kind": "question", "id": id}}, "folder_id": folder}).want(http.StatusNoContent)
+	}
+	report = o.run(a.admin, object{"folder_id": library.Top})
+	if itemOf(t, report, "questions", "Pivot")["moves"] != false || itemOf(t, report, "questions", "States")["moves"] != true {
+		t.Error("the import did not see who shared what")
+	}
+
+	// The key of another installation, with the name of the first one.
+	m := newOther(t, "metabase-66")
+	m.run(a.admin, nil)
+	n := newOther(t, "metabase-58")
+	for _, one := range a.admin.send("GET", "/api/imports/sources", nil).decode()["sources"].([]any) {
+		if source := one.(object); source["product"] == "metabase" {
+			a.admin.send("POST", "/api/imports/preview", n.body(object{"same_as": source["id"]})).wantError(http.StatusConflict, "other_installation")
+		}
+	}
+}
+
+// A chart that takes the place of the table of a query stays the question that the table became.
+func TestImportKeepsAQuestionThatGetsAChart(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	const name = "Customers with a name"
+	first := itemOf(t, o.run(a.admin, nil), "questions", name)
+	before := a.counts()
+	o.edit("/api/queries/3", func(q object) {
+		q["visualizations"] = append(q["visualizations"].([]any), object{"id": 900, "type": "CHART", "name": "Bars",
+			"options": object{"globalSeriesType": "column", "columnMapping": object{"country": "x", "id": "y"}}})
+	})
+	report := o.run(a.admin, nil)
+	second := itemOf(t, report, "questions", name)
+	if second["action"] != "update" || second["local_id"] != first["local_id"] || a.counts() != before {
+		t.Errorf("it became %v, and %s became %s", second, before, a.counts())
+	}
+	if kind := a.admin.send("GET", "/api/questions/"+first["local_id"].(string), nil).decode()["visualization"].(object)["type"]; kind != "bar" {
+		t.Errorf("it is drawn as %v", kind)
+	}
+	wantAction(t, o.run(a.admin, nil), "questions", name, "unchanged")
+
+	// Once it has been gone for a while, a new chart is another question.
+	o.edit("/api/queries/3", func(q object) { q["is_archived"] = true })
+	o.run(a.admin, nil)
+	o.edit("/api/queries/3", func(q object) {
+		q["is_archived"] = false
+		q["visualizations"] = append(q["visualizations"].([]any)[:1], object{"id": 901, "type": "CHART", "name": "New",
+			"options": object{"globalSeriesType": "line", "columnMapping": object{"country": "x", "id": "y"}}})
+	})
+	if third := itemOf(t, o.run(a.admin, nil), "questions", name); third["action"] != "create" || third["local_id"] == first["local_id"] {
+		t.Errorf("it took the place of a chart that was gone for long: %v", third)
+	}
+}
+
+func TestImportWithoutAFolderIsPrivate(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	body := o.body(nil)
+	delete(body, "folder_id")
+	body["plan"] = a.admin.send("POST", "/api/imports/preview", body).want(http.StatusOK).decode()["plan"]
+	for _, item := range a.admin.send("POST", "/api/imports", body).want(http.StatusOK).decode()["dashboards"].([]any) {
+		if item.(object)["private"] != true {
+			t.Errorf("others see %v", item.(object)["name"])
+		}
+	}
+}
+
+// What was closed there after the import does not reach those who see it here.
+func TestImportBringsNothingPrivateIntoWhatIsShared(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	team := object{"folder_id": library.Top}
+	id := itemOf(t, o.run(a.admin, team), "questions", "Total")["local_id"].(string)
+	sql := func() string { return a.admin.send("GET", "/api/questions/"+id, nil).decode()["sql"].(string) }
+	o.edit("/api/queries/4", func(q object) { q["is_draft"], q["query"] = true, "SELECT 'secret' AS total" })
+	o.edit("/api/dashboards/1", func(d object) { d["is_draft"], d["name"] = true, "Secret plans" })
+	report := o.run(a.admin, team)
+	wantAction(t, report, "questions", "Total", "closed_there")
+	wantAction(t, report, "dashboards", "Secret plans", "closed_there")
+	if strings.Contains(sql(), "secret") {
+		t.Error("others see what is a draft there")
+	}
+	if itemOf(t, report, "questions", "Total")["publishes"] != true || itemOf(t, report, "questions", "Pivot")["publishes"] != false {
+		t.Error("the report does not say what an update would show to others")
+	}
+	// The same if somebody changed it here too.
+	a.exec("UPDATE plotgres.questions SET version = version + 1 WHERE id = $1", id)
+	report = o.preview(a.admin, team)
+	if total := itemOf(t, report, "questions", "Total"); total["action"] != "changed_here" || total["publishes"] != true {
+		t.Errorf("after a change here, it says %v", total)
+	}
+	o.run(a.admin, object{"folder_id": library.Top, "overwrite": []object{{"kind": "question", "id": itemOf(t, report, "questions", "Total")["id"]}}})
+	if !strings.Contains(sql(), "secret") {
+		t.Error("the person chose to update it")
+	}
+}
+
+func TestImportSharesNothingOfAnotherAdministrator(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	first := o.run(a.admin, nil)
+	second := a.person("Second", server.RoleAdministrator)
+	o.run(second, object{"folder_id": library.Top})
+	for _, list := range []string{"questions", "dashboards"} {
+		for name := range actions(first, list) {
+			id := itemOf(t, first, list, name)["local_id"]
+			if id == nil {
+				continue
+			}
+			if got := a.admin.send("GET", "/api/"+list+"/"+id.(string), nil).decode(); got["folder_id"] != library.Personal {
+				t.Errorf("%s of the first administrator was shared", name)
+			}
+		}
+	}
+	if itemOf(t, o.run(a.admin, object{"folder_id": library.Top}), "questions", "Total")["moves"] != true {
+		t.Error("the first administrator cannot share it")
+	}
+}
+
+func TestImportSaysWhatOthersDoNotGet(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	o.edit("/api/queries/1", func(q object) { q["is_draft"] = true })
+	report := o.preview(a.admin, object{"folder_id": library.Top})
+	if notes := fmt.Sprint(itemOf(t, report, "questions", "Revenue by day")["notes"]); !strings.Contains(notes, "Others do not get the list of values of State") {
+		t.Errorf("the notes are %s", notes)
+	}
+
+	m := newOther(t, "metabase-66")
+	m.edit("/api/session/properties", func(p object) { p["report-timezone"] = "Europe/Rome" })
+	report = m.preview(a.admin, object{"connections": []object{{"id": "1", "action": "use", "connection_id": a.connection()}}})
+	if notes := fmt.Sprint(report["connections"]); !strings.Contains(notes, "Europe/Rome") || !strings.Contains(notes, "Weeks begin on sunday") {
+		t.Errorf("the connection says %s", notes)
+	}
+}
+
+// TestImportBringsLooks is about what is stored in tables of its own: tabs, texts, goals, axes, columns and maps.
+func TestImportBringsLooks(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "metabase-66")
+	looks := map[string]object{
+		"Orders by country": {"display": "combo", "visualization_settings": object{"graph.dimensions": []string{"country"}, "graph.metrics": []string{"orders", "rate"},
+			"series_settings": object{"orders": object{"display": "bar"}, "rate": object{"display": "line", "axis": "right"}}, "graph.show_goal": true, "graph.goal_value": 5}},
+		"States": {"visualization_settings": object{"table.columns": []object{{"name": "status", "enabled": true}, {"name": "id", "enabled": false}},
+			"column_settings":         object{`["name","status"]`: object{"column_title": "State", "view_as": "link", "link_url": "https://example.org/{{id}}"}},
+			"table.column_formatting": []object{{"columns": []string{"status"}, "type": "single", "operator": "=", "value": "open", "color": "#EF8C8C"}}}},
+		"Steps": {"display": "map", "visualization_settings": object{"map.type": "pin", "map.latitude_column": "lat", "map.longitude_column": "lng"}},
+	}
+	var cards []map[string]json.RawMessage // The queries stay as they were written, because their answers are found by that.
+	if err := json.Unmarshal(o.answers["/api/card"], &cards); err != nil {
+		t.Fatal(err)
+	}
+	for _, card := range cards {
+		var name string
+		if err := json.Unmarshal(card["name"], &name); err != nil {
+			t.Fatal(err)
+		}
+		for field, value := range looks[name] {
+			card[field], _ = json.Marshal(value)
+		}
+	}
+	o.answers["/api/card"], _ = json.Marshal(cards)
+	report := o.run(a.admin, nil)
+	look := func(name string) object {
+		t.Helper()
+		id := itemOf(t, report, "questions", name)["local_id"].(string)
+		return a.admin.send("GET", "/api/questions/"+id, nil).want(http.StatusOK).decode()["visualization"].(object)
+	}
+	both := look("Orders by country")
+	if line := both["series"].([]any)[1].(object); both["type"] != "bar" || line["as_line"] != true || line["right_axis"] != true || both["goals"].([]any)[0].(object)["value"] != 5.0 {
+		t.Errorf("the chart is %v", both)
+	}
+	table := look("States")["columns"].([]any)
+	if first := table[0].(object); first["label"] != "State" || first["link"].(object)["url"] != "https://example.org/{{id}}" || first["colors"].([]any)[0].(object)["color"] != "red" || table[1].(object)["hidden"] != true {
+		t.Errorf("the columns are %v", table)
+	}
+	if places := look("Steps"); places["type"] != "map" || places["latitude_column"] != "lat" {
+		t.Errorf("the map is %v", places)
+	}
+
+	path := "/api/dashboards/" + itemOf(t, report, "dashboards", "Shop today")["local_id"].(string)
+	tabs := func() (names []string, ids map[string]string, on map[string]int) {
+		board := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
+		ids, on = map[string]string{}, map[string]int{}
+		for _, one := range board["tabs"].([]any) {
+			tab := one.(object)
+			names, ids[tab["id"].(string)] = append(names, tab["name"].(string)), tab["name"].(string)
+		}
+		for _, one := range board["cards"].([]any) {
+			card := one.(object)
+			if id, ok := card["tab_id"].(string); ok {
+				on[ids[id]]++
+			}
+			if card["kind"] == "text" && card["format"] != "markdown" {
+				t.Errorf("the text is %v", card)
+			}
+		}
+		return names, ids, on
+	}
+	names, before, on := tabs()
+	if !slices.Equal(names, []string{"Money", "More"}) || on["Money"] != 3 || on["More"] != 4 {
+		t.Errorf("the tabs are %q with %v", names, on)
+	}
+
+	// What an import writes is compared in full, so it is the same afterwards.
+	again := o.run(a.admin, nil)
+	for _, list := range []string{"questions", "dashboards"} {
+		for name, action := range actions(again, list) {
+			if action != "unchanged" {
+				t.Errorf("%s: %s", name, action)
+			}
+		}
+	}
+
+	// A tab is a change too. The other one stays the same, because addresses have it.
+	o.edit("/api/dashboard/1", func(d object) { d["tabs"].([]any)[1].(object)["name"] = "Later" })
+	wantAction(t, o.run(a.admin, nil), "dashboards", "Shop today", "update")
+	names, after, on := tabs()
+	if !slices.Equal(names, []string{"Money", "Later"}) || on["Later"] != 4 {
+		t.Errorf("the tabs are %q with %v", names, on)
+	}
+	for id, name := range before {
+		if name == "Money" && after[id] != "Money" {
+			t.Errorf("the tab got a new identifier: %v became %v", before, after)
+		}
+	}
+	o.edit("/api/dashboard/1", func(d object) {
+		d["tabs"] = []object{}
+		for i, one := range d["dashcards"].([]any) {
+			card := one.(object)
+			card["dashboard_tab_id"], card["row"] = nil, i*10
+		}
+	})
+	wantAction(t, o.run(a.admin, nil), "dashboards", "Shop today", "update")
+	if names, _, on = tabs(); len(names) != 0 || len(on) != 0 {
+		t.Errorf("the tabs are still %q with %v", names, on)
+	}
+}
+
+// The same address behind an SSH server is another database.
+func TestImportKnowsTunnels(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "metabase-66")
+	id := a.connection()
+	var details object
+	o.edit("/api/database", func(answer object) { details = answer["data"].([]any)[0].(object)["details"].(object) })
+	a.exec("UPDATE plotgres.connections SET host = $2, port = $3, database = $4, username = $5 WHERE id = $1", id, details["host"], int(details["port"].(float64)), details["dbname"], details["user"])
+	chosen := func() any {
+		connection := o.preview(a.admin, nil)["connections"].([]any)[0].(object)
+		if connection["action"] == "use" {
+			return connection["connection_id"]
+		}
+		return connection["action"]
+	}
+	if got := chosen(); got != id {
+		t.Errorf("without a tunnel, it is %v", got)
+	}
+	a.exec(`UPDATE plotgres.connections SET ssh_host = 'Bastion.example.org', ssh_port = 2222, ssh_username = 'tunnel', ssh_host_key = 'ssh-ed25519 AAAA',
+		ssh_key_ciphertext = '\x00', ssh_key_key_id = 'none' WHERE id = $1`, id)
+	if got := chosen(); got != "create" {
+		t.Errorf("the one behind a tunnel is taken for another one: %v", got)
+	}
+	o.edit("/api/database", func(answer object) {
+		there := answer["data"].([]any)[0].(object)["details"].(object)
+		there["tunnel-enabled"], there["tunnel-host"], there["tunnel-port"] = true, "bastion.example.org", 2222
+	})
+	if got := chosen(); got != id {
+		t.Errorf("with the same tunnel, it is %v", got)
+	}
+}

@@ -1,7 +1,7 @@
 /* What the API sends and accepts. docs/api.md describes it. */
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
-import type { ChartType } from "../charts/model";
+import type { VisualizationType } from "../charts/kinds";
 import type { SentDefinition } from "../builder/definition";
 import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
@@ -20,6 +20,7 @@ export interface Account {
 /** For administrators only. */
 export interface UserAccount extends Account {
   active: boolean;
+  has_second_factor?: boolean;
   /** False until the person has chosen one with a link. */
   has_password: boolean;
   /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
@@ -51,8 +52,15 @@ export interface ProviderGroup {
   group: string;
 }
 
-/** What such a group gives on a connection. */
-export interface GroupGrant extends ProviderGroup {
+/** A group of either kind. */
+export interface AnyGroup {
+  /** null if it was made in Plotgres. */
+  provider: string | null;
+  group: string;
+}
+
+/** What a group gives on a connection. */
+export interface GroupGrant extends AnyGroup {
   id: string;
   access: AccessLevel;
 }
@@ -93,6 +101,15 @@ export interface OwnSignIn extends SignInMethods {
   providers: readonly (SignInProvider & { can_connect: boolean })[];
   has_password: boolean;
   identities: readonly Identity[];
+  /** `since` is null without one. */
+  second_factor?: { since: string | null; recovery_codes: number; required: boolean };
+}
+
+/** What brings a new secret into an authenticator app. With the ticket and a code of the app, the server stores it. */
+export interface SecondFactorSetup {
+  secret: string;
+  address: string;
+  ticket: string;
 }
 
 /** For administrators only. The settings are environment variables of the server. */
@@ -108,6 +125,9 @@ export interface SignInSettings {
     /** `value` is null for a secret. */
     settings: readonly { variable: string; value: string | null }[];
   })[];
+  /** Whether everyone with a password needs one. */
+  second_factor_required?: boolean;
+  second_factor_set_by_environment?: boolean;
 }
 
 /** Shown once. With the token, a person chooses a password. */
@@ -161,7 +181,7 @@ export interface UserConnection extends Named {
   default_access: AccessLevel;
   /** null if the default applies. */
   grant: AccessLevel | null;
-  /** Those of the user at sign-in providers that give something here. */
+  /** Those of the user that give something here. */
   groups?: readonly GroupGrant[];
   access: AccessLevel;
 }
@@ -228,12 +248,23 @@ export interface ConnectionSettings {
   forbid_public_links?: boolean;
   forbid_value_suggestions?: boolean;
   allow_server_programs?: boolean;
+  client_certificate?: string;
+  /** Empty without an SSH tunnel, as the others about it. */
+  ssh_host?: string;
+  ssh_port?: number;
+  ssh_username?: string;
+  ssh_host_key?: string;
 }
 
 export interface ConnectionInput extends ConnectionSettings {
   name: string;
   /** null keeps the stored one, and an empty text removes it. */
   password: string | null;
+  /** null keeps the stored one. Without a certificate there is none. */
+  client_key: string | null;
+  /** null keeps the stored one. Without an SSH host there is none. */
+  ssh_key: string | null;
+  ssh_key_passphrase: string;
 }
 
 /** For administrators only. */
@@ -241,6 +272,9 @@ export type FirstWeekday = "monday" | "saturday" | "sunday";
 
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
+  /** null without a client certificate. */
+  client_certificate_expires_at?: string | null;
+  ssh_host_key_fingerprint?: string;
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */
@@ -254,12 +288,12 @@ export interface Grant {
   access: AccessLevel;
 }
 
-/** Who may use a connection beside its default: by hand, and through groups at sign-in providers. */
+/** Who may use a connection beside its default: by hand, and through groups. */
 export interface Grants {
   grants: readonly Grant[];
   groups?: readonly GroupGrant[];
   /** One for each person and group. */
-  members?: readonly (Grant & ProviderGroup & { id: string; active?: boolean })[];
+  members?: readonly (Grant & AnyGroup & { id: string; active?: boolean })[];
 }
 
 export interface Parameter {
@@ -275,13 +309,16 @@ export interface Parameter {
   required: boolean;
 }
 
-export type VisualizationType = "table" | ChartType;
+export type { VisualizationType } from "../charts/kinds";
 
 export interface Visualization {
   type: VisualizationType;
   x_column: string | null;
   group_column: string | null;
   compare_column: string | null;
+  latitude_column: string | null;
+  longitude_column: string | null;
+  size_column: string | null;
   combine: Combine;
   stacked: boolean;
   show_legend: boolean;
@@ -296,7 +333,78 @@ export interface Visualization {
   number_prefix: string;
   number_suffix: string;
   date_style: DateStyle;
-  series: readonly { column: string; label: string; color: number | null }[];
+  series: readonly VisualizationSeries[];
+  goals: readonly VisualizationGoal[];
+  right_title: string;
+  right_number_style: NumberStyle;
+  right_decimals: number | null;
+  right_number_prefix: string;
+  right_number_suffix: string;
+  show_shading: boolean;
+  /** The settings of the table, which a question also has beside a chart. */
+  columns: readonly TableColumn[];
+}
+
+export interface VisualizationSeries {
+  column: string;
+  label: string;
+  color: number | null;
+  /** The server always says these. */
+  as_line?: boolean;
+  right_axis?: boolean;
+}
+
+/** It has either a value or a column. */
+export interface VisualizationGoal {
+  label: string;
+  value: number | null;
+  column: string | null;
+  right_axis: boolean;
+}
+
+/** How a table shows a column of the result. The order of these is that of the table. */
+export interface TableColumn {
+  column: string;
+  /** What people read in place of the name, or empty. */
+  label: string;
+  hidden: boolean;
+  /** In pixels. */
+  width: number | null;
+  number_style: NumberStyle;
+  decimals: number | null;
+  number_prefix: string;
+  number_suffix: string;
+  date_style: DateStyle;
+  link: TableLink | null;
+  colors: readonly TableRule[];
+}
+
+export interface TableLink {
+  kind: "url" | "dashboard";
+  /** With the names of columns in it, as in https://example.org/{{id}}. If it is empty, the value is the address. */
+  url: string;
+  /** null once the dashboard was deleted. */
+  dashboard_id: string | null;
+  /** There if the dashboard can be opened. */
+  dashboard_name: string | null;
+  filters: readonly TableLinkFilter[];
+}
+
+export interface TableLinkFilter {
+  /** null once the filter was deleted. */
+  filter_id: string | null;
+  column: string;
+  name?: string;
+  type?: ParameterType;
+}
+
+export type RuleOperator = "equals" | "not_equals" | "less" | "less_or_equal" | "greater" | "greater_or_equal" | "contains" | "is_empty";
+export type RuleColor = "red" | "orange" | "green" | "blue" | "gray";
+
+export interface TableRule {
+  operator: RuleOperator;
+  value: string;
+  color: RuleColor;
 }
 
 /** Written in SQL, or built visually. */
@@ -483,6 +591,9 @@ export interface Place {
   height: number;
 }
 
+/** How a text is read. What was written before there was any formatting is plain. */
+export type TextFormat = "markdown" | "plain";
+
 export interface Card extends Place {
   id: string;
   kind: "question" | "text";
@@ -490,6 +601,10 @@ export interface Card extends Place {
   status: "ready" | "no_access" | "question_deleted" | "question_archived";
   title?: string;
   body?: string;
+  /** Of a text. Without it, every character means only itself. */
+  format?: TextFormat;
+  /** null if the dashboard has no tabs. */
+  tab_id?: string | null;
   question?: Question;
   /** There if the question is. */
   mappings?: readonly FilterMapping[];
@@ -497,16 +612,20 @@ export interface Card extends Place {
 
 export interface Dashboard extends DashboardSummary {
   filters: readonly DashboardFilter[];
+  /** Pages with cards of their own, in their order. Without any, all cards are on one. */
+  tabs?: readonly Named[];
   cards: readonly Card[];
   /** The names of administrators, for a person who has no access to a card. */
   ask?: readonly string[];
 }
 
-export type CardInput = Place &
-  (
-    | { id: string; title?: string; body?: string; mappings?: readonly FilterMapping[] }
+export type CardInput = Place & {
+  /** The name of its tab in the same request. */
+  tab?: string;
+} & (
+    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[] }
     | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[] }
-    | { kind: "text"; body: string; title: string }
+    | { kind: "text"; body: string; format: TextFormat; title: string }
   );
 
 export interface DashboardInput {
@@ -517,6 +636,8 @@ export interface DashboardInput {
   filters?: readonly Filter[];
   /** The ids of those that this person saw. The others stay. */
   known_filters?: readonly string[];
+  /** All of them. They stay as they are if this is absent. */
+  tabs?: readonly { id?: string; name: string }[];
   cards: readonly CardInput[];
   /** Only for a new dashboard. */
   folder_id?: string;
@@ -552,6 +673,8 @@ export interface HistoryEntry {
   scheduled?: boolean;
   /** Whether a visitor ran it through a public link of the person. */
   public?: boolean;
+  /** Whether that visitor came from another site, with a signed token and no public link. */
+  embedded?: boolean;
   /** Whether it read the values of a list to choose from. */
   for_list?: boolean;
   /** Whether a dashboard ran it because it refreshes by itself. */
@@ -582,6 +705,8 @@ export interface QuestionUsage {
   dashboards: readonly Named[];
   /** Those of the person, or all for an administrator. */
   alerts: readonly Named[];
+  /** Those that read it, also through others. */
+  questions: readonly Named[];
 }
 
 /** What depends on a dashboard. */
@@ -590,4 +715,6 @@ export interface DashboardUsage {
   reports: readonly Named[];
   /** How many public links show it. Viewers are not told. */
   public_links: number;
+  /** Whether other sites can show it with signed tokens. Viewers are not told. */
+  embedded?: boolean;
 }

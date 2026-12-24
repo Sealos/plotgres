@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -45,12 +47,23 @@ type settings struct {
 	// access.TokenPausesAt. 0 is for ever.
 	SignInDays       int    `json:"sign_in_days"`
 	SignInDaysSource source `json:"sign_in_days_source"`
+	// ApplicationHosts are the hosts whose applications people can connect to the MCP server by signing in. That
+	// needs Enabled, MCP and CanSignIn too.
+	ApplicationHosts       []string `json:"application_hosts"`
+	ApplicationHostsSource source   `json:"application_hosts_source"`
+	// CanSignIn is whether the public address of the server allows it.
+	CanSignIn bool `json:"can_sign_in"`
+}
+
+// signsIn reports whether applications can send people here to sign in.
+func (now settings) signsIn() bool {
+	return now.Enabled && now.MCP && now.CanSignIn && len(now.ApplicationHosts) > 0
 }
 
 // chosen returns what an administrator entered in Plotgres, whatever the environment says.
 func chosen(ctx context.Context, db access.DB) (now settings, err error) {
-	rows, _ := db.Query(ctx, "SELECT api_tokens_enabled, api_token_max_days, mcp_enabled, api_token_sign_in_days FROM plotgres.instance_settings")
-	_, err = pgx.ForEachRow(rows, []any{&now.Enabled, &now.MaxDays, &now.MCP, &now.SignInDays}, func() error { return nil })
+	rows, _ := db.Query(ctx, "SELECT api_tokens_enabled, api_token_max_days, mcp_enabled, api_token_sign_in_days, ARRAY(SELECT host FROM plotgres.application_hosts ORDER BY position) FROM plotgres.instance_settings")
+	_, err = pgx.ForEachRow(rows, []any{&now.Enabled, &now.MaxDays, &now.MCP, &now.SignInDays, &now.ApplicationHosts}, func() error { return nil })
 	if err != nil {
 		return now, fmt.Errorf("find the settings for the API: %w", err)
 	}
@@ -62,6 +75,10 @@ func (s *Service) current(ctx context.Context, db access.DB) (settings, error) {
 	now, err := chosen(ctx, db)
 	now.EnabledSource, now.MaxDaysSource, now.MCPSource = sourceOf(s.fixed.Tokens), sourceOf(s.fixed.TokenMaxDays), sourceOf(s.fixed.MCP)
 	now.SignInDaysSource = sourceOf(s.fixed.TokenSignInDays)
+	now.CanSignIn, now.ApplicationHostsSource = config.CanSignInApplications(s.site.Origin), fromApp
+	if s.fixed.ApplicationHosts != nil {
+		now.ApplicationHosts, now.ApplicationHostsSource = s.fixed.ApplicationHosts, fromEnvironment
+	}
 	if s.fixed.Tokens != nil {
 		now.Enabled = *s.fixed.Tokens
 	}
@@ -102,12 +119,12 @@ func (s *Service) ForMCP(ctx context.Context) (context.Context, error) {
 // settingsBody also says what the administrator who asks needs for a service token.
 type settingsBody struct {
 	settings
-	NeedsPassword bool `json:"needs_password"`
+	access.Needs
 }
 
 func (s *Service) describe(r *http.Request, now settings) (settingsBody, error) {
-	password, err := s.passwordOf(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
-	return settingsBody{now, password != nil}, err
+	needs, err := s.proof.Needs(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
+	return settingsBody{now, needs}, err
 }
 
 func (s *Service) getSettings(r *http.Request) (any, error) {
@@ -128,12 +145,25 @@ type settingsInput struct {
 	MCP     *bool `json:"mcp"`
 
 	SignInDays *int `json:"sign_in_days"`
+
+	ApplicationHosts *[]string `json:"application_hosts"`
 }
 
-func (in settingsInput) validate(fixed config.API) error {
+func (in *settingsInput) validate(fixed config.API, canSignIn bool) error {
 	if in.Enabled != nil && fixed.Tokens != nil || in.MaxDays != nil && fixed.TokenMaxDays != nil || in.MCP != nil && fixed.MCP != nil ||
-		in.SignInDays != nil && fixed.TokenSignInDays != nil {
+		in.SignInDays != nil && fixed.TokenSignInDays != nil || in.ApplicationHosts != nil && fixed.ApplicationHosts != nil {
 		return errFixed
+	}
+	if in.ApplicationHosts != nil {
+		hosts, err := config.ApplicationHosts(*in.ApplicationHosts)
+		if err != nil {
+			reason := err.Error()
+			return server.Invalid("invalid_application_hosts", strings.ToUpper(reason[:1])+reason[1:]+".")
+		}
+		if len(hosts) > 0 && !canSignIn {
+			return server.Invalid("invalid_application_hosts", "This needs the public address of Plotgres. Set PLOTGRES_PUBLIC_URL of the server to it, with https://.")
+		}
+		in.ApplicationHosts = &hosts
 	}
 	if in.MaxDays != nil {
 		if err := server.CheckNumber("max_days", *in.MaxDays, 1, config.MaxTokenDays); err != nil {
@@ -152,7 +182,7 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var now settings
-	err := in.validate(s.fixed)
+	err := in.validate(s.fixed, config.CanSignInApplications(s.site.Origin))
 	if err == nil {
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) (err error) {
 			ctx, err := s.recheck(tx, r)
@@ -170,7 +200,7 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, fmt.Errorf("save the settings for the API: %w", err))
 		return
 	}
-	s.info(r, "API configured", slog.Bool("enabled", now.Enabled), slog.Bool("mcp", now.MCP), slog.Int("max_days", now.MaxDays), slog.Int("sign_in_days", now.SignInDays))
+	s.info(r, "API configured", slog.Bool("enabled", now.Enabled), slog.Bool("mcp", now.MCP), slog.Int("max_days", now.MaxDays), slog.Int("sign_in_days", now.SignInDays), slog.Int("application_hosts", len(now.ApplicationHosts)))
 	body, err := s.describe(r, now)
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
@@ -205,6 +235,17 @@ func save(ctx context.Context, tx pgx.Tx, in settingsInput) error {
 	if in.SignInDays != nil && *in.SignInDays != before.SignInDays {
 		next.SignInDays = *in.SignInDays
 		event.Changes = append(event.Changes, audit.Changed("token_sign_in_days", strconv.Itoa(before.SignInDays), strconv.Itoa(next.SignInDays)))
+	}
+	if in.ApplicationHosts != nil && !slices.Equal(*in.ApplicationHosts, before.ApplicationHosts) {
+		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.application_hosts"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO plotgres.application_hosts (host, position)
+			SELECT host, position FROM unnest($1::text[]) WITH ORDINALITY AS h (host, position)`, *in.ApplicationHosts)
+		if err != nil {
+			return err
+		}
+		event.Changes = append(event.Changes, audit.Changed("application_hosts", strings.Join(before.ApplicationHosts, ", "), strings.Join(*in.ApplicationHosts, ", ")))
 	}
 	if len(event.Changes) == 0 {
 		return nil

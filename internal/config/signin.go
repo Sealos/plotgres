@@ -29,7 +29,10 @@ const maxProviderName = 40
 type SignIn struct {
 	// PasswordsOff refuses every password. It needs a provider.
 	PasswordsOff bool
-	Providers    []OpenIDProvider
+	// RequireSecondFactor is whether everyone with a password needs one. It is nil if an
+	// administrator decides.
+	RequireSecondFactor *bool
+	Providers           []OpenIDProvider
 	// SAML is nil if it is not configured.
 	SAML *SAMLProvider
 }
@@ -76,6 +79,10 @@ func signIn(getenv func(string) string) (SignIn, error) {
 	default:
 		errs = append(errs, fmt.Errorf("%s must be true or false, got %q", switchName, value))
 	}
+	var err error
+	if s.RequireSecondFactor, err = choice(getenv, "PLOTGRES_REQUIRE_SECOND_FACTOR"); err != nil {
+		errs = append(errs, err)
+	}
 	for _, id := range []string{OpenID, Google, Microsoft} {
 		provider, configured, err := openIDProvider(getenv, id)
 		if err != nil {
@@ -84,7 +91,6 @@ func signIn(getenv func(string) string) (SignIn, error) {
 			s.Providers = append(s.Providers, provider)
 		}
 	}
-	var err error
 	if s.SAML, err = samlProvider(getenv); err != nil {
 		errs = append(errs, err)
 	} else if s.SAML != nil && slices.ContainsFunc(s.Providers, func(p OpenIDProvider) bool { return p.Name == s.SAML.Name }) {

@@ -3,8 +3,9 @@ import { createContext, use } from "react";
 import type { ParameterDeclaration } from "../sql/parameters";
 import type { Choices, JoinSuggestion, Notice } from "./choices";
 import type { Definition, Tables } from "./definition";
+import type { Sources } from "./useSources";
 
-export type SectionName = "joins" | "columns" | "filters" | "summaries" | "groups" | "sorts";
+export type SectionName = "joins" | "formulas" | "columns" | "filters" | "summaries" | "groups" | "sorts";
 
 /** Whether opening something moves the focus: to its first setting, or to a button that moves it. */
 export type Focus = boolean | "up" | "down";
@@ -36,6 +37,12 @@ export interface Building {
   /** Moves the focus to the button that adds to a section, after something in it is gone. */
   focusSection: (section: SectionName) => void;
   sectionId: (section: SectionName) => string;
+  /** The tables and the questions that this one can read. */
+  sources: Sources;
+  /** What it reads was chosen from them. */
+  chooseSource: (key: string) => void;
+  /** The name of the question that it reads. */
+  sourceName: string | undefined;
 }
 
 export const BuildingContext = createContext<Building | undefined>(undefined);

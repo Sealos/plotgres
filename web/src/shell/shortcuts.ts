@@ -157,6 +157,7 @@ export const shortcuts: readonly { title: string; /** Not on phones, which do no
     keys: [
       ["R", "Refresh"],
       ["E", "Edit"],
+      ["F", "Full screen"],
     ],
   },
   {

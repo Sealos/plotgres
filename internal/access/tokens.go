@@ -8,7 +8,7 @@ import (
 
 // TokenTerms are expressions in SQL for what the settings of the server say about a token, see
 // the fields of server.Token. OnlyProviders is for PasswordsOff.
-type TokenTerms struct{ AlwaysOn, NeedsMCP, SignInDays, OnlyProviders string }
+type TokenTerms struct{ AlwaysOn, NeedsMCP, SignInDays, OnlyProviders, ApplicationAlwaysOn string }
 
 // tokenState is what a token does now.
 type tokenState string
@@ -37,6 +37,7 @@ func TokenPausesAt(terms TokenTerms) string {
 func TokenState(terms TokenTerms) string {
 	return "(SELECT CASE" +
 		" WHEN t.expires_at <= now() OR NOT (" + terms.AlwaysOn + " OR i.api_tokens_enabled) OR " + terms.NeedsMCP + " AND NOT i.mcp_enabled" +
+		" OR t.application_host IS NOT NULL AND NOT (" + terms.ApplicationAlwaysOn + " OR EXISTS (SELECT FROM plotgres.application_hosts h WHERE h.host = t.application_host))" +
 		" OR t.user_id IS NOT NULL AND u.active IS NOT TRUE THEN '" + string(tokenEnded) + "'" +
 		" WHEN " + TokenPausesAt(terms) + " <= now() THEN '" + string(tokenPaused) + "'" +
 		" ELSE '" + string(tokenWorks) + "' END" +
@@ -64,9 +65,9 @@ func QueueToken(batch *pgx.Batch, user server.User) (check func() (server.Role, 
 	var role server.Role
 	state := string(tokenEnded) // There is no row if it was revoked.
 	batch.Queue(`
-		SELECT coalesce(t.role, ''), `+TokenState(TokenTerms{"$3::boolean", "$4::boolean", "$5::integer", "$6::boolean"})+` FROM plotgres.api_tokens t
+		SELECT coalesce(t.role, ''), `+TokenState(TokenTerms{"$3::boolean", "$4::boolean", "$5::integer", "$6::boolean", "$7::boolean"})+` FROM plotgres.api_tokens t
 		WHERE t.id = $1 AND t.user_id IS NOT DISTINCT FROM $2
-		FOR SHARE OF t`, token.ID, user.PersonID(), token.AlwaysOn, token.NeedsMCP, token.SignInDays, token.PasswordsOff).Query(func(rows pgx.Rows) error {
+		FOR SHARE OF t`, token.ID, user.PersonID(), token.AlwaysOn, token.NeedsMCP, token.SignInDays, token.PasswordsOff, token.ApplicationAlwaysOn).Query(func(rows pgx.Rows) error {
 		_, err := pgx.ForEachRow(rows, []any{&role, &state}, func() error { return nil })
 		return err
 	})

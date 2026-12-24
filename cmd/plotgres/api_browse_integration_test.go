@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -257,6 +258,40 @@ func TestListsAreSentOnce(t *testing.T) {
 	reader := a.person("Reader", server.RoleEditor)
 	a.fill(connection, a.admin.id, 210, 1)
 	last := scan[string](t, a.metadata, "SELECT id::text FROM plotgres.questions ORDER BY lower(name) DESC, id DESC LIMIT 1")
+	// None of these is on the first page, or changes how many there are.
+	known := reader.send("GET", "/api/questions", nil).want(http.StatusOK)
+	if strings.Contains(known.body, last) {
+		t.Fatal("the last question is on the first page")
+	}
+	folder := a.admin.folder("Elsewhere", nil)
+	for _, change := range []struct {
+		name string
+		make func()
+	}{
+		{"moved", func() {
+			a.admin.send("POST", "/api/library/move", with(these(ref("question", last)), "folder_id", folder)).want(http.StatusNoContent)
+		}},
+		{"tagged", func() { a.exec("INSERT INTO plotgres.question_tags (question_id, name) VALUES ($1, 'late')", last) }},
+		{"given away", func() { a.exec("UPDATE plotgres.questions SET owner_id = $2 WHERE id = $1", last, reader.id) }},
+		{"a new name of its owner", func() { a.exec("UPDATE plotgres.users SET name = 'Another' WHERE id = $1", reader.id) }},
+		{"a favourite", func() {
+			reader.send("POST", "/api/library/favourite", with(ref("question", last), "favourite", true)).want(http.StatusNoContent)
+		}},
+		{"less access", func() { a.grant(connection, reader, access.View) }},
+		{"another one in its place", func() {
+			a.exec("UPDATE plotgres.questions SET archived_at = now(), archived_by = created_by WHERE id = $1", last)
+			a.question(connection, "SELECT 1", "name", "ÿÿ")
+		}},
+	} {
+		reader.header = nil
+		known := reader.send("GET", "/api/questions", nil).want(http.StatusOK)
+		reader.header = map[string]string{"If-None-Match": known.header.Get("ETag")}
+		change.make()
+		if got := reader.send("GET", "/api/questions", nil); got.status != http.StatusOK {
+			t.Errorf("%s: %d", change.name, got.status)
+		}
+	}
+	last = scan[string](t, a.metadata, "SELECT id::text FROM plotgres.questions WHERE archived_at IS NULL ORDER BY lower(name) DESC, id DESC LIMIT 1")
 	for path, change := range map[string]func(){
 		"/api/questions": func() { // Not on the first page.
 			a.admin.send("PUT", "/api/questions/"+last, with(questionOn(connection, "SELECT 1", "name", "ÿ later"), "version", 1)).want(http.StatusOK)
@@ -275,6 +310,18 @@ func TestListsAreSentOnce(t *testing.T) {
 		if got := reader.send("GET", path, nil).want(http.StatusOK); got.body == known.body {
 			t.Errorf("%s: nothing changed", path)
 		}
+	}
+	// Whoever has the tag of a list learns nothing with it once their access ended.
+	known = reader.send("GET", "/api/questions", nil).want(http.StatusOK)
+	reader.header = map[string]string{"If-None-Match": known.header.Get("ETag")}
+	a.exec("UPDATE plotgres.connections SET default_access = 'none' WHERE id = $1", connection)
+	a.exec("DELETE FROM plotgres.connection_grants WHERE user_id = $1", reader.id)
+	if got := reader.send("GET", "/api/questions", nil).want(http.StatusOK).decode(); len(got["questions"].([]any)) != 0 || got["total"] != 0.0 || got["state"] != nil {
+		t.Errorf("without access, the list is %v", got)
+	}
+	a.exec("DELETE FROM plotgres.sessions WHERE user_id = $1", reader.id)
+	if got := reader.send("GET", "/api/questions", nil).want(http.StatusUnauthorized); got.header.Get("ETag") != "" {
+		t.Error("without a session, there is a tag")
 	}
 }
 
@@ -331,45 +378,133 @@ func (c *counter) start(t *testing.T, address string) string {
 	return listener.Addr().String()
 }
 
+// counted starts another instance, whose waits for its database are counted. It has only one connection, as the demo, so
+// nothing may need two at a time.
+func (a *api) counted() (*api, *counter) {
+	a.t.Helper()
+	parsed, err := url.Parse(a.metadataURL)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	c := &counter{}
+	parsed.Host = c.start(a.t, parsed.Host)
+	counted := *a
+	counted.metadataURL = testdb.WithParameters(a.t, parsed.String(), url.Values{"pool_max_conns": {"1"}})
+	return counted.another(), c
+}
+
+// fewest is how often it waits at least for what ask does. The first ones also prepare the statements. While a query runs,
+// others are asked now and then, so the fewest are what a card needs.
+func (c *counter) fewest(ask func()) (fewest int64) {
+	for i := range 6 {
+		before := c.trips.Load()
+		ask()
+		if trips := c.trips.Load() - before; i == 0 || trips < fewest {
+			fewest = trips
+		}
+	}
+	return fewest
+}
+
 // What a card needs from the database of Plotgres decides how long a dashboard takes if that is on another machine.
-// The demo has only one connection, so nothing may need two at a time.
 func TestCardNeedsFewRoundTrips(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
-	parsed, err := url.Parse(a.metadataURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &counter{}
-	parsed.Host = c.start(t, parsed.Host)
-	a.metadataURL = testdb.WithParameters(t, parsed.String(), url.Values{"pool_max_conns": {"1"}})
-	b := a.another()
-
 	a.createItems()
 	connection := a.connection("default_access", "view")
+	target := a.dashboard()
+	rich := object{"type": "bar", "x_column": "n", "series": []object{{"column": "n", "label": "Number", "color": 1}}, "goals": []object{{"label": "Target", "value": 5}},
+		"columns": []object{{"column": "n", "label": "Number", "colors": []object{{"operator": "greater", "value": "0", "color": "green"}}, "link": object{"kind": "dashboard", "dashboard_id": target["id"], "filters": []object{}}}}}
+	source := a.admin.build(connection, object{"source": items, "columns": []object{column("items", "id"), column("items", "price")}}, "name", "Source")
+	middle := a.admin.build(connection, object{"source": readingFrom(source), "columns": []object{column("s", "id"), column("s", "price")}}, "name", "Middle")
+	calculated := object{"source": readingFrom(middle), "formulas": []object{{"name": "double", "operands": []object{column("s", "price"), {"operator": "plus", "alias": "s", "column": "price"}}}},
+		"columns": []object{{"formula": "double"}}}
+	questions := []struct {
+		name string
+		id   string
+		most int64
+	}{
+		{"SQL", a.question(connection, "SELECT 1 AS n"), 8},
+		{"SQL with goals and settings of columns", a.question(connection, "SELECT 1 AS n", "visualization", rich), 8},
+		{"a built question", a.admin.build(connection, countItems), 14},
+		{"a question that reads others, with a formula", a.admin.build(connection, calculated), 14},
+	}
+	var cards []object
+	for i, q := range questions {
+		cards = append(cards, with(cardFor(q.id), "y", 4*i))
+	}
+	dashboard := a.dashboard(cards...)
+	b, c := a.counted()
 	viewer := a.person("Viewer", server.RoleViewer).at(b)
-	sql := a.question(connection, "SELECT 1 AS n")
-	built := a.admin.send("POST", "/api/questions", builtOn(connection, countItems)).want(http.StatusCreated).id()
-	dashboard := a.dashboard(cardFor(sql), with(cardFor(built), "y", 4))
-	for i, most := range []int64{8, 14} {
-		path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", dashboard["id"], dashboard["cards"].([]any)[i].(object)["id"])
-		run := func() (trips int64) {
-			before := c.trips.Load()
+	for i, q := range questions {
+		path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", dashboard["id"], cardsOf(dashboard)[i]["id"])
+		trips := c.fewest(func() {
 			if failure := parse(t, viewer.send("POST", path, object{}).want(http.StatusOK).body).failure(); failure != nil {
-				t.Fatalf("card %d: %v", i, failure)
+				t.Fatalf("%s: %v", q.name, failure)
 			}
-			return c.trips.Load() - before
-		}
-		// The first ones also prepare the statements. While a query runs, others are asked now and then, so the
-		// fewest are what a card needs.
-		fewest := run()
-		for range 5 {
-			fewest = min(fewest, run())
-		}
-		if fewest > most {
-			t.Errorf("card %d needs %d round trips, more than %d", i, fewest, most)
+		})
+		t.Logf("%s: %d round trips", q.name, trips)
+		if trips > q.most {
+			t.Errorf("%s needs %d round trips, more than %d", q.name, trips, q.most)
 		}
 	}
+}
+
+// The same for people without an account.
+func TestCardOfVisitorNeedsFewRoundTrips(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, publicLinksOn)
+	shown, _ := p.editor.share(p.board, object{})
+	b, c := p.counted()
+	ada := p.ada()
+	ada.a, shown.a = b, b
+	embedded, public := ada.open().want(http.StatusOK).decode(), shown.open().want(http.StatusOK).decode()
+	n := 0
+	for name, visit := range map[string]struct {
+		most int64
+		ask  func(object) answer
+	}{
+		// Each time with another value, or the answer would be in memory.
+		"another site": {10, func(filters object) answer { return ada.run(embedded, cardsOf(embedded)[0], filters) }},
+		"a public link": {9, func(filters object) answer {
+			return shown.send("POST", "/api/public/cards/"+cardsOf(public)[0]["key"].(string)+"/run", object{"version": public["version"], "filters": filters})
+		}},
+	} {
+		trips := c.fewest(func() {
+			n++
+			visit.ask(object{"city": fmt.Sprint("City ", n)}).want(http.StatusOK)
+		})
+		t.Logf("%s: %d round trips", name, trips)
+		if trips > visit.most {
+			t.Errorf("%s needs %d round trips, more than %d", name, trips, visit.most)
+		}
+	}
+}
+
+// whileItWaits lets somebody ask for something that waits for the lock of a person, takes something away meanwhile, and
+// returns the answer.
+func (a *api) whileItWaits(what, person string, ask func() answer, taken string, args ...any) answer {
+	a.t.Helper()
+	tx, err := a.metadata.Begin(a.t.Context())
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(a.t.Context(), "SELECT FROM plotgres.users WHERE id = $1 FOR UPDATE", person); err != nil {
+		a.t.Fatal(err)
+	}
+	if tag, err := tx.Exec(a.t.Context(), taken, args...); err != nil || tag.RowsAffected() == 0 {
+		a.t.Fatalf("%s: %v, %d rows", what, err, tag.RowsAffected())
+	}
+	answered := make(chan answer, 1)
+	go func() { answered <- ask() }()
+	a.await(what+": the request waits for the lock", func() bool {
+		return scan[int](a.t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%' AND datname = $1", a.metadata.Config().Database) > 0
+	})
+	if err := tx.Commit(a.t.Context()); err != nil {
+		a.t.Fatal(err)
+	}
+	return <-answered
 }
 
 // A card asks for several checks in one round trip. Each one still counts, also for what is taken away while the first
@@ -396,29 +531,34 @@ func TestChecksInOneRoundTripAllCount(t *testing.T) {
 		dashboard := a.dashboard(cardFor(question))
 		path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", dashboard["id"], dashboard["cards"].([]any)[0].(object)["id"])
 
-		tx, err := a.metadata.Begin(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for sql, args := range map[string][]any{"SELECT FROM plotgres.users WHERE id = $1 FOR UPDATE": {viewer.id}, test.taken: {viewer.id, question}} {
-			if _, err := tx.Exec(t.Context(), sql, args...); err != nil {
-				t.Fatal(err)
-			}
-		}
-		answered := make(chan answer, 1)
-		go func() { answered <- viewer.send("POST", path, object{}) }()
-		a.await(name+": the card waits for the lock", func() bool {
-			return scan[int](t, a.data, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%' AND datname = $1", a.metadata.Config().Database) > 0
-		})
-		if err := tx.Commit(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if got := <-answered; test.code == "" {
+		got := a.whileItWaits(name, viewer.id, func() answer { return viewer.send("POST", path, object{}) }, test.taken, viewer.id, question)
+		if test.code == "" {
 			got.want(test.status)
 		} else {
 			got.wantError(test.status, test.code)
 		}
 	}
+
+	// Access only through a group that was made in Plotgres.
+	member := a.person("Member", server.RoleViewer)
+	a.inPeopleGroup(connection, member, access.View)
+	board := a.dashboard(cardFor(a.question(connection, "SELECT 1 AS n")))
+	card := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", board["id"], cardsOf(board)[0]["id"])
+	ask := func() answer { return member.send("POST", card, object{}) }
+	ask().want(http.StatusOK)
+	a.whileItWaits("a group", member.id, ask, leavePeopleGroups, member.id).wantError(http.StatusNotFound, "not_found")
+
+	// What the question reads counts as the question itself.
+	a.createItems()
+	reader := a.person("Reader", server.RoleViewer)
+	a.grant(connection, reader, access.View)
+	source := a.admin.build(connection, object{"source": items, "columns": []object{column("items", "id")}}, "name", "Source")
+	middle := a.admin.build(connection, object{"source": readingFrom(source), "columns": []object{column("s", "id")}}, "name", "Middle")
+	built := a.dashboard(cardFor(a.admin.build(connection, object{"source": readingFrom(middle), "columns": []object{column("s", "id")}})))
+	card = fmt.Sprintf("/api/dashboards/%s/cards/%s/run", built["id"], cardsOf(built)[0]["id"])
+	ask = func() answer { return reader.send("POST", card, object{}) }
+	ask().want(http.StatusOK)
+	a.whileItWaits("a source", reader.id, ask, "UPDATE plotgres.questions SET folder_id = NULL WHERE id = $1", source).wantError(http.StatusNotFound, "not_found")
 
 	// The version of a dashboard is read together with whether the person may see it.
 	owner, other := a.sql(connection, "Owner"), a.sql(connection, "Other")
@@ -426,6 +566,55 @@ func TestChecksInOneRoundTripAllCount(t *testing.T) {
 	path := fmt.Sprintf("/api/dashboards/%s/cards/%s/run", hidden["id"], hidden["cards"].([]any)[0].(object)["id"])
 	other.send("POST", path, object{"version": 99}).wantError(http.StatusNotFound, "not_found")
 	owner.send("POST", path, object{"version": 99}).wantError(http.StatusConflict, "version_conflict")
+}
+
+// The same for the application of a person, whose host an administrator can remove at any time.
+func TestHostOfAnApplicationCountsAfterTheLock(t *testing.T) {
+	t.Parallel()
+	a, app := withApplications(t)
+	connection := a.connection()
+	owner := a.sql(connection, "Owner")
+	question := a.question(connection, "SELECT 'zebra' AS n")
+	held := app.connect(owner, "library:read")
+	ask := func() answer {
+		return held.access.send("POST", "/api/mcp", call("run_question", object{"id": question}))
+	}
+	if got := ask().want(http.StatusOK); !strings.Contains(got.body, "zebra") {
+		t.Fatalf("the application gets %s", got.body)
+	}
+	got := a.whileItWaits("an application", owner.id, ask, "DELETE FROM plotgres.application_hosts WHERE host = $1", app.host)
+	if strings.Contains(got.body, "zebra") || !strings.Contains(got.body, "token") {
+		t.Errorf("after its host was removed, it gets %d %s", got.status, got.body)
+	}
+}
+
+// And for visitors, whose link or key can be withdrawn.
+func TestVisitsCountAfterTheLock(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, publicLinksOn)
+	for name, taken := range map[string]struct {
+		sql string
+		id  func() string
+	}{
+		"the key":           {"DELETE FROM plotgres.embed_keys WHERE id = $1", func() string { return p.site.id }},
+		"the signed filter": {"UPDATE plotgres.embed_filters SET filter_id = NULL WHERE is_signed AND embed_id = $1", func() string { return p.embed }},
+		"the embed":         {"DELETE FROM plotgres.embeds WHERE id = $1", func() string { return p.embed }},
+	} {
+		p.site = p.api.site("For " + name)
+		p.make(with(cardFor(p.question), "mappings", p.mappings))
+		ada := p.ada()
+		// This also notes the use of the key, so that the next request does not wait for that.
+		dashboard := ada.open().want(http.StatusOK).decode()
+		ask := func() answer { return ada.run(dashboard, cardsOf(dashboard)[0], nil) }
+		p.whileItWaits(name, p.editor.id, ask, taken.sql, taken.id()).wantError(http.StatusNotFound, "link_not_found")
+	}
+
+	shown, link := p.editor.share(p.board, object{})
+	dashboard := shown.open().want(http.StatusOK).decode()
+	ask := func() answer {
+		return shown.send("POST", "/api/public/cards/"+cardsOf(dashboard)[0]["key"].(string)+"/run", object{"version": dashboard["version"], "filters": object{}})
+	}
+	p.whileItWaits("a link", p.editor.id, ask, "DELETE FROM plotgres.share_links WHERE id = $1", link).wantError(http.StatusNotFound, "link_not_found")
 }
 
 // Queries of a dashboard that refreshes by itself have a part of the history.
@@ -456,31 +645,66 @@ func TestRefreshesDoNotFillTheHistory(t *testing.T) {
 	}
 }
 
-// Only what changes nothing is compressed, because the answer to a change can have a new secret.
+// compressedChanges are the routes with a body whose answers are compressed. Before you add one: it must change nothing, and
+// its answer must have nothing secret beside what somebody typed.
+var compressedChanges = []string{
+	"POST /api/connections/{id}/run", "POST /api/connections/{id}/export", "POST /api/connections/{id}/preview",
+	"POST /api/connections/{id}/builder/run", "POST /api/connections/{id}/builder/export",
+	"POST /api/questions/{id}/run", "POST /api/questions/{id}/export", "POST /api/questions/{id}/parameters/{name}/choices",
+	"POST /api/dashboards/{id}/cards/{card_id}/run", "POST /api/dashboards/{id}/filters/{filter_id}/choices", "POST /api/choices",
+	"POST /api/public/cards/{key}/run", "POST /api/public/filters/{name}/choices",
+	"POST /api/embed/cards/{key}/run", "POST /api/embed/filters/{name}/choices",
+	"POST /api/v1/connections/{id}/run", "POST /api/v1/questions/{id}/run", "POST /api/v1/dashboards/{id}/cards/{card_id}/run",
+}
+
+// secretRoutes answer with a secret that was just made, or take one that somebody typed. Their answers are never compressed.
+var secretRoutes = []string{
+	"POST /api/setup", "POST /api/session", "POST /api/second-factor",
+	"POST /api/account/second-factor", "PUT /api/account/second-factor", "DELETE /api/account/second-factor", "PUT /api/account/password",
+	"POST /api/password-link", "POST /api/password-link/check", "POST /api/users", "PUT /api/users/{id}/password", "POST /api/users/{id}/password-link", "POST /api/users/{id}/invitation",
+	"POST /api/account/tokens", "POST /api/tokens", "POST /api/oauth/check", "POST /api/oauth/agree", "POST /api/oauth/token", "POST /api/mcp",
+	"POST /api/dashboards/{id}/share-links", "POST /api/embedding/keys", "PUT /api/embedding", "PUT /api/dashboards/{id}/embed",
+	"POST /api/webhooks", "PUT /api/webhooks/{id}", "POST /api/webhooks/test", "PUT /api/slack",
+	"POST /api/connections", "PUT /api/connections/{id}", "POST /api/connections/test", "POST /api/connections/{id}/test", "POST /api/connections/ssh-host-key",
+	"POST /api/imports/preview", "POST /api/imports",
+}
+
+// The size of a compressed answer tells something about a secret in it.
 func TestCompressedRoutes(t *testing.T) {
 	t.Parallel()
-	a := newAPI(t, tokensOn)
+	a := newAPI(t, tokensOn, applicationsPossible)
+	var compressed, all []string
 	for _, route := range a.modules.routes() {
-		last := route.Path[strings.LastIndex(route.Path, "/")+1:]
-		if route.OnlyReads && !slices.Contains([]string{"run", "export", "preview", "choices"}, last) {
-			t.Errorf("%s %s says that it only reads", route.Method, route.Path)
+		name := route.Method + " " + route.Path
+		all = append(all, name)
+		if route.OnlyReads {
+			compressed = append(compressed, name)
 		}
+	}
+	slices.Sort(compressed)
+	if want := slices.Sorted(slices.Values(compressedChanges)); !slices.Equal(compressed, want) {
+		t.Errorf("compressed are\n%s, want\n%s", strings.Join(compressed, "\n"), strings.Join(want, "\n"))
 	}
 	a.fill(a.connection(), a.admin.id, 50, 0)
 	a.admin.header = map[string]string{"Accept-Encoding": "gzip"}
-	for _, r := range []struct {
-		method, path string
-		body         any
-		status       int
-		want         string
-	}{
-		{"GET", "/api/questions", nil, http.StatusOK, "gzip"},
-		{"POST", "/api/account/tokens", object{"name": strings.Repeat("a", 100), "scopes": []string{"questions:read"}, "days": 1}, 0, ""},
-	} {
-		response := a.admin.start(t.Context(), r.method, r.path, r.body)
+	ask := func(method, path string, body any) http.Header {
+		t.Helper()
+		response := a.admin.start(t.Context(), method, path, body)
 		_, _ = io.Copy(io.Discard, response.Body)
-		if got := response.Header.Get("Content-Encoding"); got != r.want || r.status != 0 && response.StatusCode != r.status {
-			t.Errorf("%s %s: %q, status %d", r.method, r.path, got, response.StatusCode)
+		return response.Header
+	}
+	if got := ask("GET", "/api/questions", nil); got.Get("Content-Encoding") != "gzip" || !slices.Contains(got.Values("Vary"), "Accept-Encoding") {
+		t.Errorf("a list is not compressed: %v", got)
+	}
+	for _, name := range secretRoutes {
+		if !slices.Contains(all, name) {
+			t.Errorf("there is no %s", name)
+			continue
+		}
+		method, path, _ := strings.Cut(name, " ")
+		// A route that compresses also says so for a small answer, and for an error.
+		if got := ask(method, strings.ReplaceAll(path, "{id}", missingID), object{"name": strings.Repeat("a", 5000)}); got.Get("Content-Encoding") != "" || slices.Contains(got.Values("Vary"), "Accept-Encoding") {
+			t.Errorf("%s can be compressed: %v", name, got)
 		}
 	}
 }

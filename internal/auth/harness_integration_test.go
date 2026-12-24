@@ -16,7 +16,9 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
+	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/delivery"
+	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/store/storetest"
@@ -56,6 +58,15 @@ func (b *safeBuffer) String() string {
 	return b.buf.String()
 }
 
+func keysOf(t *testing.T, current config.Secret, previous ...config.Secret) *secret.Keyring {
+	t.Helper()
+	keys, err := secret.NewKeyring(current, previous...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
 func newApp(t *testing.T) *app { return openApp(t, storetest.New(t), "") }
 
 func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...delivery.Channel) *app {
@@ -74,7 +85,7 @@ func openApp(t *testing.T, databaseURL, publicOrigin string, channels ...deliver
 		t.Fatal(err)
 	}
 
-	s := New(metadata.Pool(), logger, publicOrigin, delivery.New(metadata.Pool(), logger, channels...), Methods{})
+	s := New(metadata.Pool(), logger, publicOrigin, delivery.New(metadata.Pool(), logger, channels...), Methods{Keys: keysOf(t, config.NewSecret(make([]byte, 32)))})
 	s.hasher.params = hashParams{memory: 64, time: 1, threads: 1}
 	s.addresses.free, s.accounts.free = 1_000_000, 1_000_000
 

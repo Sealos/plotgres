@@ -159,6 +159,8 @@ type Recovery struct {
 	Path         string
 	ExpiresAt    time.Time
 	Disconnected []string
+	// SecondFactor is whether there was one, which is gone.
+	SecondFactor bool
 }
 
 // RecoverAdministrator does the same as resetPassword for whoever can run commands on
@@ -191,6 +193,15 @@ func (s *Service) RecoverAdministrator(ctx context.Context, email string) (recov
 		}
 		if recovery.Disconnected, err = s.endAccess(ctx, tx, id, name, disconnectProviders, record); err != nil {
 			return err
+		}
+		// They can have lost their phone too, and nobody else could help them.
+		if deleted, err := deleteFactor(ctx, tx, id); err != nil {
+			return err
+		} else if deleted {
+			recovery.SecondFactor = true
+			if err := record(id, name, audit.SecondFactorReset); err != nil {
+				return err
+			}
 		}
 		if link, err = createPasswordLink(ctx, tx, linksFromAdministrators, id, passwordLinkLifetime); err != nil {
 			return err

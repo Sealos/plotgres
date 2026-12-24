@@ -24,8 +24,9 @@ interface AppShellProps {
   /**
    * "workspace" gives a screen all of the width and exactly the height of the window,
    * without margins, for panes that scroll by themselves. The navigation stays narrow.
+   * "screen" shows nothing but the page.
    */
-  layout?: "page" | "workspace";
+  layout?: "page" | "workspace" | "screen";
   /** The line above the page, with what is open. Pages put their buttons at its end. */
   strip?: (places: Pick<Frame, "title"> & { startRef: (element: HTMLElement | null) => void }) => ReactNode;
   /** The column beside the page. Not on phones. */

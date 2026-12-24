@@ -21,3 +21,7 @@
   margin-right: auto;
   color: var(--color-text-muted);
 }
+
+.address {
+  overflow-wrap: anywhere;
+}

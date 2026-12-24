@@ -62,8 +62,11 @@ type ShownCard struct {
 	Archived bool
 	// Title is that of the card, or else that of its question.
 	Title string
-	// Text is that of a card without a question.
+	// Tab is the name of its tab, or empty.
+	Tab string
+	// Text is that of a card without a question, and Format how it is read.
 	Text     string
+	Format   Format
 	Question *questions.Question
 	// Filters are the names of those that act on it.
 	Filters []string
@@ -80,6 +83,10 @@ func Show(ctx context.Context, tx pgx.Tx, user server.User, id string) (Shown, e
 	acting, required := map[string]bool{}, map[string]bool{}
 	for _, c := range found.Cards { // They come in reading order.
 		card := ShownCard{ID: c.ID, Hidden: c.Status == statusNoAccess, Deleted: c.Status == statusQuestionDeleted, Archived: c.Status == statusQuestionArchived, Text: textOf(c.Body), Question: c.Question}
+		card.Tab = nameOfTab(found.Tabs, c.TabID)
+		if c.Format != nil {
+			card.Format = *c.Format
+		}
 		if c.Title != nil {
 			card.Title = *c.Title
 		}

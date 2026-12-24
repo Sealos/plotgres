@@ -41,7 +41,7 @@ function precompress(): Plugin {
 }
 
 /** What a visitor with a public link has no use for. Loading it would slow down other people's sites. */
-const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents|settlingContext)|schedules\/words|sql\/|theme|ui|styles)/;
+const notForVisitors = /\/node_modules\/(?:codemirror|@codemirror|react-router|react-grid-layout|sql-formatter)\/|^src\/(?!shared|dashboards|charts|results|questions\/chartSpec|api\/(?:errors|failures|ndjson)|runs\/|editor\/(?:Parameters|PeriodField|ListField|useDependents|settlingContext)|schedules\/words|richtext|sql\/|theme|ui|styles)/;
 
 /** Builds shared.html as a small app of its own, and fails if a part of the signed-in app gets into it. */
 function sharedPage(): Plugin {
@@ -50,7 +50,7 @@ function sharedPage(): Plugin {
     configureServer({ middlewares }) {
       // As the server does it, see internal/server/shared.go.
       middlewares.use((request, _, next) => {
-        request.url = request.url?.replace(/^\/(?:shared|embed)(?=\?|$)/, "/shared.html");
+        request.url = request.url?.replace(/^\/(?:shared|embed\/signed|embed)(?=\?|$)/, "/shared.html");
         next();
       });
     },
@@ -92,7 +92,7 @@ export default defineConfig({
   server: {
     port: Number(process.env.PLOTGRES_DEV_WEB_PORT ?? "5173"),
     strictPort: true,
-    proxy: { "/api": backend, "/healthz": backend, "/readyz": backend },
+    proxy: { "/api": backend, "/healthz": backend, "/readyz": backend, "/.well-known": backend },
   },
   test: {
     environment: "jsdom",

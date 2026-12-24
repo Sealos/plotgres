@@ -1,5 +1,5 @@
 // Package sharing shows dashboards to people without an account: the settings that allow it,
-// the public links, and what somebody with such a link can ask for.
+// the public links and the embeds, and what their visitors can ask for.
 package sharing
 
 import (
@@ -22,6 +22,7 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/runs"
+	"github.com/Sealos/plotgres/internal/secret"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -44,14 +45,19 @@ type Service struct {
 	fixed  config.Sharing
 	limits *limits
 	embed  embedders
+	keys   *secret.Keyring
+	proof  access.Proof // for a new key
+	used   usedKeys
 }
 
-// embedders are the sites that may show public links, as they were a moment ago. Strangers can
+// embedders are the sites that may show something in a frame, as they were a moment ago. Strangers can
 // ask for the page as often as they want, and the database must not hear of each time.
 type embedders struct {
 	mu      sync.Mutex // held while the database is asked, so that only one request does
 	until   time.Time
 	origins []string
+	// links and signed are whether there are public links, and embeds.
+	links, signed bool
 }
 
 const (
@@ -67,8 +73,8 @@ func (e *embedders) forget() {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, runner Runner, tables questions.TableReader, fixed config.Sharing) *Service {
-	return &Service{db: db, logger: logger, recheck: recheck, runner: runner, tables: tables, fixed: fixed, limits: newLimits()}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, runner Runner, tables questions.TableReader, keys *secret.Keyring, proof access.Proof, fixed config.Sharing) *Service {
+	return &Service{db: db, logger: logger, recheck: recheck, runner: runner, tables: tables, keys: keys, proof: proof, fixed: fixed, limits: newLimits()}
 }
 
 // Routes returns the endpoints of this package.
@@ -87,6 +93,18 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodGet, Path: "/api/public/dashboard", Access: server.PublicLink, Handler: s.forVisitor(s.show)},
 		{Method: http.MethodPost, Path: "/api/public/cards/{key}/run", Access: server.PublicLink, OnlyReads: true, Handler: s.forVisitor(s.run)},
 		{Method: http.MethodPost, Path: "/api/public/filters/{name}/choices", Access: server.PublicLink, OnlyReads: true, Handler: s.forVisitor(s.list)},
+
+		{Method: http.MethodGet, Path: "/api/embedding", Access: server.Administrator, Handler: http.HandlerFunc(s.getEmbedding)},
+		{Method: http.MethodPut, Path: "/api/embedding", Access: server.Administrator, Handler: http.HandlerFunc(s.putEmbedding)},
+		{Method: http.MethodPost, Path: "/api/embedding/keys", Access: server.Administrator, Handler: http.HandlerFunc(s.createKey)},
+		{Method: http.MethodDelete, Path: "/api/embedding/keys/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteKey)},
+		{Method: http.MethodGet, Path: "/api/dashboards/{id}/embed", Access: server.Editor, Handler: http.HandlerFunc(s.getEmbed)},
+		{Method: http.MethodPut, Path: "/api/dashboards/{id}/embed", Access: server.Editor, Handler: http.HandlerFunc(s.putEmbed)},
+		{Method: http.MethodDelete, Path: "/api/dashboards/{id}/embed", Access: server.Editor, Handler: http.HandlerFunc(s.deleteEmbed)},
+
+		{Method: http.MethodGet, Path: "/api/embed/dashboard", Access: server.PublicLink, Handler: s.forEmbedded(s.show)},
+		{Method: http.MethodPost, Path: "/api/embed/cards/{key}/run", Access: server.PublicLink, OnlyReads: true, Handler: s.forEmbedded(s.run)},
+		{Method: http.MethodPost, Path: "/api/embed/filters/{name}/choices", Access: server.PublicLink, OnlyReads: true, Handler: s.forEmbedded(s.list)},
 	}
 }
 
@@ -151,31 +169,55 @@ func (s *Service) EmbedOrigins(ctx context.Context) []string {
 	if s.isForbidden() {
 		return nil
 	}
+	if origins, links, _ := s.embedders(ctx); links {
+		return origins
+	}
+	return nil
+}
+
+// SignedEmbedOrigins returns the same for embeds.
+func (s *Service) SignedEmbedOrigins(ctx context.Context) []string {
+	if isFixed(s.fixed.SignedEmbedding, false) {
+		return nil
+	}
+	if origins, _, signed := s.embedders(ctx); signed {
+		return origins
+	}
+	return nil
+}
+
+func (s *Service) embedders(ctx context.Context) (origins []string, links, signed bool) {
 	s.embed.mu.Lock()
 	defer s.embed.mu.Unlock()
 	if time.Now().Before(s.embed.until) {
-		return s.embed.origins
+		return s.embed.origins, s.embed.links, s.embed.signed
 	}
 	// The answer is for others too, so it does not matter whether this client leaves.
 	ctx, cancel := context.WithTimeout(store.ForVisitor(context.WithoutCancel(ctx)), embedTimeout)
 	defer cancel()
 	now, err := s.current(ctx, s.db)
-	if err != nil {
-		s.logger.LogAttrs(ctx, slog.LevelError, "no site can show public links", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
+	if err == nil {
+		signed, err = s.embeddingOn(ctx, s.db)
 	}
-	s.embed.origins = nil
-	if err == nil && now.Enabled {
-		s.embed.origins = now.EmbedOrigins
+	if err != nil {
+		s.logger.LogAttrs(ctx, slog.LevelError, "no site can show dashboards", append(server.RequestAttrs(ctx), slog.Any("error", err))...)
+	}
+	s.embed.origins, s.embed.links, s.embed.signed = nil, false, false
+	if err == nil {
+		s.embed.origins, s.embed.links, s.embed.signed = now.EmbedOrigins, now.Enabled, signed
 	}
 	s.embed.until = time.Now().Add(embedTime)
-	return s.embed.origins
+	return s.embed.origins, s.embed.links, s.embed.signed
 }
 
 // isForbidden reports whether the environment turns public links off.
-func (s *Service) isForbidden() bool { return s.fixed.PublicLinks != nil && !*s.fixed.PublicLinks }
+func (s *Service) isForbidden() bool { return isFixed(s.fixed.PublicLinks, false) }
+
+// isFixed reports whether the environment decided something, and like this.
+func isFixed(choice *bool, value bool) bool { return choice != nil && *choice == value }
 
 // alwaysOn reports whether the environment turns them on.
-func (s *Service) alwaysOn() bool { return s.fixed.PublicLinks != nil && *s.fixed.PublicLinks }
+func (s *Service) alwaysOn() bool { return isFixed(s.fixed.PublicLinks, true) }
 
 func (s *Service) getSettings(w http.ResponseWriter, r *http.Request) {
 	now, err := s.current(r.Context(), s.db)

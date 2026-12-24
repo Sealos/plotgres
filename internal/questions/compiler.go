@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
@@ -33,6 +36,7 @@ type Catalogs interface {
 // Compiler turns definitions into SQL, with what the role of the connection can read
 // now. The caller checks the access of the user.
 type Compiler struct {
+	db       *pgxpool.Pool
 	catalogs Catalogs
 
 	mu sync.Mutex
@@ -41,8 +45,8 @@ type Compiler struct {
 	useless map[string]time.Time
 }
 
-func newCompiler(catalogs Catalogs) *Compiler {
-	return &Compiler{catalogs: catalogs, useless: map[string]time.Time{}}
+func newCompiler(db *pgxpool.Pool, catalogs Catalogs) *Compiler {
+	return &Compiler{db: db, catalogs: catalogs, useless: map[string]time.Time{}}
 }
 
 // MayRebuild reports whether it is worth reading the schema again, because PostgreSQL
@@ -92,6 +96,9 @@ type Problems struct{ builder.Errors }
 // the names of its tables.
 func (p Problems) APIError(level access.Level) *server.APIError {
 	if !level.Allows(KindBuilder.Editing()) {
+		if slices.ContainsFunc(p.Errors, builder.Error.IsAboutSource) {
+			return server.Invalid("invalid_definition", "This question reads another one that does not work, that does not exist any more, or that you cannot see. Someone who can edit it can repair it.")
+		}
 		return server.Invalid("invalid_definition", "This question does not work any more, because the database changed. Someone who can edit it can repair it.")
 	}
 	return server.Invalid("invalid_definition", p.Explain())
@@ -238,6 +245,9 @@ func (s *Service) builderRoutes() []server.Route {
 						if err := CheckDefinition(in.Definition, in.Parameters); err != nil {
 							return err
 						}
+						if err := s.compiler.Nest(r, id, in.Definition, in.QuestionID); err != nil {
+							return err
+						}
 						body, err = answer(r, id, in)
 						return err
 					})
@@ -255,6 +265,8 @@ func (s *Service) builderRoutes() []server.Route {
 type builderInput struct {
 	Definition *builder.Definition    `json:"definition"`
 	Parameters []parameters.Parameter `json:"parameters"`
+	// QuestionID is the saved question that this is a change of, if there is one. It cannot read itself.
+	QuestionID string `json:"question_id"`
 }
 
 type notice struct {
@@ -310,6 +322,15 @@ type builderChoices struct {
 	JSONTypes map[builder.JSONType]builder.Options `json:"json_types"`
 	// Rows has the calculations that need no column.
 	Rows []builder.AggregateOption `json:"rows"`
+	// Source is the question that the definition reads, or nil.
+	Source *sourceQuestion `json:"source"`
+}
+
+// sourceQuestion is a question like a table of the schema.
+type sourceQuestion struct {
+	Name  string                  `json:"name"`
+	Table catalog.Table           `json:"table"`
+	Types map[uint32]catalog.Type `json:"types"`
 }
 
 func (s *Service) choices(r *http.Request, connectionID string, in builderInput) (any, error) {
@@ -317,10 +338,14 @@ func (s *Service) choices(r *http.Request, connectionID string, in builderInput)
 	if err != nil {
 		return nil, err
 	}
+	known, table, types := builder.WithSource(known, *in.Definition)
 	answer := builderChoices{
 		Joins: builder.SuggestJoins(known, *in.Definition), Types: builder.OptionsForTables(known, *in.Definition),
 		MultiplyingJoins: builder.MultiplyingJoins(known, *in.Definition),
 		JSONTypes:        map[builder.JSONType]builder.Options{}, Rows: builder.OptionsForRows(),
+	}
+	if table != nil {
+		answer.Source = &sourceQuestion{in.Definition.Source.Nested.Name, *table, types}
 	}
 	for _, t := range builder.JSONTypes() {
 		answer.JSONTypes[t] = builder.OptionsForJSON(t)

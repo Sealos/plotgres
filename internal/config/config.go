@@ -81,10 +81,15 @@ type Config struct {
 	SMTP *SMTP
 	// Slack is nil if the environment does not set it.
 	Slack *Slack
+	// TeamsWebhooks and Webhooks are nil if the environment does not set them.
+	TeamsWebhooks []Webhook
+	Webhooks      []Webhook
 	// Sharing is about public links of dashboards.
 	Sharing Sharing
 	// API is about access tokens and the MCP server.
 	API API
+	// Maps is about what is below the places of a map.
+	Maps Maps
 }
 
 // SMTPTLS says how a connection to the SMTP server is encrypted. No mode falls back
@@ -116,7 +121,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [27]error
+		errs [29]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -145,8 +150,10 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.ReportsPerUser, errs[22] = positiveNumber(getenv, "PLOTGRES_REPORTS_PER_USER", 20, math.MaxInt32)
 	cfg.DatabaseSchema, errs[23] = databaseSchema(getenv)
 	cfg.Sharing, errs[24] = sharing(getenv)
-	cfg.API, errs[25] = api(getenv)
-	cfg.DatabaseConnections, errs[26] = databaseConnections(getenv)
+	cfg.API, errs[25] = api(getenv, cfg.PublicOrigin)
+	cfg.TeamsWebhooks, cfg.Webhooks, errs[26] = webhooks(getenv)
+	cfg.Maps, errs[27] = mapSettings(getenv)
+	cfg.DatabaseConnections, errs[28] = databaseConnections(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

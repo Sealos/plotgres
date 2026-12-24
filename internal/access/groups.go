@@ -1,6 +1,7 @@
 package access
 
 // HasGroups is whether the user u, a row of plotgres.users, has something from groups of a sign-in provider.
+// Groups that were made in Plotgres do not count here and below: no sign-in has to confirm them.
 const HasGroups = `EXISTS (SELECT FROM plotgres.user_identities i JOIN plotgres.identity_groups g ON g.identity_id = i.id WHERE i.user_id = u.id)`
 
 // GroupsConfirmedAt is when a provider last confirmed what the user u has from groups, or null if that is nothing.

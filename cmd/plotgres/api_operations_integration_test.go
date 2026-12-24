@@ -634,6 +634,14 @@ func TestSecretsStayOutOfLogsAndEvents(t *testing.T) {
 	}
 	workspace.Say(nil)
 	settings += send(a.admin, "GET", "/api/slack", nil).want(http.StatusOK).body
+	// Nothing is reached: the certificate is for other hosts.
+	a.useWebhooks(workspace)
+	send(a.admin, "POST", "/api/webhooks", object{"channel": "webhook", "name": "Stock", "address": "ftp://hooks.example.com/B/zebra"}).want(http.StatusUnprocessableEntity)
+	hooked := send(a.admin, "POST", "/api/webhooks", object{"channel": "webhook", "name": "Stock", "address": "https://hooks.example.com/B/zebra"}).want(http.StatusCreated).decode()
+	send(a.admin, "POST", "/api/webhooks/test", object{"channel": "webhook", "name": "Stock"}).want(http.StatusUnprocessableEntity)
+	send(a.admin, "PUT", "/api/webhooks/"+hooked["id"].(string), object{"address": "https://hooks.example.com/B/zebra-2"}).want(http.StatusOK)
+	settings += send(a.admin, "GET", "/api/webhooks", nil).want(http.StatusOK).body
+	secrets = append([]string{hooked["signing_secret"].(string)}, secrets...)
 	list := send(a.admin, "GET", "/api/deliveries", nil).want(http.StatusOK).body
 	for _, secret := range append(secrets[len(secrets)-2:], "zebra-smtp", "/B/zebra", "xoxb") {
 		if strings.Contains(settings+list, secret) {

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -28,7 +29,15 @@ type VisitorView struct {
 	RefreshSeconds *int            `json:"refresh_seconds"`
 	Version        int             `json:"version"`
 	Filters        []visitorFilter `json:"filters"`
-	Cards          []visitorCard   `json:"cards"`
+	// Tabs are those that show something. There are none if the link is for one card.
+	Tabs  []visitorTab  `json:"tabs"`
+	Cards []visitorCard `json:"cards"`
+}
+
+type visitorTab struct {
+	// Key names the tab for this link only, as that of a card.
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 // visitorFilter is a filter that does something on a card which is shown.
@@ -50,9 +59,12 @@ type visitorCard struct {
 	// Key names the card for this link only, see visitorKey.
 	Key  string   `json:"key"`
 	Kind cardKind `json:"kind"`
+	// Tab is the key of its tab.
+	Tab string `json:"tab,omitempty"`
 	place
 	Title         string                   `json:"title"`
 	Body          string                   `json:"body,omitempty"`
+	Format        Format                   `json:"format,omitempty"`
 	Visualization *questions.Visualization `json:"visualization,omitempty"`
 	// Filters are the names of those that act on it.
 	Filters []string `json:"filters"`
@@ -60,12 +72,14 @@ type visitorCard struct {
 
 // visitorKey stands for the identifier of a card, which would also be good for the rest of
 // the API. Nobody can compute one from the other.
-func visitorKey(link server.Link, cardID string) string {
-	hash := sha256.Sum256([]byte("plotgres card " + link.ID + " " + cardID))
+func visitorKey(link server.Link, cardID string) string { return keyFor("card", link, cardID) }
+
+func keyFor(kind string, link server.Link, id string) string {
+	hash := sha256.Sum256([]byte("plotgres " + kind + " " + link.ID + " " + id))
 	return hex.EncodeToString(hash[:12])
 }
 
-// OpenForVisitor returns what the link of the current user shows, which must come from
+// OpenForVisitor returns what the link, or the embed, of the current user shows, which must come from
 // server.WithVisitor, or access.ErrLinkGone if that is nothing. Cards that the link cannot show
 // are left out without a word. cardID is nil for the whole dashboard. tx must be a snapshot.
 func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *string) (VisitorView, error) {
@@ -74,7 +88,7 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	if err != nil {
 		return VisitorView{}, err
 	}
-	view := VisitorView{Version: dashboard.Version, Filters: []visitorFilter{}, Cards: []visitorCard{}}
+	view := VisitorView{Version: dashboard.Version, Filters: []visitorFilter{}, Tabs: []visitorTab{}, Cards: []visitorCard{}}
 	if dashboard.RefreshSeconds != nil {
 		seconds := max(*dashboard.RefreshSeconds, minVisitorRefresh)
 		view.RefreshSeconds = &seconds
@@ -82,7 +96,20 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	if cardID == nil {
 		view.Name, view.Description = dashboard.Name, dashboard.Description
 	}
-	var shown []cardBody
+	var (
+		shown []cardBody
+		// Of an embed only.
+		unfiltered []Unfiltered
+		whole      []filter
+	)
+	if signed := visitor.Link.Signed; signed != nil {
+		if unfiltered, err = FindUnfiltered(ctx, tx, visitor, dashboardID, slices.Collect(maps.Keys(signed.Values))); err != nil {
+			return VisitorView{}, err
+		}
+		if whole, err = findFilters(ctx, tx, dashboardID); err != nil {
+			return VisitorView{}, err
+		}
+	}
 	questionCards, shownQuestions := 0, 0
 	for _, c := range dashboard.Cards {
 		if cardID != nil && c.ID != *cardID {
@@ -95,6 +122,9 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 			continue
 		}
 		if c.Question != nil {
+			if slices.ContainsFunc(unfiltered, func(u Unfiltered) bool { return u.CardID == c.ID }) {
+				continue
+			}
 			shownQuestions++
 		}
 		shown = append(shown, c)
@@ -104,14 +134,23 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 		return VisitorView{}, access.ErrLinkGone
 	}
 	for _, f := range dashboard.Filters {
+		if visitor.Link.Signed != nil && !slices.Contains(visitor.Link.Signed.Open, f.ID) {
+			continue
+		}
 		if acts, required := actsOn(f.filter, shown); acts {
 			view.Filters = append(view.Filters, visitorFilter{f.Name, f.Label, f.Type, f.DefaultValue, f.Multiple, f.DefaultValues, required, nil})
 		}
 	}
-	if visitor.Link.ShowLists {
+	if visitor.Link.ShowLists || visitor.Link.Signed != nil {
 		for i := range view.Filters {
 			at := slices.IndexFunc(dashboard.Filters, func(f filterBody) bool { return f.Name == view.Filters[i].Name })
-			if list := dashboard.Filters[at].Choices; list != nil {
+			list := dashboard.Filters[at].Choices
+			if list != nil && visitor.Link.Signed != nil {
+				if stored, _ := withID(whole, dashboard.Filters[at].ID); stored.Choices == nil || !isNarrowed(stored.Choices, whole, visitor.Link.Signed) {
+					continue
+				}
+			}
+			if list != nil {
 				// The names of other filters are nobody's business.
 				view.Filters[i].Choices = list.Without(func(d parameters.Dependency) bool {
 					return !slices.ContainsFunc(view.Filters, func(f visitorFilter) bool { return f.Name == d.On })
@@ -121,7 +160,13 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	}
 	closeGaps(shown)
 	if cardID != nil {
-		shown[0].X, shown[0].Width = 0, gridColumns
+		shown[0].X, shown[0].Width, shown[0].TabID = 0, gridColumns, nil
+	}
+	for _, t := range dashboard.Tabs {
+		// One that is empty for them would tell that something was left out.
+		if slices.ContainsFunc(shown, func(c cardBody) bool { return c.TabID != nil && *c.TabID == t.ID }) {
+			view.Tabs = append(view.Tabs, visitorTab{keyFor("tab", *visitor.Link, t.ID), t.Name})
+		}
 	}
 	for _, c := range shown {
 		view.Cards = append(view.Cards, forVisitor(*visitor.Link, c, view.Filters))
@@ -130,16 +175,29 @@ func OpenForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 }
 
 // ListForVisitor is FilterWithList for the visitor of the current user, by the name of the filter. It
-// has to do something on what the link shows.
-func ListForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *string, name string) (parameters.Parameter, []parameters.Parameter, error) {
+// has to do something on what the link shows. It also returns the values that narrow the list: those that were given, and for
+// an embed those that are signed.
+func ListForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *string, name string, given FilterValues) (parameters.Parameter, []parameters.Parameter, parameters.Values, error) {
 	visitor := server.CurrentUser(ctx)
 	view, err := OpenForVisitor(ctx, tx, dashboardID, cardID)
 	if err != nil {
-		return parameters.Parameter{}, nil, err
+		return parameters.Parameter{}, nil, nil, err
 	}
 	filters, err := findFilters(ctx, tx, dashboardID)
 	if err != nil {
-		return parameters.Parameter{}, nil, err
+		return parameters.Parameter{}, nil, nil, err
+	}
+	if signed := visitor.Link.Signed; signed != nil {
+		i := slices.IndexFunc(filters, func(f filter) bool { return f.Name == name })
+		isShown := slices.ContainsFunc(view.Filters, func(f visitorFilter) bool { return f.Name == name })
+		if i < 0 || !isShown || filters[i].Choices == nil || !isNarrowed(filters[i].Choices, filters, signed) {
+			return parameters.Parameter{}, nil, nil, access.ErrNotFound
+		}
+		if given, err = signInto(given, filters, signed); err != nil {
+			return parameters.Parameter{}, nil, nil, err
+		}
+		all := declared(filters)
+		return all[i], all, given.Given(), nil
 	}
 	shown := slices.DeleteFunc(filters, func(f filter) bool {
 		return !slices.ContainsFunc(view.Filters, func(other visitorFilter) bool { return other.Name == f.Name })
@@ -147,9 +205,9 @@ func ListForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 	all := declared(shown)
 	i := slices.IndexFunc(all, func(p parameters.Parameter) bool { return p.Name == name })
 	if i < 0 || all[i].Choices == nil || !visitor.Link.ShowLists {
-		return parameters.Parameter{}, nil, access.ErrNotFound
+		return parameters.Parameter{}, nil, nil, access.ErrNotFound
 	}
-	return all[i], all, nil
+	return all[i], all, given.Given(), nil
 }
 
 // closeGaps moves cards up as far as they go, as the web app does while somebody arranges them.
@@ -158,7 +216,7 @@ func closeGaps(cards []cardBody) {
 	for i := range cards {
 		c, y := &cards[i], 0
 		for _, above := range cards[:i] {
-			if above.X < c.X+c.Width && c.X < above.X+above.Width {
+			if textOf(above.TabID) == textOf(c.TabID) && above.X < c.X+c.Width && c.X < above.X+above.Width {
 				y = max(y, above.Y+above.Height)
 			}
 		}
@@ -189,6 +247,12 @@ func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCa
 	v := visitorCard{Key: visitorKey(link, c.ID), Kind: c.Kind, place: c.place, Title: *c.Title, Filters: []string{}}
 	if c.Body != nil {
 		v.Body = *c.Body
+	}
+	if c.Format != nil {
+		v.Format = *c.Format
+	}
+	if c.TabID != nil {
+		v.Tab = keyFor("tab", link, *c.TabID)
 	}
 	if c.Question == nil {
 		return v

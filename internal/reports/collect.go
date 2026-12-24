@@ -73,7 +73,7 @@ func show(ctx context.Context, tx pgx.Tx, id string) (dashboards.Shown, error) {
 	dashboard, err := dashboards.Show(ctx, tx, user, id)
 	for i, c := range dashboard.Cards {
 		if c.Question != nil && !library.MaySend(user.ID, c.Question.FolderID, c.Question.Owner.ID) {
-			dashboard.Cards[i] = dashboards.ShownCard{ID: c.ID, Hidden: true}
+			dashboard.Cards[i] = dashboards.ShownCard{ID: c.ID, Hidden: true, Tab: c.Tab}
 		}
 	}
 	return dashboard, err
@@ -356,12 +356,18 @@ func (s *Service) collect(r *http.Request, scheduled bool, what content) (*colle
 	c := collection{Service: s, r: r.WithContext(ctx), scheduled: scheduled, what: what, dashboard: dashboard, filters: filters, names: map[string]bool{},
 		collected: collected{dashboardID: dashboard.ID, parts: []part{{}}, origins: []origin{{}}}}
 	c.rows = min(max(rowsOfAll/max(len(dashboard.Cards), 1), minRows), maxRows)
+	tab := ""
 	for _, card := range dashboard.Cards {
+		first := len(c.parts)
 		if err := c.add(card, why[card.ID]); err != nil {
 			if r.Context().Err() != nil {
 				err = context.Cause(r.Context())
 			}
 			return nil, err
+		}
+		if card.Tab != tab {
+			tab = card.Tab
+			c.parts[first].Section.Group = tab
 		}
 	}
 	begin.Missing, begin.Cards = len(c.omissions), len(dashboard.Cards)
@@ -441,7 +447,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 		return nil
 	}
 	if card.Question == nil {
-		c.include(card, "", delivery.Section{Title: card.Title, Text: card.Text}, nil)
+		c.include(card, "", delivery.Section{Title: card.Title, Text: card.Text, Formatted: card.Format == dashboards.Markdown}, nil)
 		return nil
 	}
 	if c.run++; c.run > maxCards {
@@ -451,7 +457,7 @@ func (c *collection) add(card dashboards.ShownCard, refusal string) error {
 	if c.r.Context().Err() != nil {
 		return c.late(card)
 	}
-	table := newTable(card.Question, c.rows)
+	table := newTable(card.Question, c.rows, c.publicOrigin)
 	var file *runs.File
 	if c.what.files {
 		file = runs.NewFile(min(maxFile, maxFiles-c.files))
@@ -562,7 +568,7 @@ func (c *collection) include(card dashboards.ShownCard, connectionID string, sec
 func sizeOf(section delivery.Section) int {
 	size := len(section.Title) + len(section.Text)
 	for _, f := range section.Figures {
-		size += len(f.Name) + len(f.Value) + len(f.Detail)
+		size += len(f.Name) + len(f.Value) + len(f.Detail) + len(f.Look.Address)
 	}
 	if section.Table != nil {
 		for _, column := range section.Table.Columns {
@@ -571,6 +577,11 @@ func sizeOf(section delivery.Section) int {
 		for _, row := range section.Table.Rows {
 			for _, cell := range row {
 				size += len(cell)
+			}
+		}
+		for _, row := range section.Table.Looks {
+			for _, look := range row {
+				size += len(look.Address)
 			}
 		}
 	}
@@ -606,7 +617,8 @@ func (c *collection) valuesFor(card dashboards.ShownCard) dashboards.FilterValue
 	return values
 }
 
-// both gives a result to a table and to a file, which can be nil.
+// both gives a result to a table and to a file, which can be nil. The file has the columns that the table does not
+// hide, because it can go to people who cannot open the question.
 type both struct {
 	table *table
 	file  *runs.File
@@ -616,15 +628,24 @@ type both struct {
 func (b both) About(run timeline.Run) { b.table.About(run) }
 
 func (b both) Columns(ctx context.Context, columns []query.Column) error {
-	if b.file != nil {
-		_ = b.file.Columns(ctx, columns) // It never fails, as below.
+	if err := b.table.Columns(ctx, columns); err != nil || b.file == nil {
+		return err
 	}
-	return b.table.Columns(ctx, columns)
+	return b.file.Columns(ctx, pick(b.table.shown, columns))
 }
 
 func (b both) Row(ctx context.Context, values [][]byte) error {
 	if b.file != nil {
-		_ = b.file.Row(ctx, values)
+		_ = b.file.Row(ctx, pick(b.table.shown, values)) // It never fails.
 	}
 	return b.table.Row(ctx, values)
+}
+
+// pick returns what is at the places of these columns.
+func pick[T any](shown []questions.Shown, all []T) []T {
+	picked := make([]T, len(shown))
+	for i, c := range shown {
+		picked[i] = all[c.Position]
+	}
+	return picked
 }

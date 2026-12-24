@@ -1,7 +1,9 @@
-import { lazy, memo, Suspense } from "react";
+import { lazy, memo, Suspense, useMemo } from "react";
 
 import { Chart } from "../charts/Chart";
 import type { ChartSpec } from "../charts/model";
+import type { TableColumn } from "../api/types";
+import { arrangement, viewOf } from "../results/looks";
 import type { ResultSet } from "../results/resultSet";
 import { LoadingState } from "../ui";
 import styles from "./CardFrame.module.css";
@@ -9,11 +11,27 @@ import { Figures, isFigures } from "./Figures";
 
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
+const noColumns: readonly TableColumn[] = [];
+
+interface CardResultProps {
+  result: ResultSet;
+  spec: ChartSpec | undefined;
+  /** The settings of the table. */
+  columns?: readonly TableColumn[] | undefined;
+  title: string;
+}
+
+/** The settings come anew each time that the dashboard is loaded, most often the same ones. */
+const isSame = (before: CardResultProps, now: CardResultProps) =>
+  before.result === now.result && before.spec === now.spec && before.title === now.title &&
+  (before.columns === now.columns || JSON.stringify(before.columns) === JSON.stringify(now.columns));
+
 /**
  * The rows of a card: as a chart, as large numbers or as a table. Visitors with a public link see the same.
- * It is drawn again only for other rows, and not for each answer of another card.
+ * It is drawn again only for other rows or settings, and not for each answer of another card.
  */
-export const CardResult = memo(function CardResult({ result, spec, title }: { result: ResultSet; spec: ChartSpec | undefined; title: string }) {
+export const CardResult = memo(function CardResult({ result, spec, columns = noColumns, title }: CardResultProps) {
+  const arranged = useMemo(() => arrangement(result.columns, columns), [result.columns, columns]);
   if (spec !== undefined) {
     return (
       <div className={styles.chart}>
@@ -22,14 +40,15 @@ export const CardResult = memo(function CardResult({ result, spec, title }: { re
     );
   }
   // The table has room to say that periods are missing.
-  if (isFigures(result) && result.hasGaps !== true) {
-    return <Figures result={result} />;
+  const view = viewOf(result, arranged);
+  if (isFigures(view) && result.hasGaps !== true) {
+    return <Figures result={view} />;
   }
   return (
     <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>
       <div className={styles.table}>
-        <ResultsTable result={result} label={title} bare />
+        <ResultsTable result={result} label={title} settings={columns} bare />
       </div>
     </Suspense>
   );
-});
+}, isSame);

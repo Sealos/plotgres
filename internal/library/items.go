@@ -100,10 +100,11 @@ func (s *Service) lockForEditing(ctx context.Context, tx pgx.Tx, chosen selectio
 		}
 		chosen[Question] = append(chosen[Question], along...)
 	}
-	// Also those on the dashboards, so that none of them becomes private at the same time.
+	// Also those on the dashboards, and those that they read, so that none of them becomes private at the same time.
 	_, err := tx.Exec(ctx, `
 		SELECT FROM plotgres.questions
 		WHERE id = ANY ($1) OR id IN (SELECT question_id FROM plotgres.cards WHERE dashboard_id = ANY ($2))
+			OR id IN (SELECT source_question_id FROM plotgres.builder_sources WHERE question_id = ANY ($1))
 		ORDER BY id FOR UPDATE`, chosen[Question], chosen[Dashboard])
 	if err != nil {
 		return nil, fmt.Errorf("lock questions: %w", err)
@@ -283,6 +284,12 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) (
 			if err != nil {
 				return fmt.Errorf("move items: %w", err)
 			}
+			if folderID != nil { // What somebody shared and takes back later is not shared by the next import.
+				_, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET was_private = false WHERE "+string(kind)+"_id = ANY ($1)", ids[kind])
+				if err != nil {
+					return fmt.Errorf("remember that imported items were shared: %w", err)
+				}
+			}
 		}
 		// Public links begin to work again, and so do the alerts of others and lists on public dashboards.
 		for _, kind := range []Kind{Dashboard, Question} {
@@ -291,6 +298,9 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) (
 			}
 		}
 		if err := checkPrivacy(ctx, tx, user, ids); err != nil {
+			return err
+		}
+		if err := CheckReaders(ctx, tx, user, ids[Question]...); err != nil {
 			return err
 		}
 		return keepForOthers(ctx, tx, hidden)
@@ -381,7 +391,7 @@ func (s *Service) transfer(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("change the owner of items: %w", err)
 			}
 		}
-		return nil
+		return CheckReaders(ctx, tx, server.CurrentUser(ctx), idsOf(items)[Question]...)
 	})
 	s.answer(w, r, "items transferred", err)
 }
@@ -434,6 +444,8 @@ type staying struct {
 	Alerts  []named `json:"alerts"`
 	// PublicLinks is how many links the dashboards have, whoever made them.
 	PublicLinks int `json:"public_links"`
+	// Embeds is how many of the dashboards other sites show with signed tokens.
+	Embeds int `json:"embeds"`
 }
 
 // findStaying looks for what depends on items that get another owner. The questions that are copied do not.
@@ -452,7 +464,9 @@ func findStaying(ctx context.Context, tx pgx.Tx, user server.User, items []item,
 			return found, fmt.Errorf("find what stays with its maker: %w", err)
 		}
 	}
-	err = tx.QueryRow(ctx, "SELECT count(*) FROM plotgres.share_links WHERE dashboard_id = ANY ($1) AND (expires_at IS NULL OR expires_at > now())", ids[Dashboard]).Scan(&found.PublicLinks)
+	err = tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM plotgres.share_links WHERE dashboard_id = ANY ($1) AND (expires_at IS NULL OR expires_at > now())),
+			(SELECT count(*) FROM plotgres.embeds WHERE dashboard_id = ANY ($1))`, ids[Dashboard]).Scan(&found.PublicLinks, &found.Embeds)
 	if err != nil {
 		return found, fmt.Errorf("count the public links of dashboards: %w", err)
 	}
@@ -460,7 +474,7 @@ func findStaying(ctx context.Context, tx pgx.Tx, user server.User, items []item,
 }
 
 // neededByOwners returns those of the questions that only came along which their owner still needs: for a private
-// dashboard that is not among the items, also one in the archive, for a schedule or for an alert.
+// dashboard or a question that reads it and is not among the items, also one in the archive, for a schedule or for an alert.
 func neededByOwners(ctx context.Context, tx pgx.Tx, items []item) (map[string]bool, error) {
 	along := []string{}
 	for _, i := range items {
@@ -475,7 +489,9 @@ func neededByOwners(ctx context.Context, tx pgx.Tx, items []item) (map[string]bo
 			OR EXISTS (SELECT FROM plotgres.question_schedules t JOIN plotgres.schedules s ON s.id = t.schedule_id
 				WHERE t.question_id = q.id AND s.owner_id = q.owner_id)
 			OR EXISTS (SELECT FROM plotgres.alerts a JOIN plotgres.schedules s ON s.id = a.schedule_id
-				WHERE a.question_id = q.id AND s.owner_id = q.owner_id))`, along, idsOf(items)[Dashboard])
+				WHERE a.question_id = q.id AND s.owner_id = q.owner_id)
+			OR EXISTS (SELECT FROM plotgres.builder_sources b JOIN plotgres.questions r ON r.id = b.question_id
+				WHERE b.source_question_id = q.id AND r.folder_id IS NULL AND r.owner_id = q.owner_id AND r.id <> ALL ($3)))`, along, idsOf(items)[Dashboard], idsOf(items)[Question])
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, fmt.Errorf("find what needs private questions: %w", err)
@@ -514,6 +530,9 @@ func (s *Service) leaveNeeded(ctx context.Context, tx pgx.Tx, items []item, next
 			UPDATE plotgres.dashboards d SET version = version + 1, updated_by = `+EditorOf("d")+` WHERE id IN (SELECT dashboard_id FROM changed)`, i.ID, id, dashboards)
 		if err != nil {
 			return nil, fmt.Errorf("use the copy of a question: %w", err)
+		}
+		if err := CheckReaders(ctx, tx, server.CurrentUser(ctx), id); err != nil {
+			return nil, err
 		}
 		i.ID = id
 		if err := record(ctx, tx, audit.LibraryTransferred, i, audit.Changed("owner", i.owner.Name, next.Name)); err != nil {

@@ -37,7 +37,7 @@ export function parseDashboardDraft(stored: unknown): DashboardDraft | undefined
   }
   const { details, cards, version } = stored as Partial<DashboardDraft>;
   const valid = typeof details?.name === "string" && typeof version === "number" && Array.isArray(cards) &&
-    (details.filters === undefined || Array.isArray(details.filters));
+    (details.filters === undefined || Array.isArray(details.filters)) && (details.tabs === undefined || Array.isArray(details.tabs));
   return valid && cards.every((card: Partial<EditedCard>) => typeof card.key === "string" && typeof card.place === "object")
     ? (stored as DashboardDraft)
     : undefined;
