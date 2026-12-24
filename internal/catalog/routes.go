@@ -332,13 +332,13 @@ func cacheKey(c engine.Connection) string {
 // databaseOf names the database of a connection. Several can lead to the same one, for example with another role. The SQL
 // of sharing.linkedOn compares them in the same way.
 //
-// Behind an SSH tunnel, a host is as that server knows it. Most names mean the same everywhere, and then the tunnel is only
-// another way there. But each machine calls itself localhost.
+// Behind an SSH tunnel, a host is as that server knows it. Most names mean the same everywhere, and localhost is the SSH server.
 func databaseOf(c engine.Connection) string {
-	if tunnel := c.Target.Tunnel; tunnel.Used() && isOneself(c.Target.Host) {
-		return fmt.Sprintf("%q %q %d %q", strings.ToLower(tunnel.Host), strings.ToLower(c.Target.Host), c.Target.Port, c.Target.Database)
+	host := c.Target.Host
+	if tunnel := c.Target.Tunnel; tunnel.Used() && isOneself(host) {
+		host = tunnel.Host
 	}
-	return fmt.Sprintf("%q %d %q", strings.ToLower(c.Target.Host), c.Target.Port, c.Target.Database)
+	return fmt.Sprintf("%q %d %q", strings.ToLower(host), c.Target.Port, c.Target.Database)
 }
 
 func isOneself(host string) bool {

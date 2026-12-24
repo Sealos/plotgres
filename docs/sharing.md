@@ -46,7 +46,7 @@ Many people can look at the same time, so their queries have [small limits](#lim
 - The globe disappears when the last link ends or is withdrawn, or when the question changes. If a link only stands still, for example because an administrator turned public links off, there is no globe, but the details of the table name it.
 - If somebody changes a view in the database, Plotgres notices it after 5 to 10 minutes, or when you press **Read the schema again**.
 - **A stored result counts with the tables that it was made of.** If a view changes, a question with a [schedule](daily-use.md#schedules) still shows what it read before, so these tables keep the globe until the next run.
-- Plotgres does not know where the rows of a table came from. If a job copies `customers` into `report`, a link to `report` marks only `report`. Two connections to the same database share their marks, but only if both have the same host, port and name of the database. If a [foreign table](combine-databases.md) shows a table of another database, the foreign table has the mark, and not the table there.
+- Plotgres does not know where the rows of a table came from. If a job copies `customers` into `report`, a link to `report` marks only `report`. Two connections to the same database share their marks, but only if both have the same host, port and name of the database. If one of them goes through an [SSH tunnel](security.md#ssh-tunnels) and only the host differs, Plotgres cannot tell whether it is the same database, and says so at its tables. If a [foreign table](combine-databases.md) shows a table of another database, the foreign table has the mark, and not the table there.
 
 ## Show it inside of another site
 

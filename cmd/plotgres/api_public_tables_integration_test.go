@@ -17,6 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testssh"
 )
 
 // tablesShop is a database with a view on two tables, and a function that hides what it reads.
@@ -255,6 +256,46 @@ func TestMarksOfAnotherConnectionToTheSameDatabase(t *testing.T) {
 	}
 	a.admin.send("PUT", "/api/sharing", object{"enabled": false}).want(http.StatusOK)
 	explorer.wantMarks("paused, and about a question that they cannot see", second, "")
+}
+
+// A public table must never look private because Plotgres takes one database for two.
+func TestMarksThroughAnSSHTunnel(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.allowLinks()
+	a.createTables()
+	direct, second := a.connection("name", "Direct"), a.connection("name", "Second")
+	id := a.dashboard(cardFor(a.question(direct, "SELECT * FROM orders", "name", "Zebra question")))["id"].(string)
+	a.admin.share(id, object{})
+	explorer := a.person("Explorer", server.RoleEditor)
+	a.grant(second, explorer, access.SQL)
+	host := a.settings["host"].(string)
+	key, signer := testssh.NewKey(t)
+	asks := func(connection, at, through string) {
+		t.Helper()
+		settings := with(a.settings, "name", "Direct", "host", at)
+		if through != "" { // Nothing answers at this port, and nothing has to: what counts is where it leads.
+			settings = with(settings, "ssh_host", through, "ssh_port", 1, "ssh_username", "tunnel", "ssh_key", string(key.Reveal()), "ssh_host_key", testssh.PublicLine(signer.PublicKey()))
+		}
+		a.admin.send("PUT", "/api/connections/"+connection, settings).want(http.StatusOK)
+	}
+	// The one that is asked is direct, and the one with the link goes through a tunnel.
+	for name, test := range map[string]struct{ host, ssh, want string }{
+		"localhost of the same server":     {"localhost", host, "?unavailable"}, // The same database, whose question cannot be looked at here.
+		"localhost of a server elsewhere":  {"127.0.0.1", "bastion", "?connection"},
+		"another name behind the tunnel":   {"db.internal", "bastion", "?connection"},
+		"another database without tunnels": {"db.internal", "", ""},
+	} {
+		asks(direct, test.host, test.ssh)
+		a.admin.wantMarks(name, second, test.want)
+	}
+	asks(direct, "db.internal", "bastion")
+	body := explorer.send("GET", "/api/connections/"+second+"/public-tables", nil).want(http.StatusOK).body
+	if !strings.Contains(body, `"doubt":"connection"`) || strings.Contains(body, "Zebra") || strings.Contains(body, "Direct") {
+		t.Errorf("somebody without access to the other connection gets %s", body)
+	}
+	a.admin.send("PUT", "/api/connections/"+direct, with(a.settings, "port", 1)).want(http.StatusOK)
+	a.admin.wantMarks("another port", second, "")
 }
 
 func TestTablesOfALinkWhoseDashboardBecamePrivate(t *testing.T) {

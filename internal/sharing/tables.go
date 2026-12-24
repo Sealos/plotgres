@@ -167,13 +167,37 @@ func sourcesOf(ctx context.Context, tx pgx.Tx, ids []string, lists []*filterList
 	return sources, nil
 }
 
-// sameDatabase is the condition that the connection o leads to the same database as the connection asked, as catalog.databaseOf
-// compares them.
-const sameDatabase = "lower(o.host) = lower(asked.host) AND o.port = asked.port AND o.database = asked.database" +
-	" AND (lower(o.ssh_host) = lower(asked.ssh_host) OR lower(o.host) !~ '^(localhost|127[.].*|::1)$')"
+// addressOf is the host of a connection. Behind an SSH tunnel, localhost is the SSH server.
+func addressOf(connection string) string {
+	return strings.ReplaceAll("CASE WHEN o.ssh_host <> '' AND lower(o.host) ~ '^(localhost|127[.].*|::1)$' THEN lower(o.ssh_host) ELSE lower(o.host) END", "o.", connection+".")
+}
+
+var (
+	// sameDatabase is the condition that the connection o leads to the same database as the connection asked, as
+	// catalog.databaseOf compares them.
+	sameDatabase = "(" + addressOf("o") + " = " + addressOf("asked") + " AND o.port = asked.port AND o.database = asked.database)"
+	// maybeSameDatabase is that nobody can tell. A tunnel often leads to a server under another name than the direct way, and to
+	// take the two for different ones would make a public table look private.
+	maybeSameDatabase = "(" + addressOf("o") + " <> " + addressOf("asked") + " AND o.port = asked.port AND o.database = asked.database AND (o.ssh_host <> '' OR asked.ssh_host <> ''))"
+	possiblySame      = "(" + sameDatabase + " OR " + maybeSameDatabase + ")"
+)
+
+// uncertainConnections are those of which nobody can tell whether they lead to the database of a connection.
+func uncertainConnections(ctx context.Context, tx pgx.Tx, connectionID string) (map[string]bool, error) {
+	rows, _ := tx.Query(ctx, "SELECT o.id::text FROM plotgres.connections asked JOIN plotgres.connections o ON "+maybeSameDatabase+" WHERE asked.id = $1", connectionID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("find connections that can lead to the same database: %w", err)
+	}
+	uncertain := map[string]bool{}
+	for _, id := range ids {
+		uncertain[id] = true
+	}
+	return uncertain, nil
+}
 
 // linkedOn returns the questions about the database of a connection to which links lead that did not end. Another connection can
-// lead to the same database, for example with another role.
+// lead to the same database, for example with another role. Those of uncertainConnections are there too.
 func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) ([]linkedQuestion, error) {
 	link := `
 		JOIN plotgres.users u ON u.id = l.created_by
@@ -183,7 +207,7 @@ func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) 
 			q.id::text, q.name, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, q.archived_at IS NOT NULL, q.connection_id::text,
 			u.id::text, `+access.ValidLink("$2::boolean")+` AS works, array_agg(DISTINCT l.id::text)
 		FROM plotgres.connections asked
-		JOIN plotgres.connections o ON `+sameDatabase+`
+		JOIN plotgres.connections o ON `+possiblySame+`
 		JOIN plotgres.questions q ON q.connection_id = o.id
 		JOIN plotgres.cards c ON c.question_id = q.id
 		JOIN plotgres.dashboards d ON d.id = c.dashboard_id
@@ -197,7 +221,7 @@ func (s *Service) linkedOn(ctx context.Context, tx pgx.Tx, connectionID string) 
 	if err != nil {
 		return nil, fmt.Errorf("find the public questions of a database: %w", err)
 	}
-	lists, err := findLists(ctx, tx, `EXISTS (SELECT FROM plotgres.connections asked WHERE asked.id = $1 AND `+sameDatabase+`)
+	lists, err := findLists(ctx, tx, `EXISTS (SELECT FROM plotgres.connections asked WHERE asked.id = $1 AND `+possiblySame+`)
 		AND EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id AND l.show_lists)`, connectionID)
 	if err != nil || len(lists) == 0 {
 		return found, err
@@ -370,7 +394,11 @@ func (s *Service) tablesOfConnection(w http.ResponseWriter, r *http.Request) {
 // publicOn finds the places and the tables. The caller has checked the access to the connection.
 func (s *Service) publicOn(r *http.Request, connectionID string) (places []foundPlace, tables []publicTable, err error) {
 	byConnection := map[string]map[string]questions.Source{}
+	var uncertain map[string]bool
 	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+		if uncertain, err = uncertainConnections(r.Context(), tx, connectionID); err != nil {
+			return err
+		}
 		if places, err = s.placesOn(r.Context(), tx, server.CurrentUser(r.Context()), connectionID); err != nil {
 			return err
 		}
@@ -399,13 +427,20 @@ func (s *Service) publicOn(r *http.Request, connectionID string) (places []found
 	}
 	reads := map[string]catalog.Reads{}
 	for connection, sources := range byConnection {
+		if uncertain[connection] {
+			// Its tables can be others with the same names, so they are not looked up.
+			for source := range sources {
+				reads[source] = catalog.Reads{Doubt: catalog.DoubtConnection}
+			}
+			continue
+		}
 		found, err := questions.ReadsOf(r, s.tables, connection, sources, catalog.AnyAge)
 		if err != nil {
 			return nil, nil, err
 		}
 		maps.Copy(reads, found)
 	}
-	isOther := func(p foundPlace) bool { return p.connection != connectionID }
+	isOther := func(p foundPlace) bool { return p.connection != connectionID && !uncertain[p.connection] }
 	isWhole := func(p foundPlace) bool {
 		return slices.ContainsFunc(reads[p.source].Relations, func(t catalog.Relation) bool { return t.Whole })
 	}
