@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
-import { resultFromColumns } from "../results/resultSet";
+import { ResultBuilder, resultFromColumns } from "../results/resultSet";
 import { Chart } from "./Chart";
 import type { ChartSpec } from "./model";
 
@@ -78,6 +78,25 @@ it("names the axis of a series and its form in the legend, and goals in the tabl
     await import("../results/ResultsTable");
   });
   expect(await screen.findByRole("columnheader", { name: /Target/ })).toBeDefined();
+});
+
+it("keeps the place in the table of a chart with a goal while rows arrive", async () => {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(400);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(330);
+  const builder = new ResultBuilder([{ name: "month", type: "date" }, { name: "n", type: "integer" }]);
+  const spec: ChartSpec = { type: "bar", x: "month", series: [{ column: "n" }], goals: [{ label: "Target", value: 45 }] };
+  builder.append([["2026-01-01", "40"]]);
+  const { rerender } = render(<Chart result={builder.snapshot(false, true)} spec={spec} label="Sales" />);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
+    await import("../results/ResultsTable");
+  });
+  const grid = await screen.findByRole("grid");
+  builder.append([["2026-02-01", "50"]]);
+  rerender(<Chart result={builder.snapshot()} spec={spec} label="Sales" />);
+  expect(await screen.findByText("2026-02-01")).toBeDefined();
+  // A table that starts anew is another element.
+  expect(screen.getByRole("grid")).toBe(grid);
 });
 
 it("shades the cells of a pivot table, and those below zero in another colour", async () => {

@@ -1,4 +1,4 @@
-import { headingOf, isNumeric, type ResultSet, type Value } from "../results/resultSet";
+import { headingOf, isNumeric, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Format, FormatSpec } from "./format";
 import { kindOf } from "./kinds";
 import type { ColumnReference, ChartSpec, SeriesChart } from "./model";
@@ -49,7 +49,13 @@ export function haveSameUnits(left: FormatSpec = {}, right: FormatSpec = {}): bo
   return (left.prefix ?? "") === (right.prefix ?? "") && (left.suffix ?? "") === (right.suffix ?? "") && (left.numbers === "percent") === (right.numbers === "percent");
 }
 
-/** The result with a column for each goal that is a number, because a table has no other place for them. */
+/** The columns that withGoals made, by those of the result and the names of the goals. */
+const extended = new WeakMap<readonly ResultColumn[], Map<string, readonly ResultColumn[]>>();
+
+/**
+ * The result with a column for each goal that is a number, because a table has no other place for them. The snapshots of
+ * a result get the same columns, because a table starts anew with others.
+ */
 export function withGoals(result: ResultSet, { type, goals = [] }: Pick<ChartSpec, "type" | "goals">): ResultSet {
   const fixed = kindOf(type).axes ? goals.filter(({ value }) => value !== undefined) : [];
   if (fixed.length === 0) {
@@ -58,8 +64,14 @@ export function withGoals(result: ResultSet, { type, goals = [] }: Pick<ChartSpe
   const { length } = result.columns;
   return {
     ...result,
-    columns: [...result.columns, ...fixed.map(({ label = "" }) => ({ name: label === "" ? "Goal" : label, type: "numeric" }))],
+    columns,
     value: (row, column) => (column < length ? result.value(row, column) : String(fixed[column - length]?.value)),
+  const names = fixed.map(({ label = "" }) => (label === "" ? "Goal" : label));
+  const key = JSON.stringify(names);
+  const known = extended.get(result.columns) ?? new Map<string, readonly ResultColumn[]>();
+  extended.set(result.columns, known);
+  const columns = known.get(key) ?? [...result.columns, ...names.map((name) => ({ name, type: "numeric" }))];
+  known.set(key, columns);
   };
 }
 
