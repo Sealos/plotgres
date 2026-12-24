@@ -14,6 +14,7 @@ You build a question from a table, or write it in SQL, draw the answer as a char
 - [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), or on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md)
 - [Getting started](docs/getting-started.md), from a new installation to a dashboard
 - [Daily use](docs/daily-use.md): questions without SQL, charts, filters, folders, schedules, alerts and reports
+- [Move from Metabase or Redash](docs/import.md): import connections, questions and dashboards
 - [Combine databases](docs/combine-databases.md): tables of several databases in one question
 - [Share a dashboard](docs/sharing.md), also with people who have no account, or inside of another site
 - [Show each customer their own data](docs/embedding.md) in your site, with signed tokens
