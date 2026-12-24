@@ -196,6 +196,7 @@ export function seriesOption(
   averaged: ReadonlySet<string> = new Set(),
 ): ChartOption {
   const { type, x, goals } = chart;
+  const avoid = avoidOthers(height);
   const series = chart.series.filter((item) => !hidden.has(item.key));
   const many = x.length > manyPoints;
   // Fewer ticks in a low card.
@@ -250,7 +251,7 @@ export function seriesOption(
     },
     series: [
       ...series.flatMap((item) => drawSeries(chart, item, colors, many, averaged.has(item.key)).map((drawn) => (item.right ? { ...drawn, yAxisIndex: 1 } : drawn))),
-      ...goals.flatMap((goal, index) => drawGoal(chart, goal, index, colors, width)),
+      ...goals.flatMap((goal, index) => drawGoal(chart, goal, index, colors, width, avoid(index))),
     ],
   };
 }
@@ -307,10 +308,38 @@ export const smallWidth = 280;
 const goalPlaces = ["insideStartTop", "insideEndTop", "insideStartBottom", "insideEndBottom"] as const;
 
 /** A dashed line in the colour of text, with its name. It is no series, so no colour of the palette stands for it. */
-function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartColors, width: number): AnySeries[] {
+function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartColors, width: number, labelLayout: ReturnType<ReturnType<typeof avoidOthers>>): AnySeries[] {
   const { constant, numbers, key, right } = goal;
   const place = goalPlaces[index % goalPlaces.length] ?? "insideStartTop";
   const lineStyle = { color: colors.text, width: 1.5, type: [6, 4] };
+type Rect = Record<"x" | "y" | "width" | "height", number>;
+const meet = (one: Rect, other: Rect) =>
+  one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
+
+/** How far the name of a goal from a column is above its line, and below it. */
+const nameOffsets = { above: -16, below: 5 };
+
+/**
+ * Moves the names of goals from columns that would cover one before them: to the other side of their line, or further away.
+ * Only ECharts knows where they are, and it asks for one after the other, again after each change of size.
+ */
+function avoidOthers(height: number) {
+  const placed: (Rect | undefined)[] = [];
+  return (index: number) => ({ labelRect }: { labelRect: Rect }) => {
+    placed.length = Math.min(placed.length, index);
+    const isAbove = goalPlaces[index % goalPlaces.length]?.endsWith("Top") === true;
+    // Away from the line on its own side is one way, and across the line the other.
+    const away = isAbove ? -1 : 1;
+    const across = -away * (nameOffsets.below - nameOffsets.above);
+    const moves = [0, 1, 2, 3].flatMap((step) => [away * step * labelRect.height, across - away * step * labelRect.height]);
+    const others = placed.filter((rect) => rect !== undefined);
+    const moved = moves.map((dy) => ({ dy, rect: { x: labelRect.x, y: labelRect.y + dy, width: labelRect.width, height: labelRect.height } }));
+    const free = moved.find(({ rect }) => rect.y >= 0 && rect.y + rect.height <= height && !others.some((other) => meet(rect, other))) ?? moved[0];
+    placed[index] = free?.rect ?? labelRect;
+    return { dy: free?.dy ?? 0 };
+  };
+}
+
   const label = {
     show: true,
     color: colors.text,
@@ -338,7 +367,10 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
       },
     ];
   }
-  const first = numbers.findIndex((number) => number !== null);
+  // Those that start together often end apart, so every other name is at the end.
+  const named = place.startsWith("insideStart") ? numbers.findIndex((number) => number !== null) : numbers.findLastIndex((number) => number !== null);
+  // It goes to where there is more room.
+  const isLate = named > (numbers.length - 1) / 2;
   // No line reaches a number without neighbours, so it gets a short one of its own.
   const alone = numbers.flatMap((number, position) => (number !== null && (numbers[position - 1] ?? null) === null && (numbers[position + 1] ?? null) === null ? [[at(position), number]] : []));
   return [
@@ -348,9 +380,11 @@ function drawGoal(chart: SeriesChart, goal: Goal, index: number, colors: ChartCo
       id: `${key} name`,
       type: "scatter",
       symbolSize: 1,
-      itemStyle: { color: colors.text },
-      label: { ...label, position: place.endsWith("Top") ? [2, -16] : [2, 5], align: "left", formatter: () => goal.label },
-      data: first < 0 ? [] : [[at(first), numbers[first] ?? null]],
+      // Otherwise the name is as pale as the dots of a scatter chart.
+      itemStyle: { color: colors.text, opacity: 1 },
+      label: { ...label, position: [isLate ? -2 : 2, place.endsWith("Top") ? nameOffsets.above : nameOffsets.below], align: isLate ? "right" : "left", formatter: () => goal.label },
+      labelLayout,
+      data: named < 0 ? [] : [[at(named), numbers[named] ?? null]],
     },
     ...(alone.length === 0 ? [] : [{ ...base, id: `${key} alone`, type: "scatter" as const, symbol: "rect", symbolSize: [28, 2], itemStyle: { color: colors.text }, data: alone }]),
   ];

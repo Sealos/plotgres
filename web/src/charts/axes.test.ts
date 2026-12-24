@@ -137,6 +137,38 @@ describe("a goal", () => {
     expect(drawn(same, one([{ column: "target", label: "Plan" }])).series.at(-1)?.markLine?.label.formatter()).toBe("Plan: 5");
   });
 
+  describe("from a column", () => {
+    interface Name { data: [number, number][]; label: { align: string; position: [number, number] }; labelLayout: (params: { labelRect: { x: number; y: number; width: number; height: number } }) => { dy: number } }
+    /** The names, on a drawing of 600 by 300 pixels with these goals from 0 to 100. */
+    const namesOf = (goals: Record<string, (string | null)[]>, width = 90) => {
+      const columns = Object.keys(goals);
+      const rows = result({ month: "text", n: "integer", ...Object.fromEntries(columns.map((name) => [name, "integer"])) }, ...["Jan", "Feb", "Mar", "Apr"].map((month, row) => [month, "1", ...columns.map((name) => goals[name]?.[row] ?? null)]));
+      const names = drawn(rows, one(columns.map((column) => ({ column })), { series: [{ column: "n" }] })).series.filter(({ id }) => id.endsWith(" name")) as unknown as Name[];
+      return names.map(({ data: [[place, value] = [0, 0]], label: { align, position: [dx, dy] }, labelLayout }) => {
+        const x = 75 + place * 150 + dx - (align === "right" ? width : 0);
+        const labelRect = { x, y: 300 - value * 3 + dy, width, height: 13 };
+        return { ...labelRect, y: labelRect.y + labelLayout({ labelRect }).dy };
+      });
+    };
+    const areApart = (names: ReturnType<typeof namesOf>) =>
+      names.every((name, index) => name.y >= 0 && name.y + name.height <= 300 && names.slice(index + 1).every((other) =>
+        name.x + name.width <= other.x || other.x + other.width <= name.x || name.y + name.height <= other.y || other.y + other.height <= name.y));
+
+    it("has its name where no other one is, also with equal values", () => {
+      const rising = ["50", "60", "70", "80"];
+      expect(areApart(namesOf({ plan: rising, limit: ["50", "50", "50", "40"] }))).toBe(true);
+      expect(areApart(namesOf({ a: rising, b: rising, c: rising, d: rising }))).toBe(true);
+      // Names as long as they can be, at both ends of the range, and at the only place that all have.
+      expect(areApart(namesOf({ a: rising, b: rising, c: rising, d: rising }, 270))).toBe(true);
+      expect(areApart(namesOf({ a: ["100", "0"], b: ["100", "0"], c: ["100", "0"], d: ["100", "0"] }, 270))).toBe(true);
+      expect(areApart(namesOf({ a: [null, "50"], b: [null, "50"], c: [null, "50"], d: [null, "50"] }))).toBe(true);
+    });
+
+    it("has its name at an end of its line if nothing is in the way", () => {
+      expect(namesOf({ a: ["50", "60", "70", "80"], b: ["50", "60", "70", "80"] })).toMatchObject([{ x: 77, y: 134 }, { x: 433, y: 44 }]);
+    });
+  });
+
   it("has a mark where it is for one place only", () => {
     const rows = result({ month: "text", n: "integer", plan: "integer" }, ["Jan", "1", null], ["Feb", "2", "5"], ["Mar", "3", null]);
     expect(drawn(rows, { type: "bar", x: "month", series: [{ column: "n" }], goals: [{ column: "plan" }] }).series.at(-1)).toMatchObject({ type: "scatter", symbol: "rect", data: [[1, 5]] });
