@@ -283,7 +283,7 @@ Whoever can change a question or a dashboard finds **Versions** in its menu: who
 
 **Restore** saves an earlier version once more, as the newest one. What was there before stays in the list, so you can go back again. The dashboards that show the question, its alerts and its public links then use the restored version. Save or discard your own changes first.
 
-Before you confirm, Plotgres says what this changes besides: what goes or stops, what does not come back, and what people without an account see. Read it: a public link to a single card ends with the card, and going forward again does not bring it back. The same is true for a filter whose value another site signs.
+Before you confirm, Plotgres says what this changes besides: what goes or stops, what does not come back, and who else sees or uses it. Read it: a public link to a single card ends with the card, and going forward again does not bring it back. The same is true for a filter whose value another site signs.
 
 - A card does not come back if its question was deleted or is in the archive, or if you cannot see it. Plotgres says which ones are missing.
 - What you saved while something was in your personal folder stays between you and the administrators, also after you share it or give it to somebody. Others begin with what was there when you shared it.

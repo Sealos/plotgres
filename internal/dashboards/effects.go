@@ -12,6 +12,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/versions"
 )
@@ -111,18 +112,16 @@ func compareAudiences(before, after map[string]*audience, nameOf func(audience) 
 			}
 		}
 		if isPublic {
-			effects.Outside = append(effects.Outside, name+" has a public link. Everybody who has it sees the restored version.")
+			effects.Outside = append(effects.Outside, name+" has a public link. Everybody who has it sees the restored version, except what may not be shown to visitors.")
 		}
 		if empty > 0 {
-			effects.Ends = append(effects.Ends, name+" has a public link that shows nothing after this, because whoever made it sees none of its data.")
+			effects.Ends = append(effects.Ends, name+" has "+plural(empty, "a public link that shows", "%d public links that show")+" nothing after this, because none of its data may be shown there.")
 		}
 		switch {
 		case now.embedShows:
 			effects.Outside = append(effects.Outside, "Another site shows "+lowerFirst(name)+". Its visitors see the restored version, without the cards on which a signed filter does not act.")
-		case old.embedShows && !now.embedded:
-			effects.Ends = append(effects.Ends, "Another site shows "+lowerFirst(name)+". Its visitors see nothing after this, because a signed filter goes. That stays so until somebody chooses the filters there again, also if the filter comes back.")
-		case old.embedShows:
-			effects.Ends = append(effects.Ends, "Another site shows "+lowerFirst(name)+". Its visitors see nothing after this, because the signed filters do not act on any card that they could see.")
+		case old.embedShows && now.embedded: // Otherwise a signed filter went, see endings.
+			effects.Ends = append(effects.Ends, "Another site shows "+lowerFirst(name)+". Its visitors see nothing after this, because no card is left that may be shown to them and on which the signed filters act.")
 		}
 	}
 	return effects
@@ -137,11 +136,20 @@ type uses struct {
 	cardLinks map[string]int
 	// tableLinks counts the questions whose tables link here and set a filter, by filter.
 	tableLinks map[string]int
-	reports    []reportUse
-	audience   map[string]*audience
+	// embedFilters are those that an embed names, also while it does not work, and whether they are signed.
+	embedFilters map[string]bool
+	reports      []reportUse
+	audience     map[string]*audience
 }
 
-type reportUse struct{ name, ownerID, filterID string }
+// reportUse is a report that sets filters. trouble is why it cannot run with them, and filterID which one it is about.
+type reportUse struct {
+	id, name string
+	owner    server.User
+	values   map[string]parameters.Value // by filter
+	filterID string
+	trouble  string
+}
 
 func findUses(ctx context.Context, tx pgx.Tx, id string) (u uses, err error) {
 	if u.content, err = contentOf(ctx, tx, id); err != nil {
@@ -165,23 +173,73 @@ func findUses(ctx context.Context, tx pgx.Tx, id string) (u uses, err error) {
 			return u, fmt.Errorf("find what stands on a dashboard: %w", err)
 		}
 	}
+	u.embedFilters = map[string]bool{}
+	var (
+		filterID string
+		isSigned bool
+	)
 	rows, _ := tx.Query(ctx, `
-		SELECT r.name, s.owner_id::text, f.filter_id::text FROM plotgres.reports r JOIN plotgres.schedules s ON s.id = r.schedule_id
-		JOIN plotgres.report_filters f ON f.report_id = r.schedule_id WHERE r.dashboard_id = $1 ORDER BY lower(r.name), r.schedule_id, f.filter_id`, id)
-	if u.reports, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (r reportUse, err error) {
-		return r, row.Scan(&r.name, &r.ownerID, &r.filterID)
-	}); err != nil {
-		return u, fmt.Errorf("find the reports of a dashboard: %w", err)
+		SELECT f.filter_id::text, f.is_signed FROM plotgres.embed_filters f JOIN plotgres.embeds e ON e.id = f.embed_id
+		WHERE e.dashboard_id = $1 AND f.filter_id IS NOT NULL`, id)
+	if _, err := pgx.ForEachRow(rows, []any{&filterID, &isSigned}, func() error { u.embedFilters[filterID] = isSigned; return nil }); err != nil {
+		return u, fmt.Errorf("find the filters of an embed: %w", err)
+	}
+	if u.reports, err = findReports(ctx, tx, id); err != nil {
+		return u, err
 	}
 	u.audience, err = findAudiences(ctx, tx, []string{id})
 	return u, err
 }
 
-// acts reports whether a filter acts on a card with a question.
-func (u uses) acts(filterID string) bool {
-	return slices.ContainsFunc(u.content.Cards, func(c keptCard) bool {
-		return c.QuestionID != nil && slices.Contains(slices.Collect(maps.Values(c.Feeds)), filterID)
+// findReports returns the reports of a dashboard that set filters, and what keeps them from running with these. The rules
+// are those of the package reports, which looks at the dashboard as the owner of the report sees it.
+func findReports(ctx context.Context, tx pgx.Tx, dashboardID string) ([]reportUse, error) {
+	rows, _ := tx.Query(ctx, `
+		SELECT r.schedule_id::text, r.name, u.id::text, u.role, f.filter_id::text, array_agg(f.value ORDER BY f.position)
+		FROM plotgres.reports r JOIN plotgres.schedules s ON s.id = r.schedule_id JOIN plotgres.users u ON u.id = s.owner_id
+		JOIN plotgres.report_filters f ON f.report_id = r.schedule_id
+		WHERE r.dashboard_id = $1 GROUP BY r.schedule_id, r.name, u.id, u.role, f.filter_id ORDER BY lower(r.name), r.schedule_id, f.filter_id`, dashboardID)
+	var (
+		found    []reportUse
+		next     reportUse
+		filterID string
+		value    []string
+	)
+	_, err := pgx.ForEachRow(rows, []any{&next.id, &next.name, &next.owner.ID, &next.owner.Role, &filterID, &value}, func() error {
+		if len(found) == 0 || found[len(found)-1].id != next.id {
+			next.values = map[string]parameters.Value{}
+			found = append(found, next)
+		}
+		found[len(found)-1].values[filterID] = slices.Clone(value)
+		return nil
 	})
+	if err != nil {
+		return nil, fmt.Errorf("find the reports of a dashboard: %w", err)
+	}
+	seen := map[string]Shown{}
+	for i := range found {
+		use := &found[i]
+		shown, ok := seen[use.owner.ID]
+		if !ok {
+			if shown, err = Show(ctx, tx, use.owner, dashboardID); err != nil && !errors.Is(err, access.ErrNotFound) {
+				return nil, err
+			}
+			seen[use.owner.ID] = shown
+		}
+		for _, filterID := range slices.Sorted(maps.Keys(use.values)) {
+			at := slices.IndexFunc(shown.Filters, func(f ShownFilter) bool { return f.ID == filterID })
+			switch {
+			case at < 0:
+				use.filterID, use.trouble = filterID, "acts on no card that its owner can see after this"
+			case shown.Filters[at].Check(use.values[filterID]) != nil:
+				use.filterID, use.trouble = filterID, "does not take its value after this"
+			default:
+				continue
+			}
+			break
+		}
+	}
+	return found, nil
 }
 
 // endings says what a restore ends, in words for people. What the person may not know of has no name in them.
@@ -190,15 +248,18 @@ func (r *restoring) endings(user server.User, before, after uses) versions.Effec
 	end := func(format string, args ...any) { effects.Ends = append(effects.Ends, fmt.Sprintf(format, args...)) }
 
 	var cards []string
-	hidden, hiddenLinks := 0, 0
+	// Those without a name, by why they have none.
+	nameless := map[cardStatus]struct{ cards, links int }{}
+	gone := 0
 	for _, c := range r.now.Cards {
 		if slices.ContainsFunc(after.content.Cards, func(other keptCard) bool { return other.ID == c.ID }) {
 			continue
 		}
+		gone++
 		links := before.cardLinks[c.ID]
 		if c.Status != statusReady {
-			hidden++
-			hiddenLinks += links
+			count := nameless[c.Status]
+			nameless[c.Status] = struct{ cards, links int }{count.cards + 1, count.links + links}
 			continue
 		}
 		name := nameOfText(c)
@@ -208,15 +269,25 @@ func (r *restoring) endings(user server.User, before, after uses) versions.Effec
 				plural(links, "The public link", "The %d public links"), name, plural(links, "ends", "end"), plural(links, "Its address does not work again", "Their addresses do not work again"))
 		}
 	}
-	if hiddenLinks > 0 {
-		end("%s to cards whose question you cannot see %s, because the version does not have those cards. %s, also if the cards come back.",
-			plural(hiddenLinks, "A public link", "%d public links"), plural(hiddenLinks, "ends", "end"), plural(hiddenLinks, "Its address does not work again", "Their addresses do not work again"))
+	for _, why := range []struct {
+		status  cardStatus
+		of, all string
+	}{
+		{statusNoAccess, "whose question you cannot see", "whose questions you cannot see"},
+		{statusQuestionArchived, "whose question is in the archive", "whose questions are in the archive"},
+		{statusQuestionDeleted, "whose question was deleted", "whose questions were deleted"},
+	} {
+		count := nameless[why.status]
+		if count.cards > 0 {
+			cards = append(cards, plural(count.cards, "one "+why.of, "%d "+why.all))
+		}
+		if count.links > 0 {
+			end("%s to cards %s %s, because the version does not have those cards. %s, also if the cards come back.", plural(count.links, "A public link", "%d public links"),
+				why.all, plural(count.links, "ends", "end"), plural(count.links, "Its address does not work again", "Their addresses do not work again"))
+		}
 	}
-	if hidden > 0 {
-		cards = append(cards, plural(hidden, "one whose question you cannot see", "%d whose questions you cannot see"))
-	}
-	if len(cards) > 0 {
-		end("%s: %s.", plural(len(cards)+max(hidden-1, 0), "This card goes", "These cards go"), strings.Join(cards, ", "))
+	if gone > 0 {
+		end("%s: %s.", plural(gone, "This card goes", "These cards go"), strings.Join(cards, ", "))
 	}
 	for _, t := range before.content.Tabs {
 		if !slices.ContainsFunc(after.content.Tabs, func(other tab) bool { return other.ID == t.ID }) {
@@ -224,7 +295,7 @@ func (r *restoring) endings(user server.User, before, after uses) versions.Effec
 		}
 	}
 
-	secretFilters := 0
+	secretFilters, tables := 0, []string{}
 	nameOf := func(filterID string) string {
 		if at := slices.IndexFunc(r.now.Filters, func(f filterBody) bool { return f.ID == filterID }); at >= 0 {
 			return "the filter " + r.now.Filters[at].title()
@@ -233,7 +304,11 @@ func (r *restoring) endings(user server.User, before, after uses) versions.Effec
 	}
 	for _, f := range before.content.Filters {
 		isKnown := slices.ContainsFunc(r.now.Filters, func(known filterBody) bool { return known.ID == f.ID })
-		_, stays := withID(after.content.Filters, f.ID)
+		next, stays := withID(after.content.Filters, f.ID)
+		// No value of a row is a period.
+		if links := before.tableLinks[f.ID]; links > 0 && (!stays || f.Type != parameters.Period && next.Type == parameters.Period) {
+			tables = append(tables, fmt.Sprintf("%s %s. That does not work after this, until somebody chooses another filter.", plural(links, "The table of 1 question links here and sets", "The tables of %d questions link here and set"), nameOf(f.ID)))
+		}
 		switch {
 		case stays && isKnown && r.secret[f.ID]:
 			// The version has it, so it was not removed.
@@ -247,22 +322,43 @@ func (r *restoring) endings(user server.User, before, after uses) versions.Effec
 		default:
 			end("The filter %s goes, because the version does not have it.", f.title())
 		}
-		if links := before.tableLinks[f.ID]; !stays && links > 0 {
-			end("%s here and set %s. That link does not work after this, until somebody chooses another filter.", plural(links, "The table of 1 question links", "The tables of %d questions link"), nameOf(f.ID))
-		}
 	}
 	if secretFilters > 0 {
 		end("%s, because no card is left on which %s.", plural(secretFilters, "A filter that you cannot see goes", "%d filters that you cannot see go"), plural(secretFilters, "it acts", "they act"))
 	}
-	for _, use := range before.reports {
-		if !before.acts(use.filterID) || after.acts(use.filterID) {
+	effects.Ends = append(effects.Ends, tables...)
+	for i, use := range before.reports {
+		now := after.reports[i] // A restore changes none of them.
+		if use.trouble != "" || now.trouble == "" {
 			continue
 		}
 		name := "A report of somebody else"
-		if use.ownerID == user.ID || user.Role == server.RoleAdministrator {
+		if use.owner.ID == user.ID || user.Role == server.RoleAdministrator {
 			name = "The report " + use.name
 		}
-		end("%s stops, because it uses %s, which does not act on any card after this.", name, nameOf(use.filterID))
+		end("%s stops, because %s %s.", name, nameOf(now.filterID), now.trouble)
+	}
+	var open []string
+	losesSigned := false
+	for _, f := range before.content.Filters {
+		isSigned, isNamed := before.embedFilters[f.ID]
+		if _, stays := after.embedFilters[f.ID]; !isNamed || stays {
+			continue
+		}
+		losesSigned = losesSigned || isSigned
+		if !isSigned && !slices.Contains(open, nameOf(f.ID)) {
+			open = append(open, nameOf(f.ID))
+		}
+	}
+	const again = " That stays so until somebody chooses the filters there again, also if the filter comes back."
+	shows := slices.ContainsFunc(slices.Collect(maps.Values(before.audience)), func(a *audience) bool { return a.embedShows })
+	switch {
+	case losesSigned && shows:
+		end("Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes." + again)
+	case losesSigned:
+		end("Another site is set up to show this dashboard, and shows nothing at the moment. It can show nothing after this either, because a signed filter goes." + again)
+	case len(open) > 0:
+		end("Visitors of another site cannot change %s after this."+again, strings.Join(open, " and "))
 	}
 	outside := compareAudiences(before.audience, after.audience, func(audience) string { return "This dashboard" })
 	effects.Ends, effects.Outside = append(effects.Ends, outside.Ends...), outside.Outside
@@ -338,8 +434,34 @@ func WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, questionID 
 				effects.Ends = append(effects.Ends, sentence)
 			}
 		}
-		return effects, nil
+		others, err := findOthers(ctx, tx, questionID, len(readers))
+		effects.Outside = append(effects.Outside, others...)
+		return effects, err
 	}, nil
+}
+
+// findOthers says what else uses the result of a question by the names of its columns. Nobody knows before it runs whether
+// they are still there. It counts all, whoever may see them.
+func findOthers(ctx context.Context, tx pgx.Tx, questionID string, readers int) (said []string, err error) {
+	var alerts, lists int
+	err = tx.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM plotgres.alerts WHERE question_id = $1), (SELECT count(*) FROM plotgres.choice_lists WHERE list_question_id = $1)`, questionID).Scan(&alerts, &lists)
+	if err != nil {
+		return nil, fmt.Errorf("find what uses a question: %w", err)
+	}
+	for _, use := range []struct {
+		count        int
+		one, several string
+	}{
+		{readers, "1 question reads", "%d questions read"},
+		{alerts, "1 alert checks", "%d alerts check"},
+		{lists, "1 list of values comes from", "%d lists of values come from"},
+	} {
+		if use.count > 0 {
+			said = append(said, plural(use.count, use.one, use.several)+" the result of this question, and "+plural(use.count, "stops", "stop")+" if the version does not have the same columns.")
+		}
+	}
+	return said, nil
 }
 
 // cardFeed is a filter that gives a parameter of a question its value on a card. fits is whether it can.

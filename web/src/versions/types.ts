@@ -19,7 +19,7 @@ export interface RestoreEffects {
   left_out: readonly string[];
   /** What goes, or stops to work. */
   ends: readonly string[];
-  /** What people without an account see of it. */
+  /** Who else sees or uses it, such as people without an account. */
   outside: readonly string[];
 }
 

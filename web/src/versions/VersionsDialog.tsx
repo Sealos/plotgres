@@ -192,7 +192,12 @@ function Versions<Content, Saved extends Restored>({ path, kind, blocked, warnin
         confirmLabel={isUnknown && error !== undefined ? "Try again" : "Restore"}
         pending={pending || (isUnknown && error === undefined)}
         error={error}
-        onCancel={() => { latest.current = undefined; setRestoring(undefined); }}
+        onCancel={() => {
+          if (!pending) { // What is being saved cannot be called off, and its answer must not meet another question.
+            latest.current = undefined;
+            setRestoring(undefined);
+          }
+        }}
         onConfirm={() => {
           if (restoring !== undefined) {
             void (isUnknown ? start(restoring.version, restoring.now) : restore(restoring.version.version, restoring.now.version));

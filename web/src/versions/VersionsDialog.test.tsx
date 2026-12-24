@@ -104,7 +104,7 @@ it("restores a version, and loads the list again", async () => {
   // Nobody confirms what they could not read.
   const dialog = within(screen.getByRole("alertdialog"));
   press("Restore");
-  expect(requests.some(({ body }) => !("preview" in ((body ?? { preview: 1 }))))).toBe(false);
+  expect(requests.filter(({ route }) => route.startsWith("POST")).map(({ body }) => body)).toEqual([{ version: 3, preview: true }]);
   expect(await dialog.findByText("The public link to the card Zebra ends.")).toBeDefined();
   expect(dialog.getByText("This goes or stops:")).toBeDefined();
   expect(dialog.getByText("A card that you cannot see.")).toBeDefined();

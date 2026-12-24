@@ -105,7 +105,7 @@ type Effects struct {
 	LeftOut []string `json:"left_out"`
 	// Ends is what goes, or stops to work.
 	Ends []string `json:"ends"`
-	// Outside is what people without an account see of it.
+	// Outside is who else sees or uses it, such as people without an account.
 	Outside []string `json:"outside"`
 }
 

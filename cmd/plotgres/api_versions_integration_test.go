@@ -761,7 +761,7 @@ func TestARestoreSaysWhichLinksEnd(t *testing.T) {
 	}
 	link.open().want(http.StatusOK)
 	const want = "The public link to the card Zebra ends, because the version does not have that card. Its address does not work again, also if the card comes back.\n" +
-		"2 public links to cards whose question you cannot see end, because the version does not have those cards. Their addresses do not work again, also if the cards come back.\n" +
+		"2 public links to cards whose questions you cannot see end, because the version does not have those cards. Their addresses do not work again, also if the cards come back.\n" +
 		"These cards go: Zebra, one whose question you cannot see.\nThe tab Later goes."
 	if got := said(preview.decode(), "ends"); got != want || strings.Contains(preview.body, "Okapi") {
 		t.Errorf("the editor reads\n%s", preview.body)
@@ -809,9 +809,9 @@ func TestARestoreSaysWhichFiltersGo(t *testing.T) {
 		restored := who.restoreVersion(path, 1, 3).want(http.StatusOK).decode()
 		want := "This card goes: New.\n" +
 			"The filter Customer goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
-			"The table of 1 question links here and set the filter Customer. That link does not work after this, until somebody chooses another filter.\n" +
 			"The filter City goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
-			map[bool]string{true: "The report Weekly", false: "A report of somebody else"}[who == p.admin] + " stops, because it uses the filter Customer, which does not act on any card after this.\n" +
+			"The table of 1 question links here and sets the filter Customer. That does not work after this, until somebody chooses another filter.\n" +
+			map[bool]string{true: "The report Weekly", false: "A report of somebody else"}[who == p.admin] + " stops, because the filter Customer acts on no card that its owner can see after this.\n" +
 			"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes. That stays so until somebody chooses the filters there again, also if the filter comes back."
 		if got := said(restored, "ends"); got != want {
 			t.Errorf("%s: it says\n%s", lost, got)
@@ -823,6 +823,45 @@ func TestARestoreSaysWhichFiltersGo(t *testing.T) {
 			t.Errorf("%s: %d filters stayed", lost, n)
 		}
 		p.ada().open().gone("its signed filter went")
+	}
+}
+
+// A report runs with the access of its owner, and an embed keeps its filters while it does not work.
+func TestARestoreLooksAtReportsAndEmbedsAsTheyWork(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, withMail((&testsmtp.Server{}).Start(t)))
+	path := "/api/dashboards/" + p.board
+	owner := p.api.sql(p.orders, "Reporter")
+	saved := cardsOf(p.admin.send("GET", path, nil).want(http.StatusOK).decode())
+	secret := p.api.question(p.people, customerRows, "parameters", textParameters("customer", "city"))
+	put := func(version int, cards ...object) {
+		t.Helper()
+		p.admin.send("PUT", path, object{"name": "Items", "version": version, "cards": cards}).want(http.StatusOK)
+	}
+	hidden := with(cardFor(secret), "title", "Okapi", "y", 4, "mappings", p.mappings)
+	put(1, with(keep(saved[0]), "mappings", feeds("city", "city")), hidden)
+	stored := cardsOf(p.admin.send("GET", path, nil).decode())
+	put(2, with(keep(saved[0]), "mappings", p.mappings), keep(stored[1]))
+	// Two values of one filter are one report.
+	owner.report(p.board, weekly("name", "Mine", "filters", object{"customer": []string{"ada"}, "city": []string{"Oslo"}}))
+	// The filter still acts on the other card, which the owner of the report cannot see.
+	const want = "%s stops, because the filter Customer acts on no card that its owner can see after this."
+	if got := said(p.admin.restoreVersion(path, 2, 3).want(http.StatusOK).decode(), "ends"); !strings.Contains(got, fmt.Sprintf(want, "The report Mine")) || strings.Count(got, "report") != 1 {
+		t.Errorf("about the report it says\n%s", got)
+	}
+	p.admin.restoreVersion(path, 3, 4).want(http.StatusOK)
+
+	// Without the filters, while the dashboard is private and the embed shows nothing.
+	board := p.admin.send("POST", "/api/dashboards", object{"name": "Later", "cards": []any{}}).want(http.StatusCreated).id()
+	path = "/api/dashboards/" + board
+	made := p.admin.send("PUT", path, object{"name": "Later", "version": 1, "filters": p.filters, "cards": []object{with(cardFor(p.question), "title", "Zebra", "mappings", p.mappings)}}).want(http.StatusOK).decode()
+	ids := known(made)
+	p.admin.send("PUT", path+"/embed", object{"signed": []any{ids[0]}, "open": []any{ids[1]}}).want(http.StatusOK)
+	p.admin.send("POST", "/api/library/archive", these(ref("question", p.question))).want(http.StatusNoContent)
+	p.admin.send("POST", "/api/library/move", moveTo(library.Personal, ref("dashboard", board))).want(http.StatusNoContent)
+	got := said(p.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode(), "ends")
+	if !strings.Contains(got, "This card goes: one whose question is in the archive.") || !strings.Contains(got, "It can show nothing after this either, because a signed filter goes.") {
+		t.Errorf("it says\n%s", got)
 	}
 }
 
@@ -844,11 +883,11 @@ func TestARestoreSaysThatAHiddenFilterGoes(t *testing.T) {
 // What people outside see changes with a question too, and so does what filters of dashboards do.
 func TestARestoredQuestionSaysWhoSeesIt(t *testing.T) {
 	t.Parallel()
-	p := newPortal(t, publicLinksOn)
+	p := newPortal(t, publicLinksOn, withMail((&testsmtp.Server{}).Start(t)))
 	path := "/api/questions/" + p.question
 	link, _ := p.editor.share(p.board, object{})
 	p.admin.send("PUT", path, questionOn(p.orders, customerRows, "name", "Renamed", "parameters", textParameters("customer", "city"), "version", 1)).want(http.StatusOK)
-	const public = "The dashboard Items has a public link. Everybody who has it sees the restored version."
+	const public = "The dashboard Items has a public link. Everybody who has it sees the restored version, except what may not be shown to visitors."
 	restored := p.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode()
 	if got := said(restored, "outside"); got != public+"\nAnother site shows the dashboard Items. Its visitors see the restored version, without the cards on which a signed filter does not act." || said(restored, "ends") != "" {
 		t.Errorf("it says %s, and ends %s", got, said(restored, "ends"))
@@ -857,12 +896,19 @@ func TestARestoredQuestionSaysWhoSeesIt(t *testing.T) {
 	p.admin.send("PUT", path, questionOn(p.orders, customerRows, "name", "Items", "parameters", textParameters("customer", "city"), "version", 4)).want(http.StatusOK)
 	restored = p.admin.restoreVersion(path, 4, 5).want(http.StatusOK).decode()
 	const stops = "A card on the dashboard Items stops, because a filter there sets the parameter %s, which the version does not have, or has with another type."
-	if got := said(restored, "ends"); got != "Another site shows the dashboard Items. Its visitors see nothing after this, because the signed filters do not act on any card that they could see.\n"+
+	if got := said(restored, "ends"); got != "Another site shows the dashboard Items. Its visitors see nothing after this, because no card is left that may be shown to them and on which the signed filters act.\n"+
 		fmt.Sprintf(stops, "city")+"\n"+fmt.Sprintf(stops, "customer") || said(restored, "outside") != public {
 		t.Errorf("it ends %s, outside %s", got, said(restored, "outside"))
 	}
 	p.ada().open().gone("nothing is filtered")
 	link.open().want(http.StatusOK)
+
+	// What takes its result by the names of columns can stop, whoever made it.
+	p.admin.send("POST", path+"/alerts", returnsRows).want(http.StatusCreated)
+	p.api.question(p.orders, "SELECT {{item}}::text", "parameters", []object{parameter("item", "text", "choices", object{"from": "question", "question_id": p.question})})
+	if got := said(p.api.sql(p.orders, "Colleague").restoreVersion(path, 5, 6).want(http.StatusOK).decode(), "outside"); !strings.Contains(got, "1 alert checks the result of this question, and stops if the version does not have the same columns.\n1 list of values comes from the result") {
+		t.Errorf("it says\n%s", got)
+	}
 }
 
 // Going back changes what visitors of another site see, and never whose rows. They get no versions themselves.

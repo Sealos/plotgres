@@ -304,7 +304,7 @@ Each has its number as `version`, `saved_at`, `saved_by` with `id` and `name`, o
 
 - `left_out`: what could not come back, such as a list of values whose question is gone, or a card that the user cannot see.
 - `ends`: what goes or stops, such as cards, tabs and filters that the version does not have, public links to a single card that goes, reports that use such a filter, and embeds that show nothing afterwards.
-- `outside`: what people without an account see of it, through public links and embeds.
+- `outside`: who else sees or uses it: people without an account, through public links and embeds, and for a question also what reads its result.
 
 With `"preview": true` it changes nothing, and answers only with these three lists. What stops a restore stops its preview with the same error.
 
