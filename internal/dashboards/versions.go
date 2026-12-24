@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -33,6 +34,11 @@ type content struct {
 type keptCard struct {
 	card
 	Feeds feeds `json:"feeds,omitempty"`
+}
+
+// saysTheSame reports whether a card had the same title, text and filters. The place does not count.
+func (c keptCard) saysTheSame(other keptCard) bool {
+	return c.Title == other.Title && textOf(c.Body) == textOf(other.Body) && reflect.DeepEqual(c.Format, other.Format) && maps.Equal(c.Feeds, other.Feeds)
 }
 
 // contentOf reads a dashboard as it is.
@@ -266,6 +272,10 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 		// LeftOut says what did not come back, in words for people.
 		LeftOut []string `json:"left_out"`
 	}{}
+	var (
+		again *restoring
+		sent  []cardInput
+	)
 	id, err := access.PathID(r, "id")
 	number := 0
 	if err == nil {
@@ -276,14 +286,14 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			if err := lockVersion(ctx, tx, id, given.Version); err != nil {
 				return "", err
 			}
-			restoring, err := startRestoring(ctx, tx, id, number)
-			if err != nil {
+			var err error
+			if again, err = startRestoring(ctx, tx, id, number); err != nil {
 				return "", err
 			}
-			if *in, err = restoring.input(); err != nil {
+			if *in, err = again.input(); err != nil {
 				return "", err
 			}
-			answer.LeftOut, in.restores = restoring.leftOut, &number
+			sent, in.restores = in.Cards, &number
 			if err := in.validate(); err != nil {
 				return "", err
 			}
@@ -294,6 +304,8 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, fmt.Errorf("restore a version: %w", err))
 		return
 	}
+	again.compare(sent, answer.body)
+	answer.LeftOut = again.leftOut
 	server.WriteJSON(w, http.StatusOK, answer)
 }
 
@@ -302,6 +314,8 @@ type restoring struct {
 	then versionContent
 	now  body
 	used parametersOf
+	// differs has the cards whose title, text or filters were others than now, also if the user may not see them.
+	differs map[string]bool
 	// lists has the filters whose list is the same as now, also if the user may not see where it comes from.
 	lists map[string]bool
 	// leftOut is what cannot come back.
@@ -326,17 +340,22 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 	if err != nil {
 		return nil, err
 	}
-	filters, err := findFilters(ctx, tx, id)
+	present, err := contentOf(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
+	differs := map[string]bool{}
+	for _, old := range c.Cards {
+		at := slices.IndexFunc(present.Cards, func(other keptCard) bool { return other.ID == old.ID })
+		differs[old.ID] = at >= 0 && !old.saysTheSame(present.Cards[at])
+	}
 	lists := map[string]bool{}
 	for _, f := range c.Filters {
-		present, ok := withID(filters, f.ID)
-		lists[f.ID] = ok && reflect.DeepEqual(present.Choices, f.Choices)
+		now, ok := withID(present.Filters, f.ID)
+		lists[f.ID] = ok && reflect.DeepEqual(now.Choices, f.Choices)
 	}
 	now, err := open(ctx, tx, user, id)
-	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), lists: lists, leftOut: []string{}}, err
+	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, leftOut: []string{}}, err
 }
 
 func (r *restoring) leave(format string, args ...any) {
@@ -391,9 +410,13 @@ func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) 
 		next.ID = &now.ID
 		// Such a card is only moved. It also has another question if its first one stayed with somebody else.
 		if then.Status != statusReady || now.Status != statusReady {
+			if r.differs[then.ID] {
+				r.leave("The title and the filters of a card that you cannot see, or could not see then.")
+			}
 			return next, true, nil
 		}
 		if then.Question != nil && now.Question.ID != then.Question.ID {
+			r.leave("What the card %s showed, with its title and its filters, because it has another question now.", nameOfCard(now.Title, now.Question.Name))
 			return next, true, nil
 		}
 		next.Title, next.Body, next.Format = then.Title, then.Body, then.Format
@@ -441,16 +464,49 @@ func (r *restoring) mappings(then versionCard, now *cardBody) ([]mapping, error)
 			return nil, err
 		}
 		if f.checkParameter(then.Question.Name, declared, m.Parameter) != nil {
-			name := textOf(then.Title)
-			if name == "" {
-				name = then.Question.Name
-			}
-			r.leave("The filter %s of the card %s, because its question changed.", f.title(), name)
+			r.leave("The filter %s of the card %s, because its question changed.", f.title(), nameOfCard(then.Title, then.Question.Name))
 			continue
 		}
 		fitting = append(fitting, m)
 	}
 	return fitting, nil
+}
+
+// nameOfCard is what people know a card by.
+func nameOfCard(title *string, question string) string {
+	if name := textOf(title); name != "" {
+		return name
+	}
+	return question
+}
+
+// compare looks for filters that cards should have had back and do not have. A filter that meanwhile acts only on cards
+// which the user cannot see is a secret from them, so saving ignores what they send about it.
+func (r *restoring) compare(sent []cardInput, saved body) {
+	for _, card := range sent {
+		if card.Mappings == nil {
+			continue
+		}
+		id := card.ID
+		if id == nil {
+			id = card.keptID
+		}
+		at := slices.IndexFunc(saved.Cards, func(c cardBody) bool { return c.ID == *id })
+		for _, m := range *card.Mappings {
+			if at >= 0 && slices.Contains(saved.Cards[at].Mappings, m) {
+				continue
+			}
+			title := m.Filter
+			if i := slices.IndexFunc(r.then.Filters, func(f filterBody) bool { return f.Name == m.Filter }); i >= 0 {
+				title = r.then.Filters[i].title()
+			}
+			name := textOf(card.Title)
+			if name == "" && at >= 0 && saved.Cards[at].Question != nil {
+				name = saved.Cards[at].Question.Name
+			}
+			r.leave("The filter %s of the card %s, because it acts on other cards that you cannot see.", title, name)
+		}
+	}
 }
 
 // has reports whether a card has a filter of this type for a parameter now.

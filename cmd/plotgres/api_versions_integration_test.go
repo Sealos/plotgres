@@ -527,6 +527,64 @@ func TestARestoredFilterIsLocked(t *testing.T) {
 	a.admin.restoreVersion(path, 1, 2).want(http.StatusOK)
 }
 
+// Whatever is not restored is said, also about a card that stays and a filter that became a secret.
+func TestWhatARestoredCardDoesNotGetBack(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	shop, secret := a.connection(), a.connection("name", "Secret")
+	editor := a.sql(shop, "Editor")
+	cards := []object{}
+	for i, connection := range []string{shop, secret} {
+		question := a.question(connection, "SELECT {{city}}::text", "name", "Asks", "parameters", []object{parameter("city", "text")})
+		cards = append(cards, with(cardFor(question), "title", "Zebra", "y", 4*i, "mappings", feeds("city", "city")))
+	}
+	first := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{filter("city", "text", "label", "City")}, "cards": cards}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + first["id"].(string)
+	saved := cardsOf(first)
+	// The filter only acts on the hidden card then, whose title is another one.
+	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "cards": []object{with(keep(saved[0]), "mappings", feeds()), with(keep(saved[1]), "title", "Okapi")}}).want(http.StatusOK)
+	restored := editor.restoreVersion(path, 1, 2).want(http.StatusOK).decode()
+	if got := fmt.Sprint(restored["left_out"]); got != "[The title and the filters of a card that you cannot see, or could not see then. The filter City of the card Zebra, because it acts on other cards that you cannot see.]" {
+		t.Errorf("left out %s", got)
+	}
+	if left := a.admin.restoreVersion(path, 1, 3).want(http.StatusOK).decode()["left_out"]; fmt.Sprint(left) != "[]" {
+		t.Errorf("an administrator did not get %v", left)
+	}
+	// Now it is as it was, so an editor misses nothing.
+	if left := editor.restoreVersion(path, 1, 4).want(http.StatusOK).decode()["left_out"]; fmt.Sprint(left) != "[]" {
+		t.Errorf("the same card did not get %v", left)
+	}
+}
+
+// Tabs, and cards that are still there, become again what they were.
+func TestTabsOfEarlierVersions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	text := func(tab, format string, y int) object {
+		return object{"kind": "text", "tab": tab, "body": "*a*", "format": format, "x": 0, "y": y, "width": 6, "height": 2}
+	}
+	first := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "tabs": []object{{"name": "One"}, {"name": "Two"}}, "cards": []object{text("One", "plain", 0), text("Two", "markdown", 0)}}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + first["id"].(string)
+	saved, tabs := cardsOf(first), first["tabs"].([]any)
+	all, _ := a.admin.versions(path + "/versions")
+	before := encoded(t, all[0]["content"])
+	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "tabs": []object{{"id": tabs[1].(object)["id"], "name": "One"}, {"id": tabs[0].(object)["id"], "name": "Two"}, {"name": "Three"}},
+		"cards": []object{with(keep(saved[0]), "tab", "Three", "format", "markdown"), with(keep(saved[1]), "tab", "Two")}}).want(http.StatusOK)
+	a.admin.restoreVersion(path, 1, 2).want(http.StatusOK)
+	a.admin.send("PUT", path, object{"name": "Board", "version": 3, "tabs": []any{}, "cards": []object{keep(saved[0]), with(keep(saved[1]), "y", 4)}}).want(http.StatusOK)
+	a.admin.restoreVersion(path, 1, 4).want(http.StatusOK)
+	all, _ = a.admin.versions(path + "/versions")
+	for _, i := range []int{0, 2} {
+		if got := encoded(t, all[i]["content"]); got != before {
+			t.Errorf("version %v is\n%s, and it was\n%s", all[i]["version"], got, before)
+		}
+	}
+	a.admin.restoreVersion(path, 4, 5).want(http.StatusOK)
+	if got := a.admin.send("GET", path, nil).want(http.StatusOK).decode(); len(got["tabs"].([]any)) != 0 || cardsOf(got)[0]["tab_id"] != nil {
+		t.Errorf("without tabs it is %v", got)
+	}
+}
+
 // A list comes back only for whoever may know where it comes from.
 func TestListsOfEarlierVersionsOfADashboard(t *testing.T) {
 	t.Parallel()
