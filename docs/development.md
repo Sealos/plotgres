@@ -25,6 +25,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
 | `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
+| `make benchmark` | Measures what Plotgres needs, beside its last release or beside other products. See [benchmarks](benchmarks.md) |
 | `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
 | `make site` | Builds the public website. See [Website](#website) |
 | `make site-check` | Builds the website and checks its links, anchors, examples and settings, and that it loads nothing from other hosts. Needs Docker Compose for its examples |
@@ -616,6 +617,7 @@ GitHub locks the files of a release when it is published, and [recommends](https
 | 6 | `publish` signs the images and gives them their versions, also `latest`. **From here on, the version is public as an image** | Run the failed jobs again. The version of an image is set last, so one that has it is complete and stays |
 | 7 | `publish-chart` signs and publishes the chart to `oci://ghcr.io/sealos/charts/plotgres`. `publish-image-sizes` writes the sizes of the images into the draft | Run the failed jobs again |
 | 8 | `publish-release` checks the tag and the files again, and publishes the draft | Run the failed job again. The release is still a draft, and complete |
+| 9 | `start-benchmark` starts the [benchmark](benchmarks.md#the-runs) for the tag. No release waits for it | Nothing is missing. `gh workflow run benchmark.yml --ref v1.2.3` starts it by hand |
 
 "Run the failed jobs again" is **Re-run failed jobs** on the page of the run. It works for 30 days, and as long as the archives of the run are kept. After that, or if in doubt, `gh workflow run ci.yml --ref v1.2.3` starts from step 2. What is already published stays as it is.
 
