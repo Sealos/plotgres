@@ -507,3 +507,75 @@ func lockVersion(ctx context.Context, tx pgx.Tx, id string, expected int) error 
 	}
 	return nil
 }
+
+// PlacedCard is a card of a dashboard that is described completely. ID is that of the card that it already is, or empty.
+type PlacedCard struct {
+	ID string
+	CardDraft
+}
+
+// Put saves a complete dashboard within a larger change, for the person of the request. id is empty for a new one. The one
+// with an id must still have this version, and keeps its folder, its owner and its tags, and a filter or a tab that has the name of an earlier one stays the same.
+// Every card needs a place. It returns the version, and the identifiers of the cards in their order.
+func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft, cards []PlacedCard) (saved Summary, cardIDs []string, err error) {
+	filters := slices.Clone(d.Filters)
+	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, FolderID: d.FolderID, Tags: &d.Tags, tabs: make([]tab, len(d.Tabs))}
+	for i, name := range d.Tabs {
+		in.tabs[i].Name = strings.TrimSpace(name)
+	}
+	in.Tabs = &in.tabs
+	for _, c := range cards {
+		next := cardInput{Kind: textCard, Title: &c.Title, Body: c.Text, Format: c.Format}
+		if next.Tab, err = in.knownTab(c.Tab); err != nil {
+			return Summary{}, nil, err
+		}
+		if c.QuestionID != nil {
+			next.Kind, next.QuestionID, next.Mappings = questionCard, c.QuestionID, mappingsOf(c.Parameters)
+		}
+		if c.ID != "" {
+			next.ID, next.QuestionID = &c.ID, nil // A card keeps its question.
+		}
+		if c.Size.Place == nil {
+			return Summary{}, nil, errors.New("a card has no place")
+		}
+		next.place = *c.Size.Place
+		in.Cards = append(in.Cards, next)
+	}
+	for _, page := range in.pages() {
+		compact(page, func(*place) bool { return false })
+	}
+	write := insert
+	if id != "" {
+		in.Tags = nil
+		if err := lockVersion(ctx, tx, id, version); err != nil {
+			return Summary{}, nil, err
+		}
+		before, err := findFilters(ctx, tx, id)
+		if err != nil {
+			return Summary{}, nil, err
+		}
+		for _, f := range before {
+			in.KnownFilters = append(in.KnownFilters, f.ID)
+			if i := slices.IndexFunc(filters, func(next filter) bool { return next.Name == f.Name }); i >= 0 {
+				filters[i].ID = f.ID
+			}
+		}
+		tabs, err := findTabs(ctx, tx, id)
+		if err != nil {
+			return Summary{}, nil, err
+		}
+		for _, before := range tabs {
+			if i := slices.IndexFunc(in.tabs, func(next tab) bool { return next.Name == before.Name }); i >= 0 {
+				in.tabs[i].ID = before.ID
+			}
+		}
+		write = func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
+			return id, replace(ctx, tx, id, in)
+		}
+	}
+	if err := in.validate(); err != nil {
+		return Summary{}, nil, err
+	}
+	b, cardIDs, err := put(ctx, tx, id == "", in, write)
+	return b.Summary, cardIDs, err
+}

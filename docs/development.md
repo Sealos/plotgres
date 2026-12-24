@@ -24,6 +24,7 @@ This starts PostgreSQL, the server and the web app. Open http://localhost:5173. 
 | `make e2e-up` | Runs Plotgres with sample data and accounts. See [end-to-end tests](#end-to-end-tests) |
 | `make e2e` | Runs the browser tests in a new environment |
 | `make smoke-test` | Builds the container image and tests it against a fresh PostgreSQL |
+| `make import-examples` | Tests the [import](#import-from-other-products) with a real Metabase and Redash |
 | `make quick-start` | Follows the [installation](installation.md) and the [first steps](getting-started.md) with the released image, see [below](#the-guides-on-a-clean-machine) |
 | `make benchmark` | Measures what Plotgres needs, beside its last release or beside other products. See [benchmarks](benchmarks.md) |
 | `make programs VERSION=v1.2.3` | Builds the [archives of a release](#programs-without-docker) into `bin/programs` |
@@ -92,6 +93,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/sharing` | Public links, and dashboards inside of other sites: the settings, links, keys and embeds, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
+| `internal/importing` | Import from Metabase and Redash: a reader for each, and the plan that both share |
 | `internal/foreign` | Combining databases: the SQL for `postgres_fdw` and its check |
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
@@ -124,6 +126,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/groups` | The list of the groups of both kinds, and their pages |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
+| `web/src/importing` | The page for an import, with its report |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/alerts` | The list of alerts, the form for one, and its history |
 | `web/src/reports` | The list of reports, the form for one with its preview, and its history |
@@ -249,6 +252,22 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - **An embed is a link with `Signed`.** [ADR 40](adr/0040-signed-embedding.md) has the reasons. What asks only whether `User.Link` is there holds for both. What differs is in `internal/sharing/embed_*.go` and `internal/dashboards/embed.go`.
 - A signed value decides whose rows somebody sees. Whatever gives values to a question goes through `CardQuery.SignedParameters`, and `given.needed` in `internal/runs` names the parameters that must not get lost. If SQL gets another way to leave a part out, `parameters.Template.Drops` has to know it. What is kept for visitors uses `User.Principal`, which has the signed values. `api_embedding_integration_test.go` has a test for each attack: add new ones there.
 - What `web/src/shared` imports gets into the page for visitors. The build fails if that is the router, the session, the shell or the editor.
+
+## Import from other products
+
+[ADR 41](adr/0041-import-from-other-products.md) has the reasons.
+
+- `metabase*.go` and `redash*.go` in `internal/importing` read a product and make a `found`, which knows neither. `plan.go` compares it with what is here, and `write.go` carries out the plan. Only `source.go` opens a connection.
+- **When Plotgres learns something**, such as another chart or tabs, change the function that converts it, and remove its note. What was imported before is updated with the next import, because its hash is another one.
+- Say with `approximate` what is different, and with `skip` what would give other numbers without an error.
+- What a plan has must be the same each time that it is made, or the import refuses. So never let the order of a map decide something.
+- `testdata` has answers of real installations, with only the fields that Plotgres reads. The tests replay them, also in `cmd/plotgres/api_import_integration_test.go`. If a reader asks for something new, record them again:
+
+```sh
+make import-examples
+```
+
+This starts Metabase, Redash and a sample database, fills them through their APIs, reads them, runs every question that was converted, and writes `testdata`. It needs 4 GB of memory and a few minutes, and is not a part of CI. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
 
 ## The public API
 

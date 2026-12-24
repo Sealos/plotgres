@@ -284,6 +284,12 @@ func (s *Service) moveItems(r *http.Request, in together, chosenFolder string) (
 			if err != nil {
 				return fmt.Errorf("move items: %w", err)
 			}
+			if folderID != nil { // What somebody shared and takes back later is not shared by the next import.
+				_, err := tx.Exec(ctx, "UPDATE plotgres.imported_items SET was_private = false WHERE "+string(kind)+"_id = ANY ($1)", ids[kind])
+				if err != nil {
+					return fmt.Errorf("remember that imported items were shared: %w", err)
+				}
+			}
 		}
 		// Public links begin to work again, and so do the alerts of others and lists on public dashboards.
 		for _, kind := range []Kind{Dashboard, Question} {

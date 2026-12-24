@@ -217,6 +217,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
             result={rows}
             label={title}
             chart={draft.chart}
+            columns={draft.columns}
             onChange={(chart) => { change({ chart, showAs: "chart" }); }}
           />
         )}

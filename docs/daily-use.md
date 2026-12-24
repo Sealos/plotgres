@@ -326,7 +326,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | Map | [Places](#maps) as points, lines or areas |
 | Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
 
-The table button above a chart shows the rows behind it.
+The table button above a chart shows the rows behind it, with the [settings of the table](#tables). A column that is hidden there stays hidden, also if the chart draws it.
 
 - **Bars lie** if they compare one number for things with names, such as categories. Then every name and every exact value has room. They stand for dates, for several series, and if you set the ends or the titles of the axes, or a goal.
 - **A period that is not over yet** has a dashed line or a pale bar, and is named: “593 so far in Dec 2026, which is not over yet. Nov 2026: 812”. It begins and ends in the time zone of the connection. Plotgres knows the periods of the builder. In SQL it takes dates for periods if all are the start of a month, for example, and follow each other.

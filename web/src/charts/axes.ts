@@ -66,11 +66,18 @@ export function withGoals(result: ResultSet, { type, goals = [] }: Pick<ChartSpe
     return result;
   }
   const { length } = result.columns;
-  const names = fixed.map(({ label = "" }) => (label === "" ? "Goal" : label));
-  const key = JSON.stringify(names);
+  const labels = fixed.map(({ label = "" }) => (label === "" ? "Goal" : label));
+  const key = JSON.stringify(labels);
   const known = extended.get(result.columns) ?? new Map<string, readonly ResultColumn[]>();
   extended.set(result.columns, known);
-  const columns = known.get(key) ?? [...result.columns, ...names.map((name) => ({ name, type: "numeric" }))];
+  const columns = known.get(key) ?? labels.reduce<readonly ResultColumn[]>((all, title) => {
+    // The settings of the table go by the name, so those of a column must not be for a goal that is called the same.
+    let name = title;
+    while (all.some((column) => column.name === name)) {
+      name += " (goal)";
+    }
+    return [...all, { name, title, type: "numeric" }];
+  }, result.columns);
   known.set(key, columns);
   return {
     ...result,

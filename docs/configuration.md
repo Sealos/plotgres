@@ -249,7 +249,7 @@ The address must not have a path. Plotgres cannot run below a path such as `http
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) that administrators enter have to follow it.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) that administrators enter have to follow it.
 
 Two kinds of addresses are special:
 

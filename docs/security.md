@@ -511,6 +511,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
 - **Messages to Slack** go only to Slack's own hosts, over TLS with a checked certificate and without following redirects. Values in them cannot mention anyone or make links. Whoever is in the channel can read them, also without an account in Plotgres.
 - **Messages to Microsoft Teams and webhooks** go only to the addresses that administrators enter, over TLS with a checked certificate and without following redirects. They follow the same [rules for addresses](configuration.md#allowed-hosts) as connections, checked at each request against what the name leads to then. An error never says what a receiver answered, only its status, so an address cannot be used to read something inside your network. Messages to webhooks are [signed](webhooks.md#check-the-signature).
+- **An import** from [Metabase or Redash](import.md) is only for administrators. It follows the [allowed hosts](configuration.md#allowed-hosts) and no redirects, reads and changes nothing there, and never stores the key. What it brings is private at first, and a new connection has no password and is only for administrators.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
 
 ## Update from version 0.1.0

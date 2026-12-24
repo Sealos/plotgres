@@ -751,45 +751,7 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 			if err != nil {
 				return err
 			}
-			user := server.CurrentUser(ctx)
-			// The lock keeps the connection from being deleted until the end.
-			if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", in.ConnectionID); err != nil {
-				return err
-			}
-			if err := access.Require(ctx, tx, user, in.ConnectionID, in.Kind.Editing()); err != nil {
-				return err
-			}
-			if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
-				return err
-			}
-			readsAnother, err := checkNested(ctx, tx, id, in)
-			if err != nil {
-				return err
-			}
-			savedID, err := write(ctx, tx, in)
-			if err != nil {
-				return err
-			}
-			if err := checkLinks(ctx, tx, savedID, in.Visualization.Columns); err != nil {
-				return err
-			}
-			if err := writeParts(ctx, tx, savedID, in); err != nil {
-				return err
-			}
-			if in.Tags != nil {
-				if err := library.WriteTags(ctx, tx, library.Question, savedID, id == "", *in.Tags, in.KnownTags); err != nil {
-					return err
-				}
-			}
-			if readsAnother {
-				if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
-					return err
-				}
-			}
-			if err := recordPublicChange(ctx, tx, savedID, in.Name); err != nil {
-				return err
-			}
-			saved, level, err = Open(ctx, tx, user, savedID)
+			saved, level, err = put(ctx, tx, id, in, write)
 			return err
 		})
 		return saved, err
@@ -799,6 +761,50 @@ func (s *Service) store(r *http.Request, id string, in input, event string,
 	}
 	s.info(r, event, saved.ID)
 	return saved.For(level), nil
+}
+
+// put writes a valid question in a transaction, after the user was checked. id is empty for a new one.
+func put(ctx context.Context, tx pgx.Tx, id string, in input,
+	write func(ctx context.Context, tx pgx.Tx, in input) (id string, err error)) (Question, access.Level, error) {
+	user := server.CurrentUser(ctx)
+	// The lock keeps the connection from being deleted until the end.
+	if _, err := tx.Exec(ctx, "SELECT FROM plotgres.connections WHERE id = $1 FOR KEY SHARE", in.ConnectionID); err != nil {
+		return Question{}, access.None, err
+	}
+	if err := access.Require(ctx, tx, user, in.ConnectionID, in.Kind.Editing()); err != nil {
+		return Question{}, access.None, err
+	}
+	if err := checkLists(ctx, tx, id, in.Parameters); err != nil {
+		return Question{}, access.None, err
+	}
+	readsAnother, err := checkNested(ctx, tx, id, in)
+	if err != nil {
+		return Question{}, access.None, err
+	}
+	savedID, err := write(ctx, tx, in)
+	if err != nil {
+		return Question{}, access.None, err
+	}
+	if err := checkLinks(ctx, tx, savedID, in.Visualization.Columns); err != nil {
+		return Question{}, access.None, err
+	}
+	if err := writeParts(ctx, tx, savedID, in); err != nil {
+		return Question{}, access.None, err
+	}
+	if in.Tags != nil {
+		if err := library.WriteTags(ctx, tx, library.Question, savedID, id == "", *in.Tags, in.KnownTags); err != nil {
+			return Question{}, access.None, err
+		}
+	}
+	if readsAnother {
+		if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
+			return Question{}, access.None, err
+		}
+	}
+	if err := recordPublicChange(ctx, tx, savedID, in.Name); err != nil {
+		return Question{}, access.None, err
+	}
+	return Open(ctx, tx, user, savedID)
 }
 
 // checkLists makes sure that whoever gives a parameter the result of another question as its list may

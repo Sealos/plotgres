@@ -36,6 +36,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Embed** | A dashboard that another site shows to its visitors, each with the filter values that the site signed for them. |
 | **Access token** | A secret with which a program uses the API. It belongs to a person, or is a **service token**, which belongs to the instance and is nobody. |
 | **Scope** | Something that an access token may be used for. |
+| **Source** of an import | An installation of Metabase or Redash from which something was imported. |
 | **Execution** | One run of a query. The history is a list of executions. |
 | **Schedule** | When a job runs, and the user whose access it has: its **owner**. |
 | **Job** | Work that Plotgres does on a schedule: it runs a question to store its result, checks an alert, or sends a report. |
@@ -145,6 +146,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
 | `choice_values` | list_id, position, value, label |
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
+| `import_sources` | product, instance (what the installation calls itself, or its address), address, last_imported_at |
+| `imported_items` | source_id, kind (`connection`, `question`, `dashboard` or `card`), external_id, connection_id, question_id, dashboard_id or card_id (null once it was deleted), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `embed_origins` | origin, position. The sites that may show public links and embeds |
 | `embeds` | dashboard_id, created_by. One for each dashboard that other sites can show with signed tokens |
@@ -264,6 +267,7 @@ The effective access level of a user on a connection is the grant if there is on
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |
+| Import from Metabase or Redash | administrator |
 | Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
 
 Further rules:

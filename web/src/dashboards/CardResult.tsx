@@ -17,7 +17,7 @@ const noColumns: readonly TableColumn[] = [];
 export function CardResult({ result, spec, columns = noColumns, title }: {
   result: ResultSet;
   spec: ChartSpec | undefined;
-  /** The settings of the table. */
+  /** The settings of the table, also of the one behind a chart. Visitors get none for a chart. */
   columns?: readonly TableColumn[] | undefined;
   title: string;
 }) {
@@ -25,7 +25,7 @@ export function CardResult({ result, spec, columns = noColumns, title }: {
   if (spec !== undefined) {
     return (
       <div className={styles.chart}>
-        <Chart result={result} spec={spec} label={title} />
+        <Chart result={result} spec={spec} label={title} columns={columns} />
       </div>
     );
   }

@@ -9,7 +9,6 @@ These are the limits that you will notice first.
 - **A click on a chart** does not lead further ([#109](https://github.com/Sealos/plotgres/issues/109)).
 - **Without SQL**, you can calculate only with numbers, not with dates, and a question can only start from another one that was built too.
 - **Embedding** shows the same to everybody who has the link. It cannot show each of your customers their own rows ([#39](https://github.com/Sealos/plotgres/issues/39)).
-- **Nothing is imported** from Metabase or Redash ([#42](https://github.com/Sealos/plotgres/issues/42)).
 
 ## Planned
 

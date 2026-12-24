@@ -117,6 +117,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   library_shared: (target) => `Shared ${target ?? ""}, which was private`,
   library_made_private: (target) => `Moved ${target ?? ""} to their personal folder`,
   library_transferred: (target) => `Gave ${target ?? ""} to another owner`,
+  library_imported: () => "Imported questions and dashboards from another product",
   folder_deleted: (target) => `Deleted the folder ${target ?? ""}`,
   tag_renamed: () => "Renamed a tag",
 };
@@ -201,7 +202,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {

@@ -577,16 +577,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		if err := s.setSecrets(&c, in); err != nil {
 			return err
 		}
-		if err := s.write(ctx, tx, c, &created, "INSERT INTO plotgres.connections ("+writtenColumns+") VALUES ("+placeholders+")"); err != nil {
-			return err
-		}
-		everyone := string(created.DefaultAccess)
-		changes := []audit.Change{{Field: "default_access", New: &everyone}}
-		if created.AllowServerPrograms {
-			allowed := strconv.FormatBool(true)
-			changes = append(changes, audit.Change{Field: "allow_server_programs", New: &allowed})
-		}
-		return recordEvent(ctx, tx, audit.ConnectionCreated, created, changes...)
+		var err error
+		created, err = s.insert(ctx, tx, c)
+		return err
 	})
 	if err != nil {
 		s.fail(w, r, fmt.Errorf("create connection: %w", err))
