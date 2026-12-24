@@ -26,11 +26,26 @@ type audience struct {
 	// links has the public links that work, by who made them and for which card, and whether they show something. They count
 	// while public links are turned off too, because they work again afterwards.
 	links map[visit]bool
+	// counts has how many links there are of each kind.
+	counts map[visit]int
+	// fixed has the filters that visitors of each kind of link see, and whether they cannot change them.
+	fixed map[seenFilter]bool
+	// blocked are the cards that show nothing to such visitors, because they need a value that nobody can choose there.
+	blocked map[string]bool
 	// embedded is whether another site can show the dashboard, and embedShows whether its visitors see something.
 	embedded, embedShows bool
 }
 
-type visit struct{ maker, card string }
+type visit struct {
+	maker, card string
+	showLists   bool
+}
+
+// seenFilter is a filter by its identifier, because its name can change.
+type seenFilter struct {
+	visit
+	filterID string
+}
 
 // findAudiences returns those of dashboards that have a public link or an embed, and are neither private nor in the archive.
 func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[string]*audience, error) {
@@ -39,31 +54,62 @@ func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[s
 	rows, _ := tx.Query(ctx, `
 		SELECT d.id::text, d.name FROM plotgres.dashboards d WHERE d.id = ANY ($1::uuid[]) AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
 			AND (EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) OR EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id))`, dashboardIDs)
-	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error { found[id] = &audience{name: name, links: map[visit]bool{}}; return nil }); err != nil {
+	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		found[id] = &audience{name: name, links: map[visit]bool{}, counts: map[visit]int{}, fixed: map[seenFilter]bool{}, blocked: map[string]bool{}}
+		return nil
+	}); err != nil {
 		return nil, fmt.Errorf("find who sees dashboards from outside: %w", err)
 	}
-	shows := func(dashboardID, maker string, card *string, signed *server.Signed) (bool, error) {
-		_, err := OpenForVisitor(server.WithVisitor(ctx, server.User{ID: maker}, server.Link{Signed: signed}), tx, dashboardID, card)
+	look := func(dashboardID, maker string, card *string, link server.Link) (VisitorView, bool, error) {
+		view, err := OpenForVisitor(server.WithVisitor(ctx, server.User{ID: maker}, link), tx, dashboardID, card)
 		if errors.Is(err, access.ErrLinkGone) || errors.Is(err, access.ErrNotFound) {
-			return false, nil
+			return view, false, nil
 		}
-		return err == nil, err
+		return view, err == nil, err
 	}
 	for id, a := range found {
 		rows, _ := tx.Query(ctx, `
-			SELECT DISTINCT l.created_by::text, coalesce(l.card_id::text, '') FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
-			WHERE l.dashboard_id = $1 AND `+access.ValidLink("true"), id)
-		visits, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (v visit, err error) { return v, row.Scan(&v.maker, &v.card) })
+			SELECT l.created_by::text, coalesce(l.card_id::text, ''), l.show_lists, count(*) FROM plotgres.share_links l JOIN plotgres.users u ON u.id = l.created_by
+			WHERE l.dashboard_id = $1 AND `+access.ValidLink("true")+` GROUP BY 1, 2, 3`, id)
+		var (
+			found visit
+			count int
+		)
+		_, err := pgx.ForEachRow(rows, []any{&found.maker, &found.card, &found.showLists, &count}, func() error { a.counts[found] = count; return nil })
 		if err != nil {
 			return nil, fmt.Errorf("find the public links of a dashboard: %w", err)
 		}
-		for _, v := range visits {
+		blocked := map[string][]BlockedCard{} // by the maker of a link
+		filters, err := findFilters(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		for v := range a.counts {
 			var card *string
 			if v.card != "" {
 				card = &v.card
 			}
-			if a.links[v], err = shows(id, v.maker, card, nil); err != nil {
+			view, shows, err := look(id, v.maker, card, server.Link{ShowLists: v.showLists})
+			if err != nil {
 				return nil, err
+			}
+			if a.links[v] = shows; !shows {
+				continue
+			}
+			for _, f := range view.Filters {
+				if at := slices.IndexFunc(filters, func(other filter) bool { return other.Name == f.Name }); at >= 0 {
+					a.fixed[seenFilter{v, filters[at].ID}] = f.Fixed
+				}
+			}
+			if _, known := blocked[v.maker]; !known {
+				if _, blocked[v.maker], err = FixedForVisitors(ctx, tx, server.User{ID: v.maker}, id); err != nil {
+					return nil, err
+				}
+			}
+			for _, b := range blocked[v.maker] {
+				if (v.card == "" || v.card == b.CardID) && (!v.showLists || b.WithLists) {
+					a.blocked[b.CardID] = true
+				}
 			}
 		}
 		var (
@@ -86,7 +132,7 @@ func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[s
 			for _, filterID := range isSigned {
 				signed.Values[filterID] = nil // Which value it has does not matter for what is shown.
 			}
-			if a.embedShows, err = shows(id, maker, nil, signed); err != nil {
+			if _, a.embedShows, err = look(id, maker, nil, server.Link{Signed: signed}); err != nil {
 				return nil, err
 			}
 		}
@@ -108,11 +154,14 @@ func compareAudiences(before, after map[string]*audience, nameOf func(audience) 
 		for v, shows := range now.links {
 			isPublic = isPublic || shows
 			if old.links[v] && !shows {
-				empty++
+				empty += now.counts[v]
 			}
 		}
 		if isPublic {
 			effects.Outside = append(effects.Outside, name+" has a public link. Everybody who has it sees the restored version, except what may not be shown to visitors.")
+		}
+		if isPublic {
+			effects.Outside = append(effects.Outside, compareChoices(*old, *now, lowerFirst(name))...)
 		}
 		if empty > 0 {
 			effects.Ends = append(effects.Ends, name+" has "+plural(empty, "a public link that shows", "%d public links that show")+" nothing after this, because none of its data may be shown there.")
@@ -125,6 +174,37 @@ func compareAudiences(before, after map[string]*audience, nameOf func(audience) 
 		}
 	}
 	return effects
+}
+
+// compareChoices says what visitors of public links can choose less or more than before. The names of filters are not there,
+// because whoever reads this may not know of all of them.
+func compareChoices(before, after audience, dashboard string) (said []string) {
+	// Links that show lists and others can be about the same filter.
+	fixed, free, blocked := map[string]bool{}, map[string]bool{}, 0
+	for seen, isFixed := range after.fixed {
+		wasFixed := before.fixed[seen]
+		if isFixed && !wasFixed {
+			fixed[seen.filterID] = true
+		}
+		if !isFixed && wasFixed {
+			free[seen.filterID] = true
+		}
+	}
+	for id := range after.blocked {
+		if !before.blocked[id] {
+			blocked++
+		}
+	}
+	if len(fixed) > 0 {
+		said = append(said, fmt.Sprintf("Visitors with a public link to %s cannot change %s after this, because the link does not show which values are allowed.", dashboard, plural(len(fixed), "1 filter", "%d filters")))
+	}
+	if len(free) > 0 {
+		said = append(said, fmt.Sprintf("Visitors with a public link to %s can change %s after this that they cannot change now.", dashboard, plural(len(free), "1 filter", "%d filters")))
+	}
+	if blocked > 0 {
+		said = append(said, fmt.Sprintf("Visitors with a public link to %s see no data on %s after this, because a value is needed that they cannot choose.", dashboard, plural(blocked, "1 card", "%d cards")))
+	}
+	return said
 }
 
 func lowerFirst(text string) string { return strings.ToLower(text[:1]) + text[1:] }
@@ -142,7 +222,7 @@ type uses struct {
 	audience     map[string]*audience
 }
 
-// reportUse is a report that sets filters. trouble is why it cannot run with them, and filterID which one it is about.
+// reportUse is a report that sets filters. trouble is why it cannot run with them, and filterID which one it is about, if it is about one.
 type reportUse struct {
 	id, name string
 	owner    server.User
@@ -151,24 +231,34 @@ type reportUse struct {
 	trouble  string
 }
 
-func findUses(ctx context.Context, tx pgx.Tx, id string) (u uses, err error) {
+// mayKnow is SQL for whether a user, whose identifier is $2, may know that a question or a dashboard exists: nobody learns of a
+// private one of somebody else. $3 is whether they are an administrator.
+func mayKnow(alias string) string {
+	return "(" + alias + ".folder_id IS NOT NULL OR " + library.OwnerOf(alias) + " = $2 OR $3)"
+}
+
+func isAdministrator(user server.User) bool { return user.Role == server.RoleAdministrator }
+
+func findUses(ctx context.Context, tx pgx.Tx, user server.User, id string) (u uses, err error) {
 	if u.content, err = contentOf(ctx, tx, id); err != nil {
 		return u, err
 	}
 	for _, counted := range []struct {
 		into *map[string]int
 		sql  string
+		args []any
 	}{
-		{&u.cardLinks, "SELECT card_id::text, count(*) FROM plotgres.share_links WHERE dashboard_id = $1 AND card_id IS NOT NULL AND (expires_at IS NULL OR expires_at > now()) GROUP BY card_id"},
+		{&u.cardLinks, "SELECT card_id::text, count(*) FROM plotgres.share_links WHERE dashboard_id = $1 AND card_id IS NOT NULL AND (expires_at IS NULL OR expires_at > now()) GROUP BY card_id", []any{id}},
 		{&u.tableLinks, `SELECT l.filter_id::text, count(DISTINCT l.question_id) FROM plotgres.visualization_column_filters l
-			JOIN plotgres.dashboard_filters f ON f.id = l.filter_id WHERE f.dashboard_id = $1 GROUP BY l.filter_id`},
+			JOIN plotgres.dashboard_filters f ON f.id = l.filter_id JOIN plotgres.questions q ON q.id = l.question_id
+			WHERE f.dashboard_id = $1 AND ` + mayKnow("q") + ` GROUP BY l.filter_id`, []any{id, user.ID, isAdministrator(user)}},
 	} {
 		*counted.into = map[string]int{}
 		var (
 			key   string
 			count int
 		)
-		rows, _ := tx.Query(ctx, counted.sql, id)
+		rows, _ := tx.Query(ctx, counted.sql, counted.args...)
 		if _, err := pgx.ForEachRow(rows, []any{&key, &count}, func() error { (*counted.into)[key] = count; return nil }); err != nil {
 			return u, fmt.Errorf("find what stands on a dashboard: %w", err)
 		}
@@ -184,21 +274,22 @@ func findUses(ctx context.Context, tx pgx.Tx, id string) (u uses, err error) {
 	if _, err := pgx.ForEachRow(rows, []any{&filterID, &isSigned}, func() error { u.embedFilters[filterID] = isSigned; return nil }); err != nil {
 		return u, fmt.Errorf("find the filters of an embed: %w", err)
 	}
-	if u.reports, err = findReports(ctx, tx, id); err != nil {
+	if u.reports, err = findReports(ctx, tx, user, id); err != nil {
 		return u, err
 	}
 	u.audience, err = findAudiences(ctx, tx, []string{id})
 	return u, err
 }
 
-// findReports returns the reports of a dashboard that set filters, and what keeps them from running with these. The rules
-// are those of the package reports, which looks at the dashboard as the owner of the report sees it.
-func findReports(ctx context.Context, tx pgx.Tx, dashboardID string) ([]reportUse, error) {
+// findReports returns the reports of a dashboard that a user may know of, which are their own, or all for an administrator, and
+// what keeps them from running. The rules are those of the package reports, which looks at the dashboard as the owner of the report
+// sees it.
+func findReports(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string) ([]reportUse, error) {
 	rows, _ := tx.Query(ctx, `
-		SELECT r.schedule_id::text, r.name, u.id::text, u.role, f.filter_id::text, array_agg(f.value ORDER BY f.position)
+		SELECT r.schedule_id::text, r.name, u.id::text, u.role, coalesce(f.filter_id::text, ''), array_remove(array_agg(f.value ORDER BY f.position), NULL)
 		FROM plotgres.reports r JOIN plotgres.schedules s ON s.id = r.schedule_id JOIN plotgres.users u ON u.id = s.owner_id
-		JOIN plotgres.report_filters f ON f.report_id = r.schedule_id
-		WHERE r.dashboard_id = $1 GROUP BY r.schedule_id, r.name, u.id, u.role, f.filter_id ORDER BY lower(r.name), r.schedule_id, f.filter_id`, dashboardID)
+		LEFT JOIN plotgres.report_filters f ON f.report_id = r.schedule_id
+		WHERE r.dashboard_id = $1 AND (u.id = $2 OR $3) GROUP BY r.schedule_id, r.name, u.id, u.role, f.filter_id ORDER BY lower(r.name), r.schedule_id, f.filter_id`, dashboardID, user.ID, isAdministrator(user))
 	var (
 		found    []reportUse
 		next     reportUse
@@ -210,7 +301,9 @@ func findReports(ctx context.Context, tx pgx.Tx, dashboardID string) ([]reportUs
 			next.values = map[string]parameters.Value{}
 			found = append(found, next)
 		}
-		found[len(found)-1].values[filterID] = slices.Clone(value)
+		if filterID != "" {
+			found[len(found)-1].values[filterID] = slices.Clone(value)
+		}
 		return nil
 	})
 	if err != nil {
@@ -238,12 +331,45 @@ func findReports(ctx context.Context, tx pgx.Tx, dashboardID string) ([]reportUs
 			}
 			break
 		}
+		if use.trouble == "" {
+			if use.trouble, err = nothingToSend(ctx, tx, shown); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return found, nil
 }
 
+// nothingToSend is why a report of a dashboard would have no card, or empty, as in reports.nothingLeft. If there are questions
+// and none of them can be sent, neither are the texts.
+func nothingToSend(ctx context.Context, tx pgx.Tx, shown Shown) (string, error) {
+	const trouble = "no card is left that it can send"
+	if len(shown.Cards) == 0 {
+		return trouble, nil
+	}
+	hasQuestions, connections := false, []string{}
+	for _, c := range shown.Cards {
+		hasQuestions = hasQuestions || c.Hidden || c.Deleted || c.Archived || c.Question != nil
+		if c.Question != nil {
+			connections = append(connections, c.Question.Connection.ID)
+		}
+	}
+	if !hasQuestions {
+		return "", nil
+	}
+	var allowed bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.connections WHERE id = ANY ($1::uuid[]) AND NOT expose_user_identity AND NOT forbid_stored_results)", connections).Scan(&allowed)
+	if err != nil {
+		return "", fmt.Errorf("find what a report can send: %w", err)
+	}
+	if allowed {
+		return "", nil
+	}
+	return trouble, nil
+}
+
 // endings says what a restore ends, in words for people. What the person may not know of has no name in them.
-func (r *restoring) endings(user server.User, before, after uses) versions.Effects {
+func (r *restoring) endings(before, after uses) versions.Effects {
 	effects := versions.Effects{}
 	end := func(format string, args ...any) { effects.Ends = append(effects.Ends, fmt.Sprintf(format, args...)) }
 
@@ -332,11 +458,11 @@ func (r *restoring) endings(user server.User, before, after uses) versions.Effec
 		if use.trouble != "" || now.trouble == "" {
 			continue
 		}
-		name := "A report of somebody else"
-		if use.owner.ID == user.ID || user.Role == server.RoleAdministrator {
-			name = "The report " + use.name
+		why := now.trouble
+		if now.filterID != "" {
+			why = nameOf(now.filterID) + " " + why
 		}
-		end("%s stops, because %s %s.", name, nameOf(now.filterID), now.trouble)
+		end("The report %s stops, because %s.", use.name, why)
 	}
 	var open []string
 	losesSigned := false
@@ -391,14 +517,17 @@ func plural(count int, one, several string) string {
 	return several
 }
 
-// WatchQuestion looks at the dashboards that show a question, or another one that reads it, and returns what says how a
+// WatchQuestion looks at the dashboards that show a question, or another one that reads it, or take a list from them, and returns what says how a
 // change of it, which is made then, is seen there.
 func WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, questionID string) (versions.Watch, error) {
 	readers, err := library.ReadersOf(ctx, tx, questionID)
 	if err != nil {
 		return nil, err
 	}
-	rows, _ := tx.Query(ctx, "SELECT DISTINCT dashboard_id::text FROM plotgres.cards WHERE question_id = ANY ($1::uuid[]) ORDER BY 1", append(slices.Clone(readers), questionID))
+	rows, _ := tx.Query(ctx, `
+		SELECT dashboard_id::text FROM plotgres.cards WHERE question_id = ANY ($1::uuid[])
+		UNION SELECT f.dashboard_id::text FROM plotgres.choice_lists l JOIN plotgres.dashboard_filters f ON f.id = l.filter_id WHERE l.list_question_id = ANY ($1::uuid[])
+		ORDER BY 1`, append(slices.Clone(readers), questionID))
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, fmt.Errorf("find the dashboards of a question: %w", err)
@@ -425,27 +554,31 @@ func WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, questionID 
 			if !feed.fits || slices.ContainsFunc(now, func(other cardFeed) bool { return other.fits && other.sameAs(feed) }) {
 				continue
 			}
-			place := "a dashboard that you cannot see"
-			if library.MaySee(user, feed.folder, feed.owner) {
-				place = "the dashboard " + feed.dashboard
+			if !library.MaySee(user, feed.folder, feed.owner) {
+				continue // Nobody learns of a private dashboard of somebody else.
 			}
-			sentence := fmt.Sprintf("A card on %s stops, because a filter there sets the parameter %s, which the version does not have, or has with another type.", place, feed.parameter)
+			sentence := fmt.Sprintf("A card on the dashboard %s stops, because a filter there sets the parameter %s, which the version does not have, or has with another type.", feed.dashboard, feed.parameter)
 			if i == 0 || !slices.Contains(effects.Ends, sentence) {
 				effects.Ends = append(effects.Ends, sentence)
 			}
 		}
-		others, err := findOthers(ctx, tx, questionID, len(readers))
+		others, err := findOthers(ctx, tx, user, questionID, readers)
 		effects.Outside = append(effects.Outside, others...)
 		return effects, err
 	}, nil
 }
 
 // findOthers says what else uses the result of a question by the names of its columns. Nobody knows before it runs whether
-// they are still there. It counts all, whoever may see them.
-func findOthers(ctx context.Context, tx pgx.Tx, questionID string, readers int) (said []string, err error) {
-	var alerts, lists int
+// they are still there. It counts only what the user may know of.
+func findOthers(ctx context.Context, tx pgx.Tx, user server.User, questionID string, readerIDs []string) (said []string, err error) {
+	var readers, alerts, lists int
 	err = tx.QueryRow(ctx, `
-		SELECT (SELECT count(*) FROM plotgres.alerts WHERE question_id = $1), (SELECT count(*) FROM plotgres.choice_lists WHERE list_question_id = $1)`, questionID).Scan(&alerts, &lists)
+		SELECT (SELECT count(*) FROM plotgres.questions q WHERE q.id = ANY ($4::uuid[]) AND `+mayKnow("q")+`),
+			(SELECT count(*) FROM plotgres.alerts a JOIN plotgres.schedules s ON s.id = a.schedule_id WHERE a.question_id = $1 AND (s.owner_id = $2 OR $3)),
+			(SELECT count(*) FROM plotgres.choice_lists l LEFT JOIN plotgres.questions q ON q.id = l.question_id
+				LEFT JOIN plotgres.dashboard_filters f ON f.id = l.filter_id LEFT JOIN plotgres.dashboards d ON d.id = f.dashboard_id
+				WHERE l.list_question_id = $1 AND (q.id IS NOT NULL AND `+mayKnow("q")+` OR d.id IS NOT NULL AND `+mayKnow("d")+`))`,
+		questionID, user.ID, isAdministrator(user), readerIDs).Scan(&readers, &alerts, &lists)
 	if err != nil {
 		return nil, fmt.Errorf("find what uses a question: %w", err)
 	}

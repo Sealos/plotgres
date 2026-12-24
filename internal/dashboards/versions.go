@@ -322,7 +322,7 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return "", err
 			}
-			before, err := findUses(ctx, tx, id)
+			before, err := findUses(ctx, tx, server.CurrentUser(ctx), id)
 			if err != nil {
 				return "", err
 			}
@@ -332,12 +332,12 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			sent := in.Cards
 			in.restores = &number
 			in.after = func(ctx context.Context, tx pgx.Tx, saved body) error {
-				after, err := findUses(ctx, tx, id)
+				after, err := findUses(ctx, tx, server.CurrentUser(ctx), id)
 				if err != nil {
 					return err
 				}
 				again.compare(sent, saved)
-				answer.Effects = again.endings(server.CurrentUser(ctx), before, after)
+				answer.Effects = again.endings(before, after)
 				answer.LeftOut = again.leftOut
 				answer.Complete()
 				if given.Preview {

@@ -811,7 +811,8 @@ func TestARestoreSaysWhichFiltersGo(t *testing.T) {
 			"The filter Customer goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
 			"The filter City goes, because no card is left on which it acts: those of the version do not come back, and those of now go.\n" +
 			"The table of 1 question links here and sets the filter Customer. That does not work after this, until somebody chooses another filter.\n" +
-			map[bool]string{true: "The report Weekly", false: "A report of somebody else"}[who == p.admin] + " stops, because the filter Customer acts on no card that its owner can see after this.\n" +
+			// Nobody learns of the report of somebody else.
+			map[bool]string{true: "The report Weekly stops, because the filter Customer acts on no card that its owner can see after this.\n"}[who == p.admin] +
 			"Another site shows this dashboard. Its visitors see nothing after this, because a signed filter goes. That stays so until somebody chooses the filters there again, also if the filter comes back."
 		if got := said(restored, "ends"); got != want {
 			t.Errorf("%s: it says\n%s", lost, got)
@@ -865,6 +866,108 @@ func TestARestoreLooksAtReportsAndEmbedsAsTheyWork(t *testing.T) {
 	}
 }
 
+// Nobody learns that a private item of somebody else exists, also not from a number.
+func TestARestoreKeepsPrivateItemsSecret(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t, withMail((&testsmtp.Server{}).Start(t)))
+	p.createItems()
+	owner, colleague := p.api.sql(p.orders, "Quagga"), p.api.sql(p.orders, "Colleague")
+	definition := object{"source": items, "columns": []object{column("items", "state")}}
+	question := owner.send("POST", "/api/questions", builtOn(p.orders, definition, "name", "Source", "parameters", []object{})).want(http.StatusCreated).id()
+	path := "/api/questions/" + question
+	owner.send("PUT", path, builtOn(p.orders, definition, "name", "Later", "version", 1)).want(http.StatusOK)
+	// All of this is private, or only for its owner.
+	private := func(body object) object { return with(body, "folder_id", library.Personal) }
+	owner.send("POST", "/api/questions", private(builtOn(p.orders, object{"source": object{"alias": "q", "question_id": question}, "columns": []object{column("q", "state")}}))).want(http.StatusCreated)
+	list := object{"from": "question", "question_id": question}
+	owner.send("POST", "/api/questions", private(questionOn(p.orders, "SELECT {{state}}::text", "parameters", []object{parameter("state", "text", "choices", list)}))).want(http.StatusCreated)
+	owner.send("POST", "/api/dashboards", private(object{"name": "Zebra", "cards": []object{cardFor(question)}, "filters": []object{filter("state", "text", "choices", list)}})).want(http.StatusCreated)
+	owner.send("POST", path+"/alerts", returnsRows).want(http.StatusCreated)
+	preview := func(who *person, path string, version int) string {
+		t.Helper()
+		return who.send("POST", path+"/versions/1/restore", object{"version": version, "preview": true}).want(http.StatusOK).body
+	}
+	const nothing = `{"left_out":[],"ends":[],"outside":[]}`
+	if got := strings.TrimSpace(preview(colleague, path, 2)); got != nothing {
+		t.Errorf("a colleague reads %s", got)
+	}
+	for _, who := range []*person{owner, p.admin} {
+		if got := preview(who, path, 2); !strings.Contains(got, "1 question reads") || !strings.Contains(got, "1 alert checks") || !strings.Contains(got, "2 lists of values come") {
+			t.Errorf("%s reads %s", who.email, got)
+		}
+	}
+
+	// A table of a private question that links to a dashboard, and a report of somebody else.
+	made := owner.send("POST", "/api/dashboards", object{"name": "Target", "cards": []any{}}).want(http.StatusCreated).decode()
+	board := "/api/dashboards/" + made["id"].(string)
+	made = owner.send("PUT", board, object{"name": "Target", "version": 1, "filters": []object{filter("customer", "text")}, "cards": []object{with(cardFor(p.question), "mappings", feeds("customer", "customer"))}}).want(http.StatusOK).decode()
+	owner.send("POST", "/api/questions", private(questionOn(p.orders, "SELECT 1 AS id", "visualization", object{"type": "table", "columns": []object{
+		{"column": "id", "link": object{"kind": "dashboard", "dashboard_id": made["id"], "filters": []object{{"filter_id": known(made)[0], "column": "id"}}}}}}))).want(http.StatusCreated)
+	owner.report(made["id"], weekly("name", "Okapi", "filters", object{"customer": []string{"ada"}}))
+	if got := preview(colleague, board, 2); strings.Contains(got, "report") || strings.Contains(got, "table") || !strings.Contains(got, "The filter customer goes") {
+		t.Errorf("a colleague reads %s", got)
+	}
+	if got := preview(owner, board, 2); !strings.Contains(got, "The report Okapi stops") || !strings.Contains(got, "The table of 1 question links") {
+		t.Errorf("the owner reads %s", got)
+	}
+}
+
+// A report without values stops too if nothing is left that it can send.
+func TestARestoreSaysWhichReportsHaveNothingToSend(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, withMail((&testsmtp.Server{}).Start(t)))
+	open, closed := a.connection(), a.connection("name", "Closed", "forbid_stored_results", true)
+	text := object{"kind": "text", "body": "x", "x": 6, "y": 0, "width": 6, "height": 2}
+	for what, test := range map[string]struct {
+		before []object
+		stops  bool
+	}{
+		"empty":               {[]object{}, true},
+		"only texts":          {[]object{text}, false},
+		"what cannot be sent": {[]object{text, cardFor(a.question(closed, "SELECT 1"))}, true},
+		"a question":          {[]object{cardFor(a.question(open, "SELECT 1"))}, false},
+	} {
+		board := a.dashboard(test.before...)["id"].(string)
+		path := "/api/dashboards/" + board
+		a.admin.send("PUT", path, object{"name": "Now", "version": 1, "cards": []object{cardFor(a.question(open, "SELECT 2"))}}).want(http.StatusOK)
+		a.admin.report(board, weekly())
+		got := said(a.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode(), "ends")
+		if strings.Contains(got, "The report Weekly numbers stops, because no card is left that it can send.") != test.stops {
+			t.Errorf("%s: it says\n%s", what, got)
+		}
+	}
+}
+
+// Behind a public link without its lists, a filter that takes only what is in a list keeps its default.
+func TestARestoreSaysWhatVisitorsCanChoose(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	connection := a.connection()
+	question := a.question(connection, "SELECT {{city}}::text", "parameters", []object{parameter("city", "text", "required", true)})
+	strict := object{"from": "values", "only": true, "values": []object{{"value": "Rome", "label": ""}}}
+	made := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{filter("city", "text", "label", "Zebra", "choices", strict)},
+		"cards": []object{with(cardFor(question), "mappings", feeds("city", "city"))}}).want(http.StatusCreated).decode()
+	path := "/api/dashboards/" + made["id"].(string)
+	a.admin.send("PUT", path, object{"name": "Board", "version": 1, "known_filters": known(made), "filters": []object{sent(filtersOf(made)[0])}, "cards": []object{keep(cardsOf(made)[0])}}).want(http.StatusOK)
+	a.admin.share(made["id"].(string), object{})
+	const public = "This dashboard has a public link. Everybody who has it sees the restored version, except what may not be shown to visitors.\n"
+	got := said(a.admin.restoreVersion(path, 1, 2).want(http.StatusOK).decode(), "outside")
+	if got != public+"Visitors with a public link to this dashboard cannot change 1 filter after this, because the link does not show which values are allowed.\n"+
+		"Visitors with a public link to this dashboard see no data on 1 card after this, because a value is needed that they cannot choose." {
+		t.Errorf("it says\n%s", got)
+	}
+	got = said(a.admin.restoreVersion(path, 2, 3).want(http.StatusOK).decode(), "outside")
+	if got != public+"Visitors with a public link to this dashboard can change 1 filter after this that they cannot change now." {
+		t.Errorf("going forward it says\n%s", got)
+	}
+	// Another name changes nothing for them.
+	a.admin.restoreVersion(path, 1, 4).want(http.StatusOK)
+	a.admin.send("PUT", path, object{"name": "Board", "version": 5, "known_filters": known(made), "filters": []object{sent(filtersOf(made)[0], "name", "town", "choices", strict)}, "cards": []object{with(keep(cardsOf(made)[0]), "mappings", feeds("city", "town"))}}).want(http.StatusOK)
+	if got = said(a.admin.restoreVersion(path, 1, 6).want(http.StatusOK).decode(), "outside"); got+"\n" != public {
+		t.Errorf("with its old name it says\n%s", got)
+	}
+}
+
 // Somebody who may not know of a filter still learns that one goes.
 func TestARestoreSaysThatAHiddenFilterGoes(t *testing.T) {
 	t.Parallel()
@@ -906,7 +1009,7 @@ func TestARestoredQuestionSaysWhoSeesIt(t *testing.T) {
 	// What takes its result by the names of columns can stop, whoever made it.
 	p.admin.send("POST", path+"/alerts", returnsRows).want(http.StatusCreated)
 	p.api.question(p.orders, "SELECT {{item}}::text", "parameters", []object{parameter("item", "text", "choices", object{"from": "question", "question_id": p.question})})
-	if got := said(p.api.sql(p.orders, "Colleague").restoreVersion(path, 5, 6).want(http.StatusOK).decode(), "outside"); !strings.Contains(got, "1 alert checks the result of this question, and stops if the version does not have the same columns.\n1 list of values comes from the result") {
+	if got := said(p.admin.restoreVersion(path, 5, 6).want(http.StatusOK).decode(), "outside"); !strings.Contains(got, "1 alert checks the result of this question, and stops if the version does not have the same columns.\n1 list of values comes from the result") {
 		t.Errorf("it says\n%s", got)
 	}
 }
@@ -1023,6 +1126,52 @@ func TestATransferKeepsAVersion(t *testing.T) {
 	}
 	if left := fmt.Sprint(restored["left_out"]); strings.Count(left, "because it has another question now") != 2 || !strings.Contains(left, "What the card New showed") {
 		t.Errorf("left out %s", left)
+	}
+}
+
+// An import that updates something keeps what was there, by whoever imports. Going back is a change here, which the next
+// import does not overwrite, also if it goes back to what an import wrote.
+func TestVersionsOfWhatWasImported(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	importer := a.person("Importer", server.RoleAdministrator)
+	o := newOther(t, "redash-26")
+	report := o.run(a.admin, nil)
+	question := "/api/questions/" + itemOf(t, report, "questions", "Total")["local_id"].(string)
+	board := "/api/dashboards/" + itemOf(t, report, "dashboards", "Shop today")["local_id"].(string)
+	o.replace("/api/queries/4", "40000 AS goal", "50000 AS goal")
+	o.replace("/api/dashboards/1", `"Shop today"`, `"Shop now"`)
+	o.run(importer, nil)
+	for _, path := range []string{question, board} {
+		all, _ := a.admin.versions(path + "/versions")
+		if got := describeVersions(all); got != "2 Importer; 1 Admin" {
+			t.Fatalf("%s has the versions %s", path, got)
+		}
+		before := encoded(t, all[1]["content"])
+		a.admin.restoreVersion(path, 1, 2).want(http.StatusOK)
+		if all, _ = a.admin.versions(path + "/versions"); encoded(t, all[0]["content"]) != before {
+			t.Errorf("%s came back as\n%s, and it was\n%s", path, encoded(t, all[0]["content"]), before)
+		}
+	}
+	changedHere := func() {
+		t.Helper()
+		report := o.run(importer, nil)
+		wantAction(t, report, "questions", "Total", "changed_here")
+		wantAction(t, report, "dashboards", "Shop now", "changed_here")
+	}
+	changedHere()
+	for _, path := range []string{question, board} {
+		a.admin.restoreVersion(path, 2, 3).want(http.StatusOK)
+	}
+	changedHere()
+
+	// Whoever wants it anyway can say so, and loses nothing.
+	overwrite := []object{{"kind": "question", "id": itemOf(t, report, "questions", "Total")["id"]}, {"kind": "dashboard", "id": itemOf(t, report, "dashboards", "Shop today")["id"]}}
+	o.run(importer, object{"overwrite": overwrite})
+	for _, path := range []string{question, board} {
+		if all, _ := a.admin.versions(path + "/versions"); describeVersions(all) != "5 Importer; 4 Admin from 2; 3 Admin from 1; 2 Importer; 1 Admin" {
+			t.Errorf("%s has the versions %s", path, describeVersions(all))
+		}
 	}
 }
 
@@ -1165,7 +1314,7 @@ var notInVersions = map[string]string{
 	"question_versions": "the versions themselves", "dashboard_versions": "the versions themselves",
 	"question_favourites": "of each person", "dashboard_favourites": "of each person",
 	"question_results": "data", "question_schedules": "made apart from the question", "alerts": "made apart from the question",
-	"share_links": "made apart from the dashboard", "embeds": "made apart from the dashboard", "embed_filters": "of embeds", "executions": "They ran.", "reports": "made apart from the dashboard", "report_filters": "of reports",
+	"share_links": "made apart from the dashboard", "embeds": "made apart from the dashboard", "embed_filters": "of embeds", "executions": "They ran.", "imported_items": "It says from where something was imported.", "reports": "made apart from the dashboard", "report_filters": "of reports",
 }
 
 // Whatever is added to a question or a dashboard in the database has to be part of its versions. This changes each column

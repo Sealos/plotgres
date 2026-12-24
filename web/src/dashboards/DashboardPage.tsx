@@ -38,13 +38,11 @@ import { useAutoRefresh } from "./useAutoRefresh";
 import { useLastGood } from "./useLastGood";
 import { enterFullScreen, useFullScreen } from "./useFullScreen";
 import { sameValues, summaryOf } from "./values";
-import { dashboardVersions } from "../versions/kinds";
-import type { DashboardContent } from "../versions/types";
-import { VersionsDialog } from "../versions/VersionsDialog";
 
 const DashboardEditor = lazy(async () => ({ default: (await import("./DashboardEditor")).DashboardEditor }));
 // Most people only look at a dashboard, so these come when somebody opens them.
 const ReportsDialog = lazy(async () => ({ default: (await import("../reports/ReportsDialog")).ReportsDialog }));
+const DashboardVersions = lazy(async () => ({ default: (await import("../versions/DashboardVersions")).DashboardVersions }));
 const ShareDialog = lazy(async () => ({ default: (await import("../sharing/ShareDialog")).ShareDialog }));
 
 /** /dashboards/:id, /dashboards/:id/edit and /dashboards/:id/screen, which share the answers they already have. */
@@ -146,7 +144,7 @@ function OpenDashboard({
   const [deleting, setDeleting] = useState(false);
   const [reporting, setReporting] = useState(false);
   const library = useLibrary();
-  const [comparing, setComparing] = useState(false);
+  const [comparing, setComparing] = useState<boolean>();
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
   const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
@@ -414,20 +412,20 @@ function OpenDashboard({
         </div>
       )}
       {dialogs}
-      <VersionsDialog<DashboardContent, Dashboard>
-        open={comparing}
-        path={`/api/dashboards/${dashboard.id}`}
-        name={dashboard.name}
-        kind={dashboardVersions}
-        onClose={() => { setComparing(false); }}
-        onRestored={(restored) => {
-          resource.replace(restored);
-          sharing.reload(); // Links to a card go with it.
-          library?.dashboards.reload(); // Its name is there too.
-        }}
-      />
       <Suspense>
         {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
+        {comparing !== undefined && (
+          <DashboardVersions
+            open={comparing}
+            dashboard={dashboard}
+            onClose={() => { setComparing(false); }}
+            onRestored={(restored) => {
+              resource.replace(restored);
+              sharing.reload(); // Links to a card go with it.
+              library?.dashboards.reload(); // Its name is there too.
+            }}
+          />
+        )}
         {isSharing !== undefined && <ShareDialog open={isSharing} dashboard={dashboard} sharing={canEdit ? sharing : undefined} onClose={() => { setIsSharing(false); }} />}
       </Suspense>
       <DeleteDialog
