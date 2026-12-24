@@ -119,7 +119,7 @@ describe("a card of a question made without SQL", () => {
       "POST /api/connections/c1/builder/run": () => ndjson([{ columns: [{ name: "id", type: "integer" }] }, ["41"], lastLine]),
     } });
     click(await cell("Orders by land", "IT"));
-    expect((await screen.findByText(/These rows are those of now/)).textContent).toMatch(/^The number is from .* 2026\. These rows/);
+    expect((await screen.findByText(/These rows are those of now/)).textContent).toMatch(/^The number is from .*\. These rows/);
   });
 
   it("says when nobody knows what belongs to a value", async () => {
