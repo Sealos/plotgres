@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/config"
+	"github.com/Sealos/plotgres/internal/oauth"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -32,10 +34,14 @@ import (
 const (
 	personalPrefix = "plotgres_pat_"
 	servicePrefix  = "plotgres_svc_"
+	// The secrets of an application: the token, what gets the next one, and what gets the first.
+	applicationPrefix = "plotgres_app_"
+	refreshPrefix     = "plotgres_ref_"
+	codePrefix        = "plotgres_code_"
 )
 
 // form is what every token looks like. The last part has 52 characters of base32, so 260 bits.
-var form = regexp.MustCompile(`^plotgres_(pat|svc)_[A-Z2-7]{52}$`)
+var form = regexp.MustCompile(`^plotgres_(pat|svc|app)_[A-Z2-7]{52}$`)
 
 func newToken(prefix string) string { return prefix + rand.Text() + rand.Text() }
 
@@ -68,22 +74,30 @@ type Service struct {
 	// fixed is what the environment decides.
 	fixed  config.API
 	limits *limits
+	// site and clients are for applications that people connect by signing in.
+	site    oauth.Site
+	clients *oauth.Clients
+	// readForm is auth.Service.ReadPublicForm.
+	readForm ReadForm
 }
+
+// ReadForm reads the form of a request without a session, within the limits for these.
+type ReadForm func(w http.ResponseWriter, r *http.Request) (url.Values, bool)
 
 // token returns what the settings of the server say about every token.
 func (s *Service) token() server.Token {
-	return server.Token{AlwaysOn: isTrue(s.fixed.Tokens), SignInDays: s.fixed.TokenSignInDays, PasswordsOff: !s.passwords}
+	return server.Token{AlwaysOn: isTrue(s.fixed.Tokens), SignInDays: s.fixed.TokenSignInDays, PasswordsOff: !s.passwords, ApplicationAlwaysOn: s.fixed.ApplicationHosts != nil}
 }
 
 // New returns a Service. passwords is whether people can sign in with one.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, confirm ConfirmPassword, passwords bool, fixed config.API) *Service {
-	return &Service{db: db, logger: logger, recheck: recheck, confirm: confirm, passwords: passwords, fixed: fixed, limits: newLimits()}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, confirm ConfirmPassword, passwords bool, fixed config.API, site oauth.Site, readForm ReadForm) *Service {
+	return &Service{db: db, logger: logger, recheck: recheck, confirm: confirm, passwords: passwords, fixed: fixed, limits: newLimits(),
+		site: site, clients: oauth.NewClients(site.Origin), readForm: readForm}
 }
 
-// Routes returns the endpoints of this package. All of them need a session: no token can make, see or
-// revoke tokens.
+// Routes returns the endpoints of this package. No token can make, see or revoke tokens.
 func (s *Service) Routes() []server.Route {
-	return []server.Route{
+	return append(s.applicationRoutes(), []server.Route{
 		{Method: http.MethodGet, Path: "/api/account/tokens", Access: server.SignedIn, Handler: server.Answer(s.logger, s.listOwn)},
 		{Method: http.MethodPost, Path: "/api/account/tokens", Access: server.SignedIn, Handler: http.HandlerFunc(s.createOwn)},
 		{Method: http.MethodDelete, Path: "/api/account/tokens/{id}", Access: server.SignedIn, Handler: server.Answer(s.logger, s.revokeOwn)},
@@ -94,7 +108,7 @@ func (s *Service) Routes() []server.Route {
 
 		{Method: http.MethodGet, Path: "/api/api-settings", Access: server.Administrator, Handler: server.Answer(s.logger, s.getSettings)},
 		{Method: http.MethodPut, Path: "/api/api-settings", Access: server.Administrator, Handler: http.HandlerFunc(s.putSettings)},
-	}
+	}...)
 }
 
 // usedPrecision avoids a write for every request.
@@ -117,14 +131,19 @@ func (s *Service) Enter(w http.ResponseWriter, r *http.Request, inspects bool) (
 		stale                   bool
 		state                   string
 	)
+	// Those of applications change every hour, so they are in another table.
+	which := "t.token_hash = $1"
+	if strings.HasPrefix(secret, applicationPrefix) {
+		which = "t.id = (SELECT a.token_id FROM plotgres.api_token_applications a WHERE a.access_hash = $1 AND a.access_expires_at > now())"
+	}
 	err = s.db.QueryRow(ctx, `
 		SELECT t.id::text, t.name, ARRAY(SELECT scope FROM plotgres.api_token_scopes c WHERE c.token_id = t.id ORDER BY scope),
-			u.id::text, u.email, u.name, u.role, t.role, t.last_used_at IS NULL OR t.last_used_at < now() - $3::interval,
-			`+access.TokenState(access.TokenTerms{AlwaysOn: "$2::boolean", NeedsMCP: "false", SignInDays: "$4::integer", OnlyProviders: "$5::boolean"})+`
+			u.id::text, u.email, u.name, u.role, t.role, coalesce(t.application_host, ''), t.last_used_at IS NULL OR t.last_used_at < now() - $3::interval,
+			`+access.TokenState(access.TokenTerms{AlwaysOn: "$2::boolean", NeedsMCP: "false", SignInDays: "$4::integer", OnlyProviders: "$5::boolean", ApplicationAlwaysOn: "$6::boolean"})+`
 		FROM plotgres.api_tokens t LEFT JOIN plotgres.users u ON u.id = t.user_id
-		WHERE t.token_hash = $1`, hashToken(secret), token.AlwaysOn, usedPrecision, token.SignInDays, token.PasswordsOff).
-		Scan(&token.ID, &token.Name, &token.Scopes, &personID, &email, &person, &personRole, &ownRole, &stale, &state)
-	if errors.Is(err, pgx.ErrNoRows) {
+		WHERE `+which, hashToken(secret), token.AlwaysOn, usedPrecision, token.SignInDays, token.PasswordsOff, token.ApplicationAlwaysOn).
+		Scan(&token.ID, &token.Name, &token.Scopes, &personID, &email, &person, &personRole, &ownRole, &token.Application, &stale, &state)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !s.allowsHost(token.Application) {
 		return user, nil, server.ErrNotSignedIn
 	}
 	if err != nil {

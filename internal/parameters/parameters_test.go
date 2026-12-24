@@ -371,3 +371,30 @@ func TestWords(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// A condition that decides whose rows somebody sees must not disappear with an optional part.
+func TestDrops(t *testing.T) {
+	for _, test := range []struct {
+		sql   string
+		given []string
+		want  bool
+	}{
+		{"SELECT 1 WHERE a = {{a}}", []string{"a"}, false},
+		{"SELECT 1 WHERE a = {{a}} [[ AND b = {{b}} ]]", []string{"a"}, false},
+		{"SELECT 1 WHERE true [[ AND a = {{a}} ]]", []string{"a"}, false},
+		{"SELECT 1 WHERE true [[ AND a = {{a}} AND b = {{b}} ]]", []string{"a"}, true},
+		{"SELECT 1 WHERE true [[ AND a = {{a}} AND b = {{b}} ]]", []string{"a", "b"}, false},
+		// It is there once more, but not in each place.
+		{"SELECT 1 WHERE a = {{a}} UNION ALL SELECT 2 WHERE true [[ AND a = {{a}} AND b = {{b}} ]]", []string{"a"}, true},
+		{"SELECT 1 WHERE true [[ AND d >= {{a.start}} AND d < {{a.end}} AND b = {{b}} ]]", []string{"a"}, true},
+		{"SELECT 1 WHERE a = {{a}} /* [[ {{a}} {{b}} ]] */", []string{"a"}, false},
+	} {
+		template, err := Parse(test.sql)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := template.Drops("a", func(name string) bool { return slices.Contains(test.given, name) }); got != test.want {
+			t.Errorf("%s with %v: %t", test.sql, test.given, got)
+		}
+	}
+}

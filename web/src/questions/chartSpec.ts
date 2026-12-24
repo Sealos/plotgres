@@ -1,6 +1,8 @@
 import type { Visualization } from "../api/types";
+import type { GoalSpec } from "../charts/axes";
 import type { ColorSlot } from "../charts/colors";
 import { defaultCombine } from "../charts/decimal";
+import { kindOf } from "../charts/kinds";
 import type { ChartSpec } from "../charts/model";
 
 /** A chart that can be saved: its columns are names, never positions. */
@@ -9,8 +11,14 @@ export interface NamedChartSpec extends ChartSpec {
   x: string;
   group?: string;
   compare?: string;
-  series: readonly { column: string; label?: string; color?: ColorSlot }[];
+  latitude?: string;
+  longitude?: string;
+  size?: string;
+  series: readonly (ChartSpec["series"][number] & { column: string })[];
+  goals?: readonly NamedGoalSpec[];
 }
+
+export type NamedGoalSpec = GoalSpec & { column?: string };
 
 /** How a saved question is drawn, or undefined if it is a table. */
 export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
@@ -30,10 +38,13 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
     x: x_column ?? "",
     ...(group_column === null ? {} : { group: group_column }),
     ...(compare_column === null ? {} : { compare: compare_column }),
+    ...(saved.latitude_column === null ? {} : { latitude: saved.latitude_column }),
+    ...(saved.longitude_column === null ? {} : { longitude: saved.longitude_column }),
+    ...(saved.size_column === null ? {} : { size: saved.size_column }),
     // The default differs, so without a decision it follows the type.
     ...(combine === defaultCombine(type) ? {} : { combine }),
     stacked: saved.stacked,
-    ...(type === "pivot" ? { totals: saved.show_totals } : {}),
+    ...(kindOf(type).totals ? { totals: saved.show_totals } : {}),
     legend: saved.show_legend,
     labels: saved.show_labels,
     xTitle: saved.x_title,
@@ -41,10 +52,23 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
     ...(saved.y_min === null ? {} : { yMin: saved.y_min }),
     ...(saved.y_max === null ? {} : { yMax: saved.y_max }),
     format,
-    series: series.map(({ column, label, color }) => ({
+    series: series.map(({ column, label, color, as_line: asLine, right_axis: rightAxis }) => ({
       column,
       ...(label === "" ? {} : { label }),
       ...(color === null ? {} : { color: color as ColorSlot }),
+      ...(asLine === true ? { asLine } : {}),
+      ...(rightAxis === true ? { rightAxis } : {}),
     })),
+    ...(saved.goals.length === 0 ? {} : { goals: saved.goals.map(({ label, value, column, right_axis: rightAxis }) => ({
+      ...(label === "" ? {} : { label }),
+      ...(value === null ? {} : { value }),
+      ...(column === null ? {} : { column }),
+      ...(rightAxis ? { rightAxis } : {}),
+    })) }),
+    ...(series.some(({ right_axis: isRight }) => isRight === true) ? { right: {
+      title: saved.right_title,
+      format: { numbers: saved.right_number_style, ...(saved.right_decimals === null ? {} : { decimals: saved.right_decimals }), prefix: saved.right_number_prefix, suffix: saved.right_number_suffix },
+    } } : {}),
+    ...(kindOf(type).shades ? { shading: saved.show_shading } : {}),
   };
 }

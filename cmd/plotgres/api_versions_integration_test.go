@@ -253,6 +253,55 @@ func TestVersionsWithListsOfDeletedQuestions(t *testing.T) {
 	}
 }
 
+// A question that is read in place of a table is named only to who can see it now.
+func TestSourcesOfEarlierVersions(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	connection := a.connection()
+	editor := a.person("Editor", server.RoleEditor)
+	a.grant(connection, editor, access.Explore)
+	build := func(definition object, changes ...any) string {
+		return a.admin.send("POST", "/api/questions", builtOn(connection, definition, changes...)).want(http.StatusCreated).id()
+	}
+	prices := object{"source": items, "columns": []object{column("items", "price")}}
+	source, other := build(prices, "name", "Zebra"), build(prices, "name", "Other")
+	reading := func(id string) object {
+		return object{"source": object{"alias": "q", "question_id": id}, "columns": []object{column("q", "price")}}
+	}
+	path := "/api/questions/" + build(reading(source))
+	a.admin.send("PUT", path, builtOn(connection, reading(other), "version", 1)).want(http.StatusOK)
+	names := func(who *person) string {
+		t.Helper()
+		all, _ := who.versions(path + "/versions")
+		found := []string{}
+		for _, v := range all {
+			named, _ := v["content"].(object)["source_question"].(object)
+			found = append(found, fmt.Sprint(named["name"]))
+		}
+		return strings.Join(found, ", ")
+	}
+	if got := names(editor); got != "Other, Zebra" {
+		t.Errorf("the sources are %s", got)
+	}
+	a.admin.send("POST", "/api/library/archive", these(ref("question", source))).want(http.StatusNoContent)
+	if got := names(editor); got != "Other, <nil>" {
+		t.Errorf("with one in the archive, the sources are %s", got)
+	}
+	// Without its source there is no question, so nothing is saved.
+	refused := editor.restoreVersion(path, 1, 2)
+	if refused.status != http.StatusUnprocessableEntity || !strings.Contains(refused.body, "does not exist, or you cannot see it") || strings.Contains(refused.body, "Zebra") {
+		t.Errorf("restoring it: %d %s", refused.status, refused.body)
+	}
+	a.admin.send("POST", "/api/library/delete", these(ref("question", source))).want(http.StatusNoContent)
+	if refused = a.admin.restoreVersion(path, 1, 2); refused.status != http.StatusUnprocessableEntity {
+		t.Errorf("restoring it from a question that is gone: %d %s", refused.status, refused.body)
+	}
+	if _, page := editor.versions(path + "/versions"); strings.Contains(encoded(t, page), source) {
+		t.Errorf("it names a question that is gone: %s", encoded(t, page))
+	}
+}
+
 func TestVersionsOfADashboard(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
@@ -476,16 +525,7 @@ func TestVersionsNeedOneConnection(t *testing.T) {
 		}
 	}
 	for _, path := range slices.Concat(questions, dashboards) {
-		var body object
-		switch path {
-		case questions[0]:
-			body = questionOn(scan[string](t, a.metadata, "SELECT id::text FROM plotgres.connections"), "SELECT 1", "version", 1)
-		case questions[1]:
-			body = builtOn(scan[string](t, a.metadata, "SELECT id::text FROM plotgres.connections"), countItems, "version", 1)
-		default:
-			body = object{"name": "Empty", "version": 1, "cards": []any{}, "filters": []any{}}
-		}
-		send("PUT", path, body)
+		send("PUT", path, emptied(a.admin.send("GET", path, nil).want(http.StatusOK).decode()))
 		send("GET", path+"/versions", nil)
 		send("POST", path+"/versions/1/restore", object{"version": 2})
 	}
@@ -498,24 +538,70 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 	parameters := []object{
 		parameter("country", "text", "label", "Country", "default_value", "IT", "choices", object{"from": "values", "only": true, "values": []object{{"value": "IT", "label": "Italy"}, {"value": "DE", "label": "Germany"}}}),
 		parameter("city", "text", "multiple", true, "default_values", []string{"Rome"}, "choices", object{"from": "question", "question_id": list, "value_column": "city", "label_column": "city", "depends_on": on("country", "country")}),
-		parameter("place", "text", "required", true, "default_value", "x", "choices", fromColumn("city", "label_column", "name", "depends_on", on("country", "country"))),
+		parameter("place", "text", "required", true, "default_value", "x", "choices", fromColumn("city", "label_column", "name", "depends_on", on("country", "country", "region", "name"))),
+		parameter("region", "text"),
 	}
 	chart := object{"type": "bar", "x_column": "a", "group_column": "b", "combine": "sum", "stacked": true, "show_legend": true, "show_labels": true, "show_totals": true,
 		"x_title": "X", "y_title": "Y", "y_min": 1, "y_max": 9, "number_style": "compact", "decimals": 2, "number_prefix": "<", "number_suffix": ">", "date_style": "iso",
 		"series": []object{{"column": "c", "label": "C", "color": 3}, {"column": "d", "label": "", "color": nil}}}
-	written := a.question(connection, "SELECT {{country}}::text, {{city}}::text[], {{place}}::text", "description", "Text", "tags", []string{"a", "b"}, "parameters", parameters, "visualization", chart)
+	written := a.question(connection, "SELECT {{country}}::text, {{city}}::text[], {{place}}::text, {{region}}::text", "description", "Text", "tags", []string{"a", "b"}, "parameters", parameters, "visualization", chart)
 	built := a.admin.send("POST", "/api/questions", builtOn(connection, salesByMaker, "parameters", []object{since})).want(http.StatusCreated).id()
+
+	// What a chart, a map and a table have that the one above cannot have.
+	axes := a.question(connection, "SELECT 2", "visualization", object{"type": "bar", "x_column": "a",
+		"series":      []object{{"column": "c", "label": ""}, {"column": "d", "label": "", "as_line": true, "right_axis": true}},
+		"goals":       []object{{"label": "Plan", "value": 5}, {"label": "", "column": "limit", "right_axis": true}},
+		"right_title": "R", "right_number_style": "compact", "right_decimals": 1, "right_number_prefix": "$", "right_number_suffix": "k"})
+	shades := a.question(connection, "SELECT 3", "visualization", object{"type": "pivot", "x_column": "a", "group_column": "b", "series": []object{{"column": "c", "label": ""}}, "show_shading": true})
+	located := a.question(connection, "SELECT 4", "visualization", object{"type": "map", "latitude_column": "lat", "longitude_column": "lon", "size_column": "n", "series": []object{{"column": "c", "label": ""}}})
+	target := a.admin.send("POST", "/api/dashboards", object{"name": "Target", "cards": []any{}, "filters": []object{filter("order", "integer"), filter("land", "text")}}).want(http.StatusCreated).decode()
+	table := a.question(connection, "SELECT 5", "visualization", object{"type": "table", "columns": []object{
+		{"column": "id", "label": "Order", "width": 90, "number_style": "plain", "decimals": 0, "number_prefix": "#", "number_suffix": "!", "date_style": "iso",
+			"colors": []object{{"operator": "less", "value": "5", "color": "red"}, {"operator": "is_empty", "color": "gray"}},
+			"link":   object{"kind": "dashboard", "dashboard_id": target["id"], "filters": []object{{"filter_id": known(target)[0], "column": "id"}, {"filter_id": known(target)[1], "column": "land"}}}},
+		{"column": "land", "hidden": true},
+		{"column": "site", "link": object{"kind": "url", "url": "https://example.org/{{id}}"}},
+	}})
+	calculated := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": items, "match_any": true,
+		"joins": []object{{"type": "left", "left_alias": "items", "alias": "twins", "schema": "public", "table": "items", "left_columns": []string{"id", "maker_id"}, "right_columns": []string{"id", "maker_id"}}},
+		"formulas": []object{
+			{"name": "gross", "operands": []object{column("items", "price", "empty_as_zero", true), {"operator": "times", "number": "1.19"}}},
+			{"name": "double", "operands": []object{{"formula": "gross"}, {"operator": "plus", "formula": "gross"}, with(column("items", "details", "json_path", []string{"size", "width"}, "json_type", "number", "json_lenient", true), "operator", "minus")}},
+		},
+		"columns": []object{{"formula": "gross"}, {"formula": "double", "label": "Twice"}},
+		"filters": []object{column("items", "state", "operator", "equals", "operands", []string{"new"}, "group", 1), {"formula": "gross", "operator": "greater", "operands": []string{"2"}, "group": 1},
+			column("items", "price", "operator", "less", "operands", []string{"9"})},
+	})).want(http.StatusCreated).id()
+	reader := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": object{"alias": "q", "question_id": calculated}, "columns": []object{column("q", "gross")}})).want(http.StatusCreated).id()
 
 	filters := []object{
 		filter("country", "text", "label", "Country", "default_value", "IT", "choices", parameters[0]["choices"]),
 		filter("city", "text", "multiple", true, "default_values", []string{"Rome"}, "choices", parameters[1]["choices"]),
 		filter("place", "text", "choices", with(parameters[2]["choices"].(object), "connection_id", connection)),
+		filter("region", "text"),
 	}
-	board := a.admin.send("POST", "/api/dashboards", object{"name": "Every", "description": "Text", "refresh_seconds": 60, "tags": []string{"a", "b"}, "filters": filters, "cards": []object{
-		with(cardFor(written), "title", "Title", "x", 1, "y", 2, "mappings", feeds("country", "country", "city", "city")),
-		{"kind": "text", "title": "T", "body": "Words", "x": 7, "y": 0, "width": 5, "height": 2},
-	}}).want(http.StatusCreated).id()
-	return []string{"/api/questions/" + written, "/api/questions/" + built}, []string{"/api/dashboards/" + board}
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Every", "description": "Text", "refresh_seconds": 60, "tags": []string{"a", "b"}, "filters": filters,
+		"tabs": []object{{"name": "First"}, {"name": "Second"}}, "cards": []object{
+			with(cardFor(written), "tab", "Second", "title", "Title", "x", 1, "y", 2, "mappings", feeds("country", "country", "city", "city")),
+			{"kind": "text", "tab": "First", "title": "T", "body": "*Words*", "format": "plain", "x": 7, "y": 0, "width": 5, "height": 2},
+			{"kind": "text", "tab": "Second", "title": "M", "body": "*Words*", "format": "markdown", "x": 7, "y": 0, "width": 5, "height": 2},
+		}}).want(http.StatusCreated).id()
+	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader} {
+		questions = append(questions, "/api/questions/"+id)
+	}
+	return questions, []string{"/api/dashboards/" + board}
+}
+
+// emptied is what somebody sends who takes everything out of a question or a dashboard.
+func emptied(saved object) object {
+	if saved["cards"] != nil {
+		return object{"name": "Empty", "version": saved["version"], "cards": []any{}, "tags": []any{}, "tabs": []any{}, "filters": []any{}, "known_filters": known(saved)}
+	}
+	connection := saved["connection"].(object)["id"].(string)
+	if saved["kind"] == "builder" {
+		return builtOn(connection, countItems, "tags", []string{}, "version", saved["version"])
+	}
+	return questionOn(connection, "SELECT 1", "tags", []string{}, "version", saved["version"])
 }
 
 // Restoring gives back all that a question and a dashboard had.
@@ -524,18 +610,11 @@ func TestEverythingComesBack(t *testing.T) {
 	a := newAPI(t)
 	a.createItems()
 	a.places()
-	connection := a.connection()
-	questions, dashboards := a.everySetting(connection)
-	empty := []object{questionOn(connection, "SELECT 1", "tags", []string{}, "version", 1), builtOn(connection, countItems, "tags", []string{}, "version", 1)}
-	for i, path := range slices.Concat(questions, dashboards) {
+	questions, dashboards := a.everySetting(a.connection())
+	for _, path := range slices.Concat(questions, dashboards) {
 		all, _ := a.admin.versions(path + "/versions")
 		before := encoded(t, all[0]["content"])
-		if i < len(empty) {
-			a.admin.send("PUT", path, empty[i]).want(http.StatusOK)
-		} else {
-			a.admin.send("PUT", path, object{"name": "Empty", "version": 1, "cards": []any{}, "tags": []any{}, "filters": []any{},
-				"known_filters": known(a.admin.send("GET", path, nil).decode())}).want(http.StatusOK)
-		}
+		a.admin.send("PUT", path, emptied(a.admin.send("GET", path, nil).want(http.StatusOK).decode())).want(http.StatusOK)
 		if all, _ = a.admin.versions(path + "/versions"); encoded(t, all[0]["content"]) == before || encoded(t, all[1]["content"]) != before {
 			t.Errorf("%s: the versions are %s, and it was %s", path, encoded(t, all), before)
 		}
@@ -559,7 +638,7 @@ var notInVersions = map[string]string{
 	"question_versions": "the versions themselves", "dashboard_versions": "the versions themselves",
 	"question_favourites": "of each person", "dashboard_favourites": "of each person",
 	"question_results": "data", "question_schedules": "made apart from the question", "alerts": "made apart from the question",
-	"share_links": "made apart from the dashboard", "reports": "made apart from the dashboard", "report_filters": "of reports",
+	"share_links": "made apart from the dashboard", "embeds": "made apart from the dashboard", "embed_filters": "of embeds", "executions": "They ran.", "reports": "made apart from the dashboard", "report_filters": "of reports",
 }
 
 // Whatever is added to a question or a dashboard in the database has to be part of its versions. This changes each column
@@ -584,17 +663,38 @@ func TestEveryColumnIsInTheVersions(t *testing.T) {
 		SELECT t.relname::text, c.conname::text, c.contype::text, coalesce(o.relname::text, ''), c.confdeltype::text,
 			ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid = c.conrelid AND attnum = ANY (c.conkey))
 		FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid LEFT JOIN pg_class o ON o.oid = c.confrelid
-		WHERE t.relnamespace = to_regnamespace($1) AND c.contype IN ('p', 'f', 'c', 'u') ORDER BY c.contype = 'u', t.relname, c.conname`, pgx.Identifier{schema}.Sanitize())
+		WHERE t.relnamespace = to_regnamespace($1) AND c.contype IN ('f', 'c', 'u') ORDER BY c.contype = 'u', t.relname, c.conname`, pgx.Identifier{schema}.Sanitize())
 	keys, err := pgx.CollectRows(rows, pgx.RowToStructByPos[key])
 	if err != nil || len(keys) == 0 {
 		t.Fatalf("%d constraints: %v", len(keys), err)
 	}
-	primary, refersTo := map[string][]string{}, map[string]string{}
+	// What belongs to a question or a dashboard is deleted with it. Whatever else refers to one has to say what it is.
+	belonging, all := map[string][]string{}, []string{}
+	for _, root := range []string{"questions", "dashboards"} {
+		tables := []string{root}
+		for i := 0; i < len(tables); i++ {
+			for _, k := range keys {
+				if k.Kind == "f" && k.Of == tables[i] && k.OnDelete == "c" && notInVersions[k.Table] == "" && !slices.Contains(tables, k.Table) {
+					tables = append(tables, k.Table)
+				}
+			}
+		}
+		belonging[root], all = tables, append(all, tables...)
+	}
+	// places are the columns that only say to which row of these tables another one belongs.
+	places, refersTo := map[string][]string{}, map[string]string{}
+	for _, k := range keys {
+		if k.Kind == "f" && slices.Contains(all, k.Of) {
+			if !slices.Contains(all, k.Table) && notInVersions[k.Table] == "" {
+				t.Errorf("%s refers to %s, but is not deleted with it. Say in notInVersions why it is not in their versions.", k.Table, k.Of)
+			}
+			if k.OnDelete == "c" {
+				places[k.Table] = append(places[k.Table], k.Columns...)
+			}
+		}
+	}
 	for _, k := range keys {
 		switch {
-		case k.Kind == "p":
-			primary[k.Table] = k.Columns
-			continue
 		case k.Kind == "f" && len(k.Columns) == 1:
 			refersTo[k.Table+"."+k.Columns[0]] = k.Of
 		}
@@ -616,34 +716,31 @@ func TestEveryColumnIsInTheVersions(t *testing.T) {
 			return strings.Join(all, "\n")
 		}
 		before := content()
-		tables := []string{root}
-		for i := 0; i < len(tables); i++ {
-			for _, k := range keys {
-				if k.Kind == "f" && k.Of == tables[i] && k.OnDelete == "c" && notInVersions[k.Table] == "" && !slices.Contains(tables, k.Table) {
-					tables = append(tables, k.Table)
-				}
-			}
+		if strings.Contains(before, "refused: ") {
+			t.Fatalf("the versions of %s are not there: %s", root, before)
 		}
+		tables := belonging[root]
 		for _, table := range tables {
 			if scan[int](t, a.metadata, "SELECT count(*) FROM "+pgx.Identifier{schema, table}.Sanitize()) == 0 {
 				t.Errorf("%s belongs to %s. Use it in everySetting, or say in notInVersions why it is not in their versions.", table, root)
 				continue
 			}
-			a.eachColumn(schema, table, primary[table], refersTo, func(column string) {
+			a.eachColumn(schema, table, places[table], refersTo, func(column string) {
 				if content() == before {
 					t.Errorf("%s.%s belongs to %s, but is not in their versions. See notInVersions.", table, column, root)
 				}
 			})
-		}
-		if content() != before {
-			t.Fatalf("the test did not put everything back in %s", root)
+			if after := content(); after != before {
+				t.Fatalf("the test did not put everything back in %s:\n%s\n%s", table, before, after)
+			}
 		}
 	}
 }
 
 // eachColumn calls changed while a column of a table has other values in all rows, once for each column that is neither in
-// notInVersions nor in the primary key.
-func (a *api) eachColumn(schema, table string, primary []string, refersTo map[string]string, changed func(column string)) {
+// notInVersions nor among the places, which say to what a row belongs. A column of the primary key can be a setting too: a table
+// of tags has nothing else. All constraints but the primary keys must be gone, which queries need for their groups.
+func (a *api) eachColumn(schema, table string, places []string, refersTo map[string]string, changed func(column string)) {
 	a.t.Helper()
 	type column struct{ Name, Type string }
 	rows, _ := a.metadata.Query(a.t.Context(), `
@@ -662,12 +759,13 @@ func (a *api) eachColumn(schema, table string, primary []string, refersTo map[st
 	}
 	run("CREATE TEMPORARY TABLE before AS TABLE " + full)
 	defer run("DROP TABLE before")
-	same := []string{}
-	for _, name := range primary {
-		same = append(same, "t."+name+" = b."+name)
-	}
+	names := []string{}
 	for _, c := range columns {
-		if notInVersions[table+"."+c.Name] != "" || slices.Contains(primary, c.Name) {
+		names = append(names, pgx.Identifier{c.Name}.Sanitize())
+	}
+	list := strings.Join(names, ", ")
+	for _, c := range columns {
+		if notInVersions[table+"."+c.Name] != "" || c.Name == "id" || slices.Contains(places, c.Name) {
 			continue
 		}
 		other := map[string]string{
@@ -685,6 +783,7 @@ func (a *api) eachColumn(schema, table string, primary []string, refersTo map[st
 		}
 		run("UPDATE " + full + " t SET " + c.Name + " = " + strings.ReplaceAll(other, "%s", c.Name))
 		changed(c.Name)
-		run("UPDATE " + full + " t SET " + c.Name + " = b." + c.Name + " FROM before b WHERE " + strings.Join(same, " AND "))
+		run("DELETE FROM " + full)
+		run("INSERT INTO " + full + " (" + list + ") SELECT " + list + " FROM before")
 	}
 }

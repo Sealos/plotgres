@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestAPI(t *testing.T) {
 	t.Parallel()
@@ -25,6 +28,35 @@ func TestAPI(t *testing.T) {
 			if _, err := Load(env(map[string]string{name: value})); err == nil {
 				t.Errorf("%s=%s was accepted", name, value)
 			}
+		}
+	}
+}
+
+func TestApplicationHosts(t *testing.T) {
+	with := func(value, publicURL string) ([]string, error) {
+		cfg, err := Load(env(map[string]string{"PLOTGRES_MCP_APPLICATION_HOSTS": value, "PLOTGRES_PUBLIC_URL": publicURL}))
+		return cfg.API.ApplicationHosts, err
+	}
+	const public = "https://plotgres.example.com"
+	if hosts, err := with("", ""); err != nil || hosts != nil {
+		t.Errorf("not set: %v, %v", hosts, err)
+	}
+	if hosts, err := with("none", ""); err != nil || hosts == nil || len(hosts) != 0 {
+		t.Errorf("none: %v, %v", hosts, err)
+	}
+	for _, origin := range []string{public, "http://localhost:8080"} {
+		if hosts, err := with("Claude.ai, vscode.dev:443,claude.ai,app.example:8443", origin); err != nil || strings.Join(hosts, " ") != "claude.ai vscode.dev app.example:8443" {
+			t.Errorf("%s: %v, %v", origin, hosts, err)
+		}
+	}
+	for _, origin := range []string{"", "http://plotgres.example.com"} {
+		if _, err := with("claude.ai", origin); err == nil {
+			t.Errorf("with the public address %q: no error", origin)
+		}
+	}
+	for _, wrong := range []string{"https://claude.ai", "claude.ai/", "*.claude.ai", "*", "claude", "127.0.0.1", "::1", "[::1]", "claude.ai:", "claude.ai:0", "a..b", "-a.b", "a b.c", ",", "a@claude.ai", "claude.ai."} {
+		if hosts, err := with(wrong, public); err == nil {
+			t.Errorf("%q is accepted as %v", wrong, hosts)
 		}
 	}
 }

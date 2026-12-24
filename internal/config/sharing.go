@@ -8,12 +8,15 @@ import (
 	"strings"
 )
 
-// Sharing is what the environment decides about public links. What it leaves open is up to
+// Sharing is what the environment decides about public links and embeds. What it leaves open is up to
 // an administrator in Plotgres.
 type Sharing struct {
 	// PublicLinks allows or forbids them. It is nil if the environment does not say it.
 	PublicLinks *bool
-	// EmbedOrigins are the sites that may show public links in a frame, as Origin writes
+	// SignedEmbedding allows or forbids other sites to show dashboards with signed tokens. It is
+	// nil if the environment does not say it.
+	SignedEmbedding *bool
+	// EmbedOrigins are the sites that may show public links and embeds in a frame, as Origin writes
 	// them. It is nil if the environment does not say it, and can be empty for none.
 	EmbedOrigins []string
 }
@@ -53,13 +56,11 @@ func Origin(value string) (string, error) {
 }
 
 func sharing(getenv func(string) string) (s Sharing, err error) {
-	switch value := getenv("PLOTGRES_PUBLIC_LINKS"); value {
-	case "":
-	case "true", "false":
-		allowed := value == "true"
-		s.PublicLinks = &allowed
-	default:
-		return s, fmt.Errorf("PLOTGRES_PUBLIC_LINKS must be true or false, got %q", value)
+	if s.PublicLinks, err = choice(getenv, "PLOTGRES_PUBLIC_LINKS"); err != nil {
+		return s, err
+	}
+	if s.SignedEmbedding, err = choice(getenv, "PLOTGRES_SIGNED_EMBEDDING"); err != nil {
+		return s, err
 	}
 	switch value := getenv("PLOTGRES_EMBED_ORIGINS"); value {
 	case "":

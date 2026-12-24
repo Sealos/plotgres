@@ -56,8 +56,23 @@ const identitySQL = `,
 // clockSQL is another statement than the settings, because its answer needs their time zone.
 const clockSQL = "SELECT pg_catalog.clock_timestamp()"
 
-const typesSQL = `SELECT oid, pg_catalog.format_type(oid, NULL) FROM pg_catalog.pg_type
-	WHERE oid OPERATOR(pg_catalog.=) ANY ($1::pg_catalog.oid[])`
+// typesSQL returns the names of types. Those of PostGIS have the schema of the extension in a column of their own,
+// because it can be any, and an extension can only be recognised by what belongs to it.
+const typesSQL = `SELECT t.oid, CASE WHEN places.nspname IS NULL THEN pg_catalog.format_type(t.oid, NULL) ELSE t.typname::pg_catalog.text END, places.nspname
+	FROM pg_catalog.pg_type t LEFT JOIN (
+		SELECT d.objid, n.nspname FROM pg_catalog.pg_depend d
+		JOIN pg_catalog.pg_extension e ON e.oid OPERATOR(pg_catalog.=) d.refobjid
+		JOIN pg_catalog.pg_type p ON p.oid OPERATOR(pg_catalog.=) d.objid
+		JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) p.typnamespace
+		WHERE d.classid OPERATOR(pg_catalog.=) 'pg_catalog.pg_type'::pg_catalog.regclass
+			AND d.refclassid OPERATOR(pg_catalog.=) 'pg_catalog.pg_extension'::pg_catalog.regclass
+			AND d.deptype OPERATOR(pg_catalog.=) 'e' AND e.extname OPERATOR(pg_catalog.=) 'postgis'
+			AND p.typname OPERATOR(pg_catalog.=) ANY (ARRAY['geometry', 'geography']::pg_catalog.name[])
+	) places ON places.objid OPERATOR(pg_catalog.=) t.oid
+	WHERE t.oid OPERATOR(pg_catalog.=) ANY ($1::pg_catalog.oid[])`
+
+// typeName is what typesSQL returns.
+type typeName struct{ name, postgis string }
 
 // settings returns the statement that prepares a transaction, and its values.
 func (c Connection) settings(applicationName, identity string) (sql string, values [][]byte) {
@@ -189,12 +204,12 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 	var missing []string
 	p.mu.Lock()
 	if time.Since(c.pool.typesSince) > p.typeLifetime {
-		c.pool.types, c.pool.typesSince = make(map[uint32]string), time.Now()
+		c.pool.types, c.pool.typesSince, c.pool.postgis = make(map[uint32]typeName), time.Now(), nil
 	}
 	for i, field := range description.Fields {
-		name, known := c.pool.types[field.DataTypeOID]
-		columns[i] = Column{Name: field.Name, TypeOID: field.DataTypeOID, Type: name}
-		if !known {
+		known, found := c.pool.types[field.DataTypeOID]
+		columns[i] = Column{Name: field.Name, TypeOID: field.DataTypeOID, Type: known.name, postgis: known.postgis}
+		if !found {
 			missing = append(missing, strconv.FormatUint(uint64(field.DataTypeOID), 10))
 		}
 	}
@@ -205,17 +220,17 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 
 	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
 	defer cancel()
-	rows, err := ownQuery(ctx, c.pg, typesSQL, 2, len(missing), "{"+strings.Join(missing, ",")+"}")
+	rows, err := ownQuery(ctx, c.pg, typesSQL, 3, len(missing), "{"+strings.Join(missing, ",")+"}")
 	if err != nil {
 		return nil, c.setupResult(ctx, &setupError{err})
 	}
-	names := make(map[uint32]string, len(rows))
+	names := make(map[uint32]typeName, len(rows))
 	for _, row := range rows {
 		oid, err := strconv.ParseUint(row[0], 10, 32)
 		if err != nil {
 			return nil, &setupError{err}
 		}
-		names[uint32(oid)] = row[1]
+		names[uint32(oid)] = typeName{row[1], row[2]}
 	}
 	p.mu.Lock()
 	for oid, name := range names {
@@ -224,7 +239,8 @@ func (p *pools) columns(ctx context.Context, c *conn, description *pgconn.Statem
 	p.mu.Unlock()
 	for i := range columns {
 		if columns[i].Type == "" {
-			columns[i].Type = names[columns[i].TypeOID]
+			found := names[columns[i].TypeOID]
+			columns[i].Type, columns[i].postgis = found.name, found.postgis
 		}
 	}
 	// That query replaced the unnamed statement.

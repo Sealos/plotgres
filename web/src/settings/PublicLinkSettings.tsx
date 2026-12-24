@@ -88,7 +88,7 @@ function Settings({ settings, onChange }: { settings: SharingSettings; onChange:
         />
         <TextArea
           name="embed_origins"
-          label="Sites that may show them in a frame"
+          label="Sites that may show dashboards in a frame"
           optional
           code
           rows={3}

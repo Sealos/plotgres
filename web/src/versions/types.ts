@@ -1,4 +1,4 @@
-import type { Card, DashboardFilter, Named, Place, QuestionInput } from "../api/types";
+import type { Card, Dashboard, Named, Place, QuestionInput } from "../api/types";
 import type { Page } from "../app/PagedView";
 
 /** What a question or a dashboard is or was, and who saved it. */
@@ -21,17 +21,17 @@ export interface VersionPage<Content> extends Page {
 }
 
 /** All that people save of a question. */
-export type QuestionContent = Omit<QuestionInput, "folder_id" | "known_tags" | "version"> & { connection: Named };
+export type QuestionContent = Omit<QuestionInput, "folder_id" | "known_tags" | "version"> & {
+  connection: Named;
+  /** The question that it reads in place of a table, as it is called now. Absent if this person cannot see it. */
+  source_question?: Named;
+};
 
 /** Its question has the name that it has now. */
 export type VersionCard = Omit<Card, "question" | keyof Place> & Place & { question?: Named };
 
-/** All that people save of a dashboard, as this person may see it. */
-export interface DashboardContent {
-  name: string;
-  description: string;
-  refresh_seconds: number | null;
-  tags: readonly string[];
-  filters: readonly DashboardFilter[];
-  cards: readonly VersionCard[];
-}
+/** What the API says about a dashboard that is not in its versions: facts, where it is, and what is about this person. */
+type NoContent = "id" | "version" | "created_by" | "updated_at" | "updated_by" | "updated_with_token" | "folder_id" | "owner" | "favourite" | "ask";
+
+/** All that people save of a dashboard, as this person may see it. What a dashboard gets new is here too, so that it needs words. */
+export type DashboardContent = Omit<Dashboard, NoContent | "cards"> & { cards: readonly VersionCard[] };

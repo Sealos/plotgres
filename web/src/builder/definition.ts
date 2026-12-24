@@ -5,14 +5,19 @@
  */
 import type { Catalog, CatalogColumn, CatalogTable, TypeCategory } from "../sql/catalog";
 
-export interface Source {
+export interface TableUse {
   /** One use of a table in the question. The same table can be used again under another one. */
   alias: string;
   schema: string;
   table: string;
 }
 
-export interface Join extends Source {
+export interface Source extends TableUse {
+  /** Another question, in place of a table. Then the schema and the table are empty. */
+  question_id: string;
+}
+
+export interface Join extends TableUse {
   type: "inner" | "left";
   left_alias: string;
   left_columns: readonly string[];
@@ -21,7 +26,7 @@ export interface Join extends Source {
 
 export type JsonType = "text" | "number" | "boolean" | "date" | "timestamp";
 
-/** A column of a table, or a value inside a JSON column. Without a column, the rows. */
+/** A column of a table, a value inside a JSON column, or a formula. Without any of them, the rows. */
 export interface Field {
   alias: string;
   column: string;
@@ -29,6 +34,24 @@ export interface Field {
   json_type: JsonType | "";
   /** A value that does not fit the type is empty. Otherwise it stops the query, as in questions from before there was a choice. */
   json_lenient: boolean;
+  /** The name of a formula, in place of a column. */
+  formula: string;
+}
+
+export type Arithmetic = "plus" | "minus" | "times" | "divide";
+
+/** Without a column and a formula, it is the number, which is empty while somebody types. */
+export interface FormulaOperand extends Field {
+  /** Between what comes before and this one. The first one has none. */
+  operator: Arithmetic | "";
+  number: string;
+  empty_as_zero: boolean;
+}
+
+/** A number that is made of others in the same row, from the first to the last. */
+export interface Formula {
+  name: string;
+  operands: readonly FormulaOperand[];
 }
 
 export type TimeBucket = "hour" | "day" | "week" | "month" | "quarter" | "year";
@@ -54,6 +77,8 @@ export interface Filter extends Field {
   operands: readonly string[];
   /** The parameter that gives the value instead of an operand. */
   parameter: string;
+  /** Filters with the same number count as one, and are joined the other way than the rest. 0 is on its own. */
+  group: number;
 }
 
 /** `column` is a position in the columns, from 0. */
@@ -65,8 +90,12 @@ export interface Sort {
 export interface Definition {
   source: Source;
   joins: readonly Join[];
+  /** A formula can use those before it. */
+  formulas: readonly Formula[];
   columns: readonly Column[];
   filters: readonly Filter[];
+  /** One filter, or one group of them, is enough. */
+  match_any: boolean;
   sorts: readonly Sort[];
   /** 0 leaves only the limit of the connection. */
   row_limit: number;
@@ -76,36 +105,44 @@ export interface Definition {
 
 /** As the API sends it: what is empty is left out. */
 export interface SentDefinition {
-  source: Source;
+  source: Partial<Source> & Pick<Source, "alias">;
   joins?: readonly Join[];
+  formulas?: readonly { name: string; operands: readonly Partial<FormulaOperand>[] }[];
   columns?: readonly Partial<Column>[];
   filters?: readonly (Partial<Filter> & Pick<Filter, "operator">)[];
+  match_any?: boolean;
   sorts?: readonly (Partial<Sort> & Pick<Sort, "column">)[];
   row_limit?: number;
   fill_periods?: boolean;
 }
 
 export const maxColumns = 50;
+export const maxFormulas = 20;
+export const maxOperands = 10;
 /** Enough to see what is in a table, without reading all of it. */
 export const firstRows = 1000;
 
-export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "", json_lenient: false };
-const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "" };
+export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "", json_lenient: false, formula: "" };
+const emptyOperand: FormulaOperand = { ...emptyField, operator: "", number: "", empty_as_zero: false };
+const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "", group: 0 };
 const emptyColumn: Column = { ...emptyField, time_bucket: "", aggregate: "", window_function: "", label: "", each_element: false };
 
 /* Both have their parts in one order, whatever that of the changes is, because definitions are compared as text. */
 export const newColumn = (changes: Partial<Column>): Column => ({ ...emptyColumn, ...changes });
 export const newFilter = (changes: Partial<Filter> & Pick<Filter, "operator">): Filter => ({ ...emptyFilter, ...changes });
+export const newOperand = (changes: Partial<FormulaOperand>): FormulaOperand => ({ ...emptyOperand, ...changes });
 
 /** The same for a whole definition, which can also be one of the API. */
 
-export function fromSent({ source, joins = [], columns = [], filters = [], sorts = [], row_limit = 0, fill_periods = false }: SentDefinition): Definition {
+export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false }: SentDefinition): Definition {
   return {
-    source: { alias: source.alias, schema: source.schema, table: source.table },
+    source: { alias: source.alias, schema: source.schema ?? "", table: source.table ?? "", question_id: source.question_id ?? "" },
     joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns }) =>
       ({ alias, schema, table, type, left_alias, left_columns, right_columns })),
+    formulas: formulas.map(({ name, operands }) => ({ name, operands: operands.map(newOperand) })),
     columns: columns.map((column) => newColumn(column)),
     filters: filters.map((filter) => newFilter(filter)),
+    match_any,
     sorts: sorts.map(({ column, descending = false }) => ({ column, descending })),
     row_limit,
     fill_periods,
@@ -120,7 +157,7 @@ export function isDefinition(value: unknown): value is SentDefinition {
   const { source, joins, columns, filters, sorts, row_limit } = value as Partial<SentDefinition>;
   return (
     typeof source?.alias === "string" &&
-    typeof source.table === "string" &&
+    (typeof source.table === "string" || typeof source.question_id === "string") &&
     [joins, columns, filters, sorts].every((parts: unknown) =>
       Array.isArray(parts) && parts.every((part) => typeof part === "object" && part !== null)) &&
     typeof row_limit === "number"
@@ -143,8 +180,9 @@ const isChange = ({ window_function }: Pick<Column, "window_function">) => windo
 export const withPeriods = (definition: Definition): Definition =>
   definition.columns.some(isChange) && hasPeriods(definition) ? { ...definition, fill_periods: true } : definition;
 
-/** Every use of a table, the first one first. */
-export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly Source[] => [source, ...joins];
+/** Every use of a table, the first one first. A question is one without a schema, which has its identifier as the name. */
+export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly TableUse[] =>
+  [source.question_id === "" ? source : { alias: source.alias, schema: "", table: source.question_id }, ...joins];
 
 /** The parameters that filters use. */
 export const parametersOf = ({ filters }: Pick<Definition, "filters">): ReadonlySet<string> =>
@@ -161,7 +199,7 @@ export const isUnfinished = ({ operator, operands, parameter }: Filter) =>
 /** What an unfinished filter needs. */
 export const missingIn = ({ operator }: Pick<Filter, "operator">) => (operator === "between" ? "both values" : operator === "in_period" ? "a period" : "a value");
 
-const isSameField = (a: Filter, b: Filter) => a.alias === b.alias && a.column === b.column && JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
+const isSameField = (a: Filter, b: Filter) => a.formula === b.formula && a.alias === b.alias && a.column === b.column && JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
 
 /**
  * Whether a filter waits for a value now that the shown rows were filtered by. Then they stay until it has one:
@@ -181,7 +219,7 @@ export function waitsAgain({ filters }: Pick<Definition, "filters">, before: Pic
 }
 
 /** Whether two definitions ask with the same filters. */
-export const filtersAlike = (a: Definition, b: Definition) => JSON.stringify(asAsked(a).filters) === JSON.stringify(asAsked(b).filters);
+export const filtersAlike = (a: Definition, b: Definition) => JSON.stringify([asAsked(a).filters, a.match_any]) === JSON.stringify([asAsked(b).filters, b.match_any]);
 
 /** The question without the filters that wait for a value. It is the same one if there are none. */
 export function asAsked(definition: Definition): Definition {
@@ -211,7 +249,7 @@ export interface Tables {
   values: (field: Field) => readonly string[];
 }
 
-export function findTable(catalog: Catalog | undefined, { schema, table }: Pick<Source, "schema" | "table">): CatalogTable | undefined {
+export function findTable(catalog: Catalog | undefined, { schema, table }: Pick<TableUse, "schema" | "table">): CatalogTable | undefined {
   return catalog?.schemas.find(({ name }) => name === schema)?.tables.find(({ name }) => name === table);
 }
 
@@ -224,7 +262,7 @@ export function tablesOf(catalog: Catalog | undefined, definition: Pick<Definiti
     return known && catalog?.types?.[String(known.type_oid)];
   };
   const category: Tables["category"] = (field) => {
-    if (field.column === "") {
+    if (field.column === "") { // The number of rows, or that of a formula.
       return "number";
     }
     return field.json_type === "" ? (type(field)?.category ?? "other") : field.json_type;
@@ -241,13 +279,41 @@ export function tablesOf(catalog: Catalog | undefined, definition: Pick<Definiti
 const rowColumns = (alias: string, columns: readonly CatalogColumn[]) =>
   columns.map(({ name }) => newColumn({ alias, column: name }));
 
-/** The start of a question: the first rows of a table, with all that fits. */
-export function startWith(schema: string, table: CatalogTable): Definition {
+/** A question that another one can read, with the columns that it returns. */
+export interface SourceQuestion {
+  name: string;
+  /** Its name is the identifier of the question. */
+  table: CatalogTable;
+  types: NonNullable<Catalog["types"]>;
+}
+
+/** The catalog with that question in it, where usesOf looks for it. */
+export const withSource = (catalog: Catalog | undefined, question: SourceQuestion | null | undefined): Catalog | undefined =>
+  catalog === undefined || question == null ? catalog : {
+    ...catalog,
+    schemas: [...catalog.schemas, { name: "", tables: [question.table] }],
+    types: { ...catalog.types, ...question.types },
+  };
+
+/** The source for a table, or for a question if its name is given. The alias is what the SQL calls it. */
+const sourceOf = (schema: string, table: CatalogTable, question?: string): Source => {
+  if (question === undefined) {
+    return { alias: table.name, schema, table: table.name, question_id: "" };
+  }
+  const alias = cutName(question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "")) || "question";
+  return { alias, schema: "", table: "", question_id: table.name };
+};
+
+/** The start of a question: the first rows of a table, with all that fits. `question` is the name of a question that is read like one. */
+export function startWith(schema: string, table: CatalogTable, question?: string): Definition {
+  const source = sourceOf(schema, table, question);
   return {
-    source: { alias: table.name, schema, table: table.name },
+    source,
     joins: [],
-    columns: rowColumns(table.name, table.columns).slice(0, maxColumns),
+    formulas: [],
+    columns: rowColumns(source.alias, table.columns).slice(0, maxColumns),
     filters: [],
+    match_any: false,
     sorts: [],
     row_limit: firstRows,
     fill_periods: false,
@@ -366,11 +432,11 @@ export const freeAlias = (definition: Pick<Definition, "source" | "joins">, tabl
   freeName(table, new Set(usesOf(definition).map(({ alias }) => alias)));
 
 /** What a column is called without a heading. */
-function plainName({ column, json_path: path, time_bucket: bucket, aggregate, window_function: window }: Column): string {
-  if (column === "") {
+function plainName({ column, formula, json_path: path, time_bucket: bucket, aggregate, window_function: window }: Column): string {
+  if (column === "" && formula === "") {
     return [aggregate, window].filter((part) => part !== "").join("_");
   }
-  const name = path.at(-1) ?? column;
+  const name = path.at(-1) ?? (formula === "" ? column : formula);
   if (bucket !== "") {
     return `${name}_${bucket}`;
   }
@@ -486,8 +552,9 @@ export function removeJoin(definition: Definition, at: number, tables: Tables): 
     }
     return true;
   });
-  const filters = definition.filters.filter(({ alias }) => !gone.has(alias));
-  return removeColumns({ ...definition, joins, filters }, ({ alias }) => gone.has(alias), tables);
+  const next = withoutFormulas({ ...definition, joins }, ({ operands }) => operands.some(({ alias }) => gone.has(alias)), tables);
+  const filters = tidyGroups(next.filters.filter(({ alias }) => !gone.has(alias)));
+  return removeColumns({ ...next, filters }, ({ alias }) => gone.has(alias), tables);
 }
 
 export function changeJoin(definition: Definition, at: number, changes: Partial<Join>): Definition {
@@ -495,10 +562,10 @@ export function changeJoin(definition: Definition, at: number, changes: Partial<
 }
 
 /** How much of what the definition uses of an alias is also in another table, from 0 to 1. */
-export function fit({ joins, columns, filters }: Definition, alias: string, table: CatalogTable): number {
+export function fit({ joins, formulas, columns, filters }: Definition, alias: string, table: CatalogTable): number {
   const has = new Set(table.columns.map(({ name }) => name));
   const used = [
-    ...[...columns, ...filters].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
+    ...[...columns, ...filters, ...formulas.flatMap(({ operands }) => operands)].filter((field) => field.alias === alias && field.column !== "").map(({ column }) => column),
     ...joins.flatMap((join) => [
       ...(join.left_alias === alias ? join.left_columns : []),
       ...(join.alias === alias ? join.right_columns : []),
@@ -512,20 +579,21 @@ export function fit({ joins, columns, filters }: Definition, alias: string, tabl
  * earlier table is gone and this one is much like it, because that repairs a question.
  * Otherwise it starts again. The alias follows the table, because people read it.
  */
-export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables): Definition {
-  const { source: { alias: before }, joins, columns, filters } = definition;
+export function changeSource(definition: Definition, schema: string, table: CatalogTable, tables: Tables, question?: string): Definition {
+  const { source: { alias: before }, joins, formulas, columns, filters } = definition;
   if (fit(definition, before, table) < (tables.table(before) === undefined ? 0.5 : 1)) {
-    return startWith(schema, table);
+    return startWith(schema, table, question);
   }
-  const source = { alias: table.name, schema, table: table.name };
+  const source = sourceOf(schema, table, question);
   if (joins.some(({ alias }) => alias === source.alias)) {
-    source.alias = freeAlias({ source, joins }, table.name);
+    source.alias = freeAlias({ source, joins }, source.alias);
   }
   const renamed = <T extends { alias: string }>(field: T): T => (field.alias === before ? { ...field, alias: source.alias } : field);
   return {
     ...definition,
     source,
     joins: joins.map((join) => (join.left_alias === before ? { ...join, left_alias: source.alias } : join)),
+    formulas: formulas.map((formula) => ({ ...formula, operands: formula.operands.map(renamed) })),
     columns: columns.map(renamed),
     filters: filters.map(renamed),
   };
@@ -534,6 +602,126 @@ export function changeSource(definition: Definition, schema: string, table: Cata
 export function changeFilter(definition: Definition, at: number, changes: Partial<Filter>): Definition {
   return { ...definition, filters: definition.filters.map((filter, index) => (index === at ? { ...filter, ...changes } : filter)) };
 }
+
+/** The positions of the filters that count as one, in the order in which the first of each comes. */
+export function filterUnits(filters: readonly Pick<Filter, "group">[]): readonly (readonly number[])[] {
+  const units = new Map<string, number[]>();
+  filters.forEach(({ group }, index) => {
+    const key = group === 0 ? `alone ${String(index)}` : String(group);
+    units.set(key, [...(units.get(key) ?? []), index]);
+  });
+  return [...units.values()];
+}
+
+/** Numbers the groups again. One filter alone is no group. */
+function tidyGroups(filters: readonly Filter[]): readonly Filter[] {
+  let count = 0;
+  const groups = filterUnits(filters).map((unit) => ({ unit, group: unit.length > 1 ? ++count : 0 }));
+  return filters.map((filter, index) => {
+    const group = groups.find(({ unit }) => unit.includes(index))?.group ?? 0;
+    return filter.group === group ? filter : { ...filter, group };
+  });
+}
+
+export const removeFilter = (definition: Definition, at: number): Definition =>
+  ({ ...definition, filters: tidyGroups(definition.filters.toSpliced(at, 1)) });
+
+/** Adds a filter that counts together with the one at a position, or on its own. It returns where the new one is. */
+export function addFilter(definition: Definition, filter: Filter, beside?: number): { definition: Definition; at: number } {
+  const { filters } = definition;
+  const other = beside === undefined ? undefined : filters[beside];
+  if (other === undefined || beside === undefined) {
+    return { definition: { ...definition, filters: [...filters, filter] }, at: filters.length };
+  }
+  const group = other.group === 0 ? Math.max(0, ...filters.map((each) => each.group)) + 1 : other.group;
+  const joined = filters.with(beside, { ...other, group });
+  const at = joined.findLastIndex((each) => each.group === group) + 1;
+  return { definition: { ...definition, filters: tidyGroups(joined.toSpliced(at, 0, { ...filter, group })) }, at };
+}
+
+/** Moves a filter to another one, with which it then counts together, or takes it out of its group. */
+export function joinFilter(definition: Definition, at: number, beside?: number): { definition: Definition; at: number } {
+  const filter = definition.filters[at];
+  if (filter === undefined || at === beside) {
+    return { definition, at };
+  }
+  // On its own, it goes behind those that it leaves.
+  const last = definition.filters.findLastIndex(({ group }) => group === filter.group);
+  const rest = definition.filters.toSpliced(at, 1);
+  if (beside === undefined) {
+    return { definition: { ...definition, filters: tidyGroups(rest.toSpliced(last, 0, { ...filter, group: 0 })) }, at: last };
+  }
+  return addFilter({ ...definition, filters: rest }, { ...filter, group: 0 }, beside > at ? beside - 1 : beside);
+}
+
+const arithmeticNames: Record<Arithmetic, string> = { plus: "plus", minus: "minus", times: "times", divide: "by" };
+
+/** What a formula is called until a person gives it another name, such as price_times_quantity. */
+function formulaName(operands: readonly FormulaOperand[], used: ReadonlySet<string>): string {
+  const words = operands.flatMap(({ operator, column, formula, json_path: path, number }) => [
+    ...(operator === "" ? [] : [arithmeticNames[operator]]),
+    path.at(-1) ?? (formula !== "" ? formula : column !== "" ? column : number.replace("-", "minus ")),
+  ]);
+  return freeName(words.join(" ").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || "formula", used);
+}
+
+const formulaNames = ({ formulas }: Pick<Definition, "formulas">, except = -1) =>
+  new Set(formulas.filter((_, index) => index !== except).map(({ name }) => name));
+
+/** Adds a formula of the first two numbers of the tables, which people then change. */
+export function addFormula(definition: Definition, tables: Tables): { definition: Definition; name: string } {
+  const found = usesOf(definition).flatMap(({ alias }) => {
+    const table = tables.table(alias);
+    const keys = new Set([...(table?.primary_key ?? []), ...(table?.foreign_keys ?? []).flatMap(({ columns }) => columns)]);
+    return (table?.columns ?? [])
+      .filter(({ name }) => !keys.has(name) && !/(^|_)id$/i.test(name) && tables.category({ ...emptyField, alias, column: name }) === "number")
+      .map(({ name }) => newOperand({ alias, column: name }));
+  });
+  const [first = newOperand({ number: "1" }), second = newOperand({ number: "1" })] = found;
+  const operands = [first, { ...second, operator: "times" as const }];
+  const name = formulaName(operands, formulaNames(definition));
+  return { definition: { ...definition, formulas: [...definition.formulas, { name, operands }] }, name };
+}
+
+/** Changes a formula, and its name wherever it is used. A name that was made from its values follows them. */
+export function changeFormula(definition: Definition, at: number, changes: Partial<Formula>): Definition {
+  const formula = definition.formulas[at];
+  if (formula === undefined) {
+    return definition;
+  }
+  const next = { ...formula, ...changes };
+  const others = formulaNames(definition, at);
+  if (changes.name === undefined && formula.name === formulaName(formula.operands, others)) {
+    next.name = formulaName(next.operands, others);
+  }
+  const renamed = <T extends Field>(field: T): T => (field.formula !== "" && field.formula === formula.name ? { ...field, formula: next.name } : field);
+  return {
+    ...definition,
+    formulas: definition.formulas.map((each, index) => (index === at ? next : { ...each, operands: each.operands.map(renamed) })),
+    columns: definition.columns.map(renamed),
+    filters: definition.filters.map(renamed),
+  };
+}
+
+/** Removes formulas and all that needs them. */
+function withoutFormulas(definition: Definition, isGone: (formula: Formula, index: number) => boolean, tables: Tables): Definition {
+  const gone = new Set<string>();
+  const formulas = definition.formulas.filter((formula, index) => {
+    if (isGone(formula, index) || formula.operands.some((operand) => gone.has(operand.formula))) {
+      gone.add(formula.name);
+      return false;
+    }
+    return true;
+  });
+  if (gone.size === 0) {
+    return definition;
+  }
+  const filters = tidyGroups(definition.filters.filter(({ formula }) => !gone.has(formula)));
+  return removeColumns({ ...definition, formulas, filters }, ({ formula }) => gone.has(formula), tables);
+}
+
+export const removeFormula = (definition: Definition, at: number, tables: Tables): Definition =>
+  withoutFormulas(definition, (_, index) => index === at, tables);
 
 /** A name for a parameter that its column suggests and that is not used yet. */
 export function parameterName(column: string, used: ReadonlySet<string>): string {

@@ -93,7 +93,7 @@ func flightKey(principal, identity string, c query.Connection, j job) string {
 	hash := sha256.New()
 	password := c.Target.Password.Reveal()
 	c.Target.Password = config.Secret{}
-	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t", principal, identity, c, password, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL)
+	_, _ = fmt.Fprintf(hash, "%q %q %#v %q %q %q %d %q %t %t", principal, identity, c, password, j.dashboardID, *j.questionID, j.version, j.kind, j.showSQL, j.exact)
 	for _, statement := range j.statements {
 		_, _ = fmt.Fprintf(hash, " %q", statement.SQL)
 		for _, value := range statement.Values {

@@ -36,6 +36,10 @@ type visitedLink struct {
 // forVisitor finds the link of a request, and keeps the requests within the limits. Whatever
 // is wrong with a link, the answer is the same.
 func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visitedLink)) http.Handler {
+	return s.visitedBy(func(r *http.Request) (visitedLink, error) { return s.find(r.Context(), r.Header.Get(linkHeader)) }, next)
+}
+
+func (s *Service) visitedBy(find func(*http.Request) (visitedLink, error), next func(http.ResponseWriter, *http.Request, visitedLink)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -48,12 +52,12 @@ func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visit
 		}
 		defer leave()
 		r = r.WithContext(store.ForVisitor(r.Context()))
-		visited, err := s.find(r.Context(), r.Header.Get(linkHeader))
+		visited, err := find(r)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		leaveLink, retryAfter := s.limits.use(visited.ID)
+		leaveLink, retryAfter := s.limits.use(visited.Principal())
 		if leaveLink == nil {
 			s.refuseBusy(w, r, retryAfter)
 			return
@@ -61,6 +65,16 @@ func (s *Service) forVisitor(next func(http.ResponseWriter, *http.Request, visit
 		defer leaveLink()
 		next(w, r.WithContext(server.WithVisitor(r.Context(), visited.maker, visited.Link)), visited)
 	})
+}
+
+// ForVisitors makes a handler answer only to visitors whose link works, within their limits.
+func (s *Service) ForVisitors(next http.Handler) http.Handler {
+	return s.forVisitor(func(w http.ResponseWriter, r *http.Request, _ visitedLink) { next.ServeHTTP(w, r) })
+}
+
+// ForEmbedded is ForVisitors for whoever has a token of another site.
+func (s *Service) ForEmbedded(next http.Handler) http.Handler {
+	return s.forEmbedded(func(w http.ResponseWriter, r *http.Request, _ visitedLink) { next.ServeHTTP(w, r) })
 }
 
 func (s *Service) refuseBusy(w http.ResponseWriter, r *http.Request, retryAfter float64) {
@@ -147,6 +161,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, visited visitedLi
 // deleted a moment ago.
 func (s *Service) failVisitor(w http.ResponseWriter, r *http.Request, err error) {
 	if known, ok := asAPIError(err); ok && known.Status == http.StatusNotFound {
+		if user := server.CurrentUser(r.Context()); user.Link.Signed != nil {
+			s.logRefusal(r, "nothing on the dashboard can be shown", user.Link.LogAttr())
+		}
 		err = access.ErrLinkGone
 	}
 	s.fail(w, r, err)

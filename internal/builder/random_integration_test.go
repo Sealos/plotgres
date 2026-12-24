@@ -65,7 +65,25 @@ func TestRandomDefinitions(t *testing.T) {
 
 	withRows := 0
 	for round := range rounds {
-		d, values := randomDefinition(r, c)
+		d, values := randomDefinition(r, c, nil)
+		checkTypes(t, conn, c, d)
+		if r.IntN(3) == 0 { // Another question reads it.
+			d.RowLimit = 0             // Which rows it leaves is open, so two runs can differ.
+			for i := range d.Columns { // Joins below use the number of a row.
+				if d.Columns[i].Label == "id" {
+					d.Columns[i].Label = "identifier"
+				}
+			}
+			if !slices.Contains(mustCompile(t, c, d).Columns, "id") {
+				d.Columns = append(d.Columns, Column{Field: field(d.Source.Alias, "id"), Label: "id"})
+			}
+			nested := Nested{Name: "Nested", Definition: d, Values: map[string][]string{}}
+			for name, value := range values {
+				nested.Values[name] = []string{value}
+			}
+			d, values = randomDefinition(r, c, &Source{QuestionID: "nested", Nested: &nested})
+			checkTypes(t, conn, c, d)
+		}
 		if rows := answer(t, conn, c, d, values); len(rows) > 0 {
 			withRows++
 		}
@@ -154,7 +172,30 @@ func randomValue(r *rand.Rand, t valueType) string {
 	}
 }
 
-func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]string) {
+// checkTypes compares what another question would take the types of the columns for with what PostgreSQL says.
+func checkTypes(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definition) {
+	t.Helper()
+	query := mustCompile(t, c, d)
+	statement, err := query.Bind(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	described, err := conn.PgConn().Prepare(t.Context(), "", statement.SQL, nil)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, statement.SQL)
+	}
+	for i, column := range query.results {
+		known := query.types[column.TypeOID]
+		// The smallest citext is a text if the schema of the extension is not in the search_path. Both are used alike.
+		isText := known.Category == catalog.CategoryText && described.Fields[i].DataTypeOID == 25
+		if got := described.Fields[i]; got.Name != column.Name || known.Base == "" && !isText && got.DataTypeOID != column.TypeOID {
+			t.Errorf("column %+v of the type %+v is %+v\n%s", column, known, got, statement.SQL)
+		}
+	}
+}
+
+// randomDefinition begins with a random table if from is nil.
+func randomDefinition(r *rand.Rand, c *catalog.Catalog, from *Source) (Definition, map[string]string) {
 	hostile := []string{"a", "A", "from", "x.y", `"`, "'", "{{p}}", "$1", `\`, "é", "--", " ", "id", "count", "\n"}
 	var tables [][2]string
 	for _, schema := range c.Schemas {
@@ -165,10 +206,15 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 	aliases := slices.Clone(hostile)
 	r.Shuffle(len(aliases), func(i, j int) { aliases[i], aliases[j] = aliases[j], aliases[i] })
 	table := pick(r, tables)
-	d := Definition{Source: Source{aliases[0], table[0], table[1]}}
+	d := Definition{Source: Source{Alias: aliases[0], Schema: table[0], Table: table[1]}}
+	if from != nil {
+		d.Source, table = *from, [2]string{"", from.QuestionID}
+		d.Source.Alias = aliases[0]
+		c, _, _ = WithSource(c, d)
+	}
 	uses := map[string]*catalog.Table{aliases[0]: findTable(c, table[0], table[1])}
 	for i := range r.IntN(4) {
-		if suggestions := SuggestJoins(c, d); r.IntN(2) == 0 {
+		if suggestions := SuggestJoins(c, d); len(suggestions) > 0 && r.IntN(2) == 0 {
 			join := pick(r, suggestions).Join
 			join.Alias, join.Type = aliases[i+1], pick(r, []JoinType{JoinInner, JoinLeft})
 			d.Joins = append(d.Joins, join)
@@ -213,9 +259,42 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 		}
 		return f, columnType(c, column), options
 	}
+	// Names of formulas can be those of columns.
+	for i := range r.IntN(3) {
+		formula := Formula{Name: hostile[i]}
+		for at := range 2 + r.IntN(3) {
+			operand := FormulaOperand{Number: pick(r, []string{"0.5", "-2", "0", "7"}), EmptyAsZero: r.IntN(2) == 0}
+			if at > 0 {
+				if operand.Operator = pick(r, []Arithmetic{Plus, Minus, Times, Divide}); operand.Operator == Divide && operand.Number == "0" {
+					operand.Number = "1"
+				}
+			}
+			if i > 0 && r.IntN(4) == 0 {
+				operand.Number, operand.Formula = "", hostile[i-1]
+			} else if r.IntN(3) > 0 {
+				for operand.Number != "" {
+					if f, t, _ := randomField(); t.category == catalog.CategoryNumber {
+						operand.Number, operand.Field = "", f
+					}
+				}
+			}
+			formula.Operands = append(formula.Operands, operand)
+		}
+		d.Formulas = append(d.Formulas, formula)
+	}
+	randomColumn := randomField
+	randomField = func() (Field, valueType, Options) {
+		if len(d.Formulas) > 0 && r.IntN(4) == 0 {
+			return Field{Formula: pick(r, d.Formulas).Name}, jsonTypes[JSONNumber], OptionsForJSON(JSONNumber)
+		}
+		return randomColumn()
+	}
 	aggregated, bucketed, elements := r.IntN(2) == 0, false, false
 	if aggregated && r.IntN(2) == 0 {
-		for !bucketed {
+		for range 1000 { // A question can return no date.
+			if bucketed {
+				break
+			}
 			f, _, options := randomField()
 			if len(options.TimeBuckets) > 0 {
 				d.Columns = append(d.Columns, Column{Field: f, TimeBucket: pick(r, options.TimeBuckets)})
@@ -263,10 +342,11 @@ func randomDefinition(r *rand.Rand, c *catalog.Catalog) (Definition, map[string]
 	}
 
 	values := map[string]string{}
-	for range r.IntN(4) {
+	d.MatchAny = r.IntN(3) == 0
+	for range r.IntN(6) {
 		f, ct, options := randomField()
 		option := pick(r, options.Operators)
-		filter := Filter{Field: f, Operator: option.Operator}
+		filter := Filter{Field: f, Operator: option.Operator, Group: r.IntN(3)}
 		operandType := ct
 		if element, ok := ct.elementType(); ok {
 			operandType = element

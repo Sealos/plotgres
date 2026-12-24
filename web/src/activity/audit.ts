@@ -13,6 +13,7 @@ export const eventKinds = [
   { value: "report", label: "Reports" },
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
+  { value: "webhook", label: "Teams and webhooks" },
   { value: "sharing", label: "Public links" },
   { value: "api", label: "API and access tokens" },
   { value: "export", label: "Exports" },
@@ -52,6 +53,12 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   group_role_kept: (target) => (target === undefined ? "Kept a role that no group gives any more" : `${target} kept a role that no group gives any more`),
   group_account_ended: (target) => (target === undefined ? "Lost their account, because they are in no group any more" : `${target} lost their account, because no group gives it any more`),
   group_account_returned: (target) => (target === undefined ? "Got their account back with a group" : `${target} got their account back with a group`),
+  people_group_created: (target) => `Made the group ${target ?? ""}`,
+  people_group_renamed: (target) => `Renamed the group ${target ?? ""}`,
+  people_group_deleted: (target) => `Deleted the group ${target ?? ""}`,
+  people_group_access_changed: (target, connection) => `Changed the access that the group ${target ?? ""} gives to ${connection ?? ""}`,
+  people_group_member_added: (target) => `Added ${target ?? "themselves"} to a group`,
+  people_group_member_removed: (target) => `Took ${target ?? "themselves"} out of a group`,
   schedule_created: (target, connection) => `Scheduled ${target ?? ""} on ${connection ?? ""}, so its results are stored`,
   schedule_changed: (target) => `Changed the schedule of ${target ?? ""}`,
   schedule_deleted: (target) => `Removed the schedule of ${target ?? ""} and its stored result`,
@@ -77,10 +84,19 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   slack_connected: () => "Connected Slack",
   slack_changed: () => "Changed the settings for Slack",
   slack_disconnected: () => "Disconnected Slack",
+  webhook_created: (target) => `Added the address ${target ?? ""} for messages`,
+  webhook_changed: (target) => `Changed the address ${target ?? ""} for messages`,
+  webhook_deleted: (target) => `Removed the address ${target ?? ""} for messages`,
   public_links_changed: () => "Changed the settings for public links",
   share_link_created: (target) => `Made a public link to ${target ?? ""}`,
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
+  embedding_changed: () => "Changed whether other sites can show dashboards with signed tokens",
+  embed_key_created: () => "Made a key for another site",
+  embed_key_deleted: () => "Deleted a key of another site",
+  embed_saved: (target) => `Let other sites show ${target ?? ""} with signed tokens`,
+  embed_removed: (target) => `Stopped other sites from showing ${target ?? ""}`,
+  embedded_dashboard_changed: (target) => `Changed ${target ?? ""}, which other sites can show`,
   api_settings_changed: () => "Changed the settings for the API",
   token_created: (target) => `Made the access token ${target ?? ""}`,
   token_revoked: (target) => `Revoked the access token ${target ?? ""}`,
@@ -122,10 +138,15 @@ const fieldNames: Record<string, string> = {
   first_weekday: "First day of the week",
   expose_user_identity: "Telling the database who runs a query",
   forbid_stored_results: "Not storing results",
-  forbid_public_links: "Never in public links",
+  forbid_public_links: "Never in public links and other sites",
   forbid_value_suggestions: "Not suggesting values of the data",
   public_links: "Public links",
-  embed_origins: "Sites that may show them",
+  embed_origins: "Sites that may show dashboards",
+  signed_embedding: "Allowed",
+  embed_key: "Key",
+  embed_key_id: "Identifier",
+  embed: "Identifier",
+  signed_filters: "Signed filters",
   share_link: "Link",
   share_link_maker: "Made by",
   share_card: "Only the card",
@@ -135,6 +156,8 @@ const fieldNames: Record<string, string> = {
   token_max_days: "Longest time of a token in days",
   token_sign_in_days: "Days without a sign-in until tokens pause",
   mcp: "MCP server",
+  application_hosts: "Applications that people connect by signing in",
+  application: "Application of",
   scopes: "Used for",
   expires_at: "End",
   allow_server_programs: "Allowing a user that can control the database server",
@@ -143,6 +166,9 @@ const fieldNames: Record<string, string> = {
   slack_default_channel: "Default channel",
   slack_channels: "Channels that may be used",
   slack_secret: "Token or address of the webhook",
+  webhook_channel: "Channel",
+  webhook_address: "Address",
+  webhook_secret: "Signing secret",
 };
 
 const nameOfField = (field: string) => {
@@ -151,19 +177,25 @@ const nameOfField = (field: string) => {
 };
 
 function nameOfValue(field: string, value: string): string {
+  if (field === "application_hosts" && value === "") {
+    return "none";
+  }
   if (field === "recipients" || field === "embed_origins") {
     return value === "" ? "nobody" : value;
   }
-  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at"].includes(field)) {
+  if (["group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {
     return value.split(", ").map(scopeName).join(", ");
   }
+  if (field === "webhook_channel") {
+    return value === "teams" ? "Microsoft Teams" : "a webhook";
+  }
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
   }
   // Values of a newer version stay as they are.

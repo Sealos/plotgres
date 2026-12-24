@@ -11,8 +11,11 @@ import (
 // Missing reports whether one of the problems is a table or a column that the catalog
 // does not have. The database, or what the role may read, may have changed.
 func (e Errors) Missing() bool {
-	return slices.ContainsFunc(e, func(problem Error) bool { return problem.missing != "" })
+	return slices.ContainsFunc(e, func(problem Error) bool { return problem.missing != "" || problem.stale })
 }
+
+// IsAboutSource reports whether the question that is read is the problem.
+func (e Error) IsAboutSource() bool { return e.Part == sourceQuestion }
 
 // subjects are what the last name in a part is called in a sentence.
 var subjects = map[string]string{
@@ -40,8 +43,16 @@ var subjects = map[string]string{
 	"operands":        "The filter",
 	"parameter":       "The parameter",
 	"row_limit":       "The number of rows",
+	"formulas":        "The list of formulas",
+	"formula":         "The formula",
+	"number":          "The number",
+	"group":           "The group",
+	"question_id":     "The question",
 	"each_element":    "Each value of a list",
 }
+
+// formulaSubjects are other words for the parts of a formula.
+var formulaSubjects = map[string]string{"operands": "The formula", "operator": "The operator", "formulas": "The formula"}
 
 // elements are the same for one entry of a list.
 var elements = map[string]string{"operands": "The value", "left_columns": "The column", "right_columns": "The column", "json_path": "The key"}
@@ -58,6 +69,9 @@ func (e Error) Sentence() string {
 	if names[2] != "" {
 		subject, ok = elements[names[1]]
 	}
+	if inFormula := formulaSubjects[names[1]]; inFormula != "" && strings.HasPrefix(e.Part, "formulas[") && (names[2] == "" || names[1] == "formulas") {
+		subject, ok = inFormula, true
+	}
 	if !ok {
 		subject = "This"
 	}
@@ -67,7 +81,7 @@ func (e Error) Sentence() string {
 	return subject + " " + e.Message + "."
 }
 
-var placePattern = regexp.MustCompile(`^(joins|columns|filters|sorts|parameters)\[(\d+)\]`)
+var placePattern = regexp.MustCompile(`^(joins|formulas|columns|filters|sorts|parameters)\[(\d+)\]`)
 
 // Explain says what is wrong, and where, for people who do not see the part.
 func (e Error) Explain() string {
@@ -79,7 +93,7 @@ func (e Error) Explain() string {
 	if err != nil {
 		return e.Sentence()
 	}
-	kind := map[string]string{"joins": "Joined table", "columns": "Column", "filters": "Filter", "sorts": "Sort", "parameters": "Parameter"}[place[1]]
+	kind := map[string]string{"joins": "Joined table", "formulas": "Formula", "columns": "Column", "filters": "Filter", "sorts": "Sort", "parameters": "Parameter"}[place[1]]
 	return fmt.Sprintf("%s %d: %s", kind, index+1, e.Sentence())
 }
 

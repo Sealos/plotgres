@@ -1,7 +1,7 @@
-import type { DashboardFilter, FilterMapping } from "../api/types";
+import type { DashboardFilter, FilterMapping, Named } from "../api/types";
 import { inputWords } from "./question";
 import type { DashboardContent, VersionCard } from "./types";
-import { about, compare, compareItems, longText, quote, setting, tagWords, type Words } from "./words";
+import { about, compare, compareItems, isSame, longText, quote, setting, tagWords, type Words } from "./words";
 
 /** What a card is called at the beginning of a sentence. */
 export function nameOfCard({ kind, status, title, body, question }: VersionCard): string {
@@ -19,13 +19,22 @@ export function nameOfCard({ kind, status, title, body, question }: VersionCard)
 
 const silent = () => [];
 
+interface Names {
+  /** Of a filter, by its identifier. */
+  nameOf: (filterId: string) => string;
+  /** Of a tab. The one of a card that is on none has no name. */
+  tabOf: (tabId: string) => string;
+}
+
 /** The mappings name filters by their identifiers here, because a filter that got another name is still the same. */
-const cardWords = (nameOf: (filterId: string) => string): Words<VersionCard> => ({
+const cardWords = ({ nameOf, tabOf }: Names): Words<VersionCard> => ({
   id: silent,
   kind: silent, // It never changes.
   status: silent, // It is how it is now, in both.
   title: setting("Title"),
   body: longText("Text"),
+  format: (_, after) => [after === "markdown" ? "Formatting turned on" : "Formatting turned off"],
+  tab_id: (before, after) => [typeof after === "string" ? `Moved to the tab ${quote(tabOf(after))}` : typeof before === "string" ? `Taken off the tab ${quote(tabOf(before))}` : "Moved to another tab"],
   question: () => ["Shows another question"],
   mappings: (before = [], after = []) => compareItems<FilterMapping>(before, after, {
     keyOf: ({ parameter, filter }) => `${parameter} ${filter}`,
@@ -38,14 +47,15 @@ const cardWords = (nameOf: (filterId: string) => string): Words<VersionCard> => 
   height: silent,
 });
 
-function cardDifferences(before: VersionCard, after: VersionCard, nameOf: (filterId: string) => string): readonly string[] {
+function cardDifferences(before: VersionCard, after: VersionCard, names: Names): readonly string[] {
   const moved = before.x !== after.x || before.y !== after.y;
   const resized = before.width !== after.width || before.height !== after.height;
   const name = nameOfCard(before); // It can have another title now.
   const place = moved || resized ? [`${name} ${moved && resized ? "moved and resized" : moved ? "moved" : "resized"}`] : [];
-  // Of a card that this person cannot see, there is only the place.
+  const tab = isSame(before.tab_id, after.tab_id) ? [] : about(name, cardWords(names).tab_id(before.tab_id, after.tab_id, { before, after }));
+  // Of a card that this person cannot see, there is only the place, and the tab belongs to it.
   const isKnown = before.status === "ready" && after.status === "ready";
-  return isKnown ? [...about(name, compare(cardWords(nameOf), before, after)), ...place] : place;
+  return isKnown ? [...about(name, compare(cardWords(names), before, after)), ...place] : [...tab, ...place];
 }
 
 const filterWords: Words<DashboardFilter> = {
@@ -74,9 +84,16 @@ const dashboardWords: Words<DashboardContent> = {
     differences: (old, next) => about(nameOfFilter(next), compare(filterWords, old, next)),
     order: "Order of the filters changed",
   }),
+  tabs: (before = [], after = []) => compareItems<Named>(before, after, {
+    keyOf: ({ id }) => id,
+    nameOf: ({ name }) => `Tab ${quote(name)}`,
+    differences: (old, next) => about(`Tab ${quote(old.name)}`, setting("Name")(old.name, next.name)),
+    order: "Order of the tabs changed",
+  }),
   cards: (_, __, { before, after }) => {
     const nameOf = (id: string) => [...after.filters, ...before.filters].find((filter) => filter.id === id)?.name ?? id;
-    return compareItems(byFilterId(before), byFilterId(after), { keyOf: ({ id }) => id, nameOf: nameOfCard, differences: (old, next) => cardDifferences(old, next, nameOf) });
+    const tabOf = (id: string) => [...(after.tabs ?? []), ...(before.tabs ?? [])].find((tab) => tab.id === id)?.name ?? "";
+    return compareItems(byFilterId(before), byFilterId(after), { keyOf: ({ id }) => id, nameOf: nameOfCard, differences: (old, next) => cardDifferences(old, next, { nameOf, tabOf }) });
   },
 };
 

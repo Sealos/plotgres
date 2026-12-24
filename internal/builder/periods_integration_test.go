@@ -124,7 +124,7 @@ func TestRandomPeriods(t *testing.T) {
 		}
 
 		pages := field("visits", "pages")
-		d := Definition{Source: Source{"visits", "public", "visits"}, FillPeriods: fill, Columns: []Column{
+		d := Definition{Source: Source{Alias: "visits", Schema: "public", Table: "visits"}, FillPeriods: fill, Columns: []Column{
 			{Field: field("visits", column), TimeBucket: bucket}, {Aggregate: Count}, {Field: pages, Aggregate: Sum}, {Field: pages, Aggregate: Maximum},
 			{Aggregate: Count, WindowFunction: Change}, {Field: pages, Aggregate: Sum, WindowFunction: ChangePercent}, {Field: pages, Aggregate: Maximum, WindowFunction: Change},
 		}}
@@ -196,7 +196,7 @@ func TestWrongDates(t *testing.T) {
 	for _, column := range []string{"day", "at"} {
 		for _, wrong := range []string{"0001-01-01", "1900-01-01", "9999-12-31"} {
 			exec(t, conn, "TRUNCATE visits; INSERT INTO visits SELECT d, d FROM unnest('{2026-01-05,2026-01-06,2026-03-01,"+wrong+"}'::date[]) d")
-			d := Definition{Source: Source{"visits", "public", "visits"}, FillPeriods: true, Columns: []Column{
+			d := Definition{Source: Source{Alias: "visits", Schema: "public", Table: "visits"}, FillPeriods: true, Columns: []Column{
 				{Field: field("visits", column), TimeBucket: Month}, {Aggregate: Count}, {Aggregate: Count, WindowFunction: Change}}}
 			rows := answer(t, conn, c, d, nil)
 			rows = slices.DeleteFunc(rows, func(row []string) bool {
@@ -225,7 +225,7 @@ func TestTooManyPeriods(t *testing.T) {
 	t.Parallel()
 	conn, c := database(t, `CREATE TABLE visits (day date, place integer);
 		INSERT INTO visits SELECT '2026-01-01', n FROM generate_series(1, 1000) n; INSERT INTO visits VALUES ('2028-09-26', 1), ('2026-01-02', 1)`)
-	d := Definition{Source: Source{"visits", "public", "visits"}, FillPeriods: true, Columns: []Column{
+	d := Definition{Source: Source{Alias: "visits", Schema: "public", Table: "visits"}, FillPeriods: true, Columns: []Column{
 		{Field: field("visits", "day"), TimeBucket: Day}, {Field: field("visits", "place")}, {Aggregate: Count}, {Aggregate: Count, WindowFunction: Change}}}
 	// From 1 January, 1,000 days with 1,000 places are exactly a million rows.
 	equal(t, "at the limit", []any{len(answer(t, conn, c, d, nil)), tellsGaps(t, conn, c, d)}, []any{1_000_000, false})

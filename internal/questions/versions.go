@@ -10,7 +10,6 @@ import (
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
-	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/versions"
@@ -31,6 +30,9 @@ func readContent(document []byte) (in input, err error) {
 	if err := json.Unmarshal(document, &in); err != nil {
 		return in, fmt.Errorf("read a version of a question: %w", err)
 	}
+	if in.Visualization.Goals == nil {
+		in.Visualization.Goals = []Goal{}
+	}
 	_ = in.Visualization.validate() // This fills in what is left out. Whoever restores it learns what is wrong.
 	return in, nil
 }
@@ -39,6 +41,9 @@ func readContent(document []byte) (in input, err error) {
 type versionContent struct {
 	input
 	Connection Named `json:"connection"`
+	// SourceQuestion is the one that it reads in place of a table, with its present name. It is nil if there is none, or
+	// if this person cannot see it.
+	SourceQuestion *Named `json:"source_question,omitempty"`
 }
 
 // openForVersions returns a question that the user may change, and which of its versions they may see.
@@ -52,10 +57,11 @@ func openForVersions(ctx context.Context, tx pgx.Tx, id string) (Question, versi
 	return q, versions.SightOf(user, levels.Allowing(q.Kind.Editing())), err
 }
 
-// readContents returns what versions have, without what was deleted since.
-func readContents(ctx context.Context, tx pgx.Tx, kept []versions.Kept) ([]input, error) {
-	all, ids := make([]input, len(kept)), []string{}
-	lists := []*parameters.Choices{}
+// readContents returns what versions of a question have, without what was deleted since: as if the foreign keys had
+// forgotten it there too.
+func readContents(ctx context.Context, tx pgx.Tx, id string, kept []versions.Kept) ([]input, error) {
+	all, asked := make([]input, len(kept)), []string{}
+	refersTo := []*string{}
 	for i, v := range kept {
 		in, err := readContent(v.Content)
 		if err != nil {
@@ -64,17 +70,125 @@ func readContents(ctx context.Context, tx pgx.Tx, kept []versions.Kept) ([]input
 		all[i] = in
 		for _, p := range in.Parameters {
 			if p.Choices != nil && p.Choices.QuestionID != "" {
-				lists, ids = append(lists, p.Choices), append(ids, p.Choices.QuestionID)
+				refersTo = append(refersTo, &p.Choices.QuestionID)
+			}
+		}
+		if in.Definition != nil && in.Definition.Source.QuestionID != "" {
+			refersTo = append(refersTo, &in.Definition.Source.QuestionID)
+		}
+	}
+	for _, question := range refersTo {
+		asked = append(asked, *question)
+	}
+	existing, err := versions.Existing(ctx, tx, "plotgres.questions", asked)
+	if err != nil {
+		return nil, err
+	}
+	for _, question := range refersTo {
+		if !existing[*question] {
+			*question = ""
+		}
+	}
+	return all, nameLinks(ctx, tx, id, all)
+}
+
+// nameLinks gives the links to dashboards the names of now, by the rule for the question as it is, and forgets the
+// dashboards and filters that are gone. What a version says about their names is never shown.
+func nameLinks(ctx context.Context, tx pgx.Tx, id string, all []input) error {
+	links, dashboards, filters := []*Link{}, []string{}, []string{}
+	for _, in := range all {
+		for _, c := range in.Visualization.Columns {
+			if c.Link == nil || c.Link.Kind != LinkDashboard {
+				continue
+			}
+			links = append(links, c.Link)
+			if c.Link.DashboardID != nil {
+				dashboards = append(dashboards, *c.Link.DashboardID)
+			}
+			for _, f := range c.Link.Filters {
+				if f.FilterID != nil {
+					filters = append(filters, *f.FilterID)
+				}
 			}
 		}
 	}
-	existing, err := versions.Existing(ctx, tx, "plotgres.questions", ids)
-	for _, list := range lists {
-		if !existing[list.QuestionID] {
-			list.QuestionID = ""
+	if len(links) == 0 {
+		return nil
+	}
+	found := map[string]*string{} // Without a name if whoever sees the question cannot open the dashboard.
+	var (
+		foundID string
+		name    *string
+		filter  LinkFilter
+	)
+	rows, _ := tx.Query(ctx, "SELECT d.id::text, CASE WHEN "+usableDashboard+" THEN d.name END FROM plotgres.questions q, plotgres.dashboards d WHERE q.id = $1 AND d.id = ANY ($2::uuid[])", id, dashboards)
+	if _, err := pgx.ForEachRow(rows, []any{&foundID, &name}, func() error { found[foundID] = name; return nil }); err != nil {
+		return fmt.Errorf("find the dashboards of links in versions: %w", err)
+	}
+	known := map[string]LinkFilter{}
+	rows, _ = tx.Query(ctx, "SELECT id::text, name, type FROM plotgres.dashboard_filters WHERE id = ANY ($1::uuid[])", filters)
+	if _, err := pgx.ForEachRow(rows, []any{&foundID, &filter.Name, &filter.Type}, func() error { known[foundID] = filter; return nil }); err != nil {
+		return fmt.Errorf("find the filters of links in versions: %w", err)
+	}
+	for _, link := range links {
+		link.DashboardName = nil
+		if link.DashboardID != nil {
+			var exists bool
+			if link.DashboardName, exists = found[*link.DashboardID]; !exists {
+				link.DashboardID = nil
+			}
+		}
+		for i := range link.Filters {
+			f := &link.Filters[i]
+			f.Name, f.Type = "", ""
+			if f.FilterID == nil {
+				continue
+			}
+			now, exists := known[*f.FilterID]
+			switch {
+			case !exists || link.DashboardID == nil:
+				f.FilterID = nil
+			case link.DashboardName != nil:
+				f.Name, f.Type = now.Name, now.Type
+			}
 		}
 	}
-	return all, err
+	return nil
+}
+
+// show adds the names of what versions refer to, as far as the user may see it now.
+func show(ctx context.Context, tx pgx.Tx, user server.User, contents []input) ([]versionContent, error) {
+	names, err := connectionNames(ctx, tx, contents)
+	if err != nil {
+		return nil, err
+	}
+	sources := []string{}
+	for _, in := range contents {
+		if in.Definition != nil && in.Definition.Source.QuestionID != "" {
+			sources = append(sources, in.Definition.Source.QuestionID)
+		}
+	}
+	found := map[string]Question{}
+	var levels access.Levels
+	if len(sources) > 0 {
+		if found, err = Find(ctx, tx, sources...); err != nil {
+			return nil, err
+		}
+		if levels, err = access.All(ctx, tx, user); err != nil {
+			return nil, err
+		}
+	}
+	shown := make([]versionContent, len(contents))
+	for i, in := range contents {
+		shown[i] = versionContent{input: in, Connection: Named{in.ConnectionID, names[in.ConnectionID]}}
+		if in.Definition == nil {
+			continue
+		}
+		if q, ok := found[in.Definition.Source.QuestionID]; ok && q.MaySee(user, levels.Of(q.Connection.ID)) {
+			shown[i].SourceQuestion = &Named{q.ID, q.Name}
+		}
+	}
+	return shown, nil
 }
 
 // listVersions answers with what the question is and was, the newest first.
@@ -97,20 +211,24 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					return err
 				}
-				page.Versions = append(page.Versions, versions.Entry[versionContent]{Facts: facts, Content: versionContent{contentOf(q), q.Connection}})
+				present := versionContent{input: contentOf(q), Connection: q.Connection}
+				if q.Definition != nil && q.Definition.Source.Nested != nil {
+					present.SourceQuestion = &Named{q.Definition.Source.QuestionID, q.Definition.Source.Nested.Name}
+				}
+				page.Versions = append(page.Versions, versions.Entry[versionContent]{Facts: facts, Content: present})
 				before = facts.Version
 			}
 			var kept []versions.Kept
 			if kept, page.Hidden, page.NextBefore, err = versions.List(ctx, tx, library.Question, id, sight, before); err != nil {
 				return err
 			}
-			contents, err := readContents(ctx, tx, kept)
+			contents, err := readContents(ctx, tx, id, kept)
 			if err != nil {
 				return err
 			}
-			names, err := connectionNames(ctx, tx, contents)
-			for i, in := range contents {
-				page.Versions = append(page.Versions, versions.Entry[versionContent]{Facts: kept[i].Facts, Content: versionContent{in, Named{in.ConnectionID, names[in.ConnectionID]}}})
+			shown, err := show(ctx, tx, server.CurrentUser(ctx), contents)
+			for i, content := range shown {
+				page.Versions = append(page.Versions, versions.Entry[versionContent]{Facts: kept[i].Facts, Content: content})
 			}
 			return err
 		})
@@ -162,7 +280,7 @@ func (s *Service) restoreVersion(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return input{}, err
 			}
-			contents, err := readContents(ctx, tx, []versions.Kept{kept})
+			contents, err := readContents(ctx, tx, id, []versions.Kept{kept})
 			if err != nil {
 				return input{}, err
 			}

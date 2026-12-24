@@ -56,6 +56,9 @@ type SQLError struct {
 	// NotFilled is true if the statement reads a materialized view that was never
 	// refreshed. The SQLSTATE of that has other meanings too.
 	NotFilled bool
+	// InPlaces is true if PostGIS failed in a statement with places that were converted, see Request.ConvertPlaces.
+	// The conversion can be the reason, or the statement itself.
+	InPlaces bool
 
 	timedOut bool
 }

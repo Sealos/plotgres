@@ -1,7 +1,8 @@
-import type { Parameter, Visualization } from "../api/types";
+import type { Named, Parameter, RuleOperator, TableColumn, TableLink, TableRule, Visualization, VisualizationGoal } from "../api/types";
 import { visualizationNames } from "../app/library";
-import { type Column, type Definition, type Field, type Filter, fromSent, type Join, type Source } from "../builder/definition";
-import { columnName, fieldName, filterValue, operatorName } from "../builder/words";
+import { type Column, type Definition, type Field, type Filter, fromSent, filterUnits, type Formula, type Join, type Source, type TableUse } from "../builder/definition";
+import { fieldKey } from "../builder/fields";
+import { columnName, fieldName, filterValue, formulaWords, operatorName } from "../builder/words";
 import { colorNames, type ColorSlot } from "../charts/colors";
 import type { Combine } from "../charts/decimal";
 import type { DateStyle, NumberStyle } from "../charts/format";
@@ -44,10 +45,51 @@ const combinations: Record<Combine, string> = { none: "not combined", sum: "adde
 const numberStyles: Record<NumberStyle, string> = { auto: "automatic", plain: "digits only", compact: "short", percent: "percent" };
 const dateStyles: Record<DateStyle, string> = { auto: "automatic", iso: "2026-01-31", short: "short", long: "long", month: "month", year: "year" };
 
+const ruleOperators: Record<RuleOperator, string> = {
+  equals: "is", not_equals: "is not", less: "less than", less_or_equal: "at most", greater: "more than", greater_or_equal: "at least", contains: "contains", is_empty: "is empty",
+};
+const rules = (all: readonly TableRule[]) => all.map(({ operator, value, color }) => `${color} if ${`${ruleOperators[operator]} ${value}`.trim()}`).join(", ");
+
+/** The names of a dashboard and its filters are those of now, or missing if nobody who sees the question can open it. */
+const describeLink = ({ kind, url, dashboard_id, dashboard_name, filters }: TableLink) => {
+  if (kind === "url") {
+    return url === "" ? "the address in the value" : quote(url);
+  }
+  const target = dashboard_id === null ? "a dashboard that is gone" : dashboard_name === null ? "a dashboard that cannot be opened" : `the dashboard ${quote(dashboard_name)}`;
+  const sets = filters.map(({ name, filter_id, column }) => `${name ?? (filter_id === null ? "a filter that is gone" : "a filter")} from ${quote(column)}`);
+  return `${target}${sets.length === 0 ? "" : `, which sets ${sets.join(", ")}`}`;
+};
+
+const columnWords: Words<TableColumn> = {
+  column: () => [], // It is what tells them apart.
+  label: setting("Name"),
+  hidden: (_, after) => [after ? "Hidden" : "Shown again"],
+  width: setting("Width", (width: number) => `${String(width)} pixels`),
+  number_style: setting("Style of numbers", (value: NumberStyle) => numberStyles[value]),
+  decimals: setting("Decimals", String),
+  number_prefix: setting("Text before numbers"),
+  number_suffix: setting("Text after numbers"),
+  date_style: setting("Style of dates", (value: DateStyle) => dateStyles[value]),
+  link: (before, after) => {
+    const said = setting("Link", describeLink)(before, after);
+    // Two that nobody can open have the same words.
+    return before !== null && after !== null && describeLink(before) === describeLink(after) ? ["Link changed"] : said;
+  },
+  colors: setting("Colours", rules),
+};
+
+const nameOfColumn = ({ column }: TableColumn) => `Column ${quote(column)} of the table`;
+
+const describeGoal = ({ label, value, column, right_axis }: VisualizationGoal) =>
+  `${label === "" ? "" : `${quote(label)} at `}${column === null ? String(value) : `the column ${quote(column)}`}${right_axis ? " on the right axis" : ""}`;
+
 const visualizationWords: Words<Visualization> = {
   type: (before, after) => [`Shown as ${visualizationNames[after]} instead of ${visualizationNames[before]}`],
   x_column: setting("Horizontal axis"),
   group_column: setting("Group of the chart"),
+  latitude_column: setting("Latitude"),
+  longitude_column: setting("Longitude"),
+  size_column: setting("Size of the points"),
   compare_column: setting("Comparison of the KPI card"),
   combine: setting("Rows for the same place", (value: Combine) => combinations[value]),
   stacked: toggle("Stacking"),
@@ -69,12 +111,36 @@ const visualizationWords: Words<Visualization> = {
     differences: (old, next) => about(`Values of ${quote(next.column)}`, compare(seriesWords, old, next)),
     order: "Order of the values changed",
   }),
+  goals: setting("Goals", (goals: readonly VisualizationGoal[]) => goals.map(describeGoal).join(", ")),
+  right_title: setting("Title of the right axis"),
+  right_number_style: setting("Style of numbers on the right axis", (value: NumberStyle) => numberStyles[value]),
+  right_decimals: setting("Decimals on the right axis", String),
+  right_number_prefix: setting("Text before numbers on the right axis"),
+  right_number_suffix: setting("Text after numbers on the right axis"),
+  show_shading: toggle("Shading of the cells"),
+  columns: (before, after) => {
+    // One without settings looks like one that is not there.
+    const all = (columns: readonly TableColumn[], others: readonly TableColumn[]) =>
+      [...columns, ...others.filter(({ column }) => !columns.some((each) => each.column === column)).map(({ column }) => ({ ...plainColumn, column }))];
+    const said = compareItems(all(before, after), all(after, before), {
+      keyOf: ({ column }) => column,
+      nameOf: nameOfColumn,
+      differences: (old, next) => about(nameOfColumn(next), compare(columnWords, old, next)),
+    });
+    return said.length > 0 ? said : ["Order of the columns in the table changed"];
+  },
+};
+
+const plainColumn: Omit<TableColumn, "column"> = {
+  label: "", hidden: false, width: null, number_style: "auto", decimals: null, number_prefix: "", number_suffix: "", date_style: "auto", link: null, colors: [],
 };
 
 const seriesWords: Words<Visualization["series"][number]> = {
   column: () => [],
   label: setting("Name"),
   color: setting("Colour", (color: ColorSlot) => colorNames[color].toLowerCase()),
+  as_line: (_, after) => [after === true ? "Drawn as a line" : "Not drawn as a line any more"],
+  right_axis: (_, after) => [after === true ? "Moved to the right axis" : "Moved to the left axis"],
 };
 
 /** The parts of a definition have no names of their own, so those about the same value belong together. */
@@ -102,10 +168,37 @@ const describeSorts = ({ sorts, ...definition }: Definition) =>
     return by === undefined ? [] : [`${quote(columnName(by, definition, "other"))}${descending ? ", descending" : ""}`];
   }).join("; ");
 
-const tableOf = ({ schema, table }: Source) => (schema === "public" ? table : `${schema}.${table}`);
+const tableOf = ({ schema, table }: TableUse) => (schema === "public" ? table : `${schema}.${table}`);
 
-const definitionWords = (labelOf: (parameter: string) => string): Words<Definition> => ({
-  source: setting("Table", (source: Source) => quote(tableOf(source))),
+/** What a built question starts from. The name of another question is that of now. */
+const sourceName = (source: Source, question: Named | undefined) =>
+  source.table !== "" ? `the table ${quote(tableOf(source))}` : question !== undefined ? `the question ${quote(question.name)}` : source.question_id === "" ? "a question that is gone" : "a question that you cannot see";
+
+/** Which filters belong together, whatever the number of their group is: by their places, or by what they are about. */
+const groupsOf = ({ filters }: Definition) => filterUnits(filters).map((unit) => unit.join(" "));
+const groupsByField = ({ filters }: Definition) =>
+  filterUnits(filters).filter((unit) => unit.length > 1).map((unit) => unit.map((at) => fieldKey(filters[at] ?? { alias: "", column: "" })).sort());
+
+interface DefinitionNames {
+  labelOf: (parameter: string) => string;
+  sources: { before: Named | undefined; after: Named | undefined };
+}
+
+const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definition> => ({
+  source: (before, after) => {
+    const [old, next] = [sourceName(before, sources.before), sourceName(after, sources.after)];
+    const isOther = before.question_id !== after.question_id || tableOf(before) !== tableOf(after);
+    return [!isOther ? "Name of the source within the question changed" : old === next ? "Starts from another question" : `Starts from ${next} instead of ${old}`];
+  },
+  formulas: (before, after, contents) => {
+    const [old, next] = [contents.before, contents.after].map((definition) => (formula: Formula) => quote(formulaWords(formula, definition)));
+    return compareItems<Formula>(before, after, {
+      keyOf: ({ name }) => name,
+      nameOf: ({ name }) => `Formula ${quote(name)}`,
+      differences: (was, is) => [`Formula ${quote(is.name)} changed${old?.(was) === next?.(is) ? "" : ` from ${old?.(was) ?? ""} to ${next?.(is) ?? ""}`}`],
+      order: "Order of the formulas changed",
+    });
+  },
   joins: (before, after) => compareItems<Join>(before, after, {
     keyOf: ({ alias }) => alias,
     nameOf: (join) => `Table ${quote(tableOf(join))}`,
@@ -130,7 +223,9 @@ const definitionWords = (labelOf: (parameter: string) => string): Words<Definiti
     return said.length > 0 ? said : ["Order of the columns changed"];
   },
   filters: (before, after, contents) => {
-    const { added, removed, changed } = pair<Filter>(before, after);
+    // The number of a group says nothing on its own.
+    const alone = (filters: readonly Filter[]) => filters.map((filter) => ({ ...filter, group: 0 }));
+    const { added, removed, changed } = pair<Filter>(alone(before), alone(after));
     const condition = (filter: Filter) => `${operatorName(filter.operator, "other")} ${filterValue(filter, labelOf)}`.trim();
     const [oldName, newName] = [contents.before, contents.after].map((definition) => (filter: Filter) => fieldName(filter, definition));
     const said = [
@@ -139,8 +234,15 @@ const definitionWords = (labelOf: (parameter: string) => string): Words<Definiti
       ...changed.map(({ old, next }) =>
         `Filter on ${newName?.(next) ?? ""} changed${condition(old) === condition(next) ? "" : ` from ${quote(condition(old))} to ${quote(condition(next))}`}`),
     ];
-    return said.length > 0 ? said : ["Order of the filters changed"];
+    if (!isSame(groupsByField(contents.before), groupsByField(contents.after))) {
+      return [...said, "Groups of the filters changed"];
+    }
+    if (said.length > 0) {
+      return said;
+    }
+    return !isSame(alone(before), alone(after)) ? ["Order of the filters changed"] : isSame(groupsOf(contents.before), groupsOf(contents.after)) ? [] : ["Groups of the filters changed"];
   },
+  match_any: (_, after) => [after ? "One of the filters is enough" : "All of the filters have to match"],
   sorts: (_, __, { before, after }) => {
     const [old, next] = [describeSorts(before), describeSorts(after)];
     // The number of a column changes if another one comes before it.
@@ -157,15 +259,16 @@ const questionWords: Words<QuestionContent> = {
   connection_id: () => [], // It is that of the connection.
   kind: () => [], // It never changes.
   sql: sqlWords,
-  definition: (before, after, { after: { parameters } }) => {
+  source_question: () => [], // It is that of the definition, or it only has another name.
+  definition: (before, after, { before: old, after: next }) => {
     if (before === undefined || after === undefined) {
       return ["What it asks changed"];
     }
     const labelOf = (name: string) => {
-      const label = parameters.find((parameter) => parameter.name === name)?.label.trim() ?? "";
+      const label = next.parameters.find((parameter) => parameter.name === name)?.label.trim() ?? "";
       return label === "" ? name : label;
     };
-    return compare(definitionWords(labelOf), fromSent(before), fromSent(after));
+    return compare(definitionWords({ labelOf, sources: { before: old.source_question, after: next.source_question } }), fromSent(before), fromSent(after));
   },
   parameters: (before, after) => compareItems(before, after, {
     keyOf: ({ name }) => name,

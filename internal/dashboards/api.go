@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -21,7 +22,9 @@ import (
 type View struct {
 	Summary
 	Filters []ViewFilter
-	Cards   []ViewCard
+	// Tabs are the names, in their order.
+	Tabs  []string
+	Cards []ViewCard
 }
 
 // ViewFilter is a filter that the user may know of.
@@ -34,6 +37,8 @@ type ViewCard struct {
 	Status   string
 	Title    string
 	Body     string
+	Format   Format // of a text
+	Tab      string // its name, or empty
 	Question *questions.Question
 	// Parameters has the name of the filter for each parameter that has one.
 	Parameters map[string]string
@@ -56,9 +61,15 @@ func (b body) view() View {
 	for _, f := range b.Filters {
 		v.Filters = append(v.Filters, f.filter)
 	}
+	for _, t := range b.Tabs {
+		v.Tabs = append(v.Tabs, t.Name)
+	}
 	for _, c := range b.Cards {
-		card := ViewCard{ID: c.ID, Kind: string(c.Kind), Status: string(c.Status), Title: textOf(c.Title), Body: textOf(c.Body), Question: c.Question,
+		card := ViewCard{Tab: nameOfTab(b.Tabs, c.TabID), ID: c.ID, Kind: string(c.Kind), Status: string(c.Status), Title: textOf(c.Title), Body: textOf(c.Body), Question: c.Question,
 			Parameters: map[string]string{}, Place: c.place}
+		if c.Format != nil {
+			card.Format = *c.Format
+		}
 		for _, m := range c.Mappings {
 			card.Parameters[m.Parameter] = m.Filter
 		}
@@ -106,7 +117,9 @@ func (s Size) isSet() bool { return s != Size{} }
 type CardDraft struct {
 	QuestionID *string
 	Text       *string
+	Format     *Format // of a text, Markdown if it is nil
 	Title      string
+	Tab        string // its name, or empty for the first one
 	Size       Size
 	// Parameters has the name of the filter that gives a parameter of the question its value.
 	Parameters map[string]string
@@ -117,6 +130,8 @@ type CardEdit struct {
 	ID         string
 	Title      *string
 	Text       *string
+	Format     *Format
+	Tab        *string // It comes below the other cards there.
 	Size       Size
 	Parameters *map[string]string
 }
@@ -127,6 +142,7 @@ type Draft struct {
 	Description    string
 	RefreshSeconds *int
 	Filters        []FilterDraft
+	Tabs           []string
 	Cards          []CardDraft
 	// FolderID has to be there, and can be library.Personal.
 	FolderID string
@@ -146,6 +162,11 @@ type Edit struct {
 	SetFilters    []FilterDraft
 	RemoveFilters []string
 
+	// RenameTabs has the new names by the old ones. Tabs are all of them after that, in their order. One that is gone
+	// must have no cards, unless all are gone.
+	RenameTabs map[string]string
+	Tabs       *[]string
+
 	AddCards    []CardDraft
 	ChangeCards []CardEdit
 	RemoveCards []string
@@ -155,7 +176,7 @@ type Edit struct {
 
 // onlyTags reports whether nobody who looks at the dashboard notices.
 func (e Edit) onlyTags() bool {
-	return e.Name == nil && e.Description == nil && e.RefreshSeconds == nil && len(e.SetFilters)+len(e.RemoveFilters)+len(e.AddCards)+len(e.ChangeCards)+len(e.RemoveCards)+len(e.Order) == 0
+	return e.Name == nil && e.Description == nil && e.RefreshSeconds == nil && e.Tabs == nil && len(e.RenameTabs)+len(e.SetFilters)+len(e.RemoveFilters)+len(e.AddCards)+len(e.ChangeCards)+len(e.RemoveCards)+len(e.Order) == 0
 }
 
 // checkFilters also makes sure that a token which cannot ask the database anything does not get at the values of a
@@ -194,7 +215,11 @@ func (s *Service) Create(r *http.Request, d Draft) (View, error) {
 	for i := range filters {
 		filters[i].ID, filters[i].Choices = "", filters[i].Choices.Instead(nil)
 	}
-	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, FolderID: d.FolderID, Tags: &d.Tags}
+	in := input{Name: d.Name, Description: d.Description, RefreshSeconds: d.RefreshSeconds, Filters: &filters, FolderID: d.FolderID, Tags: &d.Tags, tabs: make([]tab, len(d.Tabs))}
+	for i, name := range d.Tabs {
+		in.tabs[i].Name = strings.TrimSpace(name)
+	}
+	in.Tabs = &in.tabs
 	saved, err := s.store(r, true, in, "dashboard created", func(ctx context.Context, tx pgx.Tx, in *input) (string, error) {
 		if err := in.add(ctx, tx, d.Cards); err != nil {
 			return "", err
@@ -254,10 +279,16 @@ func (e Edit) apply(ctx context.Context, tx pgx.Tx, in *input, before body) erro
 	for _, c := range before.Cards {
 		in.Cards = append(in.Cards, cardInput{ID: &c.ID, place: c.place})
 	}
+	if err := e.applyTabs(in, before); err != nil {
+		return err
+	}
 	if err := e.applyFilters(in, before); err != nil {
 		return err
 	}
 	if err := e.applyCards(in, before); err != nil {
+		return err
+	}
+	if err := in.checkTabs(); err != nil {
 		return err
 	}
 	return in.add(ctx, tx, e.AddCards)
@@ -322,6 +353,16 @@ func (e Edit) applyCards(in *input, before body) error {
 		if (change.Title != nil || change.Parameters != nil) && slices.ContainsFunc(before.Cards, func(b cardBody) bool { return b.ID == *c.ID && b.Status != statusReady }) {
 			return invalidCard("You cannot see what this card has, so you can only move it, change its size or remove it.")
 		}
+		if change.Tab != nil {
+			name, err := in.knownTab(*change.Tab)
+			if err != nil {
+				return err
+			}
+			if textOf(name) != textOf(c.Tab) {
+				c.Y, c.Tab = bottom(in.onTab(name)), name
+				resized[*c.ID] = true
+			}
+		}
 		if change.Size.isSet() {
 			resized[*c.ID] = true
 			change.Size.apply(&c.place)
@@ -332,6 +373,7 @@ func (e Edit) applyCards(in *input, before body) error {
 		if change.Text != nil {
 			c.Body = change.Text
 		}
+		c.Format = change.Format
 		if change.Parameters != nil {
 			c.Mappings = mappingsOf(*change.Parameters)
 		}
@@ -354,25 +396,26 @@ func (e Edit) applyCards(in *input, before body) error {
 			in.Cards = slices.Delete(in.Cards, i, i+1)
 		}
 		in.Cards = append(ordered, in.Cards...)
-		flow(in.places(), 0)
+		for _, page := range in.pages() {
+			flow(page, 0)
+		}
 		return nil
 	}
 	if len(resized)+len(e.RemoveCards) > 0 {
-		all := in.places()
-		compact(all, func(p *place) bool { return resized[*in.Cards[slices.Index(all, p)].ID] })
+		first := map[*place]bool{}
+		for i := range in.Cards {
+			first[&in.Cards[i].place] = resized[*in.Cards[i].ID]
+		}
+		for _, page := range in.pages() {
+			compact(page, func(p *place) bool { return first[p] })
+		}
 	}
 	return nil
 }
 
-func (in *input) places() []*place {
-	all := make([]*place, len(in.Cards))
-	for i := range in.Cards {
-		all[i] = &in.Cards[i].place
-	}
-	return all
-}
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
-// add appends new cards. Those without a place come below everything else.
+// add appends new cards. Those without a place come below everything else on their tab.
 func (in *input) add(ctx context.Context, tx pgx.Tx, drafts []CardDraft) error {
 	if len(in.Cards)+len(drafts) > maxCards {
 		return validateCards(make([]cardInput, maxCards+1))
@@ -381,12 +424,18 @@ func (in *input) add(ctx context.Context, tx pgx.Tx, drafts []CardDraft) error {
 	if err != nil {
 		return err
 	}
-	first, y := len(in.Cards), bottom(in.places())
+	first, ends := len(in.Cards), map[string]int{}
 	for _, d := range drafts {
 		if err := d.Size.check(); err != nil {
 			return err
 		}
-		c := cardInput{Kind: textCard, Title: &d.Title, Body: d.Text}
+		c := cardInput{Kind: textCard, Title: &d.Title, Body: d.Text, Format: d.Format}
+		if c.Tab, err = in.knownTab(d.Tab); err != nil {
+			return err
+		}
+		if _, known := ends[textOf(c.Tab)]; !known {
+			ends[textOf(c.Tab)] = bottom(in.onTab(c.Tab))
+		}
 		c.Width, c.Height = sizeOfText(textOf(d.Text))
 		if d.QuestionID != nil {
 			c.Kind, c.QuestionID = questionCard, d.QuestionID
@@ -398,18 +447,24 @@ func (in *input) add(ctx context.Context, tx pgx.Tx, drafts []CardDraft) error {
 		d.Size.apply(&c.place)
 		in.Cards = append(in.Cards, c)
 	}
-	flowing, placed := []*place{}, map[*place]bool{}
+	flowing, placed := map[string][]*place{}, map[*place]bool{}
 	for i := range drafts {
+		c := &in.Cards[first+i]
+		name := textOf(c.Tab)
 		if drafts[i].Size.Place == nil {
-			flowing = append(flowing, &in.Cards[first+i].place)
+			flowing[name] = append(flowing[name], &c.place)
 		} else {
-			placed[&in.Cards[first+i].place] = true
-			y = max(y, drafts[i].Size.Place.Y+drafts[i].Size.Place.Height)
+			placed[&c.place] = true
+			ends[name] = max(ends[name], c.Y+c.Height)
 		}
 	}
-	flow(flowing, y)
-	if len(placed) > 0 { // They can cover others.
-		compact(in.places(), func(p *place) bool { return placed[p] })
+	for name, cards := range flowing {
+		flow(cards, ends[name])
+	}
+	for _, page := range in.pages() {
+		if slices.ContainsFunc(page, func(p *place) bool { return placed[p] }) { // They can cover others.
+			compact(page, func(p *place) bool { return placed[p] })
+		}
 	}
 	return nil
 }

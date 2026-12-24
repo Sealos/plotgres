@@ -107,11 +107,22 @@ settings:
   alertsPerUser: null
   # PLOTGRES_REPORTS_PER_USER: how many scheduled reports one person can have. Default: 20.
   reportsPerUser: null
+  # PLOTGRES_MAP_TILES_URL: server for the pictures below maps, for example
+  # https://tiles.example.com/{z}/{x}/{y}.png. The browsers of everybody who sees a map ask it,
+  # so it learns which places they look at. Default: coastlines and borders from Plotgres.
+  mapTilesUrl: ""
+  # PLOTGRES_MAP_ATTRIBUTION: who made these pictures, as their licence asks. Needed with
+  # mapTilesUrl. An address becomes a link: "© Someone https://example.com".
+  mapAttribution: ""
   # PLOTGRES_PUBLIC_LINKS: true allows public links of dashboards, for people without an
   # account, and false forbids them. Default: an administrator decides in Plotgres, where
   # they are off at first.
   publicLinks: null
-  # PLOTGRES_EMBED_ORIGINS: sites that may show public links in a frame, for example
+  # PLOTGRES_SIGNED_EMBEDDING: true allows other sites to show dashboards with tokens that they
+  # sign, so that each visitor sees only their own rows, and false forbids it. Default: an
+  # administrator decides in Plotgres, where it is off at first.
+  signedEmbedding: null
+  # PLOTGRES_EMBED_ORIGINS: sites that may show dashboards in a frame, for example
   # https://intranet.example.com, or only "none" to forbid it. Default: an administrator
   # decides in Plotgres.
   embedOrigins: []
@@ -132,6 +143,10 @@ settings:
   # access token, and false forbids it. Default: an administrator decides in Plotgres, where
   # it is off at first.
   mcp: null
+  # PLOTGRES_MCP_APPLICATION_HOSTS: hosts of applications that people can connect to the MCP
+  # server by signing in, for example claude.ai, or only "none" to forbid it. Needs publicUrl
+  # with https://. Default: an administrator decides in Plotgres, where there are none at first.
+  mcpApplicationHosts: []
   # PLOTGRES_LOG_LEVEL: debug, info, warn or error. Default: info.
   logLevel: ""
   # PLOTGRES_LISTEN_ADDRESS: port in the container, as ":8080", which is the default,
@@ -328,6 +343,40 @@ slack:
   defaultChannel: ""
   # PLOTGRES_SLACK_CHANNELS: other channels that may be used. Default: only the one above.
   channels: []
+
+# -- Microsoft Teams and webhooks ------------------------------------------------
+# Optional: without them, an administrator can enter addresses in Plotgres. Each value is a
+# list such as "Sales=https://..., Stock=https://...", with the name that people choose.
+# Also needs settings.publicUrl. The addresses are secrets.
+teams:
+  # PLOTGRES_TEAMS_WEBHOOKS: addresses of workflows in Teams. Use at most one of the three.
+  # The chart stores this one in a Secret.
+  webhooks: ""
+  # A Secret of yours that contains the list.
+  webhooksSecret:
+    name: ""
+    key: PLOTGRES_TEAMS_WEBHOOKS
+  # PLOTGRES_TEAMS_WEBHOOKS_FILE: path in the container, see extraVolumes.
+  webhooksFile: ""
+webhooks:
+  # PLOTGRES_WEBHOOKS: addresses of other programs. Use at most one of the three. The chart
+  # stores this one in a Secret.
+  addresses: ""
+  # A Secret of yours that contains the list.
+  addressesSecret:
+    name: ""
+    key: PLOTGRES_WEBHOOKS
+  # PLOTGRES_WEBHOOKS_FILE: path in the container, see extraVolumes.
+  addressesFile: ""
+  # PLOTGRES_WEBHOOK_SECRETS: what signs the messages, with the same names, such as
+  # "Stock=whsec_...". Use at most one of the three. The chart stores this one in a Secret.
+  signingSecrets: ""
+  # A Secret of yours that contains the list.
+  signingSecretsSecret:
+    name: ""
+    key: PLOTGRES_WEBHOOK_SECRETS
+  # PLOTGRES_WEBHOOK_SECRETS_FILE: path in the container, see extraVolumes.
+  signingSecretsFile: ""
 
 # Any other environment variable, as in a pod: value, or valueFrom with a
 # secretKeyRef or configMapKeyRef. Settings listed above are refused here.

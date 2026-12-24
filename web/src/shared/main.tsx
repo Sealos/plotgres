@@ -12,6 +12,6 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <SharedPage embedded={window.location.pathname === "/embed"} />
+    <SharedPage embedded={window.location.pathname !== "/shared"} signed={window.location.pathname === "/embed/signed"} />
   </StrictMode>,
 );

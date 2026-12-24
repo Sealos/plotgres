@@ -28,6 +28,16 @@ const (
 	textCard     cardKind = "text"
 )
 
+// Format is how the body of a text is read.
+type Format string
+
+const (
+	// Markdown is the part of it that package richtext knows.
+	Markdown Format = "markdown"
+	// PlainText is for what was written before there was any formatting.
+	PlainText Format = "plain"
+)
+
 // place is where a card is on the grid, counted from the top left.
 type place struct {
 	X      int `json:"x"`
@@ -43,15 +53,19 @@ type card struct {
 	QuestionID *string  `json:"question_id"`
 	Title      string   `json:"title"`
 	Body       *string  `json:"body"`
+	Format     *Format  `json:"format,omitempty"` // of a text
+	TabID      *string  `json:"tab_id,omitempty"` // nil if the dashboard has no tabs
 	place
 }
 
+// findCards returns the cards in reading order, one tab after the other.
 func findCards(ctx context.Context, db access.DB, dashboardID string) ([]card, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT id, kind, question_id, title, body, x, y, width, height
-		FROM plotgres.cards WHERE dashboard_id = $1 ORDER BY y, x, id`, dashboardID)
+		SELECT c.id, c.kind, c.question_id, c.title, c.body, c.format, c.tab_id::text, c.x, c.y, c.width, c.height
+		FROM plotgres.cards c LEFT JOIN plotgres.dashboard_tabs t ON t.id = c.tab_id
+		WHERE c.dashboard_id = $1 ORDER BY t.position, c.y, c.x, c.id`, dashboardID)
 	cards, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (c card, err error) {
-		return c, row.Scan(&c.ID, &c.Kind, &c.QuestionID, &c.Title, &c.Body, &c.X, &c.Y, &c.Width, &c.Height)
+		return c, row.Scan(&c.ID, &c.Kind, &c.QuestionID, &c.Title, &c.Body, &c.Format, &c.TabID, &c.X, &c.Y, &c.Width, &c.Height)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("find cards: %w", err)
@@ -75,9 +89,11 @@ type cardBody struct {
 	ID     string     `json:"id"`
 	Kind   cardKind   `json:"kind"`
 	Status cardStatus `json:"status"`
+	TabID  *string    `json:"tab_id"`
 	place
 	Title    *string             `json:"title,omitempty"`
 	Body     *string             `json:"body,omitempty"`
+	Format   *Format             `json:"format,omitempty"`
 	Question *questions.Question `json:"question,omitempty"`
 	// Mappings are there if Question is.
 	Mappings []mapping `json:"mappings,omitzero"`
@@ -101,7 +117,7 @@ func show(ctx context.Context, tx pgx.Tx, user server.User, cards []card) ([]car
 	}
 	shown := make([]cardBody, len(cards))
 	for i, c := range cards {
-		b := cardBody{ID: c.ID, Kind: c.Kind, Status: statusReady, place: c.place}
+		b := cardBody{ID: c.ID, Kind: c.Kind, Status: statusReady, TabID: c.TabID, place: c.place}
 		if c.Kind == questionCard {
 			b.Status = statusQuestionDeleted
 			if c.QuestionID != nil {
@@ -120,7 +136,7 @@ func show(ctx context.Context, tx pgx.Tx, user server.User, cards []card) ([]car
 			}
 		}
 		if b.Status == statusReady {
-			b.Title, b.Body = &c.Title, c.Body
+			b.Title, b.Body, b.Format = &c.Title, c.Body, c.Format
 		}
 		shown[i] = b
 	}
@@ -136,6 +152,10 @@ type cardInput struct {
 	QuestionID *string  `json:"question_id"`
 	Title      *string  `json:"title"`
 	Body       *string  `json:"body"`
+	// Format is that of a text. A new one is Markdown if it is left out.
+	Format *Format `json:"format"`
+	// Tab is the name that its tab has in the same request.
+	Tab *string `json:"tab"`
 	// Mappings are the filters of the parameters of its question.
 	Mappings *[]mapping `json:"mappings"`
 	place
@@ -162,6 +182,9 @@ func validateCards(cards []cardInput) error {
 		); err != nil {
 			return err
 		}
+		if c.Format != nil && *c.Format != Markdown && *c.Format != PlainText {
+			return invalidCard("The format of a text must be markdown or plain.")
+		}
 		if c.X+c.Width > gridColumns {
 			return invalidCard(fmt.Sprintf("A card goes beyond the %d columns of the dashboard.", gridColumns))
 		}
@@ -174,7 +197,7 @@ func validateCards(cards []cardInput) error {
 			continue
 		}
 		switch {
-		case c.Kind == questionCard && c.QuestionID != nil && c.Body == nil:
+		case c.Kind == questionCard && c.QuestionID != nil && c.Body == nil && c.Format == nil:
 		case c.Kind == textCard && c.QuestionID == nil && c.Body != nil:
 		default:
 			return invalidCard("A new card must be a question with a question_id, or a text with a body.")
@@ -193,7 +216,7 @@ func checkOptional(check func(string, string, int, int) error, field string, val
 var errUnknownCard = invalidCard("A card with an id must be on this dashboard, and only once.")
 
 // writeCards makes the cards of a dashboard the given ones, and returns their identifiers.
-func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, cards []cardInput) (ids []string, err error) {
+func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, cards []cardInput, tabs []tab) (ids []string, err error) {
 	current, err := findCards(ctx, tx, dashboardID)
 	if err != nil {
 		return nil, err
@@ -206,6 +229,10 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 	batch := &pgx.Batch{}
 	for i, in := range cards {
 		if in.ID == nil {
+			tabID, err := tabOf(in, nil, tabs)
+			if err != nil {
+				return nil, err
+			}
 			if in.QuestionID != nil {
 				// Only someone who can see a question may show it to others.
 				id, err := access.ParseID(*in.QuestionID)
@@ -228,9 +255,13 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 			if in.Title != nil {
 				title = *in.Title
 			}
-			batch.Queue(`INSERT INTO plotgres.cards (id, dashboard_id, kind, question_id, title, body, x, y, width, height)
-				VALUES (coalesce($10, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-				dashboardID, in.Kind, in.QuestionID, title, in.Body, in.X, in.Y, in.Width, in.Height, in.keptID).
+			if in.Kind == textCard && in.Format == nil {
+				format := Markdown
+				in.Format = &format
+			}
+			batch.Queue(`INSERT INTO plotgres.cards (id, dashboard_id, kind, question_id, title, body, format, tab_id, x, y, width, height)
+				VALUES (coalesce($12, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+				dashboardID, in.Kind, in.QuestionID, title, in.Body, in.Format, tabID, in.X, in.Y, in.Width, in.Height, in.keptID).
 				QueryRow(func(row pgx.Row) error { return row.Scan(&ids[i]) })
 			continue
 		}
@@ -243,9 +274,13 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 		if err := in.checkUnchanged(existing); err != nil {
 			return nil, err
 		}
+		tabID, err := tabOf(in, existing.TabID, tabs)
+		if err != nil {
+			return nil, err
+		}
 		batch.Queue(`UPDATE plotgres.cards
-			SET title = coalesce($2, title), body = coalesce($3, body), x = $4, y = $5, width = $6, height = $7
-			WHERE id = $1`, existing.ID, in.Title, in.Body, in.X, in.Y, in.Width, in.Height)
+			SET title = coalesce($2, title), body = coalesce($3, body), format = coalesce($4, format), tab_id = $5, x = $6, y = $7, width = $8, height = $9
+			WHERE id = $1`, existing.ID, in.Title, in.Body, in.Format, tabID, in.X, in.Y, in.Width, in.Height)
 	}
 	for id := range removed {
 		batch.Queue("DELETE FROM plotgres.cards WHERE id = $1", id)
@@ -290,7 +325,7 @@ func lockQuestions(ctx context.Context, tx pgx.Tx, dashboardID string) error {
 
 // checkUnchanged refuses to turn a card into another one.
 func (in cardInput) checkUnchanged(existing card) error {
-	if in.Kind != "" && in.Kind != existing.Kind || in.Body != nil && existing.Kind != textCard {
+	if in.Kind != "" && in.Kind != existing.Kind || (in.Body != nil || in.Format != nil) && existing.Kind != textCard {
 		return invalidCard("A card keeps its kind. Add another card instead.")
 	}
 	// Always, because comparing would tell which question a hidden card has.

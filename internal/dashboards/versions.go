@@ -26,6 +26,7 @@ type content struct {
 	RefreshSeconds *int       `json:"refresh_seconds"`
 	Tags           []string   `json:"tags"`
 	Filters        []filter   `json:"filters"`
+	Tabs           []tab      `json:"tabs"`
 	Cards          []keptCard `json:"cards"`
 }
 
@@ -54,6 +55,9 @@ func contentOf(ctx context.Context, tx pgx.Tx, id string) (content, error) {
 	for _, found := range cards {
 		c.Cards = append(c.Cards, keptCard{found, mappings[found.ID]})
 	}
+	if c.Tabs, err = findTabs(ctx, tx, id); err != nil {
+		return c, err
+	}
 	c.Filters, err = findFilters(ctx, tx, id)
 	return c, err
 }
@@ -74,6 +78,7 @@ type versionContent struct {
 	RefreshSeconds *int          `json:"refresh_seconds"`
 	Tags           []string      `json:"tags"`
 	Filters        []filterBody  `json:"filters"`
+	Tabs           []tab         `json:"tabs"`
 	Cards          []versionCard `json:"cards"`
 }
 
@@ -116,7 +121,7 @@ func see(ctx context.Context, tx pgx.Tx, user server.User, all []content) ([]ver
 				filters[j].Choices = f.Choices.ForUse()
 			}
 		}
-		seen[i] = versionContent{c.Name, c.Description, c.RefreshSeconds, c.Tags, filters, make([]versionCard, len(own))}
+		seen[i] = versionContent{c.Name, c.Description, c.RefreshSeconds, c.Tags, filters, c.Tabs, make([]versionCard, len(own))}
 		for j, body := range own {
 			seen[i].Cards[j].cardBody = body
 			if body.Question != nil {
@@ -175,6 +180,9 @@ func forgetDeleted(ctx context.Context, tx pgx.Tx, all []content) error {
 func readContent(document []byte) (c content, err error) {
 	if err := json.Unmarshal(document, &c); err != nil {
 		return c, fmt.Errorf("read a version of a dashboard: %w", err)
+	}
+	if c.Tabs == nil {
+		c.Tabs = []tab{} // Otherwise restoring it would keep those of now.
 	}
 	return c, nil
 }
@@ -336,7 +344,7 @@ func (r *restoring) leave(format string, args ...any) {
 }
 
 func (r *restoring) input() (input, error) {
-	in := input{Name: r.then.Name, Description: r.then.Description, RefreshSeconds: r.then.RefreshSeconds, Tags: &r.then.Tags, Cards: []cardInput{}}
+	in := input{Name: r.then.Name, Description: r.then.Description, RefreshSeconds: r.then.RefreshSeconds, Tags: &r.then.Tags, Tabs: &r.then.Tabs, Cards: []cardInput{}}
 	filters := []filter{}
 	for _, f := range r.then.Filters {
 		filters = append(filters, r.filter(f.filter))
@@ -373,6 +381,9 @@ func (r *restoring) filter(f filter) filter {
 // card returns what to send for a card, unless it cannot come back.
 func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) {
 	next = cardInput{place: then.place}
+	if name := nameOfTab(r.then.Tabs, then.TabID); name != "" {
+		next.Tab = &name
+	}
 	at := slices.IndexFunc(r.now.Cards, func(c cardBody) bool { return c.ID == then.ID })
 	var now *cardBody
 	if at >= 0 {
@@ -385,7 +396,7 @@ func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) 
 		if then.Question != nil && now.Question.ID != then.Question.ID {
 			return next, true, nil
 		}
-		next.Title, next.Body = then.Title, then.Body
+		next.Title, next.Body, next.Format = then.Title, then.Body, then.Format
 	} else {
 		switch then.Status {
 		case statusReady:
@@ -399,7 +410,7 @@ func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) 
 			r.leave("A card whose question was deleted.")
 			return next, false, nil
 		}
-		next.keptID, next.Kind, next.Title, next.Body = &then.ID, then.Kind, then.Title, then.Body
+		next.keptID, next.Kind, next.Title, next.Body, next.Format = &then.ID, then.Kind, then.Title, then.Body, then.Format
 		if then.Question != nil {
 			next.QuestionID = &then.Question.ID
 		}

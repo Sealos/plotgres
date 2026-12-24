@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import type { Visualization } from "../api/types";
+import type { TableColumn, Visualization } from "../api/types";
 import type { SentDefinition } from "../builder/definition";
 import { tableVisualization } from "../questions/visualization";
 import { compareDashboards, lostCards } from "./dashboard";
@@ -100,7 +100,69 @@ it("tells only the place of a card that somebody cannot see", () => {
   expect(lostCards({ ...board, cards: [hidden] }, { ...board, cards: [hidden] })).toEqual([]);
 });
 
+const tab = (id: string, name: string) => ({ id, name });
+
+it("says what changed about tabs and texts", () => {
+  const text = (changes: Partial<VersionCard>): VersionCard => ({ ...place, id: "t", kind: "text", status: "ready", title: "Note", body: "x", format: "plain", tab_id: "1", ...changes });
+  const [one, two] = [tab("1", "Sales"), tab("2", "Costs")];
+  expect(arranged({}, { tabs: [] })).toEqual([]);
+  expect(arranged({ tabs: [one, two] }, { tabs: [{ ...one, name: "Income" }] })).toEqual(["Tab “Sales”: name changed from “Sales” to “Income”", "Tab “Costs” removed"]);
+  expect(arranged({ tabs: [one, two] }, { tabs: [two, one] })).toEqual(["Order of the tabs changed"]);
+  expect(arranged({ tabs: [one, two], cards: [text({})] }, { tabs: [one, two], cards: [text({ tab_id: "2", format: "markdown" })] })).toEqual([
+    "Card “Note”: formatting turned on", "Card “Note”: moved to the tab “Costs”"]);
+  expect(arranged({ tabs: [one], cards: [text({})] }, { tabs: [], cards: [text({ tab_id: null })] })).toEqual(["Tab “Sales” removed", "Card “Note”: taken off the tab “Sales”"]);
+  // The tab of a hidden card is a part of its place.
+  const hidden = { ...place, id: "a", kind: "question", status: "no_access", tab_id: "1" } as const;
+  expect(arranged({ tabs: [one, two], cards: [hidden] }, { tabs: [one, two], cards: [{ ...hidden, tab_id: "2" }] })).toEqual(["A card that you cannot see: moved to the tab “Costs”"]);
+});
+
+it("says what changed about axes, goals and maps", () => {
+  const drawn = (changes: Partial<Visualization>, before: Partial<Visualization> = {}) =>
+    compareQuestions({ ...written, visualization: { ...chart, ...before } }, { ...written, visualization: { ...chart, ...before, ...changes } });
+  expect(drawn({ series: [{ column: "total", label: "", color: null, as_line: true, right_axis: true }], right_title: "Euro", right_number_style: "compact", right_decimals: 1, right_number_prefix: "€", right_number_suffix: "k", show_shading: true })).toEqual([
+    "Values of “total”: drawn as a line", "Values of “total”: moved to the right axis", "Title of the right axis set to “Euro”", "Style of numbers on the right axis changed from automatic to short",
+    "Decimals on the right axis set to 1", "Text before numbers on the right axis set to “€”", "Text after numbers on the right axis set to “k”", "Shading of the cells turned on"]);
+  expect(drawn({ goals: [{ label: "Plan", value: 5, column: null, right_axis: false }, { label: "", value: null, column: "limit", right_axis: true }] })).toEqual([
+    "Goals set to “Plan” at 5, the column “limit” on the right axis"]);
+  expect(drawn({ latitude_column: "lat", longitude_column: "lon", size_column: "n" })).toEqual(["Latitude set to “lat”", "Longitude set to “lon”", "Size of the points set to “n”"]);
+});
+
+it("says what changed about the columns of a table", () => {
+  const column: TableColumn = { column: "id", label: "", hidden: false, width: null, number_style: "auto", decimals: null, number_prefix: "", number_suffix: "", date_style: "auto", link: null, colors: [] };
+  const shown = (before: readonly TableColumn[], after: readonly TableColumn[]) =>
+    compareQuestions({ ...written, visualization: { ...tableVisualization, columns: before } }, { ...written, visualization: { ...tableVisualization, columns: after } });
+  const said = (changes: Partial<TableColumn>) => shown([], [{ ...column, ...changes }]);
+  expect(said({ label: "Number", hidden: true, width: 90, decimals: 2 })).toEqual([
+    "Column “id” of the table: name set to “Number”", "Column “id” of the table: hidden", "Column “id” of the table: width set to 90 pixels", "Column “id” of the table: decimals set to 2"]);
+  expect(said({ colors: [{ operator: "less", value: "0", color: "red" }, { operator: "is_empty", value: "", color: "gray" }] })).toEqual(["Column “id” of the table: colours set to red if less than 0, gray if is empty"]);
+  expect(shown([column, { ...column, column: "n" }], [{ ...column, column: "n" }, column])).toEqual(["Order of the columns in the table changed"]);
+  const link = { kind: "dashboard" as const, url: "", dashboard_id: "d1", dashboard_name: "Orders" as string | null, filters: [{ filter_id: "f", column: "id", name: "order" }] };
+  expect(said({ link })).toEqual(["Column “id” of the table: link set to the dashboard “Orders”, which sets order from “id”"]);
+  expect(said({ link: { ...link, dashboard_id: null, dashboard_name: null, filters: [{ filter_id: null, column: "id" }] } })).toEqual([
+    "Column “id” of the table: link set to a dashboard that is gone, which sets a filter that is gone from “id”"]);
+  const closed = { ...link, dashboard_name: null, filters: [] };
+  expect(shown([{ ...column, link: closed }], [{ ...column, link: { ...closed, dashboard_id: "d2" } }])).toEqual(["Column “id” of the table: link changed"]);
+});
+
+it("says what changed about formulas, groups and the source", () => {
+  const formula = { name: "worth", operands: [{ alias: "orders", column: "price" }, { operator: "times" as const, number: "2" }] };
+  expect(asked({ formulas: [formula] })).toEqual(["Formula “worth” added"]);
+  expect(asked({ formulas: [{ ...formula, operands: [...formula.operands, { operator: "plus" as const, alias: "orders", column: "tax" }] }] }, { formulas: [formula] })).toEqual([
+    "Formula “worth” changed from “price × 2” to “price × 2 + tax”"]);
+  const [state, city] = [{ ...country, column: "state" }, { ...country, column: "city" }];
+  expect(asked({ match_any: true }, { filters: [country, state] })).toEqual(["One of the filters is enough"]);
+  expect(asked({ filters: [{ ...country, group: 1 }, { ...state, group: 1 }] }, { filters: [country, state] })).toEqual(["Groups of the filters changed"]);
+  // Another number for the same group is no change, and neither is another filter beside it.
+  expect(asked({ filters: [{ ...country, group: 2 }, { ...state, group: 2 }, city] }, { filters: [{ ...country, group: 1 }, { ...state, group: 1 }] })).toEqual(["Filter on city added: is IT"]);
+
+  const reads = (id: string, source_question?: { id: string; name: string }): QuestionContent =>
+    ({ ...built, definition: { ...definition, source: { alias: "orders", question_id: id } }, ...(source_question && { source_question }) });
+  expect(compareQuestions(built, reads("q1", { id: "q1", name: "Paid" }))).toEqual(["Starts from the question “Paid” instead of the table “orders”"]);
+  expect(compareQuestions(reads("q1"), reads("q2"))).toEqual(["Starts from another question"]);
+  expect(compareQuestions(reads(""), reads("q2"))).toEqual(["Starts from a question that you cannot see instead of a question that is gone"]);
+});
+
 it("names a setting that it has no words for", () => {
   expect(compareQuestions(written, { ...written, goal_line: 5 } as QuestionContent)).toEqual(["Setting “goal line” changed"]);
-  expect(arranged({}, { cards: [{ ...card("a"), tab_id: "t" } as VersionCard] })).toEqual(["Card “Orders”: setting “tab id” changed"]);
+  expect(arranged({}, { cards: [{ ...card("a"), border_color: "red" } as VersionCard] })).toEqual(["Card “Orders”: setting “border color” changed"]);
 });
