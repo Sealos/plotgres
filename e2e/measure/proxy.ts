@@ -1,7 +1,7 @@
 // Stands between two Plotgres and their databases, and counts how often each one asks and waits for an answer.
 // It runs in a container without packages. LISTEN is "port:host:port,...", and the first part names what is counted.
 //
-// GET / on port 9999 returns the counts, POST /reset clears them, and POST /delay/5 adds 5 ms to each round trip.
+// GET / on port 9999 returns the counts, POST /reset clears them, and POST /delay/5 adds 5 ms to each round trip, up to a second.
 import { createServer as createWebServer } from "node:http";
 import { connect, createServer } from "node:net";
 
@@ -42,7 +42,7 @@ createWebServer((request, response) => {
   if (action === "reset") {
     counts.clear();
   } else if (action === "delay") {
-    delay = Number(value);
+    delay = Math.min(Math.max(Number(value) || 0, 0), 1000);
   }
   response.end(JSON.stringify(Object.fromEntries(counts)));
 }).listen(9999);
