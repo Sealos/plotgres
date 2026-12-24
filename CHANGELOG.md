@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.4.0](https://github.com/Sealos/plotgres/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Added
+
+* add a second factor, SSH tunnels and client certificates ([#159](https://github.com/Sealos/plotgres/issues/159)) ([caf3ccb](https://github.com/Sealos/plotgres/commit/caf3ccb63248bbb5c64ba4cd40206c45f11a2ebd))
+* add formatted text, tabs, copies and full screen to dashboards ([#156](https://github.com/Sealos/plotgres/issues/156)) ([d6793bd](https://github.com/Sealos/plotgres/commit/d6793bdcda34b8fcf96313aab3fd018911c5160e))
+* arrange, format and colour columns, and export to Excel ([#153](https://github.com/Sealos/plotgres/issues/153)) ([5defb3e](https://github.com/Sealos/plotgres/commit/5defb3e3b76e0ad4121e2f671297a5c659648722))
+* calculate, use or-conditions and start from other questions without SQL ([#164](https://github.com/Sealos/plotgres/issues/164)) ([15abd8a](https://github.com/Sealos/plotgres/commit/15abd8a09cf601a11a6cc0b1ddf1bda1d462ef2f))
+* combine bars and lines, and add a second axis and goals ([#155](https://github.com/Sealos/plotgres/issues/155)) ([d2ebfe6](https://github.com/Sealos/plotgres/commit/d2ebfe6a5e70643cd7b49e5e06c4bb92bd557b96))
+* draw maps from PostGIS, coordinates, GeoJSON and polylines ([caf3ccb](https://github.com/Sealos/plotgres/commit/caf3ccb63248bbb5c64ba4cd40206c45f11a2ebd))
+* embed private dashboards with signed tokens ([#162](https://github.com/Sealos/plotgres/issues/162)) ([9d8258f](https://github.com/Sealos/plotgres/commit/9d8258f1f8939c0a3579a042a761ae28df57c7c5))
+* give groups of people access to connections ([#151](https://github.com/Sealos/plotgres/issues/151)) ([195dfa0](https://github.com/Sealos/plotgres/commit/195dfa023426c4ff03ef7c4231eb48950851a6ae))
+* import from Metabase and Redash ([#161](https://github.com/Sealos/plotgres/issues/161)) ([9bbce92](https://github.com/Sealos/plotgres/commit/9bbce9257e1e31e44915312bc27a9939e2fed944))
+* keep, compare and restore versions of questions and dashboards ([#160](https://github.com/Sealos/plotgres/issues/160)) ([b892d42](https://github.com/Sealos/plotgres/commit/b892d426765a0c86620febbdc15de4f58b4bd96b))
+* let AI applications sign in with OAuth ([#158](https://github.com/Sealos/plotgres/issues/158)) ([e2521d1](https://github.com/Sealos/plotgres/commit/e2521d145bbfe5bbf62a3731461728df0f822864))
+* let the database check who runs a query ([#167](https://github.com/Sealos/plotgres/issues/167)) ([119920c](https://github.com/Sealos/plotgres/commit/119920c2a2bedb2bc088cac84863bd9671740d1f))
+* measure Plotgres, Metabase and Redash automatically ([#165](https://github.com/Sealos/plotgres/issues/165)) ([7964b21](https://github.com/Sealos/plotgres/commit/7964b21ddc55d391b413baf69e6e4d2c88f8d24d))
+* say before an import what ends and who outside sees it ([#174](https://github.com/Sealos/plotgres/issues/174)) ([20cd63a](https://github.com/Sealos/plotgres/commit/20cd63a398f764baebebbdc8d641b838eca2a572))
+* say which filters a public link keeps, and correct small points ([#168](https://github.com/Sealos/plotgres/issues/168)) ([687a0a3](https://github.com/Sealos/plotgres/commit/687a0a3095266d2db089f2d9a1b5edf580f27ab5))
+* send alerts and reports to webhooks and Microsoft Teams ([#157](https://github.com/Sealos/plotgres/issues/157)) ([820a3ec](https://github.com/Sealos/plotgres/commit/820a3ec529cd3f98df9fff462b66c5b8502a81a5))
+
+
+### Fixed
+
+* follow what a real Metabase and Redash do when importing ([#173](https://github.com/Sealos/plotgres/issues/173)) ([45ce769](https://github.com/Sealos/plotgres/commit/45ce769aa518fca2284b31dd6623409832a69427))
+* keep a cleared search cleared when a filter is pressed ([#176](https://github.com/Sealos/plotgres/issues/176)) ([5e7da48](https://github.com/Sealos/plotgres/commit/5e7da48c4895848e56afd38763e74c315d31a453))
+* keep a search cleared when a filter is pressed at once ([5e7da48](https://github.com/Sealos/plotgres/commit/5e7da48c4895848e56afd38763e74c315d31a453))
+* keep values of charts readable, and say when a schedule stops ([#178](https://github.com/Sealos/plotgres/issues/178)) ([25908ee](https://github.com/Sealos/plotgres/commit/25908eeeae6bc661322aa7120d0d95b9b5ad117c))
+* let copies, maps, formulas and tabs work together ([#172](https://github.com/Sealos/plotgres/issues/172)) ([763ad9d](https://github.com/Sealos/plotgres/commit/763ad9d9c4eaa4d24d224b245b7f0feb0d4e0305))
+
+
+### Faster
+
+* plan the statements of a card once, and hold less memory for answers that wait ([#177](https://github.com/Sealos/plotgres/issues/177)) ([1c4ab11](https://github.com/Sealos/plotgres/commit/1c4ab11aa7a72f4d5c899c50bfd75d1701afa0fa))
+* stay quick with many questions and on small servers ([#163](https://github.com/Sealos/plotgres/issues/163)) ([d40ac68](https://github.com/Sealos/plotgres/commit/d40ac68b3241b1363392e2c7e8525340c4d812a2))
+
 ## [0.3.0](https://github.com/Sealos/plotgres/compare/v0.2.0...v0.3.0) (2026-12-23)
 
 
