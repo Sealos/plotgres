@@ -79,6 +79,6 @@ By age, 365 days (`PLOTGRES_VERSION_DAYS`), and by number, 100 for each question
 ## What this does not do
 
 - It does not show the result of an earlier version. Rows are not kept.
-- An import that updates a question or a dashboard makes a version, by whoever imports. Going back to an earlier one is a change here, as in the editor, also to one that an import wrote. So the next import leaves it alone until somebody wants it from there again.
+- An import that updates a question or a dashboard makes a version, by whoever imports. Going back to an earlier one is a change here, as in the editor, also to one that an import wrote. So the next import leaves it alone until somebody wants it from there again. A version of a dashboard also has as what an import knows each card: a card that comes back is connected with the import again, which then changes it and does not make a new one. Public links to it go on.
 - An administrator who renames a tag makes no new version. The comparison then shows the change with the next one that somebody saves, and restoring brings the old name back.
 - If a private question is copied because its dashboard gets another owner, the cards have another question from then on. The dashboard gets one version for that, by whoever gave it away.

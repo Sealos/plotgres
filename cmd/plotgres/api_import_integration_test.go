@@ -761,3 +761,34 @@ func TestImportKnowsTunnels(t *testing.T) {
 		t.Errorf("with the same tunnel, it is %v", got)
 	}
 }
+
+// A card that a restored version brings back is the one of the import again, so that links to it go on.
+func TestImportKnowsRestoredCards(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	o := newOther(t, "redash-26")
+	report := o.run(a.admin, nil)
+	path := "/api/dashboards/" + itemOf(t, report, "dashboards", "Shop today")["local_id"].(string)
+	known := func() string {
+		return scan[string](t, a.metadata, "SELECT string_agg(external_id || ' ' || card_id, ', ' ORDER BY external_id) FROM plotgres.imported_items WHERE kind = 'card'")
+	}
+	before := known()
+	board := a.admin.send("GET", path, nil).want(http.StatusOK).decode()
+	first := board["cards"].([]any)[0].(object)
+	a.admin.send("PUT", path, object{"name": board["name"], "description": board["description"], "refresh_seconds": nil, "version": board["version"],
+		"cards": []object{{"id": first["id"], "x": 0, "y": 0, "width": 6, "height": 3}}}).want(http.StatusOK)
+	if strings.Count(known(), ",") != 0 {
+		t.Fatalf("the import still knows %s", known())
+	}
+	now := a.admin.send("GET", path, nil).decode()["version"]
+	a.admin.send("POST", fmt.Sprintf("%s/versions/%v/restore", path, board["version"]), object{"version": now}).want(http.StatusOK)
+	if known() != before {
+		t.Errorf("the import knew\n%s\nand knows\n%s", before, known())
+	}
+	o.replace("/api/dashboards/1", `"Shop today"`, `"Shop now"`)
+	report = o.run(a.admin, object{"overwrite": []object{{"kind": "dashboard", "id": "1"}}})
+	wantAction(t, report, "dashboards", "Shop now", "update")
+	if known() != before {
+		t.Errorf("the import made new cards:\n%s\n%s", before, known())
+	}
+}

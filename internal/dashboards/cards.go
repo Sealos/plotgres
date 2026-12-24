@@ -161,6 +161,8 @@ type cardInput struct {
 	place
 	// keptID is the identifier that a new card had before it was removed, see restoring.
 	keptID *string
+	// imported connects it with an import again, together with keptID.
+	imported []importedCard
 }
 
 func invalidCard(message string) error { return server.Invalid("invalid_card", message) }
@@ -288,7 +290,7 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return nil, fmt.Errorf("write cards: %w", err)
 	}
-	return ids, nil
+	return ids, connectImported(ctx, tx, cards, ids)
 }
 
 // checkPrivate refuses a private question on a dashboard that others see. On one that is private to
