@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -145,15 +146,17 @@ func (r *run) convertPlaces(ctx context.Context, columns []Column, original *pgc
 	if server := new(pgconn.PgError); !errors.As(err, &server) || server.Code == queryCanceled || r.conn.pg.IsClosed() {
 		return nil, r.conn.setupResult(ctx, &setupError{err})
 	}
-	return r.withoutConverting(ctx)
+	return r.withoutConverting(ctx, r.request.Connection.StatementTimeout)
 }
 
-// withoutConverting prepares the statement of the person as it is, after the one around it failed.
-func (r *run) withoutConverting(ctx context.Context) (*pgconn.StatementDescription, error) {
+// withoutConverting prepares the statement of the person as it is, after the one around it failed. It can
+// take as long as timeout, which is less than usual if the other one ran.
+func (r *run) withoutConverting(ctx context.Context, timeout time.Duration) (*pgconn.StatementDescription, error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
 	defer cancel()
 	r.before = -1
-	if err := r.conn.pg.Exec(ctx, "ROLLBACK TO SAVEPOINT plotgres_places").Close(); err != nil {
+	sql := fmt.Sprintf("ROLLBACK TO SAVEPOINT plotgres_places; SET LOCAL statement_timeout = %d", timeout.Milliseconds())
+	if err := r.conn.pg.Exec(ctx, sql).Close(); err != nil {
 		return nil, r.conn.setupResult(ctx, &setupError{err})
 	}
 	description, err := r.conn.pg.Prepare(ctx, "", r.request.SQL, nil)

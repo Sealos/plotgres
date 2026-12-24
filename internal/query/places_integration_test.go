@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/testdb"
 )
@@ -246,6 +247,15 @@ func TestPlacesThatCannotBeConverted(t *testing.T) {
 	check("a place outside of its system", "SELECT * FROM places ORDER BY n", 5, raw, raw, raw, raw, raw)
 	if got := d.sessions(); got != "1" {
 		t.Errorf("%s sessions, so the first one was not used again", got)
+	}
+
+	// The second run has only what is left of the time.
+	result, _, err := execute(t, m, d.converting("SELECT current_setting('statement_timeout'), place FROM places, pg_sleep(0.1) ORDER BY n"))
+	if err != nil || len(result.rows) != 5 || !strings.HasPrefix(result.rows[0][1], raw) {
+		t.Fatalf("a slow statement: %v, %v", result.rows, err)
+	}
+	if left, err := time.ParseDuration(result.rows[0][0]); err != nil || left <= 0 || left > d.conn.StatementTimeout-100*time.Millisecond {
+		t.Errorf("the second run has %s of %s", result.rows[0][0], d.conn.StatementTimeout)
 	}
 
 	// Another error comes after the rows before it, as without places.

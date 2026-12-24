@@ -652,7 +652,7 @@ type run struct {
 }
 
 func (r *run) execute(ctx context.Context) error {
-	timeout := r.request.Connection.StatementTimeout
+	left := r.request.Connection.StatementTimeout
 	// Connecting and preparing have their own deadlines and take nothing from the
 	// time of the statement.
 	columns, description, err := r.prepare(ctx)
@@ -664,7 +664,7 @@ func (r *run) execute(ctx context.Context) error {
 		return err
 	}
 	for {
-		attempt, release := context.WithTimeoutCause(ctx, timeout+deadlineGrace, errDeadline)
+		attempt, release := context.WithTimeoutCause(ctx, left+deadlineGrace, errDeadline)
 		r.release, r.settle = release, abandonLater(attempt, r.conn.pg)
 		started := time.Now()
 		to := &holder{to: r.consumer, enough: r.request.EnoughRows, passes: r.before < 0}
@@ -675,14 +675,21 @@ func (r *run) execute(ctx context.Context) error {
 		if err == nil {
 			return nil
 		}
+		late := time.Since(started) >= left
+		left -= time.Since(started)
 		if !to.passes {
-			if r.canGoWithoutConverting(attempt, err) {
+			// PostgreSQL takes no timeout of zero for one.
+			if left >= time.Millisecond && r.canGoWithoutConverting(attempt, err) {
 				r.settle()
 				r.release()
 				r.settle, r.release = nil, nil
 				r.summary = Summary{} // Nobody got the rows.
-				if description, err = r.withoutConverting(ctx); err != nil {
-					return classifySetup(ctx, err)
+				if description, err = r.withoutConverting(ctx, left); err != nil {
+					err = classifySetup(ctx, err)
+					if sql := new(SQLError); errors.As(err, &sql) && sql.SQLState == queryCanceled {
+						sql.timedOut = true // What is left was not even enough to prepare it.
+					}
+					return err
 				}
 				continue
 			}
@@ -695,7 +702,7 @@ func (r *run) execute(ctx context.Context) error {
 				r.summary = Summary{}
 			}
 		}
-		return r.explain(attempt, err, time.Since(started) >= timeout)
+		return r.explain(attempt, err, late)
 	}
 }
 
