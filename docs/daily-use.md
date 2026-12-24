@@ -77,7 +77,14 @@ After `status = '` or in `status IN ('`, the editor suggests the values that the
 - **Allowed by the type** or **by a check of the table**: the schema fixes them. These are enums, true and false, and columns or domains with a `CHECK` such as `status IN ('new', 'paid')`. All of them are there, in the order of the enum or of the check. A check counts only if PostgreSQL has made sure that every row follows it, so not with `NOT VALID`. A check of a table counts only for its first 80 columns, including those that were dropped since.
 - **One of the most common values**: the column has at most 50 different ones, all of them short, such as countries. They come from the statistics of PostgreSQL. Without statistics, for example for a view, Plotgres reads the column once if that takes less than a second. The list can miss values that are new or rare. Plotgres keeps it for five minutes, only for you, or until somebody refreshes the schema. It never reads a foreign table that was not analyzed.
 
-There are no suggestions for names, emails and other columns with many different values. The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
+There are no suggestions for names, emails and other columns with many different values. A column with few values gets none either in these cases:
+
+- Each value is there fewer than three times on average, as in a small table of names.
+- One of them has more than 60 characters or a line break.
+- It is a number that belongs to a primary, unique or foreign key, or has another type than text, a whole number or `numeric`, such as a date.
+- PostgreSQL has no statistics that cover nearly all rows, and reading the column would take longer than about a second or more than 100,000 rows.
+
+The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
 
 ## Look at a table
 

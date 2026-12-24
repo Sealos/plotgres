@@ -21,9 +21,10 @@ const uses = [
 ];
 
 const facts = [
-  ["Runs as", "One container of about 8 MB, for Intel, AMD and ARM"],
+  ["Runs as", "One container of about 10 MB, for Intel, AMD and ARM. Or one program without Docker, for Linux and for Macs with Apple silicon."],
   ["Stores its data in", "A PostgreSQL database that you give it. It makes a schema there, called plotgres unless you choose another name, and creates and updates its own tables."],
-  ["Reads from", "PostgreSQL 14 and later. No other databases."],
+  ["Reads from", "PostgreSQL 14 and later, and no other kind of database. It can have connections to several, and one question can use the tables of several of them."],
+  ["Works with programs", "An API with access tokens, for scripts and other tools. AI applications can ask questions and build dashboards through its MCP server, with the access that you give them. Both are off until you allow them."],
   ["Changes your data", "No, queries run in read-only mode. For full safety, connect with a database user that can only read."],
 ];
 
@@ -102,7 +103,9 @@ const start = example("installation.md", "docker compose up");
     <p class="note">
       Plotgres is young. <a href={`${page("installation")}#back-up`}>Make backups</a>.
       <a href={`${page("roadmap")}#what-is-missing`}>See what is missing</a>, and
-      <a href={page("security")}>how to connect a database safely</a>.
+      <a href={page("security")}>how to connect a database safely</a>. Read more about
+      <a href={page("combine-databases")}>several databases</a> and
+      <a href={page("public-api")}>the API and AI applications</a>.
     </p>
   </section>
 
@@ -127,7 +130,7 @@ const start = example("installation.md", "docker compose up");
       Then open <code>http://localhost:8080</code> and
       <a href={`${page("installation")}#create-the-administrator`}>create the administrator</a>. You can also
       <a href={`${page("installation")}#with-a-postgresql-you-already-have`}>use a PostgreSQL that you already have</a>, or
-      <a href={page("kubernetes")}>install with Helm</a>.
+      <a href={page("kubernetes")}>install with Helm</a>. It also runs <a href={`${page("installation")}#without-docker`}>without Docker</a>.
     </p>
   </section>
 

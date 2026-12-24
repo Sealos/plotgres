@@ -96,12 +96,12 @@ With a [public link](sharing.md), everybody who has it sees a dashboard without 
 - **A link can be passed on**, and Plotgres cannot know by whom. Give it an end. Whoever thinks that a link got into the wrong hands withdraws it.
 - **Everything on the dashboard counts**: the texts, the titles, the names of columns, the filters with their defaults, and what editors add later. They see a mark that it is public, and their changes are in the audit log.
 - **Of a table, all columns can be read.** Of a chart or a pivot table only those that it draws, but with all of their rows. Of a key figure only its number, and the one that it is compared with.
-- Filters are not a protection. A visitor can enter any value.
+- Filters are not a protection. A visitor can enter any value, except where only the values of a list are accepted.
 
 What Plotgres does:
 
 - The link has 256 random bits, and the database has only a hash of it. It is not in any log, the history or the audit log, and browsers do not tell it to other sites. A proxy could still log it if you make it write down all headers.
-- The list of a filter can have more than the cards show, such as the names of all customers. So visitors get no lists, unless whoever makes the link allows it. The lists then need the access of that person too.
+- The list of a filter can have more than the cards show, such as the names of all customers. So visitors get no lists, unless whoever makes the link allows it. The lists then need the access of that person too. Visitors also do not learn whether a value is in a list that they do not see: a filter that takes only the values of such a list [cannot be changed](adr/0043-lists-that-a-link-does-not-show.md) with the link.
 - It runs only the queries of that dashboard, with the access that its maker has at that time. It stops within a second when it is withdrawn or too old, when its maker is deactivated or loses the access, when the dashboard is deleted or moved to a personal folder, and when an administrator turns public links off. A question that is deleted or private disappears from it.
 - Answers have no SQL, no names of connections, databases or people, no identifiers and no details of errors. A link that was withdrawn, one that is too old and one that never existed get the same answer.
 - Visitors get [a small part](sharing.md#limits) of what a connection allows, after everybody who is signed in.
@@ -403,9 +403,9 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access and for allowing a user that can control the server. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, access tokens and the settings for Slack and the API, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
-These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
+These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public or the question gives a card or the list of a filter on one, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
 Old entries of both are deleted. [How long they are kept](configuration.md#history-and-audit-log) is a setting.
 
