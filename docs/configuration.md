@@ -13,7 +13,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_DATABASE_CONNECTIONS` | 20 | [Connections](#connections-to-the-database-of-plotgres) to that database at the same time |
 | `PLOTGRES_ENCRYPTION_KEY` | required, or the file | 32 bytes in base64. Create it with `openssl rand -base64 32` |
 | `PLOTGRES_ENCRYPTION_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
-| `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#the-encryption-key) |
+| `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS` | none | Comma-separated keys that can still decrypt, after you [replaced the encryption key](security.md#replace-the-key) |
 | `PLOTGRES_PREVIOUS_ENCRYPTION_KEYS_FILE` | none | Path of a file that contains them. Set this or the variable above, not both |
 | `PLOTGRES_ALLOWED_HOSTS` | every host | Comma-separated host names, addresses and networks that Plotgres may connect to, for example `db.example.com, 10.0.0.0/8`. `0.0.0.0`, link-local and cloud metadata addresses are refused even if listed. See [allowed hosts](#allowed-hosts) |
 | `PLOTGRES_PUBLIC_URL` | none | Address where people open Plotgres, for example `https://plotgres.example.com` |
@@ -41,7 +41,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_API_TOKEN_MAX_DAYS` | an administrator decides, 90 at first | After how many days a new token expires at the latest, from 1 to 3650 |
 | `PLOTGRES_API_TOKEN_SIGN_IN_DAYS` | an administrator decides, 30 at first | [The tokens of people without a password, or with something from a group,](public-api.md#when-people-leave) pause after this many days without a sign-in, from 0 to 3650. **With 0 they pause only when [the time for groups](sign-in.md#when-changes-apply) is over, if there is one**, and whoever leaves keeps their access through a token until you deactivate them in Plotgres |
 | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows [the MCP server](public-api.md#the-mcp-server), with which AI applications read data with an access token. It also needs access tokens. `false` forbids it |
-| `PLOTGRES_MCP_APPLICATION_HOSTS` | an administrator decides, none at first | Comma-separated hosts whose applications people can [connect to the MCP server by signing in](public-api.md#connect-by-signing-in), for example `claude.ai, vscode.dev`. No `https://`, no path and no `*`. It needs `PLOTGRES_PUBLIC_URL` with `https://`, and access tokens and the MCP server. `none` forbids it |
+| `PLOTGRES_MCP_APPLICATION_HOSTS` | an administrator decides, none at first | Comma-separated hosts whose applications people can [connect to the MCP server by signing in](public-api.md#connect-by-signing-in), for example `claude.ai, vscode.dev`. At most 50. A host can have a port, such as `app.example.com:8443`. No `https://`, no path and no `*`. It needs `PLOTGRES_PUBLIC_URL` with `https://`, and access tokens and the MCP server. `none` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
 | `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too. `false` asks only those who set one up |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |

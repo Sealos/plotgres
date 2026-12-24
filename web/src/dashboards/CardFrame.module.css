@@ -200,6 +200,7 @@
 /* Beside the title, which is above the chart. */
 .header + .content .chart {
   --toggle-top: calc(-1.1875rem - var(--control-height) / 2);
+  --toggle-room: 0px;
 }
 
 .header + .content:has(.chart) {

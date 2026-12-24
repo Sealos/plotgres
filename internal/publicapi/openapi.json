@@ -2754,7 +2754,7 @@
         "summary": "Read a dashboard"
       },
       "patch": {
-        "description": "What is left out stays. What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
+        "description": "What is left out stays. What also leaves Plotgres by itself, through a public link, inside of another site, or through a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_dashboards_id",
         "parameters": [
           {
@@ -3110,7 +3110,7 @@
         "summary": "Read a question"
       },
       "patch": {
-        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
+        "description": "What is left out stays. Needs the access sql, or explore for the kind builder. What also leaves Plotgres by itself, through a public link, inside of another site, or through a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out. Needs the scope library:write.",
         "operationId": "patch_questions_id",
         "parameters": [
           {

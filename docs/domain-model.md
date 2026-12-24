@@ -162,7 +162,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
 | `api_token_applications` | token_id, client_id, code_hash, code_expires_at, code_used_at, code_challenge, redirect_uri, access_hash, access_expires_at, family_hash, refresh_hash, previous_hash, refreshed_at. Only of applications |
 | `application_hosts` | host, position. Those whose applications people can connect by signing in |
-| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), private_to (the owner of a private question that was deleted) |
+| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), embedded (of a visitor in another site: share_link_id is then that of the embed), private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
@@ -180,7 +180,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address, token_id, token_name |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
-| `instance_settings` | one row: public_links_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours, second_factor_required |
+| `instance_settings` | one row: public_links_enabled, embedding_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours, second_factor_required |
 
 Rules that the schema alone does not express:
 

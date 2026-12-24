@@ -36,7 +36,7 @@ const result = () => screen.queryByRole("region", { name: "Result" });
 /** Opens a saved question, whose answer is there, and goes to its SQL. */
 async function write(sql = "select 1 as n", parameters: Parameters<typeof testQuestion>[0] = {}) {
   show(<SqlQuestion connections={connections} question={testQuestion({ sql, ...parameters })} onCreated={vi.fn()} />);
-  await screen.findByText(/^1 row in/);
+  await screen.findByText("1 row");
   press("SQL");
   await waitFor(() => { expect(editor()).not.toBeNull(); });
   expect(result()).toBeNull();

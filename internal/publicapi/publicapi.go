@@ -83,7 +83,7 @@ var (
 
 const cutDetails = " An error before the first row has an HTTP status. If the query fails after that, the connection is cut, so that a part is never taken for all of it."
 
-const goesOutDetails = " What also leaves Plotgres by itself, through a public link, or a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out."
+const goesOutDetails = " What also leaves Plotgres by itself, through a public link, inside of another site, or through a report or an alert that is of somebody else or tells others, cannot be changed with a token, except for its tags: that is 409 with goes_out."
 
 func (s *Service) endpoints() []endpoint {
 	route := func(method, path string, least server.Access, scopes []server.Scope, handler http.HandlerFunc) server.Route {

@@ -31,6 +31,8 @@ export interface MapChart {
   places: readonly MapPlace[];
   /** What the colours mean. Empty if they mean nothing. */
   series: readonly MapGroup[];
+  /** What the numbers of the colours are, if they are a scale. Names speak for themselves. */
+  scale?: string;
   /** What people read of a place. The first one names it. */
   describe: (place: MapPlace) => readonly { label: string; value: string }[];
 }
@@ -116,6 +118,7 @@ export function prepareMap(result: ResultSet, columns: MapColumns): { chart: Map
       type: "map",
       places: found.map(({ row, shapes }, index) => ({ row, shapes, group: groups?.of(index) ?? only, size: sizes?.of(index) })),
       series: groups?.all ?? [],
+      ...(group !== undefined && isScale(group) ? { scale: details.find(({ column }) => column === group.column)?.name ?? group.name } : {}),
       describe: ({ row }) => [
         ...shown.map(({ column, name, type }) => ({ label: name, value: written(result.value(row, column), type, name, format) })),
         { label: "Place", value: describePlace(result, row, place) },

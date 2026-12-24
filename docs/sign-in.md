@@ -332,11 +332,11 @@ The page of each user under **Users**, and **Access** of each connection, show w
 | with a password, or through another provider | ends. They get it back when they sign in through the first one again |
 | not at all | stays, see below |
 
-This is about the person, and not about one browser. If Ada signs in with a password on her phone, she also has less on her laptop, where she came through the provider. What only the group allowed her to run stops, and her alerts, reports, public links and access tokens that need it do not work until she signs in through the provider again. Her account says why. So people who have something from groups should always use the provider. With two providers whose groups are read, only those of the last sign-in count.
+This is about the person, and not about one browser. If Ada signs in with a password on her phone, she also has less on her laptop, where she came through the provider. What only the group allowed her to run stops, and her alerts, reports, public links, dashboards in other sites and access tokens that need it do not work until she signs in through the provider again. Her account says why. So people who have something from groups should always use the provider. With two providers whose groups are read, only those of the last sign-in count.
 
 **If somebody does not sign in again**, a session goes on until it was not used for 7 days, and for 30 days at most. A new password does not make it longer. If that is too long, choose a shorter time under **Settings**, **Groups at providers**, from 1 hour to 30 days. People who have something from a group must then sign in again after that time. It applies at once, also to those who are signed in. It is also the limit for groups that cannot be read.
 
-- **Alerts, reports and public links of a person go on without a limit**, also after the time, until that person signs in again or is deactivated. Otherwise they would stop each night. So deactivate people who leave.
+- **Alerts, reports and public links of a person, and dashboards that they show [in other sites](embedding.md), go on without a limit**, also after the time, until that person signs in again or is deactivated. Otherwise they would stop each night. So deactivate people who leave.
 - **Access tokens of a person pause** after this time, or [30 days after the last sign-in](public-api.md#when-people-leave) if that is sooner. They work again after the next sign-in. **It is different for an account that exists only because of a group.** It ends when no group gives it a role any more, and also at a sign-in after this time if the groups cannot be read then. That deletes its tokens. If the account comes back with a later sign-in, the person has to make new ones. Choose a [service token](public-api.md#service-tokens) for a program that must not stop.
 - To take everything from one person at once, deactivate them. **End all sessions** on their page only makes them sign in again.
 - What you change in Plotgres applies at once to everyone who was in the group at their last sign-in. A group that you add applies when people sign in.
@@ -436,7 +436,7 @@ If you remove a provider, a domain or a tenant, or turn off passwords, nobody ne
 
 Someone who was removed at the provider cannot sign in there again. If they have a password in Plotgres, they can still sign in with it, and then have only what you gave them by hand, or by default.
 
-A session that is open goes on, for up to 30 days, or for [the time that you chose for people with groups](#when-changes-apply). Their alerts, reports and public links go on without a limit. Their access tokens [pause after a while](public-api.md#when-people-leave) if they have no password, or something from a group. **Deactivate** the person in Plotgres to end all of it at once.
+A session that is open goes on, for up to 30 days, or for [the time that you chose for people with groups](#when-changes-apply). Their alerts, reports and public links go on without a limit, and so do the dashboards that they show [in other sites](embedding.md) to people outside. Their access tokens [pause after a while](public-api.md#when-people-leave) if they have no password, or something from a group. **Deactivate** the person in Plotgres to end all of it at once.
 
 Signing out of Plotgres does not sign out at the provider.
 
