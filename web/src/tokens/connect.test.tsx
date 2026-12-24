@@ -11,7 +11,7 @@ vi.mock("../session/goTo", async (load) => ({ ...(await load<typeof import("../s
 
 const query = "client_id=https%3A%2F%2Fclaude.ai%2Fclient&state=a%26b";
 const asked: AskedAccess = {
-  name: "Claude", host: "claude.ai", on_computer: false, scopes: ["library:read", "sql:run"], max_days: 90, needs_password: true, problem: null,
+  name: "Claude", host: "claude.ai", on_computer: false, scopes: ["library:read", "sql:run"], max_days: 90, needs_password: true, paused: false, has_groups: false, problem: null,
   decline_url: "https://claude.ai/callback?error=access_denied",
 };
 
@@ -97,6 +97,48 @@ it("keeps the request while somebody signs in", async () => {
   fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), { target: { value: "a long password" } });
   press("Sign in");
   expect(await screen.findByText("claude.ai")).toBeDefined();
+});
+
+it("lets somebody whose tokens are paused sign in again first, and then asks", async () => {
+  const account = { id: "u1", name: "Ada", email: "ada@example.com", role: "editor" };
+  let signedIn = true;
+  let paused = true;
+  const { sent, router } = open({
+    "GET /api/account": () => signedIn ? Response.json(account) : Response.json({ error: { code: "sign_in_required", message: "Sign in." } }, { status: 401 }),
+    "GET /api/setup": () => Response.json({ needed: false }),
+    "GET /api/sign-in": () => Response.json({ password: true, providers: [] }),
+    "DELETE /api/session": () => {
+      signedIn = false;
+      return new Response(null, { status: 204 });
+    },
+    "POST /api/session": () => {
+      signedIn = true;
+      paused = false;
+      return Response.json(account);
+    },
+    "POST /api/oauth/check": () => Response.json({ ...asked, paused, has_groups: true }),
+  });
+  expect(await screen.findByText("Sign in again first")).toBeDefined();
+  expect(screen.getByText(/Do it through your provider/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+  press("Sign out");
+  fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "ada@example.com" } });
+  await waitFor(() => { expect(router.state.location.pathname).toBe("/connect"); });
+  expect(router.state.location.search).toBe("");
+  fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), { target: { value: "a long password" } });
+  press("Sign in");
+  expect(await screen.findByRole("button", { name: "Connect" })).toBeDefined();
+  expect(sent("POST /api/oauth/check").at(-1)).toEqual({ query });
+  expect(sent("POST /api/oauth/agree")).toEqual([]);
+});
+
+it("lets somebody whose tokens are paused go back without signing out", async () => {
+  const { sent } = open({ "POST /api/oauth/check": () => Response.json({ ...asked, paused: true }) });
+  await screen.findByText("Sign in again first");
+  expect(screen.queryByText(/through your provider/)).toBeNull();
+  press("Do not connect");
+  expect(goTo).toHaveBeenCalledWith(asked.decline_url);
+  expect(sent("DELETE /api/session")).toEqual([]);
 });
 
 it("comes back to it from a provider, which knows only the page, and asks for nothing without a request", async () => {

@@ -136,9 +136,16 @@ func (s *Service) checkApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := s.identify(r, in.Query)
-	var password *string
+	var (
+		userID   = server.CurrentUser(r.Context()).ID
+		password *string
+		pauses   map[string]pause
+	)
 	if err == nil {
-		password, err = s.passwordOf(r.Context(), s.db, server.CurrentUser(r.Context()).ID)
+		password, err = s.passwordOf(r.Context(), s.db, userID)
+	}
+	if err == nil {
+		pauses, err = s.pausesOf(r.Context(), s.db, userID)
 	}
 	if err != nil {
 		server.WriteFailure(w, r, s.logger, err)
@@ -152,11 +159,16 @@ func (s *Service) checkApplication(w http.ResponseWriter, r *http.Request) {
 		Scopes        []server.Scope `json:"scopes"`
 		MaxDays       int            `json:"max_days"`
 		NeedsPassword bool           `json:"needs_password"`
+		// Paused is whether the person has to sign in again before they can agree, see errSignInAgain.
+		Paused bool `json:"paused"`
+		// HasGroups is as for a token.
+		HasGroups bool `json:"has_groups"`
 		// Problem is why nobody can agree, or nil.
 		Problem *string `json:"problem"`
 		// DeclineURL leads back to the application, without anything allowed.
 		DeclineURL string `json:"decline_url"`
-	}{Name: a.client.Name, Host: a.client.Host, OnComputer: a.onComputer, Scopes: a.Scopes, MaxDays: a.settings.MaxDays, NeedsPassword: password != nil}
+	}{Name: a.client.Name, Host: a.client.Host, OnComputer: a.onComputer, Scopes: a.Scopes, MaxDays: a.settings.MaxDays, NeedsPassword: password != nil,
+		Paused: pauses[userID].paused, HasGroups: pauses[userID].hasGroups}
 	refusal := &oauth.Error{Code: "access_denied", Description: "The person did not agree."}
 	if a.Problem != nil {
 		refusal, answer.Problem, answer.Scopes = a.Problem, &a.Problem.Description, []server.Scope{}
@@ -164,6 +176,11 @@ func (s *Service) checkApplication(w http.ResponseWriter, r *http.Request) {
 	answer.DeclineURL = a.Refusal(s.site, refusal)
 	server.WriteJSON(w, http.StatusOK, answer)
 }
+
+// errSignInAgain is for a person whose tokens are paused while their session goes on. What they allow would be paused
+// too, so the application would send them here again, and so on.
+var errSignInAgain = &server.APIError{Status: http.StatusForbidden, Code: "sign_in_again",
+	Message: "You have not signed in to Plotgres for too long, so an application could not use what you allow. Sign out and sign in again, and then connect it."}
 
 // agree makes a token that the application can fetch with the code in the address of the answer.
 func (s *Service) agree(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +215,12 @@ func (s *Service) agree(w http.ResponseWriter, r *http.Request) {
 			return err
 		} else if !now.signsIn() || !slices.Contains(now.ApplicationHosts, a.client.Host) {
 			return errApplicationsOff
+		}
+		userID := server.CurrentUser(ctx).ID
+		if pauses, err := s.pausesOf(ctx, tx, userID); err != nil {
+			return err
+		} else if pauses[userID].paused {
+			return errSignInAgain
 		}
 		if err := s.insertPersonal(ctx, tx, wanted, new, &a.client.Host); err != nil {
 			return err

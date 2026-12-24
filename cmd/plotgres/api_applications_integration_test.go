@@ -592,6 +592,37 @@ func TestApplicationsLoseWhatTheirPersonLoses(t *testing.T) {
 	owner.send("POST", "/api/oauth/check", object{"query": app.query()}).wantError(403, "applications_off")
 }
 
+// Without this, the application gets a token that is paused, asks again, and so on.
+func TestAPausedPersonSignsInBeforeAnApplicationConnects(t *testing.T) {
+	t.Parallel()
+	a, app := withApplications(t, func(c *config.Config) { c.SignIn.Providers = onlyProvidersOf() })
+	owner := a.person("Owner", server.RoleEditor)
+	held := app.connect(owner, "library:read")
+	count := func() int { return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.api_tokens") }
+	paused := func() any {
+		t.Helper()
+		return owner.send("POST", "/api/oauth/check", object{"query": app.query()}).want(200).decode()["paused"]
+	}
+	if paused() != false {
+		t.Error("it is paused at first")
+	}
+	a.exec(pause, owner.id)
+	app.fetch(app.refreshForm(held.refresh)).wantGrantError(400, "invalid_grant")
+	if paused() != true {
+		t.Error("the page does not know that it is paused")
+	}
+	events := func() int { return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events") }
+	before := events()
+	owner.send("POST", "/api/oauth/agree", app.agreement("library:read")).wantError(403, "sign_in_again")
+	if n := count(); n != 1 || events() != before {
+		t.Errorf("%d tokens and %d new events", n, events()-before)
+	}
+	a.exec("UPDATE plotgres.users SET last_sign_in_at = now() WHERE id = $1", owner.id)
+	if paused() != false || !app.connect(owner, "library:read").works() {
+		t.Error("it does not work after signing in again")
+	}
+}
+
 // What runs ends when the host is removed, as when a token is revoked.
 func TestAQueryEndsWithItsApplication(t *testing.T) {
 	t.Parallel()

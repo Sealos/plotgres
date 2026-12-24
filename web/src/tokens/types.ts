@@ -84,6 +84,9 @@ export interface CreatedToken {
   secret: string;
 }
 
+/** For people who can sign in again in two ways. */
+export const throughProvider = "Do it through your provider: a password ends what your groups give you, also for your tokens.";
+
 /** What an application asks a person for, and who it is. */
 export interface AskedAccess {
   name: string;
@@ -93,6 +96,10 @@ export interface AskedAccess {
   scopes: readonly string[];
   max_days: number;
   needs_password: boolean;
+  /** Whether the person has to sign in again before they can agree. */
+  paused: boolean;
+  /** Whether the person has something from groups, which a sign-in with a password ends. */
+  has_groups: boolean;
   /** Why nobody can agree, for whoever makes the application. */
   problem: string | null;
   /** Leads back to the application, without anything allowed. */

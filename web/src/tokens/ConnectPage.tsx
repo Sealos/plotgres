@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLoaderData } from "react-router";
+import { useLoaderData, useNavigate } from "react-router";
 
 import type { ApiError } from "../api/errors";
 import { toApiError, toFormErrors } from "../api/failures";
@@ -12,7 +12,7 @@ import { usePageTitle } from "../ui/usePageTitle";
 import { chosenScopes, OwnPassword, ScopeFields, validateToken } from "./NewToken";
 import { forgetRequest } from "./request";
 import styles from "./tokens.module.css";
-import { type AskedAccess, endsWithin, usualEnd } from "./types";
+import { type AskedAccess, endsWithin, throughProvider, usualEnd } from "./types";
 
 const title = "Connect an application";
 
@@ -79,10 +79,50 @@ export function ConnectPage() {
       </EntryLayout>
     );
   }
+  if (asked.paused) {
+    return <SignInAgain asked={asked} query={query} onDone={leave} />;
+  }
   return <Consent asked={asked} query={query} onDone={leave} />;
 }
 
-function Consent({ asked, query, onDone }: { asked: AskedAccess; query: string; onDone: (url: string) => void }) {
+interface AnswerProps {
+  asked: AskedAccess;
+  query: string;
+  onDone: (url: string) => void;
+}
+
+/** For someone whose tokens are paused although their session goes on. What they allow would not work. */
+function SignInAgain({ asked, query, onDone }: AnswerProps) {
+  const { signOut } = useSession();
+  const navigate = useNavigate();
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<ApiError>();
+
+  async function leaveSession() {
+    setPending(true);
+    try {
+      await signOut();
+      // Signing out leads to the start. The sign-in is here instead, and then the question comes again.
+      await navigate(`/connect?${query}`, { replace: true });
+    } catch (error) {
+      setFailure(toApiError(error));
+      setPending(false);
+    }
+  }
+
+  return (
+    <EntryLayout title="Sign in again first" focusTitle description={<><strong>{asked.name}</strong> of <strong>{asked.host}</strong> wants to use Plotgres for you. But you have not signed in for a while, so it could not use what you allow.</>}>
+      <p>Sign out and sign in again. Then you can connect it here.{asked.has_groups && asked.needs_password && ` ${throughProvider}`}</p>
+      {failure !== undefined && <p role="alert">You are still signed in. {failure.message}</p>}
+      <div className={styles.answers}>
+        <Button variant="primary" pending={pending} onClick={() => { void leaveSession(); }}>Sign out</Button>
+        <Button disabled={pending} onClick={() => { onDone(asked.decline_url); }}>Do not connect</Button>
+      </div>
+    </EntryLayout>
+  );
+}
+
+function Consent({ asked, query, onDone }: AnswerProps) {
   const { api, user } = useSession();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();

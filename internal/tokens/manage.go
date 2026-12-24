@@ -86,34 +86,45 @@ func (s *Service) addPauses(ctx context.Context, db access.DB, tokens []tokenBod
 	for i, t := range tokens {
 		tokens[i].Stopped = t.Application != nil && !slices.Contains(now.ApplicationHosts, *t.Application)
 	}
+	pauses, err := s.pausesOf(ctx, db, people...)
+	if err != nil {
+		return err
+	}
+	for i, t := range tokens {
+		if t.User != nil {
+			next := pauses[t.User.ID]
+			tokens[i].PausesAt, tokens[i].Paused, tokens[i].HasGroups = next.at, next.paused, next.hasGroups
+		}
+	}
+	return nil
+}
+
+// pause is when the tokens of a person stop until they sign in again, see tokenBody.
+type pause struct {
+	at        *time.Time
+	paused    bool
+	hasGroups bool
+}
+
+// pausesOf returns the pauses of people by their identifiers.
+func (s *Service) pausesOf(ctx context.Context, db access.DB, people ...string) (map[string]pause, error) {
 	fixed := s.token()
 	rows, _ := db.Query(ctx, `
 		SELECT id, at, coalesce(at <= now(), false), has_groups FROM (SELECT u.id::text, `+access.HasGroups+` AS has_groups, `+access.TokenPausesAt(access.TokenTerms{SignInDays: "$2::integer", OnlyProviders: "$3::boolean"})+` AS at
 			FROM plotgres.users u, plotgres.instance_settings i WHERE u.id = ANY ($1)) u`, people, fixed.SignInDays, fixed.PasswordsOff)
-	type pause struct {
-		at        *time.Time
-		paused    bool
-		hasGroups bool
-	}
 	var (
 		id    string
 		next  pause
 		known = map[string]pause{}
 	)
-	_, err = pgx.ForEachRow(rows, []any{&id, &next.at, &next.paused, &next.hasGroups}, func() error {
+	_, err := pgx.ForEachRow(rows, []any{&id, &next.at, &next.paused, &next.hasGroups}, func() error {
 		known[id] = next
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("find when tokens pause: %w", err)
+		return nil, fmt.Errorf("find when tokens pause: %w", err)
 	}
-	for i, t := range tokens {
-		if t.User != nil {
-			next := known[t.User.ID]
-			tokens[i].PausesAt, tokens[i].Paused, tokens[i].HasGroups = next.at, next.paused, next.hasGroups
-		}
-	}
-	return nil
+	return known, nil
 }
 
 // find returns the tokens for which a condition is true, whose alias is t, the newest first. Its first

@@ -48,7 +48,7 @@ The [MCP specification of 2026-07-28](https://modelcontextprotocol.io/specificat
 - One attempt with a code is all there is. If the secret, the application or the address does not fit, what was agreed to is deleted. If a code comes a second time, so is what the first one gave, because one of the two was not the application.
 - A refresh token works once, and is replaced each time, with the access token. The first part of it stays the same and tells which connection it belongs to. A refresh token with a known first part and a wrong rest is therefore an old one: somebody has a copy, and the connection is deleted. No list of old ones is needed for that.
 - The last one still works for a minute after it was replaced, because an answer can get lost on its way. Whoever has it then gets new ones, and the others stop. It can be repeated within that minute, which does not start again. If two processes of an application refresh with the same token at the same moment, only what the later one got goes on. An application has to share its tokens between them.
-- If a token is paused, refreshing fails with `invalid_grant`, which makes an application send the person to sign in. That is also what ends the pause.
+- If a token is paused, refreshing fails with `invalid_grant`, which makes an application send the person to sign in. A sign-in ends the pause, but somebody whose session goes on is not asked for one. So the page then asks them to sign out and in again, and refuses their agreement before anything is stored. Otherwise the application would get a token that is paused too, and ask again without end.
 
 **Scopes**
 
