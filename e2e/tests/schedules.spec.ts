@@ -138,10 +138,10 @@ test.describe("as an administrator", () => {
     // As if the database had refused it.
     await using database = await connect(metadata.login, metadata.database);
     await database.client.query(`UPDATE plotgres.schedule_runs SET status = 'failed', failures = 1, scheduled_for = now() + interval '1 second',
-        error = 'The query failed with the error 42P01. Open the question and run it to see why.'
+        error = 'The query failed. Someone who can edit the question can run it to see why.'
       WHERE schedule_id = (SELECT schedule_id FROM plotgres.question_schedules WHERE question_id = $1)`, [question.id]);
     await page.reload();
-    await expect(row).toContainText("42P01");
+    await expect(row).toContainText("The query failed.");
     await screenshot(page, "schedules");
     await page.setViewportSize({ width: 390, height: 844 });
     await screenshot(page, "schedules-phone");

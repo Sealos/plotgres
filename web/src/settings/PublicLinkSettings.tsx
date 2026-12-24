@@ -9,6 +9,7 @@ import { useSession } from "../session/session";
 import { LinkTable } from "../sharing/LinkTable";
 import { linksPath, type ShareLink, type ShareLinkPage, type SharingSettings, sharingPath } from "../sharing/types";
 import { Button, Checkbox, EmptyState, Form, type FormErrors, FormFields, TextArea, textOf, useToast } from "../ui";
+import { explained } from "./byServer";
 import styles from "./settings.module.css";
 
 /** The sites in a list that someone typed, one in each line or separated by commas. */
@@ -47,8 +48,6 @@ export function PublicLinkSettings() {
   );
 }
 
-const byServer = (variable: string) => <>Set by <code>{variable}</code> of the server, so it cannot be changed here.</>;
-
 function Settings({ settings, onChange }: { settings: SharingSettings; onChange: (settings: SharingSettings) => void }) {
   const { api } = useSession();
   const toast = useToast();
@@ -84,7 +83,7 @@ function Settings({ settings, onChange }: { settings: SharingSettings; onChange:
           label="Allow public links"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={isFixed ? byServer("PLOTGRES_PUBLIC_LINKS") : "Without it, all links stop at once. They work again when you allow them again."}
+          hint={explained("Without it, all links stop at once. They work again when you allow them again.", isFixed && "PLOTGRES_PUBLIC_LINKS")}
         />
         <TextArea
           name="embed_origins"
@@ -96,7 +95,7 @@ function Settings({ settings, onChange }: { settings: SharingSettings; onChange:
           defaultValue={settings.embed_origins.join("\n")}
           disabled={areSitesFixed}
           placeholder="https://intranet.example.com"
-          hint={areSitesFixed ? byServer("PLOTGRES_EMBED_ORIGINS") : "One in each line, with https:// and without a path. Without any, no other site can show a dashboard."}
+          hint={explained("One in each line, with https:// and without a path. Without any, no other site can show a dashboard.", areSitesFixed && "PLOTGRES_EMBED_ORIGINS")}
         />
       </FormFields>
       {!(isFixed && areSitesFixed) && <div><Button type="submit" variant="primary" pending={pending}>Save</Button></div>}

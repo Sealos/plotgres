@@ -235,7 +235,7 @@ func TestErrorsInAStream(t *testing.T) {
 	viewer := a.person("Viewer", server.RoleViewer)
 	a.grant(id, viewer, access.View)
 	failure = parse(t, viewer.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK).body).failure()
-	if failure["sqlstate"] != "42P01" || strings.Contains(failure["message"].(string), "no_such_table") || len(failure) != 3 {
+	if failure["code"] != "sql_error" || strings.Contains(failure["message"].(string), "no_such_table") || len(failure) != 2 {
 		t.Errorf("the viewer gets %v", failure)
 	}
 }

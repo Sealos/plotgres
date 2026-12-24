@@ -506,7 +506,7 @@ func TestAlertWhenAQuestionFails(t *testing.T) {
 	recorded := func() int { return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.alert_checks") }
 	a.check(fails)
 	for id, state := range map[string]string{fails: "triggered", number: "failed"} {
-		if last := a.admin.alertOf(id)["last_check"].(object); last["state"] != state || !strings.Contains(last["problem"].(string), "P0001") || strings.Contains(last["problem"].(string), "secret") {
+		if last := a.admin.alertOf(id)["last_check"].(object); last["state"] != state || !strings.HasPrefix(last["problem"].(string), "The query failed.") || strings.Contains(last["problem"].(string), "P0001") || strings.Contains(last["problem"].(string), "secret") {
 			t.Errorf("the check is %v, want %s", last, state)
 		}
 	}

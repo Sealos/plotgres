@@ -51,7 +51,7 @@ describe("a scheduled question", () => {
   });
 
   it("marks an old result, and says why to those who may know", async () => {
-    const problem = "The query failed with the error 42P01.";
+    const problem = "The query failed.";
     open("/questions/q1", {
       "GET /api/questions/q1": () => Response.json(withoutSql),
       "GET /api/questions/q1/schedule": () => Response.json({ ...scheduled, paused: { at, by: "administrator", reason: "An administrator paused it." } }),
@@ -172,7 +172,7 @@ it("says for each card of a dashboard whether it is stored, and refreshes withou
 });
 
 it("shows administrators the schedules and runs, and lets them pause and give one away", async () => {
-  const error = "The query failed with the error 42P01.";
+  const error = "The query failed.";
   const last = { id: "r1", status: "failed" as const, failures: 1, scheduled_for: at, started_at: at, ended_at: at, error };
   const about = { title: "Orders", subject: { kind: "question", id: "q1", name: "Orders" } };
   const state: ScheduleState = { ...about, id: "s1", owner: { ...ada, id: "u2", name: "Bo" }, schedule: daily, next_run_at: at, paused: null, last_run: last };

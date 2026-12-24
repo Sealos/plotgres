@@ -13,6 +13,7 @@ import { TokenTable } from "../tokens/TokenTable";
 import { allTokensPath, type ApiSettings as Settings, apiSettingsPath, type CreatedToken, type Token, type TokenPage } from "../tokens/types";
 import { Button, Checkbox, Dialog, EmptyState, Form, type FormErrors, FormFields, TextArea, textOf, TextField, useToast } from "../ui";
 import { sitesIn } from "./PublicLinkSettings";
+import { explained } from "./byServer";
 import styles from "./settings.module.css";
 
 /** Whether programs can use Plotgres, and all the tokens with which they do. */
@@ -63,8 +64,6 @@ export function ApiSettings() {
   );
 }
 
-const byServer = (variable: string) => <>Set by <code>{variable}</code> of the server, so it cannot be changed here.</>;
-
 function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (settings: Settings) => void }) {
   const { api } = useSession();
   const toast = useToast();
@@ -106,14 +105,14 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           label="Allow access tokens"
           defaultChecked={settings.enabled}
           disabled={isFixed}
-          hint={isFixed ? byServer("PLOTGRES_API_TOKENS") : "Without it, no token works, and what they run stops. They work again when you allow them again."}
+          hint={explained("Without it, no token works, and what they run stops. They work again when you allow them again.", isFixed && "PLOTGRES_API_TOKENS")}
         />
         <Checkbox
           name="mcp"
           label="Allow the MCP server"
           defaultChecked={settings.mcp}
           disabled={isMcpFixed}
-          hint={isMcpFixed ? byServer("PLOTGRES_MCP") : "Lets AI applications read data with a token, and build questions and dashboards if the token allows it. It needs access tokens too. What they read goes to the company behind the application."}
+          hint={explained("Lets AI applications read data with a token, and build questions and dashboards if the token allows it. It needs access tokens too. What they read goes to the company behind the application.", isMcpFixed && "PLOTGRES_MCP")}
         />
         <TextArea
           name="application_hosts"
@@ -125,9 +124,9 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           defaultValue={settings.application_hosts.join("\n")}
           disabled={areHostsFixed || !settings.can_sign_in}
           placeholder="claude.ai"
-          hint={areHostsFixed ? byServer("PLOTGRES_MCP_APPLICATION_HOSTS") : settings.can_sign_in
-            ? "Their hosts, one in each line, such as claude.ai. People then need no token: they enter the address of the MCP server in the application, sign in here and choose what it may do. Without any host, nobody can. Applications in the cloud must be able to reach Plotgres from the internet. Those of Claude on the web, on phones and for the desktop are in the cloud."
-            : <>This needs the public address of Plotgres. Set <code>PLOTGRES_PUBLIC_URL</code> of the server to it, with https://.</>}
+          hint={settings.can_sign_in
+            ? explained("Their hosts, one in each line, such as claude.ai. People then need no token: they enter the address of the MCP server in the application, sign in here and choose what it may do. Without any host, nobody can. Applications in the cloud must be able to reach Plotgres from the internet. Those of Claude on the web, on phones and for the desktop are in the cloud.", areHostsFixed && "PLOTGRES_MCP_APPLICATION_HOSTS")
+            : <>Plotgres has to know its own public address for this, with https://. Whoever runs it sets <code>PLOTGRES_PUBLIC_URL</code> to that.</>}
         />
         <TextField
           name="max_days"
@@ -138,7 +137,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           required
           defaultValue={String(settings.max_days)}
           disabled={isTimeFixed}
-          hint={isTimeFixed ? byServer("PLOTGRES_API_TOKEN_MAX_DAYS") : "For new tokens. Those that exist keep their end."}
+          hint={explained("For new tokens. Those that exist keep their end.", isTimeFixed && "PLOTGRES_API_TOKEN_MAX_DAYS")}
         />
         <TextField
           name="sign_in_days"
@@ -149,7 +148,7 @@ function SettingsForm({ settings, onChange }: { settings: Settings; onChange: (s
           required
           defaultValue={String(settings.sign_in_days)}
           disabled={isPauseFixed}
-          hint={isPauseFixed ? byServer("PLOTGRES_API_TOKEN_SIGN_IN_DAYS") : "For people without a password, and those with something from a group, because Plotgres does not hear when they leave. A shorter time under Groups counts too. Signing in makes their tokens work again. 0 turns it off."}
+          hint={explained("For people without a password, and those with something from a group, because Plotgres does not hear when they leave. A shorter time under Groups counts too. Signing in makes their tokens work again. 0 turns it off.", isPauseFixed && "PLOTGRES_API_TOKEN_SIGN_IN_DAYS")}
         />
         {settings.sign_in_days === 0 && (
           <p>

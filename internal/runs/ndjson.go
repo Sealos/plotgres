@@ -149,6 +149,12 @@ func (o *ndjson) end(summary query.Summary, failed *failure) {
 		server.WriteError(o.w, o.r, failed.status, failed.Code, failed.Message)
 		return
 	}
+	if failed != nil && !o.job.showSQL && failed.SQLState != "" {
+		// The code says nothing to people who cannot look at the SQL. The history has it for administrators.
+		plain := *failed
+		plain.SQLState = ""
+		failed = &plain
+	}
 	last := struct {
 		RowCount         int64            `json:"row_count"`
 		DurationMS       float64          `json:"duration_ms"`
