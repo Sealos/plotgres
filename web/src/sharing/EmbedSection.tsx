@@ -12,7 +12,7 @@ import { Button, ConfirmDialog, Form, type FormErrors, FormFields, Icon, Select,
 import { CopyField } from "./CopyField";
 import styles from "./sharing.module.css";
 import { ShownTables, type ShownTablesAnswer } from "./ShownTables";
-import { type DashboardEmbedding, dashboardEmbedPath, dashboardTablesPath, type Embed } from "./types";
+import { type DashboardEmbedding, dashboardEmbedPath, dashboardTablesPath, type Embed, type EmbedFilter } from "./types";
 
 type Use = "signed" | "open" | "hidden";
 
@@ -86,8 +86,9 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
   const [pending, setPending] = useState(false);
   const titleOf = (id: string | null) => data.filters.find((filter) => filter.id === id)?.title;
   const signed = embed.filters.filter((filter) => filter.signed);
-  const lost = signed.filter(({ filter_id: id }) => id === null);
-  const open = embed.filters.flatMap((filter) => (filter.signed ? [] : (titleOf(filter.filter_id) ?? [])));
+  const lost = signed.filter(({ filter_id: id, hidden }) => id === null && hidden !== true);
+  const lostNames = lost.flatMap(({ name }) => name ?? []);
+  const open = embed.filters.flatMap((filter) => (filter.signed ? [] : filter.hidden === true ? ["a filter that you cannot see"] : (titleOf(filter.filter_id) ?? [])));
 
   async function remove() {
     setPending(true);
@@ -110,7 +111,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
           <span>
             <strong>Visitors see nothing now.</strong>{" "}
             {lost.length > 0
-              ? `The filter ${list.format(lost.map(({ name }) => name ?? ""))} was deleted, and it decided whose rows somebody sees. Choose the filters again.`
+              ? `${lostNames.length === 0 ? "A filter" : `The filter ${list.format(lostNames)}`} was deleted, and it decided whose rows somebody sees. Choose the filters again.`
               : `It runs with the access of ${embed.saved_by.name}, who is not active or no editor any more. Save it again to let it run with yours.`}
           </span>
         </p>
@@ -119,7 +120,7 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
       <dl className={styles.facts}>
         <div>
           <dt>Signed by the other site</dt>
-          <dd>{signed.map(({ name, filter_id: id }) => <span key={name} className={styles.detail}><code>{name}</code>{id === null ? ", deleted" : titleOf(id) === name ? "" : `, which is ${titleOf(id) ?? "a filter that you cannot see"}`}</span>)}</dd>
+          <dd>{signed.map((filter, index) => <span key={index} className={styles.detail}><SignedFilter filter={filter} title={titleOf(filter.filter_id)} /></span>)}</dd>
         </div>
         <div><dt>Visitors can change</dt><dd>{open.length === 0 ? "Nothing" : list.format(open)}</dd></div>
         <div>
@@ -137,8 +138,9 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
       />
       <div className={styles.actions}>
         {data.enabled && !data.private && <Button onClick={onEdit}>Change</Button>}
-        <Button onClick={() => { setAsked(true); }}>Stop showing it</Button>
+        {embed.removable && <Button onClick={() => { setAsked(true); }}>Stop showing it</Button>}
       </div>
+      {!embed.removable && <p className={styles.muted}>{embed.saved_by.name}, the owner of the dashboard and administrators can stop it.</p>}
       <ConfirmDialog
         open={asked}
         title="Stop showing it in other sites?"
@@ -154,6 +156,16 @@ function Present({ dashboard, data, embed, onEdit, onChanged }: { dashboard: Das
   );
 }
 
+function SignedFilter({ filter: { name, hidden, filter_id: id }, title }: { filter: EmbedFilter; title: string | undefined }) {
+  if (hidden === true) {
+    return "A filter that you cannot see";
+  }
+  if (name === undefined) {
+    return "A filter that was deleted";
+  }
+  return <><code>{name}</code>{id === null ? ", deleted" : title === undefined || title === name ? "" : `, which is ${title}`}</>;
+}
+
 function LeftOut({ cards, left, titleOf }: { cards: readonly Card[]; left: Embed["left_out"]; titleOf: (id: string) => string | undefined }) {
   if (left.length === 0) {
     return null;
@@ -164,13 +176,13 @@ function LeftOut({ cards, left, titleOf }: { cards: readonly Card[]; left: Embed
       <div>
         <p><strong>Visitors do not get {left.length === 1 ? "this card" : "these cards"}:</strong></p>
         <ul aria-label="Cards that visitors do not get">
-          {left.map(({ card_id: id, filters }) => {
+          {left.map(({ card_id: id, filters, has_hidden: hasHidden }) => {
             const card = cards.find((other) => other.id === id);
             return (
               <li key={id}>
-                {card === undefined ? "A card" : nameOf(card)}, because {filters.length === 0
+                {card === undefined ? "A card" : nameOf(card)}, because {filters.length === 0 && hasHidden !== true
                   ? "its question is gone, or may not be shown to people without an account"
-                  : `${list.format(filters.map((filter) => titleOf(filter) ?? "a signed filter"))} does not always act on it. It would show the rows of everybody`}.
+                  : `${list.format([...filters.map((filter) => titleOf(filter) ?? "a signed filter"), ...(hasHidden === true ? ["a filter that you cannot see"] : [])])} does not always act on it. It would show the rows of everybody`}.
               </li>
             );
           })}

@@ -21,7 +21,7 @@ const none: DashboardEmbedding = {
 };
 const saved: DashboardEmbedding = {
   ...none, embed: {
-    id: "e1", saved_by: { id: "u1", name: "Ada" }, saved_at: "2026-01-31T12:00:00Z", works: true, left_out: [],
+    id: "e1", saved_by: { id: "u1", name: "Ada" }, saved_at: "2026-01-31T12:00:00Z", works: true, removable: true, left_out: [],
     filters: [{ filter_id: "f-customer", signed: true, name: "customer" }, { filter_id: "f-city", signed: false }],
   },
 };
@@ -85,6 +85,23 @@ it("says which cards visitors do not get, and why it stopped", async () => {
   fireEvent.click(part.getByRole("button", { name: "Stop showing it" }));
   fireEvent.click(within(await screen.findByRole("alertdialog", { name: /^Stop showing it/ })).getByRole("button", { name: "Stop showing it" }));
   await waitFor(() => { expect(sent(`DELETE ${path}`)).toHaveLength(1); });
+});
+
+it("says only that there is a filter that somebody cannot see, and who can stop it", async () => {
+  const hidden = {
+    ...none, filters: [], embed: {
+      ...saved.embed, saved_by: { id: "u2", name: "Bo" }, removable: false, left_out: [{ card_id: "a", filters: [], has_hidden: true }],
+      filters: [{ filter_id: null, signed: true, hidden: true }, { filter_id: null, signed: false, hidden: true }],
+    },
+  };
+  open("/dashboards/d1", "editor", { [`GET ${path}`]: () => Response.json(hidden) });
+  await share();
+  const part = await section();
+  expect(await part.findByText("A filter that you cannot see")).toBeDefined();
+  expect(part.getByRole("list", { name: "Cards that visitors do not get" }).textContent).toContain("because a filter that you cannot see does not always act on it");
+  expect(part.queryByText(/deleted/)).toBeNull();
+  expect(part.getByText("Bo, the owner of the dashboard and administrators can stop it.")).toBeDefined();
+  expect(part.queryByRole("button", { name: "Stop showing it" })).toBeNull();
 });
 
 it.each([

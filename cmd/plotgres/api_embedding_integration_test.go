@@ -835,3 +835,70 @@ func TestEmbeddedAnswersContainNothingElse(t *testing.T) {
 		}
 	}
 }
+
+// The dashboard hides a filter that acts only on cards which somebody cannot see. So does its embed.
+func TestAnEmbedHidesFilters(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t)
+	yak := p.person("Yak", server.RoleEditor) // Without access to the orders.
+	path := "/api/dashboards/" + p.board + "/embed"
+	p.edit(func(board object) { // One card on which the signed filter does not act.
+		board["cards"] = append(board["cards"].([]object), with(cardFor(p.question), "y", 4, "mappings", p.mappings[1:]))
+	})
+	body := yak.send("GET", path, nil).want(http.StatusOK)
+	for _, secret := range []string{"customer", "Customer", "city", p.customer, p.city} {
+		if strings.Contains(body.body, secret) {
+			t.Errorf("somebody without access reads %s in %s", secret, body.body)
+		}
+	}
+	embed := body.decode()["embed"].(object)
+	if fmt.Sprint(embed["filters"]) != "[map[filter_id:<nil> hidden:true signed:false] map[filter_id:<nil> hidden:true signed:true]]" &&
+		fmt.Sprint(embed["filters"]) != "[map[filter_id:<nil> hidden:true signed:true] map[filter_id:<nil> hidden:true signed:false]]" {
+		t.Errorf("the filters are %v", embed["filters"])
+	}
+	if left := embed["left_out"].([]any); len(left) != 1 || left[0].(object)["has_hidden"] != true {
+		t.Errorf("the cards are %v", left)
+	}
+	if got := p.editor.send("GET", path, nil).want(http.StatusOK); !strings.Contains(got.body, `"name":"customer"`) || strings.Contains(got.body, "hidden") {
+		t.Errorf("who saved it reads %s", got.body)
+	}
+	// Nobody can tell who knew a filter that is gone.
+	p.exec("DELETE FROM plotgres.dashboard_filters WHERE id = $1", p.customer)
+	if got := yak.send("GET", path, nil).want(http.StatusOK); strings.Contains(got.body, "customer") {
+		t.Errorf("a deleted filter: %s", got.body)
+	}
+	for _, who := range []*person{p.editor, p.admin} {
+		if got := who.send("GET", path, nil).want(http.StatusOK); !strings.Contains(got.body, `"name":"customer"`) {
+			t.Errorf("a deleted filter: %s", got.body)
+		}
+	}
+}
+
+func TestWhoStopsAnEmbed(t *testing.T) {
+	t.Parallel()
+	p := newPortal(t)
+	yak, ada := p.person("Yak", server.RoleEditor), p.ada()
+	path := "/api/dashboards/" + p.board + "/embed"
+	stops := func(what string, who *person, allowed bool) {
+		t.Helper()
+		if got := who.send("GET", path, nil).want(http.StatusOK).decode()["embed"].(object)["removable"]; got != allowed {
+			t.Errorf("%s: removable is %v", what, got)
+		}
+		if !allowed {
+			who.send("DELETE", path, nil).wantError(http.StatusForbidden, "embed_of_others")
+			ada.open().want(http.StatusOK)
+			return
+		}
+		who.send("DELETE", path, nil).want(http.StatusNoContent)
+		who.send("DELETE", path, nil).want(http.StatusNotFound)
+		p.embed = p.save(p.editor, object{"signed": []string{p.customer}}).want(http.StatusOK).decode()["embed"].(object)["id"].(string)
+		ada = p.ada()
+	}
+	stops("an editor who has nothing to do with it", yak, false)
+	p.grant(p.orders, yak, access.SQL)
+	stops("an editor with access to all", yak, false)
+	stops("whoever saved it", p.editor, true)
+	stops("an administrator", p.admin, true)
+	p.exec("UPDATE plotgres.dashboards SET owner_id = $2 WHERE id = $1", p.board, yak.id)
+	stops("the owner of the dashboard", yak, true)
+}

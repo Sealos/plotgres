@@ -229,7 +229,8 @@ The effective access level of a user on a connection is the grant if there is on
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, or an administrator |
 | Let other sites show a dashboard with signed tokens | if the dashboard is not private, editor with `view` on every connection of its cards, when that is enabled |
-| See and stop that | editor who may see the dashboard |
+| See that | editor who may see the dashboard |
+| Stop that | whoever saved it last, the owner of the dashboard, or an administrator |
 | Allow it, and make and delete keys of other sites | administrator |
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |

@@ -25,7 +25,7 @@ It is a JSON Web Token, signed with **HS256 and nothing else**. The header `alg`
 | `filters` | The values of the signed filters, by their names: a text, a number, true or false, or a list of these |
 | `iat`, `exp` | When it was made and when it ends. Both are required, and at most 10 minutes apart |
 
-- `nbf` is respected. `iss`, `sub` and `jti` can be there and mean nothing. Any other claim is refused, so that a mistake is noticed. This includes `aud`: a token for somebody else is not for Plotgres.
+- `nbf` is respected. `iss`, `sub` and `jti` can be there and mean nothing. Any other claim is refused, so that a mistake is noticed. So is a name that is there twice, or in another case: which one counts must not depend on who reads it. This includes `aud`: a token for somebody else is not for Plotgres.
 - `iat` can be up to a minute ahead, because clocks differ.
 - The names in `filters` have to be **exactly those that the embed says are signed**: none less, none more. A value that is empty, null or an empty list is refused, because an empty filter shows everything.
 - The token is readable for the visitor. It must have no secret.
@@ -52,6 +52,8 @@ One dashboard has at most one embed. For each filter, whoever makes it chooses o
 
 - At least one filter has to be signed. Without one, everybody would see the same, and a public link says that more honestly.
 - The embed runs with the present access of whoever saved it last, as a public link does with that of its maker. It stops while that person is not active or no editor, and while the dashboard is private or in the archive. Any editor with access to all of its cards can save it again, and it goes on with their access.
+- **It can be stopped by whoever saved it last, the owner of the dashboard, and administrators**, as a public link by its maker and administrators. The visitors of the other site see nothing then, and an editor without access to all cards could not make it again. The owner is there because the dashboard is theirs, and they could make it private. Other editors see that there is an embed.
+- The dialog shows an editor only those filters that the dashboard shows them. Of any other it says that there is one. The name of a signed filter that was deleted is only for whoever saved the embed, and administrators.
 - The embed remembers the filter by its identifier, and the name in the token by the name that it had when it was saved. So an editor can rename a filter, and the other site does not notice. **If a signed filter is deleted, the embed stops** until somebody saves it again. The row stays without a filter for that reason: if it went away, the token would need one value less.
 
 ### A card is shown only if every signed filter acts on it

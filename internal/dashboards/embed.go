@@ -94,6 +94,8 @@ type Unfiltered struct {
 	// Filters are the IDs of the signed filters that do not act on it. There are none if the reason is another one: nobody
 	// gets it through this user, or its question is gone.
 	Filters []string `json:"filters"`
+	// HasHidden is whether there are others, which the person who asks may not know of.
+	HasHidden bool `json:"has_hidden,omitempty"`
 	// Title is for messages.
 	Title string `json:"-"`
 }

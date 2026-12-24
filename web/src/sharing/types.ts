@@ -87,6 +87,16 @@ export interface EmbeddingSettings {
   embeds: readonly { id: string; dashboard: Named; saved_by: Named; saved_at: string; works: boolean }[];
 }
 
+export interface EmbedFilter {
+  /** null if it was deleted, or is hidden. */
+  filter_id: string | null;
+  signed: boolean;
+  /** What the token calls a signed one. Absent if this person may not know it. */
+  name?: string;
+  /** Whether the dashboard hides the filter from this person. */
+  hidden?: boolean;
+}
+
 /** How other sites show one dashboard. */
 export interface Embed {
   id: string;
@@ -95,9 +105,11 @@ export interface Embed {
   saved_at: string;
   works: boolean;
   /** Those that are not here keep their default and are not shown. */
-  filters: readonly { filter_id: string | null; signed: boolean; name?: string }[];
+  filters: readonly EmbedFilter[];
   /** Cards that visitors do not get, with the signed filters that do not act on them. */
-  left_out: readonly { card_id: string; filters: readonly string[] }[];
+  left_out: readonly { card_id: string; filters: readonly string[]; has_hidden?: boolean }[];
+  /** Whether this person may stop it. */
+  removable: boolean;
 }
 
 /** What an editor gets about one dashboard and other sites. */

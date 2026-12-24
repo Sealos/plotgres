@@ -404,9 +404,9 @@ var lateRequests = map[string]lateRequest{
 		board, filter := l.filtered()
 		return request{"/api/dashboards/" + board + "/embed", object{"signed": []string{filter}}}
 	}},
-	"DELETE /api/dashboards/{id}/embed": {private: true, change: embeddingOn, make: func(l *lateScene, _ *person) request {
+	"DELETE /api/dashboards/{id}/embed": {private: true, change: embeddingOn, make: func(l *lateScene, who *person) request {
 		board, filter := l.filtered()
-		l.admin.send("PUT", "/api/dashboards/"+board+"/embed", object{"signed": []string{filter}}).want(http.StatusOK)
+		who.send("PUT", "/api/dashboards/"+board+"/embed", object{"signed": []string{filter}}).want(http.StatusOK)
 		return request{"/api/dashboards/" + board + "/embed", nil}
 	}},
 	"PUT /api/embedding": {make: func(l *lateScene, _ *person) request {

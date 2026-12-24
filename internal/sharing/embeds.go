@@ -31,6 +31,10 @@ type embed struct {
 	Filters []embedFilter `json:"filters"`
 	// LeftOut are the cards that nobody gets.
 	LeftOut []dashboards.Unfiltered `json:"left_out"`
+	// Removable is whether the person who asks may stop it.
+	Removable bool `json:"removable"`
+
+	owner string // of the dashboard
 }
 
 type embedFilter struct {
@@ -39,6 +43,35 @@ type embedFilter struct {
 	Signed   bool    `json:"signed"`
 	// Name is what the token calls a signed filter.
 	Name string `json:"name,omitempty"`
+	// Hidden is there for a filter that the person who asks may not know of. Nothing else says which one it is.
+	Hidden bool `json:"hidden,omitempty"`
+}
+
+// hide leaves out what a person may not know of the filters. known are those that the dashboard shows them. Of one that was
+// deleted nobody can tell who knew it, so its name is only for whoever chose it, and administrators.
+func (e *embed) hide(user server.User, known []dashboards.FilterName) {
+	isKnown := func(id string) bool {
+		return slices.ContainsFunc(known, func(f dashboards.FilterName) bool { return f.ID == id })
+	}
+	for i, f := range e.Filters {
+		switch {
+		case f.FilterID == nil && user.Role != server.RoleAdministrator && user.ID != e.SavedBy.ID:
+			e.Filters[i].Name = ""
+		case f.FilterID != nil && !isKnown(*f.FilterID):
+			e.Filters[i] = embedFilter{Signed: f.Signed, Hidden: true}
+		}
+	}
+	for i, c := range e.LeftOut {
+		if seen := slices.DeleteFunc(slices.Clone(c.Filters), func(id string) bool { return !isKnown(id) }); len(seen) < len(c.Filters) {
+			e.LeftOut[i].Filters, e.LeftOut[i].HasHidden = seen, true
+		}
+	}
+}
+
+// mayRemove is like that of a public link: whoever saved it, and administrators. The owner of the dashboard could take that away
+// too. Others could not make it again, and the visitors of the other site would see nothing.
+func (e *embed) mayRemove(user server.User) bool {
+	return user.Role == server.RoleAdministrator || user.ID == e.SavedBy.ID || user.ID == e.owner
 }
 
 // dashboardEmbedding is what an editor needs to embed a dashboard.
@@ -54,9 +87,10 @@ type dashboardEmbedding struct {
 func readDashboardEmbed(ctx context.Context, tx pgx.Tx, dashboardID string) (*embed, error) {
 	e := &embed{Filters: []embedFilter{}}
 	err := tx.QueryRow(ctx, `
-		SELECT e.id::text, u.id::text, u.name, e.updated_at, `+access.ValidEmbed("true")+`
-		FROM plotgres.embeds e JOIN plotgres.users u ON u.id = e.created_by WHERE e.dashboard_id = $1`, dashboardID).
-		Scan(&e.ID, &e.SavedBy.ID, &e.SavedBy.Name, &e.SavedAt, &e.Works)
+		SELECT e.id::text, u.id::text, u.name, e.updated_at, `+access.ValidEmbed("true")+`, d.owner_id::text
+		FROM plotgres.embeds e JOIN plotgres.users u ON u.id = e.created_by JOIN plotgres.dashboards d ON d.id = e.dashboard_id
+		WHERE e.dashboard_id = $1`, dashboardID).
+		Scan(&e.ID, &e.SavedBy.ID, &e.SavedBy.Name, &e.SavedAt, &e.Works, &e.owner)
 	if isNoRows(err) {
 		return nil, nil //nolint:nilnil // Most dashboards have none.
 	}
@@ -95,12 +129,14 @@ func (s *Service) readDashboardEmbedding(ctx context.Context, tx pgx.Tx, dashboa
 	if now.Embed, err = readDashboardEmbed(ctx, tx, dashboardID); err != nil || now.Embed == nil {
 		return now, err
 	}
-	now.Embed.LeftOut = []dashboards.Unfiltered{}
-	if now.Private { // Nobody sees any of it.
-		return now, nil
+	now.Embed.LeftOut, now.Embed.Removable = []dashboards.Unfiltered{}, now.Embed.mayRemove(user)
+	if !now.Private { // Otherwise nobody sees any of it.
+		if now.Embed.LeftOut, err = dashboards.FindUnfiltered(ctx, tx, visitorOf(now.Embed.SavedBy.ID), dashboardID, now.Embed.signed()); err != nil {
+			return now, err
+		}
 	}
-	now.Embed.LeftOut, err = dashboards.FindUnfiltered(ctx, tx, visitorOf(now.Embed.SavedBy.ID), dashboardID, now.Embed.signed())
-	return now, err
+	now.Embed.hide(user, now.Filters)
+	return now, nil
 }
 
 // signed returns the filters that have a signed value.
@@ -136,6 +172,8 @@ var (
 		Message: "This dashboard is private. Move it to a folder of the team before another site shows it."}
 	errEmbedNoAccess = server.Invalid("share_no_access",
 		"You do not have access to every card of this dashboard. Only someone who has can let another site show it.")
+	errEmbedOfOthers = &server.APIError{Status: http.StatusForbidden, Code: "embed_of_others",
+		Message: "Only the person who saved this, the owner of the dashboard and administrators can stop it."}
 	errEmbedNothing = server.Invalid("share_nothing",
 		"There is nothing that another site could show. The connections of these cards do not allow it, or their questions are gone.")
 	errNothingSigned = server.Invalid("nothing_signed",
@@ -339,11 +377,17 @@ func (s *Service) deleteEmbed(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			err = tx.QueryRow(ctx, "DELETE FROM plotgres.embeds WHERE dashboard_id = $1 RETURNING id::text", id).Scan(&embedID)
-			if isNoRows(err) {
+			found, err := readDashboardEmbed(ctx, tx, id)
+			switch {
+			case err != nil:
+				return err
+			case found == nil:
 				return access.ErrNotFound
+			case !found.mayRemove(server.CurrentUser(ctx)):
+				return errEmbedOfOthers
 			}
-			if err != nil {
+			embedID = found.ID
+			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.embeds WHERE id = $1", embedID); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.EmbedRemoved, Actor: audit.CurrentUser(ctx), Target: audit.Dashboard(id, name),
