@@ -415,7 +415,7 @@ func writeFilters(ctx context.Context, tx pgx.Tx, user server.User, dashboardID 
 	if err != nil {
 		return err
 	}
-	change := filterChange{filterState: state, old: old, named: map[string]filter{}, user: user, dashboardID: dashboardID}
+	change := filterChange{filterState: state, old: old, named: map[string]filter{}, user: user, dashboardID: dashboardID, keepsMappings: in.keepsMappings}
 	if in.Filters == nil {
 		change.keepAll()
 	} else if err := change.merge(ctx, tx, *in.Filters, in.KnownFilters); err != nil {
@@ -466,6 +466,8 @@ type filterChange struct {
 	named       map[string]filter
 	user        server.User
 	dashboardID string
+	// keepsMappings is that of the input.
+	keepsMappings bool
 }
 
 func withID(filters []filter, id string) (filter, bool) {
@@ -642,6 +644,9 @@ func (change *filterChange) resolve(given map[string][]mapping, used parametersO
 // checkFit looks only at what changes. A mapping can have stopped to fit because the
 // question changed, and that must not keep people from saving something else.
 func (change *filterChange) checkFit(c cardBody, parameter string, f filter, used parametersOf) error {
+	if change.keepsMappings {
+		return nil
+	}
 	if stored, ok := withID(change.filters, f.ID); ok && change.mappings[c.ID][parameter] == f.ID && stored.Type == f.Type && stored.Multiple == f.Multiple {
 		return nil
 	}

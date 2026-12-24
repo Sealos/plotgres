@@ -50,6 +50,7 @@ export function SignedInLayout() {
   const { pathname } = useLocation();
   const wide = useWide();
   const workspace = useMatches().some(({ handle }) => (handle as RouteHandle | undefined)?.layout === "workspace");
+  const isScreen = /^\/dashboards\/[^/]+\/screen$/.test(pathname);
   const connections = useResource<{ connections: readonly ConnectionSummary[] }>("/api/connections");
   const dashboards = useResource<{ dashboards: readonly DashboardSummary[] }>("/api/dashboards");
   const questions = useResource<{ questions: readonly QuestionSummary[] }>("/api/questions");
@@ -167,8 +168,8 @@ export function SignedInLayout() {
       <AppShell
         user={user}
         create={create}
-        layout={workspace ? "workspace" : "page"}
-        side={sideShown ? side : undefined}
+        layout={workspace ? "workspace" : isScreen ? "screen" : "page"}
+        side={sideShown && !isScreen ? side : undefined}
         strip={({ title, startRef }) => (
           <Strip
             library={library}

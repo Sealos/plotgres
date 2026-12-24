@@ -538,6 +538,9 @@ export interface Place {
   height: number;
 }
 
+/** How a text is read. What was written before there was any formatting is plain. */
+export type TextFormat = "markdown" | "plain";
+
 export interface Card extends Place {
   id: string;
   kind: "question" | "text";
@@ -545,6 +548,10 @@ export interface Card extends Place {
   status: "ready" | "no_access" | "question_deleted" | "question_archived";
   title?: string;
   body?: string;
+  /** Of a text. Without it, every character means only itself. */
+  format?: TextFormat;
+  /** null if the dashboard has no tabs. */
+  tab_id?: string | null;
   question?: Question;
   /** There if the question is. */
   mappings?: readonly FilterMapping[];
@@ -552,16 +559,20 @@ export interface Card extends Place {
 
 export interface Dashboard extends DashboardSummary {
   filters: readonly DashboardFilter[];
+  /** Pages with cards of their own, in their order. Without any, all cards are on one. */
+  tabs?: readonly Named[];
   cards: readonly Card[];
   /** The names of administrators, for a person who has no access to a card. */
   ask?: readonly string[];
 }
 
-export type CardInput = Place &
-  (
-    | { id: string; title?: string; body?: string; mappings?: readonly FilterMapping[] }
+export type CardInput = Place & {
+  /** The name of its tab in the same request. */
+  tab?: string;
+} & (
+    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[] }
     | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[] }
-    | { kind: "text"; body: string; title: string }
+    | { kind: "text"; body: string; format: TextFormat; title: string }
   );
 
 export interface DashboardInput {
@@ -572,6 +583,8 @@ export interface DashboardInput {
   filters?: readonly Filter[];
   /** The ids of those that this person saw. The others stay. */
   known_filters?: readonly string[];
+  /** All of them. They stay as they are if this is absent. */
+  tabs?: readonly { id?: string; name: string }[];
   cards: readonly CardInput[];
   /** Only for a new dashboard. */
   folder_id?: string;

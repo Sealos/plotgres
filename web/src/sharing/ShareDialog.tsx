@@ -117,7 +117,7 @@ function PublicLinks({ dashboard, sharing, created, onCreated, onChanged }: Publ
           }}
         />
       )}
-      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They and administrators can withdraw it.</p>}
+      {links.length === 0 && sharing.public && <p className={styles.muted}>Someone else made a public link to this dashboard. They, the owner of the dashboard and administrators can withdraw it.</p>}
     </>
   );
 }

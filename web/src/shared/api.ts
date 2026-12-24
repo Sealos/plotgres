@@ -23,7 +23,10 @@ export interface SharedCard extends Place {
   key: string;
   kind: "question" | "text";
   title: string;
+  /** The key of its tab, if there are tabs. */
+  tab?: string;
   body?: string;
+  format?: "markdown" | "plain";
   visualization?: Visualization;
   /** The names of the filters that act on it. */
   filters: readonly string[];
@@ -36,6 +39,8 @@ export interface SharedDashboard {
   refresh_seconds: number | null;
   version: number;
   filters: readonly SharedFilter[];
+  /** Those that show something. */
+  tabs?: readonly { key: string; name: string }[];
   cards: readonly SharedCard[];
   /** The sites that may learn the height of the page. */
   embed_origins: readonly string[];

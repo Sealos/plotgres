@@ -18,6 +18,8 @@ export interface CardOptions {
   question?: Named;
   body?: string;
   title?: string;
+  /** The name of its tab. */
+  tab?: string;
   x?: number;
   y?: number;
   width?: number;
@@ -104,12 +106,13 @@ export class Library {
       name: unique("Dashboard"),
       description: "",
       ...changes,
-      cards: cards.map(({ question, body, title = "", x = 0, y = 0, width = 6, height = 4, mappings }) => ({
+      cards: cards.map(({ question, body, title = "", tab, x = 0, y = 0, width = 6, height = 4, mappings }) => ({
         title,
         x,
         y,
         width,
         height,
+        ...(tab === undefined ? {} : { tab }),
         ...(question === undefined ? { kind: "text", body } : { kind: "question", question_id: question.id, ...(mappings === undefined ? {} : { mappings }) }),
       })),
     });

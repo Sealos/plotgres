@@ -20,6 +20,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Visualization** | How a question's result is drawn. |
 | **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
 | **Dashboard** | An arrangement of cards. |
+| **Tab** | A page of a dashboard with cards of its own. Filters are for all of them. |
 | **Library** | All questions and dashboards, in folders. |
 | **Folder** | Holds questions, dashboards and other folders of the team. It gives and takes no access. |
 | **Personal folder** | What only its owner and administrators can see. Everyone who may create something has one. |
@@ -62,6 +63,8 @@ erDiagram
     QUESTION ||--o{ PARAMETER : declares
     QUESTION ||--|| VISUALIZATION : "drawn as"
     DASHBOARD ||--o{ CARD : contains
+    DASHBOARD ||--o{ TAB : "is divided into"
+    TAB |o--o{ CARD : has
     FOLDER |o--o{ FOLDER : contains
     FOLDER ||--o{ QUESTION : holds
     FOLDER ||--o{ DASHBOARD : holds
@@ -125,7 +128,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `visualization_column_filters` | question_id, column_position, position, filter_id, value_column. The filters that a link to a dashboard sets |
 | `visualization_column_colors` | question_id, column_position, position, operator, value, color |
 | `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
-| `cards` | dashboard_id, kind (`question` or `text`), question_id, title, body, x, y, width, height |
+| `dashboard_tabs` | dashboard_id, name (unique in the dashboard), position |
+| `cards` | dashboard_id, tab_id (null if the dashboard has no tabs), kind (`question` or `text`), question_id, title, body, format (only of a text: `markdown` or `plain`), x, y, width, height |
 | `dashboard_filters` | id, dashboard_id, name, position, label, type, default_value, multiple, default_values |
 | `filter_mappings` | card_id, parameter_name, dashboard_id, filter_id |
 | `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
@@ -184,6 +188,7 @@ Rules that the schema alone does not express:
 - `query_version` increases when a question asks something else, and `source_version` when a connection can lead to other data. A stored result belongs to one of each. It is deleted with the change, and never shown with other ones.
 - A filter mapping names a parameter, which can disappear or change its type when the question is edited. The mapping stays, and the card fails instead of showing rows that are not filtered.
 - The search columns of `questions` and `dashboards` are generated. `sql_search` counts only for people with the level `sql`, because it would tell others what the SQL has.
+- If a dashboard has tabs, each of its cards is on one. The name of a tab is no secret for whoever may open the dashboard. See [ADR 37](adr/0037-richer-dashboards.md).
 - `archived_at` marks what is in the archive. Its schedules, alerts and reports have `suspended_at`, and do not run.
 - What has no folder is in the personal folder of its owner. A dashboard with a folder has no question without one.
 - Folders make a tree of at most 4 levels below the one at the top. Everyone who changes it waits for the others. See [ADR 17](adr/0017-library.md).
@@ -229,11 +234,13 @@ The effective access level of a user on a connection is the grant if there is on
 | Add a question to a dashboard | editor with `view` on the question's connection |
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
 | Open a dashboard | any user. A private one its owner or an administrator, for this and everything else |
+| See the names of its tabs | whoever may open the dashboard |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Learn how many people do not see the cards of a dashboard | editor, for the connections with `view`. Only administrators learn who they are |
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
-| List and withdraw public links | the link's creator, or an administrator |
+| List and withdraw public links | the link's creator, an editor who owns the dashboard, or an administrator |
+| Copy a dashboard | editor who may open it. The copy has the cards for whose questions they have `view`, and copies of the questions that they may edit |
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
 | Make service tokens, see and revoke all tokens | administrator |

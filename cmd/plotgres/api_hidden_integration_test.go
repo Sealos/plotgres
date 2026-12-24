@@ -105,11 +105,12 @@ var quietRoutes = map[string]quiet{
 	"POST /api/questions/{id}/alerts/test":               {hidden: one("question", "/api/questions/ID/alerts/test", object{"condition": object{"kind": "rows"}})},
 	"POST /api/questions/{id}/parameters/{name}/choices": {hidden: one("question", "/api/questions/ID/parameters/city/choices", object{})},
 
-	"GET /api/dashboards":         {lists: []string{"/api/dashboards"}},
-	"POST /api/dashboards":        {hidden: one("question", "/api/dashboards", object{"name": "New", "cards": []object{cardFor("ID")}})},
-	"GET /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", nil), own: []string{"/api/dashboards/{dashboard}"}},
-	"PUT /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", object{"name": "New", "version": 7, "cards": []any{}})},
-	"DELETE /api/dashboards/{id}": {hidden: one("dashboard", "/api/dashboards/ID", nil)},
+	"GET /api/dashboards":            {lists: []string{"/api/dashboards"}},
+	"POST /api/dashboards":           {hidden: one("question", "/api/dashboards", object{"name": "New", "cards": []object{cardFor("ID")}})},
+	"GET /api/dashboards/{id}":       {hidden: one("dashboard", "/api/dashboards/ID", nil), own: []string{"/api/dashboards/{dashboard}"}},
+	"PUT /api/dashboards/{id}":       {hidden: one("dashboard", "/api/dashboards/ID", object{"name": "New", "version": 7, "cards": []any{}})},
+	"POST /api/dashboards/{id}/copy": {hidden: one("dashboard", "/api/dashboards/ID/copy", object{"name": "New", "folder_id": library.Personal})},
+	"DELETE /api/dashboards/{id}":    {hidden: one("dashboard", "/api/dashboards/ID", nil)},
 	"POST /api/dashboards/{id}/cards/{card_id}/run": {hidden: []naming{
 		{"dashboard", "/api/dashboards/ID/cards/{card}/run", object{}},
 		{"card", "/api/dashboards/{dashboard}/cards/ID/run", object{}},

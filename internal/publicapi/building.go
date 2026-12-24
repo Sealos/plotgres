@@ -506,8 +506,10 @@ func (s cardSize) internal() dashboards.Size {
 
 type newCard struct {
 	QuestionID *string `json:"question_id,omitempty" doc:"Shows this question. Give either this or a text."`
-	Text       *string `json:"text,omitempty" doc:"Shows this text, in Markdown."`
+	Text       *string `json:"text,omitempty" doc:"Shows this text, in Markdown: # headings, lists, **bold**, *italic*, code between backticks, and [links](https://example.com) to http, https, mailto and pages of Plotgres such as /dashboards/ and an identifier."`
+	TextFormat *string `json:"text_format,omitempty" enum:"markdown,plain" doc:"Of a text. It is markdown unless you say plain, which shows every character as it is."`
 	Title      string  `json:"title,omitempty" doc:"Without one, a question has its name."`
+	Tab        string  `json:"tab,omitempty" doc:"The name of its tab. Without one, it is on the first tab, if there are any."`
 	cardSize
 	Parameters map[string]string `json:"parameters,omitempty" doc:"For each parameter of the question that a filter gives its value, the name of the filter, such as {\"country\": \"country\"}. The types of both must be the same."`
 }
@@ -516,6 +518,9 @@ type cardChange struct {
 	ID    string  `json:"id"`
 	Title *string `json:"title,omitempty"`
 	Text  *string `json:"text,omitempty"`
+
+	TextFormat *string `json:"text_format,omitempty" enum:"markdown,plain" doc:"Of a text. What was written before there was any formatting is plain. Send markdown to format it."`
+	Tab        *string `json:"tab,omitempty" doc:"The name of the tab to which it moves, below the cards that are there."`
 	cardSize
 	Parameters *map[string]string `json:"parameters,omitempty" doc:"All of them: for each parameter of the question that a filter gives its value, the name of the filter."`
 }
@@ -525,23 +530,28 @@ type newDashboard struct {
 	Description    string    `json:"description,omitempty"`
 	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"How often it runs its questions again while somebody looks at it, from 10. Without it, it does not."`
 	Filters        []filter  `json:"filters,omitempty" doc:"Inputs for the whole dashboard. A filter does nothing until a card names it in parameters."`
+	Tabs           []string  `json:"tabs,omitempty" doc:"The names of its tabs, in their order. Most dashboards need none. With tabs, only the open one runs its questions, and the filters are for all of them."`
 	Cards          []newCard `json:"cards,omitempty" doc:"In the order in which people read them."`
 	FolderID       string    `json:"folder_id" doc:"The identifier of a folder, or personal for the personal folder. In a folder, everybody sees it. A private question can only be on a private dashboard."`
 	Tags           []string  `json:"tags,omitempty"`
 }
 
 type dashboardChange struct {
-	Version        int          `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
-	Name           *string      `json:"name,omitempty"`
-	Description    *string      `json:"description,omitempty"`
-	Tags           *[]string    `json:"tags,omitempty" doc:"All of them."`
-	RefreshSeconds *int         `json:"refresh_seconds,omitempty" doc:"0 for never."`
-	SetFilters     []filter     `json:"set_filters,omitempty" doc:"Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards."`
-	RemoveFilters  []string     `json:"remove_filters,omitempty" doc:"The names of filters to remove."`
-	AddCards       []newCard    `json:"add_cards,omitempty" doc:"They come below the others."`
-	ChangeCards    []cardChange `json:"change_cards,omitempty" doc:"Changes cards, by their identifiers. What is left out stays."`
-	RemoveCards    []string     `json:"remove_cards,omitempty" doc:"The identifiers of cards to remove. Their questions stay."`
-	OrderCards     []string     `json:"order_cards,omitempty" doc:"The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change."`
+	Version        int       `json:"version" doc:"The version that you read. If there is a newer one, the answer is 409."`
+	Name           *string   `json:"name,omitempty"`
+	Description    *string   `json:"description,omitempty"`
+	Tags           *[]string `json:"tags,omitempty" doc:"All of them."`
+	RefreshSeconds *int      `json:"refresh_seconds,omitempty" doc:"0 for never."`
+	SetFilters     []filter  `json:"set_filters,omitempty" doc:"Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards."`
+	RemoveFilters  []string  `json:"remove_filters,omitempty" doc:"The names of filters to remove."`
+	AddCards       []newCard `json:"add_cards,omitempty" doc:"They come below the others."`
+
+	RenameTabs map[string]string `json:"rename_tabs,omitempty" doc:"The new names of tabs, by their names now. Everything else in the same change uses the new ones."`
+	Tabs       *[]string         `json:"tabs,omitempty" doc:"The names of all tabs, in their order: it adds, orders and removes them. A tab that is removed must have no cards, so move them with change_cards in the same change. The first tabs of a dashboard take all of its cards onto the first one. An empty list puts all cards onto one page again."`
+
+	ChangeCards []cardChange `json:"change_cards,omitempty" doc:"Changes cards, by their identifiers. What is left out stays."`
+	RemoveCards []string     `json:"remove_cards,omitempty" doc:"The identifiers of cards to remove. Their questions stay."`
+	OrderCards  []string     `json:"order_cards,omitempty" doc:"The identifiers of cards in a new order. All cards get new places, so none of change_cards can have a place, and those that are not named come after these. New cards have no identifier yet, so they need a second change."`
 }
 
 func (f filter) internal() dashboards.FilterDraft {
@@ -559,7 +569,7 @@ func internalFilters(given []filter) []dashboards.FilterDraft {
 func internalCards(given []newCard) []dashboards.CardDraft {
 	drafts := make([]dashboards.CardDraft, len(given))
 	for i, c := range given {
-		drafts[i] = dashboards.CardDraft{QuestionID: c.QuestionID, Text: c.Text, Title: c.Title, Size: c.internal(), Parameters: c.Parameters}
+		drafts[i] = dashboards.CardDraft{QuestionID: c.QuestionID, Text: c.Text, Format: (*dashboards.Format)(c.TextFormat), Title: c.Title, Tab: c.Tab, Size: c.internal(), Parameters: c.Parameters}
 	}
 	return drafts
 }
@@ -573,16 +583,16 @@ func (s *Service) Dashboard(r *http.Request, id string) (dashboard, error) {
 // CreateDashboard saves a new dashboard.
 func (s *Service) CreateDashboard(r *http.Request, in NewDashboard) (dashboard, error) {
 	d, err := s.dashboards.Create(r, dashboards.Draft{Name: in.Name, Description: in.Description, RefreshSeconds: in.RefreshSeconds,
-		Filters: internalFilters(in.Filters), Cards: internalCards(in.Cards), FolderID: in.FolderID, Tags: in.Tags})
+		Filters: internalFilters(in.Filters), Tabs: in.Tabs, Cards: internalCards(in.Cards), FolderID: in.FolderID, Tags: in.Tags})
 	return s.dashboardOf(d), err
 }
 
 // ChangeDashboard edits a dashboard.
 func (s *Service) ChangeDashboard(r *http.Request, id string, in DashboardChange) (dashboard, error) {
 	edit := dashboards.Edit{Version: in.Version, Name: in.Name, Description: in.Description, Tags: in.Tags, RefreshSeconds: in.RefreshSeconds,
-		SetFilters: internalFilters(in.SetFilters), RemoveFilters: in.RemoveFilters, AddCards: internalCards(in.AddCards), RemoveCards: in.RemoveCards, Order: in.OrderCards}
+		SetFilters: internalFilters(in.SetFilters), RemoveFilters: in.RemoveFilters, RenameTabs: in.RenameTabs, Tabs: in.Tabs, AddCards: internalCards(in.AddCards), RemoveCards: in.RemoveCards, Order: in.OrderCards}
 	for _, c := range in.ChangeCards {
-		edit.ChangeCards = append(edit.ChangeCards, dashboards.CardEdit{ID: c.ID, Title: c.Title, Text: c.Text, Size: c.internal(), Parameters: c.Parameters})
+		edit.ChangeCards = append(edit.ChangeCards, dashboards.CardEdit{ID: c.ID, Title: c.Title, Text: c.Text, Format: (*dashboards.Format)(c.TextFormat), Tab: c.Tab, Size: c.internal(), Parameters: c.Parameters})
 	}
 	d, err := s.dashboards.Change(r, id, edit)
 	return s.dashboardOf(d), err

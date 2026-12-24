@@ -146,6 +146,31 @@ it("tells its height only to sites that are listed", () => {
   expect(parent.postMessage).not.toHaveBeenCalled();
 });
 
+it("runs only the open tab, and keeps it in the address", async () => {
+  const other = "POST /api/public/cards/k3/run";
+  const { sent } = open({
+    "GET /api/public/dashboard": () => Response.json({
+      ...dashboard, tabs: [{ key: "x", name: "Orders" }, { key: "y", name: "More" }],
+      cards: [{ ...card, tab: "x" }, { ...card, key: "k3", title: "Costs", tab: "y" }, { ...note, tab: "y", format: "markdown", body: "**Paid** [orders](/dashboards/1)" }],
+    } satisfies SharedDashboard),
+    [other]: () => rows("8"),
+  }, { hash: "#the-token?city=Oslo" });
+  expect(await screen.findByText("7")).toBeDefined();
+  expect(sent(other)).toEqual([]);
+  fireEvent.click(screen.getByRole("tab", { name: "More" }));
+  expect(await screen.findByText("8")).toBeDefined();
+  expect(screen.getByRole("link", { name: "orders" }).getAttribute("target")).toBe("_blank");
+  expect(readAddress(window.location.hash).values).toEqual({ city: ["Oslo"], "tab-id": ["y"] });
+  // The filters are for all tabs, and leave the open one alone.
+  fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Rome" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  await waitFor(() => { expect(sent(other)).toHaveLength(2); });
+  expect(readAddress(window.location.hash).values).toEqual({ city: ["Rome"], "tab-id": ["y"] });
+  expect(sent(run)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("tab", { name: "Orders" }));
+  await waitFor(() => { expect(sent(run)).toEqual([{ version: 4, filters: { city: "Oslo" } }, { version: 4, filters: { city: "Rome" } }]); });
+});
+
 it("writes and reads addresses", () => {
   for (const address of [{ token: "t", values: {} }, { token: "t", values: { a: ["1"], b: ["x?y#z&=%"], c: ['["a","b"]'], d: ["a", "b"] } }]) {
     expect(readAddress(writeAddress(address))).toEqual(address);

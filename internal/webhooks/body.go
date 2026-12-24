@@ -64,6 +64,8 @@ type linkBody struct {
 }
 
 type sectionBody struct {
+	// Group is the name of what begins with this section, such as a tab of a dashboard.
+	Group   string       `json:"group,omitempty"`
 	Title   string       `json:"title"`
 	Text    string       `json:"text,omitempty"`
 	Figures []figureBody `json:"figures,omitempty"`
@@ -141,7 +143,7 @@ func describe(m delivery.Message) body {
 		b.Link = (*linkBody)(m.Link)
 	}
 	for _, s := range m.Sections {
-		section := sectionBody{Title: s.Title, Text: s.Text, Trend: s.TrendNote, Note: s.Note}
+		section := sectionBody{Group: s.Group, Title: s.Title, Text: s.PlainText(), Trend: s.TrendNote, Note: s.Note}
 		for _, f := range s.Figures {
 			section.Figures = append(section.Figures, figureBody{f.Name, f.Value, f.Detail})
 		}

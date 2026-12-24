@@ -45,6 +45,7 @@ func (s *Service) message(name, owner string, parts []part) delivery.Message {
 		m.Paragraphs = append(m.Paragraphs, fmt.Sprintf("%d of %d cards are missing. Their places below say why.", begin.Missing, begin.Cards))
 	}
 	for _, p := range parts[1:] {
+		p.Section.Origin = s.publicOrigin
 		m.Sections = append(m.Sections, p.Section)
 		if p.File != nil {
 			m.Files = append(m.Files, *p.File)

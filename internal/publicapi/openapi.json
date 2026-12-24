@@ -189,12 +189,27 @@
             ],
             "type": "string"
           },
-          "text": {
-            "description": "Of a card of the kind text, in Markdown.",
+          "tab": {
+            "description": "The name of its tab, or null if the dashboard has none.",
             "type": [
               "string",
               "null"
             ]
+          },
+          "text": {
+            "description": "Of a card of the kind text, in Markdown unless text_format says plain.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text_format": {
+            "description": "Of a card of the kind text.",
+            "enum": [
+              "markdown",
+              "plain"
+            ],
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -208,6 +223,7 @@
           "place",
           "question",
           "status",
+          "tab",
           "text",
           "title"
         ],
@@ -237,7 +253,19 @@
             "$ref": "#/components/schemas/cardPlace",
             "description": "Exactly where it is, in place of width and height. Usually these two are enough."
           },
+          "tab": {
+            "description": "The name of the tab to which it moves, below the cards that are there.",
+            "type": "string"
+          },
           "text": {
+            "type": "string"
+          },
+          "text_format": {
+            "description": "Of a text. What was written before there was any formatting is plain. Send markdown to format it.",
+            "enum": [
+              "markdown",
+              "plain"
+            ],
             "type": "string"
           },
           "title": {
@@ -516,6 +544,7 @@
       "dashboard": {
         "properties": {
           "cards": {
+            "description": "In reading order, one tab after the other.",
             "items": {
               "$ref": "#/components/schemas/card"
             },
@@ -547,6 +576,13 @@
               "null"
             ]
           },
+          "tabs": {
+            "description": "The names of its tabs, in their order. Without any, all cards are on one page.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -574,6 +610,7 @@
           "id",
           "name",
           "refresh_seconds",
+          "tabs",
           "tags",
           "updated_at",
           "url",
@@ -628,10 +665,24 @@
             },
             "type": "array"
           },
+          "rename_tabs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The new names of tabs, by their names now. Everything else in the same change uses the new ones.",
+            "type": "object"
+          },
           "set_filters": {
             "description": "Adds filters. One with the name of a filter that is there takes its place, and stays connected to the cards.",
             "items": {
               "$ref": "#/components/schemas/filter"
+            },
+            "type": "array"
+          },
+          "tabs": {
+            "description": "The names of all tabs, in their order: it adds, orders and removes them. A tab that is removed must have no cards, so move them with change_cards in the same change. The first tabs of a dashboard take all of its cards onto the first one. An empty list puts all cards onto one page again.",
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -1205,8 +1256,20 @@
             "description": "Shows this question. Give either this or a text.",
             "type": "string"
           },
+          "tab": {
+            "description": "The name of its tab. Without one, it is on the first tab, if there are any.",
+            "type": "string"
+          },
           "text": {
-            "description": "Shows this text, in Markdown.",
+            "description": "Shows this text, in Markdown: # headings, lists, **bold**, *italic*, code between backticks, and [links](https://example.com) to http, https, mailto and pages of Plotgres such as /dashboards/ and an identifier.",
+            "type": "string"
+          },
+          "text_format": {
+            "description": "Of a text. It is markdown unless you say plain, which shows every character as it is.",
+            "enum": [
+              "markdown",
+              "plain"
+            ],
             "type": "string"
           },
           "title": {
@@ -1257,6 +1320,13 @@
           "refresh_seconds": {
             "description": "How often it runs its questions again while somebody looks at it, from 10. Without it, it does not.",
             "type": "integer"
+          },
+          "tabs": {
+            "description": "The names of its tabs, in their order. Most dashboards need none. With tabs, only the open one runs its questions, and the filters are for all of them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "tags": {
             "items": {

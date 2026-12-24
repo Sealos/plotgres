@@ -134,19 +134,23 @@ type card struct {
 	Kind     string   `json:"kind" enum:"question,text"`
 	Status   string   `json:"status" enum:"ready,no_access,question_archived,question_deleted" doc:"Only a card that is ready has more than its identifier and kind."`
 	Title    string   `json:"title"`
-	Text     *string  `json:"text" doc:"Of a card of the kind text, in Markdown."`
+	Text     *string  `json:"text" doc:"Of a card of the kind text, in Markdown unless text_format says plain."`
 	Question *named   `json:"question"`
 	Filters  []string `json:"filters" doc:"The names of the filters that act on it."`
 
 	Parameters map[string]string `json:"parameters" doc:"The name of the filter for each parameter of the question that gets its value from one."`
 	Place      cardPlace         `json:"place"`
+
+	TextFormat string  `json:"text_format,omitempty" enum:"markdown,plain" doc:"Of a card of the kind text."`
+	Tab        *string `json:"tab" doc:"The name of its tab, or null if the dashboard has none."`
 }
 
 type dashboard struct {
 	dashboardItem
 	Version int      `json:"version" doc:"Increases with every change. Send it back with a change."`
 	Filters []filter `json:"filters"`
-	Cards   []card   `json:"cards"`
+	Tabs    []string `json:"tabs" doc:"The names of its tabs, in their order. Without any, all cards are on one page."`
+	Cards   []card   `json:"cards" doc:"In reading order, one tab after the other."`
 
 	RefreshSeconds *int   `json:"refresh_seconds" doc:"How often it runs its questions again while somebody looks at it, or null."`
 	FolderID       string `json:"folder_id" doc:"The folder in which it is, or personal."`
@@ -158,13 +162,16 @@ func dashboardItemOf(d dashboards.Summary) dashboardItem {
 }
 
 func (s *Service) dashboardOf(d dashboards.View) dashboard {
-	body := dashboard{dashboardItem: dashboardItemOf(d.Summary), Version: d.Version, Filters: []filter{}, Cards: []card{},
+	body := dashboard{dashboardItem: dashboardItemOf(d.Summary), Version: d.Version, Filters: []filter{}, Tabs: append([]string{}, d.Tabs...), Cards: []card{},
 		RefreshSeconds: d.RefreshSeconds, FolderID: d.FolderID, URL: s.origin + "/dashboards/" + d.ID}
 	for _, f := range d.Filters {
 		body.Filters = append(body.Filters, filter{f.ID, f.Name, f.Label, f.Type, f.DefaultValue, severalOf(f.Multiple, f.DefaultValues, f.Choices)})
 	}
 	for _, c := range d.Cards {
-		shown := card{ID: c.ID, Kind: c.Kind, Status: c.Status, Title: c.Title, Parameters: c.Parameters, Place: cardPlace(c.Place)}
+		shown := card{ID: c.ID, Kind: c.Kind, Status: c.Status, Title: c.Title, Parameters: c.Parameters, Place: cardPlace(c.Place), TextFormat: string(c.Format)}
+		if c.Tab != "" {
+			shown.Tab = &c.Tab
+		}
 		shown.Filters = []string{}
 		for _, parameter := range slices.Sorted(maps.Keys(c.Parameters)) {
 			shown.Filters = append(shown.Filters, c.Parameters[parameter])
