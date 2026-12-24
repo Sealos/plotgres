@@ -10,7 +10,7 @@ A connection can tell its database who runs a query, with the setting `plotgres.
 
 ## What was tried
 
-Each way ran on PostgreSQL 14 and 18, directly and through PgBouncer 1.26 in transaction mode, as one statement in a read-only transaction, which is how Plotgres runs what people write. The result was the same in all four cases, unless the table says otherwise. "Holds" means that no rows of the other person came back.
+Each way ran on PostgreSQL 14 and 18, directly and through PgBouncer 1.26 in transaction mode, as one statement in a read-only transaction, which is how Plotgres runs what people write. The result was the same in all four cases, unless the table says otherwise. "Holds" means that no rows of the other person came back. What a role may read, and what was in the database before the setup, does not depend on a pooler and was tried directly only.
 
 | Way | What was tried | Result |
 |---|---|---|
@@ -48,7 +48,7 @@ Each way ran on PostgreSQL 14 and 18, directly and through PgBouncer 1.26 in tra
 - Policies compare with `(SELECT plotgres_identity.email())`. It is null if anything is wrong, so a mistake shows no rows.
 - `plotgres.user` is not set on such a connection. Whoever writes SQL can still set it, so nothing may believe it any more.
 - **Plotgres writes the SQL and never runs it.** It has the key and the function. The owner of the database runs it, as another user than that of the connection.
-- **A connection that signs is refused unless it holds**: when it is tested, and each time that a session is opened, which is at least every 30 minutes. The function has to accept a right signature and to refuse wrong ones. No policy, view or function in the database may read `plotgres.user`, whoever uses it: a view can lead to the policies of others, and nothing records what a function calls. The role, and every role that it is a member of in any way, must not:
+- **A connection that signs is refused unless it holds**: when it is tested, and each time that a session is opened. A session is used for 30 minutes at most. The function has to accept a right signature and to refuse wrong ones. No policy, view or function in the database may read `plotgres.user`, whoever uses it: a view can lead to the policies of others, and nothing records what a function calls. The role, and every role that it is a member of in any way, must not:
   - read or change the keys, or own them, the function or the schema
   - read or write files of the server, or run programs there, also if the connection allows such a role otherwise
   - see the statements of others (`pg_read_all_stats`), because the SQL of the setup has the key
