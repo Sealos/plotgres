@@ -53,6 +53,19 @@ type Connection struct {
 
 func (c Connection) signs() bool { return c.ExposeUserIdentity && c.IdentityKey.id != "" }
 
+// Fingerprint is the same for two connections with the same settings and secrets, however often they were loaded. It
+// does not reveal the secrets.
+func (c Connection) Fingerprint() string {
+	target, key := c.Target.Fingerprint(), c.IdentityKey.ID()
+	return fmt.Sprintf("%#v %s %s", c.withoutSecrets(), target, key)
+}
+
+// withoutSecrets leaves out what cannot be printed so that it is the same each time. Fingerprint has something in its place.
+func (c Connection) withoutSecrets() Connection {
+	c.Target, c.IdentityKey = pgdial.Target{}, IdentityKey{}
+	return c
+}
+
 func (c Connection) validate() error {
 	switch {
 	case c.ID == "":

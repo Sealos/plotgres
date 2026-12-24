@@ -55,6 +55,22 @@ func TestListKeyHasEverythingThatMatters(t *testing.T) {
 	}
 	p := parameters.Parameter{Name: "p", Type: parameters.Text}
 	base := listKey(server.User{ID: "1"}, query.Connection{ID: "c"}, value("x"), &loadedList{}, p)
+	signing := func(text string) query.Connection {
+		key, _ := query.ParseIdentityKey(text)
+		return query.Connection{ID: "c", ExposeUserIdentity: true, IdentityKey: key}
+	}
+	one, two := query.NewIdentityKeyText(), query.NewIdentityKeyText()
+	question := "q"
+	asked := job{questionID: &question}
+	for name, keyOf := range map[string]func(query.Connection) string{
+		"a list": func(c query.Connection) string { return listKey(server.User{ID: "1"}, c, value("x"), &loadedList{}, p) },
+		"a run":  func(c query.Connection) string { return flightKey("user", "a@example.com", c, asked) },
+	} {
+		first, again, other := keyOf(signing(one)), keyOf(signing(one)), keyOf(signing(two))
+		if first != again || first == other {
+			t.Errorf("%s on a connection that signs is not shared, or shared with another key", name)
+		}
+	}
 	for name, key := range map[string]string{
 		"another person":     listKey(server.User{ID: "2"}, query.Connection{ID: "c"}, value("x"), &loadedList{}, p),
 		"a visitor":          listKey(server.User{ID: "1", Link: &server.Link{ID: "l"}}, query.Connection{ID: "c"}, value("x"), &loadedList{}, p),
