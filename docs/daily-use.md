@@ -105,11 +105,17 @@ Choose a table in the schema, beside the SQL editor or on the page of its connec
 
 If an answer takes more than four seconds, later changes wait until you press **Run**. Ctrl+Enter runs and Ctrl+S saves, as in the SQL editor.
 
+The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
+
+A **materialized view** is a table that the database computes from others and refreshes only when it is told to. The schema shows its size and when the database last made statistics about it, which is often, but not always, soon after a refresh. If the view was never filled, it has no data to ask for. Plotgres then says that there is no data yet, and to people who may write SQL also how to fill it.
+
+If a table or a column was renamed or removed, the question says which one is missing. An editor can open it and choose another.
+
 ### Calculate between columns
 
 A formula makes a number of others in the same row, such as price × quantity. Choose **New formula** where you add a column, or under **Summarize**, where it is summed up at once. Then choose its values and what is between them. It has a name, and you use it like a column, also in filters.
 
-- **It is worked out from the top to the bottom**, and the panel shows it with parentheses: (price + shipping) × quantity. For another order, make a formula of one part, and use it in the next one.
+- **It is worked out from the top to the bottom**, and the panel shows it with parentheses: (price + shipping) × quantity. For another order, make a formula of what comes first, and use it in another one.
 - **Dividing** keeps what is behind the point, also between whole numbers. Dividing by zero gives an empty value.
 - **If a value is missing**, the result is empty. **Count a missing value as 0** changes that for one of them.
 - **To calculate with sums**, such as revenue by the number of orders, save the question that has them, and start another one from it.
@@ -123,12 +129,6 @@ Where you choose a table, **Questions** at the end of the list has those that we
 - **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so. Remove the limit in the other question to use all rows.
 - **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
 - **Details**, in the menu of a question, has the questions that read it.
-
-The tab **SQL** shows what Plotgres asks the database. With the level SQL, **Continue in SQL** opens it as a new question, and the first one stays as it is.
-
-A **materialized view** is a table that the database computes from others and refreshes only when it is told to. The schema shows its size and when the database last made statistics about it, which is often, but not always, soon after a refresh. If the view was never filled, it has no data to ask for. Plotgres then says that there is no data yet, and to people who may write SQL also how to fill it.
-
-If a table or a column was renamed or removed, the question says which one is missing. An editor can open it and choose another.
 
 ## Parameters
 
