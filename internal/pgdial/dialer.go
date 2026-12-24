@@ -31,6 +31,7 @@ type Dialer struct {
 	onlyPublic bool
 	lookup     func(ctx context.Context, host string) ([]netip.Addr, error)
 	dial       func(ctx context.Context, network, address string) (net.Conn, error)
+	tunnels    *tunnels
 }
 
 // NewDialer restricts destinations to exact host names and to networks. Without
@@ -38,6 +39,7 @@ type Dialer struct {
 // in 0.0.0.0/8, which have to be listed.
 func NewDialer(names []string, networks []netip.Prefix) *Dialer {
 	d := &Dialer{
+		tunnels:  newTunnels(),
 		networks: networks,
 		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
@@ -159,6 +161,9 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := target.checkClientCertificate(time.Now()); err != nil {
+		return nil, err
+	}
 
 	// pgconn accepts only a configuration that its parser made, and the parser
 	// reads PG* variables and files in the home directory. Naming every setting
@@ -175,6 +180,9 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 	parsed.User = target.Username
 	parsed.Password = string(target.Password.Reveal())
 	parsed.TLSConfig = tlsConfig
+	if target.ClientCertificate != "" {
+		parsed.SSLCertMode = "allow" // The parser was told that there is none.
+	}
 	parsed.Fallbacks = nil
 	parsed.ConnectTimeout = attemptTimeout
 	parsed.MaxProtocolMessageBodyLen = maxMessageSize
@@ -197,6 +205,11 @@ func (d *Dialer) Config(target Target) (*pgconn.Config, error) {
 			return nil, err
 		}
 		return d.dial(ctx, network, address)
+	}
+	if target.Tunnel.Used() {
+		// The SSH server resolves the name.
+		parsed.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
+		parsed.DialFunc = func(ctx context.Context, _, _ string) (net.Conn, error) { return d.dialThrough(ctx, target) }
 	}
 	parsed.AfterNetConnect = handshake
 	parsed.OnPgError = func(_ *pgconn.PgConn, err *pgconn.PgError) bool { return !Fatal(err) }

@@ -33,6 +33,8 @@ settings:
   schedulesPerUser: 10
   alertsPerUser: 5
   reportsPerUser: 6
+  mapTilesUrl: "https://tiles.example.com/{z}/{x}/{y}.png"
+  mapAttribution: © Example https://example.com
   publicLinks: true
   signedEmbedding: true
   embedOrigins: [https://intranet.example.com, "http://localhost:3000"]
@@ -45,6 +47,7 @@ settings:
   listenAddress: ":9000"
 signIn:
   passwords: false
+  requireSecondFactor: true
   oidc:
     issuer: https://login.example.com
     clientId: plotgres

@@ -8,17 +8,19 @@ import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { kindOf } from "./kinds";
 import { Kpi } from "./Kpi";
+import type { MapColor } from "./mapModel";
 import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
 import { leavesOutNames } from "./names";
 import { Pivot } from "./Pivot";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
+const MapCanvas = lazy(() => import("./MapCanvas"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
 interface Entry {
   key: string;
   label: string;
-  color: ColorSlot | "other";
+  color: MapColor;
   /** Only in a chart whose series are drawn in different ways. */
   mark?: "bar" | "line" | "dotted";
   detail?: string;
@@ -60,12 +62,13 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
   const prepared = useMemo(() => prepareChart(result, spec, colors), [result, spec, colors]);
   const chart = prepared.state === "ready" ? prepared.chart : undefined;
   /** What is on the canvas now. */
-  const drawing: Drawing | undefined = asTable || chart?.type === "kpi" || chart?.type === "pivot" ? undefined : chart;
+  const drawing: Drawing | undefined = asTable || chart?.type === "kpi" || chart?.type === "pivot" || chart?.type === "map" ? undefined : chart;
+  const map = !asTable && chart?.type === "map" ? chart : undefined;
 
   const pie = drawing?.type === "pie" ? drawing : undefined;
   // Slices have no axis, so nothing else names them.
   const entries: readonly Entry[] =
-    pie !== undefined ? pie.slices : drawing === undefined || drawing.type === "pie" || spec.legend === false ? noEntries : entriesOf(drawing);
+    pie !== undefined ? pie.slices : map !== undefined && spec.legend !== false ? map.series : drawing === undefined || drawing.type === "pie" || spec.legend === false ? noEntries : entriesOf(drawing);
   // Another result may have only what was switched off. Then everything shows.
   const hidden = useMemo(
     () => (entries.every(({ key }) => switchedOff.has(key)) ? new Set<string>() : switchedOff),
@@ -116,6 +119,8 @@ export function Chart({ result, spec, label, onGroup }: ChartProps) {
     content = <Kpi chart={prepared.chart} />;
   } else if (prepared.chart.type === "pivot") {
     content = <Pivot chart={prepared.chart} label={label} />;
+  } else if (prepared.chart.type === "map") {
+    content = <MapCanvas chart={prepared.chart} hidden={hidden} label={label} />;
   } else if (lying !== undefined) {
     content = <Bars chart={lying} width={size?.width ?? 0} />;
   } else if (size !== undefined) {

@@ -67,6 +67,16 @@ func (s *Service) visitedBy(find func(*http.Request) (visitedLink, error), next 
 	})
 }
 
+// ForVisitors makes a handler answer only to visitors whose link works, within their limits.
+func (s *Service) ForVisitors(next http.Handler) http.Handler {
+	return s.forVisitor(func(w http.ResponseWriter, r *http.Request, _ visitedLink) { next.ServeHTTP(w, r) })
+}
+
+// ForEmbedded is ForVisitors for whoever has a token of another site.
+func (s *Service) ForEmbedded(next http.Handler) http.Handler {
+	return s.forEmbedded(func(w http.ResponseWriter, r *http.Request, _ visitedLink) { next.ServeHTTP(w, r) })
+}
+
 func (s *Service) refuseBusy(w http.ResponseWriter, r *http.Request, retryAfter float64) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter))))
 	s.fail(w, r, runs.ErrBusy)

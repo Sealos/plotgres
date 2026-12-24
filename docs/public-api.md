@@ -16,7 +16,7 @@ To decide it outside of Plotgres, set [`PLOTGRES_API_TOKENS`, `PLOTGRES_MCP`, `P
 
 ## Make a token
 
-Open **your account**, then **Access tokens**, and press **New token**. Choose what it may be used for, and enter your password. The token is shown once: copy it to where your program finds it, such as a store for secrets.
+Open **your account**, then **Access tokens**, and press **New token**. Choose what it may be used for, and enter your password, and a code if you have a [second factor](security.md#a-second-factor). The token is shown once: copy it to where your program finds it, such as a store for secrets.
 
 | Used for | Scope | What it allows |
 |---|---|---|
@@ -62,7 +62,7 @@ Two things go on when a person leaves, so look at them too:
 
 ### Service tokens
 
-A service token does not depend on a person who can leave. An administrator makes one in the settings, under **API and MCP server**, also with their password. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection and groups do not count for it.
+A service token does not depend on a person who can leave. An administrator makes one in the settings, under **API and MCP server**, also with their password and code. It belongs to nobody and cannot sign in. It has a role, viewer or editor, and its own access to each connection. The default access level of a connection and groups do not count for it.
 
 Like everybody, it sees the names and texts of the shared dashboards, and of their questions only those on connections that it may use. It sees nothing that is private to a person, and cannot create questions, dashboards, schedules or alerts, because these need an owner. It can change shared ones. On connections that [tell the database who runs a query](security.md#tell-the-database-who-runs-a-query), it runs nothing, and cannot change the SQL of a question. It can still find questions there, and change their names.
 
@@ -98,7 +98,7 @@ A parameter or a filter can also take other values than one text:
 - **A period**, of the type `period`, is a word such as `last-7-days` or `this-month`, or two days such as `2026-01-01..2026-01-31`. [All words](daily-use.md#periods) mean the same as in the app. The answer then has `periods`, with the days that it used: `{"days": {"start": "2026-01-01", "end": "2026-02-01"}}`. The end is the day after the last one.
 - **Values of a list.** With `"only_listed": true`, any other one is refused with `value_not_listed`. The list is read with the access of the token. If that does not reach where the list comes from, only the default works, and the error is `choices_failed`. If you change `parameters` and leave out the `choices` of one, it keeps its list as long as it keeps its name.
 
-Every value in the answer is the text of PostgreSQL, or `null`. So large numbers and decimals stay exact, and your program decides what to make of them.
+Every value in the answer is the text of PostgreSQL, or `null`. So large numbers and decimals stay exact, and your program decides what to make of them. This also holds for places of PostGIS: you get the complete value in its own form (EWKB in hexadecimal digits), which most libraries read, and not the rounded and simplified GeoJSON of [maps](daily-use.md#maps). If you want GeoJSON, write `ST_AsGeoJSON(ST_Transform(place, 4326))` in the query.
 
 For a CSV file, ask for one:
 
@@ -185,7 +185,7 @@ A new question or dashboard needs a `folder_id`: `personal`, or a folder from `G
 - `truncated` is true if a limit of the connection cut the result. A CSV file has the limits of an [export](configuration.md#all-settings) instead, and then ends with a row that starts with `INCOMPLETE:`.
 - **Lists** have at most `limit` items, 100 unless you say otherwise and 200 at most. `next_after` is the value of `after` for the next page.
 - **To cancel a query,** end the request, or use its identifier from `GET /executions`. Every `POST` needs the header `Content-Type: application/json`, also without a body.
-- With `"stored": true`, a question with a [schedule](daily-use.md#schedules) answers with its stored result, if there is one for these values. `stored_at` says from when it is.
+- With `"stored": true`, a question with a [schedule](daily-use.md#schedules) answers with its stored result, if there is one for these values. `stored_at` says from when it is. A result with places of PostGIS is stored only for maps, so the query then runs.
 - A query that takes long sends nothing until its first row. If a reverse proxy gives up before that, [give it more time](reverse-proxy.md).
 
 ### Limits
@@ -202,7 +202,7 @@ The address is that of your Plotgres with `/api/mcp`. An application connects in
 
 ### Connect by signing in
 
-You enter only the address in the application. It opens Plotgres in your browser, you sign in as always, and see which application asks. Then you choose what it may do and when that ends, and enter your password if you have one. This works with every way to sign in.
+You enter only the address in the application. It opens Plotgres in your browser, you sign in as always, and see which application asks. Then you choose what it may do and when that ends, and enter your password if you have one, and a code if you have a [second factor](security.md#a-second-factor). This works with every way to sign in.
 
 An administrator has to allow it first, in the settings under **API and MCP server**: in **Applications that people connect by signing in**, enter the hosts of the applications, one in each line.
 
@@ -276,7 +276,7 @@ The form of this file is another one in some applications. What they need is the
 - An application sees only the tools for which its token has the scopes.
 - Each tool says whether it only reads, makes something new or changes what is there. **Let your application ask you before the last two.**
 - **No answer has more than 60,000 bytes.** What does not fit is left out, and the field `cut` says what that is and how to get it: usually with the same tool and the arguments `part` and `skip`, which it names.
-- Of a result, it gets the first 100 rows, at most about 40 KB, and long values are cut. There is no next page, because the query would have to run again. The application has to ask for less, such as sums.
+- Of a result, it gets the first 100 rows, at most about 40 KB, and long values are cut. Places of PostGIS are GeoJSON here, in longitude and latitude, rounded to six decimals and simplified above 200 points. There is no next page, because the query would have to run again. The application has to ask for less, such as sums.
 - A query can take one minute, with the time in which it waits for other queries.
 
 ### What it builds

@@ -70,6 +70,9 @@ const (
 	DoubtParts Doubt = "parts"
 	// DoubtStored means that it is not known what a stored result has rows of, until the next run.
 	DoubtStored Doubt = "stored"
+	// DoubtConnection means that it runs on another connection, of which nobody can tell whether it leads to the
+	// same database, because of an SSH tunnel.
+	DoubtConnection Doubt = "connection"
 )
 
 // Reads is what a query reads. It is shared between callers, so it must not be changed.

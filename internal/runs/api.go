@@ -61,6 +61,7 @@ var errNobodyToName = server.Invalid("person_required", "This connection tells t
 // result for all of it.
 func (s *Service) AnswerJSON(w http.ResponseWriter, r *http.Request, a Ask) {
 	s.answerProgram(w, r, a, func(w http.ResponseWriter, r *http.Request, j job) {
+		j.exact = true
 		b := newBatches(w)
 		defer b.end()
 		if s.deliverStored(w, r, &j, func() output { return &document{w: w, r: r, batches: b, job: j} }) {
@@ -242,7 +243,7 @@ func (s *Service) Collect(r *http.Request, a Ask, limits CollectLimits) (*Collec
 	if err != nil {
 		return nil, err
 	}
-	j.collected, j.deadline = true, deadline
+	j.collected, j.deadline, j.enough = true, deadline, query.Enough(limits)
 	j.source = nil // It is only a part, so it must not replace what is stored for everybody.
 	c := &Collected{limits: limits, Rows: [][]*string{}, Periods: j.periods}
 	s.run(nil, r, j, &batches{}, c)

@@ -56,6 +56,7 @@ type embedding struct {
 	EmbedOrigins  []string      `json:"embed_origins"`
 	Keys          []embedKey    `json:"keys"`
 	Embeds        []listedEmbed `json:"embeds"`
+	access.Needs                // for a new key
 }
 
 // embeddingOn reports whether other sites can show dashboards with signed tokens.
@@ -95,6 +96,9 @@ func (s *Service) findKey(ctx context.Context, id string, alwaysOn bool) ([]byte
 }
 
 func (s *Service) readEmbedding(ctx context.Context, tx pgx.Tx) (now embedding, err error) {
+	if now.Needs, err = s.proof.Needs(ctx, tx, server.CurrentUser(ctx).ID); err != nil {
+		return now, err
+	}
 	now.EnabledSource = sourceOf(s.fixed.SignedEmbedding != nil)
 	if now.Enabled, err = s.embeddingOn(ctx, tx); err != nil {
 		return now, err
@@ -202,10 +206,13 @@ func saveEmbedding(ctx context.Context, tx pgx.Tx, enabled bool) error {
 
 var errTooManyKeys = server.Invalid("too_many_keys", fmt.Sprintf("There can be at most %d keys. Delete one first.", maxKeys))
 
-// createKey answers with the secret of a new key. This is the only time that anyone sees it.
+// createKey answers with the secret of a new key. This is the only time that anyone sees it. The key opens every embed
+// without a session, so it needs the same proof as a token.
 func (s *Service) createKey(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name string `json:"name"`
+		Name     string `json:"name"`
+		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if !server.ReadJSON(w, r, &in) {
 		return
@@ -214,11 +221,22 @@ func (s *Service) createKey(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(random) // It never fails.
 	text := keyPrefix + base64.RawURLEncoding.EncodeToString(random)
 	made := embedKey{Name: strings.TrimSpace(in.Name), Readable: true}
+	userID := server.CurrentUser(r.Context()).ID
+	var needs access.Needs
 	err := server.CheckLine("name", made.Name, 1, 200)
 	if err == nil {
+		needs, err = s.proof.Needs(r.Context(), s.db, userID)
+	}
+	if err == nil {
+		if !s.proof.Confirm(w, r, needs, in.Password, in.Code) {
+			return
+		}
 		err = store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
 			ctx, err := s.recheck(tx, r)
 			if err != nil {
+				return err
+			}
+			if err := s.proof.StillHolds(ctx, tx, userID, needs); err != nil {
 				return err
 			}
 			// The lock keeps two administrators from going over the limit together. Only a statement after it sees what the other did.

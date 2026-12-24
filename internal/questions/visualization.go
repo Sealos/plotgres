@@ -32,13 +32,19 @@ const (
 // after running the query.
 type Visualization struct {
 	Type ChartType `json:"type"`
-	// XColumn has the positions, the names of the slices of a pie or the rows of a pivot table.
+	// XColumn has the positions, the names of the slices of a pie or the rows of a pivot table, or the
+	// places of a map.
 	XColumn *string `json:"x_column"`
 	// GroupColumn splits the values into one series for each of its values. In a
-	// pivot table these are the columns.
+	// pivot table these are the columns, and on a map the colours.
 	GroupColumn *string `json:"group_column"`
 	// CompareColumn has the number that a KPI card compares its own with.
 	CompareColumn *string `json:"compare_column"`
+	// LatitudeColumn and LongitudeColumn have the places of a map that has none in XColumn, and SizeColumn how
+	// large they are drawn. The series of a map are what is shown of a place, and can be of any type.
+	LatitudeColumn  *string `json:"latitude_column"`
+	LongitudeColumn *string `json:"longitude_column"`
+	SizeColumn      *string `json:"size_column"`
 	// Combine says what becomes of several rows for the same place of a grouped chart or a pivot table.
 	Combine    string `json:"combine"`
 	Stacked    bool   `json:"stacked"`
@@ -80,6 +86,9 @@ func (v Visualization) Drawn() Visualization {
 	if !kind.Places {
 		v.XColumn = nil
 	}
+	if !kind.Located {
+		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn = nil, nil, nil
+	}
 	if !kind.Groups {
 		v.GroupColumn = nil
 	}
@@ -111,7 +120,7 @@ func (v Visualization) DrawnRows() int { return v.Type.Kind().Rows }
 // UsedColumns returns the names of the columns of the result that the visualization names.
 func (v Visualization) UsedColumns() []string {
 	var names []string
-	for _, name := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn} {
+	for _, name := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn, v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn} {
 		if name != nil {
 			names = append(names, *name)
 		}
@@ -141,13 +150,15 @@ type Series struct {
 
 const visualizationColumns = `v.type, v.x_column, v.group_column, v.compare_column, v.combine, v.stacked, v.show_legend, v.show_labels, v.show_totals,
 	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style,
-	v.right_title, v.right_number_style, v.right_decimals, v.right_number_prefix, v.right_number_suffix, v.show_shading`
+	v.right_title, v.right_number_style, v.right_decimals, v.right_number_prefix, v.right_number_suffix, v.show_shading,
+	v.latitude_column, v.longitude_column, v.size_column`
 
 // fields are in the order of visualizationColumns.
 func (v *Visualization) fields() []any {
 	return []any{&v.Type, &v.XColumn, &v.GroupColumn, &v.CompareColumn, &v.Combine, &v.Stacked, &v.ShowLegend, &v.ShowLabels, &v.ShowTotals,
 		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle,
-		&v.RightTitle, &v.RightNumberStyle, &v.RightDecimals, &v.RightNumberPrefix, &v.RightNumberSuffix, &v.ShowShading}
+		&v.RightTitle, &v.RightNumberStyle, &v.RightDecimals, &v.RightNumberPrefix, &v.RightNumberSuffix, &v.ShowShading,
+		&v.LatitudeColumn, &v.LongitudeColumn, &v.SizeColumn}
 }
 
 func invalidVisualization(message string) error {
@@ -173,8 +184,15 @@ func (v *Visualization) checkColumns() error {
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
 			return invalidVisualization("A KPI card needs a column with its value, and has no axis and no groups.")
 		}
+	case kind.Located:
+		if (v.XColumn != nil) == (v.LatitudeColumn != nil) || (v.LatitudeColumn != nil) != (v.LongitudeColumn != nil) {
+			return invalidVisualization("A map needs either a column with its places, or one with the latitude and one with the longitude.")
+		}
 	case v.XColumn == nil || len(v.Series) == 0:
 		return invalidVisualization("A chart needs a column for its axis and at least one with values.")
+	}
+	if !kind.Located && (v.LatitudeColumn != nil || v.LongitudeColumn != nil || v.SizeColumn != nil) {
+		return invalidVisualization("Only a map has a latitude, a longitude and a size.")
 	}
 	if v.CompareColumn != nil && !kind.Compares {
 		return invalidVisualization("Only a KPI card compares its value with another one.")
@@ -182,7 +200,7 @@ func (v *Visualization) checkColumns() error {
 	if v.Stacked && !kind.Stacks {
 		return invalidVisualization("Only areas and bars can be stacked.")
 	}
-	for _, column := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn} {
+	for _, column := range []*string{v.XColumn, v.GroupColumn, v.CompareColumn, v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn} {
 		if column != nil {
 			if err := server.CheckText("column", *column, 1, maxColumnName); err != nil {
 				return err
@@ -257,11 +275,13 @@ func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 	batch.Queue("DELETE FROM plotgres.visualizations WHERE question_id = $1", questionID)
 	batch.Queue(`INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels,
 			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style,
-			right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)`,
+			right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading,
+			latitude_column, longitude_column, size_column)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)`,
 		questionID, v.Type, v.XColumn, v.GroupColumn, v.CompareColumn, v.Combine, v.Stacked, v.ShowLegend, v.ShowLabels,
 		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle,
-		v.RightTitle, v.RightNumberStyle, v.RightDecimals, v.RightNumberPrefix, v.RightNumberSuffix, v.ShowShading)
+		v.RightTitle, v.RightNumberStyle, v.RightDecimals, v.RightNumberPrefix, v.RightNumberSuffix, v.ShowShading,
+		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn)
 	for i, series := range v.Series {
 		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color, as_line, right_axis)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, questionID, i+1, series.Column, series.Label, series.Color, series.AsLine, series.RightAxis)

@@ -1,6 +1,7 @@
 import type { TableColumn, TableLink, TableRule } from "../api/types";
 import { compareNumbers } from "../charts/decimal";
 import { createFormat, type FormatSpec } from "../charts/format";
+import { placeWriter } from "./places";
 import { dateWriter } from "./readable";
 import { displayText, isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "./resultSet";
 import type { TableSort } from "./sorting";
@@ -192,7 +193,7 @@ export function writerFor({ name, type, period }: ResultColumn, settings: TableC
     const format = createFormat(formatOf(settings));
     return (text) => format.date(text, text.includes(":") && !/ 00:00:00([+-][\d:]+)?$/.test(text));
   }
-  return dateWriter(period) ?? ((text) => displayText(text, type));
+  return dateWriter(period) ?? placeWriter({ type }) ?? ((text) => displayText(text, type));
 }
 
 /** A result with the columns that a table shows. */

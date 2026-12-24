@@ -46,6 +46,7 @@ type Service struct {
 	limits *limits
 	embed  embedders
 	keys   *secret.Keyring
+	proof  access.Proof // for a new key
 	used   usedKeys
 }
 
@@ -72,8 +73,8 @@ func (e *embedders) forget() {
 }
 
 // New returns a Service.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, runner Runner, tables questions.TableReader, keys *secret.Keyring, fixed config.Sharing) *Service {
-	return &Service{db: db, logger: logger, recheck: recheck, runner: runner, tables: tables, keys: keys, fixed: fixed, limits: newLimits()}
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, runner Runner, tables questions.TableReader, keys *secret.Keyring, proof access.Proof, fixed config.Sharing) *Service {
+	return &Service{db: db, logger: logger, recheck: recheck, runner: runner, tables: tables, keys: keys, proof: proof, fixed: fixed, limits: newLimits()}
 }
 
 // Routes returns the endpoints of this package.

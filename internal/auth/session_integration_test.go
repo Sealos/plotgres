@@ -577,7 +577,7 @@ func TestSignInDuringARevocation(t *testing.T) {
 			}
 			done := make(chan int, 1)
 			err := store.InTx(t.Context(), a.db, func(tx pgx.Tx) error {
-				if _, err := createSession(t.Context(), tx, id, hash); err != nil {
+				if _, err := createSession(t.Context(), tx, id, hash, true); err != nil {
 					return err
 				}
 				go func() { done <- change(admin, id).Code }()

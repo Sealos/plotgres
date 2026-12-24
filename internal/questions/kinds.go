@@ -18,6 +18,7 @@ const (
 	Scatter ChartType = "scatter"
 	KPI     ChartType = "kpi"
 	Pivot   ChartType = "pivot"
+	Map     ChartType = "map"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -27,6 +28,9 @@ type ChartKind struct {
 	Type ChartType `json:"type"`
 	// Places is whether an x_column says where the values are. A table shows every column, and a key figure is a single number.
 	Places bool `json:"places"`
+	// Located is whether its places are on the Earth. They can also be in a latitude_column and a longitude_column, and a
+	// size_column can say how large they are. Its series are what is read of a place: of any type, or none at all.
+	Located bool `json:"located"`
 	// Groups is whether a group_column can split the values.
 	Groups bool `json:"groups"`
 	// Compares is whether it shows the number of a compare_column.
@@ -79,6 +83,7 @@ var chartKinds = []ChartKind{
 	{Type: Scatter, Places: true, Groups: true, Axes: true, InOrder: true, Series: drawnSeries, Report: ReportRows},
 	{Type: KPI, Compares: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
 	{Type: Pivot, Places: true, Groups: true, Shades: true, InOrder: true, Report: ReportRows},
+	{Type: Map, Places: true, Located: true, Groups: true, Report: ReportRows},
 }
 
 // ChartKinds returns all kinds.

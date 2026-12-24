@@ -166,7 +166,7 @@ func definitionOf(d *builder.Definition) *definition {
 }
 
 type series struct {
-	Column string `json:"column" doc:"A column of the result with numbers."`
+	Column string `json:"column" doc:"A column of the result with numbers, or for a map any column."`
 	Label  string `json:"label,omitempty"`
 	Color  *int   `json:"color,omitempty" doc:"A place in the palette, from 1 to 8. Without one, it is chosen."`
 	AsLine bool   `json:"as_line,omitempty" doc:"Only for bar: draws this series as a line over the bars of the others."`
@@ -184,25 +184,28 @@ type goal struct {
 type visualization struct {
 	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn       *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, or of the rows of a pivot. Every type but table and kpi needs one."`
-	GroupColumn   *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns."`
-	CompareColumn *string  `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
-	Combine       string   `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups or of a pivot."`
-	Stacked       bool     `json:"stacked,omitempty" doc:"Only for area and bar."`
-	ShowLegend    *bool    `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
-	ShowLabels    bool     `json:"show_labels,omitempty"`
-	ShowTotals    bool     `json:"show_totals,omitempty" doc:"Of a pivot."`
-	XTitle        string   `json:"x_title,omitempty"`
-	YTitle        string   `json:"y_title,omitempty"`
-	YMin          *float64 `json:"y_min,omitempty"`
-	YMax          *float64 `json:"y_max,omitempty"`
-	NumberStyle   string   `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
-	Decimals      *int     `json:"decimals,omitempty"`
-	NumberPrefix  string   `json:"number_prefix,omitempty" doc:"Such as €."`
-	NumberSuffix  string   `json:"number_suffix,omitempty"`
-	DateStyle     string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
-	Series        []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table needs at least one. With group_column, only the first one counts."`
-	Goals         []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart."`
+	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table and kpi needs one, and a map can have a latitude and a longitude instead."`
+	GroupColumn     *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours."`
+	LatitudeColumn  *string  `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
+	LongitudeColumn *string  `json:"longitude_column,omitempty"`
+	SizeColumn      *string  `json:"size_column,omitempty" doc:"Only for map: a column with numbers that decide how large points and how wide lines are."`
+	CompareColumn   *string  `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
+	Combine         string   `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups or of a pivot."`
+	Stacked         bool     `json:"stacked,omitempty" doc:"Only for area and bar."`
+	ShowLegend      *bool    `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
+	ShowLabels      bool     `json:"show_labels,omitempty"`
+	ShowTotals      bool     `json:"show_totals,omitempty" doc:"Of a pivot."`
+	XTitle          string   `json:"x_title,omitempty"`
+	YTitle          string   `json:"y_title,omitempty"`
+	YMin            *float64 `json:"y_min,omitempty"`
+	YMax            *float64 `json:"y_max,omitempty"`
+	NumberStyle     string   `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
+	Decimals        *int     `json:"decimals,omitempty"`
+	NumberPrefix    string   `json:"number_prefix,omitempty" doc:"Such as €."`
+	NumberSuffix    string   `json:"number_suffix,omitempty"`
+	DateStyle       string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
+	Series          []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table and map needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type."`
+	Goals           []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart."`
 
 	RightTitle        string `json:"right_title,omitempty" doc:"The name of the right axis. Without one, it has the names of its series."`
 	RightNumberStyle  string `json:"right_number_style,omitempty" enum:"auto,plain,compact,percent"`
@@ -281,7 +284,7 @@ func (v visualization) internal() questions.Visualization {
 		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
-		ShowShading: v.ShowShading}
+		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn}
 	for _, s := range v.Series {
 		drawn.Series = append(drawn.Series, questions.Series(s))
 	}
@@ -299,7 +302,7 @@ func visualizationOf(v questions.Visualization) visualization {
 		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
-		ShowShading: v.ShowShading}
+		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn}
 	for _, s := range v.Series {
 		shown.Series = append(shown.Series, series(s))
 	}

@@ -131,6 +131,8 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.schedulesPerUser` | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `settings.alertsPerUser` | `PLOTGRES_ALERTS_PER_USER` | 20 | Alerts that one person can have |
 | `settings.reportsPerUser` | `PLOTGRES_REPORTS_PER_USER` | 20 | Scheduled reports that one person can have |
+| `settings.mapTilesUrl` | `PLOTGRES_MAP_TILES_URL` | none | Server for the pictures [below maps](configuration.md#maps), for example `https://tiles.example.com/{z}/{x}/{y}.png` |
+| `settings.mapAttribution` | `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures. Needed with the setting above |
 | `settings.publicLinks` | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, `false` forbids them |
 | `settings.signedEmbedding` | `PLOTGRES_SIGNED_EMBEDDING` | an administrator decides, off at first | `true` allows other sites to show dashboards [with signed tokens](embedding.md), `false` forbids it |
 | `settings.embedOrigins` | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | List of sites that may show dashboards in a frame, or `[none]` |
@@ -142,6 +144,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.logLevel` | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `settings.listenAddress` | `PLOTGRES_LISTEN_ADDRESS` | `:8080` | Port in the container. Only for all addresses, as `:8080`, `0.0.0.0:8080` or `[::]:8080`, because Kubernetes has to reach it |
 | `signIn.passwords` | `PLOTGRES_PASSWORD_SIGN_IN` | true | `false` turns off passwords |
+| `signIn.requireSecondFactor` | `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too |
 | `signIn.oidc.issuer` | `PLOTGRES_OIDC_ISSUER` | none | Address of the provider |
 | `signIn.oidc.clientId` | `PLOTGRES_OIDC_CLIENT_ID` | none | Client ID |
 | `signIn.oidc.clientSecret` or `signIn.oidc.existingSecret` | `PLOTGRES_OIDC_CLIENT_SECRET` | none | Client secret |

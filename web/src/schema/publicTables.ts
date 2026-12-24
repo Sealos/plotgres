@@ -7,7 +7,7 @@ import { useResource } from "../api/useResource";
 import { useRepeat } from "../dashboards/useRepeat";
 
 /** Why Plotgres cannot tell all tables that a question reads. Empty if it can. */
-export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many" | "parts" | "stored";
+export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many" | "parts" | "connection" | "stored";
 
 /** A question on a dashboard with public links, or the list of one of its filters. The names are null for someone who may not see them. */
 export interface PublicPlace {
@@ -170,6 +170,8 @@ export function explainDoubt(doubt: Doubt, functions: readonly string[] = []): s
       return "reads more tables than can be listed";
     case "parts":
       return "has optional parts in its SQL that Plotgres could not look at";
+    case "connection":
+      return "runs on another connection. An SSH tunnel leads to one of the two, so Plotgres cannot tell whether both are the same database";
     case "stored":
       return "shows a stored result, and Plotgres does not know all tables of that until the next run";
   }

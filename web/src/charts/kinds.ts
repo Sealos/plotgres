@@ -14,6 +14,11 @@ export interface Kind {
   drawnAs: string;
   /** What its `x` is called. Undefined if it has none. */
   places: string | undefined;
+  /**
+   * Whether its places are on the Earth. They can also be in a latitude and a longitude, and have a size. Its series are what is
+   * read of a place: of any type, or none at all.
+   */
+  located: boolean;
   /** What the column is called that splits its values. Undefined if none can. */
   groups: string | undefined;
   /** Whether it shows another number to compare with. */
@@ -41,7 +46,7 @@ export interface Kind {
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
-const chart = { drawnAs: "chart", places: "Horizontal axis", groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
+const chart = { drawnAs: "chart", places: "Horizontal axis", located: false, groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
 
 /** In the order in which people choose them. */
 export const kinds = {
@@ -53,6 +58,7 @@ export const kinds = {
   scatter: { ...chart, name: "Scatter chart", short: "Scatter", icon: "chart-scatter", combines: "never" },
   kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1 },
   pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },
+  map: { ...chart, name: "Map", short: "Map", icon: "map", drawnAs: "map", places: "Places", located: true, groups: "Colour by", axes: false, inOrder: false, combines: "never", series: Infinity },
 } as const satisfies Record<string, Kind>;
 
 export type VisualizationType = keyof typeof kinds;

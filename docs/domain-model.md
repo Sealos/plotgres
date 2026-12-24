@@ -95,7 +95,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | Table | Main columns |
 |---|---|
 | `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at, groups_confirmed_at |
-| `sessions` | token_hash, user_id, expires_at, last_seen_at |
+| `sessions` | token_hash, user_id, expires_at, last_seen_at, password_only (whether it began with a password and nothing else) |
+| `second_factors` | user_id (at most one for each), id, secret (encrypted), last_period, failures, stopped_until |
+| `recovery_codes` | user_id, code_hash. Deleted when they are used |
 | `password_links` | user_id (one link each), token_hash, expires_at |
 | `password_reset_links` | the same, for links that someone asked for at the sign-in. A user can have several |
 | `delivery_pauses` | channel, until |
@@ -113,7 +115,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
@@ -129,7 +131,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `builder_filters` | question_id, position, group_number, source_alias, column_name, formula_name, json_path, json_type, operator, parameter_name, json_lenient |
 | `builder_filter_operands` | question_id, filter_position, position, value |
 | `builder_sorts` | question_id, position, column_position, descending |
-| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading |
+| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading, latitude_column, longitude_column, size_column |
 | `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
 | `visualization_goals` | question_id, position, label, value or column_name, right_axis |
 | `visualization_columns` | question_id, position, column_name (unique together with the question), label, hidden, width, number_style, decimals, number_prefix, number_suffix, date_style, link_kind (`none`, `url` or `dashboard`), link_url, link_dashboard_id. How the table of a question shows a column |
@@ -171,11 +173,12 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `report_contents` | run_id, position, connection_id, question_id (not a foreign key), only_name, created_at, data (encrypted). Only until the last message is sent |
 | `audit_events` | occurred_at, action, actor_id, actor_name, target_kind, target_id, target_name, connection_id, connection_name, ip_address, token_id, token_name |
 | `audit_event_changes` | event_id, position, field, old_value, new_value |
-| `instance_settings` | one row: public_links_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours |
+| `instance_settings` | one row: public_links_enabled, api_tokens_enabled, api_token_max_days, api_token_sign_in_days, mcp_enabled, setup_token_hash, group_session_hours, second_factor_required |
 
 Rules that the schema alone does not express:
 
 - The rows of a pivot table are its `x_column`, and its columns are the values of its `group_column`.
+- The places of a map are its `x_column`, or its `latitude_column` and `longitude_column`. Its `group_column` has the colours, and its series are what people read of a place, of any type.
 - A link in a table to a dashboard works only if everybody who may open the question may also open the dashboard: it is in a folder of the team, or both are private to the same person. It also has to have all its filters. Otherwise only those who can edit the question learn that there is one, without its name. See [ADR 29](adr/0029-tables.md).
 - A `jsonb` path yields text, so `json_type` records the type to cast it to before filtering or aggregating.
 - A definition names tables and columns. Their OIDs would be others after the database is restored from a dump. If one is gone, the question says which, and an editor can repair it.

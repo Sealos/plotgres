@@ -98,6 +98,14 @@ a test there fails if one is missing. Secret values are only referenced.
 - name: PLOTGRES_REPORTS_PER_USER
   value: {{ int64 . | quote }}
 {{- end }}
+{{- with .mapTilesUrl }}
+- name: PLOTGRES_MAP_TILES_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .mapAttribution }}
+- name: PLOTGRES_MAP_ATTRIBUTION
+  value: {{ . | quote }}
+{{- end }}
 {{- if kindIs "bool" .publicLinks }}
 - name: PLOTGRES_PUBLIC_LINKS
   value: {{ .publicLinks | quote }}
@@ -144,6 +152,10 @@ a test there fails if one is missing. Secret values are only referenced.
 {{- if kindIs "bool" $signIn.passwords }}
 - name: PLOTGRES_PASSWORD_SIGN_IN
   value: {{ $signIn.passwords | quote }}
+{{- end }}
+{{- if kindIs "bool" $signIn.requireSecondFactor }}
+- name: PLOTGRES_REQUIRE_SECOND_FACTOR
+  value: {{ $signIn.requireSecondFactor | quote }}
 {{- end }}
 {{- with $signIn.oidc }}
 {{- with .issuer }}
@@ -434,6 +446,8 @@ PLOTGRES_RESULT_DAYS: settings.resultDays
 PLOTGRES_SCHEDULES_PER_USER: settings.schedulesPerUser
 PLOTGRES_ALERTS_PER_USER: settings.alertsPerUser
 PLOTGRES_REPORTS_PER_USER: settings.reportsPerUser
+PLOTGRES_MAP_TILES_URL: settings.mapTilesUrl
+PLOTGRES_MAP_ATTRIBUTION: settings.mapAttribution
 PLOTGRES_PUBLIC_LINKS: settings.publicLinks
 PLOTGRES_SIGNED_EMBEDDING: settings.signedEmbedding
 PLOTGRES_EMBED_ORIGINS: settings.embedOrigins
@@ -445,6 +459,7 @@ PLOTGRES_MCP_APPLICATION_HOSTS: settings.mcpApplicationHosts
 PLOTGRES_LOG_LEVEL: settings.logLevel
 PLOTGRES_LISTEN_ADDRESS: settings.listenAddress
 PLOTGRES_PASSWORD_SIGN_IN: signIn.passwords
+PLOTGRES_REQUIRE_SECOND_FACTOR: signIn.requireSecondFactor
 PLOTGRES_OIDC_ISSUER: signIn.oidc.issuer
 PLOTGRES_OIDC_CLIENT_ID: signIn.oidc.clientId
 PLOTGRES_OIDC_NAME: signIn.oidc.name

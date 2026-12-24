@@ -230,7 +230,7 @@ func (o *forVisitor) Columns(ctx context.Context, columns []query.Column) error 
 	o.executionID = "" // So that it is left out.
 	columns = o.described.titled(columns)
 	for i := range columns {
-		if columns[i].TypeOID >= firstOwnType {
+		if columns[i].TypeOID >= firstOwnType && !columns[i].IsPlace() {
 			columns[i].Type = "text" // The name can have that of a schema. The page shows them all as texts.
 		}
 	}
@@ -295,12 +295,24 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 		}
 		return true
 	}
-	if len(v.Series) == 0 || v.XColumn == nil && v.Type.Kind().Places ||
-		v.XColumn != nil && !add(*v.XColumn, false) || v.GroupColumn != nil && !add(*v.GroupColumn, false) || v.CompareColumn != nil && !add(*v.CompareColumn, true) {
+	kind := v.Type.Kind()
+	hasPlaces := v.XColumn != nil || kind.Located && v.LatitudeColumn != nil && v.LongitudeColumn != nil
+	if kind.Places && !hasPlaces || len(v.Series) == 0 && !kind.Located {
 		return nil, false
 	}
+	for _, column := range []*string{v.XColumn, v.GroupColumn} {
+		if column != nil && !add(*column, false) {
+			return nil, false
+		}
+	}
+	// Whether a latitude is on the Earth is checked where it is drawn.
+	for _, column := range []*string{v.CompareColumn, v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn} {
+		if column != nil && !add(*column, true) {
+			return nil, false
+		}
+	}
 	for _, series := range v.Series {
-		if !add(series.Column, true) {
+		if !add(series.Column, !kind.Located) { // Of a place, people read texts too.
 			return nil, false
 		}
 	}

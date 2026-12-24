@@ -82,6 +82,8 @@ type Config struct {
 	Sharing Sharing
 	// API is about access tokens and the MCP server.
 	API API
+	// Maps is about what is below the places of a map.
+	Maps Maps
 }
 
 // SMTPTLS says how a connection to the SMTP server is encrypted. No mode falls back
@@ -113,7 +115,7 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [27]error
+		errs [28]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
@@ -144,6 +146,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.Sharing, errs[24] = sharing(getenv)
 	cfg.API, errs[25] = api(getenv, cfg.PublicOrigin)
 	cfg.TeamsWebhooks, cfg.Webhooks, errs[26] = webhooks(getenv)
+	cfg.Maps, errs[27] = mapSettings(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err

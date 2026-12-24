@@ -165,9 +165,9 @@ func (t *table) endsWithLatest(summary query.Summary) bool {
 		summary.Truncation == query.Complete && !summary.Limited
 }
 
-// textsOf returns the values of a row that can be shown.
+// textsOf returns the values of a row that can be shown. See wordsAt for what is behind them.
 func (t *table) textsOf(values [][]byte) []*string {
-	row := make([]*string, len(values))
+	row := make([]*string, len(values), 2*len(values))
 	for i, value := range values {
 		// A figure or a bar can be of a column that the table does not show.
 		if value != nil && (t.needed[i] || t.isDrawn(i) || i == t.timeline) {
@@ -181,9 +181,30 @@ func (t *table) textsOf(values [][]byte) []*string {
 				text = oneLine(value)
 			}
 			row[i] = &text
+			if words, ok := t.placeOf(i, value); ok {
+				row = row[:cap(row)]
+				row[len(values)+i] = &words
+			}
 		}
 	}
 	return row
+}
+
+// wordsAt returns what people read of a value in place of itself, or nil. textsOf keeps it behind the values, because links
+// and colours are about the value.
+func (t *table) wordsAt(row []*string, column int) *string {
+	if at := len(t.columns) + column; at < len(row) {
+		return row[at]
+	}
+	return nil
+}
+
+// placeOf writes a place in words, if the column has any. Nobody can read its coordinates in a message.
+func (t *table) placeOf(column int, value []byte) (string, bool) {
+	if v := t.question.Visualization; !t.columns[column].IsPlace() && (!v.Type.Kind().Located || column != t.indexOf(v.XColumn)) {
+		return "", false
+	}
+	return readable.Place(string(value))
 }
 
 // isSmaller is also true for what a pie leaves out.
@@ -327,6 +348,9 @@ func (t *table) slicesOf() (series, at int) { return t.single(questions.ReportSh
 func (t *table) section(title string, summary query.Summary) delivery.Section {
 	s := t.content(summary)
 	s.Title = title
+	if t.question.Visualization.Type.Kind().Located && t.count > 0 {
+		s.Note = strings.TrimSpace(s.Note + " Plotgres shows these places on a map.")
+	}
 	if summary.HasGaps {
 		s.Note = strings.TrimSpace(s.Note + " Some periods without rows are missing.") // As in the web app.
 	}
@@ -380,8 +404,9 @@ func (t *table) content(summary query.Summary) delivery.Section {
 		for i, c := range shown {
 			if cells[i] = nullText; row[c.Position] != nil {
 				text := *row[c.Position]
-				cells[i] = write[i](text)
-				if t.hasLooks() {
+				if words := t.wordsAt(row, c.Position); words != nil {
+					cells[i] = *words
+				} else if cells[i] = write[i](text); t.hasLooks() {
 					cells[i] = oneLine([]byte(cells[i]))
 				}
 				cells[i] = delivery.Shorten(cells[i], maxCell)

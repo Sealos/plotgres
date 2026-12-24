@@ -10,12 +10,15 @@ import { useLatest } from "../app/late";
 import { useRetry } from "../app/useRetry";
 import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
-import { passwordOnly, SignInForm, SignInScreen, type SignInValues } from "../screens/SignInScreen";
+import { EntryLayout } from "../screens/EntryLayout";
+import { passwordOnly, SignInForm, SignInScreen } from "../screens/SignInScreen";
 import { Button, Dialog, ErrorState, type FormErrors, LoadingState, ToastProvider } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { announceSignOut, clearDrafts, endSession, noticeSignOut, seeSession, signOutKey } from "./drafts";
 import { ProviderLinks, ProvidersFailed } from "./ProviderLinks";
 import { type Session, SessionContext } from "./session";
+import { SecondFactorStep, stepTitles } from "./SecondFactorStep";
+import { usePasswordSignIn } from "./usePasswordSignIn";
 import { useSignInMethods } from "./useSignInMethods";
 
 type Status =
@@ -45,6 +48,15 @@ function createSessionClock() {
 }
 
 /**
+ * On while somebody sets up a second factor in the form over the page. Its last step has a session already, but shows codes that
+ * nobody sees again, so nothing else may close it.
+ */
+function createFlag() {
+  let on = false;
+  return { turn: (next: boolean) => { on = next; }, isOn: () => on };
+}
+
+/**
  * Shows its content to signed-in people, and what others need first: the setup or the
  * sign-in. The address does not change, so everyone gets to where they wanted to go.
  */
@@ -57,6 +69,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   /** Finding out who is signed in, for as long as nobody is known to be. */
   const finding = useLatest();
   const [clock] = useState(createSessionClock);
+  const [settingUp] = useState(createFlag);
 
   /**
    * If someone signed out in another tab, nothing of this one may stay, whoever is signed
@@ -88,7 +101,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   // All tabs share one session. Another tab may have signed out, or signed someone else in.
   const check = useCallback(() => {
     // Before anything can be written that is newer than the sign-out.
-    if (followSignOut()) {
+    if (followSignOut() || settingUp.isOn()) {
       return;
     }
     const signal = checks.begin();
@@ -120,7 +133,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
         // An ended session was reported to the client. Anything else will show when it matters.
       },
     );
-  }, [anyone, checks, clock, followSignOut]);
+  }, [anyone, checks, clock, followSignOut, settingUp]);
 
   const tryAgain = useCallback(() => {
     setStatus({ state: "loading" });
@@ -263,8 +276,13 @@ export function SessionGate({ children }: { children: ReactNode }) {
     [user, api, renewals, ended, signOut, userChanged],
   );
 
-  const authenticate = async (path: string, values: object) => {
-    signIn(await anyone.request<Account>(path, { method: "POST", body: values }));
+  const setUp = async (values: object) => {
+    const { signed_in: isSignedIn = true, ...first } = await anyone.request<Account & { signed_in?: boolean }>("/api/setup", { method: "POST", body: values });
+    if (isSignedIn) {
+      signIn(first);
+    } else {
+      setStatus({ state: "signed-out" }); // They need a second factor, which the sign-in sets up.
+    }
   };
 
   switch (status.state) {
@@ -285,12 +303,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
     case "setup":
       return (
         <SetupPage
-          onSubmit={(values) => authenticate("/api/setup", values)}
+          onSubmit={setUp}
           onAlreadyDone={() => { setStatus({ state: "signed-out" }); }}
         />
       );
     case "signed-out":
-      return <SignInPage api={anyone} known={status.passwordReset} onSubmit={(values) => authenticate("/api/session", values)} />;
+      return <SignInPage api={anyone} known={status.passwordReset} onSignedIn={signIn} />;
     case "signed-in":
       return (
         <SessionContext value={session}>
@@ -299,7 +317,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           <div key={status.user.id} style={{ display: "contents" }}><ToastProvider>{children}</ToastProvider></div>
           <Dialog open={status.ended} title="Your session has ended" dismissible={false} onClose={() => undefined}>
             <p>Sign in again to continue. Nothing on this page was lost.</p>
-            <SignInAgain api={anyone} email={status.user.email} onSubmit={(values) => authenticate("/api/session", values)} />
+            <SignInAgain api={anyone} email={status.user.email} onSignedIn={signIn} onSettingUp={settingUp.turn} />
           </Dialog>
         </SessionContext>
       );
@@ -344,8 +362,6 @@ function SetupPage({
   return <SetupScreen {...attempt} />;
 }
 
-type SignIn = (values: SignInValues) => Promise<void>;
-
 /** Whether a link for a new password can be sent. It asks the server unless that is `known`. */
 function usePasswordReset(api: ApiClient, known?: boolean) {
   const [passwordReset, setPasswordReset] = useState(known);
@@ -371,28 +387,42 @@ function usePasswordReset(api: ApiClient, known?: boolean) {
 }
 
 /** `known` is missing for someone who just signed out. */
-function SignInPage({ api, known, onSubmit }: { api: ApiClient; known: boolean | undefined; onSubmit: SignIn }) {
+function SignInPage({ api, known, onSignedIn }: { api: ApiClient; known: boolean | undefined; onSignedIn: (user: Account) => void }) {
   usePageTitle("Sign in");
   const { pathname, search, hash } = useLocation();
+  const methods = useSignInMethods();
+  const passwordReset = usePasswordReset(api, known);
+  const signIn = usePasswordSignIn(api, onSignedIn);
+  if (signIn.step.name !== "password") {
+    return <EntryLayout title={stepTitles[signIn.step.name]} focusTitle><SecondFactorStep key={signIn.step.name} {...signIn} /></EntryLayout>;
+  }
   return (
-    <SignInScreen
-      {...useSignInMethods()}
-      returnTo={pathname + search + hash}
-      passwordReset={usePasswordReset(api, known)}
-      {...useAttempt(onSubmit, toFormErrors)}
-    />
+    <SignInScreen {...methods} returnTo={pathname + search + hash} passwordReset={passwordReset} pending={signIn.pending} errors={signIn.errors} onSubmit={signIn.submitPassword} />
   );
 }
 
-function SignInAgain({ api, email, onSubmit }: { api: ApiClient; email: string; onSubmit: SignIn }) {
-  const attempt = useAttempt(onSubmit, toFormErrors);
+function SignInAgain({ api, email, onSignedIn, onSettingUp }: {
+  api: ApiClient;
+  email: string;
+  onSignedIn: (user: Account) => void;
+  onSettingUp: (isSettingUp: boolean) => void;
+}) {
+  const signIn = usePasswordSignIn(api, onSignedIn);
+  const isSettingUp = signIn.step.name === "setup" || signIn.step.name === "recovery";
+  useEffect(() => {
+    onSettingUp(isSettingUp);
+    return () => { onSettingUp(false); };
+  }, [isSettingUp, onSettingUp]);
   const passwordReset = usePasswordReset(api);
   // The form is there at once, because the dialog moves the focus to it.
   const { methods, retry } = useSignInMethods();
   const { password, providers } = methods ?? passwordOnly;
+  if (signIn.step.name !== "password") {
+    return <SecondFactorStep key={signIn.step.name} {...signIn} />;
+  }
   return (
     <>
-      {password && <SignInForm email={email} passwordReset={passwordReset} {...attempt} />}
+      {password && <SignInForm email={email} passwordReset={passwordReset} pending={signIn.pending} errors={signIn.errors} onSubmit={signIn.submitPassword} />}
       {/* In another tab, because leaving this one would lose what is not saved. */}
       <ProviderLinks providers={providers} returnTo="/" alternative={password} newTab />
       <ProvidersFailed retry={retry} />

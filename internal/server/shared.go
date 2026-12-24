@@ -21,13 +21,12 @@ const (
 // noFrames is the directive that keeps every site from showing a page in a frame.
 const noFrames = "frame-ancestors 'none'"
 
-// frameableBy returns the content security policy of a page that these sites may show in a
-// frame. An origin must have the form that config.Origin gives it.
-func frameableBy(origins []string) string {
+// frameableBy returns policy for a page that these sites may show in a frame. An origin must have the form that config.Origin gives it.
+func frameableBy(policy string, origins []string) string {
 	if len(origins) == 0 {
-		return contentSecurityPolicy
+		return policy
 	}
-	return strings.Replace(contentSecurityPolicy, noFrames, "frame-ancestors "+strings.Join(origins, " "), 1)
+	return strings.Replace(policy, noFrames, "frame-ancestors "+strings.Join(origins, " "), 1)
 }
 
 // sharedPages returns the routes of the page for visitors. It is the same for everyone, so
@@ -39,7 +38,7 @@ func (s *staticFiles) sharedPages(options Options) []Route {
 	serve := func(origins func(context.Context) []string) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
-			h.Set("Content-Security-Policy", frameableBy(origins(r.Context())))
+			h.Set("Content-Security-Policy", frameableBy(allowImages(contentSecurityPolicy, options.ImageOrigin), origins(r.Context())))
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("X-Robots-Tag", "noindex, nofollow")
 			s.serve(w, r, page)

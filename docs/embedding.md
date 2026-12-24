@@ -32,7 +32,7 @@ An administrator does this once, under **Settings**:
 
 1. Under **Public links**, add your site to **Sites that may show dashboards in a frame**, for example `https://portal.example.com`. The list is for both. Public links themselves can stay off. All other pages of Plotgres still refuse to be shown in a frame.
 2. Under **Dashboards inside of other sites**, turn on **Allow other sites to show dashboards with signed tokens**. [`PLOTGRES_SIGNED_EMBEDDING`](configuration.md#all-settings) does the same outside of the app.
-3. Press **New key**. You get a secret and an identifier. **The secret is shown only once.** Give both to the server of your site, for example as environment variables. Never put the secret into a page or an app: whoever has it can see the data of all customers.
+3. Press **New key**, and enter your password, and a code if you have a [second factor](security.md#a-second-factor). You get a secret and an identifier. **The secret is shown only once.** Give both to the server of your site, for example as environment variables. Never put the secret into a page or an app: whoever has it can see the data of all customers.
 
 ## Choose what is signed
 

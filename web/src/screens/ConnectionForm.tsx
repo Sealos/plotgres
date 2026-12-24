@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
+  Badge,
   Button,
   Checkbox,
   Form,
@@ -19,8 +20,12 @@ import {
   type ConnectionTest,
   type ConnectionValues,
   describeWarning,
+  needsClientKey,
   needsPasswordAgain,
+  needsSshKey,
+  withoutTunnel,
 } from "./connection";
+import { type ReadHostKey, TunnelFields } from "./TunnelFields";
 import styles from "./ConnectionForm.module.css";
 
 const tlsModes: readonly { value: TlsMode; label: string }[] = [
@@ -52,6 +57,7 @@ const usesCertificate = (mode: TlsMode) => mode === "verify-full" || mode === "v
 // Browsers limit the height of a page, and with it the rows a table can scroll to.
 const numbers = {
   port: { label: "Port", min: 1, max: 65_535 },
+  sshPort: { label: "SSH port", min: 1, max: 65_535 },
   maxConnections: { label: "Open connections", min: 1, max: 100 },
   statementTimeoutSeconds: { label: "Time for one query, in seconds", min: 1, max: 86_400 },
   rowLimit: { label: "Rows in one result", min: 1, max: 500_000 },
@@ -69,6 +75,11 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
   const tlsMode = text("tlsMode") as TlsMode;
   const certificate = usesCertificate(tlsMode) ? withoutLayout(textOf(values, "caCertificate")) : "";
   const password = textOf(values, "password");
+  // The stored text if it is the same: the server compares it with the one that a secret is bound to.
+  const asStored = (text: string, stored: string) => (text === withoutLayout(stored) ? stored : text);
+  const clientCertificate = tlsMode === "disable" ? "" : asStored(withoutLayout(textOf(values, "clientCertificate")), initial.clientCertificate);
+  const clientKey = withoutLayout(textOf(values, "clientKey"));
+  const sshKey = withoutLayout(textOf(values, "sshKey"));
   return {
     name: text("name"),
     host: text("host"),
@@ -79,9 +90,17 @@ function readValues(values: FormData, initial: ConnectionValues, isNew: boolean)
     // One can also be stored that this page does not know of, because someone else set it since.
     password: values.has("removePassword") ? "" : password === "" && !isNew ? null : password,
     tlsMode,
-    // The stored text if it is the same: the server compares it with the one that
-    // the password is bound to.
-    caCertificate: certificate === withoutLayout(initial.caCertificate) ? initial.caCertificate : certificate,
+    caCertificate: asStored(certificate, initial.caCertificate),
+    clientCertificate,
+    clientKey: clientCertificate === "" || clientKey === "" ? null : `${clientKey}\n`,
+    ...(text("sshHost") === "" ? withoutTunnel : {
+      sshHost: text("sshHost"),
+      sshPort: number("sshPort"),
+      sshUsername: text("sshUsername"),
+      sshHostKey: text("sshHostKey"),
+      sshKey: sshKey === "" ? null : `${sshKey}\n`,
+      sshKeyPassphrase: sshKey === "" ? "" : textOf(values, "sshKeyPassphrase"),
+    }),
     defaultAccess: text("defaultAccess") as AccessLevel,
     maxConnections: number("maxConnections"),
     statementTimeoutSeconds: number("statementTimeoutSeconds"),
@@ -118,10 +137,39 @@ function findProblems(form: FormData, initial: ConnectionValues, editing: Connec
   if (editing === "with-password" && values.password === null && needsPasswordAgain(initial, values)) {
     problems.password = "Enter the password again, because you changed where or how it is sent.";
   }
+  if (values.clientCertificate === "" && textOf(form, "clientKey").trim() !== "" && values.tlsMode !== "disable") {
+    problems.clientCertificate = "Enter the certificate that belongs to the key.";
+  }
+  if (values.clientKey === null && needsClientKey(initial, values)) {
+    problems.clientKey = initial.clientCertificate === ""
+      ? "Enter the key that belongs to the certificate."
+      : "Enter the key again, because you changed the certificate, or where or how Plotgres connects.";
+  }
+  if (values.sshHost !== "") {
+    if (/[/:@\s]/.test(values.sshHost) && !ipv6.test(values.sshHost)) {
+      problems.sshHost = "Enter only the host, without a port or user.";
+    }
+    if (values.sshUsername === "") {
+      problems.sshUsername = "Enter the user at the SSH server.";
+    }
+    if (values.sshHostKey === "") {
+      problems.sshHostKey = "Enter the public key of the SSH server, or read it from the server and compare it.";
+    } else if (values.sshHostKey === textOf(form, "sshHostKeyRead") && !form.has("sshHostKeyCompared")) {
+      problems.sshHostKeyCompared = "Compare the fingerprint first. Otherwise someone could pretend to be the server.";
+    }
+    if (values.sshKey === null && needsSshKey(initial, values)) {
+      problems.sshKey = initial.sshHost === "" ? "Enter the private key with which Plotgres signs in." : "Enter the key again, because you changed where it is used.";
+    }
+  }
   return problems;
 }
 
 interface ConnectionFormProps {
+  /** That of the stored public key of the SSH server. */
+  hostKeyFingerprint?: string | undefined;
+  readHostKey?: ReadHostKey;
+  /** Until when the stored client certificate is valid. */
+  certificateExpires?: string | null | undefined;
   /** Starting values. Mount the form again to load others. */
   initial: ConnectionValues;
   /**
@@ -140,6 +188,9 @@ interface ConnectionFormProps {
 export function ConnectionForm({
   initial,
   editing,
+  certificateExpires,
+  hostKeyFingerprint,
+  readHostKey = () => Promise.reject(new Error("There is no server.")),
   onTest,
   onSave,
   onCancel,
@@ -223,6 +274,9 @@ export function ConnectionForm({
               defaultChecked={initial.allowServerPrograms}
               hint="Otherwise Plotgres refuses superusers, and users that can run programs or write files on that server. Everyone who may write SQL here could do the same."
             />
+            <Fold title="SSH tunnel" open={initial.sshHost !== ""}>
+              <TunnelFields initial={initial} fingerprint={hostKeyFingerprint} readHostKey={readHostKey} />
+            </Fold>
           </Section>
 
           <Section title="Encryption" description="How Plotgres and the database protect what they send each other.">
@@ -249,6 +303,33 @@ export function ConnectionForm({
                 placeholder="-----BEGIN CERTIFICATE-----"
                 hint="Needed if your own authority, or your cloud provider's, signed the server's certificate."
               />
+            </div>
+            <div hidden={tlsMode === "disable"}>
+              <Fold title="Client certificate" open={initial.clientCertificate !== ""} state={<CertificateState expires={certificateExpires} />}>
+                <p>For a database that wants a certificate from whoever connects. Most do not.</p>
+                <TextArea
+                  name="clientCertificate"
+                  label="Certificate"
+                  optional
+                  code
+                  rows={4}
+                  spellCheck={false}
+                  defaultValue={initial.clientCertificate}
+                  placeholder="-----BEGIN CERTIFICATE-----"
+                  {...(initial.clientCertificate === "" ? {} : { hint: "Empty it to connect without one." })}
+                />
+                <TextArea
+                  name="clientKey"
+                  label="Key of the certificate"
+                  optional
+                  code
+                  rows={4}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="-----BEGIN PRIVATE KEY-----"
+                  hint={`Without a passphrase. It is stored encrypted and never shown again.${initial.clientCertificate === "" ? "" : " Leave it empty to keep the current one."}`}
+                />
+              </Fold>
             </div>
           </Section>
 
@@ -331,6 +412,33 @@ export function ConnectionForm({
         </div>
       </Form>
     </div>
+  );
+}
+
+/** What few connections need. The form opens it if something in it is wrong. */
+function Fold({ title, open, state, children }: { title: string; open: boolean; state?: ReactNode; children: ReactNode }) {
+  // Only at first: afterwards the person decides.
+  const [initiallyOpen] = useState(open);
+  return (
+    <details className={styles.fold} open={initiallyOpen}>
+      <summary>{title}{state}</summary>
+      <div className={styles.fields}>{children}</div>
+    </details>
+  );
+}
+
+function CertificateState({ expires }: { expires: string | null | undefined }) {
+  const [now] = useState(() => Date.now());
+  if (expires === null || expires === undefined) {
+    return null;
+  }
+  const left = Date.parse(expires) - now;
+  const soon = 30 * 24 * 60 * 60 * 1000;
+  return (
+    <>
+      {" "}
+      <Badge tone={left < soon ? "warning" : "neutral"}>{left < 0 ? "Expired on" : "Valid until"} {new Date(expires).toLocaleDateString("en", { dateStyle: "medium" })}</Badge>
+    </>
   );
 }
 

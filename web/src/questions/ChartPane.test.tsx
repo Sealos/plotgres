@@ -111,6 +111,51 @@ it("never compares the number of a card with itself", () => {
   expect(screen.getByLabelText<HTMLSelectElement>("Compare with").value).toBe("");
 });
 
+it("makes a map of numbers and of whole places, and forgets its columns afterwards", async () => {
+  vi.doMock("../charts/MapCanvas", () => ({ default: () => null }));
+  const saved = show(result({ name: "text", north: "numeric", east: "numeric", sales: "integer", place: "geometry" }, ["Shop", "52", "4", "5", null], ["Depot", "51", "5", "6", '{"type":"Point","coordinates":[1,2]}']));
+  expect(await screen.findByText("1 row has no place.")).toBeDefined();
+  set("Size by", "sales");
+  expect(saved()).toMatchObject({ type: "map", x_column: "place", group_column: "name", size_column: "sales", latitude_column: null });
+  set("Places", "");
+  set("Latitude", "north");
+  set("Longitude", "east");
+  expect(saved()).toMatchObject({ type: "map", x_column: null, latitude_column: "north", longitude_column: "east", size_column: "sales" });
+  fireEvent.click(screen.getByLabelText("name", { selector: "input" }));
+  expect(saved().series.map(({ column }) => column)).toEqual(["north", "east", "sales"]);
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "name", latitude_column: null, longitude_column: null, size_column: null });
+});
+
+it("asks for the places of a map if no column obviously has them", () => {
+  show();
+  choose("Map");
+  expect(optionsOf("Latitude")).toEqual(["Choose a column", "orders", "costs"]);
+  expect(screen.getByText(/^Choose the column with the places/)).toBeDefined();
+});
+
+it("takes no place for the axis after a card", () => {
+  const saved = show(result({ name: "text", place: "geometry", sales: "integer" }, ["Shop", null, "5"]));
+  choose("KPI card");
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "name" });
+});
+
+it("forgets goals and the second axis when it becomes a map, and keeps the table", () => {
+  const saved = show();
+  set("Axis of costs", "right");
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
+  set("Value of goal", "7");
+  expect(saved()).toMatchObject({ goals: [{ value: 7 }], series: [{ right_axis: false }, { right_axis: true }] });
+  choose("Map");
+  set("Latitude", "orders");
+  set("Longitude", "costs");
+  expect(saved()).toMatchObject({ type: "map", goals: [], right_title: "", latitude_column: "orders", longitude_column: "costs" });
+  expect(saved().series.some(({ right_axis: right }) => right)).toBe(false);
+  expect(screen.queryByRole("button", { name: "Add a goal" })).toBeNull();
+  expect(screen.queryByText("Second axis")).toBeNull();
+});
+
 it("puts a series on the right axis, among bars as a line, and never the last one", () => {
   const saved = show();
   choose("Line chart");

@@ -31,7 +31,10 @@ type site struct {
 
 func (a *api) site(name string) *site {
 	a.t.Helper()
-	made := a.admin.send("POST", "/api/embedding/keys", object{"name": name}).want(http.StatusCreated).decode()
+	var made object
+	a.admin.withoutPassword(func() {
+		made = a.admin.send("POST", "/api/embedding/keys", object{"name": name}).want(http.StatusCreated).decode()
+	})
 	return &site{a, made["key"].(object)["id"].(string), made["secret"].(string)}
 }
 
@@ -697,7 +700,9 @@ func TestEmbedKeys(t *testing.T) {
 	for range 18 {
 		p.api.site("More")
 	}
-	p.admin.send("POST", "/api/embedding/keys", object{"name": "Too many"}).wantError(http.StatusUnprocessableEntity, "too_many_keys")
+	p.admin.withoutPassword(func() {
+		p.admin.send("POST", "/api/embedding/keys", object{"name": "Too many"}).wantError(http.StatusUnprocessableEntity, "too_many_keys")
+	})
 }
 
 func TestWhoSavesAnEmbed(t *testing.T) {

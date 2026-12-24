@@ -10,7 +10,7 @@ import { prepareChart, type PreparedChart } from "./model";
 // questions.Visualization.Drawn, whose test has the same cases: a chart needs all of it, and nothing else.
 interface Case {
   name: string;
-  visualization: Pick<Visualization, "type"> & Partial<Pick<Visualization, "x_column" | "group_column" | "compare_column">> & { series: readonly string[]; goals?: readonly string[] };
+  visualization: Pick<Visualization, "type"> & Partial<Pick<Visualization, "x_column" | "group_column" | "compare_column" | "latitude_column" | "longitude_column" | "size_column">> & { series: readonly string[]; goals?: readonly string[] };
   /** null if the chart cannot be drawn. */
   columns: readonly string[] | null;
   rows?: number;
@@ -18,10 +18,11 @@ interface Case {
 const cases = saved as unknown as readonly Case[];
 
 /** The result has these columns, with whole numbers in those that have no type here. */
-const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice"];
-const types: Record<string, string> = { secret: "text", day: "date", city: "text" };
+const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice", "place", "north", "east"];
+const types: Record<string, string> = { secret: "text", day: "date", city: "text", place: "geometry" };
 const texts: Record<string, readonly Value[]> = {
   target: ["7", "7", "8", "8"], secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
+  place: [1, 2, 3, 4].map((n) => `{"type":"Point","coordinates":[${String(n)},50]}`), north: ["51", "52", "53", "54"], east: ["1", "2", "3", "4"],
 };
 
 function resultOf(names: readonly string[], rows: number): ResultSet {
@@ -44,6 +45,8 @@ function seen(prepared: PreparedChart): unknown {
       return chart.slices;
     case "pivot":
       return chart.rows.map((row) => chart.columns.map((column) => chart.values.map((name, value) => [row.label, column.label, name, chart.cell(row, column, value)])));
+    case "map":
+      return chart.places.map((place) => [place.shapes, place.group.label, place.size, chart.describe(place)]);
     default:
       return [...chart.series, ...chart.goals].map(({ label, valueAt }) => [label, chart.x.map((_, index) => [chart.xText(index), valueAt(index)])]);
   }

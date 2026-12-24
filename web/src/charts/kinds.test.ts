@@ -9,16 +9,16 @@ import { prepareChart } from "./model";
 // TestKindsAreThoseOfTheWebApp in internal/questions checks the same file.
 it("are the same as on the server", () => {
   expect(visualizationTypes.map((type) => {
-    const { places, groups, compares, axes, stacks, lines, secondAxis, shades, inOrder, series } = kindOf(type);
-    return { type, places: places !== undefined, groups: groups !== undefined, compares, axes, stacks, lines, second_axis: secondAxis, shades, in_order: inOrder, series: series === Infinity ? 0 : series };
+    const { places, located, groups, compares, axes, stacks, lines, secondAxis, shades, inOrder, series } = kindOf(type);
+    return { type, places: places !== undefined, located, groups: groups !== undefined, compares, axes, stacks, lines, second_axis: secondAxis, shades, in_order: inOrder, series: series === Infinity ? 0 : series };
   })).toEqual(shared);
 });
 
 describe.each(chartTypes)("a %s", (type) => {
-  const result = resultFromColumns([{ name: "day", type: "date" }, { name: "orders", type: "integer" }], [["2026-01-01", "2026-01-02"], ["1", "2"]]);
+  const result = resultFromColumns([{ name: "day", type: "date" }, { name: "orders", type: "integer" }, { name: "place", type: "geometry" }], [["2026-01-01", "2026-01-02"], ["1", "2"], [`{"type":"Point","coordinates":[4,52]}`, null]]);
 
   it("can be drawn", () => {
-    expect(prepareChart(result, { type, x: "day", series: [{ column: "orders" }] }).state).toBe("ready");
+    expect(prepareChart(result, { type, x: kindOf(type).located ? "place" : "day", series: [{ column: "orders" }] }).state).toBe("ready");
   });
 
   it("has an example of what visitors get", () => {

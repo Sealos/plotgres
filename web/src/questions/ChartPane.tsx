@@ -11,7 +11,7 @@ import { Button, Checkbox, EmptyState, Icon, Select, type SelectOption, TextFiel
 import styles from "./ChartPane.module.css";
 import { FormatFields, NumberField } from "./FormatFields";
 import { withOptional } from "./optional";
-import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, withoutHidden } from "./visualization";
+import { canGroup, canStack, hasAxes, type NamedChartSpec, namedColumns, type NamedGoalSpec, suggestChart, suggestMap, suggestSeries, withoutHidden } from "./visualization";
 
 const combinations: readonly { value: Combine; label: string }[] = [
   { value: "none", label: "Do not combine" },
@@ -80,6 +80,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
   const { columns } = result;
   const id = useId();
   const { type } = spec;
+  const kind = kindOf(type);
   const heading = headingsOf(columns);
   const toOptions = (names: readonly string[]) => names.map((name) => ({ value: name, label: heading(name) }));
   const named = namedColumns(columns).map(({ name }) => name);
@@ -87,13 +88,13 @@ function Data({ result, spec, onChange }: SettingsProps) {
   const chosen = spec.series.map(({ column }) => column);
   // What the result lost stays visible, so that it can be replaced.
   const having = (name: string | undefined, names: readonly string[]) => (name === undefined || name === "" || names.includes(name) ? names : [name, ...names]);
-  const seriesOptions = [...chosen.filter((name) => !numeric.includes(name)), ...numeric];
+  const drawable = kind.located ? named.filter((name) => ![spec.x, spec.latitude, spec.longitude].includes(name)) : numeric;
+  const seriesOptions = [...chosen.filter((name) => !drawable.includes(name)), ...drawable];
   const change = (changes: Partial<NamedChartSpec>) => { onChange(withoutHidden({ ...spec, ...changes })); };
   /** Changes a column that can be absent. */
-  const choose = (key: "group" | "compare", name: string) => {
+  const choose = (key: "group" | "compare" | "size", name: string) => {
     onChange(withoutHidden(withOptional(spec, key, name === "" ? undefined : name)));
   };
-  const kind = kindOf(type);
   const known = new Map(spec.series.map((series) => [series.column, series]));
   const isSingle = hasOneSeries(spec);
 
@@ -110,8 +111,17 @@ function Data({ result, spec, onChange }: SettingsProps) {
               aria-label={kindOf(next).name}
               checked={type === next}
               onChange={() => {
+                if (kindOf(next).located || kind.located) {
+                  // Its columns have other roles, so nothing of them stays.
+                  const { format = {}, legend = true } = spec;
+                  const start = kindOf(next).located
+                    ? (suggestMap(result) ?? { x: "", series: named.slice(0, 8).map((column) => ({ column })) })
+                    : (suggestSeries(result) ?? { x: "", series: [] });
+                  onChange({ ...start, type: next, format, legend });
+                  return;
+                }
                 // A card has no axis, so what comes after it needs one.
-                const x = kindOf(next).places !== undefined && spec.x === "" ? (suggestChart(result)?.x ?? "") : spec.x;
+                const x = kindOf(next).places !== undefined && spec.x === "" ? (suggestSeries(result)?.x ?? "") : spec.x;
                 // What is on the right among bars has to be a line.
                 const series = kindOf(next).lines ? spec.series.map((item) => (item.rightAxis === true ? { ...item, asLine: true } : item)) : spec.series;
                 change({ type: next, x, series, stacked: spec.stacked === true && canStack(next) });
@@ -122,7 +132,8 @@ function Data({ result, spec, onChange }: SettingsProps) {
           </label>
         ))}
       </fieldset>
-      {kind.places !== undefined && (
+      {kind.located && <Places result={result} spec={spec} onChange={onChange} />}
+      {kind.places !== undefined && !kind.located && (
         <Select
           name="chart-x"
           label={kind.places}
@@ -143,6 +154,15 @@ function Data({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => { choose("group", event.target.value); }}
         />
       )}
+      {kind.located && (
+        <Select
+          name="chart-size"
+          label="Size by"
+          value={spec.size ?? ""}
+          options={[none, ...toOptions(having(spec.size, numeric))]}
+          onChange={(event) => { choose("size", event.target.value); }}
+        />
+      )}
       {isSingle ? (
         <Select
           name="chart-value"
@@ -156,7 +176,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
         />
       ) : (
         <fieldset className={styles.series} aria-labelledby={`${id}-values`}>
-          <div id={`${id}-values`} className={styles.heading}>Values</div>
+          <div id={`${id}-values`} className={styles.heading}>{kind.located ? "Shown of a place" : "Values"}</div>
           {seriesOptions.map((name) => (
             <Checkbox
               key={name}
@@ -164,7 +184,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
               label={heading(name)}
               checked={chosen.includes(name)}
               // A chart without values cannot be saved.
-              disabled={chosen.length === 1 && chosen[0] === name}
+              disabled={!kind.located && chosen.length === 1 && chosen[0] === name}
               onChange={(event) => {
                 // In the order of the result, not of the clicks.
                 const next = seriesOptions.filter((other) => (other === name ? event.target.checked : known.has(other)));
@@ -200,6 +220,42 @@ function Data({ result, spec, onChange }: SettingsProps) {
           checked={spec.stacked === true}
           onChange={(event) => { change({ stacked: event.target.checked }); }}
         />
+      )}
+    </>
+  );
+}
+
+/** Where the places of a map come from: one column, or two with numbers. */
+function Places({ result: { columns }, spec, onChange }: SettingsProps) {
+  const heading = headingsOf(columns);
+  const named = namedColumns(columns);
+  const inTwo = spec.x === "" || spec.latitude !== undefined || spec.longitude !== undefined;
+  const { latitude, longitude, ...others } = spec;
+  const select = (name: string, label: string, value: string, from: readonly ResultColumn[], choose: (value: string) => void, more: readonly SelectOption[] = []) => {
+    const names = from.map((column) => column.name);
+    // What the result lost stays visible, so that it can be replaced.
+    const all = value === "" || names.includes(value) ? names : [value, ...names];
+    return (
+      <Select
+        name={name}
+        label={label}
+        value={value}
+        options={[...(value === "" && more.length === 0 ? [{ value: "", label: "Choose a column" }] : []), ...more, ...all.map((column) => ({ value: column, label: heading(column) }))]}
+        onChange={(event) => { choose(event.target.value); }}
+      />
+    );
+  };
+  const numeric = named.filter(({ type }) => isNumeric(type));
+  return (
+    <>
+      {select("chart-x", "Places", inTwo ? "" : spec.x, named.filter(({ type }) => !isNumeric(type) && !isTemporal(type)), (x) => {
+        onChange(x === "" ? { ...others, x: "", latitude: latitude ?? "", longitude: longitude ?? "" } : { ...others, x });
+      }, [{ value: "", label: "Latitude and longitude" }])}
+      {inTwo && (
+        <>
+          {select("chart-latitude", "Latitude", latitude ?? "", numeric, (next) => { onChange({ ...spec, latitude: next }); })}
+          {select("chart-longitude", "Longitude", longitude ?? "", numeric, (next) => { onChange({ ...spec, longitude: next }); })}
+        </>
       )}
     </>
   );
@@ -313,9 +369,10 @@ function Details({ result, spec, onChange }: SettingsProps) {
   const change = (changes: Partial<NamedChartSpec>) => { onChange({ ...spec, ...changes }); };
   const heading = headingsOf(columns);
   const isDrawn = hasAxes(type) || type === "pie";
+  const { located } = kindOf(type);
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" ? series.slice(0, 1) : type === "pie" ? [] : series;
-  const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : [])];
+  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" ? series.slice(0, 1) : type === "pie" || located ? [] : series;
+  const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(located ? series.map(({ column }) => column) : [])];
   const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 
   return (
@@ -332,6 +389,9 @@ function Details({ result, spec, onChange }: SettingsProps) {
             onChange={(event) => { change({ labels: event.target.checked }); }}
           />
         </Fold>
+      )}
+      {located && spec.group !== undefined && (
+        <Checkbox name="chart-legend" label="Legend" checked={spec.legend !== false} onChange={(event) => { change({ legend: event.target.checked }); }} />
       )}
       {kindOf(type).totals && (
         <Checkbox

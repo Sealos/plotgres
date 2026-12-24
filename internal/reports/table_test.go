@@ -2,6 +2,7 @@ package reports
 
 import (
 	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -478,5 +479,46 @@ func TestReportsMarkWhatIsNotOver(t *testing.T) {
 		if got := sectionNow(t, kpi, query.Summary{}, []query.Column{month, n}, rows...).Note; got != want {
 			t.Errorf("the note is %q, want %q", got, want)
 		}
+	}
+}
+
+// Nobody can read coordinates in an email.
+func TestPlacesAreInWords(t *testing.T) {
+	place, long := `{"type":"Point","coordinates":[4.9,52.37]}`, `{"points":900,"type":"LineString","coordinates":[`+strings.Repeat("[1.5,2.5],", 200)+`[1,2]]}`
+	x := "shape"
+	for name, test := range map[string]struct {
+		v    questions.Visualization
+		kind string
+		note string
+	}{
+		"a map":                     {questions.Visualization{Type: questions.Map, XColumn: &x}, "geography", "Plotgres shows these places on a map."},
+		"a map of GeoJSON":          {questions.Visualization{Type: questions.Map, XColumn: &x}, "jsonb", "Plotgres shows these places on a map."},
+		"a table with places in it": {questions.Visualization{Type: questions.Table}, "geometry", ""},
+	} {
+		section := sectionOf(t, test.v, []query.Column{{Name: "name", Type: "text"}, {Name: "shape", Type: test.kind}}, []string{"Shop", place}, []string{"Route", long}, []string{"Online", nullText})
+		if got := fmt.Sprint(section.Table.Rows); got != "[[Shop 52.37° N, 4.9° E] [Route Line with 900 points] [Online NULL]]" || section.Note != test.note {
+			t.Errorf("%s: %s, %q", name, got, section.Note)
+		}
+	}
+}
+
+// Links and colours are about the value and not about its words, as in the web app.
+func TestPlacesKeepTheirLinksAndColours(t *testing.T) {
+	place, long := `{"type":"Point","coordinates":[4.9,52.37]}`, `{"type":"LineString","coordinates":[`+strings.Repeat("[1.5,2.5],", 300)+`[1,2]]}`
+	v := questions.Visualization{Type: questions.Table, Columns: []questions.Column{
+		{Column: "secret", Hidden: true, NumberStyle: "auto", DateStyle: "auto"},
+		{Column: "shape", Label: "Where", NumberStyle: "auto", DateStyle: "auto", Link: &questions.Link{Kind: questions.LinkURL, URL: "https://example.org/{{shape}}"},
+			Colors: []questions.Rule{{Operator: "contains", Value: `"Point"`, Color: "green"}}},
+	}}
+	columns := []query.Column{{Name: "secret", Type: "geometry"}, {Name: "shape", Type: "geometry"}}
+	table := sectionOf(t, v, columns, []string{place, place}, []string{place, long}).Table
+	if got := fmt.Sprint(table.Rows); got != "[[52.37° N, 4.9° E] [Line with 301 points]]" || len(table.Columns) != 1 || table.Columns[0].Name != "Where" {
+		t.Errorf("%s below %+v", got, table.Columns)
+	}
+	if look := table.Looks[0][0]; look.Color != "green" || look.Address != "https://example.org/"+strings.ReplaceAll(url.QueryEscape(place), "+", "%20") {
+		t.Errorf("the point has %+v", look)
+	}
+	if look := table.Looks[1][0]; look.Color != "" || look.Address != "" {
+		t.Errorf("the line, which is too long for a link, has %+v", look)
 	}
 }

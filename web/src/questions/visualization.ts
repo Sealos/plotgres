@@ -4,7 +4,9 @@ import { isWholeGoal, placeSeries } from "../charts/axes";
 import { colorSlots } from "../charts/colors";
 import { combineOf, defaultCombine } from "../charts/decimal";
 import { kindOf } from "../charts/kinds";
+import { readPlace } from "../charts/geometry";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
+import { isPlaceType } from "../results/places";
 import { isNumeric, isTemporal, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Axis } from "../results/timeline";
 import type { NamedChartSpec } from "./chartSpec";
@@ -23,6 +25,9 @@ export const tableVisualization: Visualization = {
   x_column: null,
   group_column: null,
   compare_column: null,
+  latitude_column: null,
+  longitude_column: null,
+  size_column: null,
   combine: "none",
   stacked: false,
   show_legend: true,
@@ -78,13 +83,18 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
   }
   const { type, x, format = {} } = spec;
   const { series, compare } = withoutHidden(spec);
+  const { located } = kindOf(type);
+  const isPair = located && spec.latitude !== undefined && spec.longitude !== undefined;
   const axes = hasAxes(type);
   const right = series.some(({ rightAxis }) => rightAxis === true) ? (spec.right ?? {}) : undefined;
   return {
     type,
-    x_column: !hasPlaces(type) || x === "" ? null : x,
+    x_column: !hasPlaces(type) || isPair || x === "" ? null : x,
     group_column: canGroup(type) ? (spec.group ?? null) : null,
     compare_column: kindOf(type).compares ? (compare ?? null) : null,
+    latitude_column: isPair ? (spec.latitude ?? null) : null,
+    longitude_column: isPair ? (spec.longitude ?? null) : null,
+    size_column: located ? (spec.size ?? null) : null,
     combine: canCombine(spec) ? combineOf(spec) : defaultCombine(type),
     stacked: spec.stacked === true && canStack(type),
     show_legend: spec.legend !== false,
@@ -112,7 +122,8 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
 }
 
 /** Whether it has all that it needs to be drawn. */
-export const isWhole = ({ type, x, series }: NamedChartSpec) => (x !== "" || !hasPlaces(type)) && series.length > 0;
+export const isWhole = ({ type, x, latitude, longitude, series }: NamedChartSpec) =>
+  (kindOf(type).located ? x !== "" || ((latitude ?? "") !== "" && (longitude ?? "") !== "") : (x !== "" || !hasPlaces(type)) && series.length > 0);
 
 /**
  * The chart after its columns changed. Its axis, its series and the columns that group and
@@ -128,9 +139,10 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
   const places = newPlaces(before, after);
   const renamed = new Map(columnNames(before).map((name, index) => [name, names[places[index] ?? -1]]));
   const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
-  const { group, compare, goals, ...others }: NamedChartSpec = spec;
+  const { group, compare, latitude, longitude, size, goals, ...others }: NamedChartSpec = spec;
+  const named = { group, compare, latitude, longitude, size };
   const ofGoals = goals?.flatMap(({ column }) => (column === undefined ? [] : [column])) ?? [];
-  const optional = [group, compare].filter((name) => name !== undefined);
+  const optional = Object.values(named).filter((name) => name !== undefined);
   if ([spec.x, ...optional, ...ofGoals, ...spec.series.map(({ column }) => column)].every((name) => nameOf(name) === name)) {
     return spec;
   }
@@ -138,12 +150,13 @@ export function followColumns<S extends NamedChartSpec | undefined>(spec: S, bef
     const column = nameOf(each.column);
     return column === undefined ? [] : [{ ...each, column }];
   });
-  const [nextGroup, nextCompare] = [group, compare].map((name) => (name === undefined ? undefined : nameOf(name)));
   const next: NamedChartSpec = {
     ...others,
     x: nameOf(spec.x) ?? "",
-    ...(nextGroup === undefined ? {} : { group: nextGroup }),
-    ...(nextCompare === undefined ? {} : { compare: nextCompare }),
+    ...Object.fromEntries(Object.entries(named).flatMap(([key, name]) => {
+      const nextName = name === undefined ? undefined : nameOf(name);
+      return nextName === undefined ? [] : [[key, nextName]];
+    })),
     ...(goals === undefined ? {} : { goals: goals.flatMap((goal) => {
       const column = goal.column === undefined ? undefined : nameOf(goal.column);
       return goal.column === undefined ? [goal] : column === undefined ? [] : [{ ...goal, column }];
@@ -160,16 +173,20 @@ export function namedColumns(columns: readonly ResultColumn[]): readonly ResultC
 
 /** Whether a result has every column that a chart shows, with the types that it needs. */
 export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
-  const { type, x, group, compare, series, goals = [] } = spec;
+  const { type, x, group, compare, latitude, longitude, size, series, goals = [] } = spec;
+  const { located } = kindOf(type);
+  const isPair = located && latitude !== undefined && longitude !== undefined;
   const named = namedColumns(result.columns);
   const has = (name: string | undefined, isRight: (type: string) => boolean = () => true) =>
     name === undefined || named.some((column) => column.name === name && isRight(column.type));
   return (
-    (!hasPlaces(type) || has(x)) &&
+    (!hasPlaces(type) || isPair || has(x)) &&
+    (!isPair || (has(latitude, isNumeric) && has(longitude, isNumeric))) &&
+    (!located || has(size, isNumeric)) &&
     (!canGroup(type) || has(group)) &&
     (!kindOf(type).compares || has(compare, isNumeric)) &&
     (!hasAxes(type) || goals.every(({ column }) => has(column, isNumeric))) &&
-    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, isNumeric))
+    (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, located ? undefined : isNumeric))
   );
 }
 
@@ -192,11 +209,57 @@ function areGroups(result: ResultSet, x: ResultColumn, group: ResultColumn): boo
   return groups.size <= most && places.size < result.rowCount;
 }
 
+const latitudeName = /^(lat|latitude)$|[_ ](lat|latitude)$/i;
+const longitudeName = /^(lng|lon|long|longitude)$|[_ ](lng|lon|long|longitude)$/i;
+const geoJson = /^\s*\{[^]*"(coordinates|geometries|geometry)"\s*:/;
+
+/** Many texts could be an encoded polyline, so the name has to say it too. */
+const lineName = /polyline|route|path|track|shape/i;
+
+/** A map to start from, or undefined if no column obviously has places. */
+export function suggestMap(result: ResultSet): NamedChartSpec | undefined {
+  const named = namedColumns(result.columns);
+  const first = (column: ResultColumn) => {
+    const index = result.columns.indexOf(column);
+    return Array.from({ length: Math.min(result.rowCount, 20) }, (_, row) => result.value(row, index)).find((value) => value !== null) ?? "";
+  };
+  const place = named.find(({ type }) => isPlaceType(type)) ??
+    named.find((column) => (column.type === "json" || column.type === "jsonb" || column.type === "text") && geoJson.test(first(column).slice(0, 1000))) ??
+    named.find((column) => column.type === "text" && lineName.test(column.name) && first(column).length > 9 && readPlace(first(column)).state === "place");
+  const [latitude, longitude] = [latitudeName, longitudeName].map((name) => named.find((column) => isNumeric(column.type) && name.test(column.name)));
+  if (place === undefined && (latitude === undefined || longitude === undefined)) {
+    return undefined;
+  }
+  const used = place === undefined ? [latitude, longitude] : [place];
+  const others = named.filter((column) => !used.includes(column) && !isPlaceType(column.type));
+  const group = others.find((column) => !isNumeric(column.type) && !isTemporal(column.type) && isFewNames(result, column));
+  return {
+    type: "map",
+    x: place?.name ?? "",
+    ...(place === undefined && latitude !== undefined && longitude !== undefined ? { latitude: latitude.name, longitude: longitude.name } : {}),
+    ...(group === undefined ? {} : { group: group.name }),
+    series: others.slice(0, 8).map(({ name }) => ({ column: name })),
+  };
+}
+
+/** Whether every name can have a colour, and several rows share one, or there are only a few rows. */
+function isFewNames(result: ResultSet, column: ResultColumn): boolean {
+  const index = result.columns.indexOf(column);
+  const names = new Set<Value>();
+  for (let row = 0; row < result.rowCount && names.size <= colorSlots.length; row++) {
+    names.add(result.value(row, index));
+  }
+  return names.size > 1 && names.size <= colorSlots.length;
+}
+
 /**
  * A chart to start from: numbers over time as lines, over anything else as bars, and a number
  * alone as a card. Undefined if the result has no numbers to draw.
  */
-export function suggestChart(result: ResultSet): NamedChartSpec | undefined {
+export const suggestChart = (result: ResultSet): NamedChartSpec | undefined => suggestMap(result) ?? suggestSeries(result);
+
+/** The same without maps. */
+export function suggestSeries(result: ResultSet): NamedChartSpec | undefined {
   const { columns } = result;
   const named = namedColumns(columns);
   const numeric = named.filter(({ type }) => isNumeric(type));

@@ -78,6 +78,7 @@ type modules struct {
 	tokens         *tokens.Service
 	publicAPI      *publicapi.Service
 	mcp            *mcp.Service
+	maps           config.Maps
 }
 
 // kept is told when a question, a dashboard or a connection changes. It has the stored results, and passes
@@ -155,6 +156,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}
 	outbox := delivery.New(db, logger, channels...)
 	authentication := auth.New(db, logger, cfg.PublicOrigin, outbox, auth.Methods{
+		Keys: keys, RequireSecondFactor: cfg.SignIn.RequireSecondFactor,
 		PasswordsOff: cfg.SignIn.PasswordsOff, Providers: append(providers.Methods(cfg.PublicOrigin), samlProvider.Methods()...),
 	})
 	workspace.UseRecheck(authentication.Recheck)
@@ -165,6 +167,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		Schedules: cfg.SchedulesPerUser,
 	}, calendars)
 	m := &modules{
+		maps:           cfg.Maps,
 		authentication: authentication,
 		providers:      openid.New(authentication, logger, keys, dialer, cfg.PublicOrigin, providers),
 		saml:           saml.New(db, authentication, logger, keys, cfg.PublicOrigin, samlProvider),
@@ -192,8 +195,9 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	}, cfg.HistoryRows)
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
-	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, keys, cfg.Sharing)
-	m.tokens = tokens.New(db, logger, authentication.Recheck, authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff, cfg.API,
+	proof := access.NewProof(authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff)
+	m.sharing = sharing.New(db, logger, authentication.Recheck, m.runs, m.catalog, keys, proof, cfg.Sharing)
+	m.tokens = tokens.New(db, logger, authentication.Recheck, proof, !cfg.SignIn.PasswordsOff, cfg.API,
 		oauth.Site{Origin: cfg.PublicOrigin, MCPPath: mcp.Path}, authentication.ReadPublicForm)
 	m.publicAPI = publicapi.New(logger, cfg.PublicOrigin, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs, m.results, m.alerts)
 	m.mcp = mcp.New(logger, m.tokens.ForMCP, m.tokens.ResourceMetadata, m.publicAPI, m.connections, m.questions, m.dashboards, m.library, m.catalog, m.runs)
@@ -207,7 +211,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.runs.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
-		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes())
+		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and

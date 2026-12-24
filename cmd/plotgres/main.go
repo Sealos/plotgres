@@ -93,7 +93,8 @@ func serve(ctx context.Context, getenv func(string) string, logs io.Writer) erro
 		Started:        started.Load,
 		WebApp:         web.Files(),
 		EmbedOrigins:   app.sharing.EmbedOrigins, SignedEmbedOrigins: app.sharing.SignedEmbedOrigins,
-		Routes: app.routes(),
+		ImageOrigin: cfg.Maps.TilesOrigin,
+		Routes:      app.routes(),
 	})
 	if err != nil {
 		return err
@@ -154,6 +155,9 @@ func printPasswordLink(ctx context.Context, email string, getenv func(string) st
 	}
 	if err == nil && len(recovery.Disconnected) > 0 {
 		_, err = fmt.Fprintf(output, "Disconnected from the account: %s. Connect them again after signing in.\n", strings.Join(recovery.Disconnected, ", "))
+	}
+	if err == nil && recovery.SecondFactor {
+		_, err = fmt.Fprintln(output, "Removed the second factor of the account. Set it up again after signing in.")
 	}
 	return err
 }

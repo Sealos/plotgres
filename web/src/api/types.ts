@@ -20,6 +20,7 @@ export interface Account {
 /** For administrators only. */
 export interface UserAccount extends Account {
   active: boolean;
+  has_second_factor?: boolean;
   /** False until the person has chosen one with a link. */
   has_password: boolean;
   /** null if none is recorded, which does not mean that there was none: see docs/api.md. */
@@ -100,6 +101,15 @@ export interface OwnSignIn extends SignInMethods {
   providers: readonly (SignInProvider & { can_connect: boolean })[];
   has_password: boolean;
   identities: readonly Identity[];
+  /** `since` is null without one. */
+  second_factor?: { since: string | null; recovery_codes: number; required: boolean };
+}
+
+/** What brings a new secret into an authenticator app. With the ticket and a code of the app, the server stores it. */
+export interface SecondFactorSetup {
+  secret: string;
+  address: string;
+  ticket: string;
 }
 
 /** For administrators only. The settings are environment variables of the server. */
@@ -115,6 +125,9 @@ export interface SignInSettings {
     /** `value` is null for a secret. */
     settings: readonly { variable: string; value: string | null }[];
   })[];
+  /** Whether everyone with a password needs one. */
+  second_factor_required?: boolean;
+  second_factor_set_by_environment?: boolean;
 }
 
 /** Shown once. With the token, a person chooses a password. */
@@ -235,12 +248,23 @@ export interface ConnectionSettings {
   forbid_public_links?: boolean;
   forbid_value_suggestions?: boolean;
   allow_server_programs?: boolean;
+  client_certificate?: string;
+  /** Empty without an SSH tunnel, as the others about it. */
+  ssh_host?: string;
+  ssh_port?: number;
+  ssh_username?: string;
+  ssh_host_key?: string;
 }
 
 export interface ConnectionInput extends ConnectionSettings {
   name: string;
   /** null keeps the stored one, and an empty text removes it. */
   password: string | null;
+  /** null keeps the stored one. Without a certificate there is none. */
+  client_key: string | null;
+  /** null keeps the stored one. Without an SSH host there is none. */
+  ssh_key: string | null;
+  ssh_key_passphrase: string;
 }
 
 /** For administrators only. */
@@ -248,6 +272,9 @@ export type FirstWeekday = "monday" | "saturday" | "sunday";
 
 export interface ConnectionDetails extends ConnectionSummary, ConnectionSettings {
   has_password: boolean;
+  /** null without a client certificate. */
+  client_certificate_expires_at?: string | null;
+  ssh_host_key_fingerprint?: string;
 }
 
 /** Which of the two the server sent depends on the role it knew, not on the one that this page knows. */
@@ -289,6 +316,9 @@ export interface Visualization {
   x_column: string | null;
   group_column: string | null;
   compare_column: string | null;
+  latitude_column: string | null;
+  longitude_column: string | null;
+  size_column: string | null;
   combine: Combine;
   stacked: boolean;
   show_legend: boolean;

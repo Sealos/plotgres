@@ -2,6 +2,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 
 import { type ApiError, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
+import { askOnce, MapBackgroundContext } from "../charts/mapBackground";
 import { CardResult } from "../dashboards/CardResult";
 import cardStyles from "../dashboards/CardFrame.module.css";
 import viewStyles from "../dashboards/DashboardView.module.css";
@@ -19,7 +20,7 @@ import { readList, toSeveral, writeList } from "../sql/several";
 import { Button, EmptyState, ErrorBoundary, ErrorState, LoadingState } from "../ui";
 import { readAddress, type SharedAddress, writeAddress } from "./address";
 import type { Door } from "./door";
-import { isExpired, isGone, listShared, loadShared, type SharedCard, type SharedDashboard } from "./api";
+import { isExpired, isGone, listShared, loadShared, loadSharedTiles, type SharedCard, type SharedDashboard } from "./api";
 import { useReportedHeight } from "./height";
 import styles from "./shared.module.css";
 import { useDoor } from "./useDoor";
@@ -156,6 +157,7 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
       [name, filters.find((filter) => filter.name === name)?.multiple === true ? readList(value) : [value]] as const)]));
   };
   const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(door, name, { ...search, filters: others }, signal), [door]);
+  const loadBackground = useMemo(() => askOnce(() => loadSharedTiles(door)), [door]);
   const states = useSharedCards({ door, dashboard, cards: onTab, values: known, onOutdated });
   const view = (
     <div className={viewStyles.grid} style={gridStyle}>
@@ -172,7 +174,7 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
     </div>
   );
   return (
-    <>
+    <MapBackgroundContext value={loadBackground}>
       {filters.length > 0 && (
         // The queries run in the database of somebody else, and what visitors may ask for is limited.
         <FilterBar filters={filters} values={known} expensive loadList={loadList} onApply={apply} />
@@ -182,7 +184,7 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
           <DashboardTabs tabs={tabs} selected={tab} onSelect={(key) => { onChange({ ...values, [tabParameter]: [key] }, true); }}>{view}</DashboardTabs>
         )
       )}
-    </>
+    </MapBackgroundContext>
   );
 }
 

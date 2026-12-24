@@ -29,6 +29,8 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_SCHEDULES_PER_USER` | 50 | Scheduled questions that one person can have |
 | `PLOTGRES_ALERTS_PER_USER` | 20 | [Alerts](daily-use.md#alerts) that one person can have |
 | `PLOTGRES_REPORTS_PER_USER` | 20 | [Reports](daily-use.md#reports) that one person can have |
+| `PLOTGRES_MAP_TILES_URL` | none | Server for the pictures [below maps](#maps), for example `https://tiles.example.com/{z}/{x}/{y}.png` |
+| `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures, as their licence asks. Needed with the variable above |
 | `PLOTGRES_PUBLIC_LINKS` | an administrator decides, off at first | `true` allows [public links](sharing.md) of dashboards, for people without an account. `false` forbids them, and stops those that exist |
 | `PLOTGRES_SIGNED_EMBEDDING` | an administrator decides, off at first | `true` allows other sites to show dashboards [with tokens that they sign](embedding.md), so that each visitor sees only their own rows. `false` forbids it, and stops those that exist |
 | `PLOTGRES_EMBED_ORIGINS` | an administrator decides, none at first | Comma-separated sites that may show public links and embedded dashboards in a frame, for example `https://intranet.example.com, https://www.example.com:8443`. No path, no `*`, no IPv6 address and no host with an underscore. `none` forbids it |
@@ -38,6 +40,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_MCP` | an administrator decides, off at first | `true` allows [the MCP server](public-api.md#the-mcp-server), with which AI applications read data with an access token. It also needs access tokens. `false` forbids it |
 | `PLOTGRES_MCP_APPLICATION_HOSTS` | an administrator decides, none at first | Comma-separated hosts whose applications people can [connect to the MCP server by signing in](public-api.md#connect-by-signing-in), for example `claude.ai, vscode.dev`. No `https://`, no path and no `*`. It needs `PLOTGRES_PUBLIC_URL` with `https://`, and access tokens and the MCP server. `none` forbids it |
 | `PLOTGRES_PASSWORD_SIGN_IN` | `true` | `false` [turns off passwords](sign-in.md#turn-off-passwords). It needs one of the providers below |
+| `PLOTGRES_REQUIRE_SECOND_FACTOR` | an administrator decides, off at first | `true` asks everyone who signs in with a password for [a second factor](security.md#a-second-factor) too. `false` asks only those who set one up |
 | `PLOTGRES_SMTP_HOST` | none | Server that takes [email](#email), only its name. Without it, Plotgres sends none |
 | `PLOTGRES_SMTP_PORT` | 587 | Port of that server. The default is 465 with `PLOTGRES_SMTP_TLS=tls`, and 25 with `disable` |
 | `PLOTGRES_SMTP_TLS` | `starttls` | `starttls`, `tls` or `disable` |
@@ -253,6 +256,8 @@ Two kinds of addresses are special:
 - `0.0.0.0`, link-local and multicast addresses, and those where cloud providers keep credentials, are always refused.
 - Other addresses that start with `0.` have to be listed. OrbStack gives such an address to `host.docker.internal`, which leads to your own computer. See [a database on the same machine](#a-database-on-the-same-machine). A network counts only if it is within `0.0.0.0/8`, so `0.0.0.0/0` is not enough.
 
+With an [SSH tunnel](security.md#ssh-tunnels), both hosts have to be in the list. Plotgres does not learn which address the database has behind the tunnel, so the list needs its name, or the address itself if you enter one. A name that can be read as an address, such as `2852039166`, is refused there.
+
 If an address is refused, the message tells administrators why and what helps.
 
 ## Email
@@ -379,6 +384,22 @@ The last result of each question [with a schedule](daily-use.md#schedules) is st
 - **One person** can have 50 scheduled questions. An administrator can give someone more than that.
 
 To allow no stored results at all, turn them off in each connection, under **Access**.
+
+## Maps
+
+[Maps](daily-use.md#maps) have the coastlines and borders of the world, which come with Plotgres. Nothing is loaded from anybody else. For streets and names, enter a server for the pictures of a map, which are called tiles:
+
+```sh
+PLOTGRES_MAP_TILES_URL=https://tiles.example.com/{z}/{x}/{y}.png
+PLOTGRES_MAP_ATTRIBUTION=© OpenStreetMap contributors https://www.openstreetmap.org/copyright
+```
+
+- **The browsers of everybody who sees a map ask this server**, also those of visitors with a public link or on [other sites](embedding.md). So it learns their addresses and which places they look at. A server of your own, for example with [your own tiles of OpenStreetMap](https://switch2osm.org/serving-tiles/), keeps that to yourself.
+- **Do not use `tile.openstreetmap.org`.** It is [not meant for this](https://operations.osmfoundation.org/policies/tiles/), and refuses pages that do not say where they come from, as those of Plotgres.
+- **The address is not secret** among those who see maps. Everybody who is signed in and every visitor whose public link or token works can read it, with a key that is in it. Others are not told the path and the key. The host is no secret at all: it is in the content security policy of every page, also of the one for signing in. Browsers do not tell the server which page asks, so a key that is bound to a website does not work.
+- The address needs `{z}`, `{x}` and `{y}`, and can have `{r}` for sharper pictures. They have to be images of 256 pixels in the usual projection of web maps, not vector tiles. The host cannot have a placeholder.
+- The attribution names the makers, as the licence of the map asks. An address in it becomes a link on the words before it.
+- Plotgres adds this one host to the images that its pages may load.
 
 ## Logs
 

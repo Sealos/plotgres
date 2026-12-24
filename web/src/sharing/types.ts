@@ -85,6 +85,10 @@ export interface EmbeddingSettings {
   embed_origins: readonly string[];
   keys: readonly EmbedKey[];
   embeds: readonly { id: string; dashboard: Named; saved_by: Named; saved_at: string; works: boolean }[];
+  /** Whether a new key needs the password of the administrator. */
+  needs_password: boolean;
+  /** Whether it also needs a code of their second factor. */
+  needs_code?: boolean;
 }
 
 export interface EmbedFilter {

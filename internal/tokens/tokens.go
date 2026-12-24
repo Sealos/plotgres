@@ -60,15 +60,12 @@ func Retention() retention.Rule {
 	return retention.Rule{Name: "expired tokens", Table: "plotgres.api_tokens", Time: "expires_at", Days: keptDays}
 }
 
-// ConfirmPassword is auth.Service.ConfirmPassword.
-type ConfirmPassword func(w http.ResponseWriter, r *http.Request, password string) bool
-
 // Service manages tokens.
 type Service struct {
 	db      *pgxpool.Pool
 	logger  *slog.Logger
 	recheck access.Recheck
-	confirm ConfirmPassword
+	proof   access.Proof
 	// passwords is whether people sign in with passwords.
 	passwords bool
 	// fixed is what the environment decides.
@@ -90,8 +87,8 @@ func (s *Service) token() server.Token {
 }
 
 // New returns a Service. passwords is whether people can sign in with one.
-func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, confirm ConfirmPassword, passwords bool, fixed config.API, site oauth.Site, readForm ReadForm) *Service {
-	return &Service{db: db, logger: logger, recheck: recheck, confirm: confirm, passwords: passwords, fixed: fixed, limits: newLimits(),
+func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, proof access.Proof, passwords bool, fixed config.API, site oauth.Site, readForm ReadForm) *Service {
+	return &Service{db: db, logger: logger, recheck: recheck, proof: proof, passwords: passwords, fixed: fixed, limits: newLimits(),
 		site: site, clients: oauth.NewClients(site.Origin), readForm: readForm}
 }
 

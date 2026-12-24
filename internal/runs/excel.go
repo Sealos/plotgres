@@ -47,7 +47,7 @@ func (s *Service) exportExcel(w http.ResponseWriter, r *http.Request, j job) {
 	}
 	b := newBatches(w)
 	defer b.end()
-	j.export = true
+	j.export, j.exact = true, true
 	start := func() output { return &excel{w: w, r: r, batches: b, job: j, timeZone: timeZone} }
 	if s.deliverStored(w, r, &j, start) {
 		return

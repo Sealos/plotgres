@@ -34,7 +34,7 @@ It is a JSON Web Token, signed with **HS256 and nothing else**. The header `alg`
 
 ### The keys
 
-- Only administrators make them. A key is shown once, with its identifier. It has 256 random bits and begins with `plotgres_embed_`, so that programs that look for secrets find it. The text as it stands is the key of the HMAC, with nothing to decode.
+- Only administrators make them, with their password and a code of their second factor, as for an access token: a key goes on without a session, so a stolen one must not be enough. A key is shown once, with its identifier. It has 256 random bits and begins with `plotgres_embed_`, so that programs that look for secrets find it. The text as it stands is the key of the HMAC, with nothing to decode.
 - The database has it encrypted, because the server has to compute with it. It is bound to its identifier, so it cannot be put into another row. No answer ever has it again.
 - **Several keys work at the same time.** To replace one without a break: make a new one, give it to the site, wait until the list says that the old one is not used any more, and delete that.
 - Deleting a key stops every page that uses it, within a second. Making and deleting one is in the audit log, without the secret.

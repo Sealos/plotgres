@@ -143,6 +143,8 @@ type job struct {
 	forList bool
 	// export is whether the result becomes a file, and excel whether that is one of Excel.
 	export, excel bool
+	// exact is whether places are as PostgreSQL writes them, for files and programs. Everybody else gets GeoJSON.
+	exact bool
 	// scheduled is whether nobody waits for it, see RunForJob.
 	scheduled bool
 	// visitor is whether it is for someone with a public link, see RunForVisitor.
@@ -155,6 +157,8 @@ type job struct {
 	timeZone string
 	// collected is whether the result goes into memory for a program, see Collect.
 	collected bool
+	// enough is how much Collect keeps.
+	enough query.Enough
 	// deadline is when it ends then, whether it runs or waits. It is zero for everything else.
 	deadline time.Time
 	// visualization is how the question is drawn.
@@ -684,7 +688,7 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request, j job) {
 func (s *Service) exportCSV(w http.ResponseWriter, r *http.Request, j job) {
 	b := newBatches(w)
 	defer b.end()
-	j.export = true
+	j.export, j.exact = true, true
 	if s.deliverStored(w, r, &j, func() output { return &csv{w: w, r: r, name: j.name, batches: b} }) {
 		return
 	}
@@ -876,8 +880,10 @@ func (s *Service) execute(f *flight, user server.User, j job, connection query.C
 				f.tell(waitingForOthers)
 			}
 		},
-		Admitted: admitted,
-		Began:    j.began,
+		Admitted:      admitted,
+		Began:         j.began,
+		ConvertPlaces: !j.exact,
+		Enough:        j.enough,
 	}
 	to, recorder := s.recorded(ctx, j, f)
 	if recorder != nil {
@@ -1201,6 +1207,9 @@ func explainSQL(j job, statement parameters.Statement, sql *query.SQLError) *fai
 		f.Message = statement.Message(sql.Message)
 	}
 	f.Detail, f.Hint = sql.Detail, sql.Hint
+	if sql.InPlaces && f.Hint == "" {
+		f.Hint = "Plotgres asks PostGIS for the longitude and latitude of each place, and that failed after the first rows were sent. Look for places outside of the area of their reference system, or return the column with ST_AsEWKT."
+	}
 	if j.kind == questions.KindSQL { // Nobody wrote the SQL of the others.
 		f.Position = statement.Position(sql.Position)
 	}

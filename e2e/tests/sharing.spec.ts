@@ -549,6 +549,7 @@ test.describe("inside of a site with signed tokens", () => {
     const dialog = page.getByRole("dialog");
     const name = unique("Portal");
     await dialog.getByLabel("Name").fill(name);
+    await dialog.getByRole("textbox", { name: "Your password in Plotgres" }).fill(accounts.administrator.password);
     await dialog.getByRole("button", { name: "Create key" }).click();
     const secret = await dialog.getByLabel("Secret").inputValue();
     const key = await dialog.getByLabel("Identifier").inputValue();

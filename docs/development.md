@@ -96,13 +96,14 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/builder` | Turns the definition of a visual question into SQL |
 | `internal/server` | HTTP: routes, access policies, middleware, web app files |
 | `internal/secret` | Encryption of connection passwords and stored results |
-| `internal/pgdial` | Connections to data servers: allowed addresses, TLS and error categories |
+| `internal/pgdial` | Connections to data servers: allowed addresses, SSH tunnels, TLS and error categories |
 | `internal/query` | Runs SQL on data servers: pools, limits, streaming, cancellation and the check of the role |
 | `internal/testdb` | A database for each integration test |
 | `internal/store/storetest` | The same with every migration, for tests that need metadata |
 | `internal/demo`, `web/demo` | The demo in the browser. See [the demo](#the-demo) |
 | `internal/testsmtp` | An SMTP server for tests, which can also misbehave |
 | `internal/testslack` | The same for Slack, and with other hosts for Microsoft Teams and webhooks. No test may reach the real one |
+| `internal/testssh` | The same for SSH tunnels |
 | `e2e` | End-to-end tests and the sample database |
 | `charts/plotgres` | Helm chart |
 | `terraform` | Terraform module that installs the chart, its examples and tests |
@@ -119,6 +120,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/sharing` | The dialog to share a dashboard, the list of public links, and what other sites show |
 | `web/src/tokens` | Access tokens in the account and in the settings |
 | `web/src/shared` | The page for visitors with a public link. `shared.html` starts it, without the rest of the app |
+| `web/src/secondFactor` | Setting up an authenticator app, its codes and the recovery codes, for the sign-in and the account |
 | `web/src/groups` | The list of the groups of both kinds, and their pages |
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
@@ -219,6 +221,18 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - A `Recorder` is a `query.Consumer`, so it can stand beside another one. What it stores is visible only after `Complete`.
 - `Stored.Read` gives a result to a `query.Consumer`, as if it had just been queried. The caller has checked the access before.
 - `Runner` runs a question for a job, with any `query.Consumer`. The checks of [alerts](adr/0016-alerts.md) use it too, and store no result. [Reports](adr/0021-scheduled-reports.md) use `RunCard`, which does the same for a card with its filters.
+
+## Maps
+
+[ADR 30](adr/0030-maps.md) has the reasons.
+
+- `query.Request.ConvertPlaces` puts a statement around the one of the person, which makes GeoJSON of the values of PostGIS: see `internal/query/places.go`. Everything but an export and the public API asks for it. A new way to run a query should too, unless it is for a file or a program: `exact` in `internal/runs`.
+- If the statement around needs another function of PostGIS, call it with all arguments and exactly their types, and add it to `placeFunctions`. `TestConvertingPlacesRunsNothingOfOthers` then tries it with functions of somebody else.
+- A value that could not be converted stays as PostGIS writes it. The web app reads from its first bytes whether the reference system is missing.
+- `prepareMap` in `web/src/charts/mapModel.ts` decides what is drawn, and needs no browser. `MapCanvas.tsx` draws it with Leaflet, and is loaded only then.
+- Never give Leaflet a string from a result: it takes it for HTML. Give it an element with `textContent`.
+- `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth.
+- The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. It has the port of `make db-up`, so stop that first with `make db-down`. The image exists only for amd64, so it is slow on other machines.
 
 ## Public links
 
@@ -484,7 +498,8 @@ A new commit in a pull request stops the runs for the commit before it. If a pul
 
 The integration tests run in ten jobs: `program` has those of `cmd/plotgres`, and `packages` all others, each with PostgreSQL 14 and 18. Those with PostgreSQL 18 also look for data races (`-race`), which is slow, so three machines share the ones of the program: `scripts/test-shard.sh` gives each every third test. The same two exist with `another schema`, a name that needs quotes, for the packages that depend on it. A new package is part of `packages` by itself. Pull requests wait for `integration (PostgreSQL 14)` and `integration (PostgreSQL 18)`, which run no tests: both fail unless every part succeeded. Do not rename them. A new kind of run belongs in the matrix of `integration-part`, where it counts too. For a new `part`, say in the last step which packages it has.
 
-- Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `ci.yml` and set `PLOTGRES_TEST_DATABASE_URL`.
+- Their PostgreSQL does not wait for the disk (`fsync=off` and similar), does not compile queries (`jit=off`) and accepts 300 connections. This is only for tests: a crash destroys the data. `make db-up` has the connections, but keeps its data safe, so the tests are slower there. If that is a problem, start a PostgreSQL with the settings in `compose.test.yaml` and set `PLOTGRES_TEST_DATABASE_URL`.
+- They have PostGIS, from the images `postgis/postgis`. `compose.test.yaml` names them with their digest, and the automatic updates renew it. A new version of PostGIS or PostgreSQL is a change by hand.
 - 8 tests run at once in each package, because most tests wait.
 - The machines of GitHub differ: the same tests can take almost twice as long on another one, and `timeout-minutes` leaves room for that. If the jobs come near it, look for what waits with `go test -json` before you raise it.
 
