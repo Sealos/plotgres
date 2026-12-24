@@ -997,7 +997,7 @@ func TestImportLocksWhatItWatches(t *testing.T) {
 	imported, release := s.importUntil("Total", body)
 	shared := make(chan answer, 1)
 	go func() { shared <- s.admin.send("POST", s.path+"/share-links", object{}) }()
-	for !s.isWaiting("plotgres.dashboards WHERE id = $1 FOR NO KEY UPDATE") {
+	for !s.isWaiting("dashboards WHERE id = $1 FOR NO KEY UPDATE") {
 		select {
 		case <-shared:
 			t.Fatal("there is a public link of which the import does not know")
@@ -1050,7 +1050,7 @@ func (s *outsideShop) importUntil(question string, body object) (imported chan a
 	}
 	imported = make(chan answer, 1)
 	go func() { imported <- s.admin.send("POST", "/api/imports", body) }()
-	for !s.isWaiting("plotgres.questions WHERE id = $1 FOR UPDATE") {
+	for !s.isWaiting("questions WHERE id = $1 FOR UPDATE") {
 		select {
 		case done := <-imported:
 			t.Fatalf("the import did not wait: %s", done.body)
@@ -1064,7 +1064,7 @@ func (s *outsideShop) importUntil(question string, body object) (imported chan a
 	}
 }
 
-// isWaiting reports whether a statement waits for a lock.
+// isWaiting reports whether a statement waits for a lock. It is named without the schema, which can have another name.
 func (s *outsideShop) isWaiting(statement string) bool {
 	return scan[bool](s.api.t, s.metadata, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%' || $1 || '%')", statement)
 }
