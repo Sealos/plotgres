@@ -32,7 +32,7 @@ x-elsewhere: &elsewhere
 services:
   tested-14:
     <<: *tested
-    image: postgis/postgis:14-3.5-alpine@sha256:503ff53dc63fafb3b00ecfafc2c171b5168862456e1faba4f8539c9ba91cf8f2
+    image: postgis/postgis:14-3.6-alpine@sha256:bbbebdcaa27bdf1018fcb8babbb964b9581c5172deb2e6fd81b42c93f44b5986
   tested-18:
     <<: *tested
     image: postgis/postgis:18-3.6-alpine@sha256:c53a483fc274072dfa02cd491efa79f3c8ae0a10774a0ece6c9c53b6a632cdef
