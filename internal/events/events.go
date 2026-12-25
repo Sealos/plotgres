@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +24,7 @@ import (
 )
 
 const (
-	// MaxShown is how many written events a list or a chart gets, the latest first.
+	// MaxShown is how many written events a list or a chart gets, the latest first, and how many of programs.
 	MaxShown = 1000
 	// maxQuestions is how many questions with events one place draws, because each of them runs.
 	maxQuestions = 10
@@ -60,11 +61,13 @@ type Service struct {
 	recheck access.Recheck
 	// run asks a question for the current user, as if they had opened it, and returns at most so many rows.
 	run func(r *http.Request, questionID string, rows int) (Rows, error)
+	// senders and places limit what programs send, see receive.
+	senders, places *limits
 }
 
 // New returns a Service.
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, run func(r *http.Request, questionID string, rows int) (Rows, error)) *Service {
-	return &Service{db, logger, recheck, run}
+	return &Service{db, logger, recheck, run, newLimits(ofAddress), newLimits(ofPlace)}
 }
 
 // Routes returns the endpoints of this package.
@@ -78,6 +81,13 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPut, Path: "/api/event-questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.updateQuestion)},
 		{Method: http.MethodDelete, Path: "/api/event-questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.deleteQuestion)},
 		{Method: http.MethodPost, Path: "/api/event-questions/{id}/run", Access: server.SignedIn, OnlyReads: true, Handler: http.HandlerFunc(s.runQuestion)},
+
+		{Method: http.MethodGet, Path: "/api/event-addresses", Access: server.Editor, Handler: server.Answer(s.logger, s.listAddresses)},
+		{Method: http.MethodPost, Path: "/api/event-addresses", Access: server.Editor, Handler: http.HandlerFunc(s.createAddress)},
+		{Method: http.MethodPost, Path: "/api/event-addresses/{id}/secret", Access: server.Editor, Handler: http.HandlerFunc(s.replaceSecret)},
+		{Method: http.MethodDelete, Path: "/api/event-addresses/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.withdrawAddress)},
+		{Method: http.MethodPost, Path: "/api/incoming-events", Access: server.Secret, MaxBody: maxIncoming, Handler: http.HandlerFunc(s.receive)},
+		{Method: http.MethodPost, Path: "/api/incoming-events/{secret}", Access: server.Secret, MaxBody: maxIncoming, Handler: http.HandlerFunc(s.receive)},
 	}
 }
 
@@ -102,7 +112,12 @@ type event struct {
 	Shown
 	// FolderID is library.Personal if only the author and administrators may know about it.
 	FolderID string `json:"folder_id"`
-	Author   named  `json:"author"`
+	// Author is a person, or the address of the program that sent it.
+	Author named `json:"author"`
+	// ByProgram is whether it came from an address.
+	ByProgram bool `json:"by_program"`
+	// ownerID is who decides about it: the author, or who made the address.
+	ownerID string
 	// Outside is whether a public link or another site can show it. Only editors learn that.
 	Outside bool `json:"outside"`
 	// UpdatedAt says which text somebody has read, see Read.
@@ -136,11 +151,17 @@ func (d *pgDay) Scan(value any) error {
 }
 
 func scanEvent(row pgx.CollectableRow) (e event, err error) {
-	return e, row.Scan(append(append([]any{&e.ID}, e.fields(&pgDay{&e.Day})...), &e.FolderID, &e.Author.ID, &e.Author.Name, &e.Outside, &e.UpdatedAt)...)
+	return e, row.Scan(append(append([]any{&e.ID}, e.fields(&pgDay{&e.Day})...), &e.FolderID, &e.Author.ID, &e.Author.Name, &e.ByProgram, &e.ownerID, &e.Outside, &e.UpdatedAt)...)
 }
 
-const selectEvents = "SELECT e.id::text, " + shownColumns + ", coalesce(e.folder_id::text, '" + library.Personal + "'), u.id::text, u.name, " + outside + `, e.updated_at
-	FROM plotgres.chart_events e JOIN plotgres.users u ON u.id = e.owner_id WHERE `
+const selectEvents = "SELECT e.id::text, " + shownColumns + ", coalesce(e.folder_id::text, '" + library.Personal + "'), coalesce(a.id, u.id)::text, coalesce(a.name, u.name), a.id IS NOT NULL, u.id::text, " + outside + `, e.updated_at
+	FROM plotgres.chart_events e JOIN plotgres.users u ON u.id = e.owner_id LEFT JOIN plotgres.event_addresses a ON a.id = e.address_id WHERE `
+
+// latest is SQL for the latest events that somebody wrote, if address is NULL, or that programs sent, if it is NOT NULL. Each
+// have their own limit, so that whatever a program sends hides nothing that a person wrote.
+func latest(address string) string {
+	return "SELECT e.id FROM plotgres.chart_events e WHERE " + listed + " AND e.address_id IS " + address + latestFirst + fmt.Sprintf(" LIMIT %d", MaxShown+1)
+}
 
 // list answers with all events that the user may see, or with folder=… only with those that are drawn on what is in it.
 func (s *Service) list(w http.ResponseWriter, r *http.Request) {
@@ -158,14 +179,17 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	folder, err := folderOf(r)
 	if err == nil {
 		err = store.InSnapshot(ctx, s.db, func(tx pgx.Tx) error {
-			rows, _ := tx.Query(ctx, selectEvents+listed+latestFirst+fmt.Sprintf(" LIMIT %d", MaxShown+1), user.ID, folder)
+			rows, _ := tx.Query(ctx, selectEvents+"e.id IN ("+latest("NULL")+") OR e.id IN ("+latest("NOT NULL")+")"+latestFirst, user.ID, folder)
 			found, err := pgx.CollectRows(rows, scanEvent)
 			if err != nil {
 				return fmt.Errorf("list events: %w", err)
 			}
-			if len(found) > MaxShown {
-				found, answer.More = found[:MaxShown], true
-			}
+			count := map[bool]int{}
+			found = slices.DeleteFunc(found, func(e event) bool {
+				count[e.ByProgram]++
+				answer.More = answer.More || count[e.ByProgram] > MaxShown
+				return count[e.ByProgram] > MaxShown
+			})
 			if user.Role == server.RoleViewer {
 				for i := range found {
 					found[i].Outside = false
@@ -260,7 +284,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 			return "", err
 		}
 		user := server.CurrentUser(ctx)
-		if err := checkOwn(ctx, tx, "plotgres.chart_events", maxOwn, errMany); err != nil {
+		if err := checkOwn(ctx, tx, "plotgres.chart_events WHERE address_id IS NULL", maxOwn, errMany); err != nil {
 			return "", err
 		}
 		return id, tx.QueryRow(ctx, `
@@ -269,14 +293,14 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// checkOwn refuses one more row of a table if the user has too many. Their requests come one after the other from then on.
+// checkOwn refuses one more row if the user has too many. table can end with a condition. Their requests come one after the other from then on.
 func checkOwn(ctx context.Context, tx pgx.Tx, table string, most int, tooMany error) error {
 	user := server.CurrentUser(ctx).ID
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres events of ' || $1::text, 0))", user); err != nil {
 		return fmt.Errorf("wait for other events: %w", err)
 	}
 	var count int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE owner_id = $1", user).Scan(&count); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" AND owner_id = $1", user).Scan(&count); err != nil {
 		return fmt.Errorf("count events: %w", err)
 	}
 	if count >= most {
@@ -295,12 +319,14 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return "", err
 		}
-		folder, err := movedTo(ctx, tx, before.FolderID, before.Author.ID, in.FolderID)
+		folder, err := movedTo(ctx, tx, before.FolderID, before.ownerID, in.FolderID)
 		if err != nil {
 			return "", err
 		}
 		_, err = tx.Exec(ctx, `
-			UPDATE plotgres.chart_events SET folder_id = $2, name = $3, description = $4, happened_on = $5::text::date, happened_at = $6, updated_at = now() WHERE id = $1`,
+			UPDATE plotgres.chart_events SET folder_id = $2, name = $3, description = $4, happened_on = $5::text::date, happened_at = $6, updated_at = now(),
+				address_key = CASE WHEN folder_id IS NOT DISTINCT FROM $2 THEN address_key END
+			WHERE id = $1`,
 			before.ID, folder, in.Name, in.Description, in.Day, in.At)
 		if err == nil && before.FolderID != folderID(folder) {
 			// Otherwise it would come back to visitors with its folder, and nobody would have read what it says by then.
@@ -333,9 +359,9 @@ func movedTo(ctx context.Context, tx pgx.Tx, before, ownerID, chosen string) (*s
 	return library.Place(ctx, tx, chosen)
 }
 
-// record is for a change to what visitors can see. As for a dashboard, that is in the audit log.
+// record is for a change to what visitors can see. Nobody is signed in if a program made it. As for a dashboard, that is in the audit log.
 func record(ctx context.Context, tx pgx.Tx, name, id string) error {
-	return audit.Record(ctx, tx, audit.Event{Action: audit.PublicEventChanged, Actor: audit.CurrentUser(ctx), Target: audit.ChartEvent(id, name)})
+	return audit.Record(ctx, tx, audit.Event{Action: audit.PublicEventChanged, Actor: audit.KnownUser(ctx), Target: audit.ChartEvent(id, name)})
 }
 
 func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, write func(ctx context.Context, tx pgx.Tx, in eventInput) (id string, err error)) {
@@ -376,7 +402,7 @@ func lockEvent(ctx context.Context, tx pgx.Tx, r *http.Request) (event, error) {
 	}
 	rows, _ := tx.Query(ctx, selectEvents+"e.id = $1", id)
 	found, err := pgx.CollectExactlyOneRow(rows, scanEvent)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !library.MaySee(server.CurrentUser(ctx), found.FolderID, found.Author.ID) {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !library.MaySee(server.CurrentUser(ctx), found.FolderID, found.ownerID) {
 		return event{}, access.ErrNotFound
 	}
 	return found, err

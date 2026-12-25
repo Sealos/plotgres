@@ -33,6 +33,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Owner** of a question or a dashboard | Who decides whether others see it. At first its author. |
 | **Archive** | What was deleted and can be restored. Until then it counts as deleted. |
 | **Event** | What happened on a day or at a moment, shown as a line on charts over time. Its folder decides who sees it, and on which charts. |
+| **Event address** | Where a program sends events, with a secret. It is for one folder, and works as long as the person who made it may write there. |
 | **Event question** | A question whose rows are events. |
 | **Tag** | A word on questions and dashboards, across folders. |
 | **Card** | A question or a text block placed on a dashboard. |
@@ -85,6 +86,9 @@ erDiagram
     FOLDER ||--o{ QUESTION : holds
     FOLDER ||--o{ DASHBOARD : holds
     FOLDER |o--o{ EVENT : holds
+    FOLDER |o--o{ EVENT_ADDRESS : "gets events by"
+    USER ||--o{ EVENT_ADDRESS : makes
+    EVENT_ADDRESS |o--o{ EVENT : sent
     QUESTION ||--o{ EVENT_QUESTION : "gives events by"
     SHARE_LINK }o--o{ EVENT : shows
     EMBED }o--o{ EVENT : shows

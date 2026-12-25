@@ -7,6 +7,7 @@ import { useResource } from "../api/useResource";
 import { ChooseItem } from "../app/ChooseItem";
 import { nameOfFolder } from "../app/folders";
 import { useFolders } from "../app/library";
+import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { PrivateMark, RowName } from "../app/RowName";
 import { matches } from "../app/search";
@@ -48,6 +49,7 @@ export function EventsPage() {
   const buttons = canEdit && (
     <>
       <ChooseItem kind="questions" onChoose={setAbout} trigger={(props) => <Button {...props} icon="questions">From a question</Button>} />
+      <LinkButton to="/events/addresses" icon="link">From a program</LinkButton>
       <Button variant="primary" icon="plus" onClick={() => { setEditing("new"); }}>New event</Button>
     </>
   );

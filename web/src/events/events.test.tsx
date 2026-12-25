@@ -324,3 +324,47 @@ it("reads a time where the reader is", () => {
   expect(toFields({ day: "2026-03-12" })).toEqual({ day: "2026-03-12", time: "" });
   expect(fromFields("2026-03-12", "")).toEqual({ day: "2026-03-12" });
 });
+
+it("makes an address for a program, and shows its secret once", async () => {
+  const address = { id: "x1", name: "Deployments", folder_id: top, owner: ada, state: "works", events: 12, created_at: "2026-03-12T08:00:00Z", last_used_at: null, may_replace: true };
+  const stopped = { ...address, id: "x2", name: "Old script", state: "person_inactive", owner: { id: "u2", name: "Bo" }, may_replace: false };
+  const secret = "plotgres_evt_ABC";
+  const { sent } = open("/events/addresses", {
+    "GET /api/event-addresses": () => Response.json({ addresses: [address, stopped] }),
+    "POST /api/event-addresses": () => Response.json({ address, secret }, { status: 201 }),
+    "POST /api/event-addresses/x1/secret": () => Response.json({ address, secret: `${secret}2` }),
+    "DELETE /api/event-addresses/x1?events=delete": () => new Response(null, { status: 204 }),
+  });
+  const row = async (name: string) => within((await screen.findByRole("rowheader", { name: new RegExp(name) })).closest("tr") ?? document.body);
+  expect((await row("Old script")).getByText("Bo is deactivated. It works again if somebody activates them.")).toBeDefined();
+  expect((await row("Deployments")).queryByText("Stopped")).toBeNull();
+
+  press("New address");
+  const folder = await screen.findByLabelText<HTMLSelectElement>("Folder");
+  expect([...folder.options].map(({ value }) => value)).toEqual(["", top]);
+  fill("Name", "Deployments");
+  press("Make address");
+  expect(await screen.findByText("Choose a folder.")).toBeDefined();
+  fill("Folder", top);
+  press("Make address");
+  expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe(secret);
+  expect(sent("POST /api/event-addresses")).toEqual([{ name: "Deployments", folder_id: top }]);
+  expect(screen.getByLabelText<HTMLTextAreaElement>(/^Example/).value).not.toContain(secret);
+  expect(screen.getByLabelText<HTMLInputElement>("Address with the secret in it").value).toBe(`${location.origin}/api/incoming-events/${secret}`);
+  press("Done");
+  expect(screen.queryByDisplayValue(secret)).toBeNull();
+
+  press("More for Old script");
+  expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).not.toContain("New secret");
+  press("More for Old script");
+  press("More for Deployments");
+  press("New secret", "menuitem");
+  press("Make new secret");
+  expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe(`${secret}2`);
+  press("Done");
+  press("More for Deployments");
+  fireEvent.click(within(screen.getByRole("menu", { name: "Deployments" })).getByRole("menuitem", { name: "Withdraw" }));
+  fireEvent.click(screen.getByLabelText("Delete the 12 events that it sent too"));
+  press("Withdraw");
+  await waitFor(() => { expect(sent("DELETE /api/event-addresses/x1?events=delete")).toHaveLength(1); });
+});

@@ -8,7 +8,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 | Between | Plotgres makes sure that |
 |---|---|
-| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else, [inside of another site](#dashboards-inside-of-other-sites) only what that site signed for them, and with an [access token](#access-tokens) what it is for |
+| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else, [inside of another site](#dashboards-inside-of-other-sites) only what that site signed for them, and with an [access token](#access-tokens) what it is for. With the secret of an [address for events](#addresses-for-events), they add events to one folder and see nothing |
 | Another website and the browser of your people | it cannot act in their name |
 | A person and a connection | they do only what their role and [access level](getting-started.md#roles-and-access-levels) allow. It is checked again for every request, and while a query runs |
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
@@ -231,6 +231,18 @@ What Plotgres does:
 - The visitor learns no reason if something is refused. The server log has it.
 
 [ADR 40](adr/0040-signed-embedding.md) has the reasons.
+
+### Addresses for events
+
+Editors can make [addresses to which programs send events](daily-use.md#events), such as a release. Each has a secret of 260 random bits, of which the database has only a hash.
+
+- **With the secret, somebody can add events to one folder and change those that it sent.** They read nothing, and get the same answer for whatever is wrong. If you see events that nobody sent, withdraw the address and let it delete what it sent.
+- **It can stand at the end of the address**, for programs that cannot send a header. Plotgres never logs it. **Your reverse proxy probably logs whole addresses**, and so do some programs that send. Leave the path out of the log for `/api/incoming-events/`, or replace what comes after it. [Behind a reverse proxy](reverse-proxy.md#leave-secrets-out-of-the-log) shows how. If you cannot, let programs use the header `Authorization`, and make sure that the proxy does not log that one.
+- The address stops when its person is deactivated or is no editor any more. It does not pause when somebody only stops to sign in, so deactivate people who leave.
+- There are limits for each address and for each place from which requests come. For the second, Plotgres has to know [which proxies to trust](configuration.md#trusted-proxies).
+- People outside see such an event only if somebody chose it, and not any more once the program changes it.
+
+[ADR 56](adr/0056-events-from-programs.md) has the reasons.
 
 ### Access tokens
 
@@ -647,7 +659,7 @@ Plotgres records each query: who ran it, when, the SQL and the outcome, but not 
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, addresses for events, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public or in another site, or the question gives a card or the list of a filter on one, a new event, or a changed one that no visitor can see, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 

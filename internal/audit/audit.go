@@ -124,6 +124,11 @@ const (
 	// PublicEventChanged is for an event on charts that a public link or another site can show.
 	PublicEventChanged Action = "public_event_changed"
 
+	// These are about an address to which a program sends events.
+	EventAddressCreated   Action = "event_address_created"
+	EventAddressReplaced  Action = "event_address_replaced" // It has another secret.
+	EventAddressWithdrawn Action = "event_address_withdrawn"
+
 	EmbeddingChanged Action = "embedding_changed" // whether other sites can show dashboards with signed tokens
 	EmbedKeyCreated  Action = "embed_key_created"
 	EmbedKeyDeleted  Action = "embed_key_deleted"
@@ -182,7 +187,7 @@ var kinds = map[string][]Action{
 	"webhook":    {WebhookCreated, WebhookChanged, WebhookDeleted},
 	"sharing": {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged, PublicEventChanged,
 		EmbeddingChanged, EmbedKeyCreated, EmbedKeyDeleted, EmbedSaved, EmbedRemoved, EmbeddedDashboardChanged},
-	"api":      {APISettingsChanged, TokenCreated, TokenRevoked},
+	"api":      {APISettingsChanged, TokenCreated, TokenRevoked, EventAddressCreated, EventAddressReplaced, EventAddressWithdrawn},
 	"export":   {ResultExported},
 	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted, ListDeleted},
 	"list":     {ListCreated, ListReplaced, ListShared, ListDeleted},
@@ -224,6 +229,9 @@ func Folder(id, name string) *Target { return &Target{"folder", Named{id, name}}
 
 // ChartEvent is a target: something that happened, and that charts show.
 func ChartEvent(id, name string) *Target { return &Target{"event", Named{id, name}} }
+
+// EventAddress is a target: where a program sends events.
+func EventAddress(id, name string) *Target { return &Target{"event_address", Named{id, name}} }
 
 // Schedule is a target.
 func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, name}} }

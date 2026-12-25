@@ -6,7 +6,9 @@ export interface WrittenEvent extends Pick<ChartEvent, "name" | "description" | 
   id: string;
   /** personalFolder if only its author and administrators may know about it. */
   folder_id: string;
+  /** A person, or the address of the program that sent it. */
   author: Named;
+  by_program?: boolean;
   /** Whether a public link or another site can show it. Only editors learn that. */
   outside: boolean;
   /** Says which text somebody has read, see ReadEvent. */

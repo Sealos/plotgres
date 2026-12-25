@@ -243,7 +243,7 @@ it("does not keep the choice to archive for the next folder", async () => {
   const dialog = await ask();
   expect(dialog.getByRole<HTMLInputElement>("radio", { name: /^Move everything/ }).checked).toBe(true);
   // The folder above is the one at the top.
-  expect(dialog.getByText(/The events then stand on every chart\.$/)).toBeDefined();
+  expect(dialog.getByText(/The events then stand on every chart\./)).toBeDefined();
 });
 
 describe("several items", () => {
