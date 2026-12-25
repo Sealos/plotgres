@@ -64,6 +64,8 @@ type Query struct {
 
 	// The SQL is head, source, joined, conditions, tail and end. gaps comes before the end, if it is asked for.
 	head, joined, tail, gaps, end string
+	// after follows them in a comparison. As conditions, it has texts and operands.
+	after []any
 	// source is the question that is read, or nil for a table, which is a part of head.
 	source *subquery
 	// results are the columns as another question sees them.
@@ -140,8 +142,15 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	b.checkParameters()
 	source := b.nest(margin)
 	summary := d
-	if summary.Behind != nil {
-		d = b.lister(summary)
+	var chosen Part
+	switch {
+	case summary.Comparison != nil:
+		if d, chosen = b.compared(summary); len(b.errors) > 0 {
+			return nil, b.errors
+		}
+		b.definition = d
+	case summary.Behind != nil:
+		d, chosen = b.lister(summary), summary.Behind.Part
 		b.definition, b.isListing = d, true
 	}
 	from := b.from()
@@ -155,8 +164,18 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	b.checkFormulas()
 	list := b.columns(query)
 	query.conditions, query.matchAny = b.filters(), d.MatchAny
-	if summary.Behind != nil {
-		query.behind = b.behind(summary)
+	// The history has the SQL that people see, and no values that somebody chose, because they can be personal. So it has
+	// parameters in their places.
+	written := 0
+	write := func(value string) operand {
+		written++
+		return operand{value: value, literal: fmt.Sprintf("{{clicked_%d}}", written)}
+	}
+	if summary.Comparison != nil {
+		b.checkMeasure(summary)
+	}
+	if summary.Comparison != nil || summary.Behind != nil {
+		query.behind = b.behind(summary, chosen, write)
 	}
 	order := b.sorts(query.Columns, list.nullable)
 	if d.RowLimit < 0 || d.RowLimit > maxRowLimit {
@@ -167,7 +186,7 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	}
 
 	query.Warnings = b.warnings()
-	if b.isFilling() {
+	if b.isFilling() || summary.Comparison != nil {
 		query.margin += "  "
 	}
 	// Names can have line breaks, so this is not indented afterwards.
@@ -194,6 +213,9 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 		query.end += fmt.Sprintf("\n%sLIMIT %d", margin, d.RowLimit)
 	}
 	b.describe(query, list)
+	if summary.Comparison != nil {
+		query.compare(write(chosen.Groups[0].Values[0]))
+	}
 	return query, nil
 }
 
@@ -324,18 +346,22 @@ func (q *Query) write(conditions []condition, gaps string, writeSource func(*sub
 		}
 		parts = append(parts, q.behind...)
 	}
-	for i, part := range parts {
-		if i == 0 {
-			sql.WriteString(line + "WHERE ")
-		}
-		switch part := part.(type) {
-		case string:
-			sql.WriteString(part)
-		case operand:
-			sql.WriteString(writeOperand(part))
+	add := func(parts []any) {
+		for _, part := range parts {
+			switch part := part.(type) {
+			case string:
+				sql.WriteString(part)
+			case operand:
+				sql.WriteString(writeOperand(part))
+			}
 		}
 	}
+	if len(parts) > 0 {
+		sql.WriteString(line + "WHERE ")
+	}
+	add(parts)
 	sql.WriteString(q.tail + gaps + q.end)
+	add(q.after)
 	return sql.String()
 }
 

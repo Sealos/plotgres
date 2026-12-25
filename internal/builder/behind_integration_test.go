@@ -138,7 +138,7 @@ func checkEveryPart(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definiti
 			expected := want
 			if s.Kind == StepOnly {
 				at := slices.IndexFunc(part.Groups, func(g PartGroup) bool { return g.Column == s.Column })
-				expected = having(Part{part.Groups[at : at+1]})
+				expected = having(Part{Groups: part.Groups[at : at+1]})
 			}
 			rows := s.Definition
 			rows.Columns, rows.Sorts, rows.RowLimit, rows.FillPeriods = []Column{group(d.Source.Alias, "id")}, nil, 0, false
@@ -175,7 +175,7 @@ func checkEveryPart(t *testing.T, conn *pgx.Conn, c *catalog.Catalog, d Definiti
 				several.Values = append(several.Values, value)
 			}
 		}
-		check(Part{[]PartGroup{several}})
+		check(Part{Groups: []PartGroup{several}})
 	}
 	check(Part{})
 	return steps
@@ -364,13 +364,13 @@ func TestPartsThatAreWrong(t *testing.T) {
 	d := Definition{Source: Source{Alias: "facts", Schema: "public", Table: "facts"}, Columns: []Column{group("facts", "word"), countRows}}
 	many := make([]string, maxOperands+1)
 	for name, part := range map[string]Part{
-		"a calculation": {[]PartGroup{{Column: 1, Values: []string{"5"}}}},
-		"no column":     {[]PartGroup{{Column: 2, Values: []string{"5"}}}},
-		"below zero":    {[]PartGroup{{Column: -1, Empty: true}}},
-		"twice":         {[]PartGroup{{Column: 0, Empty: true}, {Column: 0, Values: []string{"a"}}}},
-		"nothing":       {[]PartGroup{{Column: 0}}},
-		"too many":      {[]PartGroup{{Column: 0, Values: many}}},
-		"a zero byte":   {[]PartGroup{{Column: 0, Values: []string{"a\x00"}}}},
+		"a calculation": {Groups: []PartGroup{{Column: 1, Values: []string{"5"}}}},
+		"no column":     {Groups: []PartGroup{{Column: 2, Values: []string{"5"}}}},
+		"below zero":    {Groups: []PartGroup{{Column: -1, Empty: true}}},
+		"twice":         {Groups: []PartGroup{{Column: 0, Empty: true}, {Column: 0, Values: []string{"a"}}}},
+		"nothing":       {Groups: []PartGroup{{Column: 0}}},
+		"too many":      {Groups: []PartGroup{{Column: 0, Values: many}}},
+		"a zero byte":   {Groups: []PartGroup{{Column: 0, Values: []string{"a\x00"}}}},
 	} {
 		d.Behind = nil
 		if _, err := Steps(c, d, part); err == nil {
@@ -412,7 +412,7 @@ func TestStepsAreFewAndUseful(t *testing.T) {
 		return strings.Join(said, ", ")
 	}
 	byMonth := Definition{Source: source, Columns: []Column{bucket("orders", "at", Month), group("orders", "channel"), total, share}, RowLimit: 10}
-	part := Part{[]PartGroup{{Column: 0, Values: []string{"2026-01-01 00:00:00+00"}}, {Column: 1, Values: []string{"web"}}}}
+	part := Part{Groups: []PartGroup{{Column: 0, Values: []string{"2026-01-01 00:00:00+00"}}, {Column: 1, Values: []string{"web"}}}}
 	if got := say(byMonth, part); got != "finer day, split size, split state, split paid, only, only" {
 		t.Errorf("steps = %s", got)
 	}
@@ -436,7 +436,7 @@ func TestStepsAreFewAndUseful(t *testing.T) {
 		t.Errorf("steps = %s", got)
 	}
 	list := Definition{Source: source, Columns: []Column{group("orders", "channel"), group("orders", "note")}}
-	if got := say(list, Part{[]PartGroup{{Column: 0, Empty: true}}}); got != "only" {
+	if got := say(list, Part{Groups: []PartGroup{{Column: 0, Empty: true}}}); got != "only" {
 		t.Errorf("steps = %s", got)
 	}
 }

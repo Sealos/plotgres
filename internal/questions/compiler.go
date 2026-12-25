@@ -269,6 +269,8 @@ type builderInput struct {
 	QuestionID string `json:"question_id"`
 	// Behind is the part of the result that the next steps go on from.
 	Behind builder.Part `json:"behind"`
+	// Measure is the column that was pressed, or nil for the first one that can be compared.
+	Measure *int `json:"measure"`
 }
 
 type notice struct {
@@ -328,9 +330,42 @@ func (s *Service) steps(r *http.Request, connectionID string, in builderInput) (
 	for i := range steps {
 		steps[i].Definition.Parameters = nil // They belong to the question.
 	}
-	return struct {
-		Steps []builder.Step `json:"steps"`
-	}{steps}, err
+	if err != nil {
+		return nil, err
+	}
+	answer := struct {
+		Steps   []builder.Step `json:"steps"`
+		Compare *comparison    `json:"compare,omitempty"`
+	}{Steps: steps}
+	answer.Compare, err = s.compare(r, connectionID, known, d, in)
+	return answer, err
+}
+
+// comparison is how a part of the result can be compared with another period.
+type comparison struct {
+	*builder.Comparable
+	// Today is the day in the time zone of the connection, because a period that is not over has less in it.
+	Today string `json:"today"`
+}
+
+// compare returns nil if there is nothing to compare.
+func (s *Service) compare(r *http.Request, connectionID string, known *catalog.Catalog, d builder.Definition, in builderInput) (*comparison, error) {
+	measure := -1
+	if in.Measure != nil {
+		measure = *in.Measure
+	}
+	found, err := builder.Compare(known, d, in.Behind, measure)
+	if found == nil || err != nil {
+		return nil, err
+	}
+	if found.OverTime != nil {
+		found.OverTime.Parameters = nil
+	}
+	now, err := s.calendars.Of(r.Context(), s.db, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	return &comparison{found, now.Today.Format(time.DateOnly)}, nil
 }
 
 // builderChoices are what can be added to a definition.
