@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -68,12 +69,18 @@ func (in *incoming) validate() error {
 	return err
 }
 
-// unseen are signs that have no width and no meaning on their own. Those that join letters are not here, because some languages and
-// emoji need them.
+// unseen are signs that show nothing. Those that join letters, and those that choose how an emoji looks, are not here, because
+// some languages and emoji need them.
 var unseen = &unicode.RangeTable{
-	R16: []unicode.Range16{{Lo: 0x00ad, Hi: 0x00ad, Stride: 1}, {Lo: 0x180e, Hi: 0x180e, Stride: 1}, {Lo: 0x200b, Hi: 0x200b, Stride: 1}, {Lo: 0x2060, Hi: 0x2064, Stride: 1}, {Lo: 0xfeff, Hi: 0xfeff, Stride: 1}},
-	R32: []unicode.Range32{{Lo: 0xe0000, Hi: 0xe007f, Stride: 1}},
+	R16: []unicode.Range16{
+		{Lo: 0x00ad, Hi: 0x00ad, Stride: 1}, {Lo: 0x115f, Hi: 0x1160, Stride: 1}, {Lo: 0x180e, Hi: 0x180e, Stride: 1}, {Lo: 0x200b, Hi: 0x200b, Stride: 1},
+		{Lo: 0x2028, Hi: 0x2029, Stride: 1}, {Lo: 0x2060, Hi: 0x206f, Stride: 1}, {Lo: 0x3164, Hi: 0x3164, Stride: 1}, {Lo: 0xfeff, Hi: 0xfeff, Stride: 1}, {Lo: 0xffa0, Hi: 0xffa0, Stride: 1},
+	},
+	R32: []unicode.Range32{{Lo: 0xe0000, Hi: 0xe01ef, Stride: 1}},
 }
+
+// flag is that of a part of a country, such as Scotland. It names the part with such signs.
+var flag = regexp.MustCompile(`\x{1F3F4}[\x{E0030}-\x{E0039}\x{E0061}-\x{E007A}]{3,6}\x{E007F}`)
 
 // checkOutside checks a text of a program. It refuses what is not seen and could make a text look like another one, such as
 // signs that turn the direction of writing.
@@ -84,7 +91,7 @@ func checkOutside(field, value string, least, most int, severalLines bool) error
 		}
 		return unicode.IsControl(c) || unicode.In(c, unicode.Bidi_Control, unseen)
 	}
-	if strings.ContainsFunc(value, isHidden) {
+	if strings.ContainsFunc(flag.ReplaceAllString(value, ""), isHidden) {
 		return server.Invalid("invalid_"+field, "The "+field+" has characters that nobody can see. Send plain text.")
 	}
 	return server.CheckText(field, value, least, most)

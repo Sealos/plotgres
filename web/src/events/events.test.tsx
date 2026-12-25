@@ -165,12 +165,14 @@ it("changes which columns of a question are events", async () => {
 
 it("offers what people wrote for visitors, however much programs sent", async () => {
   const flood = Array.from({ length: 300 }, (_, n): WrittenEvent => ({ ...release, id: `p${String(n)}`, name: `Sent ${String(n)}`, day: "2090-01-01", by_program: true }));
-  open("/dashboards/d1", { [drawn]: () => Response.json({ ...list, events: [...flood, release], questions: [] }) });
+  open("/dashboards/d1", { [drawn]: () => Response.json({ ...list, events: [...flood, { ...release, id: "p", name: "Of another program", author: { id: "x9", name: "Quiet" }, by_program: true }, release], questions: [] }) });
   fireEvent.click(await screen.findByRole("button", { name: /^Share/ }));
   fireEvent.click(await screen.findByLabelText("Visitors may see events"));
   const shown = within(screen.getByRole("list", { name: "Events that visitors see" })).getAllByRole("listitem");
   expect(shown).toHaveLength(200);
   expect(shown[0]?.textContent).toContain("Release");
+  expect(shown[2]?.textContent).toContain("Of another program");
+  expect(screen.getByText(/first those that people wrote, then the latest of each program\.$/)).toBeDefined();
 });
 
 it("shows visitors nothing unless somebody chooses it, and names what they will see", async () => {
