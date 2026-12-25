@@ -23,6 +23,8 @@ func (v rdVisualization) convert(q *foundQuestion) {
 		v.convertCounter(q)
 	case "PIVOT":
 		v.convertPivot(q)
+	case "CHOROPLETH":
+		v.convertRegions(q)
 	case "FUNNEL":
 		v.convertFunnel(q)
 	case "MAP":
@@ -37,6 +39,9 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 	kinds := map[string]questions.ChartType{"line": questions.Line, "column": questions.Bar, "area": questions.Area, "pie": questions.Pie, "scatter": questions.Scatter, "bubble": questions.Scatter}
 	name := o.text("globalSeriesType")
 	kind, ok := kinds[name]
+	if name == "box" {
+		kind, ok = questions.Boxplot, true
+	}
 	if !ok {
 		q.asTable(fmt.Sprintf("Plotgres has no chart of the kind %q. It is a table here.", cut(name, 40)), chooseChart)
 		return
@@ -57,6 +62,12 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 	}
 	if x == "" || len(values) == 0 {
 		q.asTable("It is not known which columns the chart shows. It is a table here.", chooseChart)
+		return
+	}
+	if kind == questions.Boxplot {
+		if q.boxes(x, values[0]); group != "" || len(values) > 1 {
+			q.approximate("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.", "")
+		}
 		return
 	}
 	series := o.under("seriesOptions")
@@ -203,6 +214,20 @@ func (v rdVisualization) convertTable(q *foundQuestion) {
 		q.addColumn(next)
 	}
 	q.noteRenamed(names, "")
+}
+
+func (v rdVisualization) convertRegions(q *foundQuestion) {
+	o := v.Options
+	place, value := cmp.Or(o.text("countryCodeColumn"), o.text("keyColumn")), o.text("valueColumn") // The first is the older name, and counts more.
+	if place == "" || value == "" {
+		q.asTable("It is not known which columns the map shows. It is a table here.", chooseChart)
+		return
+	}
+	if kind := o.text("mapType"); kind != "" && kind != "countries" {
+		q.asTable(noRegions, chooseChart)
+		return
+	}
+	q.regions(place, value)
 }
 
 func (v rdVisualization) convertFunnel(q *foundQuestion) {

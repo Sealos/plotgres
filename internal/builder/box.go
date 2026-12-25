@@ -85,15 +85,25 @@ func (b *compiler) box(query *Query, from []string) (*Query, error) {
 	} else {
 		query.joined = strings.Join(from, line)
 	}
-	named := ""
 	if len(d.Columns) > 0 {
 		query.Columns = []string{name}
-		named = "\n  part AS " + quoteIdentifier(name) + ","
 	}
 	query.Columns = append(query.Columns, BoxColumns()...)
-	// The groups have numbers, because "=" can be another one than that of the groups, as for a citext whose schema is not in
-	// the search_path. NaN is above infinity.
-	query.end = strings.ReplaceAll(fmt.Sprintf(`
+	query.end = strings.ReplaceAll(boxSteps(name), "\n", outer)
+	b.describeBox(query, group)
+	return query, nil
+}
+
+// boxSteps is the SQL after the rows with their part and their value. Without a name, there is no column for the part.
+//
+// The parts have numbers, because "=" can be another one than that of the groups, as for a citext whose schema is not in the
+// search_path. NaN is above infinity.
+func boxSteps(name string) string {
+	named := ""
+	if name != "" {
+		named = "\n  part AS " + quoteIdentifier(name) + ","
+	}
+	return fmt.Sprintf(`
 ), parts AS (
   SELECT part, value, dense_rank() OVER (ORDER BY part) AS box
   FROM numbers
@@ -126,9 +136,13 @@ SELECT%s
   value_count
 FROM parts JOIN boxes USING (box) LEFT JOIN outside USING (box)
 GROUP BY box, part, q1, median, q3, least, most, outliers, outlier_count, value_count
-ORDER BY box`, maxOutliers, named), "\n", outer)
-	b.describeBox(query, group)
-	return query, nil
+ORDER BY box`, maxOutliers, named)
+}
+
+// BoxSQL is the SQL of a Box for the rows of another query, which returns the numbers and what names their boxes. It is for
+// questions in SQL that come from elsewhere. The query must have nothing after its end, not even a semicolon.
+func BoxSQL(query, group, value string) string {
+	return "WITH numbers AS (\n  SELECT " + quoteIdentifier(group) + " AS part, (" + quoteIdentifier(value) + ")::double precision AS value\n  FROM (\n" + query + "\n) AS result" + boxSteps(group)
 }
 
 // describeBox is describe for a box.

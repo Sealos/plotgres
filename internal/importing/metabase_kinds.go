@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/Sealos/plotgres/internal/builder"
+	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 )
 
@@ -135,4 +137,67 @@ func (c *mbCard) convertProgress(q *foundQuestion) {
 		text = "It is a bar that fills up to a goal in Metabase, whose goal is missing or comes from another question. It is a gauge without a goal here."
 	}
 	q.approximate(text, "")
+}
+
+func (c *mbCard) convertRegions(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := c.guess()
+	place, value := s.first("map.dimension", dimensions), s.first("map.metric", metrics)
+	if place == "" || value == "" {
+		q.asTable("It is not known which columns the map shows. It is a table here.", chooseChart)
+		return
+	}
+	if region := s.text("map.region"); region != "world_countries" {
+		q.asTable(noRegions, chooseChart)
+		return
+	}
+	q.regions(place, value)
+	c.convertNumbers(q, value)
+}
+
+const noRegions = "It is a map of states or of other regions, and Plotgres has only countries. It is a table here."
+
+// regions is a map of countries. Both products add up the rows of a country, or have one for each.
+func (q *foundQuestion) regions(place, value string) {
+	v := chart(questions.Regions)
+	v.XColumn, v.Series, v.Combine = &place, []questions.Series{{Column: value}}, "sum"
+	q.Visualization = v
+}
+
+func (c *mbCard) convertBoxes(q *foundQuestion) {
+	s := c.Settings
+	dimensions, metrics := s.texts("graph.dimensions"), s.texts("graph.metrics")
+	if len(dimensions) == 0 || len(metrics) == 0 {
+		dimensions, metrics = c.guess()
+	}
+	if len(dimensions) == 0 || len(metrics) == 0 {
+		q.asTable("It is not known which columns the box plot shows. It is a table here.", chooseChart)
+		return
+	}
+	q.boxes(dimensions[0], metrics[0])
+	c.convertNumbers(q, metrics[0])
+	if len(dimensions) > 1 || len(metrics) > 1 {
+		q.approximate("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.", "")
+	}
+	if s.text("boxplot.whisker_type") == "min-max" {
+		q.approximate("The ends of its whiskers are the lowest and the highest value in Metabase. Here, what is far from the box is an outlier.", "")
+	}
+}
+
+// boxes is a box plot of the rows that the SQL returns. workOutBoxes has to follow once the SQL is there.
+func (q *foundQuestion) boxes(group, value string) {
+	v := chart(questions.Boxplot)
+	v.XColumn, v.Series = &group, []questions.Series{{Column: value}}
+	q.Visualization = v
+	q.approximate("Its browser works out the boxes from all rows there. Here PostgreSQL works out the quartiles, in SQL around that of the question. What else the chart shows, such as the average, is left out.", "Compare the boxes with those from before.")
+}
+
+// workOutBoxes puts the SQL for the quartiles around that of a box plot. Until then its only series is the number.
+func (q *foundQuestion) workOutBoxes() {
+	v := &q.Visualization
+	if v.Type != questions.Boxplot || v.XColumn == nil || len(v.Series) == 0 {
+		return
+	}
+	q.SQL = builder.BoxSQL(parameters.WithoutEnd(q.SQL), *v.XColumn, v.Series[0].Column)
+	v.Series, v.Columns = []questions.Series{}, []questions.Column{} // The table beside it has other columns now.
 }

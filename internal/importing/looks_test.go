@@ -28,6 +28,7 @@ func drawn(t *testing.T, convert func(q *foundQuestion)) *foundQuestion {
 	q := &foundQuestion{SQL: "SELECT 1"}
 	q.Name = "Chart"
 	convert(q)
+	q.workOutBoxes()
 	before := hashOf(q.Visualization)
 	if err := q.draft().Check(); err != nil {
 		t.Errorf("Plotgres does not accept %+v: %v", q.Visualization, err)
@@ -220,7 +221,7 @@ func TestMaps(t *testing.T) {
 		t.Errorf("the map is %+v", heat.Visualization)
 	}
 	regions := metabaseChart(t, "map", `{"map.type": "region", "map.region": "world_countries", "map.dimension": "country", "map.metric": "n"}`, "country", "n")
-	if regions.says(t, "map of regions"); regions.Visualization.Type != questions.Table {
+	if regions.Visualization.Type != questions.Regions {
 		t.Errorf("it is %+v", regions.Visualization)
 	}
 	if v := redashChart(t, "MAP", `{"lonColName": "x", "classify": "kind"}`).Visualization; *v.LatitudeColumn != "lat" || *v.LongitudeColumn != "x" || *v.GroupColumn != "kind" {

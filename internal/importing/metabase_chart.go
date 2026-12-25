@@ -99,6 +99,8 @@ func (c *mbCard) draw(q *foundQuestion) {
 		c.convertFunnel(q)
 	case "gauge":
 		c.convertGauge(q)
+	case "boxplot":
+		c.convertBoxes(q)
 	case "progress":
 		c.convertProgress(q)
 	case "pivot":
@@ -554,7 +556,7 @@ func (c *mbCard) shade(q *foundQuestion) {
 	}
 }
 
-// convertMap takes over a map of points. Plotgres knows no regions by their names.
+// convertMap takes over a map of points, or of countries.
 func (c *mbCard) convertMap(q *foundQuestion) {
 	s := c.Settings
 	latitude, longitude, kind := s.text("map.latitude_column"), s.text("map.longitude_column"), s.text("map.type")
@@ -566,8 +568,12 @@ func (c *mbCard) convertMap(q *foundQuestion) {
 			longitude = column.Name
 		}
 	}
-	if kind == "region" || latitude == "" || longitude == "" {
-		q.asTable("It is a map of regions, or it is not known which columns have its places. It is a table here.", "For a map, let the SQL return the places, as a latitude and a longitude or from PostGIS.")
+	if kind == "region" {
+		c.convertRegions(q)
+		return
+	}
+	if latitude == "" || longitude == "" {
+		q.asTable("It is not known which columns have the places of its map. It is a table here.", "For a map, let the SQL return the places, as a latitude and a longitude or from PostGIS, or the countries.")
 		return
 	}
 	v := chart(questions.Map)

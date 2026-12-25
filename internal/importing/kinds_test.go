@@ -1,6 +1,7 @@
 package importing
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Sealos/plotgres/internal/questions"
@@ -58,15 +59,61 @@ func TestGauges(t *testing.T) {
 	metabaseChart(t, "progress", `{"progress.goal": {"type": "card", "id": 5}}`, "revenue").says(t, "without a goal")
 }
 
-// Whatever an import makes has to be something that Plotgres takes.
-func TestImportedKindsCanBeSaved(t *testing.T) {
-	for _, q := range []*foundQuestion{
-		metabaseChart(t, "gauge", `{"gauge.segments": [{"min": 5, "max": 5}, {"min": 1, "max": 2}, {"min": 1, "max": 4}]}`, "n"),
-		metabaseChart(t, "progress", `{"progress.goal": -4}`, "n"),
-		metabaseChart(t, "funnel", `{}`, "stage", "n"),
-	} {
-		if err := q.Visualization.Check(); err != nil {
-			t.Errorf("%+v: %v", q.Visualization, err)
+// What Plotgres would refuse is left out, which drawn checks.
+func TestGaugesThatDoNotFit(t *testing.T) {
+	metabaseChart(t, "gauge", `{"gauge.segments": [{"min": 5, "max": 5}, {"min": 1, "max": 2}, {"min": 1, "max": 4}]}`, "n")
+	metabaseChart(t, "progress", `{"progress.goal": -4}`, "n")
+	metabaseChart(t, "funnel", `{}`, "stage", "n")
+}
+
+func TestBoxPlots(t *testing.T) {
+	q := metabaseChart(t, "boxplot", `{"graph.dimensions": ["shop", "kind"], "graph.metrics": ["total", "costs"], "boxplot.whisker_type": "min-max"}`, "shop", "kind", "total", "costs")
+	if v := q.Visualization; lines(v) != "boxplot" || *v.XColumn != "shop" {
+		t.Errorf("the boxes are %+v", v)
+	}
+	q.says(t, "one number")
+	q.says(t, "ends of its whiskers")
+	contains(t, q.SQL, `SELECT shop AS part, (total)::double precision AS value`)
+	contains(t, q.SQL, "FROM (\nSELECT 1\n) AS result")
+	contains(t, q.SQL, `part AS shop`)
+
+	plotly := redashChart(t, "CHART", `{"globalSeriesType": "box", "columnMapping": {"shop": "x", "to\"tal": "y"}}`)
+	if v := plotly.Visualization; lines(v) != "boxplot" || *v.XColumn != "shop" {
+		t.Errorf("the boxes are %+v", v)
+	}
+	plotly.says(t, "PostgreSQL works out")
+	contains(t, plotly.SQL, `("to""tal")::double precision`)
+	if unknown := redashChart(t, "CHART", `{"globalSeriesType": "box", "columnMapping": {"shop": "x"}}`); unknown.Visualization.Type != questions.Table {
+		t.Errorf("it is %+v", unknown.Visualization)
+	}
+}
+
+// The SQL of somebody can end in many ways.
+func TestBoxesOfAnySQL(t *testing.T) {
+	x := "shop"
+	for _, sql := range []string{"SELECT 1", "SELECT 1;", "SELECT 1 -- all", "SELECT 1; -- all\n", "WITH a AS (SELECT 1) SELECT * FROM a ;"} {
+		q := &foundQuestion{SQL: sql, Visualization: questions.Visualization{Type: questions.Boxplot, XColumn: &x, Series: []questions.Series{{Column: "n"}}}}
+		if q.workOutBoxes(); strings.Contains(q.SQL, ";") || !strings.Contains(q.SQL, "\n) AS result") {
+			t.Errorf("%q becomes\n%s", sql, q.SQL)
 		}
 	}
+}
+
+func TestRegions(t *testing.T) {
+	world := metabaseChart(t, "map", `{"map.type": "region", "map.region": "world_countries", "map.dimension": "country", "map.metric": "n"}`, "country", "n")
+	if v := world.Visualization; lines(v) != "regions, n" || *v.XColumn != "country" || v.Combine != "sum" || len(world.Notes) > 0 {
+		t.Errorf("the map is %+v, %+v", v, world.Notes)
+	}
+	states := metabaseChart(t, "map", `{"map.type": "region", "map.region": "us_states", "map.dimension": "state", "map.metric": "n"}`, "state", "n")
+	if states.says(t, "Plotgres has only countries"); states.Visualization.Type != questions.Table {
+		t.Errorf("the map is %+v", states.Visualization)
+	}
+	countries := redashChart(t, "CHOROPLETH", `{"mapType": "countries", "keyColumn": "code", "targetField": "iso_a3", "valueColumn": "total"}`)
+	if v := countries.Visualization; lines(v) != "regions, total" || *v.XColumn != "code" || len(countries.Notes) > 0 {
+		t.Errorf("the map is %+v, %+v", v, countries.Notes)
+	}
+	if v := redashChart(t, "CHOROPLETH", `{"countryCodeColumn": "old", "valueColumn": "total"}`).Visualization; *v.XColumn != "old" {
+		t.Errorf("the map is %+v", v)
+	}
+	redashChart(t, "CHOROPLETH", `{"mapType": "usa", "keyColumn": "code", "valueColumn": "total"}`).says(t, "Plotgres has only countries")
 }
