@@ -31,6 +31,7 @@ export function withPlaces<Item extends Placed>(
 /**
  * Moves everything up as far as it goes, in reading order, as react-grid-layout does
  * while someone drags. `rank` decides between items that start in the same row.
+ * compact in internal/dashboards/arrange.go does the same for programs.
  */
 export function arrange<Item extends Placed>(items: readonly Item[], rank: (item: Item) => number = () => 0): readonly Item[] {
   const inOrder = [...items].sort((a, b) => a.place.y - b.place.y || rank(a) - rank(b) || a.place.x - b.place.x);

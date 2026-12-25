@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import { rangeToText } from "./clipboard";
+import formulaCases from "./formulaCases.json";
 import { ResultBuilder } from "./resultSet";
 
 const builder = new ResultBuilder([
@@ -26,13 +27,12 @@ it("copies one cell exactly, quoted only if it would spread over several cells",
   expect(copied("a\rb")).toBe('"a\rb"');
 });
 
-it("leaves text alone that is only a signed number", () => {
-  const texts = ["-5", "+12.5", "1e-3", "-1.5E+3", "-.5", "-1+1", "-5\n", "+", "-1e", "--1"];
-  const many = new ResultBuilder([{ name: "a", type: "text" }]);
-  many.append(texts.map((text) => [text]));
-  expect(rangeToText(many.snapshot(), { top: 0, bottom: texts.length - 1, left: 0, right: 0 })).toBe(
-    "-5\n+12.5\n1e-3\n-1.5E+3\n-.5\n'-1+1\n\"'-5\n\"\n'+\n'-1e\n'--1",
-  );
+// The server is tested with the same cases, for exports.
+it.each(formulaCases)("makes plain text of a formula, and of nothing else: $value", ({ value, formula }) => {
+  const one = new ResultBuilder([{ name: "a", type: "text" }]);
+  one.append([[value]]);
+  const copied = rangeToText(one.snapshot(), { top: 0, bottom: 0, left: 0, right: 0 });
+  expect(copied.replace(/^"([^]*)"$/, "$1")).toBe(formula ? `'${value}` : value);
 });
 
 it("copies a range so that a spreadsheet keeps its cells apart", () => {

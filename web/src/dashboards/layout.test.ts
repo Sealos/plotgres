@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import cases from "./arrangeCases.json";
 import { arrange, type Direction, freePlace, moveStep, type Placed } from "./layout";
 
 /** "a 0 0 6 4" is the item a at column 0, row 0, 6 wide and 4 high. */
@@ -13,12 +14,11 @@ const print = (items: readonly Placed[]) =>
   items.map(({ key, place: { x, y, width, height } }) => [key, x, y, width, height].join(" "));
 
 describe("arrange", () => {
-  it("closes gaps, but does not move an item through another", () => {
-    expect(print(arrange(parse("a 0 2 6 4", "b 0 9 12 2", "c 6 20 6 1")))).toEqual(["a 0 0 6 4", "b 0 4 12 2", "c 6 6 6 1"]);
-  });
-
-  it("separates items that overlap", () => {
-    expect(print(arrange(parse("a 0 0 6 4", "b 3 0 6 4")))).toEqual(["a 0 0 6 4", "b 3 4 6 4"]);
+  // The server is tested with the same cases.
+  it.each(cases)("$name", ({ cards, first, arranged }) => {
+    const named = (places: readonly string[]) => places.map((place, index) => `${String(index)} ${place}`);
+    const items = parse(...named(cards));
+    expect(print(arrange(items, ({ key }) => (key === String(first) ? 0 : 1)))).toEqual(named(arranged));
   });
 
   it("returns the same array if nothing moves", () => {

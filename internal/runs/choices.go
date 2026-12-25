@@ -370,7 +370,7 @@ func (l *list) find(search string) (found []parameters.Choice, more bool, err er
 }
 
 // distance is 0 for the value itself, 1 for its label, 2 for either of them in another case, and otherwise 3. The
-// field in web/src/editor/ListField.tsx sorts in the same way.
+// function distance in web/src/sql/choices.ts does the same.
 func distance(c parameters.Choice, search string) int {
 	switch {
 	case c.Value == search:

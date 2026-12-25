@@ -1,0 +1,9 @@
+[
+  {"value": "nl", "label": "Netherlands", "typed": "nl", "distance": 0},
+  {"value": "nl", "label": "Netherlands", "typed": "Netherlands", "distance": 1},
+  {"value": "nl", "label": "Netherlands", "typed": "NL", "distance": 2},
+  {"value": "nl", "label": "Netherlands", "typed": "netherlands", "distance": 2},
+  {"value": "nl", "label": "Netherlands", "typed": "n", "distance": 3},
+  {"value": "a", "label": "b", "typed": "B", "distance": 2},
+  {"value": "a", "label": "a", "typed": "a", "distance": 0}
+]
