@@ -429,6 +429,29 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/reports/{id}/pause":  {make: onReport("/pause", nil)},
 	"POST /api/reports/{id}/resume": {make: onReport("/resume", nil)},
 
+	"POST /api/events": {make: func(*lateScene, *person) request {
+		return request{"/api/events", object{"name": rand.Text(), "day": "2026-03-12"}}
+	}},
+	"PUT /api/events/{id}": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/events/" + l.admin.event("Release", library.Top), object{"name": rand.Text(), "day": "2026-03-13"}}
+	}},
+	"DELETE /api/events/{id}": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/events/" + l.admin.event("Release", library.Top), nil}
+	}},
+	"POST /api/event-questions": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		return request{"/api/event-questions", object{"question_id": l.question(l.connection, releases), "time_column": "day", "name_column": "name"}}
+	}},
+	"PUT /api/event-questions/{id}": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		id := l.question(l.connection, releases)
+		return request{"/api/event-questions/" + l.admin.eventQuestion(id, library.Top), object{"question_id": id, "time_column": "name", "name_column": "name"}}
+	}},
+	"DELETE /api/event-questions/{id}": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		return request{"/api/event-questions/" + l.admin.eventQuestion(l.question(l.connection, releases), library.Top), nil}
+	}},
+	"POST /api/event-questions/{id}/run": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
+		return request{"/api/event-questions/" + l.admin.eventQuestion(l.question(l.connection, releases), library.Top) + "/run", object{}}
+	}},
+
 	"POST /api/folders":         {make: func(*lateScene, *person) request { return request{"/api/folders", object{"name": rand.Text()}} }},
 	"PATCH /api/folders/{id}":   {make: func(l *lateScene, who *person) request { return onFolder(object{"name": rand.Text()})(l, who) }},
 	"DELETE /api/folders/{id}":  {make: onFolder(nil)},

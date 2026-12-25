@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strconv"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/email"
+	"github.com/Sealos/plotgres/internal/events"
 	"github.com/Sealos/plotgres/internal/foreign"
 	"github.com/Sealos/plotgres/internal/groups"
 	"github.com/Sealos/plotgres/internal/importing"
@@ -77,6 +79,7 @@ type modules struct {
 	outbox         *delivery.Outbox
 	jobs           *jobs.Service
 	alerts         *alerts.Service
+	events         *events.Service
 	reports        *reports.Service
 	sharing        *sharing.Service
 	tokens         *tokens.Service
@@ -135,6 +138,21 @@ func (kept) WatchQuestion(ctx context.Context, tx pgx.Tx, user server.User, ques
 
 func (k kept) ConnectionChanged(ctx context.Context, tx pgx.Tx, connectionID string) error {
 	return errors.Join(k.Service.ConnectionChanged(ctx, tx, connectionID), alerts.ConnectionChanged(ctx, tx, connectionID), reports.ConnectionChanged(ctx, tx, connectionID))
+}
+
+// eventRows runs a question whose rows are events, as somebody who looks at a chart.
+func eventRows(s *runs.Service) func(*http.Request, string, int) (events.Rows, error) {
+	return func(r *http.Request, questionID string, most int) (events.Rows, error) {
+		// A name is cut later, so this only keeps the memory small.
+		c, err := s.Collect(r, runs.Ask{QuestionID: questionID}, runs.CollectLimits{Rows: most, Bytes: bytesPerMegabyte, Value: 4000})
+		if failed := new(runs.CollectError); errors.As(err, &failed) {
+			return events.Rows{}, &server.APIError{Status: http.StatusUnprocessableEntity, Code: failed.Code, Message: failed.Message}
+		}
+		if err != nil {
+			return events.Rows{}, err
+		}
+		return events.Rows{Names: c.Names, Types: c.Types, Values: c.Rows, More: c.CutRows}, nil
+	}
 }
 
 func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (*modules, error) {
@@ -212,6 +230,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)
+	m.events = events.New(db, logger, authentication.Recheck, eventRows(m.runs))
 	m.alerts = alerts.New(db, logger, authentication.Recheck, keys, outbox, m.runs, cfg.PublicOrigin, cfg.AlertsPerUser)
 	m.reports = reports.New(db, logger, authentication.Recheck, keys, outbox, m.runs, calendars, cfg.PublicOrigin, cfg.ReportsPerUser)
 	proof := access.NewProof(authentication.ConfirmPassword, !cfg.SignIn.PasswordsOff)
@@ -229,7 +248,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(),
+	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(), m.events.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
 		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }

@@ -54,12 +54,14 @@ func (s *Service) Routes() []server.Route {
 
 // Summary is a dashboard in the list.
 type Summary struct {
-	ID             string          `json:"id"`
-	Name           string          `json:"name"`
-	Description    string          `json:"description"`
-	RefreshSeconds *int            `json:"refresh_seconds"`
-	Version        int             `json:"version"`
-	CreatedBy      questions.Named `json:"created_by"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	RefreshSeconds *int   `json:"refresh_seconds"`
+	// HideEvents leaves out the events on all of its charts.
+	HideEvents bool            `json:"hide_events"`
+	Version    int             `json:"version"`
+	CreatedBy  questions.Named `json:"created_by"`
 	// FolderID is library.Personal if only the owner and administrators may know about the dashboard.
 	FolderID  string          `json:"folder_id"`
 	Owner     questions.Named `json:"owner"`
@@ -90,7 +92,7 @@ type body struct {
 // who asks. What is in the archive is never there.
 func selectSummaries(ctx context.Context, db access.DB, condition string, args ...any) ([]Summary, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT d.id, d.name, d.description, d.refresh_seconds, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, d.updated_with_token, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`,
+		SELECT d.id, d.name, d.description, d.refresh_seconds, d.hide_events, d.version, u.id, u.name, `+library.FolderOf("d")+`, o.id, o.name, `+library.TagsOf(library.Dashboard, "d.id")+`, d.created_at, d.updated_at, e.id, e.name, d.updated_with_token, `+library.FavouriteOf(library.Dashboard, "d.id", "$1")+`,
 			EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id IS NOT NULL)
 		FROM plotgres.dashboards d JOIN plotgres.users u ON u.id = d.created_by
 		JOIN plotgres.users o ON o.id = `+library.OwnerOf("d")+`
@@ -99,7 +101,7 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 		ORDER BY lower(d.name), d.id`, args...)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Summary, err error) {
 		var editorID, editorName *string
-		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.UpdatedWithToken, &d.Favourite, &d.HasQuestions)
+		err = row.Scan(&d.ID, &d.Name, &d.Description, &d.RefreshSeconds, &d.HideEvents, &d.Version, &d.CreatedBy.ID, &d.CreatedBy.Name, &d.FolderID, &d.Owner.ID, &d.Owner.Name, &d.Tags, &d.CreatedAt, &d.UpdatedAt, &editorID, &editorName, &d.UpdatedWithToken, &d.Favourite, &d.HasQuestions)
 		d.UpdatedBy = questions.NamedOrNil(editorID, editorName)
 		return d, err
 	})
@@ -190,6 +192,7 @@ type input struct {
 	Name           string `json:"name"`
 	Description    string `json:"description"`
 	RefreshSeconds *int   `json:"refresh_seconds"`
+	HideEvents     bool   `json:"hide_events"`
 	// Filters stay as they are if they are left out.
 	Filters *[]filter `json:"filters"`
 	// KnownFilters are the IDs of those that the editor had seen. Without it, none is removed.
@@ -263,8 +266,8 @@ func insert(ctx context.Context, tx pgx.Tx, in *input) (id string, err error) {
 		return "", err
 	}
 	err = tx.QueryRow(ctx, `
-		INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by, owner_id, updated_with_token) VALUES ($1, $2, $3, $4, $5, $5, $6) RETURNING id`,
-		in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID, server.CurrentToken(ctx) != nil).Scan(&id)
+		INSERT INTO plotgres.dashboards (name, description, refresh_seconds, folder_id, created_by, owner_id, updated_with_token, hide_events) VALUES ($1, $2, $3, $4, $5, $5, $6, $7) RETURNING id`,
+		in.Name, in.Description, in.RefreshSeconds, folderID, server.CurrentUser(ctx).ID, server.CurrentToken(ctx) != nil, in.HideEvents).Scan(&id)
 	return id, err
 }
 
@@ -288,8 +291,8 @@ func (s *Service) replace(ctx context.Context, tx pgx.Tx, id string, in *input) 
 	}
 	_, err := tx.Exec(ctx, `
 		UPDATE plotgres.dashboards
-		SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5, updated_with_token = $6, restored_from = $7
-		WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil, in.restores)
+		SET name = $2, description = $3, refresh_seconds = $4, version = version + 1, updated_at = now(), updated_by = $5, updated_with_token = $6, restored_from = $7, hide_events = $8
+		WHERE id = $1`, id, in.Name, in.Description, in.RefreshSeconds, server.CurrentUser(ctx).PersonID(), server.CurrentToken(ctx) != nil, in.restores, in.HideEvents)
 	return err
 }
 

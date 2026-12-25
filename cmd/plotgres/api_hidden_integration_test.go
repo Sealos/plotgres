@@ -91,6 +91,18 @@ var quietRoutes = map[string]quiet{
 	"DELETE /api/folders/{id}": {not: onlyFolders},
 	"GET /api/folders":         {lists: []string{"/api/folders"}},
 
+	"GET /api/events":         {lists: []string{"/api/events", "/api/events?folder=" + library.Top, "/api/events?folder=personal"}, own: []string{"/api/events"}},
+	"POST /api/events":        {not: "It answers with what was sent."},
+	"PUT /api/events/{id}":    {hidden: one("event", "/api/events/ID", object{"name": "New", "day": "2026-03-12"})},
+	"DELETE /api/events/{id}": {hidden: one("event", "/api/events/ID", nil)},
+	"POST /api/event-questions": {hidden: []naming{
+		{"question", "/api/event-questions", object{"question_id": "ID", "time_column": "a", "name_column": "b"}},
+		{"question", "/api/event-questions", object{"question_id": "ID", "time_column": "a", "name_column": "b", "folder_id": library.Personal}},
+	}},
+	"PUT /api/event-questions/{id}":      {hidden: one("eventQuestion", "/api/event-questions/ID", object{"question_id": "{shared}", "time_column": "a", "name_column": "b"})},
+	"DELETE /api/event-questions/{id}":   {hidden: one("eventQuestion", "/api/event-questions/ID", nil)},
+	"POST /api/event-questions/{id}/run": {hidden: one("eventQuestion", "/api/event-questions/ID/run", object{})},
+
 	"GET /api/questions":         {lists: []string{"/api/questions"}},
 	"POST /api/questions":        {not: "It answers with what was sent. A question that it reads is in TestHiddenSources. That it says nothing about tags that only hidden items have is in TestTagsThatWereRenamedMeanwhile."},
 	"GET /api/questions/{id}":    {hidden: one("question", "/api/questions/ID", nil)},
@@ -248,7 +260,7 @@ type secrets map[string][]string
 // makeSecrets creates everything that can be private, some of it in the archive.
 func (p *person) makeSecrets(connection string) secrets {
 	p.a.t.Helper()
-	made := secrets{}
+	made := secrets{"event": {p.event("Zebra event", library.Personal), p.event("Zebra day", library.Personal)}}
 	list := object{"from": "values", "values": []object{{"value": "zebra"}}}
 	for _, archived := range []bool{false, true} {
 		question := p.send("POST", "/api/questions", questionOn(connection, "SELECT 1 AS stripes [[ WHERE {{city}} <> '' ]]", "name", "Zebra question", "description", "About a zebra",
@@ -264,6 +276,9 @@ func (p *person) makeSecrets(connection string) secrets {
 		for kind, id := range map[string]string{"question": question, "dashboard": dashboard, "link": link, "card": cardsOf(saved)[0]["id"].(string),
 			"filter": filtersOf(saved)[0]["id"].(string),
 			"alert":  p.alert(question, with(returnsRows, "name", "Zebra alert", "destinations", to("owner@example.com"))),
+			// Everybody could see it, if they could see its question.
+			"eventQuestion": scan[string](p.a.t, p.a.metadata, `INSERT INTO plotgres.event_questions (question_id, folder_id, owner_id, time_column, name_column)
+				VALUES ($1, $2, $3, 'stripes', 'stripes') RETURNING id::text`, question, library.Top, p.id),
 			"report": p.report(dashboard, weekly("name", "Zebra report", "destinations", to("owner@example.com"))),
 			"execution": scan[string](p.a.t, p.a.metadata, `INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, kind, sql, status)
 				VALUES (gen_random_uuid(), $1, $2, $3, 'sql', 'SELECT 1', 'running') RETURNING id::text`, p.id, connection, question),
@@ -390,7 +405,7 @@ func TestPrivateItemsAreHidden(t *testing.T) {
 			for of, who := range senders(name) {
 				for i, id := range private[r.kind] {
 					send := func(id string) string {
-						fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id, "{dashboard}", private["dashboard"][i], "{card}", private["card"][i], "{filter}", private["filter"][i], "ID", id)
+						fill := strings.NewReplacer("{connection}", connection, "{colleague}", colleague.id, "{shared}", shared, "{dashboard}", private["dashboard"][i], "{card}", private["card"][i], "{filter}", private["filter"][i], "ID", id)
 						got := who.send(method, fill.Replace(r.path), json.RawMessage(fill.Replace(string(encoded))))
 						if zebra.MatchString(got.body) {
 							t.Errorf("%s names what is private: %s", name, got.body)

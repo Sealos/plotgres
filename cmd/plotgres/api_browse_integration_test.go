@@ -786,6 +786,7 @@ var compressedChanges = []string{
 	"POST /api/connections/{id}/builder/run", "POST /api/connections/{id}/builder/export",
 	"POST /api/questions/{id}/run", "POST /api/questions/{id}/export", "POST /api/questions/{id}/parameters/{name}/choices",
 	"POST /api/dashboards/{id}/cards/{card_id}/run", "POST /api/dashboards/{id}/filters/{filter_id}/choices", "POST /api/choices",
+	"POST /api/event-questions/{id}/run",
 	"POST /api/public/cards/{key}/run", "POST /api/public/filters/{name}/choices",
 	"POST /api/embed/cards/{key}/run", "POST /api/embed/filters/{name}/choices",
 	"POST /api/v1/connections/{id}/run", "POST /api/v1/questions/{id}/run", "POST /api/v1/dashboards/{id}/cards/{card_id}/run",

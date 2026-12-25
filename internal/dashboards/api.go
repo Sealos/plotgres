@@ -245,7 +245,7 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (View, error) {
 		if err != nil {
 			return "", err
 		}
-		*in = input{Name: before.Name, Description: before.Description, RefreshSeconds: before.RefreshSeconds, Tags: e.Tags}
+		*in = input{Name: before.Name, Description: before.Description, RefreshSeconds: before.RefreshSeconds, HideEvents: before.HideEvents, Tags: e.Tags}
 		if err := e.apply(ctx, tx, in, before); err != nil {
 			return "", err
 		}

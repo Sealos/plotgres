@@ -275,7 +275,8 @@ func (s *Service) deleteFolder(w http.ResponseWriter, r *http.Request) {
 			if contents == "" {
 				var filled bool
 				err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.folders WHERE parent_id = $1)
-					OR EXISTS (SELECT FROM plotgres.questions WHERE folder_id = $1) OR EXISTS (SELECT FROM plotgres.dashboards WHERE folder_id = $1)`, id).Scan(&filled)
+					OR EXISTS (SELECT FROM plotgres.questions WHERE folder_id = $1) OR EXISTS (SELECT FROM plotgres.dashboards WHERE folder_id = $1)
+					OR EXISTS (SELECT FROM plotgres.chart_events WHERE folder_id = $1) OR EXISTS (SELECT FROM plotgres.event_questions WHERE folder_id = $1)`, id).Scan(&filled)
 				if err != nil {
 					return fmt.Errorf("look into a folder: %w", err)
 				}
@@ -291,6 +292,9 @@ func (s *Service) deleteFolder(w http.ResponseWriter, r *http.Request) {
 			for _, sql := range []string{
 				"UPDATE plotgres.dashboards SET folder_id = $2 WHERE folder_id = $1",
 				"UPDATE plotgres.questions SET folder_id = $2 WHERE folder_id = $1",
+				// Events have no archive, so they always move.
+				"UPDATE plotgres.chart_events SET folder_id = $2 WHERE folder_id = $1",
+				"UPDATE plotgres.event_questions SET folder_id = $2 WHERE folder_id = $1",
 				// A folder inside can have the same name as the one that is deleted.
 				"UPDATE plotgres.folders SET name = id::text WHERE id = $1 AND $2::uuid IS NOT NULL",
 				"UPDATE plotgres.folders SET parent_id = $2 WHERE parent_id = $1",
@@ -361,6 +365,7 @@ func (s *Service) archiveContents(ctx context.Context, tx pgx.Tx, folders tree, 
 	for _, folderID := range inside { // The deepest first.
 		for _, sql := range []string{
 			"UPDATE plotgres.dashboards SET folder_id = $2 WHERE folder_id = $1", "UPDATE plotgres.questions SET folder_id = $2 WHERE folder_id = $1",
+			"UPDATE plotgres.chart_events SET folder_id = $2 WHERE folder_id = $1", "UPDATE plotgres.event_questions SET folder_id = $2 WHERE folder_id = $1",
 			"DELETE FROM plotgres.folders WHERE id = $1 AND $2::uuid IS NOT NULL",
 		} {
 			if _, err := tx.Exec(ctx, sql, folderID, id); err != nil {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/events"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
@@ -31,6 +33,8 @@ type embed struct {
 	Filters []embedFilter `json:"filters"`
 	// LeftOut are the cards that nobody gets.
 	LeftOut []dashboards.Unfiltered `json:"left_out"`
+	// Events are those that visitors see on charts over time.
+	Events []events.Shown `json:"events"`
 	// Removable is whether the person who asks may stop it.
 	Removable bool `json:"removable"`
 
@@ -104,7 +108,11 @@ func readDashboardEmbed(ctx context.Context, tx pgx.Tx, dashboardID string) (*em
 	if err != nil {
 		return nil, fmt.Errorf("find the filters of an embed: %w", err)
 	}
-	return e, nil
+	chosen, err := events.Embeds.Of(ctx, tx, e.ID)
+	if e.Events = chosen[e.ID]; e.Events == nil {
+		e.Events = []events.Shown{}
+	}
+	return e, err
 }
 
 func (s *Service) readDashboardEmbedding(ctx context.Context, tx pgx.Tx, dashboardID string) (now dashboardEmbedding, err error) {
@@ -200,6 +208,8 @@ type embedInput struct {
 	// Signed and Open are identifiers of filters.
 	Signed []string `json:"signed"`
 	Open   []string `json:"open"`
+	// EventIDs are the events that visitors see. There are none if it is left out.
+	EventIDs []string `json:"event_ids"`
 }
 
 // putEmbed makes the embed of a dashboard, or changes it. From then on it runs with the access of whoever asked.
@@ -358,9 +368,16 @@ func writeEmbed(ctx context.Context, tx pgx.Tx, dashboard audit.Target, in embed
 	if err != nil {
 		return err
 	}
+	if err := events.Embeds.Choose(ctx, tx, id, dashboard.ID, in.EventIDs); err != nil {
+		return err
+	}
 	signed := strings.Join(names, ", ")
-	return audit.Record(ctx, tx, audit.Event{Action: audit.EmbedSaved, Actor: audit.CurrentUser(ctx), Target: &dashboard,
-		Changes: []audit.Change{{Field: "embed", New: &id}, {Field: "signed_filters", New: &signed}}})
+	changes := []audit.Change{{Field: "embed", New: &id}, {Field: "signed_filters", New: &signed}}
+	if len(in.EventIDs) > 0 {
+		count := strconv.Itoa(len(in.EventIDs))
+		changes = append(changes, audit.Change{Field: "share_events", New: &count})
+	}
+	return audit.Record(ctx, tx, audit.Event{Action: audit.EmbedSaved, Actor: audit.CurrentUser(ctx), Target: &dashboard, Changes: changes})
 }
 
 // deleteEmbed stops an embed. What runs for its visitors ends within a second.

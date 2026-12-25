@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/dashboards"
+	"github.com/Sealos/plotgres/internal/events"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/retention"
 	"github.com/Sealos/plotgres/internal/server"
@@ -65,6 +67,8 @@ type link struct {
 	ExpiresAt *time.Time `json:"expires_at"`
 	// ShowLists is whether visitors see the values of the lists of the filters.
 	ShowLists bool `json:"show_lists"`
+	// Events are those that visitors see on charts over time.
+	Events []events.Shown `json:"events"`
 	// Works is false if it is too old, or its maker may not share any more. It says nothing
 	// about whether there are public links at all.
 	Works bool `json:"works"`
@@ -95,6 +99,26 @@ func scanLink(row pgx.CollectableRow) (l link, err error) {
 	return l, row.Scan(&l.ID, &l.Dashboard.ID, &l.Dashboard.Name, &l.CardID, &l.CreatedBy.ID, &l.CreatedBy.Name, &l.CreatedAt, &l.ExpiresAt, &l.ShowLists, &l.Works, &l.Stopped)
 }
 
+// readLinks also has the events of each. The condition is what follows selectLink.
+func readLinks(ctx context.Context, tx pgx.Tx, condition string, args ...any) ([]link, error) {
+	rows, _ := tx.Query(ctx, selectLink()+condition, args...)
+	links, err := pgx.CollectRows(rows, scanLink)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(links))
+	for i, l := range links {
+		ids[i] = l.ID
+	}
+	chosen, err := events.Links.Of(ctx, tx, ids...)
+	for i, l := range links {
+		if links[i].Events = chosen[l.ID]; links[i].Events == nil {
+			links[i].Events = []events.Shown{}
+		}
+	}
+	return links, err
+}
+
 // listAll answers with a page of the links of everybody, the newest first.
 func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 	links, next, err := func() ([]link, *string, error) {
@@ -107,8 +131,11 @@ func (s *Service) listAll(w http.ResponseWriter, r *http.Request) {
 			}
 			condition, args = "WHERE (l.created_at, l.id) < ($1, $2)", []any{at, id}
 		}
-		rows, _ := s.db.Query(r.Context(), selectLink()+condition+fmt.Sprintf(" ORDER BY l.created_at DESC, l.id DESC LIMIT %d", pageSize+1), args...)
-		links, err := pgx.CollectRows(rows, scanLink)
+		var links []link
+		err := store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) (err error) {
+			links, err = readLinks(r.Context(), tx, condition+fmt.Sprintf(" ORDER BY l.created_at DESC, l.id DESC LIMIT %d", pageSize+1), args...)
+			return err
+		})
 		if err != nil || len(links) <= pageSize {
 			return links, nil, err
 		}
@@ -176,8 +203,7 @@ func (s *Service) listOfDashboard(w http.ResponseWriter, r *http.Request) {
 				id, signed).Scan(&answer.Embedded); err != nil {
 				return err
 			}
-			rows, _ = tx.Query(ctx, selectLink()+"WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC, l.id DESC", id)
-			links, err := pgx.CollectRows(rows, scanLink)
+			links, err := readLinks(ctx, tx, "WHERE l.dashboard_id = $1 ORDER BY l.created_at DESC, l.id DESC", id)
 			for _, l := range links {
 				answer.Public = answer.Public || now.Enabled && l.Works
 				if slices.Contains(own, l.ID) {
@@ -219,6 +245,8 @@ type linkInput struct {
 	ExpiresInDays *int `json:"expires_in_days"`
 	// ShowLists lets visitors see all values of the lists of the filters.
 	ShowLists bool `json:"show_lists"`
+	// EventIDs are the events that visitors see: those that whoever makes the link has read, and no later ones.
+	EventIDs []string `json:"event_ids"`
 }
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) {
@@ -303,12 +331,14 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, dashboardID string, in 
 	if err != nil {
 		return link{}, err
 	}
-	rows, _ := tx.Query(ctx, selectLink()+"WHERE l.id = $1", id)
-	made, err := pgx.CollectExactlyOneRow(rows, scanLink)
+	if err := events.Links.Choose(ctx, tx, id, dashboardID, in.EventIDs); err != nil {
+		return link{}, err
+	}
+	made, err := readLinks(ctx, tx, "WHERE l.id = $1", id)
 	if err != nil {
 		return link{}, err
 	}
-	return made, record(ctx, tx, audit.ShareLinkCreated, made)
+	return made[0], record(ctx, tx, audit.ShareLinkCreated, made[0])
 }
 
 // checkCount refuses another link if there are too many that did not end yet. The caller has
@@ -449,6 +479,9 @@ func record(ctx context.Context, tx pgx.Tx, action audit.Action, l link) error {
 	}
 	if l.ShowLists {
 		add("share_lists", "true")
+	}
+	if len(l.Events) > 0 {
+		add("share_events", strconv.Itoa(len(l.Events)))
 	}
 	if action == audit.ShareLinkRevoked && l.CreatedBy.ID != server.CurrentUser(ctx).ID {
 		add("share_link_maker", l.CreatedBy.Name)

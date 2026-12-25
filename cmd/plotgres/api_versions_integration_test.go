@@ -1285,7 +1285,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 	axes := a.question(connection, "SELECT 2", "visualization", object{"type": "bar", "x_column": "a",
 		"series":      []object{{"column": "c", "label": ""}, {"column": "d", "label": "", "as_line": true, "right_axis": true}},
 		"goals":       []object{{"label": "Plan", "value": 5}, {"label": "", "column": "limit", "right_axis": true}},
-		"right_title": "R", "right_number_style": "compact", "right_decimals": 1, "right_number_prefix": "$", "right_number_suffix": "k"})
+		"right_title": "R", "right_number_style": "compact", "right_decimals": 1, "right_number_prefix": "$", "right_number_suffix": "k", "hide_events": true})
 	shades := a.question(connection, "SELECT 3", "visualization", object{"type": "pivot", "x_column": "a", "group_column": "b", "series": []object{{"column": "c", "label": ""}}, "show_shading": true})
 	located := a.question(connection, "SELECT 4", "visualization", object{"type": "map", "latitude_column": "lat", "longitude_column": "lon", "size_column": "n", "series": []object{{"column": "c", "label": ""}}})
 	target := a.admin.send("POST", "/api/dashboards", object{"name": "Target", "cards": []any{}, "filters": []object{filter("order", "integer"), filter("land", "text")}}).want(http.StatusCreated).decode()
@@ -1314,7 +1314,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 		filter("place", "text", "choices", with(parameters[2]["choices"].(object), "connection_id", connection)),
 		filter("region", "text"),
 	}
-	board := a.admin.send("POST", "/api/dashboards", object{"name": "Every", "description": "Text", "refresh_seconds": 60, "tags": []string{"a", "b"}, "filters": filters,
+	board := a.admin.send("POST", "/api/dashboards", object{"name": "Every", "description": "Text", "refresh_seconds": 60, "hide_events": true, "tags": []string{"a", "b"}, "filters": filters,
 		"tabs": []object{{"name": "First"}, {"name": "Second"}}, "cards": []object{
 			with(cardFor(written), "tab", "Second", "title", "Title", "x", 1, "y", 2, "mappings", feeds("country", "country", "city", "city")),
 			{"kind": "text", "tab": "First", "title": "T", "body": "*Words*", "format": "plain", "x": 7, "y": 0, "width": 5, "height": 2},
@@ -1373,6 +1373,7 @@ var notInVersions = map[string]string{
 	"dashboards.folder_id": "The library moves it, without a new version.", "dashboards.owner_id": "The same.", "dashboards.archived_at": "The same.", "dashboards.archived_by": "The same.",
 	"question_versions": "the versions themselves", "dashboard_versions": "the versions themselves",
 	"question_favourites": "of each person", "dashboard_favourites": "of each person",
+	"event_questions":  "Events are made apart from the question.",
 	"question_results": "data", "question_schedules": "made apart from the question", "alerts": "made apart from the question",
 	"share_links": "made apart from the dashboard", "embeds": "made apart from the dashboard", "embed_filters": "of embeds", "executions": "They ran.", "imported_items": "It says from where something was imported.", "reports": "made apart from the dashboard", "report_filters": "of reports",
 }

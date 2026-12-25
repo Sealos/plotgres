@@ -26,6 +26,7 @@ type content struct {
 	Name           string     `json:"name"`
 	Description    string     `json:"description"`
 	RefreshSeconds *int       `json:"refresh_seconds"`
+	HideEvents     bool       `json:"hide_events"`
 	Tags           []string   `json:"tags"`
 	Filters        []filter   `json:"filters"`
 	Tabs           []tab      `json:"tabs"`
@@ -51,9 +52,9 @@ func (c keptCard) saysTheSame(other keptCard) bool {
 // contentOf reads a dashboard as it is.
 func contentOf(ctx context.Context, tx pgx.Tx, id string) (content, error) {
 	c := content{Cards: []keptCard{}}
-	rows, _ := tx.Query(ctx, "SELECT name, description, refresh_seconds, "+library.TagsOf(library.Dashboard, "d.id")+" FROM plotgres.dashboards d WHERE id = $1", id)
+	rows, _ := tx.Query(ctx, "SELECT name, description, refresh_seconds, hide_events, "+library.TagsOf(library.Dashboard, "d.id")+" FROM plotgres.dashboards d WHERE id = $1", id)
 	if _, err := pgx.CollectExactlyOneRow(rows, func(row pgx.CollectableRow) (struct{}, error) {
-		return struct{}{}, row.Scan(&c.Name, &c.Description, &c.RefreshSeconds, &c.Tags)
+		return struct{}{}, row.Scan(&c.Name, &c.Description, &c.RefreshSeconds, &c.HideEvents, &c.Tags)
 	}); err != nil {
 		return c, fmt.Errorf("read a dashboard: %w", err)
 	}
@@ -120,6 +121,7 @@ type versionContent struct {
 	Name           string        `json:"name"`
 	Description    string        `json:"description"`
 	RefreshSeconds *int          `json:"refresh_seconds"`
+	HideEvents     bool          `json:"hide_events"`
 	Tags           []string      `json:"tags"`
 	Filters        []filterBody  `json:"filters"`
 	Tabs           []tab         `json:"tabs"`
@@ -174,7 +176,7 @@ func see(ctx context.Context, tx pgx.Tx, user server.User, all []content) ([]ver
 				filters[j].Choices = f.Choices.ForUse()
 			}
 		}
-		seen[i] = versionContent{c.Name, c.Description, c.RefreshSeconds, c.Tags, filters, c.Tabs, make([]versionCard, len(own))}
+		seen[i] = versionContent{c.Name, c.Description, c.RefreshSeconds, c.HideEvents, c.Tags, filters, c.Tabs, make([]versionCard, len(own))}
 		for j, body := range own {
 			seen[i].Cards[j].cardBody = body
 			if body.Question != nil {
@@ -458,7 +460,7 @@ func (r *restoring) leave(format string, args ...any) {
 }
 
 func (r *restoring) input() (input, error) {
-	in := input{Name: r.then.Name, Description: r.then.Description, RefreshSeconds: r.then.RefreshSeconds, Tags: &r.then.Tags, Tabs: &r.then.Tabs, Cards: []cardInput{}}
+	in := input{Name: r.then.Name, Description: r.then.Description, RefreshSeconds: r.then.RefreshSeconds, HideEvents: r.then.HideEvents, Tags: &r.then.Tags, Tabs: &r.then.Tabs, Cards: []cardInput{}}
 	filters := []filter{}
 	for _, f := range r.then.Filters {
 		filters = append(filters, r.filter(f.filter))

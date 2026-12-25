@@ -97,6 +97,7 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   share_link_created: (target) => `Made a public link to ${target ?? ""}`,
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
+  public_event_changed: (target) => `Changed or deleted the event ${target ?? ""}, which visitors can see`,
   embedding_changed: () => "Changed whether other sites can show dashboards with signed tokens",
   embed_key_created: () => "Made a key for another site",
   embed_key_deleted: () => "Deleted a key of another site",

@@ -88,7 +88,7 @@ func (in copyInput) fill(ctx context.Context, tx pgx.Tx, id string, next *input,
 		return err
 	}
 	c := copying{ctx: ctx, tx: tx, user: user, copyInput: in, folderID: folderID, left: left, copies: map[string]string{}}
-	*next = input{Name: in.Name, Description: original.Description, RefreshSeconds: original.RefreshSeconds, FolderID: in.FolderID, Tags: &original.Tags, keepsMappings: true}
+	*next = input{Name: in.Name, Description: original.Description, RefreshSeconds: original.RefreshSeconds, HideEvents: original.HideEvents, FolderID: in.FolderID, Tags: &original.Tags, keepsMappings: true}
 	next.Tabs = &[]tab{}
 	for _, t := range original.Tabs {
 		*next.Tabs = append(*next.Tabs, tab{Name: t.Name})

@@ -213,6 +213,7 @@ type visualization struct {
 	RightNumberPrefix string `json:"right_number_prefix,omitempty"`
 	RightNumberSuffix string `json:"right_number_suffix,omitempty"`
 	ShowShading       bool   `json:"show_shading,omitempty" doc:"Only for pivot: shades each cell by its value, as a heat map."`
+	HideEvents        bool   `json:"hide_events,omitempty" doc:"Leaves out the lines of events, which charts over time show in the web app."`
 
 	Columns []tableColumn `json:"columns,omitempty" doc:"How a table shows its columns, in this order. A column that is left out looks as usual, and follows the one before it in the result."`
 }
@@ -284,7 +285,7 @@ func (v visualization) internal() questions.Visualization {
 		Stacked: v.Stacked, ShowLegend: v.ShowLegend == nil || *v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
-		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn}
+		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn, HideEvents: v.HideEvents}
 	for _, s := range v.Series {
 		drawn.Series = append(drawn.Series, questions.Series(s))
 	}
@@ -302,7 +303,7 @@ func visualizationOf(v questions.Visualization) visualization {
 		Stacked: v.Stacked, ShowLegend: &v.ShowLegend, ShowLabels: v.ShowLabels, ShowTotals: v.ShowTotals, XTitle: v.XTitle, YTitle: v.YTitle,
 		YMin: v.YMin, YMax: v.YMax, NumberStyle: v.NumberStyle, Decimals: v.Decimals, NumberPrefix: v.NumberPrefix, NumberSuffix: v.NumberSuffix, DateStyle: v.DateStyle,
 		RightTitle: v.RightTitle, RightNumberStyle: v.RightNumberStyle, RightDecimals: v.RightDecimals, RightNumberPrefix: v.RightNumberPrefix, RightNumberSuffix: v.RightNumberSuffix,
-		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn}
+		ShowShading: v.ShowShading, LatitudeColumn: v.LatitudeColumn, LongitudeColumn: v.LongitudeColumn, SizeColumn: v.SizeColumn, HideEvents: v.HideEvents}
 	for _, s := range v.Series {
 		shown.Series = append(shown.Series, series(s))
 	}

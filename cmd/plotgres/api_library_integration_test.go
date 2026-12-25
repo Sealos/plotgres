@@ -29,7 +29,7 @@ func TestQuestionRoundTrip(t *testing.T) {
 		"columns":     []object{},
 		"series":      []any{object{"column": "total", "label": "Total", "color": 3, "as_line": false, "right_axis": false}, object{"column": "tax", "label": "", "color": nil, "as_line": false, "right_axis": false}},
 		"goals":       []any{object{"label": "Limit", "value": 0.5, "column": nil, "right_axis": false}, object{"label": "", "value": nil, "column": "target", "right_axis": false}},
-		"right_title": "", "right_number_style": "auto", "right_decimals": nil, "right_number_prefix": "", "right_number_suffix": "", "show_shading": false}
+		"right_title": "", "right_number_style": "auto", "right_decimals": nil, "right_number_prefix": "", "right_number_suffix": "", "show_shading": false, "hide_events": false}
 	in := questionOn(id, "SELECT {{since}}, {{city}}", "name", " Sales ", "description", "By month\n", "parameters", parameters, "visualization", visualization)
 	created := author.send("POST", "/api/questions", in).want(http.StatusCreated).decode()
 	path := "/api/questions/" + created["id"].(string)
