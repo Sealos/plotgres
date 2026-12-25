@@ -368,6 +368,22 @@ func TestFilesThatDisappear(t *testing.T) {
 		t.Errorf("%d items are in the archive", n)
 	}
 	wantLines(t, files.must("apply", directory, "-yes", "-archive-missing"), "Everything is like the files already.")
+
+	// Also if no file of the library is left, but others are.
+	all := a.admin.issue("All", fileScopes...)
+	put(t, directory, "team.yaml", "kind: group\nid: team\nname: Team\n")
+	all.must("apply", directory, "-yes")
+	for _, name := range []string{"one.yaml", "folder.yaml"} {
+		if err := os.Remove(filepath.Join(directory, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantLines(t, all.must("apply", directory, "-yes", "-archive-missing"), `- question "One"`, `? folder "Numbers"`)
+	if err := os.Remove(filepath.Join(directory, "team.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, all.must("apply", directory, "-dry-run"), `? group "Team"`)
+	wantLines(t, a.admin.issue("Reads", "library:read").must("export", t.TempDir()), "Connections, groups and people, because the token has no scope for them.")
 }
 
 func TestTwoSourcesOfFiles(t *testing.T) {
@@ -739,6 +755,17 @@ func TestFilesKeepWhatIsInTheArchive(t *testing.T) {
 	wantLines(t, files.must("apply", exported, "-yes"), `~ question "Two"`, `~ dashboard "Board"`)
 	if after := stored(); after != before {
 		t.Errorf("before: %s\nafter:  %s", before, after)
+	}
+
+	// What the file says about such a card waits for its question.
+	edit(t, exported, "      \"n\": \"n\"\n", "      \"n\": other\n")
+	edit(t, exported, "    name: \"n\"\n    type: integer\ncards", "    name: \"n\"\n    type: integer\n  - {id: other, name: other, type: integer}\ncards")
+	wantLines(t, files.must("apply", exported, "-yes"), "They follow the file once the question is restored.")
+	wantLines(t, files.must("apply", exported, "-dry-run"), "0 to change")
+	editor.send("POST", "/api/library/restore", object{"items": []object{ref("question", one)}}).want(http.StatusNoContent)
+	files.must("apply", exported, "-yes")
+	if got := scan[string](t, a.metadata, "SELECT f.name FROM plotgres.filter_mappings m JOIN plotgres.dashboard_filters f ON f.id = m.filter_id WHERE m.dashboard_id = $1", board); got != "other" {
+		t.Errorf("the card has the filter %s", got)
 	}
 }
 

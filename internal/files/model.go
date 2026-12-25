@@ -227,8 +227,8 @@ type set struct {
 }
 
 const (
-	// maxFile is in bytes, with room for the longest SQL.
-	maxFile = 1 << 20
+	// maxFile is in bytes, with room for a dashboard full of the longest texts.
+	maxFile = 4 << 20
 	// maxValues keeps the memory small: a value of one letter takes a hundred times as much there.
 	maxValues = 500_000
 )
@@ -292,13 +292,17 @@ func (s *set) add(f File) error {
 		return errors.New("the path of the file cannot be used")
 	}
 	if len(f.Content) > maxFile {
-		return errors.New("the file is larger than 1 MB")
+		return errors.New("the file is larger than 4 MB")
 	}
 	if !utf8.ValidString(f.Content) || strings.Contains(f.Content, "\x00") {
 		return errors.New("it is no text in UTF-8")
 	}
 	if privateKey.MatchString(f.Content) {
 		return errors.New("it has a private key. Take it out of the file and out of the repository, make another one, and name only the place where the server finds it")
+	}
+	// Each value needs one of these, so this keeps the memory for a file small.
+	if strings.Count(f.Content, "\n")+strings.Count(f.Content, ",")+strings.Count(f.Content, "[")+strings.Count(f.Content, "{") > maxValues {
+		return errors.New("the file has too many values")
 	}
 	fields, err := parse([]byte(f.Content))
 	if err != nil {

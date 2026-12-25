@@ -280,7 +280,7 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 	}
 	k := a.known[w.kind][w.key()]
 	a.outside[w.kind][c.local] = w.key() // Also for what files get now.
-	now, version, err := a.current(ctx, w.kind, c.local)
+	now, version, waiting, err := a.current(ctx, w.kind, c.local)
 	if err != nil {
 		if said := wrong(""); errors.As(err, &said) {
 			c.Problem = sentence(said)
@@ -299,7 +299,7 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 		}
 	}
 	// What was written in another form than it is stored is the same as long as neither of them changed.
-	if c.Fields = differing(now, w.content); len(c.Fields) > 0 && slices.Equal(k.hash, bothOf(w, now)) {
+	if c.Fields = differing(now, w.content); len(c.Fields) > 0 && slices.Equal(k.hash, bothOf(w, now, waiting)) {
 		c.Fields = []string{}
 	}
 	if len(c.Fields) > 0 {
@@ -309,28 +309,34 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 	return c, nil
 }
 
-// bothOf is the fingerprint of a file and of what it became.
-func bothOf(w *wanted, now content) []byte {
-	return hashOf(string(write(w.content)), string(write(now)))
+// bothOf is the fingerprint of a file and of what it became. waiting are the cards that do not follow the file yet.
+func bothOf(w *wanted, now content, waiting []string) []byte {
+	return hashOf(string(write(w.content)), string(write(now)), waiting)
 }
 
-// current returns a question or a dashboard as a file would have it, and its version.
-func (a *applying) current(ctx context.Context, kind Kind, id string) (content, int, error) {
+// current returns a question or a dashboard as a file would have it, its version, and the cards whose question is in the archive.
+func (a *applying) current(ctx context.Context, kind Kind, id string) (now content, version int, waiting []string, err error) {
 	if kind == Question {
 		q, err := questions.OpenWhole(ctx, a.tx, a.user, id)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, nil, err
 		}
-		return a.questionOf(q), q.Version, nil
+		return a.questionOf(q), q.Version, nil, nil
 	}
 	d, err := dashboards.OpenWhole(ctx, a.tx, a.user, id)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if d.Hides {
-		return nil, 0, wrong("it has something here that you cannot see, which this would remove. Somebody with access to all of it has to apply the files")
+		return nil, 0, nil, wrong("it has something here that you cannot see, which this would remove. Somebody with access to all of it has to apply the files")
 	}
-	return a.dashboardOf(id, d), d.Version, nil
+	for _, c := range d.Cards {
+		if c.KeepsFilters {
+			waiting = append(waiting, c.ID)
+		}
+	}
+	slices.Sort(waiting)
+	return a.dashboardOf(id, d), d.Version, waiting, nil
 }
 
 // settle remembers what the files became, once all of them are written.
@@ -340,11 +346,11 @@ func (a *applying) settle(ctx context.Context) error {
 		if c.Problem != "" || c.Action != create && c.Action != update {
 			continue
 		}
-		now, _, err := a.current(ctx, w.kind, a.here[w.kind][w.key()])
+		now, _, waiting, err := a.current(ctx, w.kind, a.here[w.kind][w.key()])
 		if err != nil {
 			return err
 		}
-		if _, err := a.tx.Exec(ctx, "UPDATE plotgres.imported_items SET content_hash = $4 WHERE source_id = $1 AND kind = $2 AND external_id = $3", a.sourceID, w.kind, w.key(), bothOf(w, now)); err != nil {
+		if _, err := a.tx.Exec(ctx, "UPDATE plotgres.imported_items SET content_hash = $4 WHERE source_id = $1 AND kind = $2 AND external_id = $3", a.sourceID, w.kind, w.key(), bothOf(w, now, waiting)); err != nil {
 			return fmt.Errorf("remember what a file became: %w", err)
 		}
 	}
@@ -601,10 +607,13 @@ func (a *applying) writeDashboard(ctx context.Context, w *wanted, id string, ver
 		// A card keeps its question. With another one, it is another card.
 		if at := a.part("card", f.ID, c.ID); at != "" {
 			if question, ok := before[at]; ok && (cards[i].QuestionID == nil && question == "" || cards[i].QuestionID != nil && question == *cards[i].QuestionID) {
-				cards[i].ID, cards[i].KeepsAll, cards[i].KeepsClick = at, kept[at].KeepsAll, kept[at].KeepsClick && c.Click == nil
+				cards[i].ID, cards[i].KeepsFilters, cards[i].KeepsClick = at, kept[at].KeepsFilters, kept[at].KeepsClick && c.Click == nil
 			}
 		}
-		if cards[i].KeepsAll { // Its question is in the archive, so nobody can say what fits to it.
+		if cards[i].KeepsFilters { // Its question is in the archive, so nobody can say what fits to it.
+			if text := fmt.Sprintf("The question of the card %s is in the archive, so its filters and what a click does stay as they are. They follow the file once the question is restored.", c.ID); !slices.Contains(a.changes[w].Notes, text) {
+				a.changes[w].note("%s", text)
+			}
 			continue
 		}
 		if c.Click == nil {

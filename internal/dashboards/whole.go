@@ -63,7 +63,7 @@ func OpenWhole(ctx context.Context, tx pgx.Tx, user server.User, id string) (w W
 					next.Parameters[parameter] = f.Name
 				}
 			}
-			next.KeepsAll = true
+			next.KeepsFilters = true
 			w.Cards = append(w.Cards, next)
 			continue
 		}

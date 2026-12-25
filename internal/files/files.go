@@ -83,28 +83,40 @@ var (
 	errNothing = errors.New("there are problems")
 )
 
-// partsOf returns the kinds that a request is about, once the token has the scopes for them. has says which parts there are
-// something for. Without a choice of the person, all of them have to be possible: nothing may be left out without a word.
+// partsOf returns the kinds that a request is about, once the token has the scopes for them. hasLibrary and administers say
+// which parts have files. The token needs the scopes for these: nothing may be left out without a word. Without files, a part
+// still counts if the token has its scope, because all of its files can be gone.
 func partsOf(ctx context.Context, part string, hasLibrary, administers, writes bool) ([]Kind, error) {
-	if part != "" {
-		if part != Library && part != Administration {
-			return nil, errPart
+	allowed := func(write, read server.Scope) error {
+		err := server.RequireScope(ctx, write)
+		if err != nil && !writes && server.RequireScope(ctx, read) == nil {
+			return nil
 		}
-		hasLibrary, administers = part == Library, part == Administration
+		return err
 	}
 	kinds := []Kind{}
-	if hasLibrary || !administers {
-		err := server.RequireScope(ctx, server.ScopeWriteFiles)
-		if err != nil && !writes && server.RequireScope(ctx, server.ScopeReadLibrary) == nil {
-			err = nil
+	for _, one := range []struct {
+		name        string
+		hasFiles    bool
+		write, read server.Scope
+		kinds       []Kind
+	}{
+		{Library, hasLibrary || !administers, server.ScopeWriteFiles, server.ScopeReadLibrary, []Kind{Folder, Question, Dashboard, Event}},
+		{Administration, administers, server.ScopeWriteAdministration, server.ScopeReadAdministration, []Kind{User, Group, Connection}},
+	} {
+		if part != "" && part != one.name {
+			continue
 		}
-		if err != nil {
+		err := allowed(one.write, one.read)
+		if err != nil && (part != "" || one.hasFiles) {
 			return nil, err
 		}
-		kinds = append(kinds, Folder, Question, Dashboard, Event)
+		if err == nil {
+			kinds = append(kinds, one.kinds...)
+		}
 	}
-	if administers {
-		kinds = append(kinds, User, Group, Connection)
+	if part != "" && part != Library && part != Administration {
+		return nil, errPart
 	}
 	return kinds, nil
 }
@@ -167,6 +179,15 @@ func (s *Service) export(w http.ResponseWriter, r *http.Request) {
 			found, err = export(ctx, state, source{Source: in.Source, Repository: in.Repository}, parts, in.OnlyManaged)
 			if in.Part == "" && !isPart(parts, Question) {
 				found.LeftOut = append(found.LeftOut, "Questions, dashboards, folders and events, because the token has no scope for them.")
+			}
+			if in.Part == "" && !isPart(parts, Connection) && err == nil {
+				var administers bool
+				if err := tx.QueryRow(ctx, "SELECT role = 'administrator' FROM plotgres.users WHERE id = $1", state.user.ID).Scan(&administers); err != nil {
+					return fmt.Errorf("find the role of a person: %w", err)
+				}
+				if administers {
+					found.LeftOut = append(found.LeftOut, "Connections, groups and people, because the token has no scope for them.")
+				}
 			}
 			return err
 		})

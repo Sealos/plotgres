@@ -519,8 +519,8 @@ type PlacedCard struct {
 	CardDraft
 	// Click is what a click does, or nil for what every card does to begin with. It is only for a draft that is Whole.
 	Click *Click
-	// KeepsClick leaves what a click does as it is, and KeepsAll everything but the place.
-	KeepsClick, KeepsAll bool
+	// KeepsClick leaves what a click does as it is, and KeepsFilters also which filters act on the card.
+	KeepsClick, KeepsFilters bool
 }
 
 // Click and ClickValue are what a click on a part of a card does.
@@ -602,8 +602,8 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 			} else if c.KeepsClick {
 				next.Click = nil
 			}
-			if c.KeepsAll {
-				next.Title, next.Mappings, next.Click = nil, nil, nil
+			if c.KeepsFilters {
+				next.Mappings, next.Click = nil, nil
 			}
 		}
 		if c.ID != "" {
