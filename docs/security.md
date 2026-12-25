@@ -175,14 +175,14 @@ Everyone who may see a question can make an [alert](daily-use.md#alerts) on it, 
 
 ### Reports leave Plotgres
 
-Everyone who may open a dashboard can send it to any address that you allow, as a [report](daily-use.md#reports), with tables and files of what they may see. What holds for alerts holds for them too, and this:
+Everyone who may open a dashboard can send it to any address that you allow, as a [report](daily-use.md#reports), with tables, pictures of charts and files of what they may see. What holds for alerts holds for them too, and this:
 
 - Each time, a report has only the cards that its owner may see at that moment. If none is left, nothing is sent. The access is checked again before each message, and so is whether the dashboard and its questions are in the archive or private to someone else. An administrator can open a private dashboard of others, but not send it.
 - Cards that are missing say so, without the names of hidden ones, errors of PostgreSQL or names of connections.
 - What a report found is stored for at most 24 hours, encrypted, and deleted with its last message.
 - Connections that tell the database who runs a query, or where stored results are not allowed, are never in a report.
 - [Links in cells](daily-use.md#links-in-cells) lead to `http`, `https` or a dashboard. A value is only a part behind the host, or the whole address that people read. The address of a dashboard has values of the row, so recipients who forward it pass these on.
-- Values are escaped for HTML and for Slack, are never Markdown in Microsoft Teams, and files are protected against formulas in spreadsheets as [exports](daily-use.md#export-as-csv) are. An email loads nothing from the web, so nobody learns who opened it.
+- Values are escaped for HTML and for Slack, are never Markdown in Microsoft Teams, and files are protected against formulas in spreadsheets as [exports](daily-use.md#export-as-csv) are. An email loads nothing from the web, so nobody learns who opened it. Pictures of charts are parts of the message, and show no column that is hidden in the table of the card.
 - The audit log has the recipients of every report that somebody makes or changes, and every test that somebody sends to themselves. Administrators see all reports, and can pause or delete them.
 
 To forbid reports for a connection, choose **Do not store results** there.

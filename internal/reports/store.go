@@ -45,8 +45,8 @@ func (r *report) showsDashboard(user server.User) bool {
 
 // content is what decides what a run finds.
 func (r *report) content() content {
-	return content{dashboardID: r.dashboardID, values: r.values, timeZone: r.timeZone,
-		files: r.files && slices.ContainsFunc(r.destinations, func(to recipients.Recipient) bool { return to.Channel == delivery.Email })}
+	byEmail := slices.ContainsFunc(r.destinations, func(to recipients.Recipient) bool { return to.Channel == delivery.Email })
+	return content{dashboardID: r.dashboardID, values: r.values, timeZone: r.timeZone, files: r.files && byEmail, pictures: byEmail}
 }
 
 func (c content) same(other content) bool {

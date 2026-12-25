@@ -92,6 +92,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/results` | Schedules of questions, and their stored results |
 | `internal/alerts` | Alerts on the results of questions: conditions, checks and their messages |
 | `internal/reports` | Scheduled reports of dashboards: what they have, and their messages |
+| `internal/pictures` | Draws charts as PNG for emails. `internal/reports` decides what they show |
 | `internal/recipients` | To whom alerts and reports go |
 | `internal/themes` | The colour themes that people made, and which one they use |
 | `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
@@ -249,6 +250,8 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 4. Add a migration that lets the constraints of `visualizations` take it. `kinds_integration_test.go` fails until then.
 5. Say which rows of the result each part stands for, as `partAt` and `part` do in `web/src/charts/model.ts`, and hand it to the `PartContext` when somebody presses it, also with the keyboard. See [going deeper](#going-deeper-with-a-click).
 6. Write what only this kind has: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and how it is drawn, in `options.ts` for a canvas or as a component beside `Pivot.tsx`.
+
+Line, area, bar and pie charts, funnels, gauges, box plots and maps of regions are also drawn for [emails](adr/0058-pictures-in-emails.md), in `internal/pictures`. `chart.go` and `kinds.go` in `internal/reports` decide what they show. The server finds countries by `web/src/charts/countryNames.json`: run `node scripts/country-names.ts` after a change of `countries.json` or `countries.ts`. If you change which series, order, colours or sums they show, change both, and add an example to `web/src/charts/pictureCases.json`, which the tests of both read. `PICTURES_DIR=/tmp/pictures go test ./internal/pictures ./internal/reports` saves pictures and an email, to look at them. A new kind has no picture until you add it to `forms` there.
 
 `go test ./internal/publicapi -update` writes the new OpenAPI description. If a kind needs a property that no other one has, add it to both descriptions and do not ask for its name elsewhere.
 

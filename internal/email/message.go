@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"html"
+	"io"
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
@@ -22,13 +23,13 @@ import (
 // start another header: addresses and the title are encoded, and the rest is in the body.
 func write(from mail.Address, recipient string, m delivery.Message, at time.Time) []byte {
 	// The two forms of the text are one part beside the files, if there are any.
-	texts, textType := alternatives(m)
+	_, domain, _ := strings.Cut(from.Address, "@")
+	texts, textType := alternatives(m, domain)
 	content, contentType := texts, textType
 	if len(m.Files) > 0 {
 		content, contentType = withFiles(texts, textType, m.Files)
 	}
 	var out bytes.Buffer
-	_, domain, _ := strings.Cut(from.Address, "@")
 	to := mail.Address{Address: recipient}
 	for _, header := range [][2]string{
 		{"From", from.String()},
@@ -49,20 +50,54 @@ func write(from mail.Address, recipient string, m delivery.Message, at time.Time
 }
 
 // alternatives returns the text in both forms, and the type of that. Nothing in it can fail,
-// because it writes to memory.
-func alternatives(m delivery.Message) (content []byte, contentType string) {
+// because it writes to memory. The pictures belong to the HTML, which names them by an identifier: no program has to load
+// them from anywhere, so nobody learns when a message is opened.
+func alternatives(m delivery.Message, domain string) (content []byte, contentType string) {
 	var out bytes.Buffer
 	parts := multipart.NewWriter(&out)
-	for _, part := range [][2]string{{"text/plain", Text(m)}, {"text/html", HTML(m)}} { // The best one comes last.
+	writeText := func(parts *multipart.Writer, kind, text string) {
 		w, _ := parts.CreatePart(textproto.MIMEHeader{
-			"Content-Type": {part[0] + "; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"},
+			"Content-Type": {kind + "; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"},
 		})
 		encoder := quotedprintable.NewWriter(w)
-		_, _ = encoder.Write([]byte(part[1]))
+		_, _ = encoder.Write([]byte(text))
 		_ = encoder.Close()
+	}
+	writeText(parts, "text/plain", Text(m)) // The best one comes last.
+	name := rand.Text()
+	identifier := func(number int) string { return fmt.Sprintf("picture-%d.%s@%s", number, name, domain) }
+	var pictures []*delivery.Picture
+	page := htmlWith(m, func(p *delivery.Picture) string {
+		pictures = append(pictures, p)
+		return "cid:" + identifier(len(pictures))
+	})
+	if len(pictures) == 0 {
+		writeText(parts, "text/html", page)
+	} else {
+		var both bytes.Buffer
+		related := multipart.NewWriter(&both)
+		writeText(related, "text/html", page)
+		for i, p := range pictures {
+			w, _ := related.CreatePart(textproto.MIMEHeader{
+				"Content-Type": {"image/png"}, "Content-Transfer-Encoding": {"base64"}, "Content-Id": {"<" + identifier(i+1) + ">"},
+				"Content-Disposition": {fmt.Sprintf(`inline; filename="chart-%d.png"`, i+1)},
+			})
+			writeBase64(w, p.PNG)
+		}
+		_ = related.Close()
+		w, _ := parts.CreatePart(textproto.MIMEHeader{"Content-Type": {`multipart/related; type="text/html"; boundary="` + related.Boundary() + `"`}})
+		_, _ = w.Write(both.Bytes())
 	}
 	_ = parts.Close()
 	return out.Bytes(), `multipart/alternative; boundary="` + parts.Boundary() + `"`
+}
+
+// writeBase64 writes lines of the length that mail servers accept.
+func writeBase64(w io.Writer, content []byte) {
+	const line = 57 // bytes, which are 76 characters
+	for rest := content; len(rest) > 0; rest = rest[min(line, len(rest)):] {
+		_, _ = w.Write(append(base64.StdEncoding.AppendEncode(nil, rest[:min(line, len(rest))]), '\r', '\n'))
+	}
 }
 
 func withFiles(texts []byte, textType string, files []delivery.File) (content []byte, contentType string) {
@@ -75,10 +110,7 @@ func withFiles(texts []byte, textType string, files []delivery.File) (content []
 			"Content-Type": {"text/csv; charset=utf-8; header=present"}, "Content-Transfer-Encoding": {"base64"},
 			"Content-Disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": file.Name})},
 		})
-		const line = 57 // bytes, which are 76 characters
-		for rest := file.Content; len(rest) > 0; rest = rest[min(line, len(rest)):] {
-			_, _ = w.Write(append(base64.StdEncoding.AppendEncode(nil, rest[:min(line, len(rest))]), '\r', '\n'))
-		}
+		writeBase64(w, file.Content)
 	}
 	_ = parts.Close()
 	return out.Bytes(), `multipart/mixed; boundary="` + parts.Boundary() + `"`
@@ -145,8 +177,16 @@ func sectionText(s delivery.Section) string {
 }
 
 // HTML returns a message as a page, see html.go for the longer ones. It escapes everything it is given, also inside of attributes. The colours are those
-// of the web app. There are no pictures and no style sheet, which many programs block.
+// of the web app. Pictures are in the page itself, for where it is shown alone. In a message they are parts of their own, because
+// many mail programs show no others.
 func HTML(m delivery.Message) string {
+	return htmlWith(m, func(p *delivery.Picture) string {
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(p.PNG)
+	})
+}
+
+// htmlWith asks for the address of each picture, in their order.
+func htmlWith(m delivery.Message, addressOf func(*delivery.Picture) string) string {
 	const paragraph = `<p style="margin:0 0 16px">`
 	var b strings.Builder
 	b.WriteString(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>` + html.EscapeString(m.Title) + `</title>` + headOf(m) + `</head>` +
@@ -167,7 +207,7 @@ func HTML(m delivery.Message) string {
 		b.WriteString("</table>")
 	}
 	for _, section := range m.Sections {
-		writeSection(&b, section)
+		writeSection(&b, section, addressOf)
 	}
 	if m.Link != nil {
 		url := html.EscapeString(m.Link.URL)

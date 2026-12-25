@@ -88,7 +88,7 @@ func (s *Service) trial(w http.ResponseWriter, r *http.Request, sends bool,
 			return nil, err
 		}
 		defer leave()
-		what := content{dashboardID: id, files: in.IncludeFiles, timeZone: in.Schedule.TimeZone}
+		what := content{dashboardID: id, files: in.IncludeFiles, pictures: true, timeZone: in.Schedule.TimeZone}
 		err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
 			dashboard, err := show(r.Context(), tx, id)
 			if err != nil {

@@ -17,10 +17,9 @@ Plotgres is for people who have their data in PostgreSQL and want to look at it 
 - you need something that many others have used for years, or that somebody from outside has audited. Plotgres is young, and has neither.
 - you want to sell it, or a service that is mostly Plotgres. See [the licence](#the-licence-in-plain-words).
 
-These things are missing too, and you may expect them:
+This is missing too, and you may expect it:
 
 - Without SQL, you can calculate only with numbers, not with dates. A question can only start from another one that was built without SQL too.
-- Reports by email have tables and simple bars and lines, and no pictures of your charts.
 
 ## Everything is in one edition
 

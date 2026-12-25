@@ -1,7 +1,9 @@
 package email
 
 import (
+	"bytes"
 	"encoding/base64"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -107,5 +109,77 @@ func TestFiles(t *testing.T) {
 	}
 	if _, err := parts.NextPart(); err != io.EOF {
 		t.Errorf("after the files: %v", err)
+	}
+}
+
+// partsOf returns the parts of a message that has several.
+func partsOf(t *testing.T, contentType string, body io.Reader, want string) []*mimePart {
+	t.Helper()
+	kind, parameters, err := mime.ParseMediaType(contentType)
+	if err != nil || kind != want {
+		t.Fatalf("%s, want %s: %v", kind, want, err)
+	}
+	var parts []*mimePart
+	for reader := multipart.NewReader(body, parameters["boundary"]); ; {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			return parts
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts = append(parts, &mimePart{part.Header.Get("Content-Type"), part.Header.Get("Content-Id"), part.Header.Get("Content-Disposition"), string(content)})
+	}
+}
+
+type mimePart struct{ kind, id, disposition, content string }
+
+func TestPicturesAreInTheMessage(t *testing.T) {
+	m := longMessage()
+	chart := func(alt string, content []byte) delivery.Section {
+		return delivery.Section{Title: "Chart", Trend: "▁█▁", TrendNote: "From 1 to 2.", Picture: &delivery.Picture{PNG: content, Width: 560, Height: 300, Alt: alt, Note: "One <note>."},
+			Table: &delivery.Table{Columns: []delivery.Column{{Name: "n"}}, Rows: [][]string{{"1"}, {"2"}}, Bars: []float64{0.5, 1}, Total: 2}}
+	}
+	first, second := bytes.Repeat([]byte("first"), 100), []byte("second")
+	m.Sections = []delivery.Section{chart(`A "chart" of <x>`, first), chart("Another", second)}
+	m.Files = []delivery.File{{Name: "a.csv", Content: []byte("n\r\n")}}
+	parsed, err := mail.ReadMessage(strings.NewReader(string(write(mail.Address{Address: "p@example.com"}, "a@example.com", m, time.Now()))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := partsOf(t, parsed.Header.Get("Content-Type"), parsed.Body, "multipart/mixed")
+	texts := partsOf(t, all[0].kind, strings.NewReader(all[0].content), "multipart/alternative")
+	if len(all) != 2 || len(texts) != 2 || !strings.HasPrefix(texts[0].kind, "text/plain") {
+		t.Fatalf("%d and %d parts", len(all), len(texts))
+	}
+	related := partsOf(t, texts[1].kind, strings.NewReader(texts[1].content), "multipart/related")
+	if len(related) != 3 || !strings.HasPrefix(related[0].kind, "text/html") {
+		t.Fatalf("%d parts", len(related))
+	}
+	page := related[0].content
+	for i, want := range [][]byte{first, second} {
+		part := related[i+1]
+		content, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(part.content, "\r\n", ""))
+		if err != nil || !bytes.Equal(content, want) || part.kind != "image/png" || !strings.HasPrefix(part.disposition, "inline") {
+			t.Errorf("picture %d: %v %q", i, err, content)
+		}
+		if id := strings.Trim(part.id, "<>"); strings.Count(page, `src="cid:`+id+`"`) != 1 || !strings.HasSuffix(id, "@example.com") {
+			t.Errorf("nothing shows %s", id)
+		}
+	}
+	// Nothing is loaded from anywhere, and what a picture shows stands there too.
+	if strings.Count(page, "src=") != 2 || strings.Contains(page, "url(") || !strings.Contains(page, `alt="A &#34;chart&#34; of &lt;x&gt;"`) || !strings.Contains(page, "One &lt;note&gt;.") || !strings.Contains(page, "From 1 to 2.") {
+		t.Error(page)
+	}
+	// The simple forms of the same chart are only where it has no picture.
+	if strings.Contains(page, "#e8c33c") || !strings.Contains(texts[0].content, "▁█▁") {
+		t.Errorf("%s\n%s", page, texts[0].content)
+	}
+	if alone := HTML(m); strings.Count(alone, `src="data:image/png;base64,`) != 2 || strings.Contains(alone, "cid:") {
+		t.Error("the page alone does not have its pictures")
 	}
 }

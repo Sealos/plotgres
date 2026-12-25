@@ -79,3 +79,12 @@ while read -r path version module folder; do
 done <<END
 $(echo "$packages" | sort)
 END
+
+# The fonts of Go are the work of others, and their licence is in a file with another name.
+fonts=$(echo "$packages" | awk '$1 == "golang.org/x/image" && $4 ~ "/font/gofont/" { print $3 "/font/gofont/ttfs/README"; exit }')
+if [ -n "$fonts" ]; then
+	check "$fonts"
+	printf '\n'
+	title "Go fonts"
+	cat "$fonts"
+fi
