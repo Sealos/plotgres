@@ -134,7 +134,7 @@ If an administrator [set up a language model](configuration.md#help-with-sql) an
 
 **You can read exactly what is sent.** The first time on a connection you have to, and later **Show what is sent** has it. After an answer, **Show what was sent** does. It goes to the model that the dialog names:
 
-- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** Names of [pasted lists](#pasted-lists) are replaced, such as by `list_1`, unless a table or a column has the same name
+- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** A [pasted list](#pasted-lists) that you use as `{{list:name}}` gets another name there, such as `list_1`, and so does its name in the rest of your SQL and text. **A name of a list that you only mention, without `{{list:name}}` anywhere, is sent as you typed it**: Plotgres cannot know that the word is one. A word that is also the name of a table or a column, or a word of SQL such as `count`, stays as it is
 - the names, types, keys and comments of tables that the connection can read
 - of an error, only its code and its place, because its text can quote your data
 

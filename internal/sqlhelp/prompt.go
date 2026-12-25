@@ -185,17 +185,21 @@ var listPlace = regexp.MustCompile(`\{\{\s*list:\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}
 // tables.
 type disguise struct{ names, others []string }
 
-// hideLists replaces the names of lists wherever the SQL and the question use them. If the schema has the same name for
-// something else, only the places of the list change: the word is sent anyway, and has to keep its meaning.
+// hideLists replaces the names of the lists that the SQL or the question has as {{list:name}}, wherever else they are in
+// both. If the schema has the same name for something else, or it is a word of SQL that stands where SQL has it, only the
+// places of the list change: the word has to keep its meaning, and tells nothing about a list. The name of a list without
+// any place stays as somebody typed it, because it could be any word. The guide says all of this.
 func hideLists(in *input, c *catalog.Catalog) disguise {
 	all := in.SQL + "\n" + in.Question
 	var d disguise
 	number := 0
+	// Otherwise reveal would give something else the name of the list.
+	isUsed := func(name string) bool { return strings.Contains(strings.ToLower(all), name) || mentions(c, name) }
 	for _, match := range listPlace.FindAllStringSubmatch(all, -1) {
 		if slices.Contains(d.names, match[1]) {
 			continue
 		}
-		for number++; strings.Contains(all, "list_"+strconv.Itoa(number)); number++ {
+		for number++; isUsed("list_" + strconv.Itoa(number)); number++ {
 		}
 		d.names, d.others = append(d.names, match[1]), append(d.others, "list_"+strconv.Itoa(number))
 	}
@@ -222,11 +226,34 @@ func hideLists(in *input, c *catalog.Catalog) disguise {
 	return d
 }
 
-// isKeyword is whether a word is a part of SQL, as far as its neighbours tell: count(, ::date or date '2024-01-01'.
+// isKeyword is whether a word is a part of SQL. Some are only in certain places, as in count(, ::date or date '2024-01-01',
+// and can be the name of a list elsewhere. A word that SQL does not have is never one, whatever stands beside it.
 func isKeyword(word, before, after string) bool {
-	after = strings.TrimLeft(after, " \t\n")
-	return reserved[strings.ToLower(word)] || word == "list" && strings.HasSuffix(before, "{{") ||
-		strings.HasSuffix(before, "::") || strings.HasPrefix(after, "(") || strings.HasPrefix(after, "'")
+	word, after = strings.ToLower(word), strings.TrimLeft(after, " \t\n")
+	return reserved[word] || word == "list" && strings.HasSuffix(before, "{{") ||
+		wordsOfSQL[word] && (strings.HasSuffix(before, "::") || strings.HasPrefix(after, "(") || strings.HasPrefix(after, "'"))
+}
+
+// wordsOfSQL are common functions and types that are not reserved. If one is missing here, a list with its name makes the
+// SQL harder to read for the model, and nothing else.
+var wordsOfSQL = setOf(`abs array_agg avg bigint boolean char coalesce concat count cume_dist date date_part date_trunc day decimal
+	dense_rank exists extract filter first_value float format generate_series greatest hour integer int interval json jsonb lag
+	last_value lead least length lower max min minute month now ntile nullif numeric over percent_rank position range rank real
+	replace round row row_number rows string_agg substring sum text time timestamp timestamptz to_char to_date trim unnest upper
+	uuid values varchar week year`)
+
+// mentions is whether a text, in small letters, is anywhere in the names, types and comments of the schema.
+func mentions(c *catalog.Catalog, text string) bool {
+	has := func(in ...string) bool {
+		return slices.ContainsFunc(in, func(s string) bool { return strings.Contains(strings.ToLower(s), text) })
+	}
+	return slices.ContainsFunc(c.Schemas, func(schema catalog.Schema) bool {
+		return has(schema.Name) || slices.ContainsFunc(schema.Tables, func(table catalog.Table) bool {
+			return has(table.Name, table.Comment) || slices.ContainsFunc(table.Columns, func(column catalog.Column) bool {
+				return has(column.Name, column.Type, column.Comment)
+			})
+		})
+	})
 }
 
 // namesIn are the names of schemas, tables and columns, in small letters.
@@ -247,7 +274,7 @@ func namesIn(c *catalog.Catalog) map[string]bool {
 func (d disguise) reveal(p proposal) proposal {
 	show := func(text string) string {
 		return replaceWords(text, func(word, _, _ string) string {
-			if i := slices.Index(d.others, word); i >= 0 {
+			if i := slices.Index(d.others, strings.ToLower(word)); i >= 0 {
 				return d.names[i]
 			}
 			return word

@@ -213,3 +213,47 @@ func TestHiddenCharactersOfThePersonStay(t *testing.T) {
 		t.Errorf("SQL = %q", got.SQL)
 	}
 }
+
+// Only words that SQL has can look like SQL. Any other name of a list is replaced, whatever stands beside it.
+func TestNamesOfListsAreHiddenBesideSigns(t *testing.T) {
+	for sql, want := range map[string]string{
+		"WITH churned_2027 (id) AS (SELECT * FROM {{list:churned_2027}}) SELECT * FROM churned_2027": "WITH list_1 (id) AS (SELECT * FROM {{list:list_1}}) SELECT * FROM list_1",
+		"SELECT 'churned_2027', x::churned_2027, churned_2027('a') FROM {{list:churned_2027}}":       "SELECT 'list_1', x::list_1, list_1('a') FROM {{list:list_1}}",
+		"SELECT Churned_2027\n (a) FROM {{list:churned_2027}}":                                       "SELECT list_1\n (a) FROM {{list:list_1}}",
+	} {
+		in := input{SQL: sql, Question: "Which customers in churned_2027 (the list) ordered? And churned_2027's orders?"}
+		hideLists(&in, shop())
+		if in.SQL != want {
+			t.Errorf("%s\nbecame %s\nwant   %s", sql, in.SQL, want)
+		}
+		if want := "Which customers in list_1 (the list) ordered? And list_1's orders?"; in.Question != want {
+			t.Errorf("the question became %s", in.Question)
+		}
+	}
+}
+
+// Without a place for a list, nobody knows that a word is the name of one. The guide says so.
+func TestNamesWithoutAPlaceAreSentAsTyped(t *testing.T) {
+	in := input{Kind: describe, Question: "Who is in churned_2027?", SQL: "SELECT 1"}
+	hideLists(&in, shop())
+	got, _, err := compose(in, shop(), 10_000)
+	if err != nil || !strings.Contains(got.Message, "Who is in churned_2027?") {
+		t.Errorf("message = %s, %v", got.Message, err)
+	}
+}
+
+// Otherwise the answer about the real thing would come back with the name of the list.
+func TestPlaceholdersAreNotInTheSchema(t *testing.T) {
+	c := &catalog.Catalog{Schemas: []catalog.Schema{{Name: "List_1", Tables: []catalog.Table{
+		{Name: "list_2", Kind: catalog.KindTable, Comment: "Like list_4", Columns: []catalog.Column{{Name: "LIST_3", Type: "public.list_5", Comment: "See list_6"}, {Name: "a list_7 b", Type: "text"}}},
+	}}}}
+	in := input{SQL: "SELECT * FROM {{list:goals}} JOIN {{list:vip}} v ON true -- LIST_8"}
+	names := hideLists(&in, c)
+	if want := "SELECT * FROM {{list:list_9}} JOIN {{list:list_10}} v ON true -- LIST_8"; in.SQL != want {
+		t.Errorf("SQL = %s", in.SQL)
+	}
+	const sql = `SELECT list_1.list_2.list_3, List_9.a FROM {{list:list_9}}, {{list:list_10}}`
+	if got := names.reveal(proposal{SQL: sql}).SQL; got != "SELECT list_1.list_2.list_3, goals.a FROM {{list:goals}}, {{list:vip}}" {
+		t.Errorf("revealed = %s", got)
+	}
+}
