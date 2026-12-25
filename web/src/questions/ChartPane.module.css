@@ -133,7 +133,8 @@
   min-width: 0;
   min-height: 0;
   padding: var(--space-2) var(--space-4);
-  /* The button that changes to the table has a place of its own, so that it never covers a value. */
+  /* The buttons of the chart have a place of their own, one below the other, so that they never cover a value. */
+  --toggle-direction: column;
   padding-right: calc(var(--control-height) + 2 * var(--space-2));
   --toggle-right: calc(-1 * var(--control-height) - var(--space-2));
   --toggle-room: 0px;
@@ -179,6 +180,7 @@
     padding-right: var(--space-4);
     --toggle-top: calc(-1 * var(--control-height) - var(--space-2));
     --toggle-right: 0;
+    --toggle-direction: row;
   }
 
   .pane[data-settings] .chart,

@@ -9,6 +9,7 @@ import { DashboardDialog } from "../dashboards/DashboardDialog";
 import { keepingTab, tabParameter } from "../dashboards/tabs";
 import { type InnerLinks, InnerLinksContext } from "../results/links";
 import { inDemo } from "../demo";
+import { GivesFilesContext } from "../print/context";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { hasUnsavedPage } from "../session/unsaved";
@@ -181,7 +182,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
     go: (path) => { void navigate(keepingTab(path, pathname, tab)); },
   }), [navigate, pathname, tab]);
   return (
-    <>
+    <GivesFilesContext value={!isLooking}>
       <FacetsContext value={offered}>
       <InnerLinksContext value={innerLinks}>
       <WorkspaceListContext value={workspaceList}>
@@ -246,6 +247,6 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
         <p>Something you wrote or changed in this tab is not saved. Signing out discards it, also in your other tabs.</p>
       </ConfirmDialog>
       <DashboardDialog open={dialog === "dashboard"} onClose={close} />
-    </>
+    </GivesFilesContext>
   );
 }

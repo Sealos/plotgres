@@ -153,3 +153,59 @@
 .part:hover {
   background: var(--color-hover);
 }
+
+/* On paper, nothing stays in place while something scrolls, and more columns have to fit. See Paper.module.css for smaller paper. */
+[data-paper] .frame {
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+[data-paper] .table th,
+[data-paper] .table td {
+  position: static;
+  max-width: none;
+  height: 1.83em;
+  padding: 0 0.5em;
+  overflow: visible;
+}
+
+/* A long name without spaces breaks anywhere, so that it takes no room from the numbers. */
+[data-paper] .table th {
+  max-width: 224px;
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+
+[data-paper] .table .short {
+  min-width: 0;
+  max-width: 152px;
+}
+
+[data-paper] .table thead tr:first-child th {
+  border-top: 1px solid var(--color-border);
+}
+
+[data-paper] .table :is(th, td):first-child {
+  border-left: 1px solid var(--color-border);
+}
+
+[data-paper] .table tr {
+  break-inside: avoid;
+}
+
+[data-paper] .more {
+  position: static;
+  max-width: 100%;
+  padding: 0;
+}
+
+@media print {
+  [data-paper] .table th,
+  [data-paper] .table td {
+    padding: 0 0.42em;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

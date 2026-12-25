@@ -25,6 +25,7 @@ The table `looks` has at most one row for each session. `Authenticate` then retu
 **A route works during a look only if it says so**, with `WhileLooking`. The server refuses every other one with 403 `only_looking`, before its handler runs. So a route that somebody adds next year is refused without anybody thinking of it. The server does not start if such a route can change something: it has to be a `GET`, or one with `OnlyReads`.
 
 - Refused are also exports, everything about the person's own account, their history, alerts and reports, SQL that is not saved, and every way to sign in, also as somebody else.
+- Printing and [pictures of charts](0035-dashboards-as-a-file.md) are not offered either. The server could not refuse them, because they only use what the page has. But they are files as an export is, with the rows of somebody else and nothing that says so. The browser can still print the page as it is, with the bar.
 - Two routes end a look: the one for that, and signing out.
 - Public links and embeds never ask who is signed in. They only read, and the server does not start if a new one changes something.
 - The addresses to which programs send [events](0056-events-from-programs.md) never ask either. A program goes on as if nobody looked, and the pages about these addresses are refused as everything else.

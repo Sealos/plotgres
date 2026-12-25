@@ -5,6 +5,7 @@ import {
   type PointerEvent,
   type SyntheticEvent,
   use,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -14,6 +15,7 @@ import {
 
 import type { TableColumn } from "../api/types";
 import { type ChartPart, PartContext, pointBelow, type ScreenPoint } from "../charts/part";
+import { ShownContext } from "../charts/shown";
 import { Badge, Button, cx, Dialog, EmptyState, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
@@ -115,6 +117,8 @@ export function ResultsTable({ result, label, bare = false, settings = noSetting
   const [chosen, setChosen] = useState<TableSort & ResultColumn>();
   const present = chosen && result.columns[chosen.column];
   const sort = present?.name === chosen?.name && present?.type === chosen?.type ? chosen : undefined;
+  const memory = use(ShownContext);
+  useEffect(() => { memory?.keep({ sort }); }, [memory, sort]);
   const arranged = useMemo(() => arrangement(result.columns, settings), [result.columns, settings]);
   // While rows arrive, each batch would move those that somebody reads.
   const view = useMemo(() => viewOf(result, arranged, result.partial === true ? undefined : sort), [result, arranged, sort]);

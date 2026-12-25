@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { AlertsDialog, alertsPath } from "../alerts/AlertsDialog";
 import { AlertStrip } from "../alerts/AlertStrip";
@@ -10,6 +10,7 @@ import { ParameterInputs } from "../editor/Parameters";
 import { useSettling } from "../editor/settling";
 import { SettlingContext } from "../editor/settlingContext";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
+import { summaryOfSent } from "../dashboards/values";
 import { WithEvents } from "../events/WithEvents";
 import { listsOfQuestion } from "../lists/load";
 import { useSession } from "../session/session";
@@ -17,12 +18,14 @@ import { answerFor, type Asked, outdatedBy } from "../runs/answer";
 import { exportAs, type FileFormat, savedExport, savedRun } from "../runs/run";
 import { useExport } from "../runs/useExport";
 import { useRun } from "../runs/useRun";
+import { PrintContext } from "../print/context";
+import { PrintItem } from "../print/PrintItem";
 import { schedulePath } from "../schedules/ScheduleDialog";
 import { ScheduleStrip } from "../schedules/ScheduleStrip";
 import { type ParameterInput, resolveParameters } from "../sql/parameters";
 import type { SentValue } from "../sql/several";
 import { hintsFor } from "../sql/values";
-import { Button, IconButton } from "../ui";
+import { Button, IconButton, Menu } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { resultOf } from "../workspace/execution";
 import { QuestionWorkspace, type ResultView } from "../workspace/QuestionWorkspace";
@@ -151,6 +154,7 @@ export function QuestionView({
         execution={execution}
         stored={stored}
         outdated={outdated}
+        given={summaryOfSent(declarations, answer.about?.values)}
         onRun={run}
         onCancel={cancel}
         view={view}
@@ -161,6 +165,7 @@ export function QuestionView({
           <>
             {user.role !== "viewer" && <Button icon="dashboards" onClick={() => { setAdding(true); }}>Add to dashboard</Button>}
             {!isLooking && <IconButton icon="bell" label="Alerts" onClick={() => { setAlerting(true); }} />}
+            <PrintMenu />
           </>
         }
         resultActions={
@@ -186,5 +191,14 @@ export function QuestionView({
       {user.role !== "viewer" && <AddToDashboard open={adding} question={question} onClose={() => { setAdding(false); }} onMoved={onNewer} />}
       {!isLooking && <AlertsDialog open={alerting} questionId={id} questionName={question.name} result={resultOf(execution)} axis={toAxis(question.visualization)} onClose={() => { setAlerting(false); alerts.reload(); }} />}
     </SettlingContext>
+  );
+}
+
+/** With nothing to print, there is nothing in it. */
+function PrintMenu() {
+  return use(PrintContext) === undefined ? null : (
+    <Menu label="Question" trigger={(props) => <IconButton {...props} icon="more" label="More for this question" />}>
+      <PrintItem />
+    </Menu>
   );
 }

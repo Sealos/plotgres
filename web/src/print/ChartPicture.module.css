@@ -1,0 +1,18 @@
+/* Half as many pixels as the picture gets: 1920 across, as wide as a screen for presentations. */
+.picture {
+  position: absolute;
+  top: 0;
+  left: -6400px;
+  width: 960px;
+  padding: 24px 28px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: var(--text-body) / 1.45 var(--font-sans);
+  container-type: inline-size;
+}
+
+.picture h2 {
+  margin-bottom: var(--space-2);
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, use, useEffect } from "react";
 
 import type { TableColumn } from "../api/types";
+import { ShownContext } from "../charts/shown";
 import type { ResultColumn, ResultSet } from "../results/resultSet";
 import { LoadingState } from "../ui";
 import styles from "./TablePane.module.css";
@@ -22,6 +23,9 @@ interface TablePaneProps {
 
 /** A table with its settings beside it. */
 export function TablePane({ result, label, settings, open, onChange, onSort, canSort }: TablePaneProps) {
+  const memory = use(ShownContext);
+  // The page prints what stands here.
+  useEffect(() => { memory?.keep({ content: { result, spec: undefined, columns: settings } }); }, [memory, result, settings]);
   const names = result.columns.map(({ name }) => name);
   const setWidth = ({ name }: ResultColumn, width: number) => {
     const { columns, ...others } = listed(names, settings);

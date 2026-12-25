@@ -1,7 +1,9 @@
-import { lazy, memo, Suspense, useMemo } from "react";
+import { lazy, memo, Suspense, use, useMemo } from "react";
 
 import { Chart } from "../charts/Chart";
 import type { ChartSpec } from "../charts/model";
+import { PaperContext } from "../charts/paper";
+import { PaperTable } from "../charts/PaperTable";
 import type { TableColumn } from "../api/types";
 import { arrangement, viewOf } from "../results/looks";
 import type { ResultSet } from "../results/resultSet";
@@ -32,6 +34,7 @@ const isSame = (before: CardResultProps, now: CardResultProps) =>
  */
 export const CardResult = memo(function CardResult({ result, spec, columns = noColumns, title }: CardResultProps) {
   const arranged = useMemo(() => arrangement(result.columns, columns), [result.columns, columns]);
+  const paper = use(PaperContext);
   if (spec !== undefined) {
     return (
       <div className={styles.chart}>
@@ -43,6 +46,9 @@ export const CardResult = memo(function CardResult({ result, spec, columns = noC
   const view = viewOf(result, arranged);
   if (isFigures(view) && result.hasGaps !== true) {
     return <Figures result={view} />;
+  }
+  if (paper !== undefined) {
+    return <PaperTable result={result} label={title} settings={columns} />;
   }
   return (
     <Suspense fallback={<LoadingState>Loading the table</LoadingState>}>

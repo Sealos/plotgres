@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Question } from "../api/types";
+import { summaryOfSent } from "../dashboards/values";
 import { useColumnValues } from "../connections/useColumnValues";
 import { useSchema } from "../connections/useSchema";
 import { inDemo } from "../demo";
@@ -166,6 +167,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         execution={execution}
         stored={stored}
         outdated={outdated}
+        given={summaryOfSent(asking.declarations, answer.about?.values)}
         onRun={(request) => {
           onConnection(() => {
             setPlan(undefined);

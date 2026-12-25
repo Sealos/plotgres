@@ -5,26 +5,16 @@ import { Fragment, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef
 
 import { useColors, useTheme } from "../theme/theme";
 import { Button, IconButton } from "../ui";
-import { decodePolyline } from "./geometry";
 import styles from "./Map.module.css";
+import { closest, largestRadius, loadOutlines, placeCount, radiusOfMany, smallestRadius } from "./mapParts";
 import { MapBackgroundContext, type Tiles } from "./mapBackground";
 import { MapMemoryContext } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
+import { PaperContext } from "./paper";
+import { PaperMap } from "./PaperMap";
 import { PartContext, pointBelow } from "./part";
 import { colorReader } from "./readColors";
-
-/** The coastlines and borders of Natural Earth that come with Plotgres, as scripts/map-outlines.ts writes them. */
-const loadOutlines = async () => {
-  const { land, borders } = (await import("./outlines.json")).default;
-  const decode = (lines: readonly string[]) => lines.map((line) => decodePolyline(line, 2) ?? []);
-  return { land: decode(land), borders: decode(borders) };
-};
-
-/** Where a single place is all there is, the map shows its surroundings: a coast on outlines, a street on tiles. */
-const closest = { outlines: 6, tiles: 14 };
-
-const smallestRadius = 4;
-const largestRadius = 22;
+import { ShownContext } from "./shown";
 
 interface Drawn {
   place: MapPlace;
@@ -100,8 +90,13 @@ interface MapCanvasProps {
   label: string;
 }
 
-/** The part of a map that needs Leaflet. Only Chart.tsx imports it, lazily. */
-export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
+/** A map. Only Chart.tsx imports it, lazily. */
+export default function MapCanvas(props: MapCanvasProps) {
+  return use(PaperContext) === undefined ? <ScreenMap {...props} /> : <PaperMap {...props} />;
+}
+
+/** The part of a map that needs Leaflet. */
+function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map>(undefined);
   const drawn = useRef<Drawn[]>([]);
@@ -111,6 +106,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
   const colors = useColors();
   const loadBackground = use(MapBackgroundContext);
   const memory = use(MapMemoryContext);
+  const shown = use(ShownContext);
   const handler = use(PartContext);
   const [tiles, setTiles] = useState<Tiles | null>();
   const visible = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
@@ -185,10 +181,20 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       }
     });
     observer.observe(element);
+    const keep = () => {
+      const [{ lat, lng }, bounds] = [created.getCenter(), created.getBounds()];
+      memory?.keep(!moved.current ? undefined : {
+        center: [lat, lng],
+        zoom: created.getZoom(),
+        bounds: [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]],
+      });
+    };
+    // Paper and pictures show the same part while the map is still here.
+    created.on("moveend", keep);
     return () => {
       observer.disconnect();
-      const { lat, lng } = created.getCenter();
-      memory?.keep(moved.current ? { center: [lat, lng], zoom: created.getZoom() } : undefined);
+      created.off("moveend", keep);
+      keep();
       takeDown(created);
       map.current = undefined;
     };
@@ -199,10 +205,11 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     void loadBackground().then((found) => {
       if (!isGone) {
         setTiles(found);
+        shown?.keep({ tiles: found });
       }
     });
     return () => { isGone = true; };
-  }, [loadBackground]);
+  }, [loadBackground, shown]);
 
   // What is below the places.
   useEffect(() => {
@@ -227,7 +234,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
       const common = { renderer, interactive: false, pane: "outlines" };
       layer = L.layerGroup([
         L.polygon(outlines.land.map((line) => [line]), { ...common, color: border, weight: 0.75, fillColor: land, fillOpacity: 1 }),
-        L.polyline(outlines.borders, { ...common, color: border, weight: 0.75 }),
+        L.polyline([...outlines.borders], { ...common, color: border, weight: 0.75 }),
       ]).addTo(element);
     });
     return () => {
@@ -244,7 +251,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     }
     const renderer = new LastingCanvas({ padding: 0.3, tolerance: isTouched() ? 10 : 4 });
     // Many points would hide each other.
-    const radius = visible.length > 5000 ? 2.5 : visible.length > 1000 ? 3.5 : 5.5;
+    const radius = radiusOfMany(visible.length);
     const order = ({ shapes, size = 0 }: MapPlace) => (shapes.areas.length > 0 ? 0 : shapes.lines.length > 0 ? 1 : 3 - size);
     const all = [...visible].sort((a, b) => order(a) - order(b)).map((place) => ({ place, layers: layersOf(place, renderer, isSized, radius) }));
     drawn.current = all;
@@ -338,7 +345,7 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
 
   return (
     <div className={styles.map} data-theme={theme}>
-      <div ref={container} className={styles.canvas} role="application" aria-roledescription="map" aria-label={`${label}, ${places(visible.length)}. The arrow keys move the map, plus and minus zoom.`} />
+      <div ref={container} className={styles.canvas} role="application" aria-roledescription="map" aria-label={`${label}, ${placeCount(visible.length)}. The arrow keys move the map, plus and minus zoom.`} />
       <div className={styles.tools}>
         <IconButton icon="show-all" label="Show all places" onClick={fit} />
         {/* It stays when it was pressed, so that the keyboard does not lose its place. */}
@@ -384,8 +391,6 @@ export default function MapCanvas({ chart, hidden, label }: MapCanvasProps) {
     </div>
   );
 }
-
-const places = (count: number) => (count === 1 ? "1 place" : `${count.toLocaleString("en")} places`);
 
 /** The points under the pointer, with the one on top first. Many can be in the same place. */
 function placesAt(map: L.Map, all: readonly Drawn[], at: L.Point): MapPlace[] {

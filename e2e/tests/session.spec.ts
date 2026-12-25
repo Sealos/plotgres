@@ -136,7 +136,7 @@ test("nothing is saved as someone who signed in from another tab", async ({ page
   await page.getByRole("button", { name: "More for Note" }).click();
   await page.getByRole("menuitem", { name: "Remove" }).click();
   await signIn(page.context().request, second);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: second.name })).toBeVisible();
   expect(await library.send("GET", `/api/dashboards/${dashboard.id}`)).toMatchObject({ version: 1, cards: [{ title: "Note" }] });
 });

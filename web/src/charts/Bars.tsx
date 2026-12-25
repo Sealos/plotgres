@@ -3,6 +3,7 @@ import { use } from "react";
 import styles from "./Bars.module.css";
 import { nullLabel } from "./format";
 import { describeChart, type Drawing, type SeriesChart } from "./model";
+import { PaperContext } from "./paper";
 import { PartContext, pointBelow } from "./part";
 import { Tooltip } from "../ui";
 import { areInSequence, leavesOutNames, shortNames } from "./names";
@@ -37,7 +38,8 @@ export function Bars({ chart, width }: { chart: SeriesChart; width: number }) {
   }
   const names = series.numbers.map((_, index) => chart.xText(index));
   // As in the styles.
-  const shorter = shortNames(names, width * 0.4);
+  const isPaper = use(PaperContext) !== undefined;
+  const shorter = isPaper ? names : shortNames(names, width * 0.4);
   const longest = series.numbers.reduce<number>((most, number) => Math.max(most, number ?? 0), 0);
   return (
     <ol className={styles.bars} aria-label={describeChart(chart, none)} tabIndex={0}>

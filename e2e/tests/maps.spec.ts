@@ -30,7 +30,7 @@ test.describe("as an editor", () => {
     await settings(page).getByLabel("Size by").selectOption("sales");
     await settings(page).getByLabel("Colour by").selectOption("kind");
     await screenshot(page, "map-settings");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Not saved")).toBeHidden();
     await page.reload();
     await expect(settings(page).getByLabel("Size by")).toHaveValue("sales");

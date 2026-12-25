@@ -52,7 +52,7 @@ test.describe("what a viewer sees", () => {
     await page.getByRole("link", { name: question.name }).click();
     await expect(page.getByText(/^2 rows in/)).toBeVisible();
     await expect(page.getByRole("textbox", { name: /^SQL/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Save" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeHidden();
     await page.getByLabel(/^Highest number/).fill("5");
     await page.getByRole("button", { name: "Run" }).click();
     await expect(page.getByText(/^5 rows in/)).toBeVisible();

@@ -157,3 +157,22 @@
 .makers a {
   color: inherit;
 }
+
+/* On a sheet of paper or in a picture, see PaperMap.tsx. */
+.paper svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-border);
+}
+
+.paper[data-theme="dark"] image {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+
+.sources {
+  max-width: none;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  text-align: right;
+}

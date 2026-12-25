@@ -112,6 +112,10 @@
   white-space: nowrap;
 }
 
+[data-paper] .badge {
+  padding: 0 6px;
+}
+
 .success {
   background: var(--color-success-soft);
   color: var(--color-success);

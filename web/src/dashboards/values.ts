@@ -1,5 +1,6 @@
 import type { Asked } from "../runs/answer";
 import { labelOf, type ParameterDeclaration, type ParameterInput } from "../sql/parameters";
+import { fromSentValue, type SentValue } from "../sql/several";
 import { describeValue } from "../sql/values";
 
 /** What the filters are set to, with their defaults, in one line. */
@@ -9,6 +10,13 @@ export const summaryOf = (filters: readonly ParameterDeclaration[], values: Para
     const value = entered === "" ? (filter.defaultValue ?? "") : entered;
     return value === "" ? [] : [`${labelOf(filter)}: ${describeValue(filter, value)}`];
   }).join(" · ");
+
+/** What the parameters of an answer were, in one line. */
+export const summaryOfSent = (declarations: readonly ParameterDeclaration[], values: Readonly<Record<string, SentValue>> = {}): string =>
+  summaryOf(
+    declarations.map((each) => ({ ...each, defaultValue: null })),
+    Object.fromEntries(declarations.flatMap(({ name, multiple }) => (Object.hasOwn(values, name) ? [[name, fromSentValue(values[name] ?? null, multiple)]] : []))),
+  );
 
 /** Whether two cards get the same values from the filters. */
 export const sameValues = (a: Asked["values"] = {}, b: Asked["values"] = {}): boolean => {

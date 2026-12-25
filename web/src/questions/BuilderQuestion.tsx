@@ -11,6 +11,7 @@ import { useChoices, useCompiled } from "../builder/useBuilder";
 import { itemOf, partName } from "../builder/words";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { useSchema } from "../connections/useSchema";
+import { summaryOfSent } from "../dashboards/values";
 import { QuestionParts } from "../deeper/QuestionParts";
 import type { AskedQuestion } from "../deeper/steps";
 import { ParameterInputs } from "../editor/Parameters";
@@ -392,6 +393,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         execution={execution}
         stored={stored}
         outdated={outdated}
+        given={summaryOfSent(used, answer.about?.values)}
         explanation={definition !== undefined && <UnfinishedFilters definition={definition} isHeld={isHeld} hasRows={result !== undefined || execution.state === "running"} onGoTo={goTo} />}
         idle={
           definition === undefined ? (

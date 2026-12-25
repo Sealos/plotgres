@@ -637,7 +637,7 @@ Administrators decide who is in [these groups](getting-started.md#groups), and o
 
 An administrator can see the library, dashboards and questions as another person does: open the user, then **See as this user**. [Getting started](getting-started.md#see-what-somebody-sees) shows it. The database gets the email of that person, so [row-level security](#tell-the-database-who-runs-a-query) shows their rows.
 
-- **It only looks.** The server refuses everything else, also what the page does not offer: changes, exports, messages, access tokens, links and signing in as somebody else. It does so for all tabs of this browser.
+- **It only looks.** The server refuses everything else, also what the page does not offer: changes, exports, messages, access tokens, links and signing in as somebody else. It does so for all tabs of this browser. The page also offers no printing and no pictures of charts. The browser can still print the page as it is, with the bar at the top.
 - **What is private to the person is not shown**: nothing from their personal folder, and none of their private [lists](#pasted-lists) and [events](daily-use.md#events). The page does not say whether there are some.
 - It ends after 15 minutes, and at once if one of the two signs out in any browser, gets another role or is deactivated. A query that runs then is stopped.
 - The audit log has the beginning and the end, with both names. The history of queries has the administrator, and as whom they looked.

@@ -92,17 +92,23 @@
   flex-grow: 1;
 }
 
-/* Room for the button that changes a chart into a table. */
+/* Room for the button that changes a chart into a table. Fingers need larger ones, and a phone has no room for a second one. */
 @media (hover: none) {
+  .chart {
+    --picture: none;
+  }
+
   .card:has(.chart) .header {
     padding-right: calc(var(--card-x) + var(--control-height));
   }
 }
 
-/* Other buttons keep their places, or that one would come between them and the pointer. */
-.card:has(.chart) .header:has(button),
-.card:is(:hover, :focus-within):has(.chart) .header {
-  padding-right: calc(var(--card-x) + var(--control-height));
+/* Other buttons keep their places, or those of the chart would come between them and the pointer. */
+@media (hover: hover) {
+  .card:has(.chart) .header:has(button),
+  .card:is(:hover, :focus-within):has(.chart) .header {
+    padding-right: calc(var(--card-x) + 2 * var(--control-height));
+  }
 }
 
 .header h2 a {
@@ -171,6 +177,12 @@
 .chart {
   container-type: inline-size;
   padding: 0.25rem var(--card-x) var(--space-3);
+}
+
+/* Queries of containers are in rem, and paper does not depend on the size of letters in the browser. */
+[data-paper] .chart {
+  container-type: normal;
+  padding-top: var(--space-1);
 }
 
 /* The old answer stays readable below it. */

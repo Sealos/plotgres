@@ -126,3 +126,14 @@
 .part:hover {
   background: var(--color-hover);
 }
+
+/* On paper, nobody can ask for the rest of a name, and two names can begin alike. */
+[data-paper] .name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* In WebKit, the width of the window decides about the rules above, also on paper. */
+[data-paper] .figures dd {
+  font-size: clamp(12px, var(--fitting), 24px);
+}

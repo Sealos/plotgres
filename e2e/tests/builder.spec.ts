@@ -111,7 +111,7 @@ test.describe("someone who may explore but not write SQL", () => {
       await page.getByRole("dialog").getByRole("checkbox", { name }).check();
       await page.getByRole("button", { name: "Add 1 question" }).click();
       await expect(page.getByRole("region", { name }).getByRole("img", { name: /with 8 points/ })).toBeVisible();
-      await page.getByRole("button", { name: "Save" }).click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
       await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
     });
 
@@ -126,7 +126,7 @@ test.describe("someone who may explore but not write SQL", () => {
       await viewer.getByRole("link", { name }).click();
       await expect(viewer.getByRole("img", { name: /with 8 points/ })).toBeVisible();
       await expect(viewer.getByRole("tab", { name: "SQL" })).toHaveCount(0);
-      await expect(viewer.getByRole("button", { name: "Save" })).toHaveCount(0);
+      await expect(viewer.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
       await context.close();
     });
   });

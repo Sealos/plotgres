@@ -89,7 +89,7 @@ test.describe("as an editor", () => {
     await page.reload();
     await page.getByRole("tab", { name: "Details" }).click();
     await expect(card(page, "Second").getByText("7", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
     // The tab that was open stays open.
     await expect(card(page, "Second").getByText("7", { exact: true })).toBeVisible();

@@ -67,3 +67,10 @@
   color: var(--color-text-muted);
   font-size: var(--text-small);
 }
+
+/* Below the cards, where it is in nobody's way, also in another site. */
+.print {
+  max-width: none;
+  margin-top: var(--space-2);
+  text-align: right;
+}

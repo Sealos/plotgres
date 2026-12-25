@@ -9,6 +9,8 @@ import { nextDraftName, withoutLists } from "../questions/draft";
 import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { MenuAt, MenuItem, useToast } from "../ui";
+import { MapMemoryContext } from "../charts/mapMemory";
+import { ShownContext } from "../charts/shown";
 import styles from "./NextSteps.module.css";
 import { type AskedQuestion, type Comparable, draftOf, groupColumns, isSummarized, nameOfStep, type NextStep, originOf, valuesThen } from "./steps";
 import { groupsOf, labelOfPart, type PartGroup } from "../charts/partValues";
@@ -36,7 +38,7 @@ interface Ready {
 }
 
 /** What somebody can do with a part of the answer of a question that was made without SQL. Give each choice a key of its own. */
-export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chosen: Chosen; onClose: () => void }) {
+function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chosen: Chosen; onClose: () => void }) {
   const { api, user } = useSession();
   const toast = useToast();
   const navigate = usePageNavigate();
@@ -142,4 +144,9 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
       {steps?.length === 0 && ready !== undefined && !isSummarized(ready.asked.definition) && <p className={styles.note} role="status">This question lists rows, and there is nothing to go on with for this one.</p>}
     </MenuAt>
   );
+}
+
+/** The next steps, whose tables and charts are not those of the page: what somebody chooses in them does not count for its paper. */
+export function NextSteps(props: { chosen: Chosen; onClose: () => void }) {
+  return <ShownContext value={undefined}><MapMemoryContext value={undefined}><Steps {...props} /></MapMemoryContext></ShownContext>;
 }

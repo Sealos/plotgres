@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import type { UserAccount } from "../api/types";
+import type { UserAccount, Visualization } from "../api/types";
 import { topFolder } from "../app/folders";
+import { tableVisualization } from "../questions/visualization";
 import { routes as pages } from "../routes";
 import { columnsLine, lastLine, ndjson, testQuestion } from "../test/api";
 import { serve } from "../test/server";
@@ -18,9 +19,9 @@ const team = { created_by: { id: "u1", name: "Ada" }, folder_id: topFolder, owne
 /** What the server refuses while somebody looks, which no page may ask for then. */
 const allowed = /^(GET \/api\/(account|connections|dashboards(\/d1)?|questions(\/q1)?|events(\?.*)?|folders|library\/(items|facets|search).*|map|setup|sign-in)|POST \/api\/(questions\/q1|dashboards\/d1\/cards\/c1)\/run|DELETE \/api\/(look|session))$/;
 
-function start(path: string, { looking = false, seconds = 600 } = {}) {
+function start(path: string, { looking = false, seconds = 600, visualization = tableVisualization }: { looking?: boolean; seconds?: number; visualization?: Visualization } = {}) {
   const state = { looking, asked: [] as string[] };
-  const question = testQuestion({ scheduled: true });
+  const question = testQuestion({ scheduled: true, visualization });
   const server = serve({
     "GET /api/account": () => Response.json(state.looking ? { ...bo, look: { id: "l1", by: { id: "u1", name: "Ada" }, seconds_left: seconds } } : ada),
     "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql", sql_help: true }] }),
@@ -98,6 +99,26 @@ it.each([["/dashboards"], ["/dashboards/d1"], ["/questions"], ["/questions/q1"],
     expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("link", { name })).toBeNull();
   }
+});
+
+it.each([[false], [true]])("prints and saves pictures only for whoever sees Plotgres as themself, looking: %s", async (looking) => {
+  const print = vi.fn();
+  vi.stubGlobal("print", print);
+  const { router } = start("/dashboards/d1", { looking, visualization: { ...tableVisualization, type: "kpi", series: [{ column: "n", label: "", color: null }] } });
+  const chart = await screen.findByRole("figure", {}, { timeout: 5000 });
+  expect(within(chart).queryAllByRole("button", { name: "Save as a picture" })).toHaveLength(looking ? 0 : 1);
+  fireEvent.click(screen.getByRole("button", { name: "More for this dashboard" }));
+  await screen.findByRole("menuitem", { name: "Full screen" });
+  expect(screen.queryAllByRole("menuitem", { name: "Print or save as PDF" })).toHaveLength(looking ? 0 : 1);
+  // The menu of the browser prints the page as it is then, with the bar.
+  fireEvent(window, new Event("beforeprint"));
+  expect(document.querySelectorAll("[data-sheet-of-paper]")).toHaveLength(looking ? 0 : 1);
+  fireEvent(window, new Event("afterprint"));
+
+  await act(() => router.navigate("/questions/q1"));
+  await screen.findByText(/^1 row/);
+  await waitFor(() => { expect(screen.queryAllByRole("button", { name: "More for this question" })).toHaveLength(looking ? 0 : 1); });
+  expect(print).not.toHaveBeenCalled();
 });
 
 it.each([[false], [true]])("offers help with SQL only to whoever may change something, looking: %s", async (looking) => {

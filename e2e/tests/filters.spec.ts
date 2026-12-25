@@ -44,7 +44,7 @@ test.describe("as an editor", () => {
     await page.getByRole("button", { name: "Add filter" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Add filter" }).click();
     await page.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(cell("ES")).toBeVisible();
     await filters(page).getByLabel(/^Country/).fill("IT");
     await page.keyboard.press("Enter");
@@ -75,7 +75,7 @@ test.describe("as an editor", () => {
     await screenshot(page, "dashboard-filters-dialog");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Filters" })).toBeFocused();
-    await page.getByRole("button", { name: "Save" }).press("Enter");
+    await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
 
     await expect(card(page, countries.name).getByRole("gridcell", { name: "IT", exact: true })).toBeVisible();
     await expect(card(page, countries.name).getByRole("gridcell", { name: "ES", exact: true })).toBeVisible();
@@ -124,7 +124,7 @@ test.describe("as an editor", () => {
     await page.getByRole("checkbox", { name: /^land in/ }).check();
     await page.getByRole("button", { name: "Apply" }).click();
     await page.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(card(page, countries.name).getByRole("gridcell", { name: "IT", exact: true })).toBeVisible();
   });
 });
@@ -325,7 +325,7 @@ test.describe("with periods and lists", () => {
     await screenshot(page, "filters-list-settings");
     await dialog.getByRole("button", { name: "Add filter" }).click();
     await dialog.getByRole("button", { name: "Done" }).click();
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await filters(page).getByRole("button", { name: "Country: No value" }).click();
     await page.getByRole("option", { name: "IT", exact: true }).click();
     await expect(page).toHaveURL(/country=IT/);

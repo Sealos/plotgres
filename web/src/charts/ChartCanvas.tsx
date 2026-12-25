@@ -2,22 +2,25 @@ import { BarChart, LineChart, PieChart as PieSeries, ScatterChart } from "echart
 import { GridComponent, MarkLineComponent, TooltipComponent } from "echarts/components";
 import { type EChartsType, init, use as register } from "echarts/core";
 import { LabelLayout } from "echarts/features";
-import { CanvasRenderer } from "echarts/renderers";
+import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
 import { type KeyboardEvent, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useColors } from "../theme/theme";
 import styles from "./Chart.module.css";
-import { type ChartEvent, type EventGroup, groupEvents, type PlacedEvent, placeEvents } from "./events";
-import { EventLines, markSize, type PlotArea } from "./EventLines";
+import { linesOf } from "./eventArea";
+import { type ChartEvent, type EventGroup, placeEvents } from "./events";
+import { EventLines, type PlotArea } from "./EventLines";
 import { describeChart, type Drawing, type PieChart } from "./model";
 import { pieOption, seriesOption } from "./options";
+import { PaperCanvas } from "./PaperCanvas";
+import { PaperContext } from "./paper";
 import { PartContext, type ScreenPoint } from "./part";
 import { describePlace, nearestIndex, nearestSeries, nextPlace, partOfPlace, type PartPlace, seriesOfId } from "./pressed";
 import { readColors } from "./readColors";
 
-register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, LabelLayout, CanvasRenderer]);
+register([LineChart, BarChart, PieSeries, ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, LabelLayout, CanvasRenderer, SVGRenderer]);
 
-interface ChartCanvasProps {
+export interface ChartCanvasProps {
   chart: Drawing;
   hidden: ReadonlySet<string>;
   /** The lines that show averages, see averagedSeries. */
@@ -27,7 +30,11 @@ interface ChartCanvasProps {
 }
 
 /** The part of a chart that needs ECharts. Only Chart.tsx imports it, lazily. */
-export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
+export default function ChartCanvas(props: ChartCanvasProps) {
+  return use(PaperContext) === undefined ? <ScreenCanvas {...props} /> : <PaperCanvas {...props} />;
+}
+
+function ScreenCanvas({ chart, hidden, averaged, events }: ChartCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType>(undefined);
   /** What is on the canvas. Until there is something, ECharts can neither find places nor show a tooltip. */
@@ -174,31 +181,6 @@ export default function ChartCanvas({ chart, hidden, averaged, events }: ChartCa
       {hasEvents && <EventLines {...lines} />}
     </div>
   );
-}
-
-/** Where the lines of events go on the canvas. */
-function linesOf(created: EChartsType, placed: readonly PlacedEvent[], width: number, height: number): { groups: readonly EventGroup[]; area: PlotArea } {
-  const leftOf = (at: number) => created.convertToPixel({ xAxisIndex: 0 }, at);
-  const found = placed.flatMap((each) => {
-    // Between two categories, ECharts knows no place.
-    const left = (leftOf(Math.floor(each.at)) + leftOf(Math.ceil(each.at))) / 2;
-    return Number.isFinite(left) ? [{ left, placed: each }] : [];
-  });
-  return { groups: groupEvents(found, markSize), area: areaOf(created, width / 2, height) };
-}
-
-/** The top and the bottom of the axes. The middle of the canvas is always between them. */
-function areaOf(created: EChartsType, x: number, height: number): PlotArea {
-  const isInside = (y: number) => created.containPixel("grid", [x, y]);
-  const edge = (outside: number) => {
-    let [inner, outer] = [height / 2, outside];
-    while (Math.abs(inner - outer) > 0.5) {
-      const middle = (inner + outer) / 2;
-      [inner, outer] = isInside(middle) ? [middle, outer] : [inner, middle];
-    }
-    return inner;
-  };
-  return { top: edge(0), bottom: edge(height) };
 }
 
 /** The places of the slices that are drawn. */

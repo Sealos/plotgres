@@ -88,16 +88,20 @@
 }
 
 /* Above the drawing. A card moves it beside its title, and the page of a question beside the chart, see --toggle-top. */
-.toggle {
-  opacity: var(--tools);
-}
-
-.chart > :last-child {
+.tools {
   position: absolute;
+  display: flex;
+  flex-direction: var(--toggle-direction, row);
+  opacity: var(--tools);
   z-index: 1;
   top: var(--toggle-top, 0);
   right: var(--toggle-right, 0);
   visibility: var(--toggle-visibility, inherit);
+}
+
+/* A card on a phone has no room for this button. */
+.save {
+  display: var(--picture, contents);
 }
 
 .legend {
@@ -106,8 +110,8 @@
   gap: 0;
   min-width: 0;
   margin: 0 0 0 calc(-1 * var(--space-2));
-  /* The button that changes to the table is in the corner, unless something moves it, see --toggle-top. */
-  padding: 0 var(--toggle-room, var(--control-height)) 0 0;
+  /* The buttons are in the corner, unless something moves them, see --toggle-top. */
+  padding: 0 var(--toggle-room, calc(2 * var(--control-height))) 0 0;
   list-style: none;
 }
 
@@ -288,6 +292,76 @@
   text-align: right;
 }
 
+/* On a sheet of paper or in a picture. Nothing scrolls there, so everything is as high as it needs, and no name is cut. */
+.chart[data-paper],
+.chart[data-paper] .plot,
+.chart[data-paper] .legend {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+
+.chart[data-paper] .legend {
+  padding: 0;
+}
+
+.chart[data-paper] .plot {
+  flex: none;
+  min-width: 0;
+}
+
+.chart[data-paper] .legend button {
+  max-width: 100%;
+  background: none;
+  text-align: left;
+}
+
+.chart[data-paper] .entry,
+.chart[data-paper] .scale {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* In pixels, see print/sizes.module.css. */
+.chart[data-paper] .legend button,
+.chart[data-paper] .scale {
+  min-height: 24px;
+  line-height: 24px;
+}
+
+.chart[data-paper] .latest strong {
+  font-size: 18px;
+}
+
+.chart[data-paper] .key {
+  width: 8px;
+  height: 8px;
+}
+
+.chart[data-paper] .key:is([data-mark="line"], [data-mark="dotted"]) {
+  width: 16px;
+  height: 0;
+}
+
+/* The same as below, where paper does not ask the browser how wide its container is: Firefox does not know it when it prints. */
+.chart[data-paper][data-narrow] {
+  grid-template: auto auto auto / minmax(0, 1fr);
+}
+
+.chart[data-paper][data-narrow] .legend {
+  grid-area: 2 / 1;
+  flex-flow: row wrap;
+}
+
+.chart[data-paper][data-narrow] .legend li {
+  flex: 1 0 120px;
+}
+
+.chart[data-paper][data-narrow] .caption {
+  grid-area: 3 / 1;
+}
+
 /* No room beside a pie: its names go below. */
 @container (width < 14rem) {
   .chart[data-pie] {
@@ -312,5 +386,16 @@
 
   .chart[data-pie] .caption {
     grid-area: 3 / 1;
+  }
+}
+
+/* Whatever prints without a sheet of its own, such as the editor: a chart gets smaller rather than lose its end. */
+@media print {
+  .chart:not([data-paper]) .canvas > div,
+  .chart:not([data-paper]) .canvas canvas {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: contain;
+    object-position: left top;
   }
 }

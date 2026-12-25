@@ -52,3 +52,9 @@
 .part:hover {
   background: var(--color-hover);
 }
+
+/* It fills the grid of its plot by itself. A height in percent would be another one in WebKit. */
+[data-paper] .kpi {
+  height: auto;
+  container-type: normal;
+}

@@ -78,6 +78,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 | W | Close the tab |
 | B | Show or hide the list or the schema at the side |
 | R, E and F | Refresh or edit the dashboard, or show it in full screen |
+| Ctrl+P | [Print the dashboard or the question](#print-or-save-as-pdf), or save it as a PDF |
 | T and V | Show the result of a question as a table or as a chart |
 
 | In the SQL editor | |
@@ -409,6 +410,20 @@ Choose **Full screen** in the menu of a dashboard, or press F. It has no menus. 
 - The screen stays awake if the browser can do that and Plotgres is opened with HTTPS. Otherwise change the settings of the computer.
 - To open it by itself when a computer starts, use its address, `/dashboards/…/screen`, and the full screen or kiosk mode of the browser. Someone has to be signed in, and has to sign in again after 30 days. Where nobody can, use a [public link](sharing.md), which refreshes at most once a minute.
 
+## Print or save as PDF
+
+Choose **Print or save as PDF** in the menu of a dashboard or of a question, or press Ctrl+P. The dialog of the browser opens, and has the printer or **Save as PDF**. Nothing is sent to the server: the paper has what your browser has already.
+
+- **At the top** are the name, the open tab, the values of the filters, and from when the newest numbers are. A card whose rows are older says so itself. The other tabs are not printed: open each one.
+- **The cards** are drawn again for paper, in light colours. They keep their places where they can be read. Otherwise they move below each other. A card goes to the next page rather than be cut, if it fits on one.
+- **Charts** show what they show on the screen: series that you switched off are missing, and a map has the part that you moved it to. Events have numbers, and their names are below the chart.
+- **Tables** have as many columns as fit, and up to 32 rows on a dashboard. Beside another card they have fewer. On the page of a question they have up to 500 rows, on several pages. A long value takes several lines, so there can be fewer rows. It ends only after 300 characters, with dots, as on the screen. Only the names below the axis of a chart are shortened if there is no room for them: the table has them whole. A line says what is missing. For all of it, [export the rows](#export-as-csv).
+- **It waits until every card has its answer.** If that takes too long, print without them. A card without an answer has a note in its place.
+
+The sheet is made for A4 or Letter, upright. On other paper everything gets larger or smaller. If it is very narrow, words and numbers in tables go on in the next line, but nothing is lost. The menu of the browser itself prints the same, but cannot wait: cards that are still loading have a note. While you edit a dashboard, or look at the SQL or the plan of a question, or [see Plotgres as somebody else](security.md#see-plotgres-as-somebody-else), the browser prints the page as it is.
+
+To put a single chart into a presentation, [save it as a picture](#save-a-chart-as-a-picture).
+
 ## Filters of a dashboard
 
 A filter is a field above the cards. Its value goes to parameters of the questions below, so one date can change all of them.
@@ -507,6 +522,12 @@ The table button above a chart shows the rows behind it, with the [settings of t
 - **Long names** are cut. Point at one, touch it or go to it with the Tab key to read all of it. Below an axis, the table has the whole names.
 - **A single line over time** has its latest value above it, which is that of the latest date up to now, as [for alerts](#the-row-that-counts). Pointing at a line or at bars over time also shows the change since the point before.
 - **If a new result lacks the columns of the chart**, it opens as a table. The settings of the chart stay and say what is missing. **Suggest a new chart** begins again with the columns that are there.
+
+### Save a chart as a picture
+
+Point at a chart, and press **Save as a picture** beside the table button. The file is a PNG, 1,920 pixels wide, with the title and the notes of the chart, in light or dark colours as on your screen. Tables, pivot tables and cohorts have no picture: [print them](#print-or-save-as-pdf), or export the rows.
+
+On a phone, the button is on the page of the question, and not on the cards of a dashboard. If the server for the [streets below a map](configuration.md#maps) does not allow copies, the picture has coastlines and borders in their place.
 
 ### Maps
 
@@ -645,7 +666,7 @@ Each run of the workflow is one event, also if you run it again. Its name has th
 
 **Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
 
-To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts: tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
+To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts, also [on paper](#print-or-save-as-pdf): tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
 
 ### Totals and incomplete results
 

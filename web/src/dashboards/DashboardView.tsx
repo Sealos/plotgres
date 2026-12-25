@@ -2,7 +2,8 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 
 import type { Card, Filter } from "../api/types";
-import { type MapMemory, MapMemoryContext } from "../charts/mapMemory";
+import { MapMemoryContext } from "../charts/mapMemory";
+import { ShownContext, type ShownMemory } from "../charts/shown";
 import { CardClicks, type FilterChange } from "../deeper/CardClicks";
 import type { ParameterInput } from "../sql/parameters";
 import { IconButton } from "../ui";
@@ -22,8 +23,8 @@ interface DashboardViewProps {
   ask?: readonly string[] | undefined;
   /** Runs a card whose result can be stored. */
   onRunNow?: (key: string) => void;
-  /** Remembers where people moved the maps of the cards, by the id of the card. */
-  maps?: (key: string) => MapMemory;
+  /** Remembers what people chose for the cards on the screen, such as where they moved a map, by the id of the card. */
+  shown?: (key: string) => ShownMemory;
   /** That of the dashboard. */
   folderId: string;
   /** Sets the filters that somebody clicked, see CardClicks. Without it, a click does nothing. */
@@ -33,7 +34,7 @@ interface DashboardViewProps {
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
 /** The cards at their places. On phones one below the other, in reading order. */
-export function DashboardView({ cards, runs, filters, values, ask, onRunNow, maps, folderId, onFilter }: DashboardViewProps) {
+export function DashboardView({ cards, runs, filters, values, ask, onRunNow, shown, folderId, onFilter }: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   // Next to stored ones, it matters which are not.
   const isMixed = cards.some(({ id }) => runs.get(id)?.stored !== undefined);
@@ -46,7 +47,8 @@ export function DashboardView({ cards, runs, filters, values, ask, onRunNow, map
           data-kind={card.kind}
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
-          <MapMemoryContext value={maps?.(card.id)}>
+          <ShownContext value={shown?.(card.id)}>
+          <MapMemoryContext value={shown?.(card.id).map}>
             <Clickable card={card} run={runs.get(card.id)} folderId={folderId} onFilter={onFilter}>
               <CardFrame
                 card={card}
@@ -60,6 +62,7 @@ export function DashboardView({ cards, runs, filters, values, ask, onRunNow, map
               />
             </Clickable>
           </MapMemoryContext>
+          </ShownContext>
         </div>
       ))}
     </div>

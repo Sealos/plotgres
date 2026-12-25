@@ -40,6 +40,12 @@ Editors and administrators can make one, if they have access to every card that 
 
 Many people can look at the same time, so their queries have [small limits](#limits). If a card is slow, give its question a [schedule](daily-use.md#schedules). Then visitors see the stored result at once, and your database does nothing.
 
+### What visitors can print
+
+Visitors can print the page or save it as a PDF, and save a chart as a picture. They get what they see on the page and nothing more: no hidden columns, no names of questions or connections, and only the events that you chose. Inside of another site, the paper has no name and no description of the dashboard, as the frame shows none.
+
+The browser can write the address of the page at the edge of the paper, and the address of a public link opens the dashboard. So the link is not in the address while **Print or save as PDF** or Ctrl+P prints. If a visitor uses the menu of the browser, this can come too late. Then turn off **Headers and footers** in the dialog.
+
 ## See which tables are public
 
 **Before you make a link**, the dialog lists the tables that it uses, for each connection: also those that a question only joins, those in a subquery or in an optional part of the SQL, and those behind a view. If visitors may see the lists of the filters, it has the tables of these lists too. It also names the [pasted lists](daily-use.md#pasted-lists) that the questions use, because their values reach visitors, unless your access does not let you see them. A private list is never on a link. If Plotgres cannot find the tables within a few seconds, it asks whether you want to make the link without knowing them.
@@ -71,7 +77,7 @@ The code shows `/embed` in place of `/shared`. That page has no title and no nav
 | `/embed?theme=light#<link>` | Light |
 | `/embed?theme=dark#<link>` | Dark |
 
-If the frame stays empty, look at the console of the browser. A message about `frame-ancestors` means that the site is not in the list, or that a page around it is not: with several frames inside of each other, all of them count. A frame with the attribute `sandbox` does not work without `allow-scripts` and `allow-same-origin`.
+If the frame stays empty, look at the console of the browser. A message about `frame-ancestors` means that the site is not in the list, or that a page around it is not: with several frames inside of each other, all of them count. A frame with the attribute `sandbox` does not work without `allow-scripts` and `allow-same-origin`. To print, it also needs `allow-modals`, and to save a chart as a picture `allow-downloads`.
 
 Everybody can read the list of sites in the headers of `/embed`. If the name of a customer is a secret, do not use a host that contains it.
 

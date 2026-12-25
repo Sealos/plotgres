@@ -1,0 +1,164 @@
+/* Charts and tables on a sheet of paper or in a picture. The sheet can be larger or smaller than where they were drawn. */
+.drawing {
+  position: relative;
+}
+
+.canvas {
+  width: 100%;
+}
+
+/* An SVG has the shape of its drawing. A canvas, for a picture, has a size of its own and never changes it. */
+.canvas[data-scales],
+.canvas[data-scales] > div {
+  width: 100% !important;
+  height: auto !important;
+}
+
+/* ECharts places it on its container, which would then have no height. */
+.canvas svg {
+  position: static !important;
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.event {
+  position: absolute;
+  width: 0;
+}
+
+.line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-left: 1px dashed var(--color-text-muted);
+}
+
+.sign {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--color-text-muted);
+  color: var(--color-surface);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  list-style: none;
+}
+
+.list strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.number {
+  font-weight: 600;
+}
+
+.table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  height: 1.83em;
+  padding: 0 0.5em;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table tr {
+  break-inside: avoid;
+}
+
+.table th {
+  border-bottom-color: var(--color-control-border);
+  color: var(--color-text-muted);
+  max-width: 240px;
+  font-weight: 600;
+  /* A long name without spaces breaks anywhere, so that it takes no room from other columns. */
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+
+/* A long value takes several lines, and is never cut. The browser makes it narrower if the other columns need the room. */
+.long {
+  min-width: 96px;
+  max-width: 228px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* Once the columns have their widths, it takes all of its own. */
+.table colgroup ~ tbody .long {
+  min-width: 0;
+  max-width: none;
+}
+
+.table .right {
+  text-align: right;
+}
+
+.table .null {
+  color: var(--color-text-muted);
+}
+
+.table td[data-color] {
+  background: var(--color-control);
+}
+
+.table td[data-color="red"] {
+  background: var(--color-danger-soft);
+}
+
+.table td[data-color="orange"] {
+  background: var(--color-warning-soft);
+}
+
+.table td[data-color="green"] {
+  background: var(--color-success-soft);
+}
+
+.table td[data-color="blue"] {
+  background: var(--color-info-soft);
+}
+
+.note {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+/* Columns are measured for A4, before anybody knows the paper. If it is narrower, everything breaks into lines, and nothing is
+   hidden. No size follows the paper: WebKit takes vw from the window when it prints, and Firefox does not know cqi there. */
+@media print {
+  .table th,
+  .table td {
+    /* A little less than was measured, so that a part of a pixel breaks no number. */
+    padding: 0 0.42em;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

@@ -300,6 +300,19 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth.
 - The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. Its port is 25432. The image exists only for amd64, so it is slow on other machines.
 
+## Paper and pictures
+
+[ADR 35](adr/0035-dashboards-as-a-file.md) has the reasons.
+
+- `print/usePrinting.tsx` prints a sheet that is drawn beside the page, so nothing on the screen changes. It gets a function that makes the sheet from the answers that the page has. Never load anything for it.
+- `PaperContext` in `charts/paper.ts` tells what is inside that it is on paper or in a picture. Nobody can press, point or scroll there: leave out buttons, say in words what a tooltip says, and never let anything scroll. Draw at once, in a `useLayoutEffect`: if the menu of the browser prints, it waits for nothing. What cannot be there at once has `waitingMark` until it is.
+- What somebody chose on the screen, such as a series that is switched off, goes into the `ShownMemory` of the card, and paper reads it there.
+- `print/layout.ts` decides which cards stay beside each other. A new kind of chart says in `measure` of `print/Sheet.tsx` how much room it needs.
+- Units of containers, such as `cqi`, do not work on paper in Firefox. `usePaperWidth` has the width. WebKit takes `vw` from the window and not from the paper. So no size of letters follows the paper: what is too wide for a narrow one breaks into lines.
+- Paper does not depend on the device. `print/sizes.module.css` has the sizes of the tokens in pixels. A rule in `rem` that paper uses needs one in pixels under `[data-paper]`, and queries of containers do not count there.
+- `print/toCanvas.ts` draws the elements of a chart on a canvas for a picture. It knows grounds, borders, texts, canvases and the shapes of maps. If a chart uses something else, such as a gradient, add it there.
+- `savedPdf` in `e2e/printing.ts` returns the texts of each page of the PDF that Chromium makes. `print.spec.ts` has a card of every kind: add new ones. Look at the pages yourself too: a text can be there and be covered.
+
 ## Public links
 
 [ADR 18](adr/0018-public-links.md) has the reasons. A visitor is `server.WithVisitor`: the person who made the link, with `User.Link` in the place of a session.
