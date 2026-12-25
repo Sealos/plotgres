@@ -79,3 +79,19 @@ func TestBoxesOfRepeatedRows(t *testing.T) {
 		t.Errorf("the warnings are %+v", warnings)
 	}
 }
+
+// It has to say what is wrong, also if the second column has a name of its own.
+func TestBoxesByTwoColumnsWithNames(t *testing.T) {
+	t.Parallel()
+	for _, labels := range [][2]string{{"", "second"}, {"first", ""}, {"first", "second"}, {"first", "first"}} {
+		d := Definition{Source: orders, Box: &Box{field("orders", "total")}, Columns: []Column{{Field: field("orders", "gift"), Label: labels[0]}, {Field: field("orders", "id"), Label: labels[1]}}}
+		_, err := Compile(shop(), d)
+		problems, _ := err.(Errors) //nolint:errorlint // It promises this type.
+		if len(problems) != 1 || problems[0].Message != "can be split by one column only" {
+			t.Errorf("%q: %v", labels, err)
+		}
+		if headings := Headings(d); len(headings) != 2+len(BoxColumns()) {
+			t.Errorf("%q: the headings are %v", labels, headings)
+		}
+	}
+}

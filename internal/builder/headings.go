@@ -44,10 +44,10 @@ func headingsOf(d Definition, withPaths bool) []Heading {
 		groups := d
 		groups.Box = nil
 		headings := headingsOf(groups, withPaths)
-		for i, c := range d.Columns[:min(len(d.Columns), 1)] {
-			plain := headings[i].Name
-			if headings[i].Name = (&compiler{definition: d}).names([]expression{{name: plainName(c)}})[0]; headings[i].Name != plain && headings[i].Title == "" {
-				headings[i].Title = plain // The number at its end says nothing to people.
+		if len(d.Columns) == 1 { // More are refused, see box.
+			plain := headings[0].Name
+			if headings[0].Name = (&compiler{definition: d}).names([]expression{{name: plainName(d.Columns[0])}})[0]; headings[0].Name != plain && headings[0].Title == "" {
+				headings[0].Title = plain // The number at its end says nothing to people.
 			}
 		}
 		return append(headings, boxHeadings(of)...)
