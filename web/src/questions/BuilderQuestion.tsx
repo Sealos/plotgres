@@ -314,7 +314,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   };
   const canSort = ({ name }: ResultColumn) => {
     const column = definition?.columns[columnNames(columns).indexOf(name)];
-    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(withLists(withSource(schema.catalog, choices.data?.source), choices.data?.lists), definition), column);
+    return definition !== undefined && definition.box === undefined && column !== undefined && isSortable(choices.data, tablesOf(withLists(withSource(schema.catalog, choices.data?.source), choices.data?.lists), definition), column);
   };
 
   /** What the rows on the screen are about, so that somebody can go on from a part of them. */

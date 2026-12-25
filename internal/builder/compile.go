@@ -146,6 +146,7 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	var chosen Part
 	switch {
 	case d.Cohort != nil: // It has no parts, and says so itself.
+	case d.Box != nil && d.Comparison != nil: // This cannot be, and it says so itself too.
 	case summary.Comparison != nil:
 		if d, chosen = b.compared(summary); len(b.errors) > 0 {
 			return nil, b.errors
@@ -166,6 +167,9 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	b.checkFormulas()
 	if d.Cohort != nil {
 		return b.cohort(query, from)
+	}
+	if d.Box != nil {
+		return b.box(query, from)
 	}
 	list := b.columns(query)
 	query.conditions, query.matchAny = b.filters(), d.MatchAny
@@ -434,6 +438,9 @@ func (b *compiler) checkPaths() {
 	}
 	for _, c := range b.definition.Columns {
 		count(c.Field)
+	}
+	if b.definition.Box != nil {
+		count(b.definition.Box.Field)
 	}
 	for _, f := range b.definition.Filters {
 		count(f.Field)

@@ -84,7 +84,7 @@ func (b *compiler) checkCohortFilters() {
 // cohort is what compile does for a Cohort, after the tables. The query has only the text around its filters.
 func (b *compiler) cohort(query *Query, from []string) (*Query, error) {
 	d, c := b.definition, *b.definition.Cohort
-	if len(d.Columns) > 0 || len(d.Sorts) > 0 || d.RowLimit != 0 || d.FillPeriods {
+	if d.Box != nil || len(d.Columns) > 0 || len(d.Sorts) > 0 || d.RowLimit != 0 || d.FillPeriods {
 		b.fail("cohort", "cannot be combined with columns, sorts, a limit of rows or periods without rows")
 	}
 	if d.Behind != nil {

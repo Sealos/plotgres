@@ -1,6 +1,6 @@
 import { headingOf, isNumeric, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
 import type { Format, FormatSpec } from "./format";
-import { kindOf } from "./kinds";
+import { kindOf, mostGoals } from "./kinds";
 import type { ColumnReference, ChartSpec, SeriesChart } from "./model";
 
 /** A line across the chart, such as a target or a limit. It has either a number or a column with one for each place. */
@@ -61,7 +61,7 @@ const extended = new WeakMap<readonly ResultColumn[], Map<string, readonly Resul
  * a result get the same columns, because a table starts anew with others.
  */
 export function withGoals(result: ResultSet, { type, goals = [] }: Pick<ChartSpec, "type" | "goals">): ResultSet {
-  const fixed = kindOf(type).axes ? goals.filter(({ value }) => value !== undefined) : [];
+  const fixed = goals.slice(0, mostGoals(type)).filter(({ value }) => value !== undefined);
   if (fixed.length === 0) {
     return result;
   }

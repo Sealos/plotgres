@@ -236,6 +236,17 @@ CREATE INDEX CONCURRENTLY ON orders (customer_id, ordered_at);
 
 Or give the question a [schedule](#schedules), so that people see the stored result at once. On a very large table, a materialized view with one row for each person and month is quicker still. Use it as the table here.
 
+### See how values spread
+
+An average hides a lot. **Show boxes**, at the end of the panel, shows how the numbers of a column spread, as a [box plot](#box-plots). You choose:
+
+- **Values of** is the column with the numbers, or a [formula](#calculate-between-columns).
+- **A box for each** is a column, such as the country. Of a date or a time you also choose the period. Without one, there is a single box for all rows.
+
+Filters work as always. A click on a box leads to the [rows behind it](#next-steps), or splits it by another column. The boxes are in the order of their names or periods.
+
+PostgreSQL reads and sorts all rows that the filters leave. On a very large table that takes a while, so give the question a [schedule](#schedules).
+
 ### Start from another question
 
 Where you choose a table, **Questions** at the end of the list has those that were built on the same connection. The new question uses the answer of the other one like a table.
@@ -510,6 +521,10 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | Scatter | A dot for each row, over numbers or dates |
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
+| Map of regions | [Countries](#maps-of-regions) coloured by a number |
+| Funnel | [How many are left](#funnels) after each step |
+| Gauge | [One number](#gauges) between a lowest and a highest one |
+| Box plot | [How numbers spread](#box-plots): the middle half, the median and what is far away |
 | Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
 | Cohorts | [Who comes back](#see-who-comes-back). Only for a result that has its columns |
 
@@ -565,6 +580,84 @@ Otherwise the search path of this user names another schema before `pg_catalog`,
 In a table and in a report by email, places are in words, such as “52.37° N, 4.9° E”. The files that a report attaches have GeoJSON, with large shapes simplified. An exported file has what PostgreSQL writes. For something readable there, use `ST_AsText(place)` or `ST_AsGeoJSON(place)` in the query.
 
 Below the places are coastlines and borders, which show a country but no city. An administrator can add [a map with streets](configuration.md#maps).
+
+### Maps of regions
+
+**Regions** colours countries by a number. The column **Countries** says which country a row is about:
+
+```sql
+SELECT country, count(*) AS orders FROM customers JOIN orders ON customer_id = customers.id GROUP BY country
+```
+
+- **Codes and names** both work: `DE`, `DEU`, `276`, `Germany`, `Deutschland` or `Allemagne`. The codes are those of ISO 3166. Names are found in English, Czech, Danish, Dutch, Finnish, French, German, Italian, Norwegian, Polish, Portuguese, Spanish, Swedish and Turkish. Capitals and accents do not matter.
+- **What is no country is named** below the map, with how many rows have it. It is never left out in silence. If there are more than ten such names, **Show the other names** lists the rest.
+- **Some short names mean two countries**, so they are named there too: *Congo* and *Korea*. Write `Congo-Kinshasa` or `South Korea`, or the code. *England* is a part of a country, and *America* has many.
+- **Five shades** go from the lowest to the highest numbers, with about as many countries in each. The legend has the numbers of each shade, and grey has none. Point at a country, or go through them with the arrow button, to read its number. On paper, the numbers are below the map, the largest 60 of them.
+- **Several rows for one country** are added up. Under **Rows for the same place** you can take the average, the smallest or the largest. `DE` and `Germany` are the same country.
+- **Small countries**, such as Malta, have a point too.
+
+Only countries have shapes here, and no states, provinces or cities. For those, use a [map](#maps) with places from your database.
+
+The shapes come with Plotgres, so nothing is loaded from anybody else. They are those of [Natural Earth](https://www.naturalearthdata.com), version 5.1.1, scale 1:50 million, with fewer points. Natural Earth draws borders as they are in fact, by its own judgement, and some of them are disputed. Plotgres takes them as they are, and takes no position. Some places that others count as countries are a part of another one there, such as Réunion of France.
+
+### Funnels
+
+A funnel says how many are left after each step, for example from a visit to a purchase. It needs a column with the names of the **steps** and one with a number:
+
+```sql
+SELECT step, people FROM (
+  SELECT 1 AS place, 'Visited' AS step, count(DISTINCT visitor) AS people FROM events
+  UNION ALL SELECT 2, 'Filled a basket', count(DISTINCT visitor) FROM events WHERE name = 'basket'
+  UNION ALL SELECT 3, 'Paid', count(DISTINCT visitor) FROM events WHERE name = 'paid'
+) AS steps ORDER BY place
+```
+
+- **The order of the steps is that of the rows.** So sort the question. If a step has more than the one before it, a note says so.
+- **Each step has two shares**: of the first step, and of the step before.
+- **Plotgres only draws the numbers.** Whether somebody who paid had also filled a basket is for the question to decide.
+- A funnel shows up to 100 steps, and no numbers below zero.
+
+### Gauges
+
+A gauge shows one number, from the first row, between a **lowest** and a **highest** value.
+
+- **Ranges** divide it, for example into *Too low*, *Fair* and *Good*. Each has a start, a name and a colour, and ends where the next one starts. A number at a start belongs to the range that begins there. The name of the range that has the number is written below it, so nobody has to see the colours.
+- **A goal** is a line across the gauge. It is fixed, or comes from a column of the result.
+- **Without a lowest value** it begins at zero, or below if the number is. **Without a highest one** it ends at a round number, which changes with the number, and which is above the start of the last range. To compare a gauge over time, choose both.
+- **A number outside** stops at the end of the gauge, and a note says so.
+
+### Box plots
+
+A box plot shows how numbers spread, for each group. Without SQL, choose [How values spread](#see-how-values-spread) in the question.
+
+- **The box** has the middle half of the values: a quarter is below it, and a quarter above. Its ends are the first and the third quartile.
+- **The line in the box** is the median: half of the values are below it.
+- **The whiskers** end at the last value that is no further from the box than one and a half times its length.
+- **What is further away is an outlier**, and has a dot. Of each group, up to 100 are drawn, those that are furthest away. A note says how many more there are.
+
+The numbers are also written below each box, with how many values it has. Up to 60 boxes are drawn. If a few outliers make the boxes too small, choose the ends of the scale. The chart says what is beyond them.
+
+**PostgreSQL works all of this out**, so no large number of rows goes to your browser. A quartile that falls between two values is worked out from both, as the function `percentile_cont` does. Rows without a number do not count, and nor do `NaN` and infinity. They are not in the rows behind a box either.
+
+In SQL, return these columns, and one with the names of the boxes if there are several: `low`, `q1`, `median`, `q3`, `high`, `outliers` (an array of numbers), `outlier_count` and `value_count`. The easiest way is to make the question without SQL and choose **Continue in SQL**. Or put your query into the first lines of this one:
+
+```sql
+WITH numbers AS (
+  SELECT country AS part, total::double precision AS value FROM orders JOIN customers ON customers.id = customer_id WHERE total IS NOT NULL
+), quartiles AS (
+  SELECT part, count(*) AS value_count, percentile_cont(ARRAY[0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY value) AS q
+  FROM numbers GROUP BY part
+), boxes AS (
+  SELECT *, q[1] - 1.5 * (q[3] - q[1]) AS least, q[3] + 1.5 * (q[3] - q[1]) AS most FROM quartiles
+)
+SELECT numbers.part AS country,
+  least(min(value) FILTER (WHERE value >= least), q[1]) AS low, q[1] AS q1, q[2] AS median, q[3] AS q3,
+  greatest(max(value) FILTER (WHERE value <= most), q[3]) AS high,
+  coalesce(array_agg(value ORDER BY value) FILTER (WHERE value < least OR value > most), '{}') AS outliers,
+  count(*) FILTER (WHERE value < least OR value > most) AS outlier_count, value_count
+FROM numbers JOIN boxes ON numbers.part IS NOT DISTINCT FROM boxes.part -- Also those without a country.
+GROUP BY numbers.part, q, least, most, value_count ORDER BY numbers.part
+```
 
 ### Group by a column
 
@@ -751,9 +844,10 @@ While you edit a dashboard, choose **What a click does** in the menu of a card.
 | Lines over bars, a second axis | The bar or the line. Each belongs to its own column |
 | Pivot table | A cell. Totals and headings do nothing |
 | Cohorts | Nothing yet |
-| KPI card and large numbers | The number |
+| KPI card, gauge and large numbers | The number |
+| Funnel, box plot | A step or a box |
 | Table | A cell. With one of the actions above, one press is enough. A link in a cell comes first |
-| Map | The button in the details of a place |
+| Map, map of regions | The button in the details of a place |
 
 Goals, the legend and the full screen do nothing. While somebody edits the dashboard, nor does anything else.
 
@@ -847,8 +941,8 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
 
 | Card | In the email |
 |---|---|
-| A key figure, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
-| A bar or pie chart with one series | A table with a bar beside each row. A pie begins with its largest slice |
+| A key figure, a gauge, or a single row with up to 6 numbers | The numbers, large, with the change if the figure compares two |
+| A bar or pie chart with one series, a funnel or a map of regions | A table with a bar beside each row. A pie begins with its largest slice |
 | A line or area chart with one series | A small line of the whole chart, and a table |
 | Everything else | A table |
 | A text | The text |

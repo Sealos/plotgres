@@ -91,6 +91,44 @@ test.describe("as an administrator", () => {
 test.describe("as an editor", () => {
   test.use({ role: "editor" });
 
+  test("visitors and other sites get funnels, gauges, boxes and regions, and no other columns", async ({ page, library }) => {
+    let frame = "";
+    const site = await otherSite(() => frame);
+    try {
+      await library.send("PUT", "/api/sharing", { enabled: true, embed_origins: [site.origin] });
+      const connection = await library.connection();
+      const question = (sql: string, visualization: object) => library.question(connection, sql, { name: unique("Kind"), visualization });
+      const dashboard = await library.dashboard([
+        { title: "Steps", question: await question("select 'Visited' as step, 200 as people, 'secret' as note union all select 'Paid', 50, 'secret' order by 2 desc", chart("funnel", "step", "people").visualization), width: 6, height: 4 },
+        { title: "Score", question: await question("select 72 as score, 'secret' as note", { type: "gauge", series: [{ column: "score", label: "" }], y_max: 100, ranges: [{ from: 50, label: "Good", color: "green" }] }), x: 6, width: 6, height: 4 },
+        { title: "Totals", question: await question("select 'Rome' as shop, 'secret' as note, 1 as low, 2 as q1, 3 as median, 4 as q3, 5 as high, array[9] as outliers, 1 as outlier_count, 70 as value_count", { type: "boxplot", x_column: "shop", series: [] }), y: 4, width: 6, height: 5 },
+        { title: "Where", question: await question("select 'IT' as country, 5 as orders, 'secret' as note", chart("regions", "country", "orders").visualization), x: 6, y: 4, width: 6, height: 5 },
+      ], { name: unique("Kinds") });
+      await page.goto(`/dashboards/${dashboard.id}`);
+      await page.getByRole("button", { name: "Share" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Make public link" }).click();
+      const address = await page.getByRole("dialog").getByLabel("Public link", { exact: true }).inputValue();
+      frame = `<iframe src="${address.replace("/shared#", "/embed#")}" title="Kinds" style="width: 100%; height: 900px"></iframe>`;
+      await page.goto(site.origin);
+      const inside = page.frameLocator("iframe");
+      await expect(card(inside, "Steps").getByText("25% of the first step")).toBeVisible();
+      await expect(card(inside, "Score").getByText("Good: 50 to 100").first()).toBeVisible();
+      await expect(card(inside, "Totals").getByText("Half from 2 to 4, whiskers from 1 to 5, 1 outlier, 70 values")).toBeVisible();
+      await expect(card(inside, "Where").getByRole("application", { name: /1 place/ })).toBeVisible();
+      await screenshot(page, "shared-kinds");
+      const headers = { "Plotgres-Link": address.split("#")[1] ?? "" };
+      const { version, cards } = (await (await page.request.get("/api/public/dashboard", { headers })).json()) as { version: number; cards: { key: string }[] };
+      expect(cards).toHaveLength(4);
+      for (const { key } of cards) {
+        const rows = await (await page.request.post(`/api/public/cards/${key}/run`, { headers, data: { version, filters: {} } })).text();
+        expect(rows).toContain("row_count");
+        expect(rows).not.toMatch(/secret|note/);
+      }
+    } finally {
+      await site.close();
+    }
+  });
+
   test("someone without an account sees a shared dashboard until the link is withdrawn", async ({ page, browser, library, browserErrors }) => {
     browserErrors.expect(/status of 404/);
     await library.send("PUT", "/api/sharing", { enabled: true, embed_origins: ["https://intranet.example.com"] });

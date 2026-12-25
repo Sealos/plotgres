@@ -1,6 +1,7 @@
 package questions
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -59,15 +60,26 @@ func (v *Visualization) checkAxes() error {
 	if v.ShowShading && !kind.Shades {
 		return invalidVisualization("Only a pivot table can have shaded cells.")
 	}
-	return v.checkGoals(kind)
+	return errors.Join(v.checkGoals(kind), v.checkRanges(kind))
+}
+
+// goals is how many a kind can have.
+func (k ChartKind) goals() int {
+	switch {
+	case k.Axes:
+		return maxGoals
+	case k.Ranges:
+		return 1
+	}
+	return 0
 }
 
 func (v *Visualization) checkGoals(kind ChartKind) error {
-	if len(v.Goals) > 0 && !kind.Axes {
-		return invalidVisualization("Only a chart with axes can have goals.")
+	if len(v.Goals) > 0 && kind.goals() == 0 {
+		return invalidVisualization("Only a chart with axes and a gauge can have goals.")
 	}
-	if len(v.Goals) > maxGoals {
-		return invalidVisualization(fmt.Sprintf("A chart can have at most %d goals.", maxGoals))
+	if len(v.Goals) > kind.goals() {
+		return invalidVisualization(fmt.Sprintf("A chart can have at most %d goals, and a gauge one.", maxGoals))
 	}
 	for _, goal := range v.Goals {
 		if (goal.Value == nil) == (goal.Column == nil) {

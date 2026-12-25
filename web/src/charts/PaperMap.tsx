@@ -6,7 +6,7 @@ import styles from "./Map.module.css";
 import { MapBackgroundContext, type Tiles } from "./mapBackground";
 import { MapMemoryContext, type MapView } from "./mapMemory";
 import type { MapChart, MapPlace } from "./mapModel";
-import { closest, knownOutlines, largestRadius, loadOutlines, type Outlines, placeCount, radiusOfMany, smallestRadius } from "./mapParts";
+import { closest, knownOutlines, largestRadius, loadOutlines, mostWords, type Outlines, placeCount, radiusOfMany, smallestRadius } from "./mapParts";
 import { PaperContext, waitingMark } from "./paper";
 import { ShownContext } from "./shown";
 
@@ -42,7 +42,11 @@ function boxOf(positions: Iterable<Position>): Box | undefined {
 }
 
 function* positionsOf(places: readonly MapPlace[]): Generator<Position> {
-  for (const { shapes: { points, lines, areas } } of places) {
+  for (const { shapes: { points, lines, areas }, main } of places) {
+    if (main !== undefined) {
+      yield* main;
+      continue;
+    }
     yield* points;
     for (const line of lines) {
       yield* line;
@@ -121,8 +125,8 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
   const shown = use(ShownContext);
   const memory = use(MapMemoryContext);
   const loadBackground = use(MapBackgroundContext);
-  const [tiles, setTiles] = useState<Tiles | null | undefined>(() => shown?.read().tiles);
-  const [outlines, setOutlines] = useState<Outlines | undefined>(knownOutlines);
+  const [tiles, setTiles] = useState<Tiles | null | undefined>(() => (chart.base === undefined ? shown?.read().tiles : null));
+  const [outlines, setOutlines] = useState<Outlines | undefined>(() => chart.base ?? knownOutlines());
   const [view] = useState(() => memory?.read()?.bounds);
   const [width, setWidth] = useState(0);
   const [loaded, setLoaded] = useState(0);
@@ -189,7 +193,7 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
             const color = colorOf(place);
             return (
               <g key={index}>
-                {shapes.areas.length > 0 && <path d={path(shapes.areas.flat(), true)} style={{ fill: color, fillOpacity: 0.7, fillRule: "evenodd", stroke: color, strokeWidth: 1.5 }} />}
+                {shapes.areas.length > 0 && <path d={path(shapes.areas.flat(), true)} style={chart.base === undefined ? { fill: color, fillOpacity: 0.7, fillRule: "evenodd", stroke: color, strokeWidth: 1.5 } : { fill: color, fillRule: "evenodd", stroke: "var(--color-surface)", strokeWidth: 0.75 }} />}
                 {shapes.lines.length > 0 && <path d={path(shapes.lines, false)} style={{ fill: "none", stroke: color, strokeWidth: isSized ? 1.5 + 8 * size : 3, strokeOpacity: 0.9 }} />}
                 {shapes.points.map((position, point) => {
                   const at = project(position);
@@ -207,6 +211,9 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
             );
           })}
         </svg>
+      )}
+      {chart.words !== undefined && places.length > 0 && (
+        <p className={styles.words}>{`${chart.words.slice(0, mostWords).join(" · ")}${chart.words.length > mostWords ? ` · and ${(chart.words.length - mostWords).toLocaleString("en")} more` : ""}`}</p>
       )}
       <p className={styles.sources}>{tiles === null ? "Natural Earth" : tiles?.makers.map(({ text }) => text).join(", ")}</p>
     </div>

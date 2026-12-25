@@ -170,6 +170,12 @@
   filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
 }
 
+.words {
+  max-width: none;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
 .sources {
   max-width: none;
   color: var(--color-text-muted);

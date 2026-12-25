@@ -1325,6 +1325,12 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 		"cohort": object{"who": column("items", "maker_id"), "time": column("items", "made_at"), "period": "week", "periods": 8}},
 		"visualization", object{"type": "cohort", "series": []object{{"column": "people", "label": ""}}})).want(http.StatusCreated).id()
 
+	gauge := a.question(connection, "SELECT 6", "visualization", object{"type": "gauge", "series": []object{{"column": "c", "label": ""}},
+		"ranges": []object{{"from": 0, "label": "Low", "color": "red"}, {"from": 5, "label": "", "color": "green"}}})
+	spread := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": items, "columns": []object{column("items", "state")},
+		"box": column("items", "details", "json_path", []string{"size", "width"}, "json_type", "number", "json_lenient", true)},
+		"visualization", object{"type": "boxplot", "x_column": "state", "series": []object{}})).want(http.StatusCreated).id()
+
 	filters := []object{
 		filter("country", "text", "label", "Country", "default_value", "IT", "choices", parameters[0]["choices"]),
 		filter("city", "text", "multiple", true, "default_values", []string{"Rome"}, "choices", parameters[1]["choices"]),
@@ -1344,7 +1350,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 			with(cardFor(shades), "tab", "First", "y", 21, "click", object{"kind": "question", "question_id": written, "values": []object{{"column": "b", "parameter": "region"}, {"column": "a", "parameter": "country"}}}),
 			with(cardFor(located), "tab", "First", "y", 25, "click", object{"kind": "filter", "values": []object{{"column": "c", "filter": "city"}, {"column": "a", "filter": "days", "period": "month"}}}),
 		}}).want(http.StatusCreated).id()
-	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed, returning} {
+	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed, returning, gauge, spread} {
 		questions = append(questions, "/api/questions/"+id)
 	}
 	return questions, []string{"/api/dashboards/" + board}

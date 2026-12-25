@@ -1,10 +1,10 @@
 import type { Parameter, Question, QuestionInput, QuestionKind, TableColumn, Visualization } from "../api/types";
-import { type Definition, fromSent, isDefinition, parametersOf } from "../builder/definition";
+import { type Definition, fromSent, isDefinition, nameOfBoxes, parametersOf } from "../builder/definition";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral, toSeveral } from "../sql/several";
 import { followTable, toSent } from "./tableColumns";
-import { cohortChart, followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { boxesOf, cohortChart, followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
   connectionId: string;
@@ -63,6 +63,14 @@ export function redefine(draft: BuilderDraft, definition: Definition): Pick<Buil
   if ((draft.definition?.cohort === undefined) !== (definition.cohort === undefined)) {
     // The result has nothing in common with the one before.
     return definition.cohort === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: cohortChart, columns: [], showAs: "chart" };
+  }
+  if ((draft.definition?.box === undefined) !== (definition.box === undefined)) {
+    return definition.box === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: boxesOf(nameOfBoxes(definition)), columns: [], showAs: "chart" };
+  }
+  const chart = followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns);
+  if (definition.box !== undefined && chart?.type === "boxplot") {
+    // The only group can come, go or change, and with it what the boxes are of.
+    return { definition, chart: { ...chart, x: nameOfBoxes(definition) ?? "" }, columns: draft.columns, showAs: draft.showAs };
   }
   return {
     definition,

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/questions"
 )
 
@@ -247,6 +248,9 @@ func (q *mbQuestion) rename(columns []mbColumn) {
 // Older versions do not say what those of joined tables are called.
 func (q *foundQuestion) checkNames() {
 	names := q.Visualization.UsedColumns()
+	if q.Visualization.Type == questions.Boxplot { // Its own ones come from the SQL that follows, see workOutBoxes.
+		names = slices.DeleteFunc(names, func(name string) bool { return slices.Contains(builder.BoxColumns(), name) })
+	}
 	for _, c := range q.Visualization.Columns {
 		names = append(names, c.Column)
 	}
