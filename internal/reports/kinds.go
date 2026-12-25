@@ -184,7 +184,7 @@ func roundUp(number float64) float64 {
 	if number <= 0 {
 		return 0
 	}
-	power := math.Pow(10, math.Floor(math.Log10(number)))
+	power := math.Pow10(magnitude(number))
 	digit := 10.0
 	for _, each := range []float64{1, 2, 5} {
 		if number <= each*power*(1+1e-9) { // 0.1 and 0.2 end a little above 0.3.
@@ -195,13 +195,21 @@ func roundUp(number float64) float64 {
 	return toPrecision(digit*power, 1)
 }
 
+// magnitude is the exponent of the first digit of a positive number: 3 for 1,000. A logarithm can be a little less than that.
+func magnitude(number float64) int {
+	_, exponent, _ := strings.Cut(strconv.FormatFloat(number, 'e', -1, 64), "e")
+	size, _ := strconv.Atoi(exponent)
+	return size
+}
+
 func toPrecision(number float64, digits int) float64 {
 	short, _ := strconv.ParseFloat(strconv.FormatFloat(number, 'e', digits-1, 64), 64)
 	return short
 }
 
-// ends are those of a gauge. Where nobody chose them, they include zero, the number, the goal and the starts of the ranges.
-func (p *plan) ends(numbers []float64) (low, high float64) {
+// ends are those of a gauge. Where nobody chose them, they include zero, the number and the goal, and something of every range: the last one
+// starts below the end. lastStart is where, or NaN without ranges.
+func (p *plan) ends(numbers []float64, lastStart float64) (low, high float64) {
 	least, most := 0.0, 0.0
 	for _, number := range numbers {
 		least, most = min(least, number), max(most, number)
@@ -221,8 +229,16 @@ func (p *plan) ends(numbers []float64) (low, high float64) {
 	} else if strings.TrimSpace(p.v.NumberSuffix) == "%" {
 		whole = 100
 	}
-	if high = roundUp(most); most <= whole {
+	isAbove := func(end float64) bool { return end >= most && !(end <= lastStart) }
+	switch rounded := roundUp(most); {
+	case isAbove(whole):
 		high = whole
+	case isAbove(rounded):
+		high = rounded
+	case most > 0:
+		high = roundUp(most * 1.001)
+	default:
+		high = max(-low, 1)
 	}
 	if high <= low {
 		high = low + 1
@@ -261,10 +277,12 @@ func (p *plan) gauge() (g gauge, notes []string) {
 			numbers = append(numbers, number)
 		}
 	}
+	last := math.NaN()
 	for _, r := range starts {
-		numbers = append(numbers, r.From)
+		last = r.From
+		numbers = append(numbers, last)
 	}
-	g.low, g.high = p.ends(numbers)
+	g.low, g.high = p.ends(numbers, last)
 	for i, r := range starts {
 		start, end := max(r.From, g.low), g.high
 		if i+1 < len(starts) {
@@ -395,7 +413,7 @@ func scaleOf(least, most float64, yMin, yMax *float64) (low, high float64, ticks
 	if span <= 0 {
 		span, to = max(math.Abs(from), 1), from+max(math.Abs(from), 1)
 	}
-	power := math.Pow(10, math.Floor(math.Log10(span/4)))
+	power := math.Pow10(magnitude(span / 4))
 	step := 10 * power
 	for _, digit := range []float64{1, 2, 5} {
 		if span/4 <= digit*power*(1+1e-9) {
@@ -465,15 +483,21 @@ func (p *plan) spreads(columns []query.Column, rows int) (s spreads, notes []str
 	if !isFinite(high - low) {
 		return s, nil, false
 	}
-	// Quartiles can have many digits that say nothing. A thousandth of the scale cannot be seen.
-	digits, style := min(max(3-int(math.Floor(math.Log10(high-low))), 2), 12), styleOf(p.v)
+	// Quartiles can have many digits that say nothing. A thousandth of the scale cannot be seen. Only digits after the point are
+	// left out, and a small number keeps three that say something.
+	digits, style := min(max(3-magnitude(high-low), 2), 12), styleOf(p.v)
+	write := func(text string) string {
+		own := digits
+		if size := math.Abs(numberFrom(&text)); size > 0 && size < 1 {
+			own = min(max(2-magnitude(size), digits), 100)
+		}
+		return style.atMost(text, own)
+	}
 	share := func(number float64) float64 { return (number - low) / (high - low) }
 	isInside := func(number float64) bool { return number >= low && number <= high }
-	mark := func(number float64) spreadMark {
-		return spreadMark{min(max(share(number), 0), 1), style.atMost(strconv.FormatFloat(toPrecision(number, 12), 'f', -1, 64), digits)}
-	}
+	place := func(number float64) float64 { return min(max(share(number), 0), 1) }
 	for _, tick := range ticks {
-		s.ticks = append(s.ticks, mark(tick))
+		s.ticks = append(s.ticks, spreadMark{place(tick), write(strconv.FormatFloat(tick, 'f', -1, 64))})
 	}
 	var names []string
 	if p.x >= 0 {
@@ -487,7 +511,12 @@ func (p *plan) spreads(columns []query.Column, rows int) (s spreads, notes []str
 			}
 			return 0
 		}
-		b := spread{low: mark(one.numbers[0]), q1: mark(one.numbers[1]), median: mark(one.numbers[2]), q3: mark(one.numbers[3]), high: mark(one.numbers[4]),
+		// With the text of PostgreSQL, which can have more digits than a number has here.
+		mark := func(name string, number float64) spreadMark {
+			return spreadMark{place(number), write(*at[name][one.row])}
+		}
+		b := spread{low: mark(builder.BoxLow, one.numbers[0]), q1: mark(builder.BoxFirst, one.numbers[1]), median: mark(builder.BoxMedian, one.numbers[2]),
+			q3: mark(builder.BoxThird, one.numbers[3]), high: mark(builder.BoxHigh, one.numbers[4]),
 			outlierCount: max(count(builder.BoxOutlierCount), float64(len(one.outliers))), valueCount: count(builder.BoxValueCount)}
 		if names != nil {
 			b.label = names[one.row]
@@ -717,6 +746,8 @@ type regions struct {
 	// drawn has the smallest ones last, so that they lie above the others, and ranked the largest value first.
 	drawn, ranked []*region
 	shades        []pictures.Shade
+	// unplaced are the names that fit no country, besides those that a note says.
+	unplaced []string
 }
 
 const (
@@ -724,7 +755,16 @@ const (
 	smallestRegion = 1.5
 	// mostUnknown is how many names that fit no country are said, and mostNamed how many countries are listed below a map.
 	mostUnknown, mostNamed = 10, 10
+	// mostUnplaced is how many more of them are said below the picture, as on paper.
+	mostUnplaced = 60
 )
+
+func quotedPlace(name string) string {
+	if runes := []rune(name); len(runes) > 40 {
+		name = string(runes[:40]) + "…"
+	}
+	return `"` + name + `"`
+}
 
 // regions finds the countries of the rows, and says which rows are about none.
 func (p *plan) regions(columns []query.Column, known *countries) (r regions, notes []string, ok bool) {
@@ -755,11 +795,7 @@ func (p *plan) regions(columns []query.Column, known *countries) (r regions, not
 	if lost > 0 {
 		said := make([]string, min(len(unknown), mostUnknown))
 		for i := range said {
-			said[i] = unknown[i]
-			if runes := []rune(said[i]); len(runes) > 40 {
-				said[i] = string(runes[:40]) + "…"
-			}
-			said[i] = `"` + said[i] + `"`
+			said[i] = quotedPlace(unknown[i])
 		}
 		more := ""
 		if len(unknown) > mostUnknown {
@@ -767,6 +803,7 @@ func (p *plan) regions(columns []query.Column, known *countries) (r regions, not
 		}
 		notes = append(notes, plural(lost, "row is", "rows are")+" not on the map, because no country is called "+strings.Join(said, ", ")+more+". A country is found by its ISO code or its name.")
 	}
+	r.unplaced = unknown[min(len(unknown), mostUnknown):]
 	if without > 0 {
 		notes = append(notes, plural(without, "row has", "rows have")+" no "+columns[p.x].Heading()+".")
 	}
@@ -908,6 +945,17 @@ func (t *table) drawRegions(ctx context.Context) (drawn *pictures.Picture, alt s
 	}
 	if rest := len(r.ranked) - mostNamed; rest > 0 {
 		notes = append(notes, "The numbers of "+plural(rest, "other country", "other countries")+" are not below the map.")
+	}
+	if len(r.unplaced) > 0 {
+		names := make([]string, min(len(r.unplaced), mostUnplaced))
+		for i := range names {
+			names[i] = quotedPlace(r.unplaced[i])
+		}
+		more := ""
+		if rest := len(r.unplaced) - len(names); rest > 0 {
+			more = ", and " + numberStyle{}.group(strconv.Itoa(rest)) + " more"
+		}
+		notes = append(notes, "No country either: "+strings.Join(names, ", ")+more+".")
 	}
 	notes = append(notes, "Shapes: Natural Earth.")
 	drawn, err = picture.Draw(ctx)

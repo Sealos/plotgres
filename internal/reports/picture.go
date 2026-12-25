@@ -98,7 +98,7 @@ func (t *table) picture(ctx context.Context, title string, summary query.Summary
 		notes []string
 		err   error
 	)
-	switch t.question.Visualization.Type {
+	switch t.question.Visualization.Type { //nolint:exhaustive // Without a plan, the kinds that have no picture do not get here.
 	case questions.Funnel:
 		drawn, alt, notes, err = t.drawFunnel(ctx)
 	case questions.Gauge:

@@ -54,7 +54,7 @@ The last four have 143 KB together, which was measured. Their code was divided b
 - **Gauges** have the lowest and the highest value, the ranges with an arrow at the one that has the number, and the goal. The number stands above the picture, as before.
 - **Box plots** draw the columns that PostgreSQL worked out. The picture has the first 40 boxes, where the app has 60 and can scroll, and says so. It also says how many outliers are missing.
 - **Maps of regions** use the file with the shapes that the web app has. It is in the repository once: Go embeds it from `web/src/charts`. The five shades get darker with the number, so they can be told apart in grey. The 10 largest countries have a number on the map and are listed below it, because nobody can point at a country in an email.
-- **Go does not know what countries are called in 14 languages**, which the browser does. `scripts/country-names.ts` writes all names that the web app finds into `countryNames.json`, with 8 KB compressed. A test of the web app looks each of them up. A library with the names of all countries would be several times larger, and would have others. What is found nowhere is named below the picture. If no country is found, there is only the table.
+- **Go does not know what countries are called in 14 languages**, which the browser does. `scripts/country-names.ts` writes all names that the web app finds into `countryNames.json`, with 8 KB compressed. A test of the web app looks each of them up. A library with the names of all countries would be several times larger, and would have others. What is found nowhere is named below the picture, up to 70 names. If no country is found, there is only the table.
 
 ### How it can be read
 

@@ -51,14 +51,18 @@ type moreKinds struct {
 	Words   []string
 	Shades  [][]any
 	Regions [][]any
+	// Unplaced are the names that fit no country and are not in the note.
+	Unplaced []string
 }
 
 func isClose(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func (want moreKinds) check(t *testing.T, table *table) {
 	t.Helper()
-	var notes []string
-	same := true
+	var (
+		notes []string
+		same  bool
+	)
 	switch p := table.plan; {
 	case want.Steps != nil:
 		steps, said, _ := p.funnel(table.columns)
@@ -121,7 +125,7 @@ func (want moreKinds) check(t *testing.T, table *table) {
 		wanted := printed(want.Regions)
 		slices.Sort(regions)
 		slices.Sort(wanted)
-		if !slices.Equal(words, want.Words) || !slices.Equal(shades, printed(want.Shades)) || !slices.Equal(regions, wanted) {
+		if !slices.Equal(words, want.Words) || !slices.Equal(shades, printed(want.Shades)) || !slices.Equal(regions, wanted) || !slices.Equal(r.unplaced, want.Unplaced) {
 			t.Errorf("%q %q %q, want %q %q %q", words, shades, regions, want.Words, printed(want.Shades), wanted)
 		}
 	}
@@ -141,6 +145,19 @@ func TestNumbersAreReadAsInTheWebApp(t *testing.T) {
 	}
 }
 
+func TestNamesThatAreNoCountryStandBelowTheMap(t *testing.T) {
+	rows := [][]string{{"DE", "1"}}
+	for i := range 75 {
+		rows = append(rows, []string{"Nowhere " + strconv.Itoa(i+1), "1"})
+	}
+	v := drawn(questions.Regions, "place", "people")
+	v.Combine = "sum"
+	p := pictureOf(t, chartTable(t, v, []query.Column{{Name: "place", Type: "text"}, {Name: "people", Type: "integer"}}, textRows(rows...)))
+	if p == nil || !strings.Contains(p.Note, `"Nowhere 10" and 65 more.`) || !strings.Contains(p.Note, `No country either: "Nowhere 11", `) || !strings.Contains(p.Note, `"Nowhere 70", and 5 more.`) {
+		t.Errorf("%+v", p)
+	}
+}
+
 func TestCountriesHaveTheirShapes(t *testing.T) {
 	known, err := readCountries()
 	if err != nil {
@@ -152,7 +169,7 @@ func TestCountriesHaveTheirShapes(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]string{"DE": "Germany", "deu": "Germany", "276": "Germany", " Deutschland ": "Germany", "40": "Austria", "004": "Afghanistan", "Côte d’Ivoire": "Côte d'Ivoire",
-		"USA": "United States", "TÜRKİYE": "Turkey", "Bosnia-and_Herzegovina": "Bosnia and Herzegovina", "Kongo": "", "Atlantis": "", "": "", "999": "", "-99": "", "|": ""} {
+		"USA": "United States", "TÜRKİYE": "Turkey", "Bosnia-and_Herzegovina": "Bosnia and Herzegovina", "Kongo": "", "Korea": "", "America": "", "England": "", "South Korea": "Republic of Korea", "Sudan": "Sudan", "Atlantis": "", "": "", "999": "", "-99": "", "|": ""} {
 		found := known.find(text)
 		if found == nil && want != "" || found != nil && found.name != want {
 			t.Errorf("%q is %+v, want %s", text, found, want)

@@ -3,8 +3,7 @@ import { expect, it } from "vitest";
 import type { Visualization } from "../api/types";
 import { tableVisualization, toChartSpec } from "../questions/visualization";
 import { type ResultColumn, resultFromColumns, type Value } from "../results/resultSet";
-import { readCountries } from "./countries";
-import shapes from "./countries.json";
+import { allCountries } from "./countries";
 import { prepareChart, type PreparedChart } from "./model";
 import saved from "./pictureCases.json";
 
@@ -23,7 +22,7 @@ interface Case {
   drawn: unknown;
 }
 const cases = saved as unknown as readonly Case[];
-const countries = readCountries(shapes);
+const countries = allCountries();
 
 const stepOf = (color: unknown) => (typeof color === "string" && color.startsWith("step-") ? Number(color.slice(5)) : 0);
 
@@ -32,7 +31,7 @@ function seen(prepared: PreparedChart): unknown {
   if (prepared.state !== "ready") {
     return null;
   }
-  const { chart, notes } = prepared;
+  const { chart, notes, unplaced = [] } = prepared;
   // The texts below these are the same too. Those of the others say in an email what is in the picture, and not in the table.
   switch (chart.type) {
     case "funnel":
@@ -45,7 +44,7 @@ function seen(prepared: PreparedChart): unknown {
       return { notes, ticks: chart.ticks, boxes: chart.boxes.map(({ label, low, q1, median, q3, high, outliers, outlierCount, valueCount }) => ({ label, marks: [low, q1, median, q3, high], outliers, outlierCount, valueCount })) };
     case "map":
       return {
-        notes, words: chart.words, shades: chart.series.map(({ label, color }) => [stepOf(color), label]),
+        notes, unplaced, words: chart.words, shades: chart.series.map(({ label, color }) => [stepOf(color), label]),
         // Each with its shade, and whether it has a point because nobody would see its shape.
         regions: chart.places.map((place) => [chart.describe(place).findLast(({ label }) => label === "Country" || label === "place")?.value, stepOf(place.group.color), place.shapes.points.length > 0]),
       };
