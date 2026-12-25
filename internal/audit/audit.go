@@ -155,6 +155,12 @@ const (
 	// LibraryImported is for what came from another product. Its connections have events of their own.
 	LibraryImported Action = "library_imported"
 
+	// These are about a list that somebody pasted. Nothing of its values is here.
+	ListCreated  Action = "list_created"
+	ListReplaced Action = "list_replaced"
+	ListShared   Action = "list_shared"
+	ListDeleted  Action = "list_deleted"
+
 	FolderDeleted Action = "folder_deleted"
 	TagRenamed    Action = "tag_renamed" // or became one with another
 )
@@ -178,7 +184,8 @@ var kinds = map[string][]Action{
 		EmbeddingChanged, EmbedKeyCreated, EmbedKeyDeleted, EmbedSaved, EmbedRemoved, EmbeddedDashboardChanged},
 	"api":      {APISettingsChanged, TokenCreated, TokenRevoked},
 	"export":   {ResultExported},
-	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted},
+	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted, ListDeleted},
+	"list":     {ListCreated, ListReplaced, ListShared, ListDeleted},
 	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FolderDeleted, TagRenamed},
 }
 
@@ -208,6 +215,9 @@ func Dashboard(id, name string) *Target { return &Target{"dashboard", Named{id, 
 
 // Group is a target: a group at a sign-in provider that gives something, or one that was made in Plotgres.
 func Group(id, name string) *Target { return &Target{"group", Named{id, name}} }
+
+// List is a target.
+func List(id, name string) *Target { return &Target{"list", Named{id, name}} }
 
 // Folder is a target.
 func Folder(id, name string) *Target { return &Target{"folder", Named{id, name}} }

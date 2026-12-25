@@ -64,9 +64,10 @@ func (b *compiler) lister(d Definition) Definition {
 	add(d.Source.Alias, findTable(b.catalog, schema, table), nil)
 	joined = true
 	for _, join := range d.Joins {
-		add(join.Alias, findTable(b.catalog, join.Schema, join.Table), join.RightColumns) // They are the same on the left.
+		schema, table := join.place()
+		add(join.Alias, findTable(b.catalog, schema, table), join.RightColumns) // They are the same on the left.
 	}
-	list := Definition{Source: d.Source, Joins: d.Joins, Formulas: d.Formulas, Filters: d.Filters, MatchAny: d.MatchAny, Parameters: d.Parameters,
+	list := Definition{Source: d.Source, Joins: d.Joins, Formulas: d.Formulas, Filters: d.Filters, MatchAny: d.MatchAny, Parameters: d.Parameters, Lists: d.Lists,
 		Columns: columns, RowLimit: d.Behind.Limit}
 	if len(columns) == 0 {
 		list.Columns = d.Columns

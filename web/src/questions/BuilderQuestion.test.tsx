@@ -106,6 +106,27 @@ const ran = () => server.sent(run).map(definitionOf);
 /** What a toast says, not its announcement. */
 const toast = (text: RegExp | string) => screen.findByText(text, { selector: "div:not(.visually-hidden) > p" });
 
+it("joins a pasted list, and keeps only what is in one", async () => {
+  const lists = [{ name: "vip", table: { name: "vip", kind: "view" as const, columns: [{ name: "town", position: 1, type: "text", type_oid: 25 }] }, types: { 25: { category: "text" as const } } }];
+  server.routes[choose] = () => chooses({ lists });
+  open(built());
+  await settled();
+  await pick("Add a filter", /^city/);
+  fireEvent.change(await screen.findByLabelText("Condition"), { target: { value: "list in" } });
+  expect(screen.getByLabelText<HTMLSelectElement>("List").value).toBe("vip");
+  expect(screen.getByLabelText<HTMLSelectElement>("Column of the list").value).toBe("town");
+  await waitFor(() => { expect(ran().at(-1)?.filters).toMatchObject([{ column: "city", operator: "in", list: "vip", list_column: "town" }]); });
+  expect(screen.getByRole("button", { name: /^city is in the list vip \(town\)/ })).toBeDefined();
+  await pick("Add a table", /^vip.*pasted list/);
+  fireEvent.change(await screen.findByLabelText("Where orders"), { target: { value: "city" } });
+  fireEvent.change(screen.getByLabelText("is the same as vip"), { target: { value: "town" } });
+  await waitFor(() => { expect(ran().at(-1)?.joins).toEqual([{ alias: "vip", schema: "", table: "", list: "vip", type: "left", left_alias: "orders", left_columns: ["city"], right_columns: ["town"] }]); });
+
+  press(/^orders\.city is in the list vip/);
+  fireEvent.change(await screen.findByLabelText("Condition"), { target: { value: "contains" } });
+  expect(screen.queryByLabelText("List")).toBeNull();
+});
+
 it("shows the rows of a table as soon as it is chosen, with the keyboard", async () => {
   open();
   const search = await screen.findByRole("combobox", { name: "Search tables" });

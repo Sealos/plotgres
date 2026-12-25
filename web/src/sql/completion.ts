@@ -12,6 +12,7 @@ export type SuggestionKind =
   | "source"
   | "table"
   | "schema"
+  | "list"
   | "function"
   | "keyword"
   | "parameter"
@@ -71,14 +72,23 @@ export function suggest(
       return undefined;
     }
   }
+  const list = /\{\{[ \t]*list:[ \t]*(\w*)$/.exec(sql.slice(Math.max(0, at - 80), at));
+  if (list !== null) {
+    return namesInBraces(sql, at, (list[1] ?? "").length, "list", (catalog?.lists ?? []).map(({ name }) => name));
+  }
   const braces = /\{\{[ \t]*([\w.]*)$/.exec(sql.slice(Math.max(0, at - 80), at));
   if (braces !== null) {
     // Not the one at the cursor, whose name is not complete yet.
     const used = usesIn(all).filter(({ from, to }) => at <= from || at >= to);
     const names = new Set([...parameters, ...used.map(({ name, side }) => (side === undefined ? name : `${name}.${side}`))]);
-    return parameterSuggestions(sql, at, (braces[1] ?? "").length, [...names]);
+    const typed = (braces[1] ?? "").length;
+    const items = [
+      ...(namesInBraces(sql, at, typed, "parameter", [...names])?.items ?? []),
+      ...(namesInBraces(sql, at, typed, "list", (catalog?.lists ?? []).map(({ name }) => `list:${name}`))?.items ?? []),
+    ];
+    return items.length === 0 ? undefined : { from: at - typed, to: at + restOfName(sql, at), items };
   }
-  if (last !== undefined && last.to >= at && last.kind.endsWith("parameter")) {
+  if (last !== undefined && last.to >= at && (last.kind.endsWith("parameter") || last.kind === "list")) {
     return undefined;
   }
 
@@ -251,15 +261,16 @@ function typedNameEnd(sql: string, tokens: readonly Token[], typed: Token, at: n
   return typed.kind === "word" || isClosed(sql, at, tokens, typed) ? typed.to : at;
 }
 
-function parameterSuggestions(sql: string, at: number, typed: number, parameters: readonly string[]): Suggestions | undefined {
-  // The rest of the name and the braces that are already there.
-  const rest = /^[\w.]*(?:[ \t]*\}\}?)?/.exec(sql.slice(at))?.[0] ?? "";
-  return parameters.length === 0
+/** How long the rest of the name is, with the braces that are already there. */
+const restOfName = (sql: string, at: number) => /^[\w.]*(?:[ \t]*\}\}?)?/.exec(sql.slice(at))?.[0].length ?? 0;
+
+function namesInBraces(sql: string, at: number, typed: number, kind: "parameter" | "list", names: readonly string[]): Suggestions | undefined {
+  return names.length === 0
     ? undefined
     : {
         from: at - typed,
-        to: at + rest.length,
-        items: parameters.map((name) => ({ kind: "parameter", label: `${name}}}` })),
+        to: at + restOfName(sql, at),
+        items: names.map((name) => ({ kind, label: `${name}}}` })),
       };
 }
 
@@ -486,6 +497,7 @@ function tableOptions(index: CatalogIndex | undefined): readonly Suggestion[] {
     options = [
       ...index.relations.map((relation) => tableSuggestion(relation, needsSchema(relation.schema, relation.table.name, index))),
       ...[...index.schemas.keys()].map((name): Suggestion => ({ kind: "schema", label: quoteName(name), detail: "schema" })),
+      ...index.lists.map(({ name, columns }): Suggestion => ({ kind: "list", label: `{{list:${name}}}`, detail: "pasted list", info: columns.map((column) => column.name).join(", ") })),
     ];
     tableOptionsOf.set(index, options);
   }

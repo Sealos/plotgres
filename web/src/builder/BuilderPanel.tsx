@@ -12,7 +12,7 @@ import type { Choices, Compiled } from "./choices";
 import { CohortSection, StartCohort } from "./CohortSection";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
 import { type Building, BuildingContext, type Focus } from "./context";
-import { changeSource, type Definition, isSummary, startWith, type Tables, tablesOf, withSource } from "./definition";
+import { changeSource, type Definition, isSummary, startWith, type Tables, tablesOf, withLists, withSource } from "./definition";
 import { questionOf, tableOf } from "./fields";
 import { FilterSection } from "./FilterSection";
 import { FormulaSection } from "./FormulaSection";
@@ -163,7 +163,7 @@ function Parts(props: PartsProps) {
   const { connectionId, schema, definition, onChange, declarations, onDeclarationsChange, choices, areChoicesCurrent, fits, failure, note } = props;
   const id = useId();
   const compiled = props.compiled ?? nothing;
-  const tables = useMemo(() => tablesOf(withSource(schema.catalog, choices?.source), definition), [schema.catalog, choices?.source, definition]);
+  const tables = useMemo(() => tablesOf(withLists(withSource(schema.catalog, choices?.source), choices?.lists), definition), [schema.catalog, choices?.source, choices?.lists, definition]);
   const { open, onOpen } = props;
   const [wantsFocus, setWantsFocus] = useState<Focus>(false);
   const setOpen = useCallback((part: string | undefined, focus: Focus = false) => {

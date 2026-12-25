@@ -98,6 +98,7 @@ These protect your database, and people who work with Plotgres, from many visito
 - Visitors use at most half of the connections to the database of Plotgres, or the only one.
 - The history keeps the queries of visitors without their SQL, and at most a fifth of it is theirs.
 - One address can send 300 requests at once and then 5 each second, with 30 at the same time. Opening a dashboard needs one request, and one for each card. People behind one router share this. One link gets 3,000 requests at once and then 50 each second, with 60 at the same time. The page waits by itself when there are too many.
+- Visitors never get a [pasted list](daily-use.md#pasted-lists) itself, only what the questions make of it.
 - Set [`PLOTGRES_TRUSTED_PROXIES`](reverse-proxy.md) behind a proxy. Otherwise all visitors seem to have its address and share one limit.
 - A dashboard that refreshes by itself does so at most once a minute for visitors.
 - A dashboard can have 50 links. Those that ended do not count. They are deleted a week later.

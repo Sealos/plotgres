@@ -13,6 +13,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/lists"
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/store"
 )
@@ -26,12 +27,14 @@ type family struct {
 	user        server.User
 	questions   map[string]Question
 	definitions definitions
+	lists       map[string][]lists.Known
 	levels      access.Levels
 }
 
 func queueFamily(batch *pgx.Batch, user server.User, withSQL bool, id string) family {
 	// What decides who may see them comes last, see access.Recheck.Now.
 	read := family{user: user, definitions: queueDefinitions(batch, withSources, id)}
+	read.lists = lists.QueueOfQuestions(batch, user, string(withSources), []string{id})
 	read.questions = queueFind(batch, withSources, withSQL, id)
 	read.levels = access.QueueOfQuestion(batch, user, id)
 	return read
@@ -99,6 +102,7 @@ func (f family) nest(connectionID string, d *builder.Definition, above ...string
 		return err
 	}
 	nested.Definition = *definition
+	nested.Definition.Lists = f.lists[id]
 	nested.Definition.Parameters = builderParameters(q.Parameters)
 	for _, p := range q.Parameters {
 		switch value := p.Default(); {
@@ -115,13 +119,18 @@ func uses(d builder.Definition, parameter string) bool {
 	return slices.ContainsFunc(d.Filters, func(f builder.Filter) bool { return f.Parameter == parameter })
 }
 
-// Nest is findNested for a definition that is not saved. questionID is the question that it is a change of, or empty. The
-// caller has checked the access to the connection.
-func (c *Compiler) Nest(r *http.Request, connectionID string, d *builder.Definition, questionID string) error {
-	if d.Source.QuestionID == "" {
+// Nest adds to a definition that is not saved the lists and the question that it reads. questionID is the question that it is a
+// change of, and startsFrom the one from whose answer somebody goes on, or empty. The caller has checked the access to the
+// connection.
+func (c *Compiler) Nest(r *http.Request, connectionID string, d *builder.Definition, questionID, startsFrom string) error {
+	names := d.ListNames()
+	if d.Source.QuestionID == "" && len(names) == 0 {
 		return nil
 	}
-	return store.InSnapshot(r.Context(), c.db, func(tx pgx.Tx) error {
+	return store.InSnapshot(r.Context(), c.db, func(tx pgx.Tx) (err error) {
+		if d.Lists, err = lists.Find(r.Context(), tx, server.CurrentUser(r.Context()), connectionID, names, questionID, startsFrom); err != nil {
+			return err
+		}
 		return findNested(r.Context(), tx, server.CurrentUser(r.Context()), connectionID, d, above(questionID)...)
 	})
 }

@@ -23,6 +23,8 @@ export interface Join extends TableUse {
   left_alias: string;
   left_columns: readonly string[];
   right_columns: readonly string[];
+  /** The name of a pasted list, in place of a table. Then the schema and the table are empty. Without one it is absent. */
+  list?: string;
 }
 
 export type JsonType = "text" | "number" | "boolean" | "date" | "timestamp";
@@ -78,6 +80,9 @@ export interface Filter extends Field {
   operands: readonly string[];
   /** The parameter that gives the value instead of an operand. */
   parameter: string;
+  /** A column of a pasted list in place of the operands, for "in" and "not_in". */
+  list: string;
+  list_column: string;
   /** Filters with the same number count as one, and are joined the other way than the rest. 0 is on its own. */
   group: number;
 }
@@ -144,7 +149,7 @@ export const firstRows = 1000;
 
 export const emptyField: Field = { alias: "", column: "", json_path: [], json_type: "", json_lenient: false, formula: "" };
 const emptyOperand: FormulaOperand = { ...emptyField, operator: "", number: "", empty_as_zero: false };
-const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "", group: 0 };
+const emptyFilter: Filter = { ...emptyField, operator: "is_not_empty", operands: [], parameter: "", list: "", list_column: "", group: 0 };
 const emptyColumn: Column = { ...emptyField, time_bucket: "", aggregate: "", window_function: "", label: "", each_element: false };
 
 /* Both have their parts in one order, whatever that of the changes is, because definitions are compared as text. */
@@ -157,8 +162,8 @@ export const newOperand = (changes: Partial<FormulaOperand>): FormulaOperand => 
 export function fromSent({ source, joins = [], formulas = [], columns = [], filters = [], match_any = false, sorts = [], row_limit = 0, fill_periods = false, cohort }: SentDefinition): Definition {
   return {
     source: { alias: source.alias, schema: source.schema ?? "", table: source.table ?? "", question_id: source.question_id ?? "" },
-    joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns }) =>
-      ({ alias, schema, table, type, left_alias, left_columns, right_columns })),
+    joins: joins.map(({ alias, schema, table, type, left_alias, left_columns, right_columns, list = "" }) =>
+      ({ alias, schema, table, type, left_alias, left_columns, right_columns, ...(list === "" ? {} : { list }) })),
     formulas: formulas.map(({ name, operands }) => ({ name, operands: operands.map(newOperand) })),
     columns: columns.map((column) => newColumn(column)),
     filters: filters.map((filter) => newFilter(filter)),
@@ -203,9 +208,13 @@ const isChange = ({ window_function }: Pick<Column, "window_function">) => windo
 export const withPeriods = (definition: Definition): Definition =>
   definition.columns.some(isChange) && hasPeriods(definition) ? { ...definition, fill_periods: true } : definition;
 
+/** Where the pasted lists are in a catalog. No schema has this name. */
+const listSchema = "\0lists";
+
 /** Every use of a table, the first one first. A question is one without a schema, which has its identifier as the name. */
 export const usesOf = ({ source, joins }: Pick<Definition, "source" | "joins">): readonly TableUse[] =>
-  [source.question_id === "" ? source : { alias: source.alias, schema: "", table: source.question_id }, ...joins];
+  [source.question_id === "" ? source : { alias: source.alias, schema: "", table: source.question_id },
+    ...joins.map((join) => (join.list === undefined ? join : { alias: join.alias, schema: listSchema, table: join.list }))];
 
 /** The parameters that filters use. */
 export const parametersOf = ({ filters }: Pick<Definition, "filters">): ReadonlySet<string> =>
@@ -215,12 +224,12 @@ export const parametersOf = ({ filters }: Pick<Definition, "filters">): Readonly
  * Whether a filter still waits for a value. Only the person who builds the question has such
  * ones: they are left out of what is asked.
  */
-export const isUnfinished = ({ operator, operands, parameter }: Filter) =>
+export const isUnfinished = ({ operator, operands, parameter, list, list_column: column }: Filter) => (list !== "" ? column === "" :
   operator !== "is_empty" && operator !== "is_not_empty" && parameter === "" &&
-  (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes(""))));
+  (operands.length === 0 || (operator === "between" && (operands.length < 2 || operands.includes("")))));
 
 /** What an unfinished filter needs. */
-export const missingIn = ({ operator }: Pick<Filter, "operator">) => (operator === "between" ? "both values" : operator === "in_period" ? "a period" : "a value");
+export const missingIn = ({ operator, list }: Pick<Filter, "operator" | "list">) => (list !== "" ? "a column of the list" : operator === "between" ? "both values" : operator === "in_period" ? "a period" : "a value");
 
 const isSameField = (a: Filter, b: Filter) => a.formula === b.formula && a.alias === b.alias && a.column === b.column && JSON.stringify(a.json_path) === JSON.stringify(b.json_path);
 
@@ -317,6 +326,18 @@ export const withSource = (catalog: Catalog | undefined, question: SourceQuestio
     schemas: [...catalog.schemas, { name: "", tables: [question.table] }],
     types: { ...catalog.types, ...question.types },
   };
+
+/** The same for the pasted lists that this person may use. */
+export const withLists = (catalog: Catalog | undefined, lists: readonly SourceQuestion[] = []): Catalog | undefined =>
+  catalog === undefined || lists.length === 0 ? catalog : {
+    ...catalog,
+    schemas: [...catalog.schemas, { name: listSchema, tables: lists.map(({ table }) => table) }],
+    types: Object.assign({}, ...lists.map(({ types }) => types), catalog.types) as NonNullable<Catalog["types"]>,
+  };
+
+/** The columns of a list whose values can be compared with those of a category. */
+export const comparableColumns = ({ table, types }: SourceQuestion, category: TypeCategory): readonly string[] =>
+  table.columns.filter(({ type_oid: type }) => types[String(type)]?.category === category).map(({ name }) => name);
 
 /** The source for a table, or for a question if its name is given. The alias is what the SQL calls it. */
 const sourceOf = (schema: string, table: CatalogTable, question?: string): Source => {

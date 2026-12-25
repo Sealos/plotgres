@@ -13,6 +13,8 @@ export interface Catalog {
   types?: Readonly<Record<string, CatalogType>>;
   /** Where foreign tables lead. Only administrators get it. */
   foreign_servers?: readonly { name: string; host?: string; port?: string; database?: string }[];
+  /** The pasted lists that this person may use there. The server has them apart from the schema. */
+  lists?: readonly { name: string; columns: readonly { name: string; type: string }[] }[];
 }
 
 /** Groups types that accept the same filters and calculations. */
@@ -114,6 +116,7 @@ export interface CatalogIndex {
   complete: boolean;
   /** Tables that a foreign key connects, in both directions. */
   links: ReadonlyMap<CatalogTable, readonly Link[]>;
+  lists: NonNullable<Catalog["lists"]>;
 }
 
 function build(catalog: Catalog): CatalogIndex {
@@ -157,7 +160,7 @@ function build(catalog: Catalog): CatalogIndex {
       }
     }
   }
-  return { relations, schemas, byName, inSeveral, complete: catalog.truncated !== true, links };
+  return { relations, schemas, byName, inSeveral, complete: catalog.truncated !== true, links, lists: catalog.lists ?? [] };
 }
 
 const indexes = new WeakMap<Catalog, CatalogIndex>();

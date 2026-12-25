@@ -10,7 +10,7 @@ import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { MenuAt, MenuItem, useToast } from "../ui";
 import styles from "./NextSteps.module.css";
-import { type AskedQuestion, type Comparable, draftOf, groupColumns, isSummarized, nameOfStep, type NextStep, valuesThen } from "./steps";
+import { type AskedQuestion, type Comparable, draftOf, groupColumns, isSummarized, nameOfStep, type NextStep, originOf, valuesThen } from "./steps";
 import { groupsOf, labelOfPart, type PartGroup } from "../charts/partValues";
 
 const WhatChanged = lazy(async () => ({ default: (await import("./WhatChanged")).WhatChanged }));
@@ -72,7 +72,7 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
         setShown("rows");
         return;
       }
-      const body = { definition: asked.definition, parameters: withoutLists(asked.parameters), behind: { groups }, ...(part.column === undefined ? {} : { measure: part.column }) };
+      const body = { definition: asked.definition, parameters: withoutLists(asked.parameters), behind: { groups }, ...originOf(asked.startsFrom), ...(part.column === undefined ? {} : { measure: part.column }) };
       const answer = await api.request<{ steps: readonly NextStep[]; compare?: Comparable }>(`/api/connections/${asked.connectionId}/builder/steps`, { method: "POST", body, signal });
       setSteps(answer.steps);
       setCompare(answer.compare);

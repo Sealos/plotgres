@@ -11,7 +11,7 @@ import { describeAge, withinSentence } from "../schedules/words";
 import { resultOf } from "../workspace/execution";
 import { Answer } from "../workspace/QuestionWorkspace";
 import styles from "./NextSteps.module.css";
-import type { AskedQuestion } from "./steps";
+import { type AskedQuestion, originOf } from "./steps";
 import type { PartGroup } from "../charts/partValues";
 
 /** As many as the server sends to the screen, see behindRows in internal/runs. */
@@ -28,12 +28,12 @@ interface RowsBehindProps {
 }
 
 /** The rows of the tables of which a part of a chart is made. */
-export function RowsBehind({ label, asked: { connectionId, definition, parameters, storedAt }, values, groups, firstDays = 0, onClose }: RowsBehindProps) {
+export function RowsBehind({ label, asked: { connectionId, definition, parameters, storedAt, startsFrom }, values, groups, firstDays = 0, onClose }: RowsBehindProps) {
   const { answer: { execution }, start } = useRun();
   const { exporting, start: startExport } = useExport();
   const requestFor = (action: "run" | "export", format?: FileFormat) => ({
     path: `/api/connections/${connectionId}/builder/${action}`,
-    body: { definition, parameters: withoutLists(parameters), values, behind: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, ...(format === undefined ? {} : { format }) },
+    body: { definition, parameters: withoutLists(parameters), values, behind: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, ...originOf(startsFrom), ...(format === undefined ? {} : { format }) },
   });
   useEffect(() => {
     void start(requestFor("run"), { connectionId, query: label, values: {} });

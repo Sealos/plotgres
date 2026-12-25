@@ -32,10 +32,11 @@ type join struct {
 	Type         builder.JoinType `json:"type" enum:"inner,left"`
 	LeftAlias    string           `json:"left_alias,omitempty" doc:"The table to which this one is joined: the source, or an earlier join. Without one, it is the source."`
 	Alias        string           `json:"alias,omitempty" doc:"What the columns call this table. Without one, it is the name of the table."`
-	Schema       string           `json:"schema"`
-	Table        string           `json:"table"`
+	Schema       string           `json:"schema,omitempty"`
+	Table        string           `json:"table,omitempty"`
 	LeftColumns  []string         `json:"left_columns" doc:"Together with right_columns, pairs that must be equal."`
 	RightColumns []string         `json:"right_columns"`
+	List         string           `json:"list,omitempty" doc:"The name of a list that somebody pasted, on the same connection, in place of schema and table."`
 }
 
 // field is a column of a table, or something inside of a JSON column.
@@ -71,10 +72,12 @@ type definedColumn struct {
 
 type condition struct {
 	field
-	Operator  builder.Operator `json:"operator" enum:"equals,not_equals,in,not_in,less,less_or_equal,greater,greater_or_equal,between,in_period,contains,not_contains,starts_with,ends_with,includes,not_includes,is_empty,is_not_empty"`
-	Operands  []string         `json:"operands,omitempty" doc:"Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none."`
-	Parameter string           `json:"parameter,omitempty" doc:"The parameter of the question that gives the value, in place of operands. Without a value, the filter is skipped."`
-	Group     int              `json:"group,omitempty" doc:"Filters with the same number, from 1, count as one: any of them must be true, or all of them with match_any."`
+	Operator   builder.Operator `json:"operator" enum:"equals,not_equals,in,not_in,less,less_or_equal,greater,greater_or_equal,between,in_period,contains,not_contains,starts_with,ends_with,includes,not_includes,is_empty,is_not_empty"`
+	Operands   []string         `json:"operands,omitempty" doc:"Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none."`
+	Parameter  string           `json:"parameter,omitempty" doc:"The parameter of the question that gives the value, in place of operands. Without a value, the filter is skipped."`
+	Group      int              `json:"group,omitempty" doc:"Filters with the same number, from 1, count as one: any of them must be true, or all of them with match_any."`
+	List       string           `json:"list,omitempty" doc:"The name of a list that somebody pasted, on the same connection. in and not_in then compare with its column list_column, in place of operands."`
+	ListColumn string           `json:"list_column,omitempty"`
 }
 
 type sorting struct {
@@ -128,7 +131,7 @@ func (d *definition) internal() *builder.Definition {
 	from := or(d.Source.Alias, or(d.Source.Table, "source"))
 	built := &builder.Definition{Source: builder.Source{Alias: from, Schema: d.Source.Schema, Table: d.Source.Table, QuestionID: d.Source.QuestionID}, RowLimit: d.RowLimit, FillPeriods: d.FillPeriods, MatchAny: d.MatchAny}
 	for _, j := range d.Joins {
-		j.LeftAlias, j.Alias = or(j.LeftAlias, from), or(j.Alias, j.Table)
+		j.LeftAlias, j.Alias = or(j.LeftAlias, from), or(j.Alias, or(j.Table, j.List))
 		built.Joins = append(built.Joins, builder.Join(j))
 	}
 	for _, f := range d.Formulas {
@@ -147,7 +150,7 @@ func (d *definition) internal() *builder.Definition {
 		built.Cohort = &builder.Cohort{Who: builder.CohortColumn(c.Who), Time: builder.CohortColumn(c.Time), Period: c.Period, Periods: c.Periods}
 	}
 	for _, f := range d.Filters {
-		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter, Group: f.Group})
+		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter, Group: f.Group, List: f.List, ListColumn: f.ListColumn})
 	}
 	for _, s := range d.Sorts {
 		built.Sorts = append(built.Sorts, builder.Sort(s))
@@ -177,7 +180,7 @@ func definitionOf(d *builder.Definition) *definition {
 		shown.Cohort = &cohort{Who: cohortColumn(c.Who), Time: cohortColumn(c.Time), Period: c.Period, Periods: c.Periods}
 	}
 	for _, f := range d.Filters {
-		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter, f.Group})
+		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter, f.Group, f.List, f.ListColumn})
 	}
 	for _, s := range d.Sorts {
 		shown.Sorts = append(shown.Sorts, sorting(s))

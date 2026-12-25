@@ -89,7 +89,7 @@ func TestResultAsTable(t *testing.T) {
 		}
 	}
 	itself := d
-	itself.Joins = []Join{{JoinInner, "source", "again", "", "q1", []string{"customer_id"}, []string{"customer_id"}}}
+	itself.Joins = []Join{{JoinInner, "source", "again", "", "q1", []string{"customer_id"}, []string{"customer_id"}, ""}}
 	if _, err := Compile(shop(), itself); err == nil {
 		t.Error("a question was joined")
 	}

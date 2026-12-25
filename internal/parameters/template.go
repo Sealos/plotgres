@@ -27,10 +27,13 @@ const (
 type Template struct {
 	// Names are the parameters in the order of their first appearance.
 	Names []string
+	// ListNames are the same for the lists that it reads, see List.
+	ListNames []string
 
 	sql    string
 	places []place
 	parts  []optionalPart
+	lists  Lists
 }
 
 // place is a placeholder in the SQL, in bytes.
@@ -41,6 +44,8 @@ type place struct {
 	side string
 	// isListed is whether it is one of the values in the parentheses of IN.
 	isListed bool
+	// isList is whether name is that of a list, which is read like a table.
+	isList bool
 }
 
 // key names what comes there. A period has two of them.
@@ -70,18 +75,24 @@ const (
 	partInBrackets       = "an optional part [[ … ]] cannot be inside of other brackets, such as those of an array"
 	unclosedPart         = "this optional part is not closed, it is written [[ … ]]"
 	partWithoutParameter = "an optional part [[ … ]] needs a parameter that decides whether it is there"
+	malformedList        = "a list is written {{list:name}}, with its name as it is under Lists, and stands apart from words and numbers"
+	listAsValue          = "a list is read like a table, so write IN (SELECT column FROM {{list:name}})"
 )
 
 // The grammar is described in web/src/sql/parameterGrammar.ts. The web app and
 // this package are tested with the same cases.
 var placeholder = regexp.MustCompile(`^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})(?:\.(start|end))?[ \t]*\}\}`)
+var listPlaceholder = regexp.MustCompile(`^\{\{[ \t]*list:[ \t]*([A-Za-z_][A-Za-z0-9_]{0,62})[ \t]*\}\}`)
+var listStart = regexp.MustCompile(`^\{\{[ \t]*list:`)
 
 // Parse finds the placeholders outside of strings, quoted identifiers, dollar
 // quoting and comments, where PostgreSQL could not replace a parameter either.
 //
 // It assumes standard_conforming_strings, the default since 2010. Without it, it
-// could take a string for longer or shorter than PostgreSQL does. That can only
-// cause an error, because the values are bound in any case.
+// would take a string for longer or shorter than PostgreSQL does, and put a list into
+// the middle of a string or a comment. So the package query turns it on for each
+// transaction, whatever the server or the role says, and so does everything else
+// that lets PostgreSQL parse such SQL.
 func Parse(sql string) (Template, error) {
 	t := Template{sql: sql}
 	mistakes, numbered := t.read()
@@ -172,6 +183,18 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 			at++
 			continue
 		}
+		if listStart.MatchString(rest) {
+			var wrong string
+			at, wrong = t.readList(at, len(inList) > 0 && inList[len(inList)-1])
+			if wrong != "" {
+				mistakes = append(mistakes, mistake{at, wrong})
+				at += max(len("{{"), len(listPlaceholder.FindString(rest)))
+			}
+			if len(t.places) > maxPlaces {
+				return mistakes, numbered
+			}
+			continue
+		}
 		used = true
 		match := placeholder.FindStringSubmatch(rest)
 		if match == nil {
@@ -184,7 +207,7 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 			// $1 would become part of the word.
 			mistakes = append(mistakes, mistake{at, malformedPlaceholder})
 		} else {
-			t.places = append(t.places, place{at, end, match[1], match[2], len(inList) > 0 && inList[len(inList)-1]})
+			t.places = append(t.places, place{start: at, end: end, name: match[1], side: match[2], isListed: len(inList) > 0 && inList[len(inList)-1]})
 			if !slices.Contains(t.Names, match[1]) {
 				t.Names = append(t.Names, match[1])
 			}
@@ -202,6 +225,26 @@ func (t *Template) read() (mistakes []mistake, numbered int) {
 	}
 	slices.SortStableFunc(mistakes, func(a, b mistake) int { return a.at - b.at })
 	return mistakes, numbered
+}
+
+// readList reads the list at this place, and returns where it ends. If it is wrong, it returns the place itself and why.
+func (t *Template) readList(at int, isValue bool) (end int, wrong string) {
+	match := listPlaceholder.FindStringSubmatch(t.sql[at:])
+	if match == nil {
+		return at, malformedList
+	}
+	end = at + len(match[0])
+	switch {
+	case at > 0 && isWord(t.sql[at-1]) || end < len(t.sql) && isWord(t.sql[end]):
+		return at, malformedList
+	case isValue:
+		return at, listAsValue
+	}
+	t.places = append(t.places, place{start: at, end: end, name: match[1], isList: true})
+	if !slices.Contains(t.ListNames, match[1]) {
+		t.ListNames = append(t.ListNames, match[1])
+	}
+	return end, ""
 }
 
 func isComment(text string) bool {
@@ -223,7 +266,11 @@ func (t Template) Shape(nameOf func(name string) string) string {
 	for at := 0; at < len(t.sql); {
 		if len(places) > 0 && places[0].start == at {
 			p := places[0]
-			write("{{" + nameOf(p.name) + "}}" + p.side)
+			if p.isList {
+				write("{{list:" + p.name + "}}")
+			} else {
+				write("{{" + nameOf(p.name) + "}}" + p.side)
+			}
 			at, places = p.end, places[1:]
 			continue
 		}
@@ -244,17 +291,21 @@ func (t Template) Shape(nameOf func(name string) string) string {
 
 // checkSize limits the bytes that PostgreSQL gets for all places together.
 func (t Template) checkSize(values bound) error {
-	size := 0
+	size := t.lists.bytes(t.ListNames) // Each is sent once, however many places read it.
 	for _, p := range t.places {
-		if value := values[p.key()]; value != nil {
+		if value := values[p.key()]; value != nil && !p.isList {
 			size += len(*value)
 		}
 	}
 	if size > maxBoundBytes {
-		return server.Invalid("parameter_values_too_large", fmt.Sprintf(
-			"The values of the parameters can have at most %d bytes together, counted once for each place that uses them. These have %d.", maxBoundBytes, size))
+		return errTooLarge(size)
 	}
 	return nil
+}
+
+func errTooLarge(size int) error {
+	return server.Invalid("parameter_values_too_large", fmt.Sprintf(
+		"The values of the parameters and the lists can have at most %d bytes together, counted once for each place that uses a parameter. These have %d.", maxBoundBytes, size))
 }
 
 func isWord(c byte) bool { return isNameStart(c) || isDigit(c) || c == '$' }
@@ -284,6 +335,8 @@ type edit struct {
 	start, end int
 	// key is that of the place whose number comes there. Without one, it is text.
 	key, text string
+	// list is the one that is read there, or nil.
+	list *List
 }
 
 // edits returns the changes that make a statement, in their order. The brackets of an optional
@@ -292,7 +345,7 @@ func (t Template) edits(values bound) []edit {
 	edits, places := make([]edit, 0, len(t.places)+2*len(t.parts)), t.places
 	until := func(end int) {
 		for len(places) > 0 && places[0].start < end {
-			edits = append(edits, edit{start: places[0].start, end: places[0].end, key: places[0].key()})
+			edits = append(edits, t.editOf(places[0]))
 			places = places[1:]
 		}
 	}
@@ -313,12 +366,29 @@ func (t Template) edits(values bound) []edit {
 	return edits
 }
 
+func (t Template) editOf(p place) edit {
+	e := edit{start: p.start, end: p.end}
+	if !p.isList {
+		e.key = p.key()
+	} else if list, known := t.lists[p.name]; known && list.isSafe() {
+		e.list = &list
+	} else { // It stays, for what does not run. PostgreSQL would refuse it.
+		e.text = t.sql[p.start:p.end]
+	}
+	return e
+}
+
 // statement replaces the placeholders and the optional parts. values also has the bounds of the
 // periods, see bind. With shared, all places with the
 // same name have the same number.
 func (t Template) statement(values bound, shared bool) Statement {
+	return t.write(Statement{}, values, shared)
+}
+
+// write is statement, with values that come first.
+func (t Template) write(s Statement, values bound, shared bool) Statement {
 	var (
-		s       Statement
+		lists   = map[string]string{} // that are written already, because all places of one share their values
 		out     strings.Builder
 		copied  int // bytes of the template that are in out
 		written int // characters of the template that are in out
@@ -333,7 +403,15 @@ func (t Template) statement(values bound, shared bool) Statement {
 		emit(before)
 		written += utf8.RuneCountInString(before)
 		r := replacement{written: written, start: length}
-		if e.key == "" {
+		if e.list != nil {
+			if lists[e.list.Name] == "" {
+				lists[e.list.Name] = e.list.relation(len(s.Values))
+				for i := range e.list.Columns {
+					s.names, s.Values = append(s.names, "list:"+e.list.Name), append(s.Values, e.list.value(i))
+				}
+			}
+			emit(lists[e.list.Name])
+		} else if e.key == "" {
 			emit(e.text)
 		} else {
 			number := -1
@@ -380,7 +458,7 @@ var number = regexp.MustCompile(`\$[1-9][0-9]*`)
 func (s Statement) Message(message string) string {
 	return number.ReplaceAllStringFunc(message, func(match string) string {
 		n, err := strconv.Atoi(match[1:])
-		if err != nil || n > len(s.names) {
+		if err != nil || n > len(s.names) || s.names[n-1] == "" {
 			return match
 		}
 		return "{{" + s.names[n-1] + "}}"

@@ -48,6 +48,8 @@ var subjects = map[string]string{
 	"number":          "The number",
 	"group":           "The group",
 	"question_id":     "The question",
+	"list":            "The list",
+	"list_column":     "The column of the list",
 	"each_element":    "Each value of a list",
 	"cohort":          "The question about who comes back",
 	"period":          "The period",

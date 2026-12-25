@@ -4,7 +4,7 @@ import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
 import { isSortable } from "../builder/choices";
-import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withSource } from "../builder/definition";
+import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withLists, withSource } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { UnfinishedFilters } from "../builder/UnfinishedFilters";
 import { useChoices, useCompiled } from "../builder/useBuilder";
@@ -92,8 +92,8 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const parameters = useMemo(() => withoutLists(parametersToSend(draft)), [draft]);
   /** What is asked: a filter without a value does nothing yet. */
   const whole = useMemo(() => definition && asAsked(definition), [definition]);
-  const compiling = useCompiled(connection?.id, whole, parameters, loadedAt, editing.saved?.id);
-  const choices = useChoices(connection?.id, definition, loadedAt);
+  const compiling = useCompiled(connection?.id, whole, parameters, loadedAt, editing.saved?.id, draft.startsFrom);
+  const choices = useChoices(connection?.id, definition, loadedAt, editing.saved?.id, draft.startsFrom);
   const { data } = compiling;
   const compiled = useMemo(
     () => data && definition && { ...data, problems: placedIn(data.problems, definition), warnings: placedIn(data.warnings, definition) },
@@ -114,7 +114,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   const requestFor = (action: "run" | "export", resolved: Asked["values"]): RunRequest => ({
     path: `/api/connections/${connectionId}/builder/${action}`,
     // The server decides whether this still is that question, for the history.
-    body: { definition: whole, parameters, values: resolved, ...(editing.saved === undefined ? {} : { question_id: editing.saved.id }) },
+    body: { definition: whole, parameters, values: resolved, ...(editing.saved === undefined ? {} : { question_id: editing.saved.id }), ...(draft.startsFrom === undefined ? {} : { starts_from: draft.startsFrom }) },
   });
   const settling = useSettling();
   // What happens later acts on what the screen has then: an answer arrives, or what is typed first
@@ -312,13 +312,14 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   };
   const canSort = ({ name }: ResultColumn) => {
     const column = definition?.columns[columnNames(columns).indexOf(name)];
-    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(withSource(schema.catalog, choices.data?.source), definition), column);
+    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(withLists(withSource(schema.catalog, choices.data?.source), choices.data?.lists), definition), column);
   };
 
   /** What the rows on the screen are about, so that somebody can go on from a part of them. */
   const parts = useMemo<AskedQuestion | undefined>(() => (outdated !== undefined || asked === undefined || asked.cohort !== undefined || connection === undefined ? undefined : {
+    startsFrom: editing.saved?.id ?? draft.startsFrom,
     connectionId, definition: asked, parameters: parametersToSend(draft), values: answer.about?.values ?? {}, periods: answer.periods, storedAt: answer.stored?.at, chart: draft.chart, columns: draft.columns,
-  }), [outdated, asked, connection, connectionId, draft, answer]);
+  }), [outdated, asked, connection, connectionId, draft, answer, editing.saved?.id]);
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
   return (
     <SettlingContext value={settling.context}>

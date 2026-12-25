@@ -18,6 +18,7 @@ export const eventKinds = [
   { value: "api", label: "API and access tokens" },
   { value: "export", label: "Exports" },
   { value: "library", label: "Library" },
+  { value: "list", label: "Lists" },
   { value: "deletion", label: "Deletions" },
 ];
 
@@ -109,6 +110,10 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   token_revoked: (target) => `Revoked the access token ${target ?? ""}`,
   result_exported: (target, connection) =>
     connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
+  list_created: (target, connection) => `Pasted the list ${target ?? ""} for ${connection ?? ""}`,
+  list_replaced: (target, connection) => `Replaced the list ${target ?? ""} on ${connection ?? ""}`,
+  list_shared: (target, connection) => `Shared the list ${target ?? ""} on ${connection ?? ""} with the team`,
+  list_deleted: (target, connection) => `Deleted the list ${target ?? ""} on ${connection ?? ""}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
   dashboard_deleted: (target) => `Deleted the dashboard ${target ?? ""}`,
   question_archived: (target) => `Moved the question ${target ?? ""} to the archive`,
@@ -208,7 +213,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "identity_key") {
     return value === "" ? "none" : value;
   }
-  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "share_events", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (["product", "address", "questions_created", "questions_updated", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "share_events", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {

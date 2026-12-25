@@ -9,6 +9,7 @@ import {
   changeSource,
   type Column,
   columnNames,
+  comparableColumns,
   cutName,
   type Definition,
   emptyField,
@@ -28,6 +29,7 @@ import {
   setAllColumns,
   startWith,
   tablesOf,
+  withLists,
   withPeriods,
   type Filter,
   waitsAgain,
@@ -80,6 +82,33 @@ it("knows the values that the schema allows, the narrowest ones first", () => {
     ["new", "paid"], [], ["ch", "de"], ["ch"], ["sad", "ok"], ["ok"], ["sad", "ok"], ["ch", "de"], [],
   ]);
   expect(of("body", { json_path: ["a"], json_type: "text" })).toEqual([]);
+});
+
+describe("pasted lists", () => {
+  const list = { name: "vip", table: { name: "vip", kind: "view" as const, columns: [{ name: "kunde", position: 1, type: "bigint", type_oid: 20 }, { name: "note", position: 2, type: "text", type_oid: 25 }] }, types: { 20: { category: "number" as const }, 25: { category: "text" as const } } };
+  const joined = fromSent({
+    source: { alias: "orders", schema: "public", table: "orders" }, columns: [{ alias: "orders", column: "id" }],
+    joins: [{ alias: "vip", schema: "", table: "", list: "vip", type: "left", left_alias: "orders", left_columns: ["status"], right_columns: ["note"] }],
+    filters: [{ alias: "orders", column: "status", operator: "in", list: "vip", list_column: "note" }],
+  });
+
+  it("are found beside the tables, whose types stay", () => {
+    const found = tablesOf(withLists(catalog, [list]), joined);
+    expect(found.table("vip")).toBe(list.table);
+    expect(found.category({ ...emptyField, alias: "vip", column: "kunde" })).toBe("number");
+    expect(found.category({ ...emptyField, alias: "orders", column: "status" })).toBe("text");
+    expect(tablesOf(catalog, joined).table("vip")).toBeUndefined();
+    expect(comparableColumns(list, "text")).toEqual(["note"]);
+  });
+
+  it("are in what is sent and in words, and a filter needs no value", () => {
+    expect(joined.joins[0]).toMatchObject({ list: "vip", table: "" });
+    const [filter] = joined.filters;
+    expect(filter && isUnfinished(filter)).toBe(false);
+    expect(filter && isUnfinished({ ...filter, list_column: "" })).toBe(true);
+    expect(describeDefinition(joined)).toContain("status is in the list vip (note)");
+    expect(describeDefinition(joined)).toContain("Table: orders, the list vip");
+  });
 });
 
 describe("a question", () => {

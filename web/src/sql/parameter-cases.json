@@ -5,7 +5,8 @@
     "A case with \"malformed\" is refused: it lists where each malformed parameter starts, in characters (Unicode code points) from 0.",
     "In \"bound\", every parameter has a value, so the brackets of optional parts are spaces. \"without\" has what is left if some have none.",
     "\"optional\" lists where the optional parts start and end, in characters. \"malformed\" also has the optional parts that are refused.",
-    "The two sides of a period are {{name.start}} and {{name.end}}. In \"parameters\" they are apart, and in \"names\" they are one."
+    "The two sides of a period are {{name.start}} and {{name.end}}. In \"parameters\" they are apart, and in \"names\" they are one.",
+    "\"lists\" are the names of the lists that the SQL reads like tables. They stay as they are in \"bound\", because these cases say nothing of their columns."
   ],
   "cases": [
     {
@@ -911,6 +912,82 @@
         48,
         56,
         68
+      ]
+    },
+    {
+      "name": "a list is read like a table, and is no parameter",
+      "sql": "select * from {{list:vip}} v join {{ list: other_1 }} on {{id}} = v.id",
+      "bound": "select * from {{list:vip}} v join {{ list: other_1 }} on $1 = v.id",
+      "parameters": [
+        "id"
+      ],
+      "lists": [
+        "vip",
+        "other_1"
+      ]
+    },
+    {
+      "name": "a list and a parameter with the same name",
+      "sql": "select {{vip}}, {{list}} from {{list:vip}}, {{list:vip}} as b",
+      "bound": "select $1, $2 from {{list:vip}}, {{list:vip}} as b",
+      "parameters": [
+        "vip",
+        "list"
+      ],
+      "lists": [
+        "vip"
+      ]
+    },
+    {
+      "name": "lists in quotes and comments",
+      "sql": "select '{{list:a}}', \"{{list:b}}\" /* {{list:c}} */ -- {{list:d}}",
+      "bound": "select '{{list:a}}', \"{{list:b}}\" /* {{list:c}} */ -- {{list:d}}",
+      "parameters": [],
+      "lists": []
+    },
+    {
+      "name": "malformed lists",
+      "sql": "from {{list:}}, {{list:a b}}, {{list:a.start}}, {{list:1a}}, x{{list:a}}, {{list:\"a\"}}",
+      "malformed": [
+        5,
+        16,
+        30,
+        48,
+        62,
+        74
+      ]
+    },
+    {
+      "name": "a list in an optional part does not decide about it",
+      "sql": "where true [[ and id in (select id from {{list:a}}) ]]",
+      "malformed": [
+        11
+      ]
+    },
+    {
+      "name": "a list in an optional part with a parameter",
+      "sql": "where true [[ and id in (select id from {{list:a}} where x = {{x}}) ]]",
+      "bound": "where true    and id in (select id from {{list:a}} where x = $1)   ",
+      "parameters": [
+        "x"
+      ],
+      "optional": [
+        [
+          11,
+          70
+        ]
+      ],
+      "without": [
+        {
+          "names": [
+            "x"
+          ],
+          "bound": "where true  ",
+          "parameters": []
+        }
+      ],
+      "lists": [
+        "a"
       ]
     }
   ]

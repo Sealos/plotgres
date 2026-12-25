@@ -57,7 +57,7 @@ func TestMissingTableIsLookedForAgain(t *testing.T) {
 		"read just now": {fakeCatalogs{known: tables(time.Now()), now: tables(time.Now(), "new")}, false, 0},
 	} {
 		c := test.catalogs
-		_, err := newCompiler(nil, &c).Compile(nil, "", count, nil)
+		_, err := newCompiler(nil, &c, nil).Compile(nil, "", count, nil)
 		if (err == nil) != test.works || c.renewals != test.renewals {
 			t.Errorf("%s: %v after %d renewals", name, err, c.renewals)
 		}
@@ -79,7 +79,7 @@ func TestMissingTableIsLookedForAgain(t *testing.T) {
 
 func TestRefusedStatementRenewsOnce(t *testing.T) {
 	t.Parallel()
-	c := newCompiler(nil, &fakeCatalogs{})
+	c := newCompiler(nil, &fakeCatalogs{}, nil)
 	// Several can run it at the same time, and each needs the new schema.
 	for i := range 3 {
 		if !c.MayRebuild("a", "SELECT 1") {
@@ -103,7 +103,7 @@ func TestFailedRenewalIsNotRepeatedAtOnce(t *testing.T) {
 	}
 	timedOut := errors.New("timed out")
 	catalogs := &fakeCatalogs{known: tables(time.Now().Add(-time.Hour), "old"), failing: timedOut}
-	c := newCompiler(nil, catalogs)
+	c := newCompiler(nil, catalogs, nil)
 	if _, err := c.Compile(nil, "a", count("new"), nil); !errors.Is(err, timedOut) {
 		t.Fatalf("the first time: %v", err)
 	}

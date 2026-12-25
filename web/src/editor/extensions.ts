@@ -16,14 +16,16 @@ import { findParameters } from "../sql/parameters";
 import type { LoadValues, SqlProblem } from "./SqlEditor";
 
 const parameterMark = Decoration.mark({ class: "cm-parameter" });
+const listMark = Decoration.mark({ class: "cm-parameter cm-list", attributes: { title: "A pasted list, which is read like a table" } });
 const optionalMark = Decoration.mark({ class: "cm-optional", attributes: { title: "Left out while a parameter in it has no value" } });
 
 function markParameters(state: EditorState): DecorationSet {
   const sql = state.doc.toString();
-  const { uses, parts, malformed } = findParameters(sql);
+  const { uses, lists, parts, malformed } = findParameters(sql);
   return Decoration.set(
     [
       ...uses.map(({ from, to }) => parameterMark.range(from, to)),
+      ...lists.map(({ from, to }) => listMark.range(from, to)),
       ...parts.map(({ from, to }) => optionalMark.range(from, to)),
       ...malformed.map(({ from, to, message }) =>
         Decoration.mark({ class: "cm-malformed", attributes: { title: message } }).range(
@@ -190,7 +192,7 @@ export function completionSources(current: () => CompletionInput) {
       return null;
     }
     // Without being asked, only where a name or a value is being written or must follow.
-    if (!explicit && found.inString !== true && pos === found.from && !/(?:\.|\{\{\s*|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))) {
+    if (!explicit && found.inString !== true && pos === found.from && !/(?:\.|\{\{\s*(?:list:\s*)?|\b(?:from|join|on)\s)$/i.test(state.sliceDoc(Math.max(0, pos - 12), pos))) {
       return null;
     }
     return resultOf(found, state.sliceDoc(found.from, pos));

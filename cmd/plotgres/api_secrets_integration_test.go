@@ -371,6 +371,7 @@ func TestTheGuideFindsWhatNeedsAnEncryptionKey(t *testing.T) {
 	a.admin.send("PUT", "/api/connections/"+id, with(a.settings, append(through(bastion), "name", "Tunnel", "tls_mode", "require", "client_certificate", certificate, "client_key", key)...)).want(http.StatusOK)
 	a.signedConnection("name", "Signed")
 	a.site("Portal")
+	a.admin.paste(id, "vip", "1", "private", true)
 	ada := a.person("Ada", server.RoleViewer)
 	_, setup := (&lateScene{api: a}).beginFactor(ada)
 	ada.send("PUT", "/api/account/second-factor", setup).want(http.StatusOK)
@@ -383,7 +384,7 @@ func TestTheGuideFindsWhatNeedsAnEncryptionKey(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("one key, and the rows are %v", all)
 	}
-	for _, name := range []string{"Tunnel (client key)", "Tunnel (SSH key)", "Signed (key for who runs a query)", "(second factor of " + ada.email + ")", "(key of the site Portal)"} {
+	for _, name := range []string{"Tunnel (client key)", "Tunnel (SSH key)", "Signed (key for who runs a query)", "(second factor of " + ada.email + ")", "(key of the site Portal)", "(list vip, private to " + a.admin.email + ")"} {
 		if !strings.Contains(all[0].names, name) {
 			t.Errorf("%q is not in %q", name, all[0].names)
 		}

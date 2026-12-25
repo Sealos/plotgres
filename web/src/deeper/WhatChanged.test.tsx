@@ -107,6 +107,8 @@ describe("what changed between two periods", () => {
       ["Together", "1,520", "1,108", "−412 down"],
     ]);
     expect(comparisons(sent(run))).toEqual(["channel with 2026-05-01", "country with 2026-05-01"]);
+    // So the lists are those that the question reads.
+    expect((sent(run) as { starts_from?: string }[]).map((body) => body.starts_from)).toEqual(["q1", "q1"]);
     // The values of the dashboard and the question count for both.
     expect(sent(run)[0]).toMatchObject({ definition: { filters: [{ parameter: "state" }] }, compare: { part: { groups: [{ column: 0, values: ["2026-06-01"] }] }, measure: 1 } });
   });

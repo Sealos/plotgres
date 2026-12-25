@@ -30,6 +30,7 @@ import (
 	"github.com/Sealos/plotgres/internal/importing"
 	"github.com/Sealos/plotgres/internal/jobs"
 	"github.com/Sealos/plotgres/internal/library"
+	"github.com/Sealos/plotgres/internal/lists"
 	"github.com/Sealos/plotgres/internal/mcp"
 	"github.com/Sealos/plotgres/internal/oauth"
 	"github.com/Sealos/plotgres/internal/openid"
@@ -64,6 +65,7 @@ type modules struct {
 	connections    *connections.Service
 	groups         *groups.Service
 	questions      *questions.Service
+	lists          *lists.Service
 	dashboards     *dashboards.Service
 	library        *library.Service
 	browse         *browse.Service
@@ -228,7 +230,9 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.browse = browse.New(db, logger, m.library)
 	m.catalog = catalog.New(db, logger, m.connections, queries, authentication.Recheck)
 	m.foreign = foreign.New(db, logger, m.connections, queries, m.catalog, authentication.Recheck, place)
-	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, content, calendars, keeper)
+	pasted := lists.NewStore(db, keys)
+	m.questions = questions.New(db, logger, authentication.Recheck, m.catalog, pasted, content, calendars, keeper)
+	m.lists = lists.New(logger, authentication.Recheck, pasted, m.questions)
 	m.runs = runs.New(db, logger, m.connections, queries, authentication.Recheck, m.questions.Compiler(), calendars, stored, m.catalog, runs.ExportLimits{
 		Rows: int64(cfg.ExportRows), Bytes: int64(cfg.ExportMegabytes) * bytesPerMegabyte,
 	}, cfg.HistoryRows)
@@ -251,7 +255,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 }
 
 func (m *modules) routes() []server.Route {
-	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(), m.events.Routes(),
+	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.lists.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(), m.events.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
 		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), m.themes.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }
@@ -263,6 +267,7 @@ func (m *modules) background(ctx, drained context.Context) {
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
 	wg.Go(func() { m.authentication.SendResetLinks(drained) })
 	wg.Go(func() { m.outbox.Run(ctx) })
+	wg.Go(func() { m.lists.Renew(ctx) })
 	wg.Go(func() { m.samlProvider.Run(ctx) })
 	wg.Go(func() { m.runs.Watch(drained) })
 	wg.Go(func() { m.retention.Run(ctx) })

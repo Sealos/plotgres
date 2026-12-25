@@ -41,6 +41,20 @@ describe("cohorts in the builder", () => {
     expect(JSON.stringify(back)).toBe(JSON.stringify(list));
   });
 
+  it("work with a list in place of a table and in a filter", () => {
+    const withList = { ...asked,
+      joins: [{ type: "inner", left_alias: "orders", alias: "vip", schema: "", table: "", list: "vip", left_columns: ["customer_id"], right_columns: ["id"] }],
+      filters: [{ alias: "orders", column: "ordered_at", operator: "in", values: [], list: "days", list_column: "day" }],
+    } as unknown as Definition;
+    const back = fromSent(JSON.parse(JSON.stringify(withList)) as Definition);
+    expect(back.joins[0]?.list).toBe("vip");
+    expect(back.filters[0]).toMatchObject({ list: "days", list_column: "day" });
+    expect(back.cohort).toEqual(cohort);
+    expect(removeJoin(withList, 0, tables(withList)).cohort).toEqual(cohort);
+    const fromList = { ...withList, cohort: { ...cohort, who: { alias: "vip", column: "id" } } };
+    expect(removeJoin(fromList, 0, tables(fromList)).cohort).toBeUndefined();
+  });
+
   it("follow another table that has the same columns, and end with the table of who or when", () => {
     expect(changeSource(asked, "shop", purchases, tables(asked)).cohort).toMatchObject({ who: { alias: "purchases" }, time: { alias: "purchases" } });
     expect(changeSource(asked, "shop", countries, tables(asked)).cohort).toBeUndefined();

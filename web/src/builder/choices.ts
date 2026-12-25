@@ -47,6 +47,8 @@ export interface Choices {
   rows: readonly AggregateOption[];
   /** The question that the definition reads, unless it reads a table or that question does not work. */
   source?: SourceQuestion | null;
+  /** The pasted lists that this person may use on the connection. */
+  lists?: readonly SourceQuestion[];
 }
 
 /** What can be done with a field, or undefined if that is not known, for example because it is gone. */

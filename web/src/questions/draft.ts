@@ -29,6 +29,8 @@ interface DraftOfAnyKind {
   isMoved?: boolean | undefined;
   /** It was made for the page that opens now, so nothing comes back. */
   isJustMade?: boolean | undefined;
+  /** The saved question from whose answer somebody went on. The names of lists mean the same as there. */
+  startsFrom?: string | undefined;
 }
 
 export interface SqlDraft extends DraftOfAnyKind {

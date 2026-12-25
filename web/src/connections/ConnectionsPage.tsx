@@ -117,8 +117,8 @@ export function ConnectionsPage() {
         onDeleted={connections.reload}
       >
         <p>
-          Plotgres forgets its settings, its password and who may use it. The database itself does not change. A
-          connection that still has questions cannot be deleted.
+          Plotgres forgets its settings, its password, who may use it and the lists that people pasted for it. The database
+          itself does not change. A connection that still has questions cannot be deleted.
         </p>
       </DeleteDialog>
     </>

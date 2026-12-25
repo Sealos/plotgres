@@ -70,7 +70,7 @@ func TestJoinsOfDifferentTypes(t *testing.T) {
 			rows, err := run(t, conn, "SELECT coalesce(max(n), 0) FROM (SELECT count(*) AS n FROM "+l+" l JOIN "+r+" r ON (l.v = r.v) IS TRUE GROUP BY l.ctid) matches", nil)
 			d := Definition{
 				Source:  Source{Alias: "l", Schema: "public", Table: l},
-				Joins:   []Join{{JoinLeft, "l", "r", "public", r, []string{"v"}, []string{"v"}}},
+				Joins:   []Join{{JoinLeft, "l", "r", "public", r, []string{"v"}, []string{"v"}, ""}},
 				Columns: []Column{{Field: field("l", "n"), Aggregate: Sum}},
 			}
 			query, compileErr := Compile(c, d)
@@ -91,7 +91,7 @@ func TestJoinsOfDifferentTypes(t *testing.T) {
 				t.Errorf("%s = %s: warned = %v, but a row matches up to %s", left.sql, right.sql, warned, rows[0][0])
 			}
 			// The same join, seen from the other side.
-			d.Source, d.Joins[0] = Source{Alias: "r", Schema: "public", Table: r}, Join{JoinLeft, "r", "l", "public", l, []string{"v"}, []string{"v"}}
+			d.Source, d.Joins[0] = Source{Alias: "r", Schema: "public", Table: r}, Join{JoinLeft, "r", "l", "public", l, []string{"v"}, []string{"v"}, ""}
 			d.Columns[0].Alias = "l"
 			if warned := len(mustCompile(t, c, d).Warnings) > 0; warned != many {
 				t.Errorf("%s = %s, from the right: warned = %v, but a row matches up to %s", left.sql, right.sql, warned, rows[0][0])
@@ -126,7 +126,7 @@ func TestJoinsWithSeveralColumns(t *testing.T) {
 	} {
 		d := Definition{
 			Source:  Source{Alias: "l", Schema: "public", Table: "l"},
-			Joins:   []Join{{JoinInner, "l", "r", "public", "r", strings.Fields(test.left), strings.Fields(test.right)}},
+			Joins:   []Join{{JoinInner, "l", "r", "public", "r", strings.Fields(test.left), strings.Fields(test.right), ""}},
 			Columns: []Column{{Field: field("l", "n"), Aggregate: Sum}},
 		}
 		equal(t, test.left, flat(answer(t, conn, c, d, nil)), test.want)

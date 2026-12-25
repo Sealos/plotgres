@@ -102,7 +102,7 @@ On a Mac, use ⌘ in place of Ctrl, except for the list of suggestions. Hold Ctr
 
 Tables group the digits of numbers with five or more digits before the point, such as 1,234,567, and all numbers have the decimal point or comma of the browser's language. Digits stay together if the name of the column ends in `id`, `zip`, `code` or `year`, such as `customer_id`, `orderid` or `zipcode`. What you copy or export has the number as PostgreSQL wrote it.
 
-A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
+A query is one SQL statement. Plotgres runs it in a read-only transaction, in which PostgreSQL refuses `INSERT`, `UPDATE`, `DELETE` and `CREATE TABLE`. A backslash in `'…'` is an ordinary character. For a line break or a tab, write `E'a\\nb'`, also if [your database does it in another way](security.md#backslashes-in-strings). Some functions have effects outside of a transaction, so this is not a full protection. What the role of the connection may do is [the real limit](security.md#a-read-only-role-for-your-data).
 
 Questions and changes to a dashboard that you did not save stay in the browser tab, also after a reload. Values in the fields of parameters do not. All of it is gone when you close the tab. Signing out removes it in every tab of the browser. A session that only expired does not: sign in again and go on.
 
@@ -215,6 +215,39 @@ Where you choose a table, **Questions** at the end of the list has those that we
 - **A limit counts.** A list of rows starts with 1,000 at most, and a warning says so, also if that list is further below. Remove the limit in the other question to use all rows.
 - **Everyone who runs it has to see both.** So a shared question cannot start from a private one.
 - **Details**, in the menu of a question, has the questions that read it.
+
+## Pasted lists
+
+Under **Lists**, you can paste cells from a spreadsheet, such as 200 customer numbers or the targets of each month, and use them like a table. Plotgres sends them along with each query. **The database that you query is not changed.** You need the access **Explore** to the connection.
+
+Choose **New list**, paste the cells or open a CSV file, and look at the preview:
+
+- **Names and types.** Say whether the first row has the names of the columns. Each column has a type: text, whole number, number, day, day and time, or yes or no. Change it if the list has another one than the column that you compare it with.
+- **Numbers and days** are understood as spreadsheets in several countries write them, such as 1.234,50 and 24.12.2026. If something can mean two things, such as 1.234 or 03/04/2026, the page asks you.
+- **Zeros in front stay**, as in the postal code 01067: such a column is text.
+- **What does not fit** is named with its row and its column. Nothing is saved until it does.
+- **Only for me** makes the list private. Then nobody else sees it, not even administrators, and only your private questions can use it. **Share with the team**, in its menu, changes that for good.
+
+**In SQL**, write `{{list:name}}` where a table goes. The editor suggests the lists and their columns:
+
+```sql
+SELECT c.name, g.goal
+FROM customers c JOIN {{list:goals}} g ON g.customer = c.id
+```
+
+```sql
+SELECT * FROM orders WHERE customer_id IN (SELECT customer FROM {{list:goals}})
+```
+
+Names cannot have an apostrophe or a backslash: in the first row that you paste, others take their place. A name with capital letters or spaces needs double quotes, as every name in PostgreSQL: `g."Customer"`.
+
+**Without SQL**, **Add a table** has the lists, and a filter has the conditions **is in a list** and **is not in a list**.
+
+- **To change a list, replace it**: paste all of it again. Its columns keep their types. The page says if a column is gone that was there before.
+- **Deleting** says which questions use the list. They stop until there is a list with the same name. Only administrators and people with the access **SQL** can give a new list of the team the name of one that was deleted, because it changes what these questions show. A list only for you can have any name that you do not use yet, and that no list of the team has now.
+- A list belongs to one connection. Everybody who may explore it can use the lists of the team there. Only the owner of a list, administrators and people with the access **SQL** can replace, share or delete it. **If you use a list of somebody else, you trust them**: what your question shows changes with it. The page says who that is, and names the dashboards that people outside see before a list is replaced.
+- Whoever can open a question sees what it makes of a list. **Public links** never offer the list itself.
+- A list has at most 2,000 rows, 20 columns and about 490 kB. For more, ask for a table in your database.
 
 ## Parameters
 

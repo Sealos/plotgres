@@ -36,7 +36,8 @@ const (
 // default could make a query fail that only reads.
 const beginSQL = "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
 
-// settingsSQL pins what changes the text of a value or bounds the execution. As
+// settingsSQL pins what changes the text of a value, bounds the execution, or decides
+// where strings end, on which package parameters relies. As
 // it is a query, it also takes the transaction's snapshot, after which PostgreSQL
 // no longer lets the statement make the transaction writable.
 const settingsSQL = `SELECT ` + backendSQL + `,
@@ -49,7 +50,8 @@ const settingsSQL = `SELECT ` + backendSQL + `,
 	pg_catalog.set_config('DateStyle', 'ISO, YMD', true),
 	pg_catalog.set_config('IntervalStyle', 'postgres', true),
 	pg_catalog.set_config('bytea_output', 'hex', true),
-	pg_catalog.set_config('extra_float_digits', '1', true)`
+	pg_catalog.set_config('extra_float_digits', '1', true),
+	pg_catalog.set_config('standard_conforming_strings', 'on', true)`
 
 const plainSettingSQL = `,
 	pg_catalog.set_config('` + IdentitySetting + `', $5, true)`

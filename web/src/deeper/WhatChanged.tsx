@@ -14,7 +14,7 @@ import { runningText } from "../workspace/execution";
 import { Answer } from "../workspace/QuestionWorkspace";
 import { amountFormat, type Changed, type ChangedLine, direction, type Extent, extentOf, isCutByFilter, nameOf, percentOf, readChanged, signed, whereIsIt } from "./changes";
 import { RowsBehind } from "./RowsBehind";
-import { type AskedQuestion, type Comparable, type NextStep, splitOverTime, valuesThen } from "./steps";
+import { type AskedQuestion, type Comparable, type NextStep, originOf, splitOverTime, valuesThen } from "./steps";
 import { useChanges } from "./useChanges";
 import styles from "./WhatChanged.module.css";
 
@@ -200,7 +200,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
     return {
       path: `/api/connections/${asked.connectionId}/builder/run`,
       body: {
-        definition: asked.definition, parameters: withoutLists(asked.parameters), values: valuesThen(asked),
+        definition: asked.definition, parameters: withoutLists(asked.parameters), values: valuesThen(asked), ...originOf(asked.startsFrom),
         compare: { part: { groups, ...(firstDays > 0 ? { first_days: firstDays } : {}) }, with: start, measure: compare.measure, by: columns[column]?.field },
       },
     };

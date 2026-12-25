@@ -88,6 +88,21 @@ test.describe("as an editor", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("grid", { name: "Rows of orders" })).toBeVisible(); });
   });
 
+  test("pasted lists can be used by everyone", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const name = unique("goals").replaceAll(" ", "_");
+    await library.send("POST", "/api/lists", { connection_id: connection.id, name, text: "customer\tgoal\n1\t2,5\n2\t" });
+    const rows = page.getByRole("region", { name: `Rows of ${name}` });
+    await page.goto("/lists");
+    await expectAccessible(page, async () => { await expect(page.getByRole("button", { name, exact: true })).toBeVisible(); });
+    await page.getByRole("button", { name, exact: true }).click();
+    await expectAccessible(page, async () => { await expect(rows).toBeVisible(); });
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "New list" }).click();
+    await page.getByLabel("Cells", { exact: true }).fill("place\tamount\nBonn\t1.234");
+    await expectAccessible(page, async () => { await expect(page.getByText(/can mean 1\.234 or 1234/)).toBeVisible(); });
+  });
+
   test("a preview without rows can be used by everyone", async ({ page, library }) => {
     await using database = await connect(metadata.login);
     const schema = unique("empty").replace(" ", "_");

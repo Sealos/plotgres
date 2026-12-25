@@ -237,7 +237,8 @@ func (b *compiler) splits(d Definition, part Part) ([]Split, int) {
 	schema, table := d.Source.place()
 	b.addSplits(d.Source.Alias, findTable(b.catalog, schema, table), add)
 	for _, join := range d.Joins {
-		b.addSplits(join.Alias, findTable(b.catalog, join.Schema, join.Table), add)
+		schema, table := join.place()
+		b.addSplits(join.Alias, findTable(b.catalog, schema, table), add)
 	}
 
 	named := map[string]int{}

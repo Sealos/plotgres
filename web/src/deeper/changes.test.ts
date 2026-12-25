@@ -114,7 +114,7 @@ describe("how much of two periods is compared", () => {
     const asked = (parameter: string, values: AskedQuestion["values"], column = "at"): AskedQuestion => ({
       ...emptyBuilderDraft, connectionId: "c1", values, chart: undefined, columns: [],
       parameters: [{ name: "days", label: "", type: "period", default_value: null, required: false }],
-      definition: { ...start, columns: [{ ...field, time_bucket: "month", aggregate: "", window_function: "", label: "", each_element: false }], filters: [{ ...field, column, operator: "in_period", operands: [], parameter, group: 0 }] },
+      definition: { ...start, columns: [{ ...field, time_bucket: "month", aggregate: "", window_function: "", label: "", each_element: false }], filters: [{ ...field, column, operator: "in_period", operands: [], parameter, group: 0, list: "", list_column: "" }] },
     });
     expect(isCutByFilter(asked("", {}), { period: 0 })).toBe(true);
     expect(isCutByFilter(asked("days", { days: "last-7-days" }), { period: 0 })).toBe(true);

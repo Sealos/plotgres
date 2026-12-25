@@ -28,6 +28,7 @@ func TestSharedCases(t *testing.T) {
 			Name, SQL  string
 			Bound      *string
 			Parameters []string
+			Lists      []string
 			Optional   [][2]int
 			Without    []struct {
 				Names      []string
@@ -69,6 +70,9 @@ func TestSharedCases(t *testing.T) {
 			}
 			if got := template.statement(given(template), true); got.SQL != *test.Bound || !slices.Equal(got.names, test.Parameters) {
 				t.Errorf("bound = %q %q, want %q %q", got.SQL, got.names, *test.Bound, test.Parameters)
+			}
+			if !slices.Equal(template.ListNames, test.Lists) {
+				t.Errorf("lists = %q, want %q", template.ListNames, test.Lists)
 			}
 			for _, without := range test.Without {
 				if got := template.statement(given(template, without.Names...), true); got.SQL != without.Bound || !slices.Equal(got.names, without.Parameters) {

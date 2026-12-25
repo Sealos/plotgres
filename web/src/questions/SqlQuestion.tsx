@@ -4,6 +4,7 @@ import type { Question } from "../api/types";
 import { useColumnValues } from "../connections/useColumnValues";
 import { useSchema } from "../connections/useSchema";
 import { useSettling } from "../editor/settling";
+import { useCatalogWithLists } from "../pasted/usePastedLists";
 import { ListSettings } from "../lists/ListSettings";
 import { listsOfDraft } from "../lists/load";
 import { type Answer, answerFor, type Asked, outdatedBy } from "../runs/answer";
@@ -50,6 +51,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
   const { exporting, start: startExport } = useExport();
   const schema = useSchema(connection?.id);
   const loadValues = useColumnValues(connection?.id, schema.catalog);
+  const catalog = useCatalogWithLists(schema.catalog, connection?.id);
   const { preview, onPreview } = useTablePreview(connection?.id);
 
   const requestFor = (action: "run" | "export", { sql, values }: SqlRequest, sent = sql): RunRequest => ({
@@ -145,7 +147,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         }
         sql={draft.sql}
         onSqlChange={(sql) => { change({ sql }); }}
-        schema={{ ...schema, onPreview }}
+        schema={{ ...schema, catalog, onPreview }}
         loadValues={loadValues}
         declarations={draft.declarations}
         onDeclarationsChange={(declarations) => { change({ declarations }); }}

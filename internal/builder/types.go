@@ -182,7 +182,7 @@ func OptionsForTables(c *catalog.Catalog, d Definition) map[uint32]Options {
 	}
 	add(d.Source.place())
 	for _, join := range d.Joins[:min(len(d.Joins), maxJoins)] {
-		add(join.Schema, join.Table)
+		add(join.place())
 	}
 	return found
 }

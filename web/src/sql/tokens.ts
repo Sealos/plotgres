@@ -8,6 +8,8 @@ export type TokenKind =
   | "number"
   | "positional"
   | "parameter"
+  /** Somebody's list, which is read like a table: {{list:name}}. */
+  | "list"
   | "malformed-parameter"
   | "comment"
   | "operator"
@@ -131,7 +133,7 @@ function next(sql: string, at: number): [TokenKind, number, number?] {
     case "{": {
       const parameter = parameterAt(sql, at);
       if (parameter !== undefined) {
-        return [parameter.valid ? "parameter" : "malformed-parameter", parameter.to];
+        return [!parameter.valid ? "malformed-parameter" : parameter.isList ? "list" : "parameter", parameter.to];
       }
       break;
     }
@@ -177,6 +179,10 @@ function endOfOperator(sql: string, at: number, signsEnd: number): number {
   }
   return end;
 }
+
+/** The name of the list that a token reads, or undefined. */
+export const listOf = (token: Token | undefined): string | undefined =>
+  token?.kind === "list" ? token.text.slice(2, -2).trim().slice("list:".length).trim() : undefined;
 
 /** Undoes the escapes of U&"…". Other escape characters, chosen with UESCAPE, are not supported. */
 const unescaped = (text: string) =>

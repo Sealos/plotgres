@@ -228,7 +228,7 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	if err != nil {
 		return job{}, false, err
 	}
-	j, err = s.written(r, id, in.SQL, in.Parameters, in.Values)
+	j, err = s.written(r, id, in.SQL, in.Parameters, in.Values, in.QuestionID)
 	if err == nil {
 		err = in.apply(&j)
 	}
@@ -242,8 +242,9 @@ func (s *Service) adHoc(w http.ResponseWriter, r *http.Request) (j job, ok bool,
 	return j, err == nil, err
 }
 
-// written runs SQL that is not saved, if the user may run any on this connection.
-func (s *Service) written(r *http.Request, connectionID, sql string, declared []parameters.Parameter, values parameters.Values) (j job, err error) {
+// written runs SQL that is not saved, if the user may run any on this connection. changes is the saved question that it is a
+// change of, or empty.
+func (s *Service) written(r *http.Request, connectionID, sql string, declared []parameters.Parameter, values parameters.Values, changes string) (j job, err error) {
 	if err := access.Require(r.Context(), s.db, server.CurrentUser(r.Context()), connectionID, questions.KindSQL.Editing()); err != nil {
 		return job{}, err
 	}
@@ -253,6 +254,9 @@ func (s *Service) written(r *http.Request, connectionID, sql string, declared []
 		return job{}, err
 	}
 	if err := template.Check(declared); err != nil {
+		return job{}, err
+	}
+	if template, err = s.compiler.FindLists(r, connectionID, template, changes); err != nil {
 		return job{}, err
 	}
 	now, err := s.calendar(r.Context(), &j, declared, values, false)
@@ -301,6 +305,8 @@ func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Reques
 			Parameters []parameters.Parameter `json:"parameters"`
 			Values     parameters.Values      `json:"values"`
 			QuestionID string                 `json:"question_id"`
+			// StartsFrom is the saved question from whose answer somebody goes on.
+			StartsFrom string `json:"starts_from"`
 			// Behind is the part, or nil for the result itself.
 			Behind *builder.Part `json:"behind"`
 			// Compare asks for the change of a part in place of both.
@@ -323,7 +329,7 @@ func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Reques
 		if in.Behind != nil && in.Definition != nil {
 			in.Definition.Behind = &builder.Behind{Part: *in.Behind, Limit: limit}
 		}
-		j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values, in.QuestionID)
+		j, err := s.defined(r, id, in.Definition, in.Parameters, in.Values, in.QuestionID, in.StartsFrom)
 		if err == nil {
 			err = in.apply(&j)
 		}
@@ -340,15 +346,15 @@ func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Reques
 	}
 }
 
-// defined is written for a definition. changes is the saved question that it is a change of, or empty.
-func (s *Service) defined(r *http.Request, connectionID string, d *builder.Definition, declared []parameters.Parameter, values parameters.Values, changes string) (job, error) {
+// defined is written for a definition. startsFrom is the saved question from whose answer somebody goes on, or empty.
+func (s *Service) defined(r *http.Request, connectionID string, d *builder.Definition, declared []parameters.Parameter, values parameters.Values, changes, startsFrom string) (job, error) {
 	j := job{connectionID: connectionID, name: "result", kind: questions.KindBuilder, showSQL: true}
 	err := s.recheck.Read(r, s.db, j.need(), func(r *http.Request, level access.Level) error {
 		j.setLevel(level)
 		if err := questions.CheckDefinition(d, declared); err != nil {
 			return err
 		}
-		if err := s.compiler.Nest(r, connectionID, d, changes); err != nil {
+		if err := s.compiler.Nest(r, connectionID, d, changes, startsFrom); err != nil {
 			return err
 		}
 		now, err := s.calendar(r.Context(), &j, declared, values, len(d.UsesPeriods()) > 0)
@@ -646,6 +652,9 @@ func (s *Service) saved(r *http.Request, find func(pgx.Tx) (string, valuesFor, e
 	j.sql = *q.SQL
 	template, err := parameters.Parse(j.sql)
 	if err != nil {
+		return job{}, false, err
+	}
+	if template, err = s.compiler.LoadLists(r.Context(), q, level, template); err != nil {
 		return job{}, false, err
 	}
 	err = j.bind(template, q.Parameters, values, now)

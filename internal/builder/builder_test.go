@@ -93,8 +93,8 @@ func field(alias, column string, path ...string) Field {
 
 var (
 	orders       = Source{Alias: "orders", Schema: "shop", Table: "orders"}
-	withCustomer = Join{JoinInner, "orders", "customers", "shop", "customers", []string{"customer_id"}, []string{"id"}}
-	withItems    = Join{JoinLeft, "orders", "items", "shop", "items", []string{"id"}, []string{"order_id"}}
+	withCustomer = Join{JoinInner, "orders", "customers", "shop", "customers", []string{"customer_id"}, []string{"id"}, ""}
+	withItems    = Join{JoinLeft, "orders", "items", "shop", "items", []string{"id"}, []string{"order_id"}, ""}
 )
 
 func mustCompile(t *testing.T, c *catalog.Catalog, d Definition) *Query {
@@ -110,7 +110,7 @@ func TestReadableSQL(t *testing.T) {
 	t.Parallel()
 	d := Definition{
 		Source: Source{Alias: "o", Schema: "shop", Table: "orders"},
-		Joins:  []Join{{JoinInner, "o", "c", "shop", "customers", []string{"customer_id"}, []string{"id"}}},
+		Joins:  []Join{{JoinInner, "o", "c", "shop", "customers", []string{"customer_id"}, []string{"id"}, ""}},
 		Columns: []Column{
 			{Field: field("o", "created_at"), TimeBucket: Month, Label: "month"},
 			{Field: field("c", "country")},
@@ -256,7 +256,7 @@ func TestSmallSQL(t *testing.T) {
 			Definition{
 				Source: Source{Alias: "customers", Schema: "shop", Table: "customers"},
 				Joins: []Join{{JoinLeft, "customers", "Referrer", "shop", "customers",
-					[]string{"referred_by"}, []string{"id"}}},
+					[]string{"referred_by"}, []string{"id"}, ""}},
 				Columns: []Column{{Field: field("customers", "name")}, {Field: field("Referrer", "name")}},
 			},
 			"SELECT\n  customers.name,\n  \"Referrer\".name AS name_2\nFROM shop.customers\n" +
@@ -481,7 +481,7 @@ func TestInvalidParameterValues(t *testing.T) {
 func TestWarnings(t *testing.T) {
 	t.Parallel()
 	sum := func(alias, column string) Column { return Column{Field: field(alias, column), Aggregate: Sum} }
-	toEvents := Join{JoinInner, "orders", "events", "shop", "events", []string{"id"}, []string{"id"}}
+	toEvents := Join{JoinInner, "orders", "events", "shop", "events", []string{"id"}, []string{"id"}, ""}
 	itemsByKey := withItems
 	itemsByKey.LeftColumns, itemsByKey.RightColumns = []string{"id", "id"}, []string{"order_id", "line"}
 	for name, test := range map[string]struct {
@@ -584,10 +584,10 @@ func TestSuggestJoins(t *testing.T) {
 		"customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many", "customers.id = orders.customer_id many"})
 	equal(t, "after a join", summary(Definition{Source: orders, Joins: []Join{withCustomer}}), []string{
 		"orders.id = items.order_id many", "customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many"})
-	fromCustomers := Join{JoinLeft, "customers", "orders", "shop", "orders", []string{"id"}, []string{"customer_id"}}
+	fromCustomers := Join{JoinLeft, "customers", "orders", "shop", "orders", []string{"id"}, []string{"customer_id"}, ""}
 	equal(t, "after a join against the key", summary(Definition{Source: Source{Alias: "customers", Schema: "shop", Table: "customers"}, Joins: []Join{fromCustomers}}), []string{
 		"customers.referred_by = customers_2.id", "customers.id = customers_2.referred_by many", "orders.id = items.order_id many"})
-	referrer := Join{JoinLeft, "customers", "r", "shop", "customers", []string{"referred_by"}, []string{"id"}}
+	referrer := Join{JoinLeft, "customers", "r", "shop", "customers", []string{"referred_by"}, []string{"id"}, ""}
 	equal(t, "after a self-join", summary(Definition{Source: Source{Alias: "customers", Schema: "shop", Table: "customers"}, Joins: []Join{referrer}}), []string{
 		"customers.id = customers_2.referred_by many", "customers.id = orders.customer_id many",
 		"r.referred_by = customers_2.id", "r.id = orders.customer_id many"})
@@ -635,7 +635,7 @@ func TestDefinitionIsFlat(t *testing.T) {
 			f := fields.Field(i)
 			kind := f.Type
 			switch {
-			case f.Tag.Get("json") == "-" && kind.Kind() == reflect.Pointer: // It is stored with the question that it is.
+			case f.Tag.Get("json") == "-": // It is stored with the question or the list that it is.
 			case path+f.Name == "Cohort": // Its fields are columns of the source.
 				check(path+f.Name+".", kind.Elem(), depth)
 			case path+f.Name == "Formulas.Operands": // It has a table of its own.

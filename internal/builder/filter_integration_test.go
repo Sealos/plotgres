@@ -420,7 +420,7 @@ func TestHostileNames(t *testing.T) {
 		amount := Field{Alias: other, Column: other, JSONPath: []string{name}, JSONType: JSONNumber}
 		d := Definition{
 			Source: Source{Alias: name, Schema: name, Table: name},
-			Joins:  []Join{{JoinInner, name, other, name, name, []string{name}, []string{name}}},
+			Joins:  []Join{{JoinInner, name, other, name, name, []string{name}, []string{name}, ""}},
 			Columns: []Column{
 				{Field: field(name, name), Label: other},
 				{Field: amount, Aggregate: Sum, Label: name},

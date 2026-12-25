@@ -40,9 +40,9 @@ func (s *Service) jobFor(r *http.Request, a Ask) (j job, err error) {
 	case a.SQL != "" && a.Definition != nil:
 		return j, server.Invalid("invalid_kind", "Send either sql or a definition.")
 	case a.ConnectionID != "" && a.Definition != nil:
-		return s.defined(r, a.ConnectionID, a.Definition, a.Parameters, a.Values, "")
+		return s.defined(r, a.ConnectionID, a.Definition, a.Parameters, a.Values, "", "")
 	case a.ConnectionID != "":
-		return s.written(r, a.ConnectionID, a.SQL, a.Parameters, a.Values)
+		return s.written(r, a.ConnectionID, a.SQL, a.Parameters, a.Values, "")
 	case a.CardID != "":
 		j, _, err = s.saved(r, s.cardWith(r, Card{DashboardID: a.DashboardID, ID: a.CardID, Filters: a.Filters}, nil), true)
 		j.dashboardID = a.DashboardID

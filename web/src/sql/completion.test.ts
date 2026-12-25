@@ -388,6 +388,34 @@ it("suggests both sides of a period", () => {
   expect(labels("select {{|}}, {{day.start}}")).toEqual(["day.start}}"]);
 });
 
+describe("pasted lists", () => {
+  const withList: Catalog = { ...shop, lists: [{ name: "vip", columns: [{ name: "Kunde", type: "whole number" }, { name: "goal", type: "number" }] }] };
+  const there = inCatalog(withList);
+  const parameters = (text: string) => {
+    const [before = "", after = ""] = text.split("|");
+    return suggest(before + after, before.length, withList, ["since"])?.items.map(({ label }) => label);
+  };
+
+  it("are suggested like tables, and between braces", () => {
+    expect(there("select * from |", "list")).toEqual(["{{list:vip}}"]);
+    expect(there("select * from orders o join vi|", "list")).toEqual(["{{list:vip}}"]);
+    expect(there("select |", "list")).toEqual(["{{list:vip}}"]);
+    expect(parameters("select * from {{|")).toEqual(["since}}", "list:vip}}"]);
+    expect(parameters("select * from {{list:|}}")).toEqual(["vip}}"]);
+    expect(accept("select * from {{list:v|x}} a", "vip}}", withList)).toBe("select * from {{list:vip}} a");
+    expect(at("select * from {{list:|}}")).toBeUndefined();
+  });
+
+  it("give their columns, by an alias or their own name", () => {
+    expect(there("select l.| from {{list:vip}} l")).toEqual(['"Kunde"', "goal"]);
+    expect(there("select vip.| from {{list:vip}}")).toEqual(['"Kunde"', "goal"]);
+    expect(there("select | from {{list:vip}} as l", "column")).toEqual(['"Kunde"', "goal"]);
+    expect(there("select * from orders o join {{list:vip}} v on v.|")).toEqual(['"Kunde"', "goal"]);
+    expect(there("select x.| from {{list:vip}} as x (a, b)")).toEqual(["a", "b"]);
+    expect(there("select l.| from {{list:other}} l")).toBeUndefined();
+  });
+});
+
 it("works without a catalog", () => {
   expect(suggest("sel", 3)?.items.map(({ label }) => label)).toContain("select");
 });

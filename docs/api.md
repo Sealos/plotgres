@@ -53,6 +53,9 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/questions/{id}/schedule` | any | `view` |
 | `PUT /api/questions/{id}/schedule`, `DELETE /api/questions/{id}/schedule` | editor | the level to edit the question |
 | `GET` and `POST /api/questions/{id}/alerts`, `POST /api/questions/{id}/alerts/test` | any | `view` |
+| `GET /api/lists`, `POST /api/lists`, `POST /api/lists/read` | editor | `explore` to make one. The list has those of connections with `explore` |
+| `GET /api/lists/{id}`, `GET /api/lists/{id}/usage` | editor | `explore`. A private one only its owner |
+| `PUT /api/lists/{id}`, `DELETE /api/lists/{id}`, `POST /api/lists/{id}/share` | editor | `sql`, or `explore` as the owner. A private one only its owner |
 | `GET /api/alerts` (one's own), `GET /api/alerts/{id}`, `GET /api/alerts/{id}/checks`, `DELETE /api/alerts/{id}` | any, for their own. Administrators for all | |
 | `PUT /api/alerts/{id}` | the owner | `view` |
 | `POST /api/alerts/{id}/mute`, `.../pause`, `.../resume` | the owner | |
@@ -507,6 +510,33 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
   - 100 parameters and 1,000 places in the SQL, otherwise 422 `invalid_placeholder`;
   - 1,000,000 bytes for the values of all places together, otherwise 422 `parameter_values_too_large`;
   - 50,000 bytes for all default values together, otherwise 422 `invalid_parameters`.
+
+### Pasted lists
+
+`{{list:name}}` in SQL is a [pasted list](daily-use.md#pasted-lists), which is read like a table. [ADR 49](adr/0049-pasted-lists.md) says how. In a definition, a join has `"list": "name"` in place of `schema` and `table`, and a filter with `in` or `not_in` has `"list"` and `"list_column"` in place of `operands`. `.../builder/choices` has all `lists` that can be used, like tables.
+
+`POST /api/lists/read` answers with what a text means, and stores nothing:
+
+```json
+{"text": "customer\tgoal\n1\t2,5", "is_file": false}
+```
+
+```json
+{"separator": "tab", "header": true, "columns": [{"name": "customer", "type": "integer"}, {"name": "goal", "type": "number"}],
+ "asks_numbers": true, "numbers": "comma", "asks_days": false, "days": "", "row_count": 1, "rows": [["1", "2.5"]], "problems": [], "problem_count": 0}
+```
+
+- `separator` (`tab`, `semicolon`, `comma` or `nothing`), `header`, `numbers` (`point` or `comma`), `days` (`day` or `month`) and `columns` with `name` and `type` say how to read it. What is left out is found out.
+- `asks_numbers` and `asks_days` say whether it matters how these are written. If `numbers` or `days` is empty then, nobody knows. So it is with `separator`.
+- `problems` has the first 20 values that do not fit, with `row`, `column`, `value` and `message`. Rows count from 1, with that of the names.
+
+`POST /api/lists` takes the same with `connection_id`, `name` and `private`, and `PUT /api/lists/{id}` with the `version` that is replaced. Both refuse a text with problems. `GET /api/lists/{id}` has the first 100 `rows`, or `null` if the server does not have the key for them.
+
+- `may_change` of a list says whether this person may replace, share and delete it. `.../usage` has the `questions` that use it, each with `gives_events` if its rows are events on charts, and the `dashboards` that people outside see, with `public_link` and `embedded`.
+- `unknown_list`: there is no such list, or this person cannot see it. `ambiguous_list`: they have a private one with the name of one of the team.
+- `list_key_missing`: this server does not have the encryption key of the list, for example while the key is replaced.
+- `name_used`: a list of the team that was deleted had the name, and this person does not have the level `sql`. A private list can have it.
+- `name_taken`, `invalid_list`, `list_unreadable` and `list_changed` are the other codes. The last one says that somebody replaced the list between two moments of a run.
 
 ### Lists of values
 

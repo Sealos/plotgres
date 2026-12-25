@@ -47,6 +47,7 @@ func ready(c *catalog.Catalog, d Definition, part Part) (*compiler, error) {
 		formulas: map[string]*term{}}
 	b.checkParameters()
 	b.nest("")
+	b.catalog = WithLists(b.catalog, d)
 	b.from()
 	b.checkFormulas()
 	for i := range part.Groups {
@@ -226,7 +227,8 @@ func (b *compiler) others(d Definition) []Field {
 	}
 	add(d.Source.Alias, findTable(b.catalog, schema, table))
 	for _, join := range d.Joins {
-		add(join.Alias, findTable(b.catalog, join.Schema, join.Table))
+		schema, table := join.place()
+		add(join.Alias, findTable(b.catalog, schema, table))
 	}
 	slices.SortStableFunc(found, func(a, b ranked) int { return a.rank - b.rank })
 	fields := make([]Field, len(found))

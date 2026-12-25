@@ -125,7 +125,7 @@ func LoadReads(ctx context.Context, conn *pgconn.PgConn, queries []Query, until 
 		found[i].Doubt = DoubtUnavailable
 	}
 	// To compile the queries about the catalogs takes longer than to run them.
-	begin := fmt.Sprintf("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY; SET LOCAL jit = off; SET LOCAL lock_timeout = %d", readsLock.Milliseconds())
+	begin := fmt.Sprintf("BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY; SET LOCAL standard_conforming_strings = on; SET LOCAL jit = off; SET LOCAL lock_timeout = %d", readsLock.Milliseconds())
 	if err := conn.Exec(ctx, begin).Close(); err != nil {
 		return found, fmt.Errorf("begin to look for tables: %w", err)
 	}

@@ -1,6 +1,6 @@
 import type { CatalogColumn, CatalogIndex, Relation } from "./catalog";
 import { isReserved } from "./quoting";
-import { nameOf, type Token } from "./tokens";
+import { listOf, nameOf, type Token } from "./tokens";
 
 /*
  * Finds out which tables and columns can be used at a place in a query. The query is
@@ -236,6 +236,11 @@ class Reader {
       }
       source = { name: "", columns: this.output(node.nodes, named), from: node.open.from };
     } else {
+      const list = listOf(node);
+      if (list !== undefined) {
+        const columns = this.#catalog?.lists.find(({ name }) => name === list)?.columns ?? [];
+        return this.#named({ name: list, columns, from: node?.from ?? 0 }, nodes, at + 1, start);
+      }
       const from = node?.from ?? 0;
       const path: string[] = [];
       for (;;) {
@@ -265,6 +270,11 @@ class Reader {
         at++;
       }
     }
+    return this.#named(source, nodes, at, start);
+  }
+
+  /** What is in FROM with the alias behind it. */
+  #named(source: Source, nodes: readonly Node[], at: number, start: number): { found: readonly Source[]; next: number } {
     if (keywordOf(nodes[at]) === "with" && keywordOf(nodes[at + 1]) === "ordinality") {
       at += 2;
     }
