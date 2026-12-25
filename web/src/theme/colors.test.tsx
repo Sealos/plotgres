@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import sharedScript from "../../public/shared-theme.js?raw";
 import script from "../../public/theme.js?raw";
@@ -41,6 +41,14 @@ describe("the colours of a page", () => {
     showColors(own);
     expect(accent()).toBe("light-dark(#123456, #123456)");
     expect(JSON.parse(localStorage.getItem(colorsKey) ?? "")).toEqual(variablesOf(themeOf(own)));
+  });
+
+  it("stay the default in a browser that does not know light-dark()", () => {
+    const supports = vi.spyOn(CSS, "supports").mockReturnValue(false);
+    showColors({ ready: "fjord" });
+    supports.mockRestore();
+    expect(style).toHaveLength(0);
+    expect(localStorage.getItem(colorsKey)).toBeNull();
   });
 
   it("are read again by what draws with them", () => {

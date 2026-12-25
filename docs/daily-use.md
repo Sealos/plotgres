@@ -15,7 +15,7 @@ The rail at the left leads to dashboards, questions and the other pages. In a wi
 
 In the menu with your name, choose **Light**, **Dark** or **Same as system** for this browser. **Colour themes** leads to the part **Appearance** of your account, where you choose the colours. They are only for you, and are the same wherever you sign in.
 
-Six themes are ready: **Butter**, which everybody has at first, **Fjord**, **Meadow**, **Lilac**, **Rose** and **Ink**, in black and white with stronger contrast. Each has a light and a dark side.
+Six themes are ready: **Butter**, which everybody has at first, **Fjord**, **Meadow**, **Lilac**, **Rose** and **Ink**, in black and white with stronger contrast. Each has a light and a dark side. A browser from before May 2024 can show only Butter.
 
 **New theme** makes your own, from:
 

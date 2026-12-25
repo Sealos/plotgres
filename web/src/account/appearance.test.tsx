@@ -79,7 +79,9 @@ it("makes a theme, shows it meanwhile only in the preview, and names what is wro
   expect(screen.getByText("The name must have 1 to 60 characters.")).toBeDefined();
   type("Name", "  Sea ");
   type("Accent", "#ff8800");
-  expect(preview.style.getPropertyValue("--color-accent")).toBe("light-dark(#ff8800, #ff8800)");
+  for (const mode of ["light", "dark"]) {
+    expect(preview.querySelector<HTMLElement>(`[data-mode=${mode}]`)?.style.getPropertyValue("--color-accent")).toBe("light-dark(#ff8800, #ff8800)");
+  }
   expect(screen.getByText(/looks like the colour of warnings/)).toBeDefined();
   type("Accent: pick a colour", "#123456");
   expect(screen.queryByText(/looks like the colour of warnings/)).toBeNull();

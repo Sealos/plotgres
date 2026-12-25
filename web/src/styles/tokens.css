@@ -4,7 +4,8 @@
  * contrast of the pairs in use and how well the chart colours can be told apart.
  *
  * These are the colours of Butter, the default. src/theme/derive.ts replaces some of them
- * for the other themes. `data-theme-colors` gives a part of a page those of Butter again.
+ * for the other themes. `data-theme-colors` gives a part of a page those of Butter again, on
+ * the element that has its `color-scheme`.
  */
 :root {
   color-scheme: light dark;

@@ -32,4 +32,5 @@ People look at Plotgres for hours, and like different colours. Some need more co
 - If a session ended without a sign-out, the page that says **Opening Plotgres** has the last colours for a moment, until the server says that nobody is signed in.
 - After an update that changes how colours are derived, the first page has the earlier ones for a moment.
 - Changes of themes are not in the activity log, because they concern nobody else.
+- The themes need `light-dark()` of CSS, so Chrome 123, Firefox 120 or Safari 17.5. Older browsers show the default.
 - An older version of the web app that does not know a ready theme shows the default.

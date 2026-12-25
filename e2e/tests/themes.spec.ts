@@ -22,6 +22,7 @@ async function open(page: Page, person: Account) {
 
 test("a theme follows the person, and nobody else sees it", async ({ page, browser, library, browserErrors }) => {
   browserErrors.expect(/status of 401/);
+  browserErrors.expect(/status of 404 .*public\/dashboard/); // There is no such link.
   const [ada, bo] = [await library.user("viewer"), await library.user("viewer")];
   await signIn(page.context().request, ada);
   await page.goto("/dashboards");
@@ -92,7 +93,7 @@ test("somebody makes a theme, and another person imports it", async ({ page, bro
   await editor.getByLabel("Left bar: pick a colour").fill("#0b3a42");
   await expect(editor.getByLabel("Left bar", { exact: true })).toHaveValue("#0b3a42");
   await screenshot(page, "theme-editor", { fullPage: false });
-  await page.keyboard.press("Enter");
+  await editor.getByLabel("Name").press("Enter");
   await expect(editor).toBeHidden();
   await expect(themes(page).getByRole("button", { name, pressed: true })).toBeVisible();
   await expectAccent(page, "#0c7a8a");

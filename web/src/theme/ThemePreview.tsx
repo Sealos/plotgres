@@ -5,7 +5,10 @@ import { variablesOf } from "./derive";
 import styles from "./ThemePreview.module.css";
 import { readyThemes, type Theme } from "./themes";
 
-/** Gives a part of a page the colours of a theme. Those of Butter are the ones of tokens.css. */
+/**
+ * Gives a part of a page the colours of a theme. Those of Butter are the ones of tokens.css. The same element has to
+ * say whether it is light or dark: the build writes light-dark() for older browsers in a way that decides it there.
+ */
 function usePart(theme: Theme) {
   const style = useMemo(() => (theme === readyThemes.butter ? undefined : variablesOf(theme)), [theme]);
   return { "data-theme-colors": true, style };
@@ -13,10 +16,11 @@ function usePart(theme: Theme) {
 
 /** A theme as a small picture, light at the left and dark at the right. */
 export function ThemeThumbnail({ theme }: { theme: Theme }) {
+  const part = usePart(theme);
   return (
-    <span aria-hidden="true" className={styles.thumbnail} {...usePart(theme)}>
+    <span aria-hidden="true" className={styles.thumbnail}>
       {(["light", "dark"] as const).map((mode) => (
-        <span key={mode} data-mode={mode} className={styles.small}>
+        <span key={mode} data-mode={mode} className={styles.small} {...part}>
           <span className={styles.rail}><span className={styles.current} /></span>
           <span className={styles.sheet}>
             <span className={styles.line} />
@@ -31,10 +35,11 @@ export function ThemeThumbnail({ theme }: { theme: Theme }) {
 
 /** A theme as a page of Plotgres would have it, in light and dark, while somebody changes it. */
 export function ThemePreview({ theme }: { theme: Theme }) {
+  const part = usePart(theme);
   return (
-    <div role="img" aria-label="Preview of the theme, light and dark" className={styles.preview} {...usePart(theme)}>
+    <div role="img" aria-label="Preview of the theme, light and dark" className={styles.preview}>
       {(["light", "dark"] as const).map((mode) => (
-        <div key={mode} data-mode={mode} className={styles.page}>
+        <div key={mode} data-mode={mode} className={styles.page} {...part}>
           <div className={styles.rail}>
             <span className={styles.current} />
             <span className={styles.icon} />

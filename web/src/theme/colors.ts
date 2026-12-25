@@ -14,6 +14,9 @@ let shown: Readonly<Record<string, string>> = {};
 /** Another one for each change, for what reads the colours itself. */
 let version = 0;
 
+/** The build makes tokens.css work without light-dark(), but not what is set here. Such an old browser keeps the default. */
+const canChange = () => CSS.supports("color", "light-dark(#000000, #ffffff)");
+
 /** The theme that the server names. A name that this version does not know is the default. */
 export function themeOf(chosen: ChosenTheme | undefined): Theme {
   if (chosen?.own !== undefined) {
@@ -33,7 +36,7 @@ function readKept(): Record<string, string> {
 
 /** Shows the colours of a person on the whole page, and keeps them for the next one. Undefined is for nobody. */
 export function showColors(chosen: ChosenTheme | undefined) {
-  const theme = themeOf(chosen);
+  const theme = canChange() ? themeOf(chosen) : readyThemes[defaultTheme];
   const variables = theme === readyThemes[defaultTheme] ? {} : variablesOf(theme);
   const text = JSON.stringify(variables);
   try {
