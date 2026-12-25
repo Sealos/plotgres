@@ -103,6 +103,8 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/email`, `POST /api/email/test`, `GET /api/deliveries` | administrator | |
 | `GET`, `PUT` and `DELETE /api/slack`, `POST /api/slack/test` | administrator | |
 | `GET /api/slack/channels` | everyone | |
+| `GET`, `PUT` and `DELETE /api/sql-help`, `POST /api/sql-help/test` | administrator | |
+| `POST /api/connections/{id}/sql-help`, `POST /api/connections/{id}/sql-help/preview` | editor | `sql` |
 | `GET` and `POST /api/webhooks`, `PUT` and `DELETE /api/webhooks/{id}`, `POST /api/webhooks/test` | administrator | |
 | `GET /api/webhooks/names` | everyone | |
 
@@ -221,13 +223,14 @@ Both have addresses with names. `channel` is `teams` or `webhook`. [Webhooks](we
 - `POST /api/connections/identity-setup` answers with a new `identity_key`, its `identity_key_id` and the `sql` for the owner of the database, so that it can [check who runs a query](security.md#let-the-database-check-it). Nothing is stored. `replaces` can have the identifiers of keys that the SQL takes away. Send the `identity_key` with the connection when you test and save it. Without this field the stored key stays, and an empty text removes it, as does `expose_user_identity: false`. With `sign_user_identity: true` the answer is 422 `identity_key_required` if there is no key, sent or stored. A connection has the `identity_key_id` of its key, or an empty text, and `checks_identity` in the answer of a test says whether it works. `unused_identity_keys` has the identifiers of keys in the database that no connection of this Plotgres has, at most 20.
 - A test also applies the time zone on the data server, whose list of time zones can differ from that of the metadata server. It answers 422 `data_server_time_zone` if that server does not know it.
 - Each administrator can test 20 connections a minute. Saving a connection with a host and port that the administrator did not test or save within the last minute counts too: 429 `too_many_tests`.
-- Everyone else sees only `id`, `name` and `access`.
+- Everyone else sees only `id`, `name`, `access` and, if there is [help with SQL](#help-with-sql) for them, `sql_help: true`.
 - A changed grant applies to the next request, and to queries that run: those that the user could not start any more end with `query_canceled`. Other changed settings apply to the next request only.
 - `allow_server_programs` accepts a role that can run programs or write files on the database server. Without it, tests and queries answer 422 `refused_runs_server_programs`. If it is left out, a change keeps what is stored, and it is false for a new connection.
 - `forbid_stored_results` keeps the results of questions from being [stored](#stored-results), and deletes those that are. It can be left out in the same way.
 - `first_weekday` is `monday`, `sunday` or `saturday`, for periods such as `this-week`. If it is left out, it stays, and is `monday` for a new connection.
 - `forbid_public_links` keeps its cards out of every [public link](#public-links), at once. It can be left out too.
 - `forbid_value_suggestions` keeps `column-values` [below](#schema) from answering with any value, at once. It can be left out too.
+- `allow_sql_help` lets the schema go to the model for the [help with SQL](#help-with-sql). If it is left out, a change keeps what is stored, and it is false for a new connection.
 
 ## Schema
 
@@ -244,6 +247,24 @@ Reading can take a while, here and for the routes of the builder below. If the a
 `POST /api/connections/{id}/column-values` takes `{"schema", "table", "column"}` and answers with the `values` of a text or a number that has at most 50 different ones, the most frequent first. `source` is `statistics` if PostgreSQL knew them already, and `rows` if they were read. It reads a table only without usable statistics, for at most about a second, and only if the planner expects at most 100,000 rows and no more work than reading about 80 MB. `values` is empty if there are too many, if they occur fewer than three times on average, or if one has more than 60 characters or a line break. It is empty for a number in a primary, unique or foreign key and for types other than text, whole numbers and `numeric`, if reading takes too long, and if the role cannot read the column. With row-level security, everybody gets the values of their own rows. A foreign table that was never analyzed is not read. An answer is kept in memory for five minutes, for the person who asked, or until somebody refreshes the schema.
 
 A table has `some_columns` if the role may not read all of it. A foreign table has `foreign`, with the `server` and the `schema` and `table` there. Administrators also get `foreign_servers`, with the `host`, `port` and `database` of each.
+
+## Help with SQL
+
+[ADR 54](adr/0054-help-with-sql.md) has the reasons. `internal/sqlhelp` has all of it.
+
+- `POST /api/connections/{id}/sql-help/preview` answers with what would be sent, and to whom. It sends nothing. `POST /api/connections/{id}/sql-help` sends it. Both take:
+  - `kind`, which is `describe`, `explain` or `correct`
+  - `question`, at most 2,000 characters. `describe` needs one, except for a preview
+  - `sql`, which is all that is in the editor. The other two kinds need it. At most half of the size of a request, otherwise 422 `sql_too_long`
+  - `error`, for `correct`: the `sqlstate` and the `position` in `sql`, as a character from 1, or 0
+  - `receiver`, for sending: that of the preview. If it is another one by now, the answer is 409 `receiver_changed`, so nothing goes to somebody whom the person did not agree to
+- **Any other field is refused** with 400, so that no data gets there by mistake.
+- A preview has the `receiver` with its `host` and `model`, the `instructions` and the `message`, which is all that the model gets, `tables_sent`, `tables_total`, `left_out` with at most 200 names, and `incomplete` if the database has more tables than Plotgres reads.
+- The answer to the other one is NDJSON. `{"state": "waiting"}` comes at once and every 10 seconds. The last line has either `answer`, with `sql`, which is empty if there is none, and `text`, and `sent`, which is as a preview, or `error`, as in other answers. Closing the connection ends the request to the model. So does losing the access.
+- It is 409 `sql_help_not_allowed` if the connection does not allow it, 409 `sql_help_off` without a model, and 429 `too_many_requests` above a limit.
+- `GET /api/sql-help` answers with `settings`, which is null without a model, and has `source` (`environment` or `app`), `provider`, `address`, `host`, `model` and `has_key`. `limits`, the names of the `connections` that allow it, and the `usage` of the last 30 days are there in any case.
+- `PUT /api/sql-help` takes `provider`, `address`, `model` and `key`, and answers as `GET`. Without a `key`, the stored one stays, but only for the same provider and address: otherwise 422 `key_required`. An empty one means that the server wants none. `DELETE` removes everything. Both are 409 `sql_help_set_by_server` if environment variables set it.
+- `POST /api/sql-help/test` takes `{}` and asks the model for one word. If it fails, 422 `sql_help_failed` says why. All administrators together can do this 5 times a minute on each instance.
 
 ## Other databases
 
@@ -795,12 +816,12 @@ The answers have the same fields, and these:
 - `connection` is the one that is involved if it is not the target, for example that of an exported question.
 - `changes` names the fields. The values are there only for these, and are null for all others:
   - of people and access: `role`, `active`, `connect_by_email`, `access`, the `group` and its `provider`, `group_session_hours`, and `second_factor_required`
-  - of a connection: `default_access`, `forbid_public_links`, `forbid_value_suggestions` and `allow_server_programs`
+  - of a connection: `default_access`, `forbid_public_links`, `forbid_value_suggestions`, `allow_sql_help` and `allow_server_programs`
   - the `owner` of a schedule, a question or a dashboard, the `recipients` of an alert or a report, the `dashboard` of a new report, and a renamed `tag`
   - of sharing: `public_links` and `embed_origins`, the `share_link` with its `share_card`, `expires_at`, `share_lists` and `share_link_maker`, and the name of a `question` that changed on a public or embedded dashboard or that gives the list of a filter there
   - of dashboards in other sites: `signed_embedding`, the `embed` with its `signed_filters`, and the name and the identifier of a key, as `embed_key` and `embed_key_id`
-  - what an access token may do, whose it is and its end, the settings for the API, the method and channels for Slack, and the channel of a webhook
+  - what an access token may do, whose it is and its end, the settings for the API, the method and channels for Slack, the channel of a webhook, and the provider, address and model for the help with SQL
   - of an import: the `product`, its `address`, and how many items it made or changed, as `questions_created`, `questions_updated`, `dashboards_created` and `dashboards_updated`. One that is zero is left out
 - Names are as they were at that time, and what they belong to can be gone.
-- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `webhook`, `sharing`, `api`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
+- `user_id` finds what a user did and what was done to them. `kind` is `sign_in`, `user`, `access`, `schedule`, `alert`, `report`, `connection`, `slack`, `webhook`, `sql_help`, `sharing`, `api`, `export`, `library` or `deletion`. `from` and `to` are times such as `2026-01-31T00:00:00Z`, and `to` itself is not included.
 - `internal/audit/audit.go` lists the actions. A change that changes nothing has no event.

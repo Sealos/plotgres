@@ -985,7 +985,7 @@ func (a *api) everything(conn *pgx.Conn, except ...string) string {
 	for i, table := range tables {
 		hashes[i] = "(SELECT '" + table + ":' || md5(coalesce(string_agg(i::text, ',' ORDER BY i::text), '')) FROM plotgres." + table + " i)"
 	}
-	return scan[string](a.t, conn, "SELECT concat_ws(' ', "+strings.Join(hashes, ", ")+")")
+	return scan[string](a.t, conn, "SELECT array_to_string(ARRAY["+strings.Join(hashes, ", ")+"], ' ')") // A function takes at most 100 arguments.
 }
 
 // A higher role in the meantime does no harm.

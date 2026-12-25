@@ -122,6 +122,35 @@ There are no suggestions for names, emails and other columns with many different
 
 The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
 
+### Help with SQL
+
+If an administrator [set up a language model](configuration.md#help-with-sql) and allowed it for the connection, **Help with SQL** stands beside the editor. You need the access **SQL**.
+
+- **Describe what you want** gets a proposal. If there is SQL in the editor, the model starts from it. You see the difference to your SQL, and choose **Use this SQL** or **Discard**. Undo in the editor brings yours back.
+- **Explain this SQL** says in words what the query returns.
+- **Help with this error**, below an error of PostgreSQL, proposes SQL without it.
+
+**The answers can be wrong**, also if they look right. A model can take the wrong table, count something twice or forget a condition. Read the SQL, and compare its result with something that you know. Nothing runs by itself, and SQL that you take has the same rights and limits as if you had written it.
+
+**You can read exactly what is sent.** The first time on a connection you have to, and later **Show what is sent** has it. After an answer, **Show what was sent** does. It goes to the model that the dialog names:
+
+- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** Names of [pasted lists](#pasted-lists) are replaced, such as by `list_1`
+- the names, types, keys and comments of tables that the connection can read
+- of an error, only its code and its place, because its text can quote your data
+
+Rows, results, the values of parameters and suggested values stay in Plotgres. So the model does not know which values a column has: say that an order is `paid` and not `Paid`, if it matters.
+
+**If a database is too large**, the dialog says how many tables are sent and which are not. These come first, as far as there is room:
+
+1. tables that your text or your SQL names
+2. tables with a key to one of those, or from one
+3. tables with a name or a column that is similar to a word of your text
+4. all others, by their names
+
+So write the names of the tables that you mean.
+
+The page says so if you asked too often within an hour, or all people together within a day.
+
 ## Look at a table
 
 Choose a table in the schema, beside the SQL editor or on the page of its connection, and press **Preview**. You see its first 100 rows without writing a query. This also works for views. It needs the access **Explore**.

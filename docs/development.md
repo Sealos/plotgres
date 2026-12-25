@@ -68,6 +68,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
 | `internal/webhooks` | Sends messages to Microsoft Teams and to webhooks, and stores, shows and tests their addresses |
+| `internal/sqlhelp`, `web/src/sqlhelp` | Help with SQL from a language model: the settings, what is sent, the limits, and the dialog |
 | `internal/outbound` | The HTTP client of every channel, with the policy for addresses, and errors without addresses |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
@@ -273,6 +274,16 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - Whatever gives the team a question calls `library.CheckReaders`, which also looks for lists that the team never had.
 - Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
 - `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
+
+## Help with SQL
+
+[ADR 54](adr/0054-help-with-sql.md) has the reasons.
+
+- **Only `compose` in `internal/sqlhelp/prompt.go` writes what is sent.** It gets an `input`, which has no field for data, and a catalog. If a catalog learns something new, `describeTable` leaves it out until you add it. `TestOnlyNamesTypesKeysAndComments` and `TestOnlyTheSchemaIsSent` compare all of it.
+- A preview and a request come from the same function, `prepare`. Keep it so: people read the one and agree to the other.
+- An answer is text. Never show it as HTML or Markdown, and never run it.
+- `e2e/model/server.ts` is the model of the end-to-end tests, and `testslack` with another host that of the integration tests. **No test may ask a real one.**
+- To try it with `make dev`, start that program with `node e2e/model/server.ts`, and pass `PLOTGRES_SQL_HELP_PROVIDER=chat_completions`, `PLOTGRES_SQL_HELP_URL=http://host.docker.internal:8000/v1` and `PLOTGRES_SQL_HELP_MODEL=made-up`. If Go is installed on your computer, write `localhost`.
 
 ## Maps
 
