@@ -149,7 +149,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
 
-Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `newModules` in `cmd/plotgres/modules.go` connects them. There, `add` registers all that an area adds to the program, right after it is made: its routes, its job, its work in the background, and how long its old records are kept.
+Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `newModules` in `cmd/plotgres/modules.go` connects them. There, `add` registers what belongs to an area right after it is made: its routes, its job, its work in the background, and how long its old records are kept.
 
 ## Server configuration
 

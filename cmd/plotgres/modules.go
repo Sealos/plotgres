@@ -57,8 +57,8 @@ import (
 
 const bytesPerMegabyte = 1_000_000
 
-// feature is all that a product area adds to the program. newModules registers it beside where it makes it, and nothing
-// else lists it.
+// feature has the routes, the job, the work in the background and the rules for old records of a product area. newModules
+// registers them where it makes the area, and nothing else lists them.
 type feature struct {
 	routes []server.Route
 	// records says how long its old records are kept.
