@@ -132,7 +132,7 @@ export async function stillOffered(source: ChoiceSource, values: readonly string
 
 /**
  * How far a choice is from what somebody typed: 0 for the value itself, 1 for its label, 2 for either of them in
- * another case, and otherwise 3. The server sorts in the same way.
+ * another case, and otherwise 3. The server sorts in the same way, see internal/runs/choices.go.
  */
 export function distance({ value, label }: Choice, typed: string): number {
   if (value === typed) {

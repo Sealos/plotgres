@@ -1,7 +1,10 @@
 package dashboards
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,13 +34,37 @@ func TestCardsFlowAsWordsDo(t *testing.T) {
 	}
 }
 
-func TestNoCardCoversAnother(t *testing.T) {
+// The web app is tested with the same cases.
+func TestCompact(t *testing.T) {
 	t.Parallel()
-	// The second one became wider, so the first one makes space for it. What was below goes on being there.
-	cards := placed(place{0, 0, 6, 4}, place{0, 0, 12, 4}, place{0, 4, 6, 4}, place{6, 20, 6, 4})
-	compact(cards, func(p *place) bool { return p == cards[1] })
-	if got := drawn(cards); got != "0,4 6x4 | 0,0 12x4 | 0,8 6x4 | 6,4 6x4" {
-		t.Error(got)
+	content, err := os.ReadFile("../../web/src/dashboards/arrangeCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name            string
+		First           *int
+		Cards, Arranged []string
+	}
+	if err := json.Unmarshal(content, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases: %v", len(cases), err)
+	}
+	for _, test := range cases {
+		cards := make([]*place, len(test.Cards))
+		for i, card := range test.Cards {
+			cards[i] = &place{}
+			if _, err := fmt.Sscan(card, &cards[i].X, &cards[i].Y, &cards[i].Width, &cards[i].Height); err != nil {
+				t.Fatal(err)
+			}
+		}
+		compact(cards, func(p *place) bool { return test.First != nil && p == cards[*test.First] })
+		got := make([]string, len(cards))
+		for i, c := range cards {
+			got[i] = fmt.Sprintf("%d %d %d %d", c.X, c.Y, c.Width, c.Height)
+		}
+		if !slices.Equal(got, test.Arranged) {
+			t.Errorf("%s: %q, want %q", test.Name, got, test.Arranged)
+		}
 	}
 }
 

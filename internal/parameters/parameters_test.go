@@ -1,7 +1,6 @@
 package parameters
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -16,12 +15,9 @@ import (
 
 // The web app is tested with the same cases.
 func TestSharedCases(t *testing.T) {
-	content, err := os.ReadFile("testdata/parameter-cases.json")
+	content, err := os.ReadFile("../../web/src/sql/parameter-cases.json")
 	if err != nil {
 		t.Fatal(err)
-	}
-	if other, err := os.ReadFile("../../web/src/sql/parameter-cases.json"); err != nil || !bytes.Equal(content, other) {
-		t.Errorf("the web app has other cases: %v", err)
 	}
 	var file struct {
 		Cases []struct {

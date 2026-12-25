@@ -1,0 +1,13 @@
+[
+  {"search": "  SALES  report ", "name": "Sales report", "fit": 0},
+  {"search": "  SALES  report ", "name": "Sales reports", "fit": 1},
+  {"search": "  SALES  report ", "name": "A sales report", "fit": 2},
+  {"search": "  SALES  report ", "name": "Presales reporting", "fit": 3},
+  {"search": "report sales", "name": "Sales report", "fit": 2},
+  {"search": "rev", "name": "Revenue", "fit": 1},
+  {"search": "rev", "name": "Preview", "fit": 3},
+  {"search": "rev", "name": "Net revenue", "fit": 2},
+  {"search": "a_c", "name": "abc", "fit": 3},
+  {"search": "50%", "name": "50% off", "fit": 1},
+  {"search": "50%", "name": "500", "fit": 3}
+]

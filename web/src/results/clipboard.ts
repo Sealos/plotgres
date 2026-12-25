@@ -18,7 +18,7 @@ function hasFixedForm(type: string): boolean {
 /**
  * A spreadsheet runs text that starts with one of these characters as a formula,
  * which can send the sheet elsewhere. An apostrophe in front makes it plain text.
- * A signed number is no formula. A CSV export of the server must follow the same rule.
+ * A signed number is no formula. A CSV export of the server follows the same rule, see internal/runs/csv.go.
  */
 function neutralise(text: string): string {
   const isNumber = /^[+-](\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text);
