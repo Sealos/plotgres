@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/Sealos/plotgres/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### Added
+
+* add funnels, gauges, box plots and maps of regions ([#214](https://github.com/Sealos/plotgres/issues/214)) ([ab35791](https://github.com/Sealos/plotgres/commit/ab357910c107e1436ccae22e4110bb2971582e91))
+* help with SQL from a language model ([#205](https://github.com/Sealos/plotgres/issues/205)) ([feb57e7](https://github.com/Sealos/plotgres/commit/feb57e74e985cfb314ac88bf66d6f6cef8d1c2c7))
+* keep questions, dashboards and settings in files ([#206](https://github.com/Sealos/plotgres/issues/206)) ([e765b02](https://github.com/Sealos/plotgres/commit/e765b02e48d85f4006d56103c8e646ca12c67f9a))
+* let administrators see Plotgres as somebody else ([#204](https://github.com/Sealos/plotgres/issues/204)) ([076a6f0](https://github.com/Sealos/plotgres/commit/076a6f0b999ca72d840fad04f7744459507fa556))
+* let programs send events ([#203](https://github.com/Sealos/plotgres/issues/203)) ([43103c0](https://github.com/Sealos/plotgres/commit/43103c0645000361778aa1d6b09b84bdb6c41faa))
+* print dashboards and save charts as pictures ([#207](https://github.com/Sealos/plotgres/issues/207)) ([36c952d](https://github.com/Sealos/plotgres/commit/36c952d57a94bf2941fe7d70041c9d5e24fe1aaf))
+* put pictures of charts into reports by email ([#213](https://github.com/Sealos/plotgres/issues/213)) ([053a7a6](https://github.com/Sealos/plotgres/commit/053a7a6dde56dbf0c69996755459c698dc950956))
+
+
+### Fixed
+
+* correct rare cases of box plots ([#220](https://github.com/Sealos/plotgres/issues/220)) ([d0c2354](https://github.com/Sealos/plotgres/commit/d0c23543a1183665f4a8a6e43a350ecede86a6e2))
+
 ## [0.5.0](https://github.com/Sealos/plotgres/compare/v0.4.1...v0.5.0) (2026-12-25)
 
 
