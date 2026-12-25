@@ -1,0 +1,4 @@
+{
+  "references": ["id", "ID", "order_id", "orderid", "customerid", "orderId", "userID", "Order ID", "webid", "jobId", "gridId", "zip", "zipcode", "customerzip", "country_code", "postcode", "barcode", "year", "birthyear", "Fiscal Year", "order_number", "invoiceNo", "version", "orderID", "no"],
+  "amounts": ["paid", "amount_paid", "amountPaid", "totalpaid", "unpaid", "valid", "invalid", "bid", "highest_bid", "highestBid", "aid", "void", "grid", "covid", "size_gzip", "sales_per_year", "years", "casino", "total", "idle", "codes", "zipped"]
+}

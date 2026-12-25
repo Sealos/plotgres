@@ -100,3 +100,25 @@ func TestPeriodsThatGoOn(t *testing.T) {
 		}
 	}
 }
+
+// The web app is tested with the same cases.
+func TestIsReference(t *testing.T) {
+	content, err := os.ReadFile("../../web/src/results/referenceCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases struct{ References, Amounts []string }
+	if err := json.Unmarshal(content, &cases); err != nil || len(cases.References) == 0 || len(cases.Amounts) == 0 {
+		t.Fatalf("%+v: %v", cases, err)
+	}
+	for _, name := range cases.References {
+		if !IsReference(name) {
+			t.Errorf("%s is an amount", name)
+		}
+	}
+	for _, name := range cases.Amounts {
+		if IsReference(name) {
+			t.Errorf("%s is a reference", name)
+		}
+	}
+}

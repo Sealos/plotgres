@@ -201,6 +201,10 @@ server.Route{
 - A table that only grows needs a `retention.Rule`, among the `records` of its feature in `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
+## A rule in Go and in TypeScript
+
+Some rules exist twice, because the server and the browser both need them, such as how a period is read or how a chart is drawn. Most have one JSON file with examples beside the TypeScript, such as `web/src/results/formulaCases.json`, and the tests of both sides read it. When you write such a rule a second time, make a file like this, and name the other side in the comments of both.
+
 ## Add a setting to a question or a dashboard
 
 Earlier versions have to have it too. [ADR 39](adr/0039-versions.md) has the reasons.

@@ -5,6 +5,7 @@ import { Figures } from "../dashboards/Figures";
 import { rangeToText } from "./clipboard";
 import { ResultsTable } from "./ResultsTable";
 import { viewOf } from "./looks";
+import cases from "./referenceCases.json";
 import { isReference, resultFromColumns } from "./resultSet";
 
 // The language is read when the page loads.
@@ -41,10 +42,7 @@ it("writes key figures alike", () => {
   expect(screen.getAllByRole("definition").map(({ textContent }) => textContent)).toEqual(["1.234,5", "1004233"]);
 });
 
-it.each([
-  "id", "ID", "order_id", "orderid", "customerid", "orderId", "userID", "Order ID", "webid", "jobId", "gridId", "zip", "zipcode", "customerzip", "country_code", "postcode", "barcode", "year", "birthyear", "Fiscal Year", "order_number", "invoiceNo", "version",
-])("takes %s for a reference", (name) => { expect(isReference(name)).toBe(true); });
+// The server is tested with the same cases.
+it.each(cases.references)("takes %s for a reference", (name) => { expect(isReference(name)).toBe(true); });
 
-it.each([
-  "paid", "amount_paid", "amountPaid", "totalpaid", "unpaid", "valid", "invalid", "bid", "highest_bid", "highestBid", "aid", "void", "grid", "covid", "size_gzip", "sales_per_year", "years", "casino", "total", "idle", "codes", "zipped",
-])("takes %s for an amount", (name) => { expect(isReference(name)).toBe(false); });
+it.each(cases.amounts)("takes %s for an amount", (name) => { expect(isReference(name)).toBe(false); });

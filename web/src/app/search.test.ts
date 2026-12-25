@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
 
+import cases from "./fitCases.json";
 import { fit } from "./search";
 
-it("tells how well a name fits a search", () => {
-  const names = ["Presales reporting", "A sales report", "Sales reports", "Sales report"];
-  expect(names.map((name) => fit("  SALES  report ", name))).toEqual([3, 2, 1, 0]);
+// The server is tested with the same cases.
+it.each(cases)("tells how well $name fits $search", ({ search, name, fit: expected }) => {
+  expect(fit(search, name)).toBe(expected);
 });
