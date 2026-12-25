@@ -115,7 +115,7 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 		for _, d := range found {
 			answer.Dashboards = append(answer.Dashboards, questions.Named{ID: d.ID, Name: d.Name})
 		}
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.event_questions WHERE question_id = $1 AND (folder_id IS NOT NULL OR owner_id = $2))", id, user.ID).Scan(&answer.GivesEvents); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.event_questions e WHERE e.question_id = $1 AND "+library.MaySeeSQL("e", "$2", "false")+")", id, user.ID).Scan(&answer.GivesEvents); err != nil {
 			return fmt.Errorf("find whether a question gives events: %w", err)
 		}
 		readers, err := library.ReadersOf(ctx, tx, id)

@@ -550,7 +550,7 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		// All are on this connection, which the user may explore.
 		rows, _ = tx.Query(ctx, `
-			SELECT q.id::text, q.name, EXISTS (SELECT FROM plotgres.event_questions e WHERE e.question_id = q.id AND (e.folder_id IS NOT NULL OR e.owner_id = $2))
+			SELECT q.id::text, q.name, EXISTS (SELECT FROM plotgres.event_questions e WHERE e.question_id = q.id AND `+library.MaySeeSQL("e", "$2", "false")+`)
 			FROM plotgres.questions q WHERE q.id = ANY ($1::uuid[]) AND `+library.Listed("q", "$2")+" ORDER BY lower(q.name), q.id", slices.Concat(using, readers), user.ID)
 		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q usingQuestion, err error) {
 			return q, row.Scan(&q.ID, &q.Name, &q.GivesEvents)
@@ -567,7 +567,7 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 			SELECT * FROM (
 				SELECT d.id::text, d.name, EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) AS linked, EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id) AS embedded
 				FROM plotgres.dashboards d
-				WHERE d.folder_id IS NOT NULL AND d.archived_at IS NULL AND (
+				WHERE `+access.Shared("d")+` AND (
 					EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1::uuid[]))
 					OR EXISTS (SELECT FROM plotgres.choice_lists cl JOIN plotgres.dashboard_filters f ON f.id = cl.filter_id WHERE f.dashboard_id = d.id AND cl.list_question_id = ANY ($1::uuid[])))
 			) AS shown WHERE linked OR embedded ORDER BY lower(name), id`, known)

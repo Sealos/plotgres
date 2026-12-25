@@ -54,7 +54,7 @@ func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[s
 	found := map[string]*audience{}
 	var id, name string
 	rows, _ := tx.Query(ctx, `
-		SELECT d.id::text, d.name FROM plotgres.dashboards d WHERE d.id = ANY ($1::uuid[]) AND d.folder_id IS NOT NULL AND d.archived_at IS NULL
+		SELECT d.id::text, d.name FROM plotgres.dashboards d WHERE d.id = ANY ($1::uuid[]) AND `+access.Shared("d")+`
 			AND (EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) OR EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id))`, dashboardIDs)
 	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
 		found[id] = &audience{name: name, links: map[visit]bool{}, counts: map[visit]int{}, fixed: map[seenFilter]bool{}, blocked: map[string]bool{}}
@@ -241,7 +241,7 @@ type reportUse struct {
 // mayKnow is SQL for whether a user, whose identifier is $2, may know that a question or a dashboard exists: nobody learns of a
 // private one of somebody else. $3 is whether they are an administrator.
 func mayKnow(alias string) string {
-	return "(" + alias + ".folder_id IS NOT NULL OR " + library.OwnerOf(alias) + " = $2 OR $3)"
+	return library.MaySeeSQL(alias, "$2", "$3")
 }
 
 func isAdministrator(user server.User) bool { return user.Role == server.RoleAdministrator }
