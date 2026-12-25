@@ -181,7 +181,7 @@ const fieldNames: Record<string, string> = {
   share_card: "Only the card",
   share_lists: "Lists of the filters",
   share_events: "Events",
-  event_address: "Sent by a program to",
+  event_address: "By a program, through the address",
   events_deleted: "Its events were deleted",
   group_session_hours: "Hours until they sign in again",
   api_tokens: "Access tokens",

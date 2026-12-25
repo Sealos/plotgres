@@ -223,7 +223,7 @@ func (s *Service) withdrawAddress(w http.ResponseWriter, r *http.Request) {
 		}
 		id = found.ID
 		if which == "delete" {
-			if err := deleteOf(ctx, tx, "e.address_id = $1", found.ID); err != nil {
+			if err := deleteOf(ctx, tx, nil, "e.address_id = $1", found.ID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, "DELETE FROM plotgres.event_addresses WHERE id = $1", id); err != nil {
@@ -251,8 +251,9 @@ func (s *Service) infoAddress(r *http.Request, message, id string) {
 		slog.String("actor_id", server.CurrentUser(r.Context()).ID), slog.String("event_address_id", id))...)
 }
 
-// deleteOf deletes the events e for which a condition is true. What visitors see of them is recorded, as when somebody deletes one.
-func deleteOf(ctx context.Context, tx pgx.Tx, condition string, args ...any) error {
+// deleteOf deletes the events e for which a condition is true. What visitors see of them is recorded, as when somebody deletes one, with why
+// that is.
+func deleteOf(ctx context.Context, tx pgx.Tx, why []audit.Change, condition string, args ...any) error {
 	rows, _ := tx.Query(ctx, "SELECT e.id::text FROM plotgres.chart_events e WHERE "+condition+" ORDER BY e.id FOR UPDATE", args...)
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
@@ -264,7 +265,7 @@ func deleteOf(ctx context.Context, tx pgx.Tx, condition string, args ...any) err
 		return fmt.Errorf("find events that visitors see: %w", err)
 	}
 	for _, one := range seen {
-		if err := record(ctx, tx, one.Name, one.ID); err != nil {
+		if err := record(ctx, tx, one.Name, one.ID, why...); err != nil {
 			return err
 		}
 	}

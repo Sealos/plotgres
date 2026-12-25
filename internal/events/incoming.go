@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
 
@@ -69,29 +67,9 @@ func (in *incoming) validate() error {
 	return err
 }
 
-// unseen are signs that show nothing. Those that join letters, and those that choose how an emoji looks, are not here, because
-// some languages and emoji need them.
-var unseen = &unicode.RangeTable{
-	R16: []unicode.Range16{
-		{Lo: 0x00ad, Hi: 0x00ad, Stride: 1}, {Lo: 0x115f, Hi: 0x1160, Stride: 1}, {Lo: 0x180e, Hi: 0x180e, Stride: 1}, {Lo: 0x200b, Hi: 0x200b, Stride: 1},
-		{Lo: 0x2028, Hi: 0x2029, Stride: 1}, {Lo: 0x2060, Hi: 0x206f, Stride: 1}, {Lo: 0x3164, Hi: 0x3164, Stride: 1}, {Lo: 0xfeff, Hi: 0xfeff, Stride: 1}, {Lo: 0xffa0, Hi: 0xffa0, Stride: 1},
-	},
-	R32: []unicode.Range32{{Lo: 0xe0000, Hi: 0xe01ef, Stride: 1}},
-}
-
-// flag is that of a part of a country, such as Scotland. It names the part with such signs.
-var flag = regexp.MustCompile(`\x{1F3F4}[\x{E0030}-\x{E0039}\x{E0061}-\x{E007A}]{3,6}\x{E007F}`)
-
-// checkOutside checks a text of a program. It refuses what is not seen and could make a text look like another one, such as
-// signs that turn the direction of writing.
+// checkOutside checks a text of a program. It refuses what is not seen and could make a text blank, or look like another one.
 func checkOutside(field, value string, least, most int, severalLines bool) error {
-	isHidden := func(c rune) bool {
-		if severalLines && (c == '\n' || c == '\r' || c == '\t') {
-			return false
-		}
-		return unicode.IsControl(c) || unicode.In(c, unicode.Bidi_Control, unseen)
-	}
-	if strings.ContainsFunc(flag.ReplaceAllString(value, ""), isHidden) {
+	if hidesSigns(value, severalLines) {
 		return server.Invalid("invalid_"+field, "The "+field+" has characters that nobody can see. Send plain text.")
 	}
 	return server.CheckText(field, value, least, most)
@@ -162,6 +140,11 @@ func (s *Service) receive(w http.ResponseWriter, r *http.Request) {
 // sender is an address whose secret came with a request.
 type sender struct{ id, name, ownerID, folderID string }
 
+// changes say in the audit log that a program caused it, and through which address.
+func (from sender) changes() []audit.Change {
+	return []audit.Change{{Field: "event_address", New: &from.name}}
+}
+
 type rowReader interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
@@ -216,7 +199,7 @@ func take(ctx context.Context, tx pgx.Tx, from sender, hash []byte, in incoming)
 		return errManyToday
 	}
 	// What somebody moved to another folder is not its own any more.
-	err = deleteOf(ctx, tx, `e.id IN (SELECT o.id FROM plotgres.chart_events o WHERE o.address_id = $1 AND o.folder_id = $2 ORDER BY o.created_at DESC, o.id OFFSET $3)`, from.id, from.folderID, maxOfAddress-1)
+	err = deleteOf(ctx, tx, from.changes(), `e.id IN (SELECT o.id FROM plotgres.chart_events o WHERE o.address_id = $1 AND o.folder_id = $2 ORDER BY o.created_at DESC, o.id OFFSET $3)`, from.id, from.folderID, maxOfAddress-1)
 	if err != nil {
 		return err
 	}
@@ -266,5 +249,5 @@ func changeOwn(ctx context.Context, tx pgx.Tx, from sender, in incoming) (isTher
 		return true, nil
 	}
 	return true, audit.Record(ctx, tx, audit.Event{Action: audit.PublicEventChanged, Target: audit.ChartEvent(id, name),
-		Changes: []audit.Change{{Field: "event_address", New: &from.name}}})
+		Changes: from.changes()})
 }

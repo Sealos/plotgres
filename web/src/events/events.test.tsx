@@ -20,7 +20,7 @@ const drawn = `GET /api/events?folder=${top}`;
 const release: WrittenEvent = { id: "e1", name: "Release", description: "The new shop", day: "2026-03-12", folder_id: top, author: ada, outside: false, updated_at: "2026-03-13T08:00:00.123456Z" };
 const secret: WrittenEvent = { ...release, id: "e2", name: "Secret", description: "", folder_id: "personal" };
 const list: EventList = {
-  events: [release, secret], more: false, more_questions: false, archived_questions: [],
+  events: [release, secret], more: false, more_from_programs: false, more_questions: false, archived_questions: [],
   questions: [
     { id: "s1", question: { id: "q8", name: "Releases" }, time_column: "day", name_column: "name", folder_id: top, author: ada },
     { id: "s2", question: { id: "q9", name: "Campaigns" }, time_column: "day", name_column: "name", folder_id: top, author: ada },
@@ -161,6 +161,17 @@ it("changes which columns of a question are events", async () => {
   await screen.findByLabelText("Folder");
   press("Save");
   await waitFor(() => { expect(sent("PUT /api/event-questions/s1")).toEqual([{ question_id: "q8", time_column: "day", name_column: "title", folder_id: top }]); });
+});
+
+it("says which events are left out, of people and of programs", async () => {
+  const sent: WrittenEvent = { ...release, id: "p1", name: "Build", by_program: true };
+  open("/events", { "GET /api/events": () => Response.json({ ...list, events: [release, secret, sent], questions: [], more_from_programs: true }) });
+  expect(await screen.findByText("Of the events that programs sent, only the latest 1 are here and on charts.")).toBeDefined();
+  expect(screen.queryByText(/that people wrote, only/)).toBeNull();
+  cleanup();
+  open("/dashboards/d1", { [drawn]: () => Response.json({ ...list, events: [release, secret, sent], questions: [], more: true }) });
+  expect(await screen.findByText("Of the events that people wrote, only the latest 2 are here and on charts.")).toBeDefined();
+  expect(screen.queryByText(/that programs sent, only/)).toBeNull();
 });
 
 it("offers what people wrote for visitors, however much programs sent", async () => {

@@ -170,9 +170,10 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	answer := struct {
 		Events []event `json:"events"`
-		// More is whether there are earlier events, which are left out.
-		More      bool            `json:"more"`
-		Questions []eventQuestion `json:"questions"`
+		// More is whether people wrote earlier events, which are left out, and MoreFromPrograms whether programs sent some.
+		More             bool            `json:"more"`
+		MoreFromPrograms bool            `json:"more_from_programs"`
+		Questions        []eventQuestion `json:"questions"`
 		// MoreQuestions is the same for questions. It is only for one folder, because the others all have their place.
 		MoreQuestions bool `json:"more_questions"`
 		// Archived are questions whose events are missing because they are in the archive.
@@ -189,9 +190,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 			left := map[bool]int{false: MaxShown, true: maxFromPrograms}
 			found = slices.DeleteFunc(found, func(e event) bool {
 				left[e.ByProgram]--
-				answer.More = answer.More || left[e.ByProgram] < 0
 				return left[e.ByProgram] < 0
 			})
+			answer.More, answer.MoreFromPrograms = left[false] < 0, left[true] < 0
 			if user.Role == server.RoleViewer {
 				for i := range found {
 					found[i].Outside = false
@@ -362,8 +363,8 @@ func movedTo(ctx context.Context, tx pgx.Tx, before, ownerID, chosen string) (*s
 }
 
 // record is for a change to what visitors can see. Nobody is signed in if a program made it. As for a dashboard, that is in the audit log.
-func record(ctx context.Context, tx pgx.Tx, name, id string) error {
-	return audit.Record(ctx, tx, audit.Event{Action: audit.PublicEventChanged, Actor: audit.KnownUser(ctx), Target: audit.ChartEvent(id, name)})
+func record(ctx context.Context, tx pgx.Tx, name, id string, why ...audit.Change) error {
+	return audit.Record(ctx, tx, audit.Event{Action: audit.PublicEventChanged, Actor: audit.KnownUser(ctx), Target: audit.ChartEvent(id, name), Changes: why})
 }
 
 func (s *Service) save(w http.ResponseWriter, r *http.Request, status int, write func(ctx context.Context, tx pgx.Tx, in eventInput) (id string, err error)) {

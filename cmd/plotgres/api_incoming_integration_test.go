@@ -280,6 +280,25 @@ func TestALeakedSecretIsBoring(t *testing.T) {
 		t.Errorf("the log has %d changes to what visitors saw", n)
 	}
 
+	// The log also says so if one makes room.
+	program.tell(object{"name": "Oldest", "id": "oldest"}).want(http.StatusNoContent)
+	if _, err := a.metadata.Exec(t.Context(), "UPDATE plotgres.chart_events SET created_at = now() - interval '9 days' WHERE name = 'Oldest'"); err != nil {
+		t.Fatal(err)
+	}
+	last, _ := editor.share(board, object{"events": []object{editor.onScreen(editor.written()["Oldest"]["id"].(string))}})
+	if _, err := a.metadata.Exec(t.Context(), `INSERT INTO plotgres.chart_events (folder_id, owner_id, address_id, name, happened_on, created_at)
+		SELECT folder_id, owner_id, id, 'Old', DATE '2026-01-01', now() - interval '2 days' FROM plotgres.event_addresses, generate_series(1, 500) WHERE name = 'Shop'`); err != nil {
+		t.Fatal(err)
+	}
+	program.tell(object{"name": "Pushes"}).want(http.StatusNoContent)
+	if got := eventsOf(last.send("GET", "/api/public/dashboard", nil).want(http.StatusOK).decode()); got != "" {
+		t.Errorf("visitors still see %q", got)
+	}
+	if n := scan[int](t, a.metadata, `SELECT count(*) FROM plotgres.audit_events e JOIN plotgres.audit_event_changes c ON c.event_id = e.id
+		WHERE e.action = 'public_event_changed' AND e.target_name = 'Oldest' AND e.actor_id IS NULL AND c.field = 'event_address' AND c.new_value = 'Shop'`); n != 1 {
+		t.Errorf("the log has %d entries for an event that made room", n)
+	}
+
 	// Its events go with it, if somebody wants that, and nothing else.
 	id := scan[string](t, a.metadata, "SELECT id::text FROM plotgres.event_addresses WHERE name = 'Shop'")
 	editor.send("DELETE", "/api/event-addresses/"+id+"?events=delete", nil).want(http.StatusNoContent)
@@ -326,6 +345,8 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 		{object{"name": "Release\U000e0100"}, "invalid_name"},
 		{object{"name": "Two\u2028lines"}, "invalid_name"},
 		{object{"name": "\u3164"}, "invalid_name"},
+		{object{"name": "\u200d"}, "invalid_name"},
+		{object{"name": "\u00a0\u2003"}, "invalid_name"},
 		{object{"name": "A", "description": "\u2066hidden"}, "invalid_description"},
 		{object{"name": "A", "description": "a\x00b"}, "invalid_description"},
 		{object{"name": "A", "description": strings.Repeat("x", 2001)}, "invalid_description"},
@@ -401,8 +422,8 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 		for _, e := range got["events"].([]any) {
 			names = append(names, e.(object)["name"].(string))
 		}
-		if len(names) != 2006 || !slices.Contains(names, "By hand") || got["more"] != true {
-			t.Errorf("%q has %d events, more is %v", query, len(names), got["more"])
+		if len(names) != 2006 || !slices.Contains(names, "By hand") || got["more"] != false || got["more_from_programs"] != true {
+			t.Errorf("%q has %d events, more is %v and %v", query, len(names), got["more"], got["more_from_programs"])
 		}
 	}
 

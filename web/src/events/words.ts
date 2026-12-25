@@ -51,3 +51,12 @@ export function describeArchived(questions: EventList["archived_questions"]): re
   const what = names.length === questions.length && names.length <= mostNamed ? listed.format(names) : isOne ? "a question" : `${questions.length.toLocaleString("en")} questions`;
   return [`The events of ${what} are missing, because ${isOne ? "it is" : "they are"} in the archive. An editor can restore ${isOne ? "it" : "them"} in the library.`];
 }
+
+/** Says which events are left out. People and programs have a limit each, so an old one of a person can be there without a newer one of a program. */
+export function describeLeftOut({ events, more, more_from_programs: moreFromPrograms }: Pick<EventList, "events" | "more" | "more_from_programs">): readonly string[] {
+  const latest = (fromPrograms: boolean) => events.filter((event) => (event.by_program === true) === fromPrograms).length.toLocaleString("en");
+  return [
+    ...(more ? [`Of the events that people wrote, only the latest ${latest(false)} are here and on charts.`] : []),
+    ...(moreFromPrograms ? [`Of the events that programs sent, only the latest ${latest(true)} are here and on charts.`] : []),
+  ];
+}

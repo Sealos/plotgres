@@ -18,7 +18,7 @@ A release is the event that explains most charts, and a program does it. People 
 
 ### A leaked secret is boring
 
-- **It adds events to one folder, and changes those that it sent.** It reads nothing. The answer is always empty, also about whether there was an event with the identifier.
+- **It adds events to one folder, and changes those that it sent.** It reads nothing. The answer is always empty, and says nothing about the events of others. About those of the same address, it can: at the limit of a day, an identifier that is known is still taken, and a new one is refused.
 - **Every secret that does not work gets the same answer**: an unknown one, a malformed one, one that was replaced or withdrawn, and one whose folder or person is gone. The secret is checked before the body, so an error in the body says nothing either.
 - **What visitors see is never what a program wrote last.** An event from a program reaches a public link or another site only if somebody chose it there, as every event. If the program changes it afterwards, it is taken from visitors, and the audit log has it. Nobody has read what it says now.
 - **Sessions do not count.** The route has a policy of its own, `Secret`, which never looks at cookies. Pages of other sites are refused as everywhere.
@@ -26,7 +26,7 @@ A release is the event that explains most charts, and a program does it. People 
 - **An address keeps the 500 events that it sent last, and the oldest make room.** A limit that refuses would stop the releases of a team one day, and nobody would notice. So that nobody can push out the earlier ones quickly, there are at most 100 new ones in 24 hours. Changes do not count there. What somebody moved to another folder does not make room, because it is not one of the address any more.
 - **Requests are limited** for each place and for each address, in memory and in each instance, as for access tokens. They are not those of the sign-in: a pipeline with an old secret would otherwise keep the people of its office from signing in. A body has at most 32 KB.
 - **Withdrawing can delete everything that the address sent**, for after somebody misused it.
-- Names and descriptions are plain text, as from people. In addition, signs that nobody sees are refused, such as those without a width and those that turn the direction of writing, because they can make a name look like another one.
+- Names and descriptions are plain text, as from people. In addition, signs that nobody sees are refused, by the Unicode property `Default_Ignorable_Code_Point`, because they can make a name blank, or make it look like another one. They pass only where they change what is seen, as inside of an emoji or between Persian letters.
 
 ### The person who made it
 
