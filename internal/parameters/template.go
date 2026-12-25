@@ -88,7 +88,7 @@ var listStart = regexp.MustCompile(`^\{\{[ \t]*list:`)
 // Parse finds the placeholders outside of strings, quoted identifiers, dollar
 // quoting and comments, where PostgreSQL could not replace a parameter either.
 //
-// It assumes standard_conforming_strings, the default since 2010. Without it, it
+// It assumes standard_conforming_strings, the default since 2011. Without it, it
 // would take a string for longer or shorter than PostgreSQL does, and put a list into
 // the middle of a string or a comment. So the package query turns it on for each
 // transaction, whatever the server or the role says, and so does everything else
