@@ -1312,6 +1312,10 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 	withList["filters"] = inList("chosen", "id")["filters"]
 	listed := a.admin.send("POST", "/api/questions", builtOn(connection, withList)).want(http.StatusCreated).id()
 
+	returning := a.admin.send("POST", "/api/questions", builtOn(connection, object{"source": items, "columns": []object{},
+		"cohort": object{"who": column("items", "maker_id"), "time": column("items", "made_at"), "period": "week", "periods": 8}},
+		"visualization", object{"type": "cohort", "series": []object{{"column": "people", "label": ""}}})).want(http.StatusCreated).id()
+
 	filters := []object{
 		filter("country", "text", "label", "Country", "default_value", "IT", "choices", parameters[0]["choices"]),
 		filter("city", "text", "multiple", true, "default_values", []string{"Rome"}, "choices", parameters[1]["choices"]),
@@ -1331,7 +1335,7 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 			with(cardFor(shades), "tab", "First", "y", 21, "click", object{"kind": "question", "question_id": written, "values": []object{{"column": "b", "parameter": "region"}, {"column": "a", "parameter": "country"}}}),
 			with(cardFor(located), "tab", "First", "y", 25, "click", object{"kind": "filter", "values": []object{{"column": "c", "filter": "city"}, {"column": "a", "filter": "days", "period": "month"}}}),
 		}}).want(http.StatusCreated).id()
-	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed} {
+	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed, returning} {
 		questions = append(questions, "/api/questions/"+id)
 	}
 	return questions, []string{"/api/dashboards/" + board}

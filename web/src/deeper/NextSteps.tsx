@@ -52,6 +52,9 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
     const { signal } = controller;
     const find = async () => {
       const asked = await load(signal);
+      if (asked?.definition.cohort !== undefined) {
+        throw new Unclear("This question shows who comes back. There are no next steps for that yet.");
+      }
       if (asked?.definition.columns.length !== part.result.columns.length) {
         throw new Unclear("The question changed since this answer. Refresh it and try again.");
       }

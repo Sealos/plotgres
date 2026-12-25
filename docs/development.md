@@ -245,6 +245,7 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - A `ChartPart` in `web/src/charts/part.ts` names rows of the result, and never a label. `partValues.ts` makes of it the groups of a definition or the values of filters. If the rows do not say exactly which groups are meant, it returns a sentence, and never the nearest guess.
 - `PartContext` has what a press does. Where nobody provides it, a chart does nothing. So a new place that shows charts has to decide it.
 - `internal/builder/behind.go` finds the rows with the same expression that makes the groups. If a column can form groups in a new way, add it there. `checkEveryPart` in `behind_integration_test.go` compares the rows behind every group with a list of all rows, for every type: add a new type to its table.
+- Cohorts have no parts: `prepareCohorts` in `web/src/charts/cohorts.ts` gives none, and the server refuses `behind` for them. [ADR 51](adr/0051-cohorts.md) says why.
 - `steps.go` has only ordinary filters. `needOf` returns false where none says exactly the same as the group.
 - `internal/dashboards/clicks.go` decides who may choose a target, who hears of it, and what visitors get. If a click learns something new, visitors do not get it until `clickForVisitor` says so. `TestClicksOfVisitors` and `TestClicksInOtherSites` have the attempts to get more.
 

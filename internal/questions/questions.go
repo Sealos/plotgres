@@ -513,7 +513,14 @@ func (in *input) validate() error {
 	if err := in.validateQuery(); err != nil {
 		return err
 	}
-	return in.Visualization.validate()
+	if err := in.Visualization.validate(); err != nil {
+		return err
+	}
+	if in.Definition != nil && in.Definition.Cohort != nil && !in.Visualization.FitsCohorts() {
+		return invalidVisualization("Cohorts can be drawn as cohort, or as line, area, bar or scatter with periods_later as the axis and cohort as the groups, and as a pivot of both. " +
+			"Percents of different cohorts cannot be added up, so nothing can be stacked and there are no totals.")
+	}
+	return nil
 }
 
 func (in *input) validateQuery() error {

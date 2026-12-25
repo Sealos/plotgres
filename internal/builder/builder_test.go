@@ -636,6 +636,8 @@ func TestDefinitionIsFlat(t *testing.T) {
 			kind := f.Type
 			switch {
 			case f.Tag.Get("json") == "-": // It is stored with the question or the list that it is.
+			case path+f.Name == "Cohort": // Its fields are columns of the source.
+				check(path+f.Name+".", kind.Elem(), depth)
 			case path+f.Name == "Formulas.Operands": // It has a table of its own.
 				check(path+f.Name+".", kind.Elem(), depth)
 			case f.Anonymous || kind.Kind() == reflect.Struct && depth == 0:

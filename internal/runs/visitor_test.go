@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
@@ -64,25 +65,52 @@ func TestVisitorsGetOnlyTheColumnsThatAreDrawn(t *testing.T) {
 		v    questions.Visualization
 		want []int // nil if the chart does not fit
 	}{
-		"line":                         {drawn(questions.Line, "x", "", "", "n2", "n1"), []int{1, 2, 3}},
-		"groups show one series":       {drawn(questions.Bar, "x", "group", "", "n2", "n1"), []int{2, 3, 4}},
-		"a chart draws eight series":   {drawn(questions.Area, "x", "", "", many...), []int{2, 7, 8, 9, 10, 11, 12, 13, 14}},
-		"a pivot table has all":        {drawn(questions.Pivot, "x", "group", "", many...), []int{2, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}},
-		"a pie has one and no groups":  {drawn(questions.Pie, "x", "group", "", "n1", "n2"), []int{1, 2}},
-		"a key figure":                 {drawn(questions.KPI, "x", "group", "n2", "n1", "m1"), []int{1, 3}},
-		"a column twice":               {drawn(questions.Scatter, "n1", "", "", "n1"), []int{1}},
-		"only a key figure compares":   {drawn(questions.Line, "x", "", "secret", "n1"), []int{1, 2}},
-		"no axis":                      {drawn(questions.Line, "", "", "", "n1"), nil},
-		"no series":                    {drawn(questions.KPI, "", "", ""), nil},
-		"a column that is gone":        {drawn(questions.Line, "gone", "", "", "n1"), nil},
-		"a group that is gone":         {drawn(questions.Line, "x", "gone", "", "n1"), nil},
-		"a series that is gone":        {drawn(questions.Line, "x", "", "", "n1", "gone"), nil},
-		"a series of texts":            {drawn(questions.Line, "x", "", "", "secret"), nil},
-		"compared with a text":         {drawn(questions.KPI, "", "", "secret", "n1"), nil},
-		"a name that two columns have": {drawn(questions.Line, "x", "", "", "twice"), nil},
+		"line":                          {drawn(questions.Line, "x", "", "", "n2", "n1"), []int{1, 2, 3}},
+		"groups show one series":        {drawn(questions.Bar, "x", "group", "", "n2", "n1"), []int{2, 3, 4}},
+		"a chart draws eight series":    {drawn(questions.Area, "x", "", "", many...), []int{2, 7, 8, 9, 10, 11, 12, 13, 14}},
+		"a pivot table has all":         {drawn(questions.Pivot, "x", "group", "", many...), []int{2, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}},
+		"a pie has one and no groups":   {drawn(questions.Pie, "x", "group", "", "n1", "n2"), []int{1, 2}},
+		"cohorts without their columns": {drawn(questions.Cohort, "", "", "", "n1"), nil},
+		"a key figure":                  {drawn(questions.KPI, "x", "group", "n2", "n1", "m1"), []int{1, 3}},
+		"a column twice":                {drawn(questions.Scatter, "n1", "", "", "n1"), []int{1}},
+		"only a key figure compares":    {drawn(questions.Line, "x", "", "secret", "n1"), []int{1, 2}},
+		"no axis":                       {drawn(questions.Line, "", "", "", "n1"), nil},
+		"no series":                     {drawn(questions.KPI, "", "", ""), nil},
+		"a column that is gone":         {drawn(questions.Line, "gone", "", "", "n1"), nil},
+		"a group that is gone":          {drawn(questions.Line, "x", "gone", "", "n1"), nil},
+		"a series that is gone":         {drawn(questions.Line, "x", "", "", "n1", "gone"), nil},
+		"a series of texts":             {drawn(questions.Line, "x", "", "", "secret"), nil},
+		"compared with a text":          {drawn(questions.KPI, "", "", "secret", "n1"), nil},
+		"a name that two columns have":  {drawn(questions.Line, "x", "", "", "twice"), nil},
 	} {
 		if got, fits := drawnColumns(test.v, columns); fits != (test.want != nil) || fits && !slices.Equal(got, test.want) {
 			t.Errorf("%s: %v, %t", name, got, fits)
+		}
+	}
+}
+
+// Slices, sums and single numbers of cohorts would say something wrong. A visitor gets too few columns to know it.
+func TestVisitorsGetNoWrongChartOfCohorts(t *testing.T) {
+	var columns []query.Column
+	for _, name := range builder.CohortColumns() {
+		columns = append(columns, query.Column{Name: name, Type: map[string]string{builder.CohortStart: "date", builder.CohortIsOver: "boolean"}[name]})
+		if columns[len(columns)-1].Type == "" {
+			columns[len(columns)-1].Type = "numeric"
+		}
+	}
+	later, start, percent := builder.CohortLater, builder.CohortStart, builder.CohortPercent
+	stacked, totals := drawn(questions.Bar, later, start, "", percent), drawn(questions.Pivot, start, later, "", percent)
+	stacked.Stacked, totals.ShowTotals = true, true
+	for name, test := range map[string]struct {
+		v    questions.Visualization
+		want bool
+	}{
+		"cohorts": {drawn(questions.Cohort, "", "", "", percent), true}, "lines": {drawn(questions.Line, later, start, "", percent), true}, "bars": {drawn(questions.Bar, later, start, "", percent), true},
+		"a pivot table": {drawn(questions.Pivot, start, later, "", percent), true}, "a pivot table with totals": {totals, false}, "stacked bars": {stacked, false},
+		"one line": {drawn(questions.Line, later, "", "", percent), false}, "a pie": {drawn(questions.Pie, start, "", "", percent), false}, "a key figure": {drawn(questions.KPI, "", "", "", percent), false},
+	} {
+		if _, fits := drawnColumns(test.v, columns); fits != test.want {
+			t.Errorf("%s: %t", name, fits)
 		}
 	}
 }
@@ -139,7 +167,7 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	}
 	var columns []query.Column
 	var row [][]byte
-	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east") {
+	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east cohort people_in_cohort periods_later people percent is_over") {
 		kind := map[string]string{"secret": "text", "day": "date", "city": "text", "place": "geometry"}[name]
 		if kind == "" {
 			kind = "integer"
@@ -149,6 +177,10 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	for _, test := range cases {
 		w := httptest.NewRecorder()
 		v := test.Visualization
+		columns, row := columns, row
+		if v.Type != questions.Cohort { // Other kinds draw no result that has all columns of cohorts. The last one is is_over.
+			columns, row = columns[:len(columns)-1], row[:len(row)-1]
+		}
 		all := drawn(v.Type, v.X, v.Group, v.Compare, v.Series...)
 		all.LatitudeColumn, all.LongitudeColumn, all.SizeColumn = v.Latitude, v.Longitude, v.Size
 		out := &forVisitor{ndjson: ndjson{w: w, r: httptest.NewRequest("POST", "/", nil), batches: newBatches(w)}, visualization: withGoals(all, v.Goals)}

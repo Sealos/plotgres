@@ -21,6 +21,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Pasted list** | Rows that somebody pasted from a spreadsheet, which questions on one connection read like a table. The interface calls it a list. A **list of values** is something else: what people choose a parameter from. |
 | **Parameter** | A typed, named input of a question. |
 | **Visualization** | How a question's result is drawn. |
+| **Cohort** | Everybody who came for the first time in the same month or week. A built question can show how many of them come back. |
 | **Goal** | A line across a chart, with a number that is the same everywhere or comes from a column. |
 | **Dashboard** | An arrangement of cards. |
 | **Tab** | A page of a dashboard with cards of its own. Filters are for all of them. |
@@ -135,7 +136,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, updated_with_token (whether the last change came from a program), restored_from, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
 | `question_versions` | question_id, version, content (`json`), connection_id (not a foreign key), private_to (the owner, if it was in their personal folder), saved_at, saved_by, saved_with_token, restored_from, replaced_at |
 | `question_parameters` | question_id, position, name, label, type, default_value, required, multiple, default_values |
-| `builder_sources` | question_id, alias, schema_name and table_name, or source_question_id, row_limit, fill_periods, match_any |
+| `builder_sources` | question_id, alias, schema_name and table_name, or source_question_id, row_limit, fill_periods, match_any; and for cohorts cohort_who_alias, cohort_who_column, cohort_time_alias, cohort_time_column, cohort_period, cohort_periods |
 | `builder_joins` | question_id, position, type, left_alias, alias, schema_name and table_name, or list_name |
 | `builder_join_columns` | question_id, join_position, position, left_column, right_column |
 | `builder_formulas` | question_id, position, name |
@@ -198,6 +199,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 Rules that the schema alone does not express:
 
 - The rows of a pivot table are its `x_column`, and its columns are the values of its `group_column`.
+- A question has either columns or cohorts. Cohorts have columns with fixed names, so their visualization names only the one that is shown. See [ADR 51](adr/0051-cohorts.md).
 - The places of a map are its `x_column`, or its `latitude_column` and `longitude_column`. Its `group_column` has the colours, and its series are what people read of a place, of any type.
 - A link in a table to a dashboard works only if everybody who may open the question may also open the dashboard: it is in a folder of the team, or both are private to the same person. It also has to have all its filters. Otherwise only those who can edit the question learn that there is one, without its name. See [ADR 29](adr/0029-tables.md).
 - A click of a card works only if everybody who may open the dashboard may also open its target, as a link in a table, and if nothing that it sets is gone. See [ADR 46](adr/0046-going-deeper-with-a-click.md).

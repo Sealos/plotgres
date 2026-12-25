@@ -28,6 +28,8 @@ A list can have personal data, and numbers and days that mean something else in 
 - `IN ({{list:vip}})` is refused with what to write instead. Nothing else is parsed: Plotgres does not decide which SQL is allowed.
 - **Built questions use the same.** A join has the name of a list in place of a table, and "is in a list" and "is not in a list" are filters. The SQL that people see has `{{list:vip}}`, so it means the same when it is continued as a SQL question. An empty value in the list matches nothing, also for "is not in a list", where plain `NOT IN` would drop every row.
 
+[Cohorts](0051-cohorts.md) take lists as they take tables. A list on the time of cohorts chooses which cohorts are shown, by the first time of their people, and a list on any other column chooses the rows that count, also for the first time.
+
 ## Which list a name means
 
 SQL and definitions have the name, and not an identifier. So SQL can be written by hand, by programs and by the MCP server, and an earlier version of a question works if there is a list with its name. The name never changes, and has only small letters, digits and underscores.

@@ -444,3 +444,67 @@ func TestGoingDeeperKeepsLists(t *testing.T) {
 		}
 	}
 }
+
+// Cohorts work with lists like with tables. A filter on the time chooses the cohorts by the first time of their people, and one
+// on anything else the rows.
+func TestCohortsWithLists(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.execData(`CREATE TABLE visits (person int, day date);
+		INSERT INTO visits VALUES (1, '2026-01-05'), (1, '2026-02-05'), (2, '2026-01-20'), (2, '2026-02-10'), (3, '2026-02-05'), (3, '2026-03-05'), (4, '2026-03-05');
+		GRANT SELECT ON visits TO PUBLIC`)
+	id := a.connection()
+	a.admin.paste(id, "days", "day\n5.2.2026\n5.3.2026")
+	a.admin.paste(id, "chosen", "person\tregion\tjoined\n1\tnorth\t5.1.2026\n3\tsouth\t5.2.2026\n3\tsouth\t5.3.2026")
+	visits := object{"alias": "visits", "schema": "public", "table": "visits"}
+	cohortOf := func(who, time object, changes ...any) object {
+		return with(object{"source": visits, "columns": []object{}, "cohort": object{"who": who, "time": time, "period": "month", "periods": 12}}, changes...)
+	}
+	person, day := column("visits", "person"), column("visits", "day")
+	in := func(field, list, of string, operator string) []object {
+		return []object{column("visits", field, "operator", operator, "list", list, "list_column", of)}
+	}
+	joined := []object{{"type": "inner", "left_alias": "visits", "alias": "l", "list": "chosen", "left_columns": []string{"person"}, "right_columns": []string{"person"}}}
+	// The first month and how many came in it and in the next one.
+	for name, test := range map[string]struct {
+		definition object
+		want       string
+	}{
+		"all": {cohortOf(person, day), "2026-01-01 2 2, 2026-02-01 1 1, 2026-03-01 1 0"},
+		// Persons 1 and 2 came on the fifth of February too, but not for the first time.
+		"first time in a list":     {cohortOf(person, day, "filters", in("day", "days", "day", "in")), "2026-02-01 1 1, 2026-03-01 1 0"},
+		"first time not in a list": {cohortOf(person, day, "filters", in("day", "days", "day", "not_in")), "2026-01-01 2 2"},
+		"people in a list":         {cohortOf(person, day, "filters", in("person", "chosen", "person", "in")), "2026-01-01 1 1, 2026-02-01 1 1"},
+		"joined, a repeated row":   {cohortOf(person, day, "joins", joined), "2026-01-01 1 1, 2026-02-01 1 1"},
+		"groups from the list":     {cohortOf(column("l", "region"), day, "joins", joined), "2026-01-01 1 1, 2026-02-01 1 1"},
+		"the time from the list":   {cohortOf(person, column("l", "joined"), "joins", joined), "2026-01-01 1 0, 2026-02-01 1 1"},
+	} {
+		chart := []any{"visualization", object{"type": "cohort", "series": []object{{"column": "people", "label": ""}}}}
+		got := a.admin.see(a.admin.build(id, test.definition, chart...))
+		if got.failure() != nil {
+			t.Errorf("%s: %v", name, got.last)
+			continue
+		}
+		var cohorts []string
+		for i, row := range got.rows {
+			if *row[2] == "0" {
+				next := "0"
+				if i+1 < len(got.rows) && *got.rows[i+1][2] == "1" {
+					next = *got.rows[i+1][3]
+				}
+				cohorts = append(cohorts, *row[0]+" "+*row[1]+" "+next)
+			}
+		}
+		if text := strings.Join(cohorts, ", "); text != test.want {
+			t.Errorf("%s: %s, want %s", name, text, test.want)
+		}
+		sql := a.admin.send("POST", "/api/connections/"+id+"/builder/compile", object{"definition": test.definition}).want(http.StatusOK).decode()["sql"].(string)
+		if again := a.admin.run(id, sql); rowsOf(again) != rowsOf(got) {
+			t.Errorf("%s as SQL: %s", name, rowsOf(again))
+		}
+	}
+	mixed := cohortOf(person, day, "match_any", true, "filters", append(in("day", "days", "day", "in"), in("person", "chosen", "person", "in")...))
+	if got := a.admin.send("POST", "/api/connections/"+id+"/builder/run", object{"definition": mixed}); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "mixes the time") {
+		t.Errorf("mixed: %s", got.body)
+	}
+}

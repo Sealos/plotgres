@@ -3,6 +3,8 @@ package questions
 import (
 	"slices"
 	"strings"
+
+	"github.com/Sealos/plotgres/internal/builder"
 )
 
 // ChartType says how a result is drawn.
@@ -19,6 +21,7 @@ const (
 	KPI     ChartType = "kpi"
 	Pivot   ChartType = "pivot"
 	Map     ChartType = "map"
+	Cohort  ChartType = "cohort"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -51,6 +54,8 @@ type ChartKind struct {
 	Series int `json:"series"`
 	// Rows is how many rows it draws at most, or 0 for all of them.
 	Rows int `json:"rows"`
+	// Reads are the columns that it always draws, by their names. A visualization does not name them.
+	Reads []string `json:"reads,omitempty"`
 	// Report is what a report by email adds to the rows, or has in their place.
 	Report ReportForm `json:"report"`
 	// Small is whether a quarter of the width of a dashboard is enough.
@@ -84,6 +89,7 @@ var chartKinds = []ChartKind{
 	{Type: KPI, Compares: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
 	{Type: Pivot, Places: true, Groups: true, Shades: true, InOrder: true, Report: ReportRows},
 	{Type: Map, Places: true, Located: true, Groups: true, Report: ReportRows},
+	{Type: Cohort, Series: 1, Reads: builder.CohortColumns(), Report: ReportRows},
 }
 
 // ChartKinds returns all kinds.

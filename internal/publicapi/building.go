@@ -89,12 +89,25 @@ type definition struct {
 	Source      source          `json:"source"`
 	Joins       []join          `json:"joins,omitempty"`
 	Formulas    []formula       `json:"formulas,omitempty" doc:"Numbers that are made of others in the same row, such as price times quantity. To calculate with sums, use this question as the source of another one."`
-	Columns     []definedColumn `json:"columns" doc:"The columns of the result."`
+	Columns     []definedColumn `json:"columns,omitempty" doc:"The columns of the result. Every definition needs them, except one with a cohort."`
 	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true, unless match_any or a group says otherwise."`
 	MatchAny    bool            `json:"match_any,omitempty" doc:"One filter, or one group of them, is enough."`
 	Sorts       []sorting       `json:"sorts,omitempty"`
 	RowLimit    int             `json:"row_limit,omitempty"`
 	FillPeriods bool            `json:"fill_periods,omitempty" doc:"Adds the periods without rows. It needs exactly one time_bucket, and an aggregate."`
+	Cohort      *cohort         `json:"cohort,omitempty" doc:"Asks who comes back, in place of columns, sorts and a limit. The result has a row for each cohort and each period after it, with the columns cohort, people_in_cohort, periods_later, people, percent and is_over. Draw it with the visualization type cohort."`
+}
+
+type cohort struct {
+	Who     cohortColumn       `json:"who" doc:"Tells people apart, such as the customer of an order."`
+	Time    cohortColumn       `json:"time" doc:"When they came. Filters on this column only choose which cohorts are shown. All others also decide what counts as the first time of somebody."`
+	Period  builder.TimeBucket `json:"period" enum:"week,month"`
+	Periods int                `json:"periods" doc:"How many cohorts are shown, the newest ones, and how many periods of each. From 2 to 60."`
+}
+
+type cohortColumn struct {
+	Alias  string `json:"alias,omitempty" doc:"The alias of the source or of a join. Without one, it is the source."`
+	Column string `json:"column"`
 }
 
 func (f field) internal(source string) builder.Field {
@@ -132,6 +145,10 @@ func (d *definition) internal() *builder.Definition {
 		built.Columns = append(built.Columns, builder.Column{Field: c.internal(from), TimeBucket: c.TimeBucket, EachElement: c.EachElement,
 			Aggregate: c.Aggregate, WindowFunction: c.WindowFunction, Label: c.Label})
 	}
+	if c := d.Cohort; c != nil {
+		c.Who.Alias, c.Time.Alias = or(c.Who.Alias, from), or(c.Time.Alias, from)
+		built.Cohort = &builder.Cohort{Who: builder.CohortColumn(c.Who), Time: builder.CohortColumn(c.Time), Period: c.Period, Periods: c.Periods}
+	}
 	for _, f := range d.Filters {
 		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter, Group: f.Group, List: f.List, ListColumn: f.ListColumn})
 	}
@@ -159,6 +176,9 @@ func definitionOf(d *builder.Definition) *definition {
 	for _, c := range d.Columns {
 		shown.Columns = append(shown.Columns, definedColumn{field(c.Field), c.TimeBucket, c.EachElement, c.Aggregate, c.WindowFunction, c.Label})
 	}
+	if c := d.Cohort; c != nil {
+		shown.Cohort = &cohort{Who: cohortColumn(c.Who), Time: cohortColumn(c.Time), Period: c.Period, Periods: c.Periods}
+	}
 	for _, f := range d.Filters {
 		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter, f.Group, f.List, f.ListColumn})
 	}
@@ -185,9 +205,9 @@ type goal struct {
 }
 
 type visualization struct {
-	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table and kpi needs one, and a map can have a latitude and a longitude instead."`
+	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead."`
 	GroupColumn     *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours."`
 	LatitudeColumn  *string  `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
 	LongitudeColumn *string  `json:"longitude_column,omitempty"`

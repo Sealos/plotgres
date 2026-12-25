@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -295,6 +296,10 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 		}
 		return true
 	}
+	isThere := func(name string) bool { return slices.Contains(namesOf(columns), name) }
+	if !v.FitsCohorts() && !slices.ContainsFunc(builder.CohortColumns(), func(name string) bool { return !isThere(name) }) {
+		return nil, false // The page of a visitor would not have the columns to know it.
+	}
 	kind := v.Type.Kind()
 	hasPlaces := v.XColumn != nil || kind.Located && v.LatitudeColumn != nil && v.LongitudeColumn != nil
 	if kind.Places && !hasPlaces || len(v.Series) == 0 && !kind.Located {
@@ -308,6 +313,11 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 	// Whether a latitude is on the Earth is checked where it is drawn.
 	for _, column := range []*string{v.CompareColumn, v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn} {
 		if column != nil && !add(*column, true) {
+			return nil, false
+		}
+	}
+	for _, name := range kind.Reads {
+		if !add(name, false) {
 			return nil, false
 		}
 	}
