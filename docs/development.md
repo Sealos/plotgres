@@ -149,7 +149,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/runs` | Running a query and exporting it from the browser, and what an answer is about |
 | `website` | Public website. Its documentation is this folder, `docs` |
 
-Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `cmd/plotgres/modules.go` connects them.
+Each product area gets its own package under `internal`, for example `internal/connections`. It may import `server`, `store` and the areas it builds on. They must not import it: `newModules` in `cmd/plotgres/modules.go` connects them. There, `add` registers what belongs to an area right after it is made: its routes, its job, its work in the background, and how long its old records are kept.
 
 ## Server configuration
 
@@ -161,7 +161,7 @@ A new setting also needs a value in the Helm chart, or `make test-unit` fails: a
 
 ## Add a route
 
-A package returns its routes, and `cmd/plotgres` passes them to `server.New` in `Options.Routes`:
+A package returns its routes, `modules.go` registers them with the area, and they get to `server.New` in `Options.Routes`:
 
 ```go
 server.Route{
@@ -198,7 +198,7 @@ server.Route{
 - Record what administrators would want to know later with `audit.Record`, in the transaction of the change. A new action needs a kind in `internal/audit/audit.go` and words in `web/src/activity/audit.ts`. Never give it the value of something that can be a secret.
 - To tell someone something, add a kind to `internal/delivery` and a composer that writes the message when it is sent, then call `Outbox.Add` in the transaction of the change and `Outbox.Wake` after it. Never store what the message says: if it is about more than the user, name that in `Request.SubjectID`, which the composer gets. `Outbox.Accepts` tells whether a `Destination`, an address, a channel of Slack or the name of a webhook, may be used now. Ask it before the transaction. When a message that is no email fails for good, `Request.UserID` is who gets an email about it. Another way to send is a `delivery.Channel`, given to `delivery.New` in `modules.go`. If it uses HTTP, take the client of `internal/outbound`. `Message.About` is for channels that programs read. [Webhooks](webhooks.md) promises its fields: add some, but never remove or rename one.
 - A long message has `Sections`, such as figures and tables, and `Files`. Each channel decides how much of it fits. If its content has to be stored until then, delete it with `Outbox.WhenFinished`.
-- A table that only grows needs a `retention.Rule`, see `cmd/plotgres/modules.go`.
+- A table that only grows needs a `retention.Rule`, among the `records` of its feature in `cmd/plotgres/modules.go`.
 - Logs contain the route pattern, not the path, because paths can contain secrets such as share tokens. Do not log query strings, bodies, credentials, SQL or values. `TestSecretsStayOutOfLogsAndEvents` sends a marker through the main flows and looks for it: add new flows there.
 
 ## Add a setting to a question or a dashboard
@@ -220,7 +220,7 @@ Whatever changes the row of a question or a dashboard and its `version` in anoth
 `internal/jobs` runs work on schedules. [ADR 11](adr/0011-scheduled-jobs.md) has the rules. `internal/results/job.go`, `internal/alerts/job.go` and `internal/reports/job.go` are examples. To add one:
 
 1. Create a table for what the schedules are about, with `schedule_id uuid PRIMARY KEY REFERENCES plotgres.schedules ON DELETE CASCADE`.
-2. Implement `jobs.Kind`, and give it to `jobs.New` in `cmd/plotgres/modules.go`.
+2. Implement `jobs.Kind`, and name it as the `job` of its feature in `cmd/plotgres/modules.go`.
 3. Call `jobs.Create`, `jobs.Change` and `jobs.Delete` in the transaction that changes your table. They validate the schedule. Who may do it is up to you.
 
 - `Run` acts as `run.Owner`. Check with `internal/access` what that user may do now, as for a request. Do it in every run: it may have changed since the last one.
