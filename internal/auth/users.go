@@ -189,7 +189,7 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 // administrators are the identifiers of those who can sign in.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
 	ctx := r.Context()
-	if user := server.CurrentUser(ctx); user.Link != nil || user.Token != nil { // A visitor is not the maker of their link.
+	if user := server.CurrentUser(ctx); user.Link != nil || user.Token != nil || user.Look != nil { // A visitor is not the maker of their link.
 		return server.ErrRoleTooLow
 	}
 	actor := server.CurrentUser(ctx).ID
@@ -477,6 +477,11 @@ func (s *Service) changeUser(r *http.Request, change userChange) (user userBody,
 				return err
 			}
 		}
+		if user.Role != before.Role || user.Active != before.Active {
+			if err := endBrokenLooks(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		if change.deactivates() {
 			if err := revokeAccess(ctx, tx, id); err != nil {
 				return err
@@ -575,9 +580,9 @@ func chooseByHand(ctx context.Context, tx pgx.Tx, userID string) error {
 }
 
 // accountByHand is for someone who gets a password from an administrator: with it, they can sign in
-// without the provider. So their account does not end with their groups any more.
+// without the provider. So their account does not end with their groups any more. If a file made it, it is invited now.
 func accountByHand(ctx context.Context, tx pgx.Tx, userID string) error {
-	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = NULL WHERE id = $1", userID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE plotgres.users SET group_account = NULL, needs_invitation = false WHERE id = $1", userID); err != nil {
 		return fmt.Errorf("decide about the account by hand: %w", err)
 	}
 	return nil

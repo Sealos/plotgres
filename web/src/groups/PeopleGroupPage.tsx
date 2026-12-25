@@ -11,6 +11,7 @@ import { useRowChange } from "../app/useRowChange";
 import { accessNames, givenLevels } from "../connections/access";
 import { LevelField } from "../connections/LevelField";
 import { useGrantChange } from "../connections/useGrantChange";
+import { FilesNote } from "../files/FromFiles";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
@@ -59,6 +60,7 @@ function Content({ group, onChanged }: { group: Details; onChanged: () => void }
           </>
         }
       />
+      <FilesNote kind="group" id={group.id} />
       <People group={group} onChanged={onChanged} />
       <Access group={group} onChanged={onChanged} />
       <NameDialog open={open === "rename"} group={group} onClose={close} onRenamed={onChanged} />

@@ -1,6 +1,7 @@
 import { lazy, Suspense, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { TableColumn } from "../api/types";
+import { GivesFilesContext } from "../print/context";
 import { gapsText, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { isDotted, isMixed, withGoals } from "./axes";
@@ -66,6 +67,7 @@ interface ChartProps {
  */
 export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const paper = use(PaperContext);
+  const givesFiles = use(GivesFilesContext);
   const shown = use(ShownContext);
   /** Paper shows what the screen does. The screen itself begins anew. */
   const [before] = useState(() => (paper === undefined ? undefined : shown?.read()));
@@ -161,7 +163,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
   /** A pivot table and cohorts are tables. */
-  const canPicture = !asTable && prepared.state === "ready" && prepared.chart.type !== "pivot";
+  const canPicture = givesFiles && !asTable && prepared.state === "ready" && prepared.chart.type !== "pivot";
   /** Only these need a height of their own. The others are as high as what is in them. */
   const hasHeight = !asTable && prepared.state === "ready" && prepared.chart.type === "kpi";
 

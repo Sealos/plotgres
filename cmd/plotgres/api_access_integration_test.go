@@ -102,6 +102,14 @@ var policies = map[string]policy{
 	"POST /api/embed/cards/{key}/run":        {server.PublicLink, "", 404, at("/api/embed/cards/{card}/run", object{})},
 	"POST /api/embed/filters/{name}/choices": {server.PublicLink, "", 404, at("/api/embed/filters/x/choices", object{})},
 	// None of these people has a link. The tests of public links have some.
+	// Whether the secret works is in api_incoming_integration_test.go.
+	"POST /api/incoming-events":             {server.Secret, "", 401, at("/api/incoming-events", object{})},
+	"POST /api/incoming-events/{secret}":    {server.Secret, "", 401, at("/api/incoming-events/x", object{})},
+	"GET /api/event-addresses":              {server.Editor, "", 200, at("/api/event-addresses", nil)},
+	"POST /api/event-addresses":             {server.Editor, "", 422, at("/api/event-addresses", object{})},
+	"POST /api/event-addresses/{id}/secret": {server.Editor, "", 404, at("/api/event-addresses/{session}/secret", object{})},
+	"DELETE /api/event-addresses/{id}":      {server.Editor, "", 404, at("/api/event-addresses/{session}", nil)},
+
 	"GET /api/public/dashboard":               {server.PublicLink, "", 404, at("/api/public/dashboard", nil)},
 	"GET /api/public/map":                     {server.PublicLink, "", 404, at("/api/public/map", nil)},
 	"POST /api/public/cards/{key}/run":        {server.PublicLink, "", 404, at("/api/public/cards/{card}/run", object{})},
@@ -165,6 +173,8 @@ var policies = map[string]policy{
 	"POST /api/password-link":            {server.Public, "", 422, at("/api/password-link", object{})},
 	"POST /api/password-reset":           {server.Public, "", 409, at("/api/password-reset", object{"email": "a@example.com"})},
 	"PUT /api/account/password":          {server.SignedIn, "", 422, at("/api/account/password", object{})},
+	"POST /api/look":                     {server.Administrator, "", 404, at("/api/look", object{"user_id": missingID})},
+	"DELETE /api/look":                   {server.SignedIn, "", 204, at("/api/look", nil)},
 	"GET /api/people":                    {server.SignedIn, "", 200, at("/api/people", nil)},
 	"GET /api/users":                     {server.Administrator, "", 200, at("/api/users", nil)},
 	"POST /api/users":                    {server.Administrator, "", 422, at("/api/users", object{})},
@@ -184,6 +194,7 @@ var policies = map[string]policy{
 	"POST /api/connections/test":         {server.Administrator, "", 200, func(a *api, _ scene) request { return request{"/api/connections/test", a.settings} }},
 	"POST /api/connections/ssh-host-key": {server.Administrator, "", 422, at("/api/connections/ssh-host-key", object{"host": "127.0.0.1", "port": 1})},
 	"DELETE /api/connections/{id}":       {server.Administrator, "", 409, at("/api/connections/{connection}", nil)},
+	"GET /api/connections/{id}/rights":   {server.Administrator, "", 200, at("/api/connections/{connection}/rights", nil)},
 	"GET /api/connections/{id}/grants":   {server.Administrator, "", 200, at("/api/connections/{connection}/grants", nil)},
 	"PUT /api/connections/{id}": {server.Administrator, "", 200, func(a *api, s scene) request {
 		return request{"/api/connections/" + s.connection, a.settings}
@@ -200,6 +211,7 @@ var policies = map[string]policy{
 	"GET /api/connections/{id}/foreign-servers":        {server.Administrator, "", 200, at("/api/connections/{connection}/foreign-servers", nil)},
 	"POST /api/connections/{id}/foreign-servers/sql":   {server.Administrator, "", 422, at("/api/connections/{connection}/foreign-servers/sql", object{})},
 	"POST /api/connections/{id}/foreign-servers/check": {server.Administrator, "", 200, at("/api/connections/{connection}/foreign-servers/check", object{"server": "x"})},
+	"GET /api/files/managed/{kind}/{id}":               {server.Editor, access.SQL, 200, at("/api/files/managed/question/{question}", nil)},
 	"GET /api/imports/sources":                         {server.Administrator, "", 200, at("/api/imports/sources", nil)},
 	"POST /api/imports/preview":                        {server.Administrator, "", 422, at("/api/imports/preview", object{})},
 	"POST /api/imports":                                {server.Administrator, "", 422, at("/api/imports", object{})},
@@ -208,6 +220,8 @@ var policies = map[string]policy{
 	"POST /api/connections/{id}/builder/choices":       {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/run":           {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/run", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/export":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/sql-help":              {server.Editor, access.SQL, 409, at("/api/connections/{connection}/sql-help", askedForHelp)},
+	"POST /api/connections/{id}/sql-help/preview":      {server.Editor, access.SQL, 409, at("/api/connections/{connection}/sql-help/preview", askedForHelp)},
 	"POST /api/connections/{id}/column-values":         {server.Editor, access.SQL, 200, at("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "details"})},
 	"POST /api/connections/{id}/builder/json-keys":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 	"GET /api/lists":                                   {server.Editor, "", 200, at("/api/lists", nil)},
@@ -288,6 +302,10 @@ var policies = map[string]policy{
 	"GET /api/deliveries":                  {server.Administrator, "", 200, at("/api/deliveries", nil)},
 	"GET /api/email":                       {server.Administrator, "", 200, at("/api/email", nil)},
 	"POST /api/email/test":                 {server.Administrator, "", 409, at("/api/email/test", nil)},
+	"GET /api/sql-help":                    {server.Administrator, "", 200, at("/api/sql-help", nil)},
+	"PUT /api/sql-help":                    {server.Administrator, "", 422, at("/api/sql-help", object{})},
+	"DELETE /api/sql-help":                 {server.Administrator, "", 204, at("/api/sql-help", nil)},
+	"POST /api/sql-help/test":              {server.Administrator, "", 409, at("/api/sql-help/test", object{})},
 	"GET /api/slack":                       {server.Administrator, "", 200, at("/api/slack", nil)},
 	"PUT /api/slack":                       {server.Administrator, "", 409, at("/api/slack", object{"method": "webhook", "secret": slackWebhook})},
 	"DELETE /api/slack":                    {server.Administrator, "", 204, at("/api/slack", nil)},
@@ -385,7 +403,7 @@ var builderPolicies = map[string]policy{
 func (p policy) want(role server.Role, level access.Level) int {
 	rank := map[server.Role]server.Access{"": server.Public, server.RoleViewer: server.SignedIn, server.RoleEditor: server.Editor, server.RoleAdministrator: server.Administrator}
 	switch {
-	case p.role == server.Public || p.role == server.PublicLink:
+	case p.role == server.Public || p.role == server.PublicLink || p.role == server.Secret:
 		return p.allowed
 	case role == "":
 		return http.StatusUnauthorized
@@ -473,7 +491,7 @@ func TestEveryRouteForEveryone(t *testing.T) {
 				}
 			}
 
-			if p.role == server.PublicLink {
+			if p.role == server.PublicLink || p.role == server.Secret {
 				return // Nobody looks at who is signed in.
 			}
 			// A request that names its user is done for nobody else, also where nobody is identified.

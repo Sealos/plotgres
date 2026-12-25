@@ -13,9 +13,9 @@
 /* It stays while the list scrolls. */
 .preview {
   position: sticky;
-  top: var(--bar);
+  top: calc(var(--bar) + var(--look-bar));
   align-self: start;
-  height: calc(100dvh - var(--bar));
+  height: calc(100dvh - var(--bar) - var(--look-bar));
   padding: var(--space-4) var(--space-5);
   background: var(--color-sunken);
   overflow: auto;

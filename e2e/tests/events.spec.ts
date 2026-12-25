@@ -254,3 +254,51 @@ test("nobody learns of events that they may not see", async ({ browser, library 
   await expect(other.getByRole("button", { name: "New event" })).toHaveCount(0);
   await theirs.close();
 });
+
+test.describe("from programs", () => {
+  test.use({ role: "editor" });
+
+  test("a program sends an event, corrects it, and stops when its address is withdrawn", async ({ page, library, browser }) => {
+    const { folder, dashboard } = await sales(library);
+    const program = unique("Deployments");
+    await page.goto("/events");
+    await page.getByRole("link", { name: "From a program" }).first().click();
+    await page.getByRole("button", { name: "New address" }).first().click();
+    const form = page.getByRole("dialog", { name: "New address for events" });
+    await form.getByLabel("Name").fill(program);
+    await form.getByLabel("Folder").selectOption(folder.id);
+    await screenshot(page, "event-address-new", { fullPage: false });
+    await form.getByRole("button", { name: "Make address" }).click();
+    const made = page.getByRole("dialog", { name: `The secret of ${program}` });
+    const secret = await made.getByLabel("Secret", { exact: true }).inputValue();
+    const whole = await made.getByLabel("Address with the secret in it").inputValue();
+    expect(whole).toBe(`${url}/api/incoming-events/${secret}`);
+
+    // Nobody is signed in there.
+    const outside = await browser.newContext({ storageState: signedOut });
+    const tell = async (address: string, data: object, headers = {}) => (await outside.request.post(address, { data, headers })).status();
+    const release = unique("Release 2.4");
+    expect(await tell(`${url}/api/incoming-events`, { name: release, id: "2.4", day: "2026-03-25" }, { Authorization: `Bearer ${secret}` })).toBe(204);
+    await made.getByRole("button", { name: "Done" }).click();
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(marks(page, "Orders")).toHaveAccessibleName(`Mar 25, 2026: ${release}`);
+    expect(await tell(whole, { name: `${release}.1`, id: "2.4" })).toBe(204);
+    await page.reload();
+    await expect(marks(page, "Orders")).toHaveAccessibleName(`Mar 25, 2026: ${release}.1`);
+    await page.goto("/events");
+    await expect(page.getByRole("row", { name: `${release}.1` })).toContainText(program);
+
+    await page.goto("/events/addresses");
+    const row = page.getByRole("row", { name: program });
+    await expect(row).not.toContainText("Never");
+    await screenshot(page, "event-addresses", { fullPage: false });
+    await page.getByRole("button", { name: `More for ${program}` }).click();
+    await page.getByRole("menuitem", { name: "Withdraw" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Withdraw" }).click();
+    await expect(row).toBeHidden();
+    expect(await tell(whole, { name: "Late" })).toBe(401);
+    await outside.close();
+    await page.goto("/events");
+    await expect(page.getByRole("row", { name: `${release}.1` })).toContainText(program);
+  });
+});

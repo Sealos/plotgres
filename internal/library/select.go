@@ -169,7 +169,7 @@ func (s *Service) selectWith(ctx context.Context, db access.DB, user server.User
 		conditions = append(conditions, "i.tags @> "+args.add(f.Tags)+"::text[]")
 	}
 	if f.Own {
-		conditions = append(conditions, "i.owner = "+me)
+		conditions = append(conditions, "i.owner = "+args.add(user.AccessID()))
 	}
 	if f.Favourite {
 		conditions = append(conditions, "i.favourite")

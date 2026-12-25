@@ -168,18 +168,8 @@ func (s *Service) addFolder(r *http.Request, in folderInput) (created folder, er
 	err = in.validate()
 	if err == nil {
 		err = s.change(r, func(ctx context.Context, tx pgx.Tx, folders tree) error {
-			parent, err := folders.find(in.ParentID)
-			if err != nil {
-				return err
-			}
-			if folders.level(parent) >= maxLevels {
-				return errTooDeep
-			}
-			if len(folders) > maxFolders { // Without the one at the top.
-				return errManyFolder
-			}
-			created = folder{Name: *in.Name, ParentID: &parent}
-			return tx.QueryRow(ctx, "INSERT INTO plotgres.folders (name, parent_id) VALUES ($1, $2) RETURNING id::text", *in.Name, parent).Scan(&created.ID)
+			created, err = folders.add(ctx, tx, in)
+			return err
 		})
 	}
 	if err != nil {
@@ -187,6 +177,55 @@ func (s *Service) addFolder(r *http.Request, in folderInput) (created folder, er
 	}
 	s.info(r.Context(), "folder created", slog.String("folder_id", created.ID))
 	return created, nil
+}
+
+// add makes a folder, whose name was checked. The caller has locked the folders.
+func (t tree) add(ctx context.Context, tx pgx.Tx, in folderInput) (created folder, err error) {
+	parent, err := t.find(in.ParentID)
+	if err != nil {
+		return created, err
+	}
+	if t.level(parent) >= maxLevels {
+		return created, errTooDeep
+	}
+	if len(t) > maxFolders { // Without the one at the top.
+		return created, errManyFolder
+	}
+	created = folder{Name: *in.Name, ParentID: &parent}
+	err = tx.QueryRow(ctx, "INSERT INTO plotgres.folders (name, parent_id) VALUES ($1, $2) RETURNING id::text", *in.Name, parent).Scan(&created.ID)
+	return created, err
+}
+
+// change renames or moves a folder, as add.
+func (t tree) change(ctx context.Context, tx pgx.Tx, id string, in folderInput) (folder, error) {
+	f, ok := t[id]
+	if !ok {
+		return f, access.ErrNotFound
+	}
+	if id == Top {
+		return f, errTopFolder
+	}
+	if in.Name != nil {
+		f.Name = *in.Name
+	}
+	if in.ParentID != nil {
+		parent, err := t.find(in.ParentID)
+		if err != nil {
+			return f, err
+		}
+		if t.contains(id, parent) {
+			return f, errInItself
+		}
+		if t.level(parent)+1+t.height(id) > maxLevels {
+			return f, errTooDeep
+		}
+		f.ParentID = &parent
+	}
+	_, err := tx.Exec(ctx, "UPDATE plotgres.folders SET name = $2, parent_id = $3 WHERE id = $1", id, f.Name, f.ParentID)
+	if err != nil || in.ParentID == nil {
+		return f, err
+	}
+	return f, EndChoices(ctx, tx, nil)
 }
 
 // find returns the identifier of a folder that somebody chose, or that of the top for nil.
@@ -214,35 +253,8 @@ func (s *Service) changeFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		err = s.change(r, func(ctx context.Context, tx pgx.Tx, folders tree) error {
-			f, ok := folders[id]
-			if !ok {
-				return access.ErrNotFound
-			}
-			if id == Top {
-				return errTopFolder
-			}
-			if in.Name != nil {
-				f.Name = *in.Name
-			}
-			if in.ParentID != nil {
-				parent, err := folders.find(in.ParentID)
-				if err != nil {
-					return err
-				}
-				if folders.contains(id, parent) {
-					return errInItself
-				}
-				if folders.level(parent)+1+folders.height(id) > maxLevels {
-					return errTooDeep
-				}
-				f.ParentID = &parent
-			}
-			changed = f
-			_, err := tx.Exec(ctx, "UPDATE plotgres.folders SET name = $2, parent_id = $3 WHERE id = $1", id, f.Name, f.ParentID)
-			if err != nil || in.ParentID == nil {
-				return err
-			}
-			return EndChoices(ctx, tx, nil)
+			changed, err = folders.change(ctx, tx, id, in)
+			return err
 		})
 	}
 	if err != nil {

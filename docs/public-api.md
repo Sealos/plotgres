@@ -25,9 +25,12 @@ Open **your account**, then **Access tokens**, and press **New token**. Choose w
 | Read tables and columns | `schema:read` | The names, types and comments of the tables of a connection |
 | Run SQL | `sql:run` | Any SQL that reads, and questions that are built without SQL |
 | Schedule questions and make alerts | `schedule:write` | Schedules of questions, and alerts that tell only you. They go on when the token has ended |
+| Apply files with questions and dashboards | `files:write` | Only for [the command](files.md) `plotgres apply`, also for what people outside see |
+| Export and apply files with connections, groups and people | `admin:read` and `admin:write` | Only for [these commands](files.md), and only administrators can choose them |
 
 - **A token can never do more than you can at that moment.** If you lose access to a connection, so does the token. A viewer can only choose the first line.
 - **It does not work for** signing in, your account, users, other tokens, settings, the settings of connections, public links, and dashboards [in other sites](embedding.md). The token of an administrator can use every connection, but does not open what is private to others.
+- Only the three scopes for [files](files.md#what-the-token-may-do) are different. No other address knows them.
 - **It changes nothing that leaves Plotgres by itself.** If a dashboard has a public link or is shown in another site, or something has a report or an alert that is not only yours, only a person can change it in Plotgres. See [why](#what-it-builds).
 - It ends when it expires, when you or an administrator revoke it, when your password changes or is reset, and when you are deactivated. What it runs at that moment stops within about a second.
 - If you have no password in Plotgres, or something from a [group](sign-in.md#groups), it also [pauses](#when-people-leave) when you have not signed in for a while.

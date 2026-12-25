@@ -68,6 +68,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
 | `internal/webhooks` | Sends messages to Microsoft Teams and to webhooks, and stores, shows and tests their addresses |
+| `internal/sqlhelp`, `web/src/sqlhelp` | Help with SQL from a language model: the settings, what is sent, the limits, and the dialog |
 | `internal/outbound` | The HTTP client of every channel, with the policy for addresses, and errors without addresses |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
@@ -98,6 +99,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/sharing` | Public links, and dashboards inside of other sites: the settings, links, keys and embeds, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
+| `internal/files` | [Files](files.md) with questions, dashboards, connections and more: how they are written and read, the export, and what applying them does |
 | `internal/importing` | Import from Metabase and Redash: a reader for each, and the plan that both share |
 | `internal/foreign` | Combining databases: the SQL for `postgres_fdw` and its check |
 | `internal/builder` | Turns the definition of a visual question into SQL |
@@ -135,6 +137,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
 | `web/src/deeper` | What a click on a part of a chart does: next steps, the rows behind it, and going to another page |
+| `web/src/files` | What says that something comes from files |
 | `web/src/importing` | The page for an import, with its report |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/alerts` | The list of alerts, the form for one, and its history |
@@ -169,6 +172,7 @@ server.Route{
 ```
 
 - `Access` is required: `Public`, `SignedIn`, `Editor`, `Administrator`, or `PublicLink` for visitors, where nobody looks at the session. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
+- **While an administrator [looks as somebody else](adr/0052-see-as-somebody-else.md), a route is refused unless it has `WhileLooking`.** Set it only if people need the route for looking at the library, a dashboard or a question, and it changes nothing, gives no file and hides what is private: `server.User.ID` is nobody's then, so whatever compares an owner with it finds nothing private. Where the access of the person counts, use `server.User.AccessID`, and never to decide who owns something. `TestWhileLookingOnlyLookingWorks` has the list of these routes, and `TestLookingHidesWhatIsPrivate` tries all of them with what `quietRoutes` says about them. In the web app, `user.look` is there then, and the role is that of a viewer.
 - With `Scopes`, a route is for [access tokens](#the-public-api) and nothing else. Without, it knows no tokens.
 - A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
@@ -274,6 +278,16 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
 - `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
 
+## Help with SQL
+
+[ADR 54](adr/0054-help-with-sql.md) has the reasons.
+
+- **Only `compose` in `internal/sqlhelp/prompt.go` writes what is sent.** It gets an `input`, which has no field for data, and a catalog. If a catalog learns something new, `describeTable` leaves it out until you add it. `TestOnlyNamesTypesKeysAndComments` and `TestOnlyTheSchemaIsSent` compare all of it.
+- A preview and a request come from the same function, `prepare`. Keep it so: people read the one and agree to the other.
+- An answer is text. Never show it as HTML or Markdown, and never run it.
+- `e2e/model/server.ts` is the model of the end-to-end tests, and `testslack` with another host that of the integration tests. **No test may ask a real one.**
+- To try it with `make dev`, start that program with `node e2e/model/server.ts`, and pass `PLOTGRES_SQL_HELP_PROVIDER=chat_completions`, `PLOTGRES_SQL_HELP_URL=http://host.docker.internal:8000/v1` and `PLOTGRES_SQL_HELP_MODEL=made-up`. If Go is installed on your computer, write `localhost`.
+
 ## Maps
 
 [ADR 30](adr/0030-maps.md) has the reasons.
@@ -333,6 +347,17 @@ make import-examples
 
 This starts a sample database and first Metabase, then Redash, fills them through their APIs, reads them, runs every question that was converted, and writes `testdata`. It needs 3 GB of memory and a few minutes, and is not a part of CI. `IMPORT_PRODUCTS=redash` takes only one of them. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
 
+## Files
+
+[ADR 55](adr/0055-content-in-files.md) has the reasons.
+
+- `model.go` in `internal/files` has a type for each kind of file, and `yaml.go` writes and reads all of them by their fields. **A new setting of a question or a dashboard needs nothing here**, if it is in the types that the API has: `TestEveryFieldSurvives` tries every field. If its usual value is not the zero value, add it to `usual`. If it names something by an identifier, both `export.go` and `apply_library.go` have to translate that. Add it to `everything` in `cmd/plotgres/api_files_integration_test.go`, which exports, applies to an empty installation and exports again.
+- A dry run is the run itself, taken back at the end. What a report says must be the same each time, so never let the order of a map decide something, and do not name an identifier that was just made.
+- What a person can correct is a `wrong` or a `server.APIError`, which `applying.try` puts into the report. Every other error ends the run.
+- What the person may not know of is `absent`, exactly like something that does not exist.
+- The example in the guide is applied by `TestTheGuideForFiles`.
+- If a field gets another meaning, raise `Format` and convert older files in `parseAll`.
+
 ## The public API
 
 [ADR 23](adr/0023-public-api.md) has the reasons.
@@ -340,7 +365,7 @@ This starts a sample database and first Metabase, then Redash, fills them throug
 - **`internal/publicapi` is a promise.** Add addresses and fields, but never remove or rename one. To add an address, add it to `endpoints` and to the table in `cmd/plotgres/api_tokens_integration_test.go`, and write the description again with `go test ./internal/publicapi -update`.
 - A request with a token has a `server.User` with `Token` in the place of a session. `internal/access` knows what that means. If you check access in the usual ways, it holds for tokens too.
 - With a service token, `User.ID` is that of the token, and is in no table of users. Use `User.PersonID()` for a column that refers to a person: it is nil then. `audit.CurrentUser` does so too.
-- No token has the role of an administrator, so a check for that role always refuses them.
+- No token has the role of an administrator, so a check for that role always refuses them. `access.RequireAdministratorFor` is the only exception, for [files](#files).
 - What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
 - `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
 - With `InspectsToken`, a route has limits of its own, so that it also answers a token that is at those for its other requests.
@@ -442,6 +467,7 @@ Most of the time of these tests is waiting, so what they wait for counts:
 
 - `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
 - `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of what depends on a transaction or a session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
+- The SQL that `internal/query/rights.go` writes is for the databases of others. `TestTheSQLTakesTheRightAway` runs it and looks again: add each new right there. Names in it come from the database, so they are always quoted, and never in a comment.
 - The SQL of `internal/query/identity.go` runs in the databases of others and has to hold against any SQL. Add each new idea to get around it to `TestSignedIdentityCannotBeChanged`.
 - `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
@@ -629,10 +655,10 @@ make demo-up
 
 The first command builds the demo and the website around it. The second tests it in Chrome, and with `DEMO_BROWSERS="firefox webkit"` in others that Playwright has installed. The last one shows it at <http://localhost:8091/plotgres/demo/>.
 
-- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`), its support (`support.sql`) and the example questions (`example.ts`). `bridge.ts` lets the shop read the support, in the place of `postgres_fdw`. `web/src/demo.ts` is the only place where the web app knows about it.
+- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`), its support (`support.sql`) and the example questions (`example.ts`), and two people who see other rows (`people.sql` and `people.ts`). `bridge.ts` lets the shop read the support, in the place of `postgres_fdw`. `web/src/demo.ts` is the only place where the web app knows about it.
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
-- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If the SQL of the two databases, `support.ts`, `example.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
+- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If the SQL of the databases, `support.ts`, `example.ts`, `people.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
 - `support.sql` makes tickets in which something can be found, such as a product that often breaks. A test calculates the numbers of the questions a second time from the single tables.
 - `renew.js` loads the page again if a visitor still has an old one, whose files are gone. `e2e/demo/server.ts` can be such a website, see there.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.

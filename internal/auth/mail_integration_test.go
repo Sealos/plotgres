@@ -559,3 +559,49 @@ func TestNoInvitationThatCannotWork(t *testing.T) {
 	input["email"] = "bo@example.org"
 	admin.send("POST", "/api/users", input).want(http.StatusCreated)
 }
+
+// Attack: whoever has a token for files adds an account with an email of their own, and asks for a password. It would outlive
+// the token. See ADR 55.
+func TestAccountsFromFilesWaitForAnInvitation(t *testing.T) {
+	t.Parallel()
+	a, mail := mailApp(t)
+	admin := a.administrator()
+	fromFile := func(email string) string {
+		id := admin.create(email, server.RoleEditor)
+		a.exec("UPDATE plotgres.users SET password_hash = NULL, needs_invitation = true WHERE id = $1", id) // As AddPerson makes them.
+		return id
+	}
+	person := fromFile("bo@example.com")
+	ask := func() int {
+		t.Helper()
+		a.client().forgot("bo@example.com").want(http.StatusNoContent) // The answer is that for everybody.
+		a.sendResetLink(t.Context(), forgottenPassword{t.Context(), "bo@example.com"})
+		return a.count("deliveries WHERE kind = 'password_forgotten' AND user_id = '" + person + "'")
+	}
+	if n := ask(); n != 0 {
+		t.Fatalf("%d messages for an account that nobody invited", n)
+	}
+	// Nor does a message that waits already make a link.
+	a.exec("UPDATE plotgres.users SET needs_invitation = false WHERE id = $1", person)
+	if n := ask(); n != 1 {
+		t.Fatalf("%d messages wait", n)
+	}
+	a.exec("UPDATE plotgres.users SET needs_invitation = true WHERE id = $1", person)
+	a.work()
+	eventually(t, "the message is given up", func() bool { return a.count("deliveries WHERE status = 'waiting'") == 0 })
+	if n := len(mail.all()) + a.count("password_reset_links"); n != 0 {
+		t.Errorf("%d messages or links", n)
+	}
+
+	// Once an administrator invited them, they can ask as everybody.
+	admin.send("POST", "/api/users/"+person+"/password-link", object{"has_password": false}).want(http.StatusCreated)
+	if n := ask(); n != 2 {
+		t.Errorf("%d messages after the invitation", n)
+	}
+	// A password from an administrator does the same.
+	other := fromFile("cy@example.com")
+	admin.send("PUT", "/api/users/"+other+"/password", object{"password": "a long enough password"}).want(http.StatusNoContent)
+	if n := a.count("users WHERE needs_invitation"); n != 0 {
+		t.Errorf("%d still wait", n)
+	}
+}

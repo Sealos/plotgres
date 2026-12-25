@@ -33,6 +33,10 @@ const (
 	IdentityAdded   Action = "identity_added"
 	IdentityRemoved Action = "identity_removed"
 
+	// These are about an administrator who sees Plotgres as somebody else.
+	LookStarted Action = "look_started"
+	LookEnded   Action = "look_ended"
+
 	SetupCompleted      Action = "setup_completed"
 	UserCreated         Action = "user_created"
 	UserChanged         Action = "user_changed"
@@ -111,6 +115,10 @@ const (
 	SlackChanged      Action = "slack_changed"
 	SlackDisconnected Action = "slack_disconnected"
 
+	SQLHelpConnected    Action = "sql_help_connected"
+	SQLHelpChanged      Action = "sql_help_changed"
+	SQLHelpDisconnected Action = "sql_help_disconnected"
+
 	// These are about an address for Microsoft Teams or another program.
 	WebhookCreated Action = "webhook_created"
 	WebhookChanged Action = "webhook_changed"
@@ -123,6 +131,11 @@ const (
 	PublicDashboardChanged Action = "public_dashboard_changed"
 	// PublicEventChanged is for an event on charts that a public link or another site can show.
 	PublicEventChanged Action = "public_event_changed"
+
+	// These are about an address to which a program sends events.
+	EventAddressCreated   Action = "event_address_created"
+	EventAddressReplaced  Action = "event_address_replaced" // It has another secret.
+	EventAddressWithdrawn Action = "event_address_withdrawn"
 
 	EmbeddingChanged Action = "embedding_changed" // whether other sites can show dashboards with signed tokens
 	EmbedKeyCreated  Action = "embed_key_created"
@@ -154,6 +167,8 @@ const (
 
 	// LibraryImported is for what came from another product. Its connections have events of their own.
 	LibraryImported Action = "library_imported"
+	// FilesApplied is for what came from files. Connections, groups and people have events of their own.
+	FilesApplied Action = "files_applied"
 
 	// These are about a list that somebody pasted. Nothing of its values is here.
 	ListCreated  Action = "list_created"
@@ -174,19 +189,21 @@ var kinds = map[string][]Action{
 	"access": {AccessGranted, AccessRemoved, GroupMappingCreated, GroupMappingChanged, GroupMappingDeleted, GroupSettingsChanged, GroupJoined, GroupLeft,
 		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned,
 		PeopleGroupCreated, PeopleGroupRenamed, PeopleGroupDeleted, PeopleGroupAccessChanged, PeopleGroupMemberAdded, PeopleGroupMemberRemoved},
+	"look":       {LookStarted, LookEnded},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
+	"sql_help":   {SQLHelpConnected, SQLHelpChanged, SQLHelpDisconnected},
 	"webhook":    {WebhookCreated, WebhookChanged, WebhookDeleted},
 	"sharing": {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged, PublicEventChanged,
 		EmbeddingChanged, EmbedKeyCreated, EmbedKeyDeleted, EmbedSaved, EmbedRemoved, EmbeddedDashboardChanged},
-	"api":      {APISettingsChanged, TokenCreated, TokenRevoked},
+	"api":      {APISettingsChanged, TokenCreated, TokenRevoked, EventAddressCreated, EventAddressReplaced, EventAddressWithdrawn},
 	"export":   {ResultExported},
 	"deletion": {ConnectionDeleted, QuestionArchived, DashboardArchived, QuestionDeleted, DashboardDeleted, ScheduleDeleted, AlertDeleted, ReportDeleted, FolderDeleted, ListDeleted},
 	"list":     {ListCreated, ListReplaced, ListShared, ListDeleted},
-	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FolderDeleted, TagRenamed},
+	"library":  {QuestionArchived, QuestionRestored, DashboardArchived, DashboardRestored, LibraryShared, LibraryMadePrivate, LibraryTransferred, LibraryImported, FilesApplied, FolderDeleted, TagRenamed},
 }
 
 // Named is something at the time of the event.
@@ -224,6 +241,9 @@ func Folder(id, name string) *Target { return &Target{"folder", Named{id, name}}
 
 // ChartEvent is a target: something that happened, and that charts show.
 func ChartEvent(id, name string) *Target { return &Target{"event", Named{id, name}} }
+
+// EventAddress is a target: where a program sends events.
+func EventAddress(id, name string) *Target { return &Target{"event_address", Named{id, name}} }
 
 // Schedule is a target.
 func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, name}} }

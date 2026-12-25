@@ -14,13 +14,15 @@ interface FolderFieldProps {
   onChange?: (folder: string) => void;
   /** What the folder decides, if it is not what it decides for questions and dashboards. */
   hint?: string;
+  /** A folder that cannot be chosen. */
+  without?: string;
 }
 
 /**
  * Where to put something. There is no field until the folders are loaded, because a form must not
  * save with another folder than the person sees: until then `places.isLoaded` disables its button.
  */
-export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange, hint = "Everybody sees what is in the folders of the team, but the data only with access to its connection." }: FolderFieldProps) {
+export function FolderField({ places: { folders, isLoaded, error, reload }, defaultValue, value, onChange, without, hint = "Everybody sees what is in the folders of the team, but the data only with access to its connection." }: FolderFieldProps) {
   const { user } = useSession();
   if (!isLoaded) {
     return error === undefined ? <LoadingState>Loading the folders</LoadingState> : (
@@ -36,7 +38,7 @@ export function FolderField({ places: { folders, isLoaded, error, reload }, defa
       label="Folder"
       {...(value === undefined ? { defaultValue: defaultValue ?? lastFolder(user.id, folders) } : { value })}
       onChange={({ target }) => { onChange?.(target.value); }}
-      options={[...(value === "" ? [{ value: "", label: "Choose a folder" }] : []), ...placeOptions(folders)]}
+      options={[...(value === "" ? [{ value: "", label: "Choose a folder" }] : []), ...placeOptions(folders).filter((option) => option.value !== without)]}
       hint={hint}
     />
   );

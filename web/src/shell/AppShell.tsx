@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router";
 
-import { inDemo } from "../demo";
+import { demoPeople, inDemo } from "../demo";
 import { setTheme, themeChoices, useThemeChoice } from "../theme/theme";
 import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useWide, useWidest } from "../ui";
 import styles from "./AppShell.module.css";
@@ -38,6 +38,8 @@ interface AppShellProps {
   /** Where people choose their colours. */
   onOpenThemes?: (() => void) | undefined;
   onSignOut: () => void;
+  /** Lets a visitor of the demo look as somebody else. */
+  onSeeAs?: ((email: string) => void) | undefined;
   children: ReactNode;
 }
 
@@ -93,13 +95,14 @@ export function AppShell({
   onOpenAccount,
   onOpenThemes,
   onSignOut,
+  onSeeAs,
   children,
 }: AppShellProps) {
-  const [items, setItems] = useState(() => navigationFor(user.role));
+  const [items, setItems] = useState(() => navigationFor(user.role, user.look !== undefined));
   const [role, setRole] = useState(user.role);
   if (role !== user.role) {
     setRole(user.role);
-    setItems(navigationFor(user.role));
+    setItems(navigationFor(user.role, user.look !== undefined));
   }
   const going = useGoing(items);
   const wide = useWide();
@@ -168,13 +171,13 @@ export function AppShell({
                 </button>
               )}
             >
-              <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} />
+              <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} onSeeAs={onSeeAs} />
             </Menu>
           </div>
         ) : (
           <PhoneBar items={items} onGoTo={onGoTo} create={createItems}>
             {onShowShortcuts !== undefined && <MenuItem icon="keyboard" onSelect={onShowShortcuts}>Keyboard</MenuItem>}
-            <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} />
+            <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} onSeeAs={onSeeAs} />
           </PhoneBar>
         )}
         {side !== undefined && <aside aria-label="List" className={styles.side}>{side}</aside>}
@@ -238,14 +241,14 @@ function PhoneBar({ items, create, onGoTo, children }: {
 const initialsOf = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]?.toUpperCase()).join("");
 
 /** Who is signed in, and what they can change about that. */
-function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut }: Pick<AppShellProps, "user" | "onOpenAccount" | "onOpenThemes" | "onSignOut">) {
+function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut, onSeeAs }: Pick<AppShellProps, "user" | "onOpenAccount" | "onOpenThemes" | "onSignOut" | "onSeeAs">) {
   const choice = useThemeChoice();
   return (
     <>
       <div className={styles.identity}>
         <strong>{user.name}</strong>
         <span>{user.email}</span>
-        <span>{roleNames[user.role]}</span>
+        <span>{roleNames[user.look?.role ?? user.role]}</span>
       </div>
       <MenuGroup label="Theme">
         {themeChoices.map(({ value, label }) => (
@@ -254,8 +257,9 @@ function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut }: Pick<App
           </MenuChoice>
         ))}
       </MenuGroup>
-      {onOpenThemes !== undefined && <MenuItem onSelect={onOpenThemes}>Colour themes</MenuItem>}
-      <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>
+      {onSeeAs !== undefined && user.look === undefined && demoPeople.map(({ name, email }) => <MenuItem key={email} onSelect={() => { onSeeAs(email); }}>See as {name}</MenuItem>)}
+      {onOpenThemes !== undefined && user.look === undefined && <MenuItem onSelect={onOpenThemes}>Colour themes</MenuItem>}
+      {user.look === undefined && <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>}
       {!inDemo && <MenuItem onSelect={onSignOut}>Sign out</MenuItem>}
     </>
   );

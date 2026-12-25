@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/server"
@@ -131,6 +130,9 @@ func (s *Service) renewSession(tx pgx.Tx, r *http.Request) (token string, err er
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1 AND id <> $2", user.ID, user.SessionID); err != nil {
 		return "", fmt.Errorf("end other sessions: %w", err)
 	}
+	if err := endLooksOf(ctx, tx, user.ID); err != nil {
+		return "", err
+	}
 	return token, tokens.RevokeAllOf(ctx, tx, user.ID)
 }
 
@@ -141,19 +143,26 @@ func revokeSessions(ctx context.Context, tx pgx.Tx, userID string) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.sessions WHERE user_id = $1", userID); err != nil {
 		return fmt.Errorf("revoke sessions: %w", err)
 	}
+	if err := endLooksOf(ctx, tx, userID); err != nil {
+		return err
+	}
 	return tokens.RevokeAllOf(ctx, tx, userID)
 }
 
 // deleteSessions deletes the sessions that fit the condition. valid is how many of them
 // had not expired yet: only those end by it, the others are waiting for the cleanup.
 func deleteSessions(ctx context.Context, tx pgx.Tx, condition string, args ...any) (deleted, valid int, err error) {
+	var people []string
 	err = tx.QueryRow(ctx, fmt.Sprintf(`
-		WITH deleted AS (DELETE FROM plotgres.sessions s WHERE %s RETURNING %s AS valid)
-		SELECT count(*), count(*) FILTER (WHERE valid) FROM deleted`, condition, access.ValidSession), args...).Scan(&deleted, &valid)
+		WITH deleted AS (DELETE FROM plotgres.sessions s WHERE %s RETURNING s.user_id::text, %s AS valid)
+		SELECT count(*), count(*) FILTER (WHERE valid), coalesce(array_agg(DISTINCT user_id) FILTER (WHERE valid), '{}') FROM deleted`, condition, access.ValidSession), args...).Scan(&deleted, &valid, &people)
 	if err != nil {
 		return 0, 0, fmt.Errorf("end sessions: %w", err)
 	}
-	return deleted, valid, nil
+	if valid == 0 {
+		return deleted, valid, nil
+	}
+	return deleted, valid, endLooksOf(ctx, tx, people...)
 }
 
 // CheckOwnSession refuses a request whose session ended after it was accepted.
@@ -179,20 +188,27 @@ func checkSession(ctx context.Context, tx pgx.Tx, user server.User) error {
 // queueSession is checkSession in a batch, after a statement that locks the user. The function that it returns is
 // for after the batch.
 func queueSession(batch *pgx.Batch, user server.User) (check func() error) {
-	valid := false
+	if user.Look != nil { // Whoever only looks changes nothing. No route with a change lets them come so far.
+		return func() error { return server.ErrOnlyLooking }
+	}
+	valid, looks := false, false
 	if user.SessionID != "" { // A visitor with a public link has none, for example.
 		// Not by the token: it changes with the password, see renewSession.
 		batch.Queue(`
-			SELECT FROM plotgres.sessions s JOIN plotgres.users u ON u.id = s.user_id
+			SELECT EXISTS (SELECT FROM plotgres.looks l WHERE l.session_id = s.id AND `+access.ValidLook+`)
+			FROM plotgres.sessions s JOIN plotgres.users u ON u.id = s.user_id
 			WHERE s.id = $1 AND u.id = $2 AND u.active AND `+access.ValidSession, user.SessionID, user.ID).
-			Exec(func(tag pgconn.CommandTag) error {
-				valid = tag.RowsAffected() > 0
-				return nil
+			Query(func(rows pgx.Rows) error {
+				_, err := pgx.ForEachRow(rows, []any{&looks}, func() error { valid = true; return nil })
+				return err
 			})
 	}
 	return func() error {
-		if !valid {
+		switch {
+		case !valid:
 			return server.ErrSignInRequired
+		case looks: // It began after this request, in another tab. The request was not sent as that person.
+			return access.ErrLookChanged
 		}
 		return nil
 	}
@@ -203,7 +219,7 @@ func queueSession(batch *pgx.Batch, user server.User) (check func() error) {
 func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 	ctx := r.Context()
 	asked := server.CurrentUser(ctx)
-	user := server.User{SessionID: asked.SessionID, Scheduled: asked.Scheduled, Link: asked.Link, Token: asked.Token}
+	user := server.User{SessionID: asked.SessionID, Scheduled: asked.Scheduled, Link: asked.Link, Token: asked.Token, Look: asked.Look}
 	batch := &pgx.Batch{}
 	if asked.IsService() {
 		check := access.QueueToken(batch, asked)
@@ -217,7 +233,10 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 		user.ID, user.Name, user.Role = asked.ID, asked.Name, role
 		return server.WithCurrentUser(ctx, user)
 	}
-	batch.Queue("SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.ID).Query(func(rows pgx.Rows) error {
+	if asked.Look != nil { // First, as asAdministrator does.
+		batch.Queue("SELECT FROM plotgres.users WHERE id = $1 FOR SHARE", asked.Look.ByID)
+	}
+	batch.Queue("SELECT id, email, name, role FROM plotgres.users WHERE id = $1 AND active FOR SHARE", asked.AccessID()).Query(func(rows pgx.Rows) error {
 		_, err := pgx.ForEachRow(rows, []any{&user.ID, &user.Email, &user.Name, &user.Role}, func() error { return nil })
 		return err
 	})
@@ -231,6 +250,8 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 			_, err := role()
 			return err
 		}
+	case asked.Look != nil:
+		check = access.QueueLook(batch, asked)
 	case !asked.Scheduled:
 		check = queueSession(batch, asked)
 	}
@@ -241,10 +262,16 @@ func (s *Service) Recheck(tx pgx.Tx, r *http.Request) (context.Context, error) {
 		if asked.Token != nil {
 			return nil, server.ErrTokenRequired
 		}
+		if asked.Look != nil { // The administrator is still there.
+			return nil, access.ErrLookChanged
+		}
 		return nil, server.ErrSignInRequired
 	}
 	if err := check(); err != nil {
 		return nil, err
+	}
+	if user.Look != nil {
+		user.ID = server.Nobody
 	}
 	return server.WithCurrentUser(ctx, user)
 }
@@ -280,7 +307,8 @@ func (s *Service) asOneselfWithRole(r *http.Request, change func(tx pgx.Tx) erro
 	})
 }
 
-// Authenticate finds the user of the request's session.
+// Authenticate finds the user of the request's session. If that is an administrator who looks as somebody else, it is that person,
+// with server.User.Look.
 func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 	cookie, err := r.Cookie(s.cookieName())
 	if err != nil || cookie.Value == "" {
@@ -291,13 +319,20 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 	var (
 		user  server.User
 		stale bool
+		// These are null without a look.
+		lookID, asID, asEmail, asName *string
+		asRole                        *server.Role
+		endsAt                        *time.Time
 	)
 	err = s.db.QueryRow(ctx, `
-		SELECT u.id, u.email, u.name, u.role, s.id, s.last_seen_at < now() - $2::interval
+		SELECT u.id, u.email, u.name, u.role, s.id, s.last_seen_at < now() - $2::interval,
+			l.id, l.ends_at, person.id, person.email, person.name, person.role
 		FROM plotgres.sessions s
 		JOIN plotgres.users u ON u.id = s.user_id
+		LEFT JOIN plotgres.looks l ON l.session_id = s.id AND `+access.ValidLook+`
+		LEFT JOIN plotgres.users person ON person.id = l.user_id
 		WHERE s.token_hash = $1 AND u.active AND `+access.ValidSession, tokenHash, lastSeenPrecision).
-		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &user.SessionID, &stale)
+		Scan(&user.ID, &user.Email, &user.Name, &user.Role, &user.SessionID, &stale, &lookID, &endsAt, &asID, &asEmail, &asName, &asRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return server.User{}, server.ErrNotSignedIn
 	}
@@ -315,6 +350,10 @@ func (s *Service) Authenticate(r *http.Request) (server.User, error) {
 			// The session is valid, and the next request tries again.
 			s.warn(r, "session refresh failed", slog.Any("error", err))
 		}
+	}
+	if lookID != nil {
+		user.Look = &server.Look{ID: *lookID, ByID: user.ID, ByName: user.Name, UserID: *asID, EndsAt: *endsAt}
+		user.ID, user.Email, user.Name, user.Role = server.Nobody, *asEmail, *asName, *asRole
 	}
 	return user, nil
 }

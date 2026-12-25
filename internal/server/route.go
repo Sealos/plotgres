@@ -26,9 +26,12 @@ const (
 	// PublicLink routes are for visitors with a public link, or of an embed, which the handler
 	// checks. They never look at the session.
 	PublicLink
+	// Secret routes are for programs with a secret that is good for this route alone, which the handler checks. They never look
+	// at the session either.
+	Secret
 )
 
-func (a Access) valid() bool { return a >= Public && a <= PublicLink }
+func (a Access) valid() bool { return a >= Public && a <= Secret }
 
 // Route is the only way to expose a handler.
 type Route struct {
@@ -63,9 +66,18 @@ type Route struct {
 	// Form is for a program that sends a form in place of JSON. Unlike with FormFromAnySite, pages of other sites
 	// are refused as everywhere.
 	Form bool
-	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
+	// WhileLooking is for a route that also works while an administrator sees Plotgres as somebody else, see User.Look.
+	// It must change nothing, answer with no file to keep, and hide what is private to the user, see User.AccessID. All
+	// others are refused then.
+	WhileLooking bool
+	// EndsLooking is for the routes that end that. They work then too, and change nothing else than the session.
+	EndsLooking bool
+	// MaxBody replaces the limit for the body of a route without a session. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
+	// MaxTokenBody replaces the limit for the body of a route with Scopes. It counts once the token was checked. The handler
+	// has to limit how many such bodies are read at once.
+	MaxTokenBody int64
 }
 
 func (r Route) pattern() string { return strings.TrimSpace(r.Method + " " + r.Path) }
@@ -88,8 +100,16 @@ func (r Route) validate() error {
 		return fmt.Errorf("route %q has an unknown scope", r.pattern())
 	case r.ForApplications != nil && len(r.Scopes) == 0:
 		return fmt.Errorf("route %q is for tokens of applications, but accepts no tokens", r.pattern())
+	case r.MaxTokenBody > 0 && len(r.Scopes) == 0:
+		return fmt.Errorf("route %q has a limit for tokens, but accepts none", r.pattern())
 	case r.Form && (r.Access != Public || r.FormFromAnySite):
 		return fmt.Errorf("route %q takes the form of a program, so it must be public, and not for any site", r.pattern())
+	case r.WhileLooking && changesState(r.Method) && !r.OnlyReads && r.Method != "":
+		return fmt.Errorf("route %q works while somebody looks as another person, but it is not one that only reads", r.pattern())
+	case r.WhileLooking && (r.EndsLooking || len(r.Scopes) > 0 || r.Access == Administrator || r.Access == PublicLink || r.Access == Secret):
+		return fmt.Errorf("route %q cannot be for somebody who looks as another person", r.pattern())
+	case r.Access == PublicLink && changesState(r.Method) && !r.OnlyReads:
+		return fmt.Errorf("route %q never looks at the session, so it must only read", r.pattern())
 	case r.ErrorPage != nil && !r.FormFromAnySite:
 		return fmt.Errorf("route %q has a page for errors, but takes no form", r.pattern())
 	}
@@ -124,17 +144,17 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 			}
 			handler = requireType(mediaType, handler)
 		}
-		if route.Access == Public || route.Access == PublicLink {
+		if route.Access == Public || route.Access == PublicLink || route.Access == Secret {
 			handler = options.limitPublicBody(cmp.Or(route.MaxBody, maxPublicBodySize), handler)
 		}
 		if len(route.Scopes) > 0 {
 			mux.Handle(route.pattern(), options.authorizeToken(route, handler))
 			continue
 		}
-		mux.Handle(route.pattern(), options.authorize(route.Access, handler))
+		mux.Handle(route.pattern(), options.authorize(route, handler))
 	}
 	for _, route := range fallbacks {
-		mux.Handle(route.pattern(), options.authorize(route.Access, options.limitPublicBody(maxPublicBodySize, route.Handler)))
+		mux.Handle(route.pattern(), options.authorize(route, options.limitPublicBody(maxPublicBodySize, route.Handler)))
 	}
 	return mux, nil
 }

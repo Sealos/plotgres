@@ -27,15 +27,17 @@ type Network struct {
 	Dial func(ctx context.Context, host string, port uint16) (net.Conn, error)
 	// Roots are the trusted authorities. nil means those of the system.
 	Roots *x509.CertPool
+	// Plain also allows addresses without TLS. Only for those that whoever runs the server chose.
+	Plain bool
 }
 
-// NewClient returns a client that sends requests only with TLS, and only to addresses that
+// NewClient returns a client that sends requests only with TLS, unless the network is Plain, and only to addresses that
 // allowed accepts. A proxy from the environment would get around the policy for addresses,
 // so it uses none. A redirect could send a secret elsewhere, so it follows none.
 func NewClient(network Network, timeout time.Duration, allowed func(*url.URL) bool) *http.Client {
 	return &http.Client{
 		Timeout: timeout,
-		Transport: restricted{allowed, &http.Transport{
+		Transport: restricted{allowed, network.Plain, &http.Transport{
 			DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
 				host, service, err := net.SplitHostPort(address)
 				if err != nil {
@@ -60,13 +62,15 @@ func NewClient(network Network, timeout time.Duration, allowed func(*url.URL) bo
 
 type restricted struct {
 	allowed func(*url.URL) bool
+	plain   bool
 	next    *http.Transport
 }
 
 var errOtherAddress = errors.New("the address is not one that may get this request")
 
 func (t restricted) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Scheme != "https" || !t.allowed(r.URL) {
+	isEncrypted, isPlain := r.URL.Scheme == "https", r.URL.Scheme == "http"
+	if !isEncrypted && (!isPlain || !t.plain) || !t.allowed(r.URL) {
 		return nil, errOtherAddress
 	}
 	return t.next.RoundTrip(r)

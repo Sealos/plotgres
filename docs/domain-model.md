@@ -10,6 +10,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Theme** | The colours that a user sees: a ready one, or one of their own, made of three colours. |
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
+| **Look** | An administrator who sees Plotgres as somebody else, for a short time and without changing anything. It belongs to one session. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
 | **Group** | People who get the same. One that is **made in Plotgres** has the people that administrators put into it, and gives access levels on connections. One **at a provider** has the people that the provider names, and administrators, or the settings of the server, say what it gives: a role, and access levels. |
 | **Delivery** | A message to a person, to a channel of Slack or Microsoft Teams, or to a webhook, which is sent in the background. It has an **owner**: the person who gets it, or whose work it reports. |
@@ -33,6 +34,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Owner** of a question or a dashboard | Who decides whether others see it. At first its author. |
 | **Archive** | What was deleted and can be restored. Until then it counts as deleted. |
 | **Event** | What happened on a day or at a moment, shown as a line on charts over time. Its folder decides who sees it, and on which charts. |
+| **Event address** | Where a program sends events, with a secret. It is for one folder, and works as long as the person who made it may write there. |
 | **Event question** | A question whose rows are events. |
 | **Tag** | A word on questions and dashboards, across folders. |
 | **Card** | A question or a text block placed on a dashboard. |
@@ -45,7 +47,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Embed** | A dashboard that another site shows to its visitors, each with the filter values that the site signed for them. |
 | **Access token** | A secret with which a program uses the API. It belongs to a person, or is a **service token**, which belongs to the instance and is nobody. |
 | **Scope** | Something that an access token may be used for. |
-| **Source** of an import | An installation of Metabase or Redash from which something was imported. |
+| **Source** of an import | An installation of Metabase or Redash from which something was imported, or the name of a set of [files](files.md). |
+| **Managed** | Something that comes from files is managed by them: the next run makes it like its file again. |
 | **Execution** | One run of a query. The history is a list of executions. |
 | **Schedule** | When a job runs, and the user whose access it has: its **owner**. |
 | **Job** | Work that Plotgres does on a schedule: it runs a question to store its result, checks an alert, or sends a report. |
@@ -85,6 +88,9 @@ erDiagram
     FOLDER ||--o{ QUESTION : holds
     FOLDER ||--o{ DASHBOARD : holds
     FOLDER |o--o{ EVENT : holds
+    FOLDER |o--o{ EVENT_ADDRESS : "gets events by"
+    USER ||--o{ EVENT_ADDRESS : makes
+    EVENT_ADDRESS |o--o{ EVENT : sent
     QUESTION ||--o{ EVENT_QUESTION : "gives events by"
     SHARE_LINK }o--o{ EVENT : shows
     EMBED }o--o{ EVENT : shows
@@ -113,9 +119,10 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 
 | Table | Main columns |
 |---|---|
-| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at, groups_confirmed_at, ready_theme, own_theme_id (one of the two is in use: ready_theme is the default while own_theme_id is there) |
+| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), needs_invitation (a file made the account, and no administrator has invited the person yet), active, connect_by_email, last_sign_in_at, groups_confirmed_at, ready_theme, own_theme_id (one of the two is in use: ready_theme is the default while own_theme_id is there) |
 | `user_themes` | user_id, name, accent, ground, rail (colours like `#a8d1f7`), high_contrast. The colour themes that a person made, at most 20 |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at, password_only (whether it began with a password and nothing else) |
+| `looks` | session_id (null once that is gone), looker_id (the administrator), user_id (as whom), role (that of the person when it began), started_at, ends_at. At most one for each session. Whoever deletes a row records the end |
 | `second_factors` | user_id (at most one for each), id, secret (encrypted), last_period, failures, stopped_until |
 | `recovery_codes` | user_id, code_hash. Deleted when they are used |
 | `password_links` | user_id (one link each), token_hash, expires_at |
@@ -124,6 +131,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
 | `webhooks` | channel (`teams` or `webhook`) and name (unique together, case-insensitive), address_ciphertext, address_key_id, secret_ciphertext, secret_key_id (null for Teams), created_at, updated_at. Alerts, reports and deliveries refer to them by the name |
+| `sql_help_settings` | provider (`anthropic` or `chat_completions`), address, model, ciphertext and key_id (null without a key), updated_at. At most one row |
+| `sql_help_uses` | user_id, kind (`describe`, `explain` or `correct`), asked_at, sent_bytes, input_tokens, output_tokens (null if the model did not count). One row for each request to the model, without what was asked. Kept as long as the history |
 | `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at, groups_read_at, group_count, groups_problem, groups_ended_by_password. One for each user and issuer |
 | `group_mappings` | provider, group_name (unique together), role (or null), role_from_environment |
@@ -135,7 +144,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, allow_sql_help, source_version |
 | `connection_identity_keys` | connection_id, name, ciphertext, key_id. The key with which the database checks who runs a query, encrypted. At most one for each connection |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
@@ -175,8 +184,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
 | `choice_values` | list_id, position, value, label |
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
-| `import_sources` | product, instance (what the installation calls itself, or its address), address, last_imported_at |
-| `imported_items` | source_id, kind (`connection`, `question`, `dashboard`, `card` or `filter`), external_id, connection_id, question_id, dashboard_id, card_id or filter_id (null once it was deleted), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
+| `import_sources` | product, instance (what the installation calls itself, or its address; for files the name of the source), address, last_imported_at |
+| `imported_items` | source_id, kind (`connection`, `question`, `dashboard`, `card`, `filter`, and for files also `folder`, `event`, `group` or `user`), external_id, a reference for each kind, such as connection_id (null once it was deleted), path (of the file), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
+| `connection_secret_places` | connection_id, secret, place (`env` or `file`), name: where a file says that the server finds a secret. Never the secret |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `share_link_events`, `embed_events` | link_id or embed_id, event_id. Exactly the events that visitors see |
 | `embed_origins` | origin, position. The sites that may show public links and embeds |
@@ -184,11 +194,11 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `embed_filters` | embed_id, is_signed, name in the token, filter_id. Null for a filter that was deleted: the embed stops then |
 | `embed_keys` | name, ciphertext, key_id, created_by, last_used_at. What other sites sign with |
 | `api_tokens` | token_hash (null for an application), application_host (only of an application for which its person signed in), user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
-| `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run or schedule:write |
+| `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run, schedule:write, files:write, admin:read or admin:write |
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
 | `api_token_applications` | token_id, client_id, code_hash, code_expires_at, code_used_at, code_challenge, redirect_uri, access_hash, access_expires_at, family_hash, refresh_hash, previous_hash, refreshed_at. Only of applications |
 | `application_hosts` | host, position. Those whose applications people can connect by signing in |
-| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), embedded (of a visitor in another site: share_link_id is then that of the embed), private_to (the owner of a private question that was deleted) |
+| `executions` | user_id (null for a service token), token_id, token_name, share_link_id, connection_id, question_id, question_version (only of visitors and refreshes), kind, sql (not of these), status, sqlstate, row_count, duration_ms, started_at, last_seen_at, cancel_requested_at, scheduled, for_list, refreshed (by a dashboard that does so by itself), looked_as_id (the person as whom an administrator looked, who is then in user_id), embedded (of a visitor in another site: share_link_id is then that of the embed), private_to (the owner of a private question that was deleted) |
 | `schedules` | kind, owner_id, frequency (`interval`, `daily`, `weekly` or `monthly`), interval_minutes, time_of_day, weekdays, month_day, time_zone, next_run_at, due_at, losses, claimed_at, paused_at, paused_by_owner, suspended_at |
 | `schedule_runs` | schedule_id, owner_id, scheduled_for, status, claims, failures, started_at, ended_at, error |
 | `question_schedules` | schedule_id, question_id (one schedule each) |
@@ -288,6 +298,8 @@ The effective access level of a user on a connection is the grant if there is on
 | Let a question read a private one | only if it is private to the same person |
 | Add a private question to a dashboard | only if the dashboard is private to the same person |
 | List what is private to others | administrator |
+| See the library, dashboards and questions as an editor or a viewer, without what is private to them | administrator, with a session. Everything else is refused meanwhile |
+| See what the user of a connection may do too much | administrator |
 | Rename and merge tags | administrator |
 | Add a question to a dashboard | editor with `view` on the question's connection |
 | Add, change, map or delete a filter | editor with `view` on the connection of every card the filter is or becomes mapped to |
@@ -308,6 +320,9 @@ The effective access level of a user on a connection is the grant if there is on
 | Copy a dashboard | editor who may open it. The copy has the cards for whose questions they have `view`, and copies of the questions that they may edit |
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
+| Export files, or see what applying them would do | editor with a token for that, for what they can see and change |
+| Apply files with questions, dashboards, folders and events | editor with a token with files:write, also for what is public |
+| Apply files with connections, groups and people | administrator with a token with admin:write. It makes and changes no administrator |
 | Make service tokens, see and revoke all tokens | administrator |
 | Import from Metabase or Redash | administrator |
 | Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
@@ -326,6 +341,7 @@ Further rules:
 - A visitor of an embed is one of a public link, except that the token of another site is checked in place of the link: the key, the time, the embed, and a value for each signed filter. Only the filters that the embed opens can be set by them. A card on which a signed filter does not act is never shown to them.
 - A visitor gets the click of a card only if it sets filters that they see and can change, and nothing else.
 - A request through a public link can set only the dashboard's filters. Every other parameter keeps its default.
+- While an administrator looks as somebody else, their session has the role, the access and the email of that person, and nothing that is private to anybody. Only routes that say so work. It ends when the time is over, and when one of the two is not active, has another role than at the beginning, or signs out.
 - An access token has the access that its person has at that moment, or its own if it is a service token, and only for what its scopes name. An administrator has the role of an editor with a token, and the level `sql` on every connection. A token sees what is private only to its own person.
 - The token of a person who has no password, cannot use it, or had something from a group at a provider after the last sign-in (`users.groups_confirmed_at`) works only for `api_token_sign_in_days` after `users.last_sign_in_at`. With something from a group, it also works only for `group_session_hours` after that time. It pauses then, and works again after the next sign-in. This is computed and stored nowhere.
 - What a person allows an application is a token of theirs. It works only at the MCP server, and only while its host is in `application_hosts` or the environment. Until the application fetched it, it is in no list and does not count for the limit of tokens. A person can have 10 of these. If it never does, it is deleted when the next token is made.

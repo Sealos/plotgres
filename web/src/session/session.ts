@@ -12,6 +12,9 @@ export interface Session {
   ended: boolean;
   /** Fails if the session goes on. */
   signOut: () => Promise<void>;
+  /** Lets an administrator see Plotgres as somebody else. Everything on the screen goes away. */
+  beginLook: (userId: string) => Promise<void>;
+  endLook: () => Promise<void>;
   /** Shows everywhere what the server answered to a change of a user, if it is the signed-in one. */
   userChanged: (user: Account) => void;
 }

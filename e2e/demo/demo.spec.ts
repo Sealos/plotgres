@@ -858,3 +858,29 @@ test("it works in a browser that blocks storage", async ({ page }) => {
   await again;
   await expect(title(page, "Coffee and tea")).toBeVisible();
 });
+
+test("each person sees their own rows", async ({ page }) => {
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  await goTo(page, "Dashboards");
+  await page.getByRole("table", { name: "Dashboards" }).getByRole("link", { name: "My visits" }).click();
+  const visits = page.getByRole("region", { name: "My next visits", exact: true });
+  await expect(visits.getByText("Casa del Té")).toBeVisible();
+
+  const seeAs = async (name: string, own: string) => {
+    await page.getByRole("button", { name: "Account: Visitor" }).click();
+    await page.getByRole("menuitem", { name: `See as ${name}` }).click();
+    const bar = page.getByRole("region", { name: "Seeing as somebody else" });
+    await expect(bar).toContainText(`You see Plotgres as ${name}, viewer.`);
+    await page.getByRole("link", { name: "My visits" }).first().click();
+    await expect(visits.getByText(own)).toBeVisible();
+    await expect(visits.getByText("Casa del Té")).toBeHidden();
+    await bar.getByRole("button", { name: "Stop looking" }).click();
+    await expect(bar).toBeHidden();
+  };
+  await seeAs("Lena Brandt", "Rösterei am Hafen");
+  await seeAs("Marco Rossi", "Torrefazione Bassi");
+  // The visitor is an editor again, and not the administrator who looked for them.
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Users" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Create" })).toBeVisible();
+});

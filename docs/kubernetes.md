@@ -133,6 +133,7 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `settings.alertsPerUser` | `PLOTGRES_ALERTS_PER_USER` | 20 | Alerts that one person can have |
 | `settings.versionDays` | `PLOTGRES_VERSION_DAYS` | 365 | Days that an earlier version of a question or a dashboard is kept, from when it was replaced |
 | `settings.versionMaxCount` | `PLOTGRES_VERSION_MAX_COUNT` | 100 | Earlier versions of each question and each dashboard |
+| `settings.secretsDirectory` | `PLOTGRES_SECRETS_DIRECTORY` | none | Path in the container of a directory with secrets that [files with connections](files.md#secrets) can name, see `extraVolumes` |
 | `settings.reportsPerUser` | `PLOTGRES_REPORTS_PER_USER` | 20 | Scheduled reports that one person can have |
 | `settings.mapTilesUrl` | `PLOTGRES_MAP_TILES_URL` | none | Server for the pictures [below maps](configuration.md#maps), for example `https://tiles.example.com/{z}/{x}/{y}.png` |
 | `settings.mapAttribution` | `PLOTGRES_MAP_ATTRIBUTION` | none | Who made these pictures. Needed with the setting above |
@@ -211,6 +212,15 @@ Each setting of Plotgres has a value. Those you leave empty are not passed on, s
 | `webhooks.addressesFile` | `PLOTGRES_WEBHOOKS_FILE` | none | Path of a file with the list, in place of the two above |
 | `webhooks.signingSecrets` or `webhooks.signingSecretsSecret` | `PLOTGRES_WEBHOOK_SECRETS` | required with webhooks | What signs the messages, with the same names |
 | `webhooks.signingSecretsFile` | `PLOTGRES_WEBHOOK_SECRETS_FILE` | none | Path of a file with the secrets, in place of the two above |
+| `sqlHelp.provider` | `PLOTGRES_SQL_HELP_PROVIDER` | none | `anthropic` or `chat_completions`, for [help with SQL](configuration.md#help-with-sql) from a language model |
+| `sqlHelp.url` | `PLOTGRES_SQL_HELP_URL` | `https://api.anthropic.com` for `anthropic` | Address of the model. Required with `chat_completions` |
+| `sqlHelp.model` | `PLOTGRES_SQL_HELP_MODEL` | required with a provider | Name of the model |
+| `sqlHelp.key` or `sqlHelp.keySecret` | `PLOTGRES_SQL_HELP_KEY` | none | Key for the model |
+| `sqlHelp.keyFile` | `PLOTGRES_SQL_HELP_KEY_FILE` | none | Path of a file with the key, in place of the two above |
+| `sqlHelp.perUser` | `PLOTGRES_SQL_HELP_PER_USER` | 30 | Requests that one person can send in an hour |
+| `sqlHelp.total` | `PLOTGRES_SQL_HELP_TOTAL` | 1000 | Requests that all people can send in a day |
+| `sqlHelp.maxKilobytes` | `PLOTGRES_SQL_HELP_MAX_KILOBYTES` | 40 | Size of one request |
+| `sqlHelp.timeoutSeconds` | `PLOTGRES_SQL_HELP_TIMEOUT_SECONDS` | 120 | Seconds that an answer can take |
 
 [values.yaml](../charts/plotgres/values.yaml) explains every other value: image, resources, scheduling, security, service and so on. A misspelled value is an error.
 
@@ -290,6 +300,7 @@ Without `networkPolicy.egress`, Plotgres can connect to everything. If you set i
 | The server of an [SSH tunnel](security.md#ssh-tunnels), in place of the database behind it | 22, or the one that you enter |
 | The hosts of [applications that people connect by signing in](public-api.md#connect-by-signing-in), such as `claude.ai` | 443, or the one after the host |
 | Metabase or Redash, during [an import](import.md) | That of its address |
+| The model for the [help with SQL](configuration.md#help-with-sql) | That of its address: 443 for Anthropic |
 | [Email](#email), [Slack, Microsoft Teams and webhooks](#slack), and [sign-in providers](#sign-in-providers) | See there |
 
 ### Secrets

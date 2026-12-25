@@ -52,6 +52,8 @@ func TestChartHasEverySetting(t *testing.T) {
 func settingNames(t *testing.T) []string {
 	t.Helper()
 	names := map[string]bool{}
+	// These are for the commands that talk to a server, and the last one begins the names that files choose.
+	notOfTheServer := []string{"PLOTGRES_URL", "PLOTGRES_TOKEN", "PLOTGRES_TOKEN_FILE", "PLOTGRES_SECRET_"}
 	for _, getenv := range []func(string) string{env(nil), func(string) string { return "" }} {
 		_, _ = Load(func(name string) string {
 			names[name] = true
@@ -81,6 +83,9 @@ func settingNames(t *testing.T) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	for _, name := range notOfTheServer {
+		delete(names, name)
 	}
 	return slices.Sorted(maps.Keys(names))
 }

@@ -39,9 +39,9 @@ func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keeper v
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/dashboards", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodGet, Path: "/api/dashboards", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/dashboards", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
-		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
+		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/versions", Access: server.Editor, Handler: http.HandlerFunc(s.listVersions)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/versions/{version}/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restoreVersion)},

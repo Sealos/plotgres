@@ -6,7 +6,7 @@ import { toApiError } from "../api/failures";
 import type { ChartEvent, ChartEvents } from "../charts/events";
 import { useSession } from "../session/session";
 import { drawnEventsPath, eventQuestionsPath, type EventList, type EventQuestion, type FoundEvents } from "./types";
-import { describeArchived } from "./words";
+import { describeArchived, describeLeftOut } from "./words";
 
 /** What one question gave, and what there is to say about it. */
 interface Found {
@@ -82,7 +82,7 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
         return;
       }
       const notes = [
-        ...(list.more ? [`Only the latest ${list.events.length.toLocaleString("en")} events are shown.`] : []),
+        ...describeLeftOut(list),
         ...(list.more_questions ? [`Only the events of the first ${String(list.questions.length)} questions are shown.`] : []),
         ...describeArchived(list.archived_questions),
       ];

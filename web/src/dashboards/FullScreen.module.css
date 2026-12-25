@@ -1,6 +1,6 @@
 /* The quiet ground of a dashboard, up to the edges. */
 .screen {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--look-bar));
   padding: var(--space-4);
   background: var(--color-sunken);
 }

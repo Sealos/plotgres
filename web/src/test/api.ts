@@ -38,6 +38,8 @@ export const testSession = (changes: Partial<Session> = {}): Session => ({
   renewals: 0,
   ended: false,
   signOut: () => Promise.resolve(),
+  beginLook: () => Promise.resolve(),
+  endLook: () => Promise.resolve(),
   userChanged: () => undefined,
   ...changes,
 });

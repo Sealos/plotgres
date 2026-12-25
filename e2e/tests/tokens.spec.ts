@@ -235,6 +235,69 @@ function runExample(command: string, args: readonly string[], cwd: string, env: 
   });
 }
 
+test.describe("files", () => {
+  test.use({ role: "administrator" });
+
+  // What the command `plotgres apply` sends. cmd/plotgres/api_files_integration_test.go has the command itself.
+  test("make a dashboard that says where it comes from", async ({ page, library }) => {
+    await library.send("PUT", "/api/api-settings", { enabled: true, mcp: false });
+    const connection = await library.connection({ default_access: "sql" });
+    const name = unique("Files");
+    await page.goto("/account");
+    const section = page.getByRole("region", { name: "Access tokens" });
+    await section.getByRole("button", { name: "New token" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await dialog.getByLabel("Apply files with questions and dashboards").check();
+    await dialog.getByLabel("Apply files with connections, groups and people").check();
+    await dialog.getByRole("textbox", { name: "Your password in Plotgres" }).fill(accounts.administrator.password);
+    await screenshot(page, "files-token");
+    await dialog.getByRole("button", { name: "Create token" }).click();
+    const secret = await secretIn(page, name);
+    await dialog.getByRole("button", { name: "Done" }).click();
+
+    const [revenue, sales, team] = [unique("Revenue by month"), unique("Sales"), unique("Sales team")];
+    const files = [
+      { path: "plotgres.yaml", content: `kind: plotgres\nformat: 1\nsource: ${name.toLowerCase().replace(" ", "-")}\nrepository: https://git.example.org/analytics\n` },
+      { path: "groups/sales.yaml", content: `kind: group\nid: sales\nname: ${team}\nmembers: []\n` },
+      { path: "questions/revenue.yaml", content: `kind: question\nid: revenue\nname: ${revenue}\nconnection: ${connection.name}\nsql: |\n  select month, sum(revenue) as revenue\n  from monthly_sales\n  group by month\n  order by month\n  limit 12\nvisualization:\n  type: bar\n  x_column: month\n  series:\n    - column: revenue\n      label: Revenue\n` },
+      { path: "dashboards/sales.yaml", content: `kind: dashboard\nid: sales\nname: ${sales}\ncards:\n  - {id: revenue, question: revenue, x: 0, y: 0, width: 12, height: 5}\n` },
+    ];
+    const pipeline = await program(page, secret);
+    const looked = await (await pipeline.post("/api/files/apply", { data: { files } })).json() as { plan: string; applied: boolean; changes: { action: string }[] };
+    expect(looked).toMatchObject({ applied: false, changes: [{ action: "create" }, { action: "create" }, { action: "create" }] });
+    const applied = await (await pipeline.post("/api/files/apply", { data: { files, plan: looked.plan } })).json() as { applied: boolean };
+    expect(applied.applied).toBe(true);
+
+    // The dashboard works, and whoever wants to change it reads that this does not last.
+    await page.goto("/dashboards");
+    await page.getByRole("link", { name: sales }).first().click();
+    await expect(page.getByText("From files")).toBeVisible();
+    await expect(page.getByText("Loading")).toHaveCount(0);
+    await screenshot(page, "files-dashboard");
+    await page.goto(`${new URL(page.url()).pathname}/edit`);
+    const note = page.getByRole("note");
+    await expect(note).toContainText("Change dashboards/sales.yaml of");
+    await expectAccessible(page, async () => { await expect(note).toBeVisible(); });
+    await screenshot(page, "files-dashboard-edit");
+
+    await page.goto("/questions");
+    await page.getByRole("link", { name: revenue }).first().click();
+    await expect(note).toContainText("Change questions/revenue.yaml of");
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    await expectAccessible(page, async () => { await expect(note).toBeVisible(); });
+    await screenshot(page, "files-question");
+
+    await page.goto("/users/groups");
+    await page.getByRole("link", { name: team }).click();
+    await expect(note).toContainText("This group comes from files.");
+    await screenshot(page, "files-group");
+    await page.goto("/activity");
+    await page.getByRole("tab", { name: "Audit log" }).click();
+    await expect(page.getByText("Applied files").first()).toBeVisible();
+  });
+});
+
 test.describe("an application that knows only the address", () => {
   test("is connected by signing in, and ends when it is revoked", async ({ page, library, browser, sessionOf, browserErrors }) => {
     browserErrors.expect(/status of 401/);

@@ -2,14 +2,16 @@ import { readFile } from "node:fs/promises";
 
 import type { BrowserContextOptions, Page } from "@playwright/test";
 
-import { url } from "../environment.ts";
-import { expect, test } from "../fixtures.ts";
+import { accounts, url } from "../environment.ts";
+import { expect, signedOut, signIn, test } from "../fixtures.ts";
 import { chart, type CardOptions, type Library, unique } from "../library.ts";
 import { squeezed } from "../pdf.ts";
 import { allText, pageOf, savedPdf, timesPrinted, watchPrinting } from "../printing.ts";
 
-const choosePrint = async (page: Page) => {
-  await page.getByRole("button", { name: "More for this dashboard" }).click();
+const choosePrint = async (page: Page, menu = "More for this dashboard") => {
+  await page.getByRole("button", { name: menu }).click();
+  // A menu that just opened still gets its place.
+  await expect(page.getByRole("menuitem").first()).toBeFocused();
   await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
 };
 
@@ -337,8 +339,7 @@ test.describe("as a viewer", () => {
     await watchPrinting(page);
     await page.goto(`/questions/${table.id}`);
     await expect(page.getByRole("gridcell", { name: "Customer 0101" })).toBeVisible();
-    await page.getByRole("button", { name: "More for this question" }).click();
-    await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
+    await choosePrint(page, "More for this question");
     await expect.poll(() => timesPrinted(page)).toBe(1);
     const pages = await savedPdf(page);
     expect(pages.length).toBeGreaterThan(3);
@@ -453,6 +454,7 @@ test.describe("as an editor", () => {
     const statuses = [await first.innerText(), await table.getByRole("row").nth(2).getByRole("gridcell").first().innerText()];
     await first.click();
     await table.getByRole("button", { name: "Go deeper" }).click();
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
     await page.getByRole("menuitem", { name: "Show the rows behind it" }).click();
     const rows = page.getByRole("dialog", { name: /^The rows behind / });
     await expect(rows.getByRole("gridcell").first()).toBeVisible();
@@ -463,4 +465,25 @@ test.describe("as an editor", () => {
     expect(text.indexOf(squeezed(statuses[0] ?? ""))).toBeGreaterThan(0);
     expect(text.indexOf(squeezed(statuses[0] ?? ""))).toBeLessThan(text.indexOf(squeezed(statuses[1] ?? "")));
   });
+});
+
+test("whoever sees Plotgres as somebody else gets the page with the bar, and no sheet", async ({ browser, library }) => {
+  const question = await library.question(await library.connection(), "select 48210 as revenue", { name: unique("Revenue") });
+  const dashboard = await library.dashboard([{ question, title: "Revenue" }]);
+  const person = await library.user("viewer");
+  // A session of its own, because a look is a state of a session.
+  await using context = await browser.newContext({ baseURL: url, storageState: signedOut, locale: "en-US", timezoneId: "UTC" });
+  await signIn(context.request, accounts.administrator);
+  expect((await context.request.post("/api/look", { data: { user_id: person.id } })).status()).toBe(201);
+  const page = await context.newPage();
+  await page.goto(`/dashboards/${dashboard.id}`);
+  await expect(page.getByText("48,210")).toBeVisible();
+  await page.getByRole("button", { name: "More for this dashboard" }).click();
+  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await expect(page.getByRole("menuitem", { name: "Print or save as PDF" })).toBeHidden();
+  await page.keyboard.press("Escape");
+  const text = allText(await savedPdf(page));
+  expect(text).toContain(squeezed(`As ${person.name}`));
+  expect(text).toContain("48,210");
+  expect(await page.evaluate(() => document.querySelector("[data-sheet-of-paper]") === null)).toBe(true);
 });

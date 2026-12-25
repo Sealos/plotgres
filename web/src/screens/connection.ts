@@ -37,6 +37,8 @@ export interface ConnectionValues {
   forbidStoredResults: boolean;
   forbidPublicLinks: boolean;
   forbidValueSuggestions: boolean;
+  /** Whether the schema may go to the model that helps with SQL. */
+  allowSqlHelp: boolean;
   /** Accepts a database user that can take over the database server. */
   allowServerPrograms: boolean;
 }
@@ -133,6 +135,7 @@ export const newConnection: ConnectionValues = {
   forbidStoredResults: false,
   forbidPublicLinks: false,
   forbidValueSuggestions: false,
+  allowSqlHelp: false,
   allowServerPrograms: false,
 };
 
@@ -174,6 +177,7 @@ export function toConnectionInput(values: ConnectionValues, before: ConnectionVa
     ...(values.firstWeekday === before.firstWeekday ? {} : { first_weekday: values.firstWeekday }),
     ...(values.forbidPublicLinks === before.forbidPublicLinks ? {} : { forbid_public_links: values.forbidPublicLinks }),
     ...(values.forbidValueSuggestions === before.forbidValueSuggestions ? {} : { forbid_value_suggestions: values.forbidValueSuggestions }),
+    ...(values.allowSqlHelp === before.allowSqlHelp ? {} : { allow_sql_help: values.allowSqlHelp }),
     ...(values.allowServerPrograms === before.allowServerPrograms ? {} : { allow_server_programs: values.allowServerPrograms }),
   };
 }
@@ -209,6 +213,7 @@ export function toConnectionValues(connection: ConnectionDetails): ConnectionVal
     forbidStoredResults: connection.forbid_stored_results ?? false,
     forbidPublicLinks: connection.forbid_public_links ?? false,
     forbidValueSuggestions: connection.forbid_value_suggestions ?? false,
+    allowSqlHelp: connection.allow_sql_help ?? false,
     allowServerPrograms: connection.allow_server_programs ?? false,
   };
 }

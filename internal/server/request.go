@@ -74,9 +74,9 @@ func requireType(expected string, next http.Handler) http.Handler {
 // request, a dashboard with 100 cards, has about 2,000.
 const maxTokens = 20_000
 
-func tooManyTokens(body []byte) bool {
+func tooManyTokens(body []byte, most int) bool {
 	decoder := jsontext.NewDecoder(bytes.NewBuffer(body), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
-	for range maxTokens {
+	for range most {
 		if _, err := decoder.ReadToken(); err != nil {
 			return false // It is the end, or decoding reports the error.
 		}
@@ -125,11 +125,17 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 // request and returns false. Unknown fields are errors, so that a misspelled
 // one is not silently ignored.
 func ReadJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	return ReadLargeJSON(w, r, maxTokens, target)
+}
+
+// ReadLargeJSON is ReadJSON for a body that can have more names, values and brackets, see maxTokens. The handler limits how many
+// such bodies are read at once.
+func ReadLargeJSON(w http.ResponseWriter, r *http.Request, tokens int, target any) bool {
 	body, ok := readBody(w, r)
 	if !ok {
 		return false
 	}
-	if tooManyTokens(body) {
+	if tooManyTokens(body, tokens) {
 		writeBodyTooLarge(w, r)
 		return false
 	}

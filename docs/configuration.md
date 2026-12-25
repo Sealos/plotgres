@@ -26,6 +26,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
 | `PLOTGRES_VERSION_DAYS` | 365 | Days that an [earlier version](daily-use.md#earlier-versions) of a question or a dashboard is kept, from when it was replaced |
 | `PLOTGRES_VERSION_MAX_COUNT` | 100 | Earlier versions of each question and each dashboard. A lower number deletes the oldest ones when it is saved next |
+| `PLOTGRES_SECRETS_DIRECTORY` | none | Full path of a directory with secrets that [files with connections](files.md#secrets) can name |
 | `PLOTGRES_RESULT_MAX_MEGABYTES` | 10 | Size of one [stored result](#stored-results), as it is stored, so compressed |
 | `PLOTGRES_RESULT_TOTAL_MEGABYTES` | 1000 | Size of all stored results together. The oldest are deleted first |
 | `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |
@@ -64,6 +65,15 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_WEBHOOKS_FILE` | none | Path of a file that contains the list. Set this or the variable above, not both |
 | `PLOTGRES_WEBHOOK_SECRETS` | required with webhooks | What signs the messages, for each name in the list: `Stock=whsec_…` |
 | `PLOTGRES_WEBHOOK_SECRETS_FILE` | none | Path of a file that contains the secrets. Set this or the variable above, not both |
+| `PLOTGRES_SQL_HELP_PROVIDER` | none | Turns on the [help with SQL](#help-with-sql) of a language model: `anthropic`, or `chat_completions` for most other services and for a server of your own |
+| `PLOTGRES_SQL_HELP_URL` | `https://api.anthropic.com` for `anthropic` | Address of the model: what comes before `/chat/completions`, or before `/v1/messages`. Required with `chat_completions` |
+| `PLOTGRES_SQL_HELP_MODEL` | required with a provider | The name that the provider gives the model |
+| `PLOTGRES_SQL_HELP_KEY` | none | Key for the model. Required with `anthropic` |
+| `PLOTGRES_SQL_HELP_KEY_FILE` | none | Path of a file that contains the key. Set this or the variable above, not both |
+| `PLOTGRES_SQL_HELP_PER_USER` | 30 | How many requests one person can send to the model within an hour |
+| `PLOTGRES_SQL_HELP_TOTAL` | 1000 | How many requests all people together can send within a day |
+| `PLOTGRES_SQL_HELP_MAX_KILOBYTES` | 40 | Size of one request, from 1 to 1000. The schema of a large database is cut to it |
+| `PLOTGRES_SQL_HELP_TIMEOUT_SECONDS` | 120 | How long an answer can take, from 1 to 900 |
 | `PLOTGRES_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ### Sign-in providers
@@ -262,7 +272,7 @@ The address must not have a path. Plotgres cannot run below a path such as `http
 
 ## Allowed hosts
 
-Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) that administrators enter have to follow it.
+Without `PLOTGRES_ALLOWED_HOSTS`, administrators can connect every database that Plotgres can reach. With it, only those that the setting lists: exact host names, addresses, and networks such as `10.0.0.0/8`. A listed name is trusted whatever address it leads to. The setting is about the databases that administrators enter, and about the address of an [import](import.md), not about the servers in `DATABASE_URL` and `PLOTGRES_SMTP_HOST`, which only you can choose, not about [sign-in providers](sign-in.md), and not about [Slack](#slack) and [Microsoft Teams](#microsoft-teams), whose hosts are fixed. The [webhooks](#webhooks) and the address of a [model](#help-with-sql) that administrators enter have to follow it.
 
 Two kinds of addresses are special:
 
@@ -372,6 +382,37 @@ Add the address under **Settings**. Plotgres then makes a signing secret and sho
 - **A comma inside an address** has to be written as `%2C` in the variable.
 - **To change a signing secret**, choose **Change** beside the name. The earlier one ends at once.
 - **Everyone who can make an alert or a report** can choose from the names.
+
+## Help with SQL
+
+A language model can [help people who write SQL](daily-use.md#help-with-sql): it proposes SQL for what they describe, and explains or corrects theirs. It is off, and nothing is sent, until two decisions were made:
+
+1. **Which model.** Set it with environment variables, or let an administrator do it under **Settings**.
+2. **Which databases.** An administrator allows it for each connection, under **More rules** in its settings. [What is sent](security.md#help-with-sql-leaves-plotgres) is the names, types, keys and comments of its tables, never rows.
+
+A service of Anthropic:
+
+```yaml
+      PLOTGRES_SQL_HELP_PROVIDER: anthropic
+      PLOTGRES_SQL_HELP_MODEL: claude-opus-5-6
+      PLOTGRES_SQL_HELP_KEY: ${PLOTGRES_SQL_HELP_KEY:?}
+```
+
+A model on a server of your own, so that nothing leaves your network. Programs such as Ollama, vLLM and llama.cpp have this interface, and so do most services:
+
+```yaml
+      PLOTGRES_SQL_HELP_PROVIDER: chat_completions
+      PLOTGRES_SQL_HELP_URL: http://models.internal:11434/v1
+      PLOTGRES_SQL_HELP_MODEL: qwen3-coder:30b
+```
+
+Then press **Ask the model for one word** under **Settings**. It sends nothing of any database. The test waits for at most 50 seconds, so a model that has to be loaded first can need a second one.
+
+- **The environment variables win.** While they are set, the page shows them without the key, and nothing can be changed there. A key that an administrator enters is stored encrypted with [the encryption key](security.md#the-encryption-key). Another address needs the key again.
+- **An address without HTTPS** works only in the environment variables, where its host also counts as an [allowed host](#allowed-hosts). Use it only in a network that you trust: the key and the schema are not encrypted on the way. An address that an administrator enters needs HTTPS with a valid certificate, and follows the allowed hosts. Redirects are not followed, and a proxy for outgoing requests is not supported.
+- **The size** has to fit the model. 40 kB are about 10,000 to 15,000 tokens. Some programs for models of your own read less unless you tell them, and leave the rest out without an error. Ollama has the setting `num_ctx` for that.
+- **The costs** are between you and the provider. The limits count requests, also those that failed or were stopped, in all instances together. **Settings** shows how many there were in the last 30 days, or as long as [the history](#history-and-audit-log) is kept, and how many tokens the model counted.
+- **A slow model**: a reverse proxy does not end the wait, because Plotgres sends a sign of life every 10 seconds.
 
 ## Trusted proxies
 

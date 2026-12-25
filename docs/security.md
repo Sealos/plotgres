@@ -8,7 +8,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 | Between | Plotgres makes sure that |
 |---|---|
-| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else, [inside of another site](#dashboards-inside-of-other-sites) only what that site signed for them, and with an [access token](#access-tokens) what it is for |
+| Someone without an account and Plotgres | they see nothing but the sign-in, and guessing passwords is slow. With a [public link](#public-links), if you allow them, they see that dashboard and nothing else, [inside of another site](#dashboards-inside-of-other-sites) only what that site signed for them, and with an [access token](#access-tokens) what it is for. With the secret of an [address for events](#addresses-for-events), they add events to one folder and see nothing |
 | Another website and the browser of your people | it cannot act in their name |
 | A person and a connection | they do only what their role and [access level](getting-started.md#roles-and-access-levels) allow. It is checked again for every request, and while a query runs |
 | Plotgres and your databases | queries run in read-only transactions with limits, and the role cannot read the data of Plotgres itself |
@@ -16,7 +16,7 @@ Plotgres stands between people and your databases. These are the borders that it
 
 It does not protect against these. Plan for them:
 
-- **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, and connect to every host that [you allow](configuration.md#allowed-hosts).
+- **Administrators of Plotgres.** They can use every connection, read every query in the history, see what is in the personal folders of others, see [as somebody else](#see-plotgres-as-somebody-else) the rows that row-level security shows to that person, and connect to every host that [you allow](configuration.md#allowed-hosts).
 - **Whoever controls the server of Plotgres, or has both its database and the key.** They can read the passwords and keys of your databases.
 - **People with the level SQL, against each other.** Everyone who writes SQL on a connection uses the same database role. They can see the queries of the others on this connection while they run, with the values in them, in `pg_stat_activity`. They can also stop them with `pg_cancel_backend` and `pg_terminate_backend`. For people who must not see each other's work, make separate connections with separate roles.
 - **People with the level SQL, where you use [row-level security](#tell-the-database-who-runs-a-query).** They can pretend to be someone else, unless you let the database [check who asks](#let-the-database-check-it). Also then, a question that somebody wrote can pass the rows of whoever opens it on to its author.
@@ -36,7 +36,7 @@ openssl rand -base64 32
 
 **Make a backup of the key, and keep it apart from the backups of the database.** Someone who has both can read the passwords. Someone who has only one cannot.
 
-- The key also protects what [connects Slack](configuration.md#slack), if an administrator entered that in Plotgres, and the [keys of other sites](embedding.md).
+- The key also protects what [connects Slack](configuration.md#slack) and the key for the [help with SQL](configuration.md#help-with-sql), if an administrator entered them in Plotgres, and the [keys of other sites](embedding.md).
 - It also protects the addresses for [Microsoft Teams](configuration.md#microsoft-teams) and [webhooks](configuration.md#webhooks), and their signing secrets.
 - It also protects the [second factors](#a-second-factor) of people. If you replace it, keep the old one as a previous key until everyone has signed in with a code from the app again. Without it, they need a recovery code or a reset.
 - It also protects the keys with which a database [checks who runs a query](#let-the-database-check-it).
@@ -58,6 +58,7 @@ On Kubernetes, the guides for [the chart](kubernetes.md#replace-the-encryption-k
    |---|---|
    | Passwords, client keys and SSH keys of connections, and the keys with which a database [checks who runs a query](#let-the-database-check-it) | Open each connection and save it. The database needs no new SQL |
    | Slack, and the addresses for Microsoft Teams and webhooks, if they were entered in Plotgres | Save Slack under **Settings**. For each address, choose **Change** and **Save** |
+   | The key for the help with SQL, if it was entered in Plotgres | Save it under **Settings** |
    | [Second factors](#a-second-factor) | Each person signs in with a code from the app. Nobody can do it for them, and a recovery code does not count |
    | [Pasted lists](daily-use.md#pasted-lists) | Nothing: the server does it when it starts with the new key. If several servers run, those that have only the old key cannot read the lists until they are replaced too, and say so. **Do not paste anything again because of that** |
    | [Keys of other sites](embedding.md) | They stay with the old key, so [replace them](embedding.md#stop-it): make a new one, give it to the site, and delete the old one |
@@ -78,6 +79,7 @@ If you still have the old key, add it to the list again, and everything works as
 | Passwords, client keys and SSH keys of connections | Plotgres cannot connect, so questions, schedules and alerts there fail | Enter them again |
 | The key with which a database [checks who runs a query](#let-the-database-check-it) | Queries on this connection fail | Write the SQL again, let the owner of the database run it, and save |
 | Slack, and the addresses and signing secrets for Microsoft Teams and webhooks | Alerts and reports do not arrive there | Enter them again |
+| The key for the help with SQL | The help says that an administrator has to enter it again | Enter it again |
 | Second factors | Codes from the app do not work, also for administrators | Use a recovery code and set it up again, or have it reset |
 | Keys of other sites | Dashboards there show **This cannot be shown** | Make new keys, and give them to the sites |
 | Pasted lists | Questions that use them fail | Replace each list by pasting it again. A private one only its owner can |
@@ -101,6 +103,7 @@ Whoever has the old key and a copy of the database, such as a backup, can read e
 - **Client keys**: make new ones with new certificates, and let the databases refuse the old ones.
 - **SSH keys**: make new ones, and remove the old public keys from the SSH servers.
 - **Keys with which a database checks who runs a query**: write the SQL again, let the owner run it, and save. It takes the old key away.
+- **The key for the [help with SQL](configuration.md#help-with-sql)**, if it was entered in Plotgres: make a new one, and revoke the old one at the provider.
 - **The token or the webhook of Slack**, if it was entered in Plotgres: make a new one, and revoke the old one in Slack.
 - **Addresses and signing secrets** for Microsoft Teams and webhooks, if they were entered in Plotgres: make new ones, and turn off the old ones there.
 - **Second factors**: everybody sets up theirs again. Do not wait for the others, but reset theirs.
@@ -121,6 +124,7 @@ SELECT key_id, string_agg(name, ', ') AS connections FROM (
   UNION ALL SELECT convert_from(substring(secret FOR 16), 'UTF8'), '(second factor of ' || email || CASE WHEN active THEN '' ELSE ', deactivated' END || ')'
     FROM plotgres.second_factors JOIN plotgres.users ON users.id = user_id
   UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
+  UNION ALL SELECT key_id, '(help with SQL)' FROM plotgres.sql_help_settings WHERE key_id IS NOT NULL
   UNION ALL SELECT key_id, '(key of the site ' || name || ')' FROM plotgres.embed_keys
   UNION ALL SELECT l.key_id, '(list ' || l.name || CASE WHEN is_private THEN ', private to ' || email ELSE '' END || ')'
     FROM plotgres.lists l JOIN plotgres.users u ON u.id = owner_id
@@ -128,7 +132,7 @@ SELECT key_id, string_agg(name, ', ') AS connections FROM (
 ) AS encrypted GROUP BY key_id;
 ```
 
-If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks.
+If environment variables set up Slack since then, the earlier settings are still stored: `DELETE FROM plotgres.slack_channels; DELETE FROM plotgres.slack_workspace;` removes them. The same is true for addresses: `DELETE FROM plotgres.webhooks WHERE channel = 'teams';` removes those for Teams, and `'webhook'` those for webhooks. `DELETE FROM plotgres.sql_help_settings;` removes the model for the help with SQL.
 
 What Plotgres stored of your data is not in the list. It makes [stored results](#stored-results) again. The values in the history of alerts can only be read with the key of their time. A report that was waiting to be sent at that moment can be lost.
 
@@ -232,6 +236,18 @@ What Plotgres does:
 
 [ADR 40](adr/0040-signed-embedding.md) has the reasons.
 
+### Addresses for events
+
+Editors can make [addresses to which programs send events](daily-use.md#events), such as a release. Each has a secret of 260 random bits, of which the database has only a hash.
+
+- **With the secret, somebody can add events to one folder and change those that it sent.** They read nothing, and get the same answer for whatever is wrong. If you see events that nobody sent, withdraw the address and let it delete what it sent.
+- **It can stand at the end of the address**, for programs that cannot send a header. Plotgres never logs it. **Your reverse proxy probably logs whole addresses**, and so do some programs that send. Leave the path out of the log for `/api/incoming-events/`, or replace what comes after it. [Behind a reverse proxy](reverse-proxy.md#leave-secrets-out-of-the-log) shows how. If you cannot, let programs use the header `Authorization`, and make sure that the proxy does not log that one.
+- The address stops when its person is deactivated or is no editor any more. It does not pause when somebody only stops to sign in, so deactivate people who leave.
+- There are limits for each address and for each place from which requests come. For the second, Plotgres has to know [which proxies to trust](configuration.md#trusted-proxies).
+- People outside see such an event only if somebody chose it, and not any more once the program changes it.
+
+[ADR 56](adr/0056-events-from-programs.md) has the reasons.
+
 ### Access tokens
 
 With an [access token](public-api.md), a program reads data without signing in. There are none until an administrator allows them, or `PLOTGRES_API_TOKENS` does. Before you do:
@@ -251,6 +267,7 @@ What Plotgres does:
 - **A token cannot publish.** It cannot change a dashboard with a public link, with a report or that [another site shows](#dashboards-inside-of-other-sites), a question on it, or one with an alert, unless the report or alert is of its person and tells only them. Its own alerts tell only its person. So a program that was misled, such as an AI application, does not send your data out in this way. See [what it builds](public-api.md#what-it-builds).
 - It can overwrite the shared questions and dashboards that its person can edit, and write data into texts that others read. It takes away nothing that others depend on. The log has the `token_id` of each change.
 - With the scope `schedule:write`, it makes schedules and alerts that go on when the token has ended. They end with the access of their person.
+- **Tokens for [files](files.md#what-the-token-may-do) are the exception.** With `files:write`, a token changes what is public. With `admin:write`, it changes connections, groups and people, and so who can see which data. Only an administrator can make that one, for the command `plotgres apply` alone, and it ends with their role. It makes no administrators, ends no accounts, and changes no settings. A person whom a file adds cannot get a password until an administrator who is signed in invites them. A file cannot have a secret in it. It names a variable that begins with `PLOTGRES_SECRET_`, or a file in one directory, so that it cannot send another secret of the server to a host of its choice.
 - Service tokens are no users. They have only the access that you name, and nothing from groups.
 - The history has every query with the name of the token. The audit log has every token that was made or revoked, with what it could do, and the token of everything that was done with one.
 
@@ -270,6 +287,21 @@ People can [connect an application by signing in](public-api.md#connect-by-signi
 - Plotgres opens only `https://` addresses at the hosts of the list, only for people who are signed in, and only if the name leads to an address of the internet. These hosts need not be in `PLOTGRES_ALLOWED_HOSTS`.
 
 [ADR 23](adr/0023-public-api.md), [ADR 27](adr/0027-building-with-tokens.md) and [ADR 34](adr/0034-sign-in-for-applications.md) have the reasons.
+
+### Help with SQL leaves Plotgres
+
+With the [help with SQL](daily-use.md#help-with-sql), Plotgres sends something to a language model. It is off until somebody sets up a model, and an administrator allows it for a connection.
+
+- **What is sent**: what the person writes, the SQL in their editor, and the names, types, keys and comments of the tables that the connection can read. Of an error, its code and its place. The person can read all of it before.
+- **What is not sent**: rows, results, values of parameters, the values that a type or a `CHECK` lists, the text of an error, the content of pasted lists, sizes of tables, and who asks. The server takes nothing else from the page.
+- **The names of pasted lists** are replaced if the SQL or the text has them as `{{list:name}}`, everywhere in both. Without that, Plotgres cannot know that a word is the name of a list, so a name that somebody only mentions is sent as they typed it. The same goes for a list that is called like a table, a column or a word of SQL, and for a name directly beside other letters, as in Japanese or Chinese text without spaces.
+- **Whatever somebody types can go out**: names, values in their SQL, and what they write about people. The preview shows it.
+- **Names and comments of tables can tell something too**. If that must not leave your network, use a model on a server of your own, or do not allow it for that connection. A comment is cut after 300 characters. [What the role cannot read](#hide-a-table-or-a-column) is not sent.
+- **What the provider does with it** is between you and the provider: how long it is kept, and whether it is used for training.
+- **A comment in the database can give the model orders**, and so can a comment in SQL. Plotgres tells the model to ignore them, but that is no protection. What protects is that an answer is only text: the worst is a wrong or harmful proposal, which somebody reads, takes and runs. Then it has the rights and limits of that person and of [the role of the connection](#a-read-only-role-for-your-data), as any SQL. Links and pictures in an answer are shown as text, and characters that nobody can see are removed, unless the SQL in the editor has them already.
+- **What is recorded**: who asked when, for what kind of help, and how much was sent. Never what was asked or answered, neither in the database nor in the log. The audit log has changes of the settings and of what a connection allows. SQL that somebody runs is in the history, as always.
+
+[ADR 54](adr/0054-help-with-sql.md) has the reasons.
 
 ## A read-only role for your data
 
@@ -339,7 +371,17 @@ SELECT has_column_privilege('plotgres_reader', 'customers', 'email', 'SELECT');
 
 ### Check what the role can do
 
-This query lists what the role may do besides reading, itself or through another role. It only reads the system catalogs, so it changes nothing, even if the role can do too much. Run it as an administrator, in the same database:
+**Plotgres does this for a connection that you saved.** Open the connection, then **Database user**. It says in words what the role may do besides reading, where each right comes from, and the SQL that takes it away. That depends on where the right is from:
+
+| The right comes from | What helps |
+|---|---|
+| The role itself | Take it from the role |
+| A group that the role belongs to | Take the role out of the group, or take the right from the group. Taking it from the role alone changes nothing |
+| `PUBLIC` | Take it from everybody, and give it to the roles that need it before. [See below](#what-everybody-may-do) |
+
+Plotgres never runs this SQL. Read it, and give it to whoever administers the database. The page says which role can run it. Then press **Look again**. It also works for a connection that Plotgres refuses. It reads only the system catalogs, and cannot know what a function does.
+
+To check a role before you enter it, use the query below. This query lists what the role may do besides reading, itself or through another role. It only reads the system catalogs, so it changes nothing, even if the role can do too much. Run it as an administrator, in the same database:
 
 ```sql
 WITH role AS (
@@ -536,7 +578,7 @@ What it does not cover:
 - **Estimates.** With `EXPLAIN`, somebody can find out whether a frequent value exists in rows that they do not see. All row-level security in PostgreSQL is like that.
 - Views and functions that have the rights of the owner of a table, who is exempt from its policies. From PostgreSQL 15 on, create such views with `security_invoker`.
 
-Schedules, alerts, reports, stored results, public links, dashboards on other sites and service tokens stay impossible on such a connection, because they have no person to name. Personal access tokens and AI applications act as their person.
+Schedules, alerts, reports, stored results, public links, dashboards on other sites and service tokens stay impossible on such a connection, because they have no person to name, or would show the rows of one person to others. [ADR 53](adr/0053-jobs-as-their-owner.md) compares the ways. If a report should have the same rows for everybody, make another connection to this database: with a role whose policies show just these rows, and without telling the database who asks. Personal access tokens and AI applications act as their person.
 
 [ADR 44](adr/0044-firm-row-level-security.md) has what was tried, and the reasons.
 
@@ -591,6 +633,19 @@ Administrators decide who is in [these groups](getting-started.md#groups), and o
 
 **An exception for one person does not limit what a group gives.** If you choose None for somebody who is in a group with SQL on this connection, they still have SQL. The page of the person says which group it is.
 
+### See Plotgres as somebody else
+
+An administrator can see the library, dashboards and questions as another person does: open the user, then **See as this user**. [Getting started](getting-started.md#see-what-somebody-sees) shows it. The database gets the email of that person, so [row-level security](#tell-the-database-who-runs-a-query) shows their rows.
+
+- **It only looks.** The server refuses everything else, also what the page does not offer: changes, exports, messages, access tokens, links and signing in as somebody else. It does so for all tabs of this browser. The page also offers no printing and no pictures of charts. The browser can still print the page as it is, with the bar at the top.
+- **What is private to the person is not shown**: nothing from their personal folder, and none of their private [lists](#pasted-lists) and [events](daily-use.md#events). The page does not say whether there are some.
+- It ends after 15 minutes, and at once if one of the two signs out in any browser, gets another role or is deactivated. A query that runs then is stopped.
+- The audit log has the beginning and the end, with both names. The history of queries has the administrator, and as whom they looked.
+- It is not possible as another administrator, and not with an access token or an AI application.
+- **The person is not told.** If your company has rules about this, tell your people that it is possible.
+
+**So administrators of Plotgres can read the rows of everybody.** They could before, by giving somebody else's email to a user. Choose them accordingly, and look at the audit log. [ADR 52](adr/0052-see-as-somebody-else.md) has the reasons.
+
 ### Links by email
 
 With email, everyone can ask for a link for a forgotten password at the sign-in.
@@ -643,11 +698,11 @@ Every editor can change and delete every dashboard that is not private. With the
 
 ## What is recorded
 
-Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. Neither is the short look at one column with which the SQL editor [suggests values](daily-use.md#values-while-you-write). People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run. A badge there marks the queries that read a [list of values](daily-use.md#lists-to-choose-from) for a filter or a parameter. People do not find those among their own.
+Plotgres records each query: who ran it, when, the SQL and the outcome, but not the result or the values of parameters. Queries of schedules are there too, with the owner of the schedule. A stored result that is shown is not, because no query runs. Neither is the short look at one column with which the SQL editor [suggests values](daily-use.md#values-while-you-write). People who write SQL find their own queries in the editor. Administrators see those of everybody under **Activity**, and can cancel the ones that run. A query that an administrator ran while they saw Plotgres as somebody else is one of the administrator, with the name of that person beside it. A badge there marks the queries that read a [list of values](daily-use.md#lists-to-choose-from) for a filter or a parameter. People do not find those among their own.
 
 The values of the filters of a dashboard are in the address of the page. Plotgres does not log addresses with their values, but browsers keep them, and your reverse proxy probably logs them. See [Daily use](daily-use.md#filters-of-a-dashboard).
 
-The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, the settings for Slack and the API, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
+The audit log, also under **Activity**, says who signed in or failed to, who set up or lost a second factor, who asked for a new password, who saw Plotgres [as somebody else](#see-plotgres-as-somebody-else), who changed users, connections, access, groups and who is in them, schedules, alerts, reports, public links, dashboards in other sites and their keys, access tokens, addresses for events, the settings for Slack, the API and the help with SQL, and the addresses for Microsoft Teams and webhooks, who started an export or deleted something, and who shared a private question or dashboard, made one private or gave it to another owner, with the time and the address. Of a changed connection it names the fields that changed, with the old and the new value only for the default access, and for whether public links, suggested values, help with SQL and a user that can control the server are allowed. It never has a password. An administrator of PostgreSQL can change it, so copy it elsewhere if you need proof against them.
 
 These are not in the audit log: a new or changed question or dashboard, unless the dashboard is public or in another site, or the question gives a card or the list of a filter on one, a new event, or a changed one that no visitor can see, and a query that someone cancelled. The history shows that a query was cancelled, and the server log says by whom.
 
@@ -666,6 +721,7 @@ Old entries of both are deleted. [How long they are kept](configuration.md#histo
 - **HTTPS** stays on. If [`PLOTGRES_PUBLIC_URL`](configuration.md#the-public-address) starts with `https://`, browsers are told to open this host only with HTTPS for a year.
 - **Messages to Slack** go only to Slack's own hosts, over TLS with a checked certificate and without following redirects. Values in them cannot mention anyone or make links. Whoever is in the channel can read them, also without an account in Plotgres.
 - **Messages to Microsoft Teams and webhooks** go only to the addresses that administrators enter, over TLS with a checked certificate and without following redirects. They follow the same [rules for addresses](configuration.md#allowed-hosts) as connections, checked at each request against what the name leads to then. An error never says what a receiver answered, only its status, so an address cannot be used to read something inside your network. Messages to webhooks are [signed](webhooks.md#check-the-signature).
+- **[Help with SQL](#help-with-sql-leaves-plotgres)** goes only to the address that whoever runs Plotgres or an administrator chose, without following redirects. An address that an administrator enters needs HTTPS and follows the allowed hosts. If it fails, people see the status and the kind of error, such as `not_found_error`, and nothing else of the answer.
 - **An import** from [Metabase or Redash](import.md) is only for administrators. It follows the [allowed hosts](configuration.md#allowed-hosts) and no redirects, reads and changes nothing there, and never stores the key. What it brings is private at first, and a new connection has no password and is only for administrators.
 - **The container** runs as an unprivileged user, has no shell, and works with a read-only file system.
 

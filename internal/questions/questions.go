@@ -198,9 +198,9 @@ func (s *Service) Compiler() *Compiler { return s.compiler }
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return append(s.builderRoutes(), []server.Route{
-		{Method: http.MethodGet, Path: "/api/questions", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodGet, Path: "/api/questions", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/questions", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
-		{Method: http.MethodGet, Path: "/api/questions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
+		{Method: http.MethodGet, Path: "/api/questions/{id}", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}/versions", Access: server.Editor, Handler: http.HandlerFunc(s.listVersions)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/versions/{version}/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restoreVersion)},

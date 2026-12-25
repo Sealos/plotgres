@@ -38,7 +38,7 @@ export function QuestionsPage() {
   const { folders } = useFolders();
   const [search, setSearch] = useListSearch();
   const { act, dialogs } = useItemActions();
-  const can = (kind: QuestionKind) => connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
+  const can = (kind: QuestionKind) => user.look === undefined && connections?.connections.some(({ access }) => canEdit(kind, access)) === true;
   // Who may write SQL may also build.
   const canCreate = can("builder");
 

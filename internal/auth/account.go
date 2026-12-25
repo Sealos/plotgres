@@ -23,23 +23,29 @@ type accountBody struct {
 }
 
 func accountOf(user server.User) accountBody {
-	return accountBody{user.ID, user.Email, user.Name, user.Role}
+	return accountBody{user.AccessID(), user.Email, user.Name, user.Role}
 }
 
 // ownAccount is what people get about themselves, with the colours that they chose.
 type ownAccount struct {
 	accountBody
 	Theme themes.Chosen `json:"theme"`
+	// Look is there while an administrator sees Plotgres as this user.
+	Look *lookBody `json:"look,omitempty"`
 }
 
 func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
-	user := accountOf(server.CurrentUser(r.Context()))
-	theme, err := themes.ChosenBy(r.Context(), s.db, user.ID)
+	current := server.CurrentUser(r.Context())
+	user, chooser := accountOf(current), current.ID
+	if current.Look != nil { // The colours stay as they are.
+		chooser = current.Look.ByID
+	}
+	theme, err := themes.ChosenBy(r.Context(), s.db, chooser)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme})
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, lookOf(current)})
 }
 
 // updateAccount changes only the name. The email is what people sign in with, so
@@ -80,7 +86,7 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.info(r, "account updated", slog.String("user_id", user.ID))
-	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme})
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, nil})
 }
 
 type sessionBody struct {

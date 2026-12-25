@@ -59,6 +59,7 @@ type lateScene struct {
 	second     *pgx.Conn // to the metadata
 	mail       *testsmtp.Server
 	slack      *testslack.Server
+	model      *testslack.Server
 }
 
 // ask is a request that needs only what exists already.
@@ -270,6 +271,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/public/cards/{key}/run":        {not: "A link takes the place of the session: see TestVisitorsStopWithTheLink."},
 	"POST /api/public/filters/{name}/choices": {not: "The same: see TestVisitorsSeeListsOnlyIfTheMakerAllowsIt."},
 
+	"POST /api/look":     {make: func(l *lateScene, _ *person) request { return request{"/api/look", object{"user_id": l.other.id}} }},
+	"DELETE /api/look":   {not: "It ends what lets somebody see more than before. Whoever lost their role has no look any more."},
 	"PATCH /api/account": {make: ask("/api/account", object{"name": "Changed"})},
 	"PUT /api/account/password": {password: true, make: func(l *lateScene, who *person) request {
 		const password = "a long enough password"
@@ -363,6 +366,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/connections/{id}/builder/choices":   {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/run":       {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/sql-help":          {make: withHelp("")},
+	"POST /api/connections/{id}/sql-help/preview":  {make: withHelp("/preview")},
 	"POST /api/connections/{id}/column-values":     {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
 	"POST /api/connections/{id}/builder/json-keys": {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 
@@ -453,6 +458,19 @@ var lateRequests = map[string]lateRequest{
 	}},
 	"DELETE /api/events/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/events/" + l.admin.event("Release", library.Top), nil}
+	}},
+	"POST /api/incoming-events":          {not: "Nobody is signed in there. TestLateEventsAreNotTaken is about it."},
+	"POST /api/incoming-events/{secret}": {not: "Nobody is signed in there. TestLateEventsAreNotTaken is about it."},
+	"POST /api/event-addresses": {make: func(*lateScene, *person) request {
+		return request{"/api/event-addresses", object{"name": rand.Text()}}
+	}},
+	"POST /api/event-addresses/{id}/secret": {make: func(_ *lateScene, who *person) request {
+		id, _ := who.eventAddress(rand.Text(), library.Top)
+		return request{"/api/event-addresses/" + id + "/secret", object{}}
+	}},
+	"DELETE /api/event-addresses/{id}": {make: func(_ *lateScene, who *person) request {
+		id, _ := who.eventAddress(rand.Text(), library.Top)
+		return request{"/api/event-addresses/" + id, nil}
 	}},
 	"POST /api/event-questions": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
 		return request{"/api/event-questions", object{"question_id": l.question(l.connection, releases), "time_column": "day", "name_column": "name"}}
@@ -578,6 +596,9 @@ var lateRequests = map[string]lateRequest{
 	"PUT /api/slack":            {make: withSlack("", viaToken("default_channel", "#other"))},
 	"DELETE /api/slack":         {make: withSlack("", nil)},
 	"POST /api/slack/test":      {make: withSlack("/test", object{})},
+	"PUT /api/sql-help":         {make: withModel("", aModel("model", "another"))},
+	"DELETE /api/sql-help":      {make: withModel("", nil)},
+	"POST /api/sql-help/test":   {make: withModel("/test", object{})},
 	"POST /api/webhooks":        {make: func(*lateScene, *person) request { return request{"/api/webhooks", hook("Late " + rand.Text())} }},
 	"PUT /api/webhooks/{id}":    {make: onWebhook(object{"new_signing_secret": true})},
 	"DELETE /api/webhooks/{id}": {make: onWebhook(nil)},
@@ -654,8 +675,14 @@ var lateRequests = map[string]lateRequest{
 	"PATCH /api/v1/dashboards/{id}: its cards": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
 		return request{"/api/v1/dashboards/" + l.dashboard()["id"].(string), object{"version": 1, "add_cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}
 	}},
-	"POST /api/v1/folders":                  {make: func(*lateScene, *person) request { return request{"/api/v1/folders", object{"name": rand.Text()}} }},
-	"POST /api/v1/library/move":             {private: true, make: onItem("/api/v1/library/move", object{"folder_id": library.Top})},
+	"POST /api/v1/folders":      {make: func(*lateScene, *person) request { return request{"/api/v1/folders", object{"name": rand.Text()}} }},
+	"POST /api/v1/library/move": {private: true, make: onItem("/api/v1/library/move", object{"folder_id": library.Top})},
+	"POST /api/files/export":    {not: "It changes nothing, and reads everything in one transaction after it checked the person again."},
+	"POST /api/files/apply": {make: func(l *lateScene, _ *person) request {
+		files := []object{{"path": "plotgres.yaml", "content": "kind: plotgres\nformat: 1\nsource: files\n"}, {"path": "a.yaml", "content": "kind: folder\nid: a\nname: " + rand.Text() + "\n"}}
+		plan := l.person("Looks", server.RoleEditor).issue("Looks", "files:write").send("POST", "/api/files/apply", object{"files": files}).want(http.StatusOK).decode()["plan"]
+		return request{"/api/files/apply", object{"files": files, "plan": plan}}
+	}},
 	"POST /api/mcp: a new question":         {tool: true, needs: access.SQL, more: []loss{{name: "lower role", sql: demote, statuses: []int{http.StatusForbidden}}}, make: onTool("create_question", object{"name": "New", "folder_id": "personal", "sql": "SELECT 1"})},
 	"POST /api/mcp: a change of a question": {tool: true, private: true, needs: access.SQL, more: []loss{{name: "lower role", sql: demote, statuses: []int{http.StatusForbidden}}}, make: onTool("change_question", object{"version": 1, "name": "New"})},
 	"POST /api/mcp: a new dashboard": {tool: true, private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
@@ -718,6 +745,9 @@ func (request lateRequest) losses(p policy, isForTokens bool) []loss {
 			loss{name: "signed out", sql: "DELETE FROM plotgres.sessions WHERE user_id = $1", statuses: []int{http.StatusUnauthorized}},
 			loss{name: "expired", sql: expire, statuses: []int{http.StatusUnauthorized}},
 			loss{name: "not used", sql: neglect, statuses: []int{http.StatusUnauthorized}})
+	}
+	if p.role == server.Administrator {
+		all = append(all, loss{name: "looks as somebody else", sql: beginLook, statuses: []int{http.StatusConflict}})
 	}
 	if p.role != server.SignedIn {
 		all = append(all, loss{name: "lower role", sql: demote, statuses: []int{refused}})
@@ -792,6 +822,7 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	}
 	l := &lateScene{api: newAPI(t, changes...), mail: mail, slack: slack}
 	l.useSlack(slack)
+	l.model = l.useModel()
 	l.useWebhooks(slack)
 	l.createItems()
 	l.allowLinks()
@@ -804,8 +835,10 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	return l
 }
 
-// messages is how many were sent, by email and to Slack.
-func (l *lateScene) messages() int { return len(l.mail.Messages()) + len(l.slack.Requests()) }
+// messages is how many were sent, by email, to Slack and to a language model.
+func (l *lateScene) messages() int {
+	return len(l.mail.Messages()) + len(l.slack.Requests()) + len(l.model.Requests())
+}
 
 // sender returns someone who may send a request.
 func (l *lateScene) sender(late lateRequest, p policy, isForTokens bool, end loss) *person {
@@ -823,7 +856,7 @@ func (l *lateScene) sender(late lateRequest, p policy, isForTokens bool, end los
 		if !isForTokens {
 			return who
 		}
-		token := who.issue("Program", allScopes...)
+		token := who.issue("Program", append([]string{"files:write"}, allScopes...)...)
 		// Otherwise the first request notes the use of the token, which is a change.
 		l.exec("UPDATE plotgres.api_tokens SET last_used_at = now() + interval '1 day' WHERE id = $1", token.id)
 		token.id = who.id
@@ -976,7 +1009,8 @@ func (a *api) everything(conn *pgx.Conn, except ...string) string {
 	for i, table := range tables {
 		hashes[i] = "(SELECT '" + table + ":' || md5(coalesce(string_agg(i::text, ',' ORDER BY i::text), '')) FROM plotgres." + table + " i)"
 	}
-	return scan[string](a.t, conn, "SELECT concat_ws(' ', "+strings.Join(hashes, ", ")+")")
+	// There are more tables than a function can have arguments.
+	return scan[string](a.t, conn, "SELECT "+strings.Join(hashes, " || ' ' || "))
 }
 
 // A higher role in the meantime does no harm.

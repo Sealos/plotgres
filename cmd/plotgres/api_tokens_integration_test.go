@@ -68,7 +68,7 @@ type tokenPolicy struct {
 }
 
 // forPeople are the routes that a service token cannot use, because what they make belongs to a person.
-var forPeople = []string{"POST /api/v1/questions", "POST /api/v1/dashboards", "PUT /api/v1/questions/{id}/schedule", "POST /api/v1/questions/{id}/alerts"}
+var forPeople = []string{"POST /api/v1/questions", "POST /api/v1/dashboards", "PUT /api/v1/questions/{id}/schedule", "POST /api/v1/questions/{id}/alerts", "POST /api/files/export", "POST /api/files/apply"}
 
 func anyScope() []string { return allScopes }
 
@@ -98,6 +98,9 @@ var tokenPolicies = map[string]tokenPolicy{
 	"GET /api/v1/executions":                           {anyScope(), policy{server.SignedIn, "", 200, at("/api/v1/executions", nil)}},
 	"POST /api/v1/executions/{id}/cancel":              {anyScope(), policy{server.SignedIn, "", 404, at("/api/v1/executions/{execution}/cancel", nil)}},
 	"GET /api/v1/openapi.json":                         {anyScope(), policy{server.SignedIn, "", 200, at("/api/v1/openapi.json", nil)}},
+	// These are for the commands of the program. What the scopes allow is in TestWhatTokensMayDoWithFiles.
+	"POST /api/files/export": {[]string{"library:read", "files:write", "admin:read", "admin:write"}, policy{server.Editor, "", 200, at("/api/files/export", object{"source": "files"})}},
+	"POST /api/files/apply":  {[]string{"library:read", "files:write", "admin:read", "admin:write"}, policy{server.Editor, "", 200, at("/api/files/apply", object{"files": []object{{"path": "plotgres.yaml", "content": "kind: plotgres\nformat: 1\nsource: files\n"}}})}},
 	// Each tool has a scope of its own, see TestToolsNeedTheirScope.
 	"POST /api/mcp": {anyScope(), policy{server.SignedIn, "", 200, at("/api/mcp", object{"jsonrpc": "2.0", "id": 1, "method": "ping"})}},
 }

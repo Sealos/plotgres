@@ -789,6 +789,7 @@ var compressedChanges = []string{
 	"POST /api/event-questions/{id}/run",
 	"POST /api/public/cards/{key}/run", "POST /api/public/filters/{name}/choices",
 	"POST /api/embed/cards/{key}/run", "POST /api/embed/filters/{name}/choices",
+	"POST /api/files/export",
 	"POST /api/v1/connections/{id}/run", "POST /api/v1/questions/{id}/run", "POST /api/v1/dashboards/{id}/cards/{card_id}/run",
 }
 
@@ -800,7 +801,7 @@ var secretRoutes = []string{
 	"POST /api/password-link", "POST /api/password-link/check", "POST /api/users", "PUT /api/users/{id}/password", "POST /api/users/{id}/password-link", "POST /api/users/{id}/invitation",
 	"POST /api/account/tokens", "POST /api/tokens", "POST /api/oauth/check", "POST /api/oauth/agree", "POST /api/oauth/token", "POST /api/mcp",
 	"POST /api/dashboards/{id}/share-links", "POST /api/embedding/keys", "PUT /api/embedding", "PUT /api/dashboards/{id}/embed",
-	"POST /api/webhooks", "PUT /api/webhooks/{id}", "POST /api/webhooks/test", "PUT /api/slack",
+	"POST /api/webhooks", "PUT /api/webhooks/{id}", "POST /api/webhooks/test", "PUT /api/slack", "PUT /api/sql-help",
 	"POST /api/connections", "PUT /api/connections/{id}", "POST /api/connections/test", "POST /api/connections/{id}/test", "POST /api/connections/ssh-host-key",
 	"POST /api/imports/preview", "POST /api/imports",
 }

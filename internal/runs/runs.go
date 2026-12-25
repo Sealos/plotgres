@@ -84,12 +84,12 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/run", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder(behindRows), s.stream)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/builder/export", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.adHocBuilder(0), s.exportFile)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/preview", Access: server.Editor, OnlyReads: true, Handler: s.handler(s.preview, s.stream)},
-		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.question, s.stream)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/run", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: s.handler(s.question, s.stream)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/export", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.question, s.exportFile)},
-		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, OnlyReads: true, Handler: s.handler(s.card, s.stream)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/cards/{card_id}/run", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: s.handler(s.card, s.stream)},
 
-		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, OnlyReads: true, Handler: http.HandlerFunc(s.listOfQuestion)},
-		{Method: http.MethodPost, Path: "/api/dashboards/{id}/filters/{filter_id}/choices", Access: server.SignedIn, OnlyReads: true, Handler: http.HandlerFunc(s.listOfDashboard)},
+		{Method: http.MethodPost, Path: "/api/questions/{id}/parameters/{name}/choices", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: http.HandlerFunc(s.listOfQuestion)},
+		{Method: http.MethodPost, Path: "/api/dashboards/{id}/filters/{filter_id}/choices", Access: server.SignedIn, OnlyReads: true, WhileLooking: true, Handler: http.HandlerFunc(s.listOfDashboard)},
 		{Method: http.MethodPost, Path: "/api/choices", Access: server.Editor, OnlyReads: true, Handler: http.HandlerFunc(s.listOfDraft)},
 
 		{Method: http.MethodGet, Path: "/api/executions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwn)},

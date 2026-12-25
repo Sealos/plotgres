@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -92,6 +93,11 @@ type Config struct {
 	Sharing Sharing
 	// API is about access tokens and the MCP server.
 	API API
+	// SecretsDirectory has the files that files with connections can name, or is empty. See internal/files.
+	SecretsDirectory string
+	// SQLHelp is nil if the environment does not set it.
+	SQLHelp       *SQLHelp
+	SQLHelpLimits SQLHelpLimits
 	// Maps is about what is below the places of a map.
 	Maps Maps
 }
@@ -125,11 +131,12 @@ type SMTP struct {
 func Load(getenv func(string) string) (Config, error) {
 	var (
 		cfg  Config
-		errs [31]error
+		errs [33]error
 	)
 	cfg.DatabaseURL, errs[0] = databaseURL(getenv)
 	cfg.EncryptionKey, errs[1] = encryptionKey(getenv)
 	cfg.ListenAddress, errs[2] = ListenAddress(getenv)
+	cfg.SecretsDirectory, errs[31] = secretsDirectory(getenv)
 	cfg.TrustedProxies, errs[3] = trustedProxies(getenv)
 	cfg.LogLevel, errs[4] = logLevel(getenv)
 	cfg.PublicOrigin, errs[5] = publicOrigin(getenv)
@@ -160,6 +167,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.DatabaseConnections, errs[28] = databaseConnections(getenv)
 	cfg.VersionDays, errs[29] = positiveNumber(getenv, "PLOTGRES_VERSION_DAYS", 365, maxDays)
 	cfg.VersionCount, errs[30] = positiveNumber(getenv, "PLOTGRES_VERSION_MAX_COUNT", 100, math.MaxInt32)
+	cfg.SQLHelp, cfg.SQLHelpLimits, errs[32] = sqlHelp(getenv)
 
 	if err := errors.Join(errs[:]...); err != nil {
 		return Config{}, err
@@ -182,6 +190,14 @@ func ListenAddress(getenv func(string) string) (string, error) {
 		return "", fmt.Errorf("PLOTGRES_LISTEN_ADDRESS must have a port from 1 to 65535, got %q", port)
 	}
 	return address, nil
+}
+
+func secretsDirectory(getenv func(string) string) (string, error) {
+	directory := getenv("PLOTGRES_SECRETS_DIRECTORY")
+	if directory != "" && !filepath.IsAbs(directory) {
+		return "", errors.New("PLOTGRES_SECRETS_DIRECTORY must be the full path of a directory, which begins with /")
+	}
+	return directory, nil
 }
 
 func databaseURL(getenv func(string) string) (Secret, error) {

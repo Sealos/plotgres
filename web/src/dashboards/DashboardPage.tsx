@@ -18,6 +18,7 @@ import { rememberShown } from "../charts/shown";
 import type { FilterChange } from "../deeper/CardClicks";
 import { useChartEvents } from "../events/useChartEvents";
 import { EventNotes } from "../events/WithEvents";
+import { useManagedPlace } from "../files/FromFiles";
 import { listsOfDashboard } from "../lists/load";
 import { DashboardSheet } from "../print/Sheet";
 import { usePrinting } from "../print/usePrinting";
@@ -159,7 +160,9 @@ function OpenDashboard({
   const [comparing, setComparing] = useState<boolean>();
   const refresh = useRef<HTMLButtonElement>(null);
   const canEdit = user.role !== "viewer";
+  const isLooking = user.look !== undefined;
   const sharing = useResource<DashboardSharing>(canEdit ? dashboardLinksPath(dashboard.id) : undefined);
+  const managed = useManagedPlace("dashboard", dashboard.id);
   const { act, dialogs } = useItemActions(() => {
     resource.reload();
     sharing.reload(); // A private dashboard has no public links.
@@ -285,7 +288,8 @@ function OpenDashboard({
   const printing = usePrinting({
     // Also a card whose run has not begun, and events that the charts wait for.
     pending: () => jobs.filter(({ key }) => (runs.get(key)?.refreshing ?? true)).length + (resource.loading ? 1 : 0) + (chartEvents?.loading === true ? 1 : 0),
-    sheet: editing || dashboard.cards.length === 0 ? undefined : () => (
+    // Nothing leaves Plotgres in the name of somebody else, as with exports. The browser prints the page then, with the bar.
+    sheet: editing || isLooking || dashboard.cards.length === 0 ? undefined : () => (
       <EventsContext value={chartEvents}>
         <DashboardSheet
           title={dashboard.name}
@@ -385,6 +389,7 @@ function OpenDashboard({
         compact
         status={
           <span className={styles.updated}>
+            {managed !== undefined && <span title={`${managed.path} of ${managed.source}`}><Badge>From files</Badge> </span>}
             {sharing.data?.public === true && <><Badge tone="warning">Public</Badge> </>}
             {sharing.data?.embedded === true && <><Badge tone="warning">In another site</Badge> </>}
             {refreshing ? "Refreshing" : updatedAt !== undefined && `Updated ${clock.format(updatedAt)}`}
@@ -405,22 +410,22 @@ function OpenDashboard({
             ) : (
               <IconButton ref={refresh} icon="refresh" label="Refresh" pending={resource.loading} onClick={resource.reload} />
             )}
-            {wide ? (
+            {!isLooking && (wide ? (
               <Button variant="quiet" onClick={() => { setIsSharing(true); }}>Share</Button>
             ) : (
               <IconButton icon="link" label="Share" onClick={() => { setIsSharing(true); }} />
-            )}
-            {wide && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
+            ))}
+            {wide && !isLooking && <IconButton icon="mail" label="Reports" onClick={() => { setReporting(true); }} />}
             {canEdit && wide && <LinkButton to={`${path}/edit${search}`} keys="E">Edit</LinkButton>}
             <Menu
               label="Dashboard"
               trigger={(props) => <IconButton {...props} icon="more" label="More for this dashboard" />}
             >
               {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
-              <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
+              {!isLooking && <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />}
               {dashboard.cards.length > 0 && <MenuItem onSelect={showFullScreen}>Full screen</MenuItem>}
               {printing.print !== undefined && <MenuItem onSelect={printing.print}>Print or save as PDF</MenuItem>}
-              <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
+              {!isLooking && <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>}
               {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
             </Menu>

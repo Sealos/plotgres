@@ -4,7 +4,7 @@ import { createPortal, flushSync } from "react-dom";
 import { missingEvents } from "../charts/events";
 import { rememberShown, ShownContext } from "../charts/shown";
 import { MapMemoryContext } from "../charts/mapMemory";
-import { PrintContext } from "../print/context";
+import { GivesFilesContext, PrintContext } from "../print/context";
 import { QuestionSheet } from "../print/Sheet";
 import { usePrinting } from "../print/usePrinting";
 import type { ResultSet } from "../results/resultSet";
@@ -245,7 +245,8 @@ export function QuestionWorkspace({
 
   const [memory] = useState(() => rememberShown()(""));
   const rows = resultOf(execution);
-  const isPrintable = (shown === "table" || shown === "chart") && execution.state !== "idle" && execution.state !== "cancelled" && execution.state !== "failed" && outdated !== "connection";
+  const givesFiles = use(GivesFilesContext);
+  const isPrintable = givesFiles && (shown === "table" || shown === "chart") && execution.state !== "idle" && execution.state !== "cancelled" && execution.state !== "failed" && outdated !== "connection";
   const printing = usePrinting({
     pending: () => (running || (shown === "chart" && memory.read().content?.events?.loading === true) ? 1 : 0),
     sheet: !isPrintable ? undefined : () => {

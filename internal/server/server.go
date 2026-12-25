@@ -109,14 +109,14 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 		return nil, err
 	}
 	routes := slices.Concat(options.Routes, shared, []Route{
-		{Method: http.MethodGet, Path: "/healthz", Access: Public, Handler: http.HandlerFunc(health)},
-		{Method: http.MethodGet, Path: "/readyz", Access: Public, Handler: ready(options.Ready, options.Logger)},
+		{Method: http.MethodGet, Path: "/healthz", Access: Public, WhileLooking: true, Handler: http.HandlerFunc(health)},
+		{Method: http.MethodGet, Path: "/readyz", Access: Public, WhileLooking: true, Handler: ready(options.Ready, options.Logger)},
 	})
 	mux, err := newMux(options, routes, []Route{
 		// Without these, unknown API paths would get the web app.
-		{Path: "/api", Access: Public, Handler: unknown},
-		{Path: "/api/", Access: Public, Handler: unknown},
-		{Path: "/", Access: Public, Handler: webApp},
+		{Path: "/api", Access: Public, WhileLooking: true, Handler: unknown},
+		{Path: "/api/", Access: Public, WhileLooking: true, Handler: unknown},
+		{Path: "/", Access: Public, WhileLooking: true, Handler: webApp},
 	})
 	if err != nil {
 		return nil, err
@@ -127,7 +127,7 @@ func newHandler(options Options, writeTimeout time.Duration) (http.Handler, erro
 		return nil, err
 	}
 	handler = withStartup(options.Started, handler)
-	handler = withBodyLimit(maxBodySize, handler)
+	handler = withBodyLimits(routes, handler)
 	handler = withSecurityHeaders(options.PublicOrigin, allowImages(contentSecurityPolicy, options.ImageOrigin), handler)
 	handler = withRecovery(options.Logger, handler)
 	handler = withLogging(options.Logger, options.TrustedProxies, writeTimeout, handler)
