@@ -211,10 +211,18 @@ func TestEventsFromAQuestion(t *testing.T) {
 		},
 	} {
 		hide()
-		if got := viewer.seesEvents(""); strings.Contains(got, "Private soon") {
-			t.Errorf("a hidden question is in %s", got)
+		if body := viewer.send("GET", "/api/events", nil).want(http.StatusOK).body; strings.Contains(body, "Private soon") {
+			t.Errorf("a hidden question is in %s", body)
 		}
 		viewer.send("POST", path+"/run", object{}).want(http.StatusNotFound)
+	}
+	// Only of the archive it is said that events are missing. Viewers do not see what is there, and get no name.
+	for who, want := range map[*person]string{editor: "[map[name:Private soon]]", viewer: "[map[]]", stranger: "[]"} {
+		for _, query := range []string{"", "?folder=" + library.Top} {
+			if got := fmt.Sprint(who.send("GET", "/api/events"+query, nil).want(http.StatusOK).decode()["archived_questions"]); got != want {
+				t.Errorf("the archive has %s, want %s", got, want)
+			}
+		}
 	}
 	a.admin.send("POST", "/api/library/delete", these(ref("question", question))).want(http.StatusNoContent)
 	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.event_questions WHERE id = $1", id); n != 0 {

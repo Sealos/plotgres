@@ -221,7 +221,7 @@ func (b *compiler) splits(d Definition, part Part) ([]Split, int) {
 	var fields []Field
 	add := func(f Field) {
 		isFixed := slices.ContainsFunc(part.Groups, func(g PartGroup) bool { return g.isSingle() && d.Columns[g.Column].same(f) })
-		if len(fields) < maxOffered && !isFixed && !slices.ContainsFunc(fields, f.same) {
+		if len(fields) < maxOffered && !isFixed && !d.isHeld(f) && !slices.ContainsFunc(fields, f.same) {
 			fields = append(fields, f)
 		}
 	}

@@ -12,6 +12,8 @@ interface Reads {
   tables: readonly number[];
   doubt: Doubt;
   functions?: readonly string[];
+  /** Indexes of the pasted lists of the connection. */
+  pasted?: readonly number[];
 }
 
 /** The tables of one connection that a public link reads. */
@@ -22,6 +24,8 @@ interface ShownConnection {
   cards: readonly (Reads & { id: string })[];
   /** Those of the filters, with the cards on which a filter acts. */
   lists?: readonly (Reads & { filter: string; cards: readonly string[] })[];
+  /** Pasted lists that the questions read like tables. Without a name as above. */
+  pasted?: readonly { name?: string }[];
 }
 
 export interface ShownTablesAnswer {
@@ -49,6 +53,9 @@ interface Part {
   names: readonly string[];
   /** How many have no name for this person. */
   hidden: number;
+  /** The same for pasted lists. */
+  pasted: readonly string[];
+  hiddenPasted: number;
   doubts: readonly string[];
 }
 
@@ -62,7 +69,7 @@ export const isUnanswered = ({ connections }: ShownTablesAnswer, shown: Shown) =
   connections.some((each) => Object.values(shownOf(each, shown)).flat().some(({ doubt }) => doubt === "unavailable"));
 
 function toPart(shown: ShownConnection, { cardName, ...which }: Shown & Pick<ShownTablesProps, "cardName">): Part | undefined {
-  const { connection, tables } = shown;
+  const { connection, tables, pasted = [] } = shown;
   const { cards, lists } = shownOf(shown, which);
   const reading = [
     ...cards.map((each) => ({ ...each, title: cardName(each.id) ?? "one card" })),
@@ -73,21 +80,28 @@ function toPart(shown: ShownConnection, { cardName, ...which }: Shown & Pick<Sho
   }
   const used = [...new Set(reading.flatMap((each) => each.tables))].flatMap((index) => tables[index] ?? []);
   const names = used.flatMap(({ schema, name }) => (name === undefined ? [] : [schema === undefined || schema === "public" ? name : `${schema}.${name}`])).sort((a, b) => a.localeCompare(b));
+  const read = [...new Set(reading.flatMap((each) => each.pasted ?? []))].flatMap((index) => pasted[index] ?? []);
+  const namesOfPasted = read.flatMap(({ name }) => name ?? []).sort((a, b) => a.localeCompare(b));
   return {
     connection,
     names,
     hidden: used.length - names.length,
+    pasted: namesOfPasted,
+    hiddenPasted: read.length - namesOfPasted.length,
     doubts: [...new Set(reading.filter(({ doubt }) => doubt !== "").map(({ title, doubt, functions }) => `There can be more: ${title} ${explainDoubt(doubt, functions)}.`))],
   };
 }
 
-const countTables = (count: number) => `${count.toLocaleString("en")} ${count === 1 ? "table" : "tables"}`;
+const countOf = (count: number, one: string) => `${count.toLocaleString("en")} ${one}${count === 1 ? "" : "s"}`;
+const countTables = (count: number) => countOf(count, "table");
+const unnamed = (count: number) => `whose ${count === 1 ? "name" : "names"} your access does not let you see.`;
 
 /** Which tables a public link reads, for each connection, and whether that is all. */
 export function ShownTables({ resource: { data, error, loading, reload }, children, ...props }: ShownTablesProps) {
   const parts = (data?.connections ?? []).flatMap((each) => toPart(each, props) ?? []);
   const isKnown = data !== undefined && error === undefined;
   const count = parts.reduce((sum, { names, hidden }) => sum + names.length + hidden, 0);
+  const countPasted = parts.reduce((sum, { pasted, hiddenPasted }) => sum + pasted.length + hiddenPasted, 0);
   const isDoubtful = parts.some(({ doubts }) => doubts.length > 0);
   return (
     <div className={styles.tables}>
@@ -96,7 +110,7 @@ export function ShownTables({ resource: { data, error, loading, reload }, childr
         {error !== undefined ? `Plotgres does not know now which tables that are. ${describeError(error)}`
           : data === undefined ? "Looking for the tables that it uses"
             : parts.length === 0 ? "It shows nothing of a table now."
-              : <>{children}<span className="visually-hidden">{` ${countTables(count)}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
+              : <>{children}<span className="visually-hidden">{` ${countTables(count)}${countPasted > 0 ? ` and ${countOf(countPasted, "pasted list")}` : ""}${isDoubtful ? ", and there can be more" : ""}.`}</span></>}
       </p>
       {isKnown && parts.length > 0 && (
         <ul aria-label="Tables by connection">
@@ -110,7 +124,7 @@ export function ShownTables({ resource: { data, error, loading, reload }, childr
 
 const mostShown = 30;
 
-function Connection({ connection, names, hidden, doubts }: Part) {
+function Connection({ connection, names, hidden, pasted, hiddenPasted, doubts }: Part) {
   const [isWhole, setIsWhole] = useState(false);
   return (
     <li>
@@ -122,9 +136,18 @@ function Connection({ connection, names, hidden, doubts }: Part) {
       )}
       {names.length > mostShown && !isWhole && <Button variant="quiet" onClick={() => { setIsWhole(true); }}>{`Show all ${names.length.toLocaleString("en")}`}</Button>}
       {hidden > 0 && (
-        <p>{`${names.length > 0 ? "And " : ""}${countTables(hidden)} whose ${hidden === 1 ? "name" : "names"} your access does not let you see.`}</p>
+        <p>{`${names.length > 0 ? "And " : ""}${countTables(hidden)} ${unnamed(hidden)}`}</p>
       )}
-      {names.length + hidden === 0 && doubts.length === 0 && <p>No tables.</p>}
+      {names.length + hidden + pasted.length + hiddenPasted === 0 && doubts.length === 0 && <p>No tables.</p>}
+      {pasted.length > 0 && (
+        <>
+          <p>{pasted.length === 1 ? "And values of this pasted list:" : "And values of these pasted lists:"}</p>
+          <ul aria-label={`Pasted lists of ${connection.name}`} className={styles.tableNames}>
+            {pasted.map((name) => <li key={name}><code>{name}</code></li>)}
+          </ul>
+        </>
+      )}
+      {hiddenPasted > 0 && <p>{`And values of ${countOf(hiddenPasted, "pasted list")} ${unnamed(hiddenPasted)}`}</p>}
       {doubts.map((doubt) => (
         <p key={doubt} className={styles.doubt}>
           <Icon name="warning" size={14} />

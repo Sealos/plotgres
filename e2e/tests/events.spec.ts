@@ -131,6 +131,47 @@ test.describe("with parts that can be pressed", () => {
     await page.keyboard.press("Escape");
   });
 
+  test("a question that comes from a card keeps the events of the dashboard, and one Escape closes the comparison", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const [shop, questions] = [await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Shop") }), await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Questions") })];
+    const event = unique("New prices");
+    await library.send("POST", "/api/events", { name: event, description: "", day: "2026-04-14", folder_id: shop.id });
+    const question = await library.built(connection, {
+      source: { alias: "orders", schema: "public", table: "orders" },
+      columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count" }], sorts: [{ column: 0 }],
+    }, { ...chart("line", "ordered_at_month", "count"), folder_id: questions.id });
+    const dashboard = await library.dashboard([{ question, title: "Orders", width: 12, height: 6 }], { name: unique("Sales"), folder_id: shop.id });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expect(marks(page, "Orders")).toHaveCount(1);
+    const dialog = page.getByRole("dialog", { name: "What changed in Jun 2026?" });
+    const ask = async () => {
+      await card(page, "Orders").getByRole("application").focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      const item = page.getByRole("menuitem", { name: "What changed?" });
+      await expect(item).toBeVisible();
+      await page.keyboard.press("ArrowDown");
+      await expect(item).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("table")).toBeVisible();
+    };
+    await ask();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
+    await expect(page.getByRole("tooltip", { name: "Close" })).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await ask();
+    await dialog.getByRole("button", { name: /^Show all periods by/ }).click();
+    await expect(page).toHaveURL(/\/questions\/build\?/);
+    const kept = page.getByRole("toolbar", { name: "Events" }).getByRole("button");
+    await expect(kept).toHaveAccessibleName(`Apr 14, 2026: ${event}`);
+    // Also after the page was loaded again.
+    await page.reload();
+    await expect(kept).toHaveCount(1);
+  });
+
   test("the keyboard goes from the parts of a chart to its events, and each has its own arrows", async ({ page, library }) => {
     const dashboard = await pressable(library, "line");
     await page.goto(`/dashboards/${dashboard.id}`);

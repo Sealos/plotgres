@@ -179,6 +179,32 @@ it("lists the tables before a link is made, for the cards that it shows", async 
   expect(tables.queryByText(/There can be more/)).toBeNull();
 });
 
+it("names the pasted lists whose values visitors get", async () => {
+  const other: Card = { ...card, id: "b", title: "Salaries", y: 4 };
+  open("/dashboards/d1", "editor", {
+    "GET /api/dashboards/d1": () => Response.json({ ...dashboard, cards: [card, other] }),
+    "POST /api/dashboards/d1/cards/b/run": () => ndjson([sourceLine(3)]),
+    [`GET ${path}`]: () => Response.json({ ...off, enabled: true }),
+    "GET /api/dashboards/d1/public-tables": () => Response.json({
+      connections: [
+        {
+          connection: { id: "c1", name: "Shop" }, tables: [{ schema: "public", name: "orders" }], pasted: [{ name: "vip" }, { name: "goals" }, {}],
+          cards: [{ id: "a", tables: [0], doubt: "", pasted: [0, 1] }, { id: "b", tables: [], doubt: "", pasted: [2] }],
+        },
+      ],
+    }),
+  });
+  await share();
+  const tables = within(await screen.findByRole("list", { name: "Tables by connection" }));
+  const names = () => within(tables.getByRole("list", { name: "Pasted lists of Shop" })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(names()).toEqual(["goals", "vip"]);
+  expect(tables.getByText("And values of 1 pasted list whose name your access does not let you see.")).toBeDefined();
+  expect(screen.getByText(/^The link uses these tables/).textContent).toContain("1 table and 3 pasted lists.");
+  fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
+  expect(tables.queryByRole("list", { name: "Pasted lists of Shop" })).toBeNull();
+  expect(tables.queryByText("No tables.")).toBeNull();
+});
+
 it("lists the tables of the lists of filters once visitors may see these", async () => {
   open("/dashboards/d1", "editor", {
     "GET /api/dashboards/d1": () => Response.json({

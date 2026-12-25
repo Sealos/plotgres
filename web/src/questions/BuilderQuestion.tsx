@@ -40,6 +40,7 @@ import {
   declarationsOf,
   emptyBuilderDraft,
   emptyDraft,
+  eventsFolderOf,
   parametersToSend,
   withoutLists,
   redefine,
@@ -299,7 +300,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     while (readDraft(user.id, name) !== null) {
       name += "+";
     }
-    writeDraft(user.id, name, { ...emptyDraft, connectionId: on, ...settings, sql, isJustMade: true } satisfies SqlDraft);
+    writeDraft(user.id, name, { ...emptyDraft, connectionId: on, eventsFrom: eventsFolderOf(draft, editing.saved), ...settings, sql, isJustMade: true } satisfies SqlDraft);
     void navigate(`${newQuestionPath("sql", on)}&draft=${encodeURIComponent(name)}`);
   };
 
@@ -318,8 +319,9 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   /** What the rows on the screen are about, so that somebody can go on from a part of them. */
   const parts = useMemo<AskedQuestion | undefined>(() => (outdated !== undefined || asked === undefined || asked.cohort !== undefined || connection === undefined ? undefined : {
     startsFrom: editing.saved?.id ?? draft.startsFrom,
+    eventsFrom: eventsFolderOf(draft, editing.saved),
     connectionId, definition: asked, parameters: parametersToSend(draft), values: answer.about?.values ?? {}, periods: answer.periods, storedAt: answer.stored?.at, chart: draft.chart, columns: draft.columns,
-  }), [outdated, asked, connection, connectionId, draft, answer, editing.saved?.id]);
+  }), [outdated, asked, connection, connectionId, draft, answer, editing.saved]);
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
   return (
     <SettlingContext value={settling.context}>
@@ -426,7 +428,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         )}
         chart={(rows) => (
           <QuestionParts asked={parts}>
-            <WithEvents folderId={editing.saved?.folder_id ?? draft.folderId}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
+            <WithEvents folderId={eventsFolderOf(draft, editing.saved)}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
           </QuestionParts>
         )}
         sql={

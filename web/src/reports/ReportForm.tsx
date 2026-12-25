@@ -37,7 +37,7 @@ const fieldOf = (filter: string) => `filter ${filter}`;
 
 /** What to send, when, and to whom. */
 export function ReportForm({ dashboard, report, settings, channels, values: onScreen, onChanged, onCancel, onSaved }: ReportFormProps) {
-  const { api } = useSession();
+  const { api, user } = useSession();
   const toast = useToast();
   const requests = useLatest();
   const [name, setName] = useState(report?.name ?? dashboard.name);
@@ -119,7 +119,7 @@ export function ReportForm({ dashboard, report, settings, channels, values: onSc
       <TimingWords timing={timing} />
       <FormFields saving={pending}>
         <RecipientFields recipients={recipients} hasEmail={settings.channels.includes("email")} hint="One on each line, at most 10."
-          nowhere="An administrator has to set up email, Slack, Teams or a webhook before a report can be sent." />
+          nowhere={`${user.role === "administrator" ? "Set up" : "An administrator has to set up"} email, Slack, Teams or a webhook before a report can be sent.`} />
         <Checkbox name="includeFiles" label="Add a CSV file for each result" checked={includeFiles} onChange={(event) => { setIncludeFiles(event.target.checked); }}
           hint="Only to emails. A file has at most 2 MB, and all together 4 MB." />
       </FormFields>

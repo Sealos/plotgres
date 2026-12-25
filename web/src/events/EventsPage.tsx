@@ -19,7 +19,8 @@ import { EventDialog } from "./EventDialog";
 import { EventQuestionDialog } from "./EventQuestionDialog";
 import styles from "./events.module.css";
 import { eventQuestionsPath, type EventList, type EventQuestion, eventsPath, type WrittenEvent } from "./types";
-import { whenOf } from "./words";
+import { EventNotes } from "./WithEvents";
+import { describeArchived, whenOf } from "./words";
 
 /** What is asked before it is deleted. */
 interface Leaving {
@@ -78,17 +79,22 @@ export function EventsPage() {
         {(list.data?.events.length ?? 0) > 0 && <SearchField label="Search events" value={search} onChange={setSearch} />}
       </PageHeader>
       <ResourceView resource={list} loading="Loading the events" failed="The events could not be loaded">
-        {({ events, more, questions }) => {
+        {({ events, more, questions, archived_questions: archived }) => {
+          const note = <EventNotes notes={describeArchived(archived)} />;
           if (events.length + questions.length === 0) {
             return (
-              <EmptyState title="No events yet" action={buttons}>
-                An event says what happened on a day: a release, a new price, a campaign. Charts over time show it as a line.
-              </EmptyState>
+              <>
+                {note}
+                <EmptyState title="No events yet" action={buttons}>
+                  An event says what happened on a day: a release, a new price, a campaign. Charts over time show it as a line.
+                </EmptyState>
+              </>
             );
           }
           const found = events.filter(({ name, description, author, folder_id: folder }) => matches(search, name, description, author.name, nameOfFolder(folders, folder)));
           return (
             <>
+              {note}
               {questions.length > 0 && (
                 <section className={styles.section} aria-labelledby="events-questions">
                   <h2 id="events-questions">From questions</h2>

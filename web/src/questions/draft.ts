@@ -31,7 +31,12 @@ interface DraftOfAnyKind {
   isJustMade?: boolean | undefined;
   /** The saved question from whose answer somebody went on. The names of lists mean the same as there. */
   startsFrom?: string | undefined;
+  /** The folder from whose charts somebody went on. Its events stay until this one is saved in a folder of its own. */
+  eventsFrom?: string | undefined;
 }
+
+/** The folder whose events are on the chart of a draft. */
+export const eventsFolderOf = (draft: Draft, saved: Question | undefined) => saved?.folder_id ?? draft.folderId ?? draft.eventsFrom;
 
 export interface SqlDraft extends DraftOfAnyKind {
   kind: "sql";

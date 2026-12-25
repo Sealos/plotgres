@@ -20,6 +20,22 @@ export function addOpenDialog(dialog: HTMLDialogElement): () => void {
   };
 }
 
+let isMovingFocus = false;
+
+/** Opens or closes dialogs. The browser moves the focus with them, and nobody chose the control that gets it. */
+export function whileMovingFocus(change: () => void) {
+  const before = isMovingFocus;
+  isMovingFocus = true;
+  try {
+    change();
+  } finally {
+    isMovingFocus = before;
+  }
+}
+
+/** Whether a control gets the focus only because a dialog opened or closed. */
+export const isFocusMoved = () => isMovingFocus;
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {
