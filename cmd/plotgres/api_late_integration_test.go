@@ -59,6 +59,7 @@ type lateScene struct {
 	second     *pgx.Conn // to the metadata
 	mail       *testsmtp.Server
 	slack      *testslack.Server
+	model      *testslack.Server
 }
 
 // ask is a request that needs only what exists already.
@@ -363,6 +364,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/connections/{id}/builder/choices":   {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/run":       {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
+	"POST /api/connections/{id}/sql-help":          {make: withHelp("")},
+	"POST /api/connections/{id}/sql-help/preview":  {make: withHelp("/preview")},
 	"POST /api/connections/{id}/column-values":     {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
 	"POST /api/connections/{id}/builder/json-keys": {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
 
@@ -578,6 +581,9 @@ var lateRequests = map[string]lateRequest{
 	"PUT /api/slack":            {make: withSlack("", viaToken("default_channel", "#other"))},
 	"DELETE /api/slack":         {make: withSlack("", nil)},
 	"POST /api/slack/test":      {make: withSlack("/test", object{})},
+	"PUT /api/sql-help":         {make: withModel("", aModel("model", "another"))},
+	"DELETE /api/sql-help":      {make: withModel("", nil)},
+	"POST /api/sql-help/test":   {make: withModel("/test", object{})},
 	"POST /api/webhooks":        {make: func(*lateScene, *person) request { return request{"/api/webhooks", hook("Late " + rand.Text())} }},
 	"PUT /api/webhooks/{id}":    {make: onWebhook(object{"new_signing_secret": true})},
 	"DELETE /api/webhooks/{id}": {make: onWebhook(nil)},
@@ -792,6 +798,7 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	}
 	l := &lateScene{api: newAPI(t, changes...), mail: mail, slack: slack}
 	l.useSlack(slack)
+	l.model = l.useModel()
 	l.useWebhooks(slack)
 	l.createItems()
 	l.allowLinks()
@@ -804,8 +811,10 @@ func newLateScene(t *testing.T, change func(*config.Config)) *lateScene {
 	return l
 }
 
-// messages is how many were sent, by email and to Slack.
-func (l *lateScene) messages() int { return len(l.mail.Messages()) + len(l.slack.Requests()) }
+// messages is how many were sent, by email, to Slack and to a language model.
+func (l *lateScene) messages() int {
+	return len(l.mail.Messages()) + len(l.slack.Requests()) + len(l.model.Requests())
+}
 
 // sender returns someone who may send a request.
 func (l *lateScene) sender(late lateRequest, p policy, isForTokens bool, end loss) *person {

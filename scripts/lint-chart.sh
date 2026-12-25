@@ -152,6 +152,17 @@ refuses 'a Slack webhook at another host' 'hooks.slack.com' "${webhook[@]}" --se
 refuses 'a Slack token of another kind' 'starts with xoxb-' "${slack[@]}" --set slack.botToken=xoxp-hunter2
 refuses 'a Slack token as the file' 'absolute path' "${slack[@]}" --set slack.botToken=,slack.botTokenFile=xoxb-hunter2
 refuses 'Slack without a public URL' 'needs settings.publicUrl' "${slack[@]}" --set settings.publicUrl=
+help=("${minimal[@]}" --set sqlHelp.provider=anthropic,sqlHelp.model=made-up,sqlHelp.key=hunter2)
+contains 'works without the values of the help with SQL' 'kind: Deployment' "${minimal[@]}" --set sqlHelp=null
+contains 'puts the key for the model into the Secret' "PLOTGRES_SQL_HELP_KEY: $(printf hunter2 | base64)" "${help[@]}"
+refuses 'a model without a provider' 'without sqlHelp.provider' "${help[@]}" --set sqlHelp.provider=
+refuses 'an unknown provider of a model' 'sqlHelp' "${minimal[@]}" --set sqlHelp.provider=other
+refuses 'a provider without a model' 'needs sqlHelp.model' "${help[@]}" --set sqlHelp.model=
+refuses 'Anthropic without a key' 'needs one of sqlHelp.key' "${help[@]}" --set sqlHelp.key=
+refuses 'chat completions without an address' 'needs sqlHelp.url' "${help[@]}" --set sqlHelp.provider=chat_completions
+refuses 'an address of a model with a password' 'without a password' "${help[@]}" --set sqlHelp.url=https://me:hunter2@host
+refuses 'two keys for a model' 'only one of sqlHelp.key' "${help[@]}" --set sqlHelp.keyFile=/run/key
+refuses 'a key for a model as the file' 'absolute path' "${help[@]}" --set sqlHelp.key=,sqlHelp.keyFile=hunter2
 list='Sales=https://example.com/hunter2'
 hooks=("${minimal[@]}" --set settings.publicUrl=https://plotgres.example.com --set-string "teams.webhooks=$list,webhooks.addresses=$list,webhooks.signingSecrets=Sales=whsec_hunter2")
 contains 'works without the values of Teams and webhooks' 'kind: Deployment' "${minimal[@]}" --set teams=null,webhooks=null
