@@ -482,7 +482,7 @@ SQL contains `{{name}}`. Strings, quoted identifiers, dollar quoting and comment
 ```
 
 - `separator` (`tab`, `semicolon`, `comma` or `nothing`), `header`, `numbers` (`point` or `comma`), `days` (`day` or `month`) and `columns` with `name` and `type` say how to read it. What is left out is found out.
-- `asks_numbers` and `asks_days` say whether it matters how these are written. If `numbers` or `days` is empty then, nobody knows.
+- `asks_numbers` and `asks_days` say whether it matters how these are written. If `numbers` or `days` is empty then, nobody knows. So it is with `separator`.
 - `problems` has the first 20 values that do not fit, with `row`, `column`, `value` and `message`. Rows count from 1, with that of the names.
 
 `POST /api/lists` takes the same with `connection_id`, `name` and `private`, and `PUT /api/lists/{id}` with the `version` that is replaced. Both refuse a text with problems. `GET /api/lists/{id}` has the first 100 `rows`, or `null` if the server does not have the key for them.

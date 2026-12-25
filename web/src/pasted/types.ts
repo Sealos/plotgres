@@ -50,7 +50,8 @@ export interface Pasted {
 
 /** What the server made of it. */
 export interface Reading {
-  separator: Separator;
+  /** Empty if each row can be one number or two cells. */
+  separator: Separator | "";
   header: boolean;
   columns: readonly ListColumn[];
   asks_numbers: boolean;

@@ -2,6 +2,7 @@ package lists
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,6 +63,9 @@ func readNumber(text string, way Numbers) (string, bool) {
 				return "", false
 			}
 		}
+		if group == "." && isAddress(parts) {
+			return "", false
+		}
 		whole = strings.Join(parts, "")
 		break
 	}
@@ -72,6 +76,14 @@ func readNumber(text string, way Numbers) (string, bool) {
 		whole += "." + fraction
 	}
 	return sign + whole, true
+}
+
+// isAddress reports whether the parts between points are those of an address in a network, such as 192.168.100.200.
+func isAddress(parts []string) bool {
+	return len(parts) == 4 && !slices.ContainsFunc(parts, func(part string) bool {
+		number, _ := strconv.Atoi(part)
+		return number > 255
+	})
 }
 
 var (

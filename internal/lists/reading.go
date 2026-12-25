@@ -55,6 +55,7 @@ type Problem struct {
 
 // Reading is what a text means.
 type Reading struct {
+	// Separator is empty if each row can be one number or two cells. Then the preview has two.
 	Separator Separator `json:"separator"`
 	Header    bool      `json:"header"`
 	Columns   []Column  `json:"columns"`
@@ -111,7 +112,7 @@ func Read(in Pasted) (*Reading, error) {
 	}
 	if found.Header {
 		for i, cell := range rows[0].cells[:min(width, len(rows[0].cells))] {
-			names[i] = strings.Join(strings.Fields(cell), " ") // A line break in a cell is a space in its name.
+			names[i] = nameOf(cell, names[:i])
 		}
 		rows = rows[1:]
 	}
@@ -145,6 +146,12 @@ func Read(in Pasted) (*Reading, error) {
 	}
 	if err := found.fill(rows); err != nil {
 		return nil, err
+	}
+	if in.Separator == "" && in.IsFile && found.Separator == Comma && isUnclear(text) {
+		found.Separator = ""
+		found.ProblemCount++
+		found.Problems = append([]Problem{{Row: 1, Column: found.Columns[0].Name, Value: strings.TrimSpace(strings.SplitN(text, "\n", 2)[0]),
+			Message: "can be one number or two cells. Choose what separates the cells"}}, found.Problems...)
 	}
 	return found, nil
 }
@@ -199,6 +206,25 @@ func hasNames(rows []row, width int, isFile bool) bool {
 	}
 	hasDigit := func(text string) bool { return strings.ContainsAny(text, "0123456789") }
 	return typeOf(rest, ways{}) != parameters.Text || !hasDigit(first[0]) && !slices.ContainsFunc(rest, func(text string) bool { return !hasDigit(text) })
+}
+
+// nameOf makes the name of a column of its first cell: on one line, as long as PostgreSQL allows, and with a number if another
+// column has it. Names that a person chooses are refused instead.
+func nameOf(cell string, others []string) string {
+	name := strings.Join(strings.FieldsFunc(cell, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	cut := func(most int) string {
+		short := name[:min(len(name), most)]
+		for !utf8.ValidString(short) {
+			short = short[:len(short)-1]
+		}
+		return short
+	}
+	free := cut(maxNameBytes)
+	for n := 2; free != "" && slices.Contains(others, free); n++ {
+		suffix := fmt.Sprintf("_%d", n)
+		free = cut(maxNameBytes-len(suffix)) + suffix
+	}
+	return free
 }
 
 func checkNames(columns []Column) error {

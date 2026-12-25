@@ -30,7 +30,8 @@ const (
 // Questions is told in the transaction of a change that questions can have other rows now. It is the Service of the package
 // questions, which is built on this one.
 type Questions interface {
-	ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name string) error
+	// privateTo is the owner of a private list, which matters only for their private questions, or empty.
+	ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name, privateTo string) error
 }
 
 // Service manages the lists. Whoever may explore a connection may make lists there, use, replace and delete those of the team
@@ -350,7 +351,11 @@ func (s *Service) changed(ctx context.Context, tx pgx.Tx, l List, action audit.A
 	if err != nil {
 		return err
 	}
-	return s.questions.ListChanged(ctx, tx, l.Connection.ID, l.Name)
+	privateTo := ""
+	if l.Private {
+		privateTo = l.Owner.ID
+	}
+	return s.questions.ListChanged(ctx, tx, l.Connection.ID, l.Name, privateTo)
 }
 
 // change runs f for a list that the user may change now.

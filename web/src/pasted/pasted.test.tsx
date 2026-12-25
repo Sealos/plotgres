@@ -72,6 +72,21 @@ describe("a new list", () => {
     await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(false); });
   });
 
+  it("keeps the preview when a choice does not work, so that it can be changed", async () => {
+    const server = open({});
+    fireEvent.click(await screen.findByRole("button", { name: "New list" }));
+    fill("Cells", "x");
+    await screen.findByRole("region", { name: "Preview" });
+    server.routes["POST /api/lists/read"] = () => Response.json({ error: { code: "invalid_list", message: "Two columns are called kunde. Give them different names." } }, { status: 422 });
+    fill("Column 2", "kunde");
+    expect(await screen.findByText(/Two columns are called kunde/)).toBeDefined();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(true);
+    server.routes["POST /api/lists/read"] = (body) => Response.json({ ...reading, columns: (body as { columns: unknown }).columns });
+    fill("Column 2", "kunde_2");
+    await waitFor(() => { expect(screen.queryByText(/Two columns are called kunde/)).toBeNull(); });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save list" }).disabled).toBe(false);
+  });
+
   it("opens a file, whose name it takes, and says why something cannot be read", async () => {
     const server = open({});
     fireEvent.click(await screen.findByRole("button", { name: "New list" }));

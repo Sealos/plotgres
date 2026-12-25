@@ -45,7 +45,7 @@ A private list can be shared, but not the other way, because questions of others
 
 A list is replaced as a whole, by pasting again. If a column is gone, the page says so before, and the questions that use it say which columns there are.
 
-- What is stored for the questions that read it, also through others, is deleted in the same transaction, and public dashboards that show them get an event in the audit log.
+- What is stored for the questions that read it, also through others, is deleted in the same transaction, and public dashboards that show them get an event in the audit log. A private list does this only for the private questions of its owner, so that nobody notices it.
 - Deleting names the questions that the person may see. They stop with a reason, and work again if there is a list with the same name. Alerts, reports and schedules fail with it like with any question that does not work.
 - With its connection, a list is deleted too.
 
@@ -55,9 +55,9 @@ The server reads the text, for the preview and again when it is saved, so there 
 
 - A column is read in one way, which has to follow from its values or from what a person chose. `1.234,50` shows that a comma has the decimals, for the other columns too. If nothing does, `1.234` can be two numbers, and `03/04/2026` two days. Then the page asks, and nothing can be saved before. It also asks if two columns contradict each other, such as `12.2026` beside `1,5`: a spreadsheet writes all numbers in one way, so one of them is something else.
 - `24.12.2026` and `2026-12-24` have only one meaning.
-- **Numbers that begin with a zero are text**, such as postal codes. Making a number of them is refused. So are values like `1.23E+05`, of which a spreadsheet has hidden the digits, years with two digits, and times with a time zone.
+- **Numbers that begin with a zero are text**, such as postal codes, and so are addresses such as 192.168.100.200. Making a number of them is refused. So are values like `1.23E+05`, of which a spreadsheet has hidden the digits, years with two digits, and times with a time zone.
 - What does not fit the type of its column is named with its row, its column and the reason.
-- Pasted cells are separated by tabs, and nothing else is guessed: `1,5` is one cell. In a file, it is the sign that every row has equally often. The separator can be chosen.
+- Pasted cells are separated by tabs, and nothing else is guessed: `1,5` is one cell. In a file, it is the sign that every row has equally often. The separator can be chosen, and the page asks if each row, such as `1,50`, can be one number or two cells.
 - An empty cell is empty, also in a column with text. Text keeps its spaces.
 
 There is no library for this. Reading CSV is a page of code, and the clipboard of spreadsheets does not follow its rules for quotes.

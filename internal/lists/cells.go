@@ -40,8 +40,10 @@ func split(text string, separator Separator) (rows []row, unclosed int) {
 			if at < len(text) && text[at] == '"' {
 				cell, end, quoted = quotedCell(text, at)
 				switch {
-				case quoted && isEnd(end):
-				case separator == Tab: // A spreadsheet copies a cell that only begins with a quote as it is.
+				case quoted && isEnd(end) && (separator != Tab || !strings.Contains(cell, "\t")):
+				case separator == Tab || separator == Nothing:
+					// A spreadsheet copies a cell that only begins with a quote as it is. The next quote can be in another row then:
+					// a tab in between separates cells.
 					quoted, end = false, at
 				default:
 					return rows, number
@@ -105,6 +107,15 @@ func separatorOf(text string, isFile bool) Separator {
 		}
 	}
 	return Nothing
+}
+
+// isUnclear reports whether each row of a file is one number with a decimal comma as well as two cells.
+func isUnclear(text string) bool {
+	rows, _ := split(text, Nothing)
+	return !slices.ContainsFunc(rows, func(r row) bool {
+		number, ok := readNumber(trim(r.cells[0]), WithComma)
+		return !ok || !strings.Contains(number, ".")
+	})
 }
 
 func isEmpty(cell string) bool { return trim(cell) == "" }

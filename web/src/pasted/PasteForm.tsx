@@ -10,7 +10,7 @@ import { Button, Checkbox, Form, type FormErrors, FormFields, FormProblems, Icon
 import styles from "./pasted.module.css";
 import { lostColumns, mostCharacters, nameFrom, textOfFile, typesLike } from "./reading";
 import { RowsTable } from "./RowsTable";
-import { inSql, type ListType, type Pasted, type PastedList, type Reading, typeNames } from "./types";
+import { inSql, type ListType, type Pasted, type PastedList, type Reading, type Separator, typeNames } from "./types";
 
 /** Typing goes on for a moment, and only its end is worth asking about. */
 const pause = 250;
@@ -24,6 +24,9 @@ const separators = [
 const types = Object.entries(typeNames).map(([value, label]) => ({ value, label }));
 const choose = { value: "", label: "Choose" };
 const refusals = { invalid_name: "name", name_taken: "name" };
+
+/** What separates the cells, if that is known. */
+const separatedBy = ({ separator }: Pick<Reading, "separator">) => (separator === "" ? {} : { separator });
 
 /** Pastes cells for a new list, or for one that is there. */
 export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | undefined; onCancel: () => void; onSaved: () => void }) {
@@ -56,7 +59,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
         const found = await ask(pasted);
         // A new version of a list keeps the types that it had. A value that does not fit is then named, and not taken for text.
         const columns = list === undefined || pasted.columns !== undefined ? found.columns : typesLike(found.columns, list.columns);
-        return JSON.stringify(columns) === JSON.stringify(found.columns) ? found : ask({ ...pasted, header: found.header, separator: found.separator, columns });
+        return JSON.stringify(columns) === JSON.stringify(found.columns) ? found : ask({ ...pasted, header: found.header, ...separatedBy(found), columns });
       };
       read().then(
         (found) => {
@@ -66,8 +69,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
         },
         (error: unknown) => {
           if (!isAborted(error, signal)) {
-            setReading(undefined);
-            setFailure(describeError(error));
+            setFailure(describeError(error)); // The preview stays, because what is wrong is often a choice there.
           }
         },
       );
@@ -100,7 +102,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
     if (reading !== undefined) {
       const columns = reading.columns.map((column, at) => (at === index ? { ...column, ...changes } : column));
       setReading({ ...reading, columns });
-      setPasted({ ...pasted, separator: reading.separator, header: reading.header, columns });
+      setPasted({ ...pasted, ...separatedBy(reading), header: pasted.header ?? reading.header, columns });
     }
   };
 
@@ -112,7 +114,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
     setPending(true);
     // Exactly what the preview shows.
     const body = {
-      ...pasted, separator: reading.separator, header: reading.header, columns: reading.columns,
+      ...pasted, ...separatedBy(reading), header: reading.header, columns: reading.columns,
       ...(reading.numbers === "" ? {} : { numbers: reading.numbers }), ...(reading.days === "" ? {} : { days: reading.days }),
     };
     try {
@@ -169,22 +171,22 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
         {hasText && reading !== undefined && (
           <>
             <div className={styles.line}>
-              <Checkbox name="header" label="The first row has the names" checked={reading.header} onChange={(event) => { readAs({ separator: reading.separator, header: event.target.checked }); }} />
+              <Checkbox name="header" label="The first row has the names" checked={pasted.header ?? reading.header} onChange={(event) => { readAs({ ...separatedBy(reading), header: event.target.checked }); }} />
               {(pasted.is_file || reading.separator !== "tab") && (
-                <Select name="separator" label="Cells are separated by" value={reading.separator} options={separators}
-                  onChange={(event) => { readAs({ separator: event.target.value as Reading["separator"] }); }}
+                <Select name="separator" label="Cells are separated by" value={pasted.separator ?? reading.separator} options={reading.separator === "" ? [choose, ...separators] : separators}
+                  onChange={(event) => { readAs({ separator: event.target.value as Separator }); }}
                 />
               )}
               {reading.asks_numbers && (
                 <Select name="numbers" label="Numbers are written" value={reading.numbers}
                   options={[...(reading.numbers === "" ? [choose] : []), { value: "comma", label: "1.234,50" }, { value: "point", label: "1,234.50" }]}
-                  onChange={(event) => { readAs({ separator: reading.separator, header: reading.header, numbers: event.target.value as "comma" }); }}
+                  onChange={(event) => { readAs({ ...separatedBy(reading), header: reading.header, numbers: event.target.value as "comma" }); }}
                 />
               )}
               {reading.asks_days && (
                 <Select name="days" label="Days are written" value={reading.days}
                   options={[...(reading.days === "" ? [choose] : []), { value: "day", label: "Day first: 24/12/2026" }, { value: "month", label: "Month first: 12/24/2026" }]}
-                  onChange={(event) => { readAs({ separator: reading.separator, header: reading.header, days: event.target.value as "day" }); }}
+                  onChange={(event) => { readAs({ ...separatedBy(reading), header: reading.header, days: event.target.value as "day" }); }}
                 />
               )}
             </div>
@@ -242,7 +244,7 @@ export function PasteForm({ list, onCancel, onSaved }: { list: PastedList | unde
       <FormProblems />
       <div>
         <Button onClick={onCancel}>Cancel</Button>{" "}
-        <Button type="submit" variant="primary" pending={pending} disabled={(reading?.problem_count ?? 0) > 0}>{list === undefined ? "Save list" : "Replace list"}</Button>
+        <Button type="submit" variant="primary" pending={pending} disabled={failure !== undefined || (reading?.problem_count ?? 0) > 0}>{list === undefined ? "Save list" : "Replace list"}</Button>
       </div>
     </Form>
   );

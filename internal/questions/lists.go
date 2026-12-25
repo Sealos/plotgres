@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/lists"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/server"
@@ -63,11 +64,14 @@ func checkFound(q Question, names []string) error {
 }
 
 // ListChanged is called when a list has other rows, is there or is gone: whatever is stored for the questions with its name is
-// no answer any more, and people without an account can see something else.
-func (s *Service) ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name string) error {
+// no answer any more, and people without an account can see something else. A private list changes only the private questions of
+// its owner, privateTo: anything else would tell others that there is one.
+func (s *Service) ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name, privateTo string) error {
 	rows, _ := tx.Query(ctx, `
 		UPDATE plotgres.questions q SET query_version = query_version + 1
-		FROM plotgres.question_lists u WHERE u.question_id = q.id AND q.connection_id = $1 AND u.name = $2 RETURNING q.id::text, q.name`, connectionID, name)
+		FROM plotgres.question_lists u WHERE u.question_id = q.id AND q.connection_id = $1 AND u.name = $2
+			AND ($3 = '' OR q.folder_id IS NULL AND `+library.OwnerOf("q")+`::text = $3)
+		RETURNING q.id::text, q.name`, connectionID, name, privateTo)
 	changed, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Named])
 	if err != nil {
 		return fmt.Errorf("change the questions that read a list: %w", err)

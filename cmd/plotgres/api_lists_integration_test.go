@@ -287,6 +287,20 @@ func TestReplacingAndDeletingLists(t *testing.T) {
 	if got := a.storedResults(); got != 3 {
 		t.Fatalf("%d results are stored", got)
 	}
+	// Somebody's private list with the same name changes nothing for others.
+	events := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_dashboard_changed'")
+	a.exec(`INSERT INTO plotgres.lists (id, connection_id, name, is_private, owner_id, updated_by, row_count, key_id, data)
+		SELECT gen_random_uuid(), connection_id, name, true, $1, $1, 1, key_id, data FROM plotgres.lists WHERE id = $2`, a.admin.id, list)
+	mine := scan[string](t, a.metadata, "SELECT id::text FROM plotgres.lists WHERE is_private")
+	a.exec("INSERT INTO plotgres.list_columns SELECT $1, position, name, type, is_unique FROM plotgres.list_columns WHERE list_id = $2", mine, list)
+	a.admin.send("PUT", "/api/lists/"+mine, object{"version": 1, "text": "id\n5"}).want(http.StatusOK)
+	a.admin.send("DELETE", "/api/lists/"+mine, nil).want(http.StatusNoContent)
+	if got := a.storedResults(); got != 3 {
+		t.Errorf("a private list left %d results", got)
+	}
+	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.audit_events WHERE action = 'public_dashboard_changed'"); got != events {
+		t.Error("a private list changed a public dashboard")
+	}
 	editor.send("PUT", "/api/lists/"+list, object{"version": 1, "text": "id\n1"}).want(http.StatusOK)
 	if got := a.storedResults(); got != 0 {
 		t.Errorf("%d results are left", got)
