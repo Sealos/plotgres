@@ -1,0 +1,57 @@
+package builder
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestBoxSQL(t *testing.T) {
+	t.Parallel()
+	d := Definition{Source: orders, Box: &Box{field("orders", "total")}, Columns: []Column{{Field: field("orders", "created_at"), TimeBucket: Month}},
+		Filters: []Filter{{Field: field("orders", "gift"), Operator: Equals, Operands: []string{"true"}}}}
+	query := mustCompile(t, shop(), d)
+	equal(t, "columns", query.Columns, append([]string{"created_at_month"}, BoxColumns()...))
+	if want := `WITH numbers AS (
+  SELECT date_trunc('month', created_at) AS part, (total)::double precision AS value
+  FROM shop.orders
+  WHERE gift = true
+), parts AS (`; !strings.HasPrefix(query.SQL(), want) {
+		t.Errorf("got\n%s\nwant\n%s", query.SQL(), want)
+	}
+	headings := Headings(d)
+	equal(t, "first", headings[0], Heading{Name: "created_at_month", Title: "Month of created at", Period: Month})
+	equal(t, "median", headings[3], Heading{Name: BoxMedian, Title: "Median of total"})
+	if d.Columns = nil; len(Headings(d)) != len(BoxColumns()) || len(mustCompile(t, shop(), d).Columns) != len(BoxColumns()) {
+		t.Error("a box of all rows has other columns than its own")
+	}
+}
+
+func TestInvalidBoxes(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		change func(*Definition)
+		part   string
+	}{
+		"of a text":            {func(d *Definition) { d.Box = &Box{field("orders", "note")} }, "box.column"},
+		"of a missing column":  {func(d *Definition) { d.Box = &Box{field("orders", `total"; DROP TABLE orders; --`)} }, "box.column"},
+		"by two columns":       {func(d *Definition) { d.Columns = append(d.Columns, Column{Field: field("orders", "id")}) }, "box"},
+		"with a calculation":   {func(d *Definition) { d.Columns[0].Aggregate = Count }, "columns[0].aggregate"},
+		"with a sort":          {func(d *Definition) { d.Sorts = []Sort{{}} }, "box"},
+		"with a limit":         {func(d *Definition) { d.RowLimit = 5 }, "box"},
+		"with a name of its":   {func(d *Definition) { d.Columns[0].Label = BoxMedian }, "columns[0].label"},
+		"together with people": {func(d *Definition) { d.Cohort = cohortOfOrders().Cohort }, "cohort"},
+	} {
+		d := Definition{Source: orders, Box: &Box{field("orders", "total")}, Columns: []Column{{Field: field("orders", "gift")}}}
+		test.change(&d)
+		_, err := Compile(shop(), d)
+		problems, _ := err.(Errors) //nolint:errorlint // It promises this type.
+		if len(problems) == 0 || problems[0].Part != test.part {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A name is quoted, whatever is in it.
+	d := Definition{Source: orders, Box: &Box{field("orders", "total")}, Columns: []Column{{Field: field("orders", "gift"), Label: `a", (SELECT 1) AS "b`}}}
+	if sql := mustCompile(t, shop(), d).SQL(); !strings.Contains(sql, `part AS "a"", (SELECT 1) AS ""b",`) {
+		t.Errorf("the name is not quoted:\n%s", sql)
+	}
+}

@@ -9,8 +9,8 @@ import { prepareChart } from "./model";
 // TestKindsAreThoseOfTheWebApp in internal/questions checks the same file.
 it("are the same as on the server", () => {
   expect(visualizationTypes.map((type) => {
-    const { places, located, groups, compares, axes, stacks, lines, secondAxis, shades, ranges, inOrder, series, reads } = kindOf(type);
-    return { type, places: places !== undefined, located, groups: groups !== undefined, compares, axes, stacks, lines, second_axis: secondAxis, shades, ranges, in_order: inOrder, series: series === Infinity ? 0 : series, ...(reads === undefined ? {} : { reads }) };
+    const { places, whole, located, groups, compares, axes, stacks, lines, secondAxis, shades, ranges, inOrder, series, reads } = kindOf(type);
+    return { type, places: places !== undefined, whole, located, groups: groups !== undefined, compares, axes, stacks, lines, second_axis: secondAxis, shades, ranges, in_order: inOrder, series: series === Infinity ? 0 : series, ...(reads === undefined ? {} : { reads }) };
   })).toEqual(shared);
 });
 

@@ -180,7 +180,7 @@ func (g PartGroup) sql(expression string, write func(value string) operand) []an
 }
 
 func (d Definition) isSummary() bool {
-	return slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
+	return d.Box != nil || slices.ContainsFunc(d.Columns, func(c Column) bool { return c.Aggregate != "" })
 }
 
 // checkGroup says what is wrong with a group of a part.

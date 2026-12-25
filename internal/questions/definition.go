@@ -38,14 +38,21 @@ func queueDefinitions(batch *pgx.Batch, which reach, ids ...string) definitions 
 	found := definitions{}
 	batch.Queue(`
 		SELECT question_id::text, alias, coalesce(schema_name, ''), coalesce(table_name, ''), coalesce(source_question_id::text, ''), coalesce(row_limit, 0), fill_periods, match_any,
-			coalesce(cohort_who_alias, ''), coalesce(cohort_who_column, ''), coalesce(cohort_time_alias, ''), coalesce(cohort_time_column, ''), coalesce(cohort_period, ''), coalesce(cohort_periods, 0)
+			coalesce(cohort_who_alias, ''), coalesce(cohort_who_column, ''), coalesce(cohort_time_alias, ''), coalesce(cohort_time_column, ''), coalesce(cohort_period, ''), coalesce(cohort_periods, 0),
+			box_alias IS NOT NULL OR box_formula IS NOT NULL, coalesce(box_alias, ''), coalesce(box_column, ''), box_json_path, coalesce(box_json_type, ''), box_json_lenient, coalesce(box_formula, '')
 		FROM plotgres.builder_sources WHERE question_id = ANY (`+string(which)+`)`, ids).Query(func(rows pgx.Rows) error {
 		_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 			var id string
 			d := &builder.Definition{Joins: []builder.Join{}, Formulas: []builder.Formula{}, Columns: []builder.Column{}, Filters: []builder.Filter{}, Sorts: []builder.Sort{}}
 			var c builder.Cohort
+			var box builder.Box
+			var hasBox bool
 			err := row.Scan(&id, &d.Source.Alias, &d.Source.Schema, &d.Source.Table, &d.Source.QuestionID, &d.RowLimit, &d.FillPeriods, &d.MatchAny,
-				&c.Who.Alias, &c.Who.Column, &c.Time.Alias, &c.Time.Column, &c.Period, &c.Periods)
+				&c.Who.Alias, &c.Who.Column, &c.Time.Alias, &c.Time.Column, &c.Period, &c.Periods,
+				&hasBox, &box.Alias, &box.Column, &box.JSONPath, &box.JSONType, &box.JSONLenient, &box.Formula)
+			if hasBox {
+				d.Box = &box
+			}
 			if c.Period != "" {
 				d.Cohort = &c
 			}
@@ -147,20 +154,30 @@ func queueFormulas(batch *pgx.Batch, into definitions, which reach, ids []string
 // Headings returns those of the columns of built questions. Others have none.
 func Headings(ctx context.Context, db access.DB, ids []string) (map[string][]builder.Heading, error) {
 	rows, _ := db.Query(ctx, `
-		SELECT s.question_id::text, coalesce(s.cohort_period, ''), coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(time_bucket, ''),
+		SELECT s.question_id::text, coalesce(s.cohort_period, ''), s.box_alias IS NOT NULL OR s.box_formula IS NOT NULL, coalesce(s.box_column, ''), s.box_json_path, coalesce(s.box_formula, ''),
+			c.position IS NOT NULL, coalesce(source_alias, ''), coalesce(column_name, ''), json_path, coalesce(time_bucket, ''),
 			coalesce(aggregate, ''), coalesce(window_function, ''), coalesce(label, ''), coalesce(formula_name, '')
 		FROM plotgres.builder_sources s LEFT JOIN plotgres.builder_columns c ON c.question_id = s.question_id
 		WHERE s.question_id = ANY ($1::uuid[]) ORDER BY s.question_id, position`, ids)
 	columns := map[string][]builder.Column{}
 	cohorts := map[string]*builder.Cohort{}
+	boxes := map[string]*builder.Box{}
 	_, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 		var (
 			id     string
 			c      builder.Column
 			period builder.TimeBucket
+			box    builder.Box
+			hasBox bool
+			isOne  bool // A box of all rows has no columns.
 		)
-		err := row.Scan(&id, &period, &c.Alias, &c.Column, &c.JSONPath, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label, &c.Formula)
-		columns[id] = append(columns[id], c)
+		err := row.Scan(&id, &period, &hasBox, &box.Column, &box.JSONPath, &box.Formula, &isOne, &c.Alias, &c.Column, &c.JSONPath, &c.TimeBucket, &c.Aggregate, &c.WindowFunction, &c.Label, &c.Formula)
+		if columns[id] = append(columns[id], c); !isOne {
+			columns[id] = []builder.Column{}
+		}
+		if hasBox {
+			boxes[id] = &box
+		}
 		if period != "" {
 			cohorts[id] = &builder.Cohort{Period: period}
 		}
@@ -171,7 +188,7 @@ func Headings(ctx context.Context, db access.DB, ids []string) (map[string][]bui
 	}
 	headings := make(map[string][]builder.Heading, len(columns))
 	for id, all := range columns {
-		headings[id] = builder.Headings(builder.Definition{Columns: all, Cohort: cohorts[id]})
+		headings[id] = builder.Headings(builder.Definition{Columns: all, Cohort: cohorts[id], Box: boxes[id]})
 	}
 	return headings, nil
 }
@@ -189,12 +206,19 @@ func queueDefinition(batch *pgx.Batch, id string, d builder.Definition) {
 	if d.Cohort != nil {
 		c = *d.Cohort
 	}
+	var box builder.Box
+	if d.Box != nil {
+		box = *d.Box
+	}
 	batch.Queue(`INSERT INTO plotgres.builder_sources (question_id, alias, schema_name, table_name, row_limit, fill_periods, match_any, source_question_id,
-			cohort_who_alias, cohort_who_column, cohort_time_alias, cohort_time_column, cohort_period, cohort_periods)
+			cohort_who_alias, cohort_who_column, cohort_time_alias, cohort_time_column, cohort_period, cohort_periods,
+			box_alias, box_column, box_json_path, box_json_type, box_json_lenient, box_formula)
 		VALUES ($1, $2, nullif($3, ''), nullif($4, ''), nullif($5, 0), $6, $7, nullif($8, '')::uuid,
-			nullif($9, ''), nullif($10, ''), nullif($11, ''), nullif($12, ''), nullif($13, ''), nullif($14, 0))`,
+			nullif($9, ''), nullif($10, ''), nullif($11, ''), nullif($12, ''), nullif($13, ''), nullif($14, 0),
+			nullif($15, ''), nullif($16, ''), $17, nullif($18, ''), $19, nullif($20, ''))`,
 		id, d.Source.Alias, d.Source.Schema, d.Source.Table, d.RowLimit, d.FillPeriods, d.MatchAny, d.Source.QuestionID,
-		c.Who.Alias, c.Who.Column, c.Time.Alias, c.Time.Column, c.Period, c.Periods)
+		c.Who.Alias, c.Who.Column, c.Time.Alias, c.Time.Column, c.Period, c.Periods,
+		box.Alias, box.Column, path(box.Field), box.JSONType, box.JSONLenient, box.Formula)
 	for i, j := range d.Joins {
 		batch.Queue(`INSERT INTO plotgres.builder_joins (question_id, position, type, left_alias, alias, schema_name, table_name, list_name)
 			VALUES ($1, $2, $3, $4, $5, nullif($6, ''), nullif($7, ''), nullif($8, ''))`, id, i+1, j.Type, j.LeftAlias, j.Alias, j.Schema, j.Table, j.List)

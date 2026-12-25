@@ -2,7 +2,7 @@ import type { Parameter, Question, TableColumn } from "../api/types";
 import { columnNames, type Definition, type Field, fromSent, newColumn, type SentDefinition } from "../builder/definition";
 import type { ChartPart } from "../charts/part";
 import { emptyBuilderDraft, type BuilderDraft, redefine, toDeclaration, withoutLists } from "../questions/draft";
-import { type NamedChartSpec, toChartSpec } from "../questions/visualization";
+import { boxesOf, type NamedChartSpec, toChartSpec } from "../questions/visualization";
 import { isDate, type PeriodDays } from "../sql/periods";
 import { fromSentValue, type SentValue } from "../sql/several";
 import type { Period } from "../results/resultSet";
@@ -73,7 +73,7 @@ export interface Comparable {
 /** The columns of a definition that form its groups, or all if it lists rows. */
 export const groupColumns = ({ columns }: Definition): readonly number[] => [...columns.keys()].filter((index) => columns[index]?.aggregate === "");
 
-export const isSummarized = ({ columns }: Definition) => columns.some(({ aggregate }) => aggregate !== "");
+export const isSummarized = ({ columns, box }: Definition) => box !== undefined || columns.some(({ aggregate }) => aggregate !== "");
 
 /** Undefined for a period without an end. */
 const dayBefore = (date: string) => (isDate(date) ? new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10) : undefined);
@@ -107,6 +107,9 @@ export function draftOf(step: NextStep, asked: AskedQuestion, measure: number | 
     return { ...start, ...redefine(start, definition) };
   }
   const names = columnNames(definition.columns);
+  if (definition.box !== undefined) {
+    return { ...start, definition, chart: boxesOf(names[0]), columns: [], showAs: "chart" };
+  }
   const own = measure === undefined ? undefined : asked.definition.columns[measure];
   const isOwn = ({ aggregate, column, formula }: Definition["columns"][number]) => aggregate !== "" && aggregate === own?.aggregate && column === own.column && formula === own.formula;
   const drawn = Math.max(definition.columns.findIndex(isOwn), definition.columns.findIndex(({ aggregate }) => aggregate !== ""));

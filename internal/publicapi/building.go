@@ -89,13 +89,14 @@ type definition struct {
 	Source      source          `json:"source"`
 	Joins       []join          `json:"joins,omitempty"`
 	Formulas    []formula       `json:"formulas,omitempty" doc:"Numbers that are made of others in the same row, such as price times quantity. To calculate with sums, use this question as the source of another one."`
-	Columns     []definedColumn `json:"columns,omitempty" doc:"The columns of the result. Every definition needs them, except one with a cohort."`
+	Columns     []definedColumn `json:"columns,omitempty" doc:"The columns of the result. Every definition needs them, except one with a cohort. With a box, there is at most one, which forms the groups."`
 	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true, unless match_any or a group says otherwise."`
 	MatchAny    bool            `json:"match_any,omitempty" doc:"One filter, or one group of them, is enough."`
 	Sorts       []sorting       `json:"sorts,omitempty"`
 	RowLimit    int             `json:"row_limit,omitempty"`
 	FillPeriods bool            `json:"fill_periods,omitempty" doc:"Adds the periods without rows. It needs exactly one time_bucket, and an aggregate."`
 	Cohort      *cohort         `json:"cohort,omitempty" doc:"Asks who comes back, in place of columns, sorts and a limit. The result has a row for each cohort and each period after it, with the columns cohort, people_in_cohort, periods_later, people, percent and is_over. Draw it with the visualization type cohort."`
+	Box         *box            `json:"box,omitempty" doc:"Asks how the numbers of a column or a formula spread, in place of calculations, sorts and a limit. The result has a row for each group, with the columns low, q1, median, q3, high, outliers, outlier_count and value_count. Draw it with the visualization boxplot, with the column of the groups as x_column."`
 }
 
 type cohort struct {
@@ -103,6 +104,10 @@ type cohort struct {
 	Time    cohortColumn       `json:"time" doc:"When they came. Filters on this column only choose which cohorts are shown. All others also decide what counts as the first time of somebody."`
 	Period  builder.TimeBucket `json:"period" enum:"week,month"`
 	Periods int                `json:"periods" doc:"How many cohorts are shown, the newest ones, and how many periods of each. From 2 to 60."`
+}
+
+type box struct {
+	field
 }
 
 type cohortColumn struct {
@@ -149,6 +154,9 @@ func (d *definition) internal() *builder.Definition {
 		c.Who.Alias, c.Time.Alias = or(c.Who.Alias, from), or(c.Time.Alias, from)
 		built.Cohort = &builder.Cohort{Who: builder.CohortColumn(c.Who), Time: builder.CohortColumn(c.Time), Period: c.Period, Periods: c.Periods}
 	}
+	if d.Box != nil {
+		built.Box = &builder.Box{Field: d.Box.internal(from)}
+	}
 	for _, f := range d.Filters {
 		built.Filters = append(built.Filters, builder.Filter{Field: f.internal(from), Operator: f.Operator, Operands: f.Operands, Parameter: f.Parameter, Group: f.Group, List: f.List, ListColumn: f.ListColumn})
 	}
@@ -178,6 +186,9 @@ func definitionOf(d *builder.Definition) *definition {
 	}
 	if c := d.Cohort; c != nil {
 		shown.Cohort = &cohort{Who: cohortColumn(c.Who), Time: cohortColumn(c.Time), Period: c.Period, Periods: c.Periods}
+	}
+	if d.Box != nil {
+		shown.Box = &box{field(d.Box.Field)}
 	}
 	for _, f := range d.Filters {
 		shown.Filters = append(shown.Filters, condition{field(f.Field), f.Operator, f.Operands, f.Parameter, f.Group, f.List, f.ListColumn})
@@ -211,9 +222,9 @@ type gaugeRange struct {
 }
 
 type visualization struct {
-	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead."`
+	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot and cohort needs one, and a map can have a latitude and a longitude instead."`
 	GroupColumn     *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours."`
 	LatitudeColumn  *string  `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
 	LongitudeColumn *string  `json:"longitude_column,omitempty"`
@@ -233,7 +244,7 @@ type visualization struct {
 	NumberPrefix    string   `json:"number_prefix,omitempty" doc:"Such as €."`
 	NumberSuffix    string   `json:"number_suffix,omitempty"`
 	DateStyle       string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
-	Series          []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table and map needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type."`
+	Series          []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table, map and boxplot needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type."`
 	Goals           []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart. A gauge has at most one."`
 	Ranges          []gaugeRange `json:"ranges,omitempty" doc:"Only for gauge: up to 8 parts of it, from the lowest to the highest."`
 

@@ -9,6 +9,7 @@ import type { ParameterDeclaration } from "../sql/parameters";
 import { Button, ErrorState, Icon, IconButton, LoadingState, useToast } from "../ui";
 import styles from "./BuilderPanel.module.css";
 import type { Choices, Compiled } from "./choices";
+import { BoxSection, StartBox } from "./BoxSection";
 import { CohortSection, StartCohort } from "./CohortSection";
 import { ColumnsSection, GroupSection, OrderSection, SummarySection } from "./ColumnSections";
 import { type Building, BuildingContext, type Focus } from "./context";
@@ -252,13 +253,14 @@ function Parts(props: PartsProps) {
         <TablesSection catalog={schema.catalog} publicTables={schema.publicTables} />
         <FormulaSection />
         <FilterSection />
-        {definition.cohort === undefined ? (
+        {definition.box !== undefined ? <BoxSection box={definition.box} /> : definition.cohort === undefined ? (
           <>
             {!isSummary(definition) && <ColumnsSection />}
             <SummarySection />
             <GroupSection />
             <OrderSection />
             <StartCohort />
+            <StartBox />
           </>
         ) : <CohortSection cohort={definition.cohort} />}
       </div>

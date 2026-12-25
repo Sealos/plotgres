@@ -1,0 +1,193 @@
+.frame {
+  display: grid;
+  align-content: start;
+  height: 100%;
+  overflow: auto;
+  font-size: var(--text-label);
+}
+
+.boxes {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.boxes li,
+.scale {
+  display: grid;
+  grid-template-areas: "name value" "track track" "words words";
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+}
+
+.name {
+  grid-area: name;
+  overflow-wrap: anywhere;
+}
+
+.value {
+  grid-area: value;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  text-align: right;
+}
+
+.what {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.words {
+  grid-area: words;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Half a dot of room on both sides. */
+.track,
+.ticks {
+  position: relative;
+  grid-area: track;
+  height: 1.25rem;
+  margin: 0 4px;
+}
+
+.track > span {
+  position: absolute;
+}
+
+.line {
+  top: calc(50% - 1px);
+  height: 2px;
+  background: var(--chart-1);
+}
+
+.end {
+  top: 25%;
+  width: 2px;
+  height: 50%;
+  margin-left: -1px;
+  background: var(--chart-1);
+}
+
+.box {
+  top: 0;
+  box-sizing: border-box;
+  min-width: 2px;
+  height: 100%;
+  border: 2px solid var(--chart-1);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--chart-1) 25%, var(--color-surface));
+}
+
+.median {
+  top: 0;
+  width: 4px;
+  height: 100%;
+  margin-left: -2px;
+  background: var(--color-text);
+}
+
+.outlier {
+  top: calc(50% - 3px);
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border: 1.5px solid var(--chart-1);
+  border-radius: 50%;
+}
+
+/* Stays in view below the boxes. */
+.scale {
+  position: sticky;
+  bottom: 0;
+  padding-top: var(--space-1);
+  background: var(--color-surface);
+}
+
+.ticks {
+  border-top: 1px solid var(--color-control-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ticks > span {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.ticks > span[data-side="start"] {
+  transform: none;
+}
+
+.ticks > span[data-side="end"] {
+  transform: translateX(-100%);
+}
+
+@container (width >= 34rem) {
+  .boxes li,
+  .scale {
+    grid-template-areas: "name track value" ". words words";
+    grid-template-columns: minmax(0, 2fr) minmax(0, 7fr) minmax(0, 2fr);
+  }
+}
+
+/* There is only room for the first and the last number of the scale. */
+@container (width < 18rem) {
+  .ticks > span:not([data-side]) {
+    display: none;
+  }
+}
+
+.boxes li[data-part] {
+  position: relative;
+  border-radius: var(--radius-control);
+}
+
+.boxes li[data-part]:hover {
+  background: var(--color-hover);
+}
+
+.value button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.value button::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+/* On paper, every box is there. */
+[data-paper] .frame {
+  height: auto;
+  overflow: visible;
+}
+
+[data-paper] .boxes li,
+[data-paper] .scale {
+  grid-template-areas: "name value" "track track" "words words";
+  grid-template-columns: minmax(0, 1fr) auto;
+  break-inside: avoid;
+}
+
+[data-paper] .scale {
+  position: static;
+}
+
+[data-paper] .track,
+[data-paper] .ticks {
+  height: 18px;
+}

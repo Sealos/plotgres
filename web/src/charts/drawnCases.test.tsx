@@ -18,12 +18,13 @@ interface Case {
 const cases = saved as unknown as readonly Case[];
 
 /** The result has these columns, with whole numbers in those that have no type here. */
-const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice", "place", "north", "east", "cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"];
-const types: Record<string, string> = { secret: "text", day: "date", city: "text", place: "geometry", cohort: "date", is_over: "boolean" };
+const whole = ["secret", "day", "city", "orders", "returns", "target", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "twice", "twice", "place", "north", "east", "cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over", "low", "q1", "median", "q3", "high", "outliers", "outlier_count", "value_count"];
+const types: Record<string, string> = { secret: "text", day: "date", city: "text", place: "geometry", cohort: "date", is_over: "boolean", outliers: "double precision[]" };
 const texts: Record<string, readonly Value[]> = {
   target: ["7", "7", "8", "8"], secret: ["a", "b", "c", "d"], day: ["2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02"], city: ["Rome", "Bern", "Rome", "Bern"],
   place: [1, 2, 3, 4].map((n) => `{"type":"Point","coordinates":[${String(n)},50]}`), north: ["51", "52", "53", "54"], east: ["1", "2", "3", "4"],
   cohort: ["2026-01-01", "2026-01-01", "2026-02-01", "2026-02-01"], periods_later: ["0", "1", "0", "1"], is_over: ["t", "t", "t", "f"],
+  low: ["1", "2", "3", "4"], q1: ["11", "12", "13", "14"], median: ["21", "22", "23", "24"], q3: ["31", "32", "33", "34"], high: ["41", "42", "43", "44"], outliers: ["{}", "{90}", "{}", "{-5,-6}"], outlier_count: ["0", "1", "0", "2"],
 };
 
 function resultOf(names: readonly string[], rows: number): ResultSet {
@@ -50,6 +51,8 @@ function seen(prepared: PreparedChart): unknown {
       return chart.steps.map(({ label, value, ofFirst, ofBefore }) => [label, value, ofFirst, ofBefore]);
     case "gauge":
       return [chart.label, chart.value, chart.goal, chart.low, chart.high];
+    case "boxplot":
+      return chart.boxes.map(({ part, ...box }) => [box, part.rows]);
     case "map":
       return chart.places.map((place) => [place.shapes, place.group.label, place.size, chart.describe(place)]);
     default:

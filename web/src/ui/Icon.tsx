@@ -8,6 +8,7 @@ const paths = {
   chart: "M2.5 2v11.5H14M5 10.5l3-4 2.5 2L14 4",
   "chart-area": "M2 13.5V9.5l3.500-4 3 2.5L14 3v10.5z",
   "chart-bar": "M2 13.5h12M4 13.5V8M8 13.5V3.5M12 13.5V6",
+  "chart-box": "M1.5 8H5M12 8h2.500M5 5h7v6H5zM8 5v6M1.500 6.500v3M14.500 6.500v3",
   "chart-funnel": "M2 2.5h12v3H2zM4 5.5h8v4H4zM6 9.5h4v4H6z",
   "chart-gauge": "M2 12a6 6 0 0 1 12 0M8 12l3-4",
   "chart-line": "M2 11.500 5.500 6.5l3 3L14 3.500",

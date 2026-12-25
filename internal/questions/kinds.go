@@ -24,6 +24,7 @@ const (
 	Cohort  ChartType = "cohort"
 	Funnel  ChartType = "funnel"
 	Gauge   ChartType = "gauge"
+	Boxplot ChartType = "boxplot"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -33,6 +34,8 @@ type ChartKind struct {
 	Type ChartType `json:"type"`
 	// Places is whether an x_column says where the values are. A table shows every column, and a key figure is a single number.
 	Places bool `json:"places"`
+	// Whole is whether it can do without an x_column, and then shows all rows as one.
+	Whole bool `json:"whole"`
 	// Located is whether its places are on the Earth. They can also be in a latitude_column and a longitude_column, and a
 	// size_column can say how large they are. Its series are what is read of a place: of any type, or none at all.
 	Located bool `json:"located"`
@@ -58,7 +61,8 @@ type ChartKind struct {
 	Series int `json:"series"`
 	// Rows is how many rows it draws at most, or 0 for all of them.
 	Rows int `json:"rows"`
-	// Reads are the columns that it always draws, by their names. A visualization does not name them.
+	// Reads are the columns that it always draws, by their names. A visualization does not name them, and needs no series if
+	// they have the values.
 	Reads []string `json:"reads,omitempty"`
 	// Report is what a report by email adds to the rows, or has in their place.
 	Report ReportForm `json:"report"`
@@ -96,6 +100,7 @@ var chartKinds = []ChartKind{
 	{Type: Cohort, Series: 1, Reads: builder.CohortColumns(), Report: ReportRows},
 	{Type: Funnel, Places: true, Series: 1, Report: ReportBars},
 	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
+	{Type: Boxplot, Places: true, Whole: true, Reads: builder.BoxColumns(), Report: ReportRows},
 }
 
 // ChartKinds returns all kinds.

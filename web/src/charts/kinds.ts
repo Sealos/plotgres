@@ -14,6 +14,8 @@ export interface Kind {
   drawnAs: string;
   /** What its `x` is called. Undefined if it has none. */
   places: string | undefined;
+  /** Whether it can do without an `x`, and then shows all rows as one. */
+  whole: boolean;
   /**
    * Whether its places are on the Earth. They can also be in a latitude and a longitude, and have a size. Its series are what is
    * read of a place: of any type, or none at all.
@@ -50,10 +52,13 @@ export interface Kind {
 /** The columns of a question about who comes back, in the order of CohortColumns in internal/builder/cohort.go. SQL that returns them is drawn too. */
 export const cohortColumns = ["cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"] as const;
 
+/** Those of a question about how numbers spread, after that of its groups, in the order of BoxColumns in internal/builder/box.go. */
+export const boxColumns = ["low", "q1", "median", "q3", "high", "outliers", "outlier_count", "value_count"] as const;
+
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
-const chart = { drawnAs: "chart", places: "Horizontal axis", located: false, groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
+const chart = { drawnAs: "chart", places: "Horizontal axis", whole: false, located: false, groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
 
 /** In the order in which people choose them. */
 export const kinds = {
@@ -69,6 +74,7 @@ export const kinds = {
   cohort: { ...chart, name: "Cohorts", short: "Cohorts", icon: "cohort", drawnAs: "cohorts", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 1, reads: cohortColumns },
   funnel: { ...chart, name: "Funnel", short: "Funnel", icon: "chart-funnel", drawnAs: "funnel", places: "Steps", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
   gauge: { ...chart, name: "Gauge", short: "Gauge", icon: "chart-gauge", drawnAs: "gauge", places: undefined, groups: undefined, axes: false, ranges: true, inOrder: false, combines: "never", series: 1 },
+  boxplot: { ...chart, name: "Box plot", short: "Boxes", icon: "chart-box", drawnAs: "box plot", places: "Boxes", whole: true, groups: undefined, axes: false, inOrder: false, combines: "never", series: 0, reads: boxColumns },
 } as const satisfies Record<string, Kind>;
 
 export type VisualizationType = keyof typeof kinds;

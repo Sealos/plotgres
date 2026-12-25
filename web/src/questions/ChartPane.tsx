@@ -5,6 +5,7 @@ import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
+import { hasBoxes } from "../charts/boxModel";
 import { drawsCohorts, hasCohorts, whyNotCohorts } from "../charts/cohorts";
 import { EventsContext } from "../charts/events";
 import { chartTypes, kindOf, mostGoals } from "../charts/kinds";
@@ -142,12 +143,13 @@ function Data({ result, spec, onChange }: SettingsProps) {
       </fieldset>
       {areCohorts && <p className={styles.hint}>{whyNotCohorts}</p>}
       {kind.located && !areCohorts && <Places result={result} spec={spec} onChange={onChange} />}
+      {type === "boxplot" && !hasBoxes(result) && <p className={styles.hint}>PostgreSQL works out the quartiles. Without SQL, choose “How values spread” in the question. For SQL, the guide has an example.</p>}
       {kind.places !== undefined && !kind.located && !areCohorts && (
         <Select
           name="chart-x"
           label={kind.places}
           value={spec.x}
-          options={[...(spec.x === "" ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.x, named))]}
+          options={[...(kind.whole ? [{ value: "", label: "A single one" }] : spec.x === "" ? [{ value: "", label: "Choose a column" }] : []), ...toOptions(having(spec.x, named))]}
           onChange={(event) => {
             const x = event.target.value;
             onChange(withOptional({ ...spec, x }, "group", spec.group === x ? undefined : spec.group));
@@ -180,7 +182,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           options={[{ value: "percent", label: "Percent of the cohort" }, { value: "people", label: "Number of people" }]}
           onChange={(event) => { change({ series: [{ column: event.target.value }] }); }}
         />
-      ) : isSingle ? (
+      ) : kind.series === 0 ? null : isSingle ? (
         <Select
           name="chart-value"
           label="Value"
@@ -384,22 +386,30 @@ function Goals({ result, spec, onChange }: SettingsProps) {
 const rangeColors: readonly RuleColor[] = ["green", "orange", "red", "blue", "gray"];
 const mostRanges = 8;
 
+/** The lowest and the highest value that are drawn. */
+function Ends({ spec, onChange }: Pick<SettingsProps, "spec" | "onChange">) {
+  const { yMin, yMax } = spec;
+  return (
+    <div className={styles.pair}>
+      <NumberField name="chart-y-min" label="Lowest" value={yMin} onChange={(next) => { onChange(withOptional(spec, "yMin", next)); }} />
+      <NumberField
+        name="chart-y-max"
+        label="Highest"
+        value={yMax}
+        error={yMin !== undefined && yMax !== undefined && yMin >= yMax ? "Must be above the lowest." : undefined}
+        onChange={(next) => { onChange(withOptional(spec, "yMax", next)); }}
+      />
+    </div>
+  );
+}
+
 /** The ends of a gauge, and its parts between them. */
 function Ranges({ spec, onChange }: Pick<SettingsProps, "spec" | "onChange">) {
   const { ranges = [], yMin, yMax } = spec;
   const set = (next: NonNullable<NamedChartSpec["ranges"]>) => { onChange(withOptional(spec, "ranges", next.length === 0 ? undefined : next)); };
   return (
     <>
-      <div className={styles.pair}>
-        <NumberField name="chart-y-min" label="Lowest" value={yMin} onChange={(next) => { onChange(withOptional(spec, "yMin", next)); }} />
-        <NumberField
-          name="chart-y-max"
-          label="Highest"
-          value={yMax}
-          error={yMin !== undefined && yMax !== undefined && yMin >= yMax ? "Must be above the lowest." : undefined}
-          onChange={(next) => { onChange(withOptional(spec, "yMax", next)); }}
-        />
-      </div>
+      <Ends spec={spec} onChange={onChange} />
       {yMax === undefined && <p className={styles.hint}>Without a highest value, the gauge ends at a round number above its own, which changes with it.</p>}
       <Fold title="Ranges" isOpen={ranges.length > 0}>
         {ranges.map((range, index) => {
@@ -453,7 +463,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
   const isDrawn = hasAxes(type) || type === "pie";
   const { located } = kindOf(type);
   // Groups are named by their values, and everything that shows one series has one name.
-  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" || type === "gauge" ? series.slice(0, 1) : type === "pie" || type === "cohort" || located ? [] : series;
+  const named = hasAxes(type) && spec.group !== undefined ? [] : type === "kpi" || type === "gauge" ? series.slice(0, 1) : type === "pie" || type === "cohort" || type === "boxplot" || located ? [] : series;
   const positions = [spec.x, ...(canGroup(type) && spec.group !== undefined ? [spec.group] : []), ...(located ? series.map(({ column }) => column) : [])];
   const hasDates = kindOf(type).places !== undefined && columns.some(({ name, type: columnType }) => positions.includes(name) && isTemporal(columnType));
 
@@ -496,6 +506,12 @@ function Details({ result, spec, onChange }: SettingsProps) {
       {kindOf(type).shades && (
         <Checkbox name="chart-shading" label="Shade by value" checked={spec.shading === true} onChange={(event) => { change({ shading: event.target.checked }); }} />
       )}
+      {type === "boxplot" && (
+        <Fold title="Ends of the scale" isOpen={spec.yMin !== undefined || spec.yMax !== undefined}>
+          <Ends spec={spec} onChange={onChange} />
+          <p className={styles.hint}>Choose them if a few outliers are so far away that the boxes get too small. The chart says what is beyond them.</p>
+        </Fold>
+      )}
       {kindOf(type).ranges && <Ranges spec={spec} onChange={onChange} />}
       {mostGoals(type) > 0 && <Goals result={result} spec={spec} onChange={onChange} />}
       {named.length > 0 && (
@@ -534,16 +550,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
         <Fold title="Axes">
           <TextField name="chart-x-title" label="Horizontal title" autoComplete="off" maxLength={100} value={spec.xTitle ?? ""} onChange={(event) => { change({ xTitle: event.target.value }); }} />
           <TextField name="chart-y-title" label="Vertical title" autoComplete="off" maxLength={100} value={spec.yTitle ?? ""} onChange={(event) => { change({ yTitle: event.target.value }); }} />
-          <div className={styles.pair}>
-            <NumberField name="chart-y-min" label="Lowest" value={spec.yMin} onChange={(yMin) => { onChange(withOptional(spec, "yMin", yMin)); }} />
-            <NumberField
-              name="chart-y-max"
-              label="Highest"
-              value={spec.yMax}
-              error={spec.yMin !== undefined && spec.yMax !== undefined && spec.yMin >= spec.yMax ? "Must be above the lowest." : undefined}
-              onChange={(yMax) => { onChange(withOptional(spec, "yMax", yMax)); }}
-            />
-          </div>
+          <Ends spec={spec} onChange={onChange} />
           {kindOf(type).fromZero && <p className={styles.hint}>Zero is always on the axis, so that sizes can be compared.</p>}
         </Fold>
       )}

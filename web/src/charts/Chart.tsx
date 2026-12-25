@@ -6,6 +6,7 @@ import { gapsText, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
+import { Boxes } from "./Boxes";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
@@ -161,6 +162,8 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
     content = <Funnel chart={prepared.chart} />;
   } else if (prepared.chart.type === "gauge") {
     content = <Gauge chart={prepared.chart} />;
+  } else if (prepared.chart.type === "boxplot") {
+    content = <Boxes chart={prepared.chart} />;
   } else if (lying !== undefined) {
     content = <Bars chart={lying} width={size?.width ?? 0} />;
   } else if (size !== undefined && drawing !== undefined) {

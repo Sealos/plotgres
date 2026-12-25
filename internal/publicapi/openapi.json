@@ -140,6 +140,44 @@
         ],
         "type": "object"
       },
+      "box": {
+        "properties": {
+          "alias": {
+            "description": "The table that has the column. Without one, it is the source.",
+            "type": "string"
+          },
+          "column": {
+            "description": "Only the aggregate count can be without a column: then it counts rows.",
+            "type": "string"
+          },
+          "formula": {
+            "description": "The name of a formula, in place of a column.",
+            "type": "string"
+          },
+          "json_lenient": {
+            "description": "Makes a value that does not fit json_type empty, in place of an error.",
+            "type": "boolean"
+          },
+          "json_path": {
+            "description": "The keys to a value inside of a json or jsonb column. It needs json_type.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "json_type": {
+            "enum": [
+              "text",
+              "number",
+              "boolean",
+              "date",
+              "timestamp"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "card": {
         "properties": {
           "filters": {
@@ -899,12 +937,16 @@
       },
       "definition": {
         "properties": {
+          "box": {
+            "$ref": "#/components/schemas/box",
+            "description": "Asks how the numbers of a column or a formula spread, in place of calculations, sorts and a limit. The result has a row for each group, with the columns low, q1, median, q3, high, outliers, outlier_count and value_count. Draw it with the visualization boxplot, with the column of the groups as x_column."
+          },
           "cohort": {
             "$ref": "#/components/schemas/cohort",
             "description": "Asks who comes back, in place of columns, sorts and a limit. The result has a row for each cohort and each period after it, with the columns cohort, people_in_cohort, periods_later, people, percent and is_over. Draw it with the visualization type cohort."
           },
           "columns": {
-            "description": "The columns of the result. Every definition needs them, except one with a cohort.",
+            "description": "The columns of the result. Every definition needs them, except one with a cohort. With a box, there is at most one, which forms the groups.",
             "items": {
               "$ref": "#/components/schemas/definedColumn"
             },
@@ -2553,7 +2595,7 @@
             "type": "string"
           },
           "series": {
-            "description": "The columns with the values to draw. Every type but table and map needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type.",
+            "description": "The columns with the values to draw. Every type but table, map and boxplot needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type.",
             "items": {
               "$ref": "#/components/schemas/series"
             },
@@ -2583,7 +2625,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row.",
+            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series.",
             "enum": [
               "table",
               "line",
@@ -2596,12 +2638,13 @@
               "map",
               "cohort",
               "funnel",
-              "gauge"
+              "gauge",
+              "boxplot"
             ],
             "type": "string"
           },
           "x_column": {
-            "description": "The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead.",
+            "description": "The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot and cohort needs one, and a map can have a latitude and a longitude instead.",
             "type": "string"
           },
           "x_title": {

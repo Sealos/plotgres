@@ -167,7 +167,7 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	}
 	var columns []query.Column
 	var row [][]byte
-	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east cohort people_in_cohort periods_later people percent is_over") {
+	for _, name := range strings.Fields("secret day city orders returns target m1 m2 m3 m4 m5 m6 m7 m8 m9 twice twice place north east cohort people_in_cohort periods_later people percent is_over low q1 median q3 high outliers outlier_count value_count") {
 		kind := map[string]string{"secret": "text", "day": "date", "city": "text", "place": "geometry"}[name]
 		if kind == "" {
 			kind = "integer"
@@ -177,9 +177,10 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 	for _, test := range cases {
 		w := httptest.NewRecorder()
 		v := test.Visualization
-		columns, row := columns, row
-		if v.Type != questions.Cohort { // Other kinds draw no result that has all columns of cohorts. The last one is is_over.
-			columns, row = columns[:len(columns)-1], row[:len(row)-1]
+		columns, row := slices.Clone(columns), slices.Clone(row)
+		if v.Type != questions.Cohort { // Other kinds draw no result that has all columns of cohorts.
+			at := slices.IndexFunc(columns, func(c query.Column) bool { return c.Name == "is_over" })
+			columns, row = slices.Delete(columns, at, at+1), slices.Delete(row, at, at+1)
 		}
 		all := drawn(v.Type, v.X, v.Group, v.Compare, v.Series...)
 		all.LatitudeColumn, all.LongitudeColumn, all.SizeColumn = v.Latitude, v.Longitude, v.Size
@@ -210,7 +211,7 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 			t.Errorf("%s: the page gets %v with %d rows and %d values: %v", test.Name, names, rows, values, err)
 		}
 		// Of a key figure and a gauge, nobody learns that there are other rows.
-		if fits := test.Columns != nil; last["row_count"] != float64(test.Rows) || last["truncated"] != (fits && v.Type.Kind().Rows == 0) {
+		if fits := test.Columns != nil; last["row_count"] != float64(test.Rows) || last["truncated"] != (fits && all.DrawnRows() == 0) {
 			t.Errorf("%s: the last line is %v", test.Name, last)
 		}
 	}

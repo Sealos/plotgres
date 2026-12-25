@@ -12,6 +12,7 @@ import { type ChartType, kindOf, mostGoals } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { ChartPart } from "./part";
 import { periodOf, periodToSummarize } from "./periods";
+import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
@@ -213,7 +214,7 @@ export type PreparedChart =
   /** Until every row is here, because sums of some of them would look like those of all. */
   | { state: "waiting" }
   | { state: "incompatible"; reason: string }
-  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart; notes: readonly string[]; advice?: Advice };
+  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -375,6 +376,9 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (hasCohorts(result) && !fitsCohorts(spec)) {
     return incompatible(whyNotCohorts);
   }
+  if (spec.type === "boxplot") {
+    return prepareBoxes(result, spec);
+  }
   if (spec.type === "map") {
     return prepareMapChart(result, spec, known);
   }
@@ -441,8 +445,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   return prepare[type](result, located);
 }
 
-/** How each kind gets from a result to what is drawn. A map has prepareMapChart and cohorts have prepareCohorts, because their columns are others. */
-const prepare: Record<Exclude<ChartType, "map" | "cohort">, (result: ResultSet, located: Located) => PreparedChart> = {
+/** How each kind gets from a result to what is drawn. Maps, cohorts and boxes have functions of their own, because their columns are others. */
+const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot">, (result: ResultSet, located: Located) => PreparedChart> = {
   line: (result, located) => prepareSeries(result, located, "line"),
   area: (result, located) => prepareSeries(result, located, "area"),
   bar: (result, located) => prepareSeries(result, located, "bar"),

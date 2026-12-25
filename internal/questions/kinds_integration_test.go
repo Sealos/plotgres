@@ -40,7 +40,7 @@ func TestTheDatabaseTakesEveryKind(t *testing.T) {
 		if !takes(k.Type, x, "combine", "none") {
 			t.Errorf("the database refuses the kind %s", k.Type)
 		}
-		if takes(k.Type, none, "combine", "none") {
+		if takes(k.Type, none, "combine", "none") != k.Whole {
 			t.Errorf("the database takes the kind %s with the axis %v", k.Type, none)
 		}
 		if got := takes(k.Type, x, "group_column", "g"); got != k.Groups && k.Type != Pie { // It ignores them.

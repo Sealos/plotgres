@@ -260,6 +260,10 @@ const definitionWords = ({ labelOf, sources }: DefinitionNames): Words<Definitio
     before === undefined ? "Shows who comes back now" : after === undefined ? "Does not show who comes back any more"
       : `Who comes back changed from ${quote(cohortWords(before, contents.before))} to ${quote(cohortWords(after, contents.after))}`,
   ],
+  box: (before, after, contents) => [
+    before === undefined ? "Shows how values spread now" : after === undefined ? "Does not show how values spread any more"
+      : `The values whose spread is shown changed from ${quote(fieldName(before, contents.before))} to ${quote(fieldName(after, contents.after))}`,
+  ],
 });
 
 const questionWords: Words<QuestionContent> = {

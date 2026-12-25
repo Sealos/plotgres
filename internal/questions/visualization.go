@@ -115,8 +115,13 @@ func (v Visualization) Drawn() Visualization {
 }
 
 // DrawnRows returns how many rows of a result are drawn at most, or 0 for all of them. A key figure is
-// from the first row, and so is the number that it is compared with.
-func (v Visualization) DrawnRows() int { return v.Type.Kind().Rows }
+// from the first row, and so is the number that it is compared with. So is a chart without the names of its places.
+func (v Visualization) DrawnRows() int {
+	if kind := v.Type.Kind(); !kind.Whole || v.XColumn != nil {
+		return kind.Rows
+	}
+	return 1
+}
 
 // FitsCohorts reports whether a chart of the result of a builder.Cohort gives every cohort and period a mark of its own.
 // Percents of different cohorts cannot be added up, and no single number stands for all. fitsCohorts in
@@ -222,6 +227,10 @@ func (v *Visualization) checkColumns() error {
 	case kind.Located:
 		if (v.XColumn != nil) == (v.LatitudeColumn != nil) || (v.LatitudeColumn != nil) != (v.LongitudeColumn != nil) {
 			return invalidVisualization("A map needs either a column with its places, or one with the latitude and one with the longitude.")
+		}
+	case v.Type == Boxplot:
+		if len(v.Series) > 0 {
+			return invalidVisualization("A box plot has no series: it draws the columns " + strings.Join(kind.Reads, ", ") + ".")
 		}
 	case v.XColumn == nil || len(v.Series) == 0:
 		return invalidVisualization("A chart needs a column for its axis and at least one with values.")
