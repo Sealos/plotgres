@@ -182,6 +182,13 @@ func TestBoxesOfCitextAndManyOutliers(t *testing.T) {
 	outer := Definition{Source: Source{Alias: "spread", QuestionID: "q", Nested: &Nested{Name: "Spread", Definition: d}},
 		Columns: []Column{{Field: field("spread", BoxMedian), Aggregate: Maximum}, {Field: field("spread", BoxValueCount), Aggregate: Sum}}}
 	equal(t, "read by another question", mustRun(t, conn, mustCompile(t, c, outer).SQL()), [][]string{{"10", "2154"}})
+	// A name can have line breaks, also where the lines of the SQL begin further to the right.
+	d.Columns[0].Label = "the\nshop"
+	outer.Source.Nested.Definition, outer.Columns = d, []Column{{Field: field("spread", "the\nshop")}, {Field: field("spread", BoxMedian)}}
+	if named := mustRun(t, conn, mustCompile(t, c, outer).SQL()); len(named) != 3 || !slices.Equal(mustCompile(t, c, outer).Columns, []string{"the\nshop", BoxMedian}) {
+		t.Errorf("a name with a line break: %v", named)
+	}
+	d.Columns[0].Label = ""
 	query := mustCompile(t, c, d)
 	for i, column := range query.results[1:] {
 		equal(t, column.Name, mustRun(t, conn, "SELECT pg_typeof("+quoteIdentifier(column.Name)+") FROM ("+query.SQL()+") q LIMIT 1")[0][0], column.Type)

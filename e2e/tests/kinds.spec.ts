@@ -143,7 +143,7 @@ test.describe("as a viewer", () => {
     page.on("request", (request) => { asked.push(request.url()); });
     await page.goto(`/dashboards/${plain.id}`);
     await expect(card(page, "Steps").getByText("80% of the step before")).toBeVisible();
-    expect(asked.filter((url) => ["countries", "outlines", "MapCanvas"].some((part) => url.includes(part)))).toEqual([]);
+    expect(asked.filter((url) => ["countries", "outlines", "MapCanvas", "/Gauge-", "/Boxes-"].some((part) => url.includes(part)))).toEqual([]);
 
     const sql = "select * from (values ('DE', 5), ('France', 3), ('Atlantis', 2)) as t (country, orders)";
     const map = await library.dashboard([{ question: await library.question(connection, sql, { name: unique("Where"), ...chart("regions", "country", "orders") }), title: "Where", width: 12, height: 7 }], { name: unique("World") });

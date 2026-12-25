@@ -87,6 +87,23 @@
   max-width: none;
 }
 
+/* A long list scrolls, so that the drawing keeps its room. */
+.unplaced {
+  max-width: 100%;
+}
+
+.unplaced summary {
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.unplaced > p {
+  max-width: none;
+  max-height: 6rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 /* Above the drawing. A card moves it beside its title, and the page of a question beside the chart, see --toggle-top. */
 .tools {
   position: absolute;

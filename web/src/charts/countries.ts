@@ -1,6 +1,8 @@
-import type { Position, Shapes } from "./geometry";
-import { decodePolyline } from "./geometry";
+import type { ResultSet } from "../results/resultSet";
+import shapes from "./countries.json";
+import { decodePolyline, type Position, type Shapes } from "./geometry";
 import type { Outlines } from "./mapParts";
+import { prepareRegions, type RegionColumns } from "./regionModel";
 
 /** A country of Natural Earth, or a place that it draws on its own. */
 export interface Country {
@@ -21,6 +23,8 @@ export interface Countries {
   names: ReadonlyMap<string, Country>;
   /** What is below the countries that have a value: all of them. */
   outlines: Outlines;
+  /** Makes a map of rows. It is loaded together with the countries, so that other charts do not have it. */
+  prepare: (result: ResultSet, columns: RegionColumns) => ReturnType<typeof prepareRegions>;
 }
 
 /** In which the names of countries are known: those that the browser has in every language are the same for everybody. */
@@ -28,8 +32,8 @@ const languages = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "da", "
 
 /** What people write besides the names of Natural Earth and of the browser. */
 const otherNames: Record<string, string> = {
-  usa: "US", "u.s.": "US", "u.s.a.": "US", "united states of america": "US", america: "US",
-  uk: "GB", "u.k.": "GB", "great britain": "GB", britain: "GB", england: "GB",
+  usa: "US", "u.s.": "US", "u.s.a.": "US", "united states of america": "US",
+  uk: "GB", "u.k.": "GB", "great britain": "GB", britain: "GB",
   uae: "AE", holland: "NL", "the netherlands": "NL", czechia: "CZ", "czech republic": "CZ", turkey: "TR", turkiye: "TR",
   russia: "RU", "south korea": "KR", "korea, republic of": "KR", "north korea": "KP", "korea, democratic people's republic of": "KP",
   "ivory coast": "CI", "cape verde": "CV", swaziland: "SZ", burma: "MM", "east timor": "TL", macedonia: "MK", "viet nam": "VN", laos: "LA",
@@ -37,6 +41,9 @@ const otherNames: Record<string, string> = {
   "venezuela, bolivarian republic of": "VE", "congo, the democratic republic of the": "CD", "democratic republic of the congo": "CD", "dr congo": "CD", drc: "CD", "republic of the congo": "CG",
   "brunei darussalam": "BN", "russian federation": "RU", "vatican city": "VA", "holy see": "VA", "the gambia": "GM", "the bahamas": "BS", "republic of ireland": "IE", micronesia: "FM",
 };
+
+/** Two countries are called so in short. A wrong one would be worse than none, so these are named below the map. */
+const ambiguous = ["congo", "kongo", "korea", "corea", "coree"];
 
 /** Without what people write in different ways: capitals, accents, spaces and hyphens. */
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/ı/g, "i").replace(/[’`]/g, "'").replace(/[\s_-]+/g, " ").trim();
@@ -104,8 +111,8 @@ export function readCountries({ lines, countries }: { lines: readonly string[]; 
     }
   }
   others.forEach((country, name) => { add(name, country); });
-  names.delete("");
-  return {
+  ["", ...ambiguous].forEach((name) => { names.delete(name); });
+  const known: Countries = {
     all,
     names,
     find: (text) => {
@@ -114,16 +121,10 @@ export function readCountries({ lines, countries }: { lines: readonly string[]; 
       return codes.get(/^\d{1,3}$/.test(name) ? name.padStart(3, "0") : name) ?? names.get(name);
     },
     outlines: { land: all.flatMap(({ shapes }) => shapes.areas.map(([outline = []]) => [...outline])), borders: [] },
+    prepare: (result, columns) => prepareRegions(result, columns, known),
   };
+  return known;
 }
-
-let countries: Countries | undefined;
-
-/** Those that were loaded before. Printing from the menu of the browser cannot wait for them. */
-export const knownCountries = () => countries;
 
 /** The countries that come with Plotgres, as scripts/map-countries.ts writes them. */
-export async function loadCountries(): Promise<Countries> {
-  countries ??= readCountries((await import("./countries.json")).default);
-  return countries;
-}
+export const allCountries = () => readCountries(shapes);

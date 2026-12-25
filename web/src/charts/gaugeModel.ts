@@ -53,8 +53,8 @@ function roundDown(number: number): number {
   return Number(((number >= 5 * power ? 5 : number >= 2 * power ? 2 : 1) * power).toPrecision(1));
 }
 
-/** The ends that nobody chose. They include zero, the number, the goal and the starts of the ranges. */
-function endsOf(numbers: readonly number[], { yMin, yMax, format }: Located["spec"]): [low: number, high: number] {
+/** The ends that nobody chose. They include zero, the number and the goal, and something of every range: the last one starts below the end. */
+function endsOf(numbers: readonly number[], lastStart: number | undefined, { yMin, yMax, format }: Located["spec"]): [low: number, high: number] {
   const [least, most] = [Math.min(0, ...numbers), Math.max(0, ...numbers)];
   const low = yMin ?? 0 - roundUp(-least);
   if (yMax !== undefined) {
@@ -62,7 +62,8 @@ function endsOf(numbers: readonly number[], { yMin, yMax, format }: Located["spe
   }
   // A percent is one of a hundred, whichever way it is written.
   const whole = format?.numbers === "percent" ? 1 : format?.suffix?.trim() === "%" ? 100 : undefined;
-  const high = whole !== undefined && most <= whole ? whole : roundUp(most);
+  const isAbove = (end: number) => end >= most && (lastStart === undefined || end > lastStart);
+  const high = [...(whole === undefined ? [] : [whole]), roundUp(most)].find(isAbove) ?? (most > 0 ? roundUp(most * 1.001) : Math.max(-low, 1));
   return [low, high > low ? high : low + 1];
 }
 
@@ -74,7 +75,7 @@ export function prepareGauge(result: ResultSet, { spec, series: [{ column, label
   const goalText = first === undefined ? null : first.column === undefined ? String(first.spec.value) : result.value(0, first.column);
   const goalNumber = toNumber(goalText);
   const starts = [...(spec.ranges ?? [])].sort((a, b) => a.from - b.from);
-  const [low, high] = endsOf([number, goalNumber, ...starts.map(({ from }) => from)].filter((each) => each !== undefined), spec);
+  const [low, high] = endsOf([number, goalNumber, ...starts.map(({ from }) => from)].filter((each) => each !== undefined), starts.at(-1)?.from, spec);
   const ranges = starts.flatMap((range, index): GaugeRange[] => {
     const [start, end] = [Math.max(range.from, low), Math.min(starts[index + 1]?.from ?? high, high)];
     return start < end ? [{ start, end, label: range.label ?? "", color: range.color }] : [];

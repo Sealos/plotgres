@@ -27,6 +27,19 @@ it("ends at numbers that people would write", () => {
   expect(ends("0.42", { format: { numbers: "percent" } })).toEqual([0, 1]);
   expect(ends("35", { format: { suffix: " %" } })).toEqual([0, 100]);
   expect(ends("35", { goals: [{ value: 400 }] })).toEqual([0, 500]);
+  // Something of the last range is always there, also if the number is at its start.
+  const from = (...starts: number[]) => ({ ranges: starts.map((start) => ({ from: start, color: "blue" as const })) });
+  for (const [start, end] of [[50, 100], [100, 200], [200, 500], [500, 1000], [0.1, 0.2], [0, 1]] as const) {
+    expect(ends(String(start), from(...(start === 0 ? [0] : [0, start]))), String(start)).toEqual([0, end]);
+  }
+  expect(ends("70", from(0, 100))).toEqual([0, 200]);
+  expect(ends("70", { ...from(0, 100), goals: [{ value: 100 }] })).toEqual([0, 200]);
+  expect(ends("70", { ...from(0, 100), goals: [{ value: 300 }] })).toEqual([0, 500]);
+  expect(ends("-20", from(-100, -50))).toEqual([-100, 0]);
+  expect(ends("-20", from(-100, 0))).toEqual([-100, 100]);
+  expect(ends("0.9", { ...from(0, 0.8), format: { numbers: "percent" } })).toEqual([0, 1]);
+  expect(ends("1", { ...from(0, 1), format: { numbers: "percent" } })).toEqual([0, 2]);
+  expect(ends("90", { ...from(0, 100), format: { suffix: " %" } })).toEqual([0, 200]);
   expect(ends("35", { yMin: 10, yMax: 40 })).toEqual([10, 40]);
   expect(ends("35", { yMin: 60 })).toEqual([60, 61]);
 });
@@ -34,6 +47,9 @@ it("ends at numbers that people would write", () => {
 it("finds the range of a number, whose start belongs to it", () => {
   const at = (value: Value) => { const { ranges: all, current } = gauge(value, { yMin: 0, yMax: 100, ranges }); return current === undefined ? undefined : all[current]?.start; };
   expect(["0", "49.9", "50", "80", "100", "130", "-5", null].map(at)).toEqual([0, 0, 50, 80, 80, 80, 0, undefined]);
+  const reached = gauge("100", { ranges: [{ from: 0, label: "Too low", color: "red" }, { from: 100, label: "Good", color: "green" }] });
+  expect(reached.ranges.map(({ label, start, end }) => [label, start, end])).toEqual([["Too low", 0, 100], ["Good", 100, 200]]);
+  expect(reached.current).toBe(1);
   // Nothing is said about what lies before the first range.
   expect(gauge("5", { yMin: 0, yMax: 100, ranges: [{ from: 20, color: "blue" }] }).current).toBeUndefined();
 });

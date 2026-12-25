@@ -89,6 +89,7 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 
 - *Sankey and waterfall charts*: a table, or bars.
 - *Maps of states or of regions that somebody added*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
+- *A map whose export does not say which regions it shows*: a map of countries if its column has countries, by its meaning in Metabase or its name, and a table otherwise. The report says so.
 - *The order that somebody gave the steps of a funnel*: the steps are in the order of the rows, so sort them in the SQL.
 - *Maps of heat or of squares*: a map with points.
 - *Trend lines, stacking to 100 %, sizes of the points of a scatter chart, other forms for some of several groups*: the chart without them.

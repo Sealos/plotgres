@@ -6,13 +6,9 @@ import { gapsText, type ResultSet } from "../results/resultSet";
 import { Badge, Button, EmptyState, ErrorBoundary, IconButton, LoadingState } from "../ui";
 import { isDotted, isMixed, withGoals } from "./axes";
 import { areLying, Bars } from "./Bars";
-import { Boxes } from "./Boxes";
 import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
-import { type Countries, knownCountries, loadCountries } from "./countries";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
-import { Funnel } from "./Funnel";
-import { Gauge } from "./Gauge";
 import { kindOf } from "./kinds";
 import { MapMemoryContext } from "./mapMemory";
 import { Kpi } from "./Kpi";
@@ -23,25 +19,14 @@ import { PaperContext, waitingMark } from "./paper";
 import { PaperTable } from "./PaperTable";
 import { Pivot } from "./Pivot";
 import { ShownContext, type ShownMemory } from "./shown";
-
-/** The countries of a map of regions, once they are loaded. Other charts never ask for them. */
-function useCountries(isNeeded: boolean): { countries: Countries | undefined; failed: boolean } {
-  const [countries, setCountries] = useState(knownCountries);
-  const [failed, setFailed] = useState(false);
-  const isMissing = isNeeded && countries === undefined;
-  useEffect(() => {
-    if (!isMissing) {
-      return;
-    }
-    let isGone = false;
-    loadCountries().then((found) => { if (!isGone) { setCountries(found); } }, () => { if (!isGone) { setFailed(true); } });
-    return () => { isGone = true; };
-  }, [isMissing]);
-  return { countries, failed };
-}
+import { Unplaced } from "./Unplaced";
+import { useCountries } from "./useCountries";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const MapCanvas = lazy(() => import("./MapCanvas"));
+const Boxes = lazy(async () => ({ default: (await import("./Boxes")).Boxes }));
+const Funnel = lazy(async () => ({ default: (await import("./Funnel")).Funnel }));
+const Gauge = lazy(async () => ({ default: (await import("./Gauge")).Gauge }));
 const ChartPicture = lazy(() => import("../print/ChartPicture"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
@@ -277,6 +262,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
           </div>
         )}
         {notes.map((note) => <p key={note}>{note}</p>)}
+        {!asTable && "unplaced" in prepared && <Unplaced names={prepared.unplaced ?? []} />}
         {pictureFailed && <p role="alert">The picture could not be made.</p>}
       </figcaption>
       {paper === undefined && (

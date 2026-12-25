@@ -12,7 +12,6 @@ import { type ChartType, kindOf, mostGoals } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { Countries } from "./countries";
 import type { ChartPart } from "./part";
-import { prepareRegions } from "./regionModel";
 import { periodOf, periodToSummarize } from "./periods";
 import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
@@ -217,8 +216,9 @@ export type PreparedChart =
   | { state: "waiting" }
   /** Until the countries are here, which are loaded only for a map that shows them. */
   | { state: "loading" }
-  | { state: "incompatible"; reason: string }
-  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; advice?: Advice };
+  | { state: "incompatible"; reason: string; unplaced?: readonly string[] }
+  /** `unplaced` are the names that fit no country, besides those in the notes. */
+  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -439,8 +439,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     if (countries === undefined) {
       return { state: "loading" };
     }
-    const prepared = prepareRegions(result, { place: locate(x ?? ""), value: { ...first, name: first.label, type: "" }, combine: combineOf(spec), format: spec.format }, countries);
-    return "reason" in prepared ? incompatible(prepared.reason) : { state: "ready", ...prepared };
+    const prepared = countries.prepare(result, { place: locate(x ?? ""), value: { ...first, name: first.label, type: "" }, combine: combineOf(spec), format: spec.format });
+    return "reason" in prepared ? { state: "incompatible", ...prepared } : { state: "ready", ...prepared };
   }
   const isAverage = canCombine(spec) && combineOf(spec) === "average";
   const located: Located = {

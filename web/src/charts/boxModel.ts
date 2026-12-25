@@ -63,9 +63,6 @@ export function readNumbers(text: Value): readonly number[] | undefined {
   return numbers.some((number) => Number.isNaN(number)) ? undefined : numbers.filter(Number.isFinite);
 }
 
-/** Without the last digits of a calculation with binary fractions: 30.299999999999997 is 30.3. */
-const tidy = (number: number) => String(Number(number.toPrecision(12)));
-
 /** Ends and steps that people would write on a scale. */
 export function scaleOf(least: number, most: number, { yMin, yMax }: Pick<ChartSpec, "yMin" | "yMax">): { low: number; high: number; ticks: readonly number[] } {
   const to = yMax ?? most;
@@ -120,16 +117,29 @@ export function prepareBoxes(result: ResultSet, { x, yMin, yMax, format: formats
   const numbers = read.flatMap(({ low, high, outliers }) => [low, high, ...outliers]);
   const ends = scaleOf(numbers.reduce((a, b) => Math.min(a, b)), numbers.reduce((a, b) => Math.max(a, b)), { ...(yMin === undefined ? {} : { yMin }), ...(yMax === undefined ? {} : { yMax }) });
   // Quartiles can have many digits that say nothing. A thousandth of the scale cannot be seen.
+  // Only digits after the point are left out, and a small number keeps three that say something.
   const digits = Math.min(Math.max(3 - Math.floor(Math.log10(ends.high - ends.low)), 2), 12);
-  const format: Format = createFormat(formats, undefined, digits);
+  const known = new Map<number, Format>();
+  const write = (text: string) => {
+    const size = Math.abs(Number(text));
+    const own = size > 0 && size < 1 ? Math.min(Math.max(2 - Math.floor(Math.log10(size)), digits), 100) : digits;
+    const format = known.get(own) ?? createFormat(formats, undefined, own);
+    known.set(own, format);
+    return format.number(text);
+  };
   const shareOf = (number: number) => (number - ends.low) / (ends.high - ends.low);
   const isInside = (number: number) => number >= ends.low && number <= ends.high;
-  const mark = (number: number): Mark => ({ at: Math.min(Math.max(shareOf(number), 0), 1), text: format.number(tidy(number)) });
+  const placeOf = (number: number) => Math.min(Math.max(shareOf(number), 0), 1);
+  /** With the text of PostgreSQL, because numbers of JavaScript have fewer digits than some of it. */
+  const mark = (row: number, name: "low" | "q1" | "median" | "q3" | "high"): Mark => {
+    const text = result.value(row, at[name]) ?? "";
+    return { at: placeOf(Number(text)), text: write(text) };
+  };
   const group = place === undefined ? undefined : result.columns[place];
-  const names = group === undefined || place === undefined ? undefined : categoryLabels(Array.from({ length: result.rowCount }, (_, row) => result.value(row, place)), group.type, format.forPeriod(group.period));
-  const boxes = read.map(({ row, low, q1, median, q3, high, outliers }): OneBox => ({
+  const names = group === undefined || place === undefined ? undefined : categoryLabels(Array.from({ length: result.rowCount }, (_, row) => result.value(row, place)), group.type, createFormat(formats).forPeriod(group.period));
+  const boxes = read.map(({ row, outliers }): OneBox => ({
     label: names?.[row] ?? "",
-    low: mark(low), q1: mark(q1), median: mark(median), q3: mark(q3), high: mark(high),
+    low: mark(row, "low"), q1: mark(row, "q1"), median: mark(row, "median"), q3: mark(row, "q3"), high: mark(row, "high"),
     outliers: outliers.filter(isInside).map(shareOf),
     outlierCount: Math.max(Number(result.value(row, at.outlier_count) ?? 0), outliers.length),
     valueCount: Number(result.value(row, at.value_count) ?? 0),
@@ -155,7 +165,7 @@ export function prepareBoxes(result: ResultSet, { x, yMin, yMax, format: formats
       label: headingOf(result.columns[at.median] ?? { name: "median" }),
       xLabel: group === undefined ? "" : headingOf(group),
       boxes,
-      ticks: ends.ticks.map(mark),
+      ticks: ends.ticks.map((tick) => ({ at: placeOf(tick), text: write(String(tick)) })),
     },
   };
 }

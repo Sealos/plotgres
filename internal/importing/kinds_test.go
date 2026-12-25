@@ -108,6 +108,18 @@ func TestRegions(t *testing.T) {
 	if states.says(t, "Plotgres has only countries"); states.Visualization.Type != questions.Table {
 		t.Errorf("the map is %+v", states.Visualization)
 	}
+	for name, place := range map[string]mbColumn{"by its meaning": {Name: "code", Semantic: "type/Country"}, "by its name": {Name: "Customer Country"}} {
+		q := drawn(t, (&mbCard{Display: "map", Settings: raw(t, `{"map.type": "region"}`), Columns: []mbColumn{place, {Name: "n", BaseType: "type/Integer"}}}).convertChart)
+		if q.says(t, "does not say which regions"); q.Visualization.Type != questions.Regions || *q.Visualization.XColumn != place.Name {
+			t.Errorf("%s: %+v", name, q.Visualization)
+		}
+	}
+	for text, place := range map[string]mbColumn{"Plotgres has only countries": {Name: "state", Semantic: "type/State"}, "does not say which regions": {Name: "area"}} {
+		q := drawn(t, (&mbCard{Display: "map", Settings: raw(t, `{"map.type": "region"}`), Columns: []mbColumn{place, {Name: "n", BaseType: "type/Integer"}}}).convertChart)
+		if q.says(t, text); q.Visualization.Type != questions.Table {
+			t.Errorf("%s: %+v", place.Name, q.Visualization)
+		}
+	}
 	countries := redashChart(t, "CHOROPLETH", `{"mapType": "countries", "keyColumn": "code", "targetField": "iso_a3", "valueColumn": "total"}`)
 	if v := countries.Visualization; lines(v) != "regions, total" || *v.XColumn != "code" || len(countries.Notes) > 0 {
 		t.Errorf("the map is %+v, %+v", v, countries.Notes)

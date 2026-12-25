@@ -32,6 +32,11 @@ it("places what PostgreSQL worked out on one scale, and says how many outliers a
   expect(notes).toEqual(["Only the furthest outliers are drawn. 1 more is between them and the whiskers."]);
 });
 
+it("writes every digit before the point, as the table does, and what matters of a small number", () => {
+  const { boxes: [large] } = boxes([["Rome", "-1234567890123", "0.0012345", "1234567890123", "12345678901234567", "1.2345678901234568e+16", "{}", "0", "5"]]);
+  expect([large?.low.text, large?.q1.text, large?.median.text, large?.q3.text]).toEqual(["-1,234,567,890,123", "0.00123", "1,234,567,890,123", "12,345,678,901,234,567"]);
+});
+
 it("cuts what is beyond the ends that were chosen, and says so", () => {
   const { boxes: [box], notes } = boxes([rome], { yMin: 0, yMax: 50 });
   expect(box?.high.at).toBe(1);

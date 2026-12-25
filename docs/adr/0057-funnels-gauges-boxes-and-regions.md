@@ -10,6 +10,8 @@ Four kinds of charts were missing that other products have. Each has to work whe
 
 **All four are kinds**, described as in [ADR 38](0038-kinds-of-charts.md). None of them needs ECharts, so nothing is added to the part of the web app that draws on a canvas.
 
+**Their drawings are loaded when they are shown**, each about 2 KiB gzip with its styles, and the countries with their shapes, names and rules, 68 KiB. What decides whether a funnel, a gauge or a box plot can be drawn, and what is said below it, is in the part that every chart has. It is 4 of the 127 KiB that a page with charts loads. Taking it out would save less than another request costs, and every place that asks what a chart shows, such as the settings and paper, would have to wait for it.
+
 **Funnels, gauges and box plots are elements of the page**, as bars that lie are. Every number that the drawing has is written beside it. So screen readers, the keyboard, paper and pictures get them without anything special, and no colour has to be told apart.
 
 ### Funnels
@@ -18,7 +20,7 @@ The steps are in the order of the rows, and nothing sorts them. Only the questio
 
 ### Gauges
 
-- The ends are `y_min` and `y_max`, which axes have too. Without a highest value, the gauge ends at a round number above its own. That is worse than a chosen one, but better than an error while somebody is still choosing. The ends are always written.
+- The ends are `y_min` and `y_max`, which axes have too. Without a highest value, the gauge ends at a round number that is not below its own, and above the start of the last range, so that every range is there. That is worse than a chosen one, but better than an error while somebody is still choosing. The ends are always written.
 - `visualization_ranges` has the parts. A range has only a start, and ends where the next one starts. So there are no gaps and no overlaps to check, to explain or to draw.
 - The colours are the five of the rules for cells, which mean something, and not those of series. The range that has the number is named in words.
 - A gauge can have one of the goals that charts have.
@@ -33,6 +35,7 @@ The steps are in the order of the rows, and nothing sorts them. Only the questio
 - **Up to 100 outliers of a group are in the result**, the furthest ones, with the count of all. A large table has thousands, and they would be one thick line. The chart says how many are missing.
 - **The query gives each group a number** and joins by that. An equality of the groups themselves could be another one than that of `GROUP BY`, as for a `citext` whose schema is not in the `search_path`.
 - **Values are compared as `double precision`**, as `percentile_cont` does it for every number. `NaN` and infinity have no place on a scale, and do not count.
+- **The numbers beside a box are the texts of PostgreSQL.** Every digit before the point is there. After it, there are as many as can be seen on the scale, and at least three that are not zero.
 - Quartiles of two periods cannot be subtracted by parts, so there is no **What changed?**.
 
 The box plot of an import has its rows from SQL. The import puts the SQL for the boxes around it.
@@ -41,10 +44,10 @@ The box plot of an import has its rows from SQL. The import puts the SQL for the
 
 - **A map of regions is a map**, with countries as its places. The canvas, the keyboard, the legend, paper and pictures are those of [ADR 30](0030-maps.md). It never asks a server for tiles, because streets say nothing about countries.
 - **Only countries.** States and provinces need other shapes for each country, with codes that are less common.
-- **The shapes are those of Natural Earth**, 1:50 million, in the public domain. The scale 1:110 million is smaller, but has no Malta and no Singapore. Two countries share the line between them. So it is in the file once, and stays shared when it gets fewer points. Lines beside small countries keep more of them. The file has 65 KiB gzip, about half of the coastlines below other maps, which this map does not load. Both are loaded only when they are shown.
+- **The shapes are those of Natural Earth**, 1:50 million, in the public domain. The scale 1:110 million is smaller, but has no Malta and no Singapore. Two countries share the line between them. So it is in the file once, and stays shared when it gets fewer points. Lines beside small countries keep more of them. The shapes have 65 KiB gzip, about half of the coastlines below other maps, which this map does not load. Both are loaded only when they are shown.
 - **Borders are those that Natural Earth draws**, which are the actual ones by its judgement. Some are disputed. The guide says where they come from, and Plotgres takes no position. A place that Natural Earth draws on its own and that has no ISO code is found by its name.
-- **A country is found by its ISO codes or its name.** Names in 14 languages come from the browser, which has them anyway. The list of languages is fixed, so that everybody sees the same map. A name that means different countries in two languages is none.
-- **What is found nowhere is named below the map**, with the number of rows. A silent gap would look like a zero.
+- **A country is found by its ISO codes or its name.** Names in 14 languages come from the browser, which has them anyway. The list of languages is fixed, so that everybody sees the same map. A name that means different countries in two languages is none, and nor is what two countries are called in short: Congo and Korea. A name that is the whole one of a country counts, also if others contain it, such as Guinea, Samoa or Sudan. What is only a part of a country, such as England, or more than one, such as America, is none.
+- **What is found nowhere is named below the map**, with the number of rows: ten names in the note, and the others when somebody asks for them. Paper has up to 70, and says how many are missing. A silent gap would look like a zero.
 - Five shades with about as many countries in each are those of the other map. On paper, where nobody can point at a country, the numbers are written below.
 
 ## Alternatives
