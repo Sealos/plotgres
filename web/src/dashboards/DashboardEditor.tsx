@@ -7,6 +7,7 @@ import { describeError, toApiError } from "../api/failures";
 import type { Dashboard, Question, QuestionSummary, TextFormat } from "../api/types";
 import { useLatest } from "../app/late";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
+import { FilesNote } from "../files/FromFiles";
 import { dropDraft, writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { useKeepDraft } from "../session/useKeepDraft";
@@ -463,6 +464,7 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
           </>
         }
       />
+      <FilesNote kind="dashboard" id={dashboard.id} />
       <div className={styles.tools} data-sheet="quiet">
         <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("question"); }}>Add question</Button>
         <Button icon="plus" aria-disabled={saving} onClick={() => { openUnlessSaving("text"); }}>Add text</Button>

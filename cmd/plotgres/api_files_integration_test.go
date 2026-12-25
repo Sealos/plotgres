@@ -175,7 +175,11 @@ func everything(a *api) {
 }
 
 // TestMain cannot set it for one test only, and tests that change the environment cannot run beside others.
-func init() { _ = os.Setenv("PLOTGRES_SECRET_SHOP_PASSWORD", readerPassword) }
+func init() {
+	for _, name := range []string{"PLOTGRES_SECRET_SHOP_PASSWORD", "PLOTGRES_SECRET_SHOP"} {
+		_ = os.Setenv(name, readerPassword)
+	}
+}
 
 func TestFilesKeepEverything(t *testing.T) {
 	t.Parallel()
@@ -323,7 +327,7 @@ func TestFilesThatPeopleWrite(t *testing.T) {
 	// Deleted here, and in the archive here.
 	editor.send("DELETE", "/api/questions/"+question, nil).want(http.StatusNoContent)
 	editor.send("POST", "/api/library/delete", object{"items": []object{ref("question", question)}}).want(http.StatusNoContent)
-	wantLines(t, files.must("apply", directory, "-yes"), `+ question "First"`, "is made again", `~ dashboard "Board" (board.yaml): cards`)
+	wantLines(t, files.must("apply", directory, "-yes"), `+ question "First"`, "is made again", `~ dashboard "Board" (board.yaml): filters, cards`)
 	if cards := cardsOf(editor.send("GET", "/api/dashboards/"+board, nil).want(http.StatusOK).decode()); len(cards) != 2 || cards[0]["status"] != "ready" {
 		t.Errorf("the dashboard after its question came again: %v", cards)
 	}
@@ -673,5 +677,26 @@ func TestTwoRunsOfFiles(t *testing.T) {
 	}
 	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions"); n != 2 {
 		t.Errorf("there are %d questions", n)
+	}
+}
+
+// The example in the guide works as it stands there.
+func TestTheGuideForFiles(t *testing.T) {
+	t.Parallel()
+	guide, err := os.ReadFile("../../docs/files.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	for _, block := range strings.Split(string(guide), "```yaml\n# ")[1:] {
+		path, content, _ := strings.Cut(strings.Split(block, "```")[0], "\n")
+		put(t, directory, path, content)
+	}
+	a := newAPI(t, tokensOn)
+	output := a.admin.issue("Files", "files:write", "admin:write").must("apply", "--yes", directory)
+	wantLines(t, output, "7 to make, 0 to change")
+	example := strings.Split(strings.Split(string(guide), "```\n+ user")[1], "```")[0]
+	for line := range strings.SplitSeq(strings.TrimSpace("+ user"+example), "\n") {
+		wantLines(t, output, line)
 	}
 }

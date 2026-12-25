@@ -30,6 +30,7 @@ settings:
   auditDays: 730
   versionDays: 90
   versionMaxCount: 50
+  secretsDirectory: /var/run/plotgres-secrets
   resultMaxMegabytes: 20
   resultTotalMegabytes: 5000
   resultDays: 7

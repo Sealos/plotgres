@@ -26,6 +26,7 @@ Two settings are required: the address of its database and the encryption key. I
 | `PLOTGRES_AUDIT_DAYS` | 365 | Days that the [audit log](#history-and-audit-log) is kept |
 | `PLOTGRES_VERSION_DAYS` | 365 | Days that an [earlier version](daily-use.md#earlier-versions) of a question or a dashboard is kept, from when it was replaced |
 | `PLOTGRES_VERSION_MAX_COUNT` | 100 | Earlier versions of each question and each dashboard. A lower number deletes the oldest ones when it is saved next |
+| `PLOTGRES_SECRETS_DIRECTORY` | none | Full path of a directory with secrets that [files with connections](files.md#secrets) can name |
 | `PLOTGRES_RESULT_MAX_MEGABYTES` | 10 | Size of one [stored result](#stored-results), as it is stored, so compressed |
 | `PLOTGRES_RESULT_TOTAL_MEGABYTES` | 1000 | Size of all stored results together. The oldest are deleted first |
 | `PLOTGRES_RESULT_DAYS` | 35 | Days that a stored result is kept, unless a newer one replaces it |

@@ -98,6 +98,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/sharing` | Public links, and dashboards inside of other sites: the settings, links, keys and embeds, and what visitors can ask for |
 | `internal/store` | Metadata database: connection pool and migrations |
 | `internal/catalog` | What a connection's role can read: tables, columns, types, keys, the cache of it and its routes |
+| `internal/files` | [Files](files.md) with questions, dashboards, connections and more: how they are written and read, the export, and what applying them does |
 | `internal/importing` | Import from Metabase and Redash: a reader for each, and the plan that both share |
 | `internal/foreign` | Combining databases: the SQL for `postgres_fdw` and its check |
 | `internal/builder` | Turns the definition of a visual question into SQL |
@@ -135,6 +136,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/users`, `web/src/account` | The administration of users, and what everyone changes about themselves |
 | `web/src/builder` | The visual query builder: the definition, its words, and the panel that changes it |
 | `web/src/deeper` | What a click on a part of a chart does: next steps, the rows behind it, and going to another page |
+| `web/src/files` | What says that something comes from files |
 | `web/src/importing` | The page for an import, with its report |
 | `web/src/schedules` | When a question runs, in words and as a form, and how old its result is |
 | `web/src/alerts` | The list of alerts, the form for one, and its history |
@@ -320,6 +322,17 @@ make import-examples
 
 This starts a sample database and first Metabase, then Redash, fills them through their APIs, reads them, runs every question that was converted, and writes `testdata`. It needs 3 GB of memory and a few minutes, and is not a part of CI. `IMPORT_PRODUCTS=redash` takes only one of them. `IMPORT_METABASE` and `IMPORT_REDASH` choose the versions, for example `make import-examples IMPORT_METABASE=v0.58-lts IMPORT_REDASH=10.1.0.b50633`. Add a new version to `isTested`, the tests and [the guide](import.md).
 
+## Files
+
+[ADR 55](adr/0055-content-in-files.md) has the reasons.
+
+- `model.go` in `internal/files` has a type for each kind of file, and `yaml.go` writes and reads all of them by their fields. **A new setting of a question or a dashboard needs nothing here**, if it is in the types that the API has: `TestEveryFieldSurvives` tries every field. If its usual value is not the zero value, add it to `usual`. If it names something by an identifier, both `export.go` and `apply_library.go` have to translate that. Add it to `everything` in `cmd/plotgres/api_files_integration_test.go`, which exports, applies to an empty installation and exports again.
+- A dry run is the run itself, taken back at the end. What a report says must be the same each time, so never let the order of a map decide something, and do not name an identifier that was just made.
+- What a person can correct is a `wrong` or a `server.APIError`, which `applying.try` puts into the report. Every other error ends the run.
+- What the person may not know of is `absent`, exactly like something that does not exist.
+- The example in the guide is applied by `TestTheGuideForFiles`.
+- If a field gets another meaning, raise `Format` and convert older files in `parseAll`.
+
 ## The public API
 
 [ADR 23](adr/0023-public-api.md) has the reasons.
@@ -327,7 +340,7 @@ This starts a sample database and first Metabase, then Redash, fills them throug
 - **`internal/publicapi` is a promise.** Add addresses and fields, but never remove or rename one. To add an address, add it to `endpoints` and to the table in `cmd/plotgres/api_tokens_integration_test.go`, and write the description again with `go test ./internal/publicapi -update`.
 - A request with a token has a `server.User` with `Token` in the place of a session. `internal/access` knows what that means. If you check access in the usual ways, it holds for tokens too.
 - With a service token, `User.ID` is that of the token, and is in no table of users. Use `User.PersonID()` for a column that refers to a person: it is nil then. `audit.CurrentUser` does so too.
-- No token has the role of an administrator, so a check for that role always refuses them.
+- No token has the role of an administrator, so a check for that role always refuses them. `access.RequireAdministratorFor` is the only exception, for [files](#files).
 - What ends all sessions of a person has to end their tokens. `revokeSessions` does both.
 - `internal/access/tokens.go` is the only place that decides whether a token works: `TokenState`. Whatever else has to end or pause a token belongs there. Requests, changes and what runs all ask it.
 - With `InspectsToken`, a route has limits of its own, so that it also answers a token that is at those for its other requests.

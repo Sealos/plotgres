@@ -29,17 +29,17 @@ These commands keep questions, dashboards and settings in files. They talk to th
 with the access token in PLOTGRES_TOKEN, or in the file that PLOTGRES_TOKEN_FILE names.
 
 export writes what is in Plotgres into the directory. A file that is there keeps its place.
-  -source NAME        a name for these files. Without it, that of the plotgres.yaml in the directory
-  -only-managed       leaves out what did not come from these files
-  -part PART          only library (questions, dashboards, folders and events), or only
+  --source NAME       a name for these files. Without it, that of the plotgres.yaml in the directory
+  --only-managed      leaves out what did not come from these files
+  --part PART         only library (questions, dashboards, folders and events), or only
                       administration (connections, groups and users)
 
 apply makes Plotgres like the files. It shows what it would do, and asks before it does it.
-  -dry-run            only shows it
-  -yes                does it without asking, for a pipeline
-  -archive-missing    moves questions and dashboards that are not in the files any more to the archive
-  -take-over          also changes what other files manage, which then belongs to these
-  -part PART          as above`
+  --dry-run           only shows it
+  --yes               does it without asking, for a pipeline
+  --archive-missing   moves questions and dashboards that are not in the files any more to the archive
+  --take-over         also changes what other files manage, which then belongs to these
+  --part PART         as above`
 
 // fileCommand is what a person asked for.
 type fileCommand struct {
@@ -325,7 +325,7 @@ func applyFiles(ctx context.Context, args []string, getenv func(string) string, 
 		_, _ = fmt.Fprint(output, "Apply this? Type yes: ")
 		line, _ := bufio.NewReader(input).ReadString('\n')
 		if strings.TrimSpace(line) != "yes" {
-			return errors.New("nothing was applied. In a pipeline, use -yes")
+			return errors.New("nothing was applied. In a pipeline, use --yes")
 		}
 	}
 	report, err = ask(report.Plan)

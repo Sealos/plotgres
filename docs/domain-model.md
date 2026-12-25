@@ -45,7 +45,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Embed** | A dashboard that another site shows to its visitors, each with the filter values that the site signed for them. |
 | **Access token** | A secret with which a program uses the API. It belongs to a person, or is a **service token**, which belongs to the instance and is nobody. |
 | **Scope** | Something that an access token may be used for. |
-| **Source** of an import | An installation of Metabase or Redash from which something was imported. |
+| **Source** of an import | An installation of Metabase or Redash from which something was imported, or the name of a set of [files](files.md). |
+| **Managed** | Something that comes from files is managed by them: the next run makes it like its file again. |
 | **Execution** | One run of a query. The history is a list of executions. |
 | **Schedule** | When a job runs, and the user whose access it has: its **owner**. |
 | **Job** | Work that Plotgres does on a schedule: it runs a question to store its result, checks an alert, or sends a report. |
@@ -175,8 +176,9 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `choice_lists` | question_id and parameter_name, or filter_id, source (`values`, `column` or `question`), only_listed, connection_id, schema_name, table_name, list_question_id, value_column, label_column |
 | `choice_values` | list_id, position, value, label |
 | `choice_dependencies` | list_id, position, depends_on (the name of a parameter or filter), target |
-| `import_sources` | product, instance (what the installation calls itself, or its address), address, last_imported_at |
-| `imported_items` | source_id, kind (`connection`, `question`, `dashboard`, `card` or `filter`), external_id, connection_id, question_id, dashboard_id, card_id or filter_id (null once it was deleted), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
+| `import_sources` | product, instance (what the installation calls itself, or its address; for files the name of the source), address, last_imported_at |
+| `imported_items` | source_id, kind (`connection`, `question`, `dashboard`, `card`, `filter`, and for files also `folder`, `event`, `group` or `user`), external_id, a reference for each kind, such as connection_id (null once it was deleted), path (of the file), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
+| `connection_secret_places` | connection_id, secret, place (`env` or `file`), name: where a file says that the server finds a secret. Never the secret |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
 | `share_link_events`, `embed_events` | link_id or embed_id, event_id. Exactly the events that visitors see |
 | `embed_origins` | origin, position. The sites that may show public links and embeds |
@@ -184,7 +186,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `embed_filters` | embed_id, is_signed, name in the token, filter_id. Null for a filter that was deleted: the embed stops then |
 | `embed_keys` | name, ciphertext, key_id, created_by, last_used_at. What other sites sign with |
 | `api_tokens` | token_hash (null for an application), application_host (only of an application for which its person signed in), user_id (null for a service token), role (only of a service token), name, created_by, expires_at, last_used_at |
-| `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run or schedule:write |
+| `api_token_scopes` | token_id, scope: library:read, library:write, schema:read, sql:run, schedule:write, files:write, admin:read or admin:write |
 | `api_token_grants` | token_id, connection_id, access. Only of service tokens |
 | `api_token_applications` | token_id, client_id, code_hash, code_expires_at, code_used_at, code_challenge, redirect_uri, access_hash, access_expires_at, family_hash, refresh_hash, previous_hash, refreshed_at. Only of applications |
 | `application_hosts` | host, position. Those whose applications people can connect by signing in |
@@ -308,6 +310,9 @@ The effective access level of a user on a connection is the grant if there is on
 | Copy a dashboard | editor who may open it. The copy has the cards for whose questions they have `view`, and copies of the questions that they may edit |
 | See which tables public links use | `explore` on the connection |
 | Make an access token with one's own access, see and revoke one's own | any user, when tokens are enabled |
+| Export files, or see what applying them would do | editor with a token for that, for what they can see and change |
+| Apply files with questions, dashboards, folders and events | editor with a token with files:write, also for what is public |
+| Apply files with connections, groups and people | administrator with a token with admin:write. It makes and changes no administrator |
 | Make service tokens, see and revoke all tokens | administrator |
 | Import from Metabase or Redash | administrator |
 | Manage connections, users, grants, groups and settings; see all history, schedules and audit events; change the owner of a schedule, an alert or a report, pause it and start it again; delete an alert or a report; cancel anyone's query | administrator |
