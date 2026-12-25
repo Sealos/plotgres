@@ -10,21 +10,33 @@ Nobody looks at a dashboard when a report is made, so the browser of a person ca
 
 ## Decision
 
-**Plotgres draws line, area, bar and pie charts itself, in Go**, as a PNG. Everything else stays as it was.
+**Plotgres draws line, area, bar and pie charts itself, in Go**, as a PNG, and also funnels, gauges, box plots and maps of regions ([57](0057-funnels-gauges-boxes-and-regions.md)). Everything else stays as it was.
 
 ### What it costs
 
 Measured on 25 December 2026, for amd64, without the web app:
 
-| | Before | After |
+| | Without pictures | With pictures |
 |---|---|---|
-| The program | 23.06 MB | 23.94 MB |
-| The program, compressed | 8.61 MB | 8.96 MB |
+| The program | 24.25 MB | 25.41 MB |
+| The program, compressed | 9.07 MB | 9.57 MB |
 
-- **0.36 MB more to download.** There is one more dependency, `golang.org/x/image`, by the authors of Go. It fills outlines and reads fonts, and brings the font. `golang.org/x/text`, which was there already, joins letters with their accents.
+**0.50 MB more to download**, of which these are the parts:
+
+| | Compressed |
+|---|---|
+| The font, the drawing, and line, area, bar and pie charts | 0.36 MB |
+| Maps of regions: the shapes 67 KB, the names 8 KB, and code | about 105 KB |
+| Box plots | about 18 KB |
+| Gauges | about 12 KB |
+| Funnels | about 8 KB |
+
+The last four have 143 KB together, which was measured. Their code was divided by the size of their functions.
+
+- There is one more dependency, `golang.org/x/image`, by the authors of Go. It fills outlines and reads fonts, and brings the font. `golang.org/x/text`, which was there already, joins letters with their accents.
 - **Next to nothing while no report runs.** The font is read when the first picture is drawn. A new, idle server had 27.1 MiB with 0.5.0 and 27.6 MiB with this, measured once.
-- **About 10 MB for a usual picture, for less than 0.1 seconds**, on a computer with an Apple processor. The largest chart that is drawn, 8 lines with 10,000 points each, takes 0.12 seconds. An instance draws one picture at a time.
-- **Our own code is the real cost**: about 3,400 lines, without the tests. We looked for a library for charts in Go. It would not know our rules, such as which groups are drawn, in which order and in which colour, and these are half of the code.
+- **About 10 MB for a usual picture, for less than 0.1 seconds**, on a computer with an Apple processor. The largest chart that is drawn, 8 lines with 10,000 points each, takes 0.12 seconds, and a map with every country 0.2. An instance draws one picture at a time.
+- **Our own code is the real cost**: about 5,000 lines, without the tests. We looked for a library for charts in Go. It would not know our rules, such as which groups are drawn, in which order and in which colour, and these are half of the code.
 
 ### What a picture shows
 
@@ -34,12 +46,22 @@ Measured on 25 December 2026, for amd64, without the web app:
 - Events are not in it, because they are not in reports.
 - The colours are those of the light theme. [Themes](0047-colour-themes.md) do not change them, as they do not change the rest of an email.
 
+### More kinds
+
+`internal/reports/kinds.go` decides what these show, and `pictureCases.json` has examples of them too, with the texts below them.
+
+- **Funnels** have the steps in the order of the rows, each with its share of the first step and of the one before, and a note if a step has more than the one before. With more than 25 steps there is no picture.
+- **Gauges** have the lowest and the highest value, the ranges with an arrow at the one that has the number, and the goal. The number stands above the picture, as before.
+- **Box plots** draw the columns that PostgreSQL worked out. The picture has the first 40 boxes, where the app has 60 and can scroll, and says so. It also says how many outliers are missing.
+- **Maps of regions** use the file with the shapes that the web app has. It is in the repository once: Go embeds it from `web/src/charts`. The five shades get darker with the number, so they can be told apart in grey. The 10 largest countries have a number on the map and are listed below it, because nobody can point at a country in an email.
+- **Go does not know what countries are called in 14 languages**, which the browser does. `scripts/country-names.ts` writes all names that the web app finds into `countryNames.json`, with 8 KB compressed. A test of the web app looks each of them up. A library with the names of all countries would be several times larger, and would have others. What is found nowhere is named below the picture. If no country is found, there is only the table.
+
 ### How it can be read
 
 - **Without colours.** Each colour has a shape on lines and a pattern in bars and slices, and the legend shows both. A period that is not over is dashed.
 - **In light and dark.** A picture has a white ground of its own. Two pictures, one for each, would be twice the size, and many mail programs do not know how to choose.
 - **On a phone.** The picture gets as narrow as the screen. Its letters are large enough for that.
-- **Without the picture.** The alternative text says what the chart is, with the first, last, lowest and highest value of each series, or the share of each slice. The table stays, and the sentence below a line. The plain text has the line made of characters, as before. In the HTML, the bars and the line made of table cells are only where there is no picture.
+- **Without the picture.** The alternative text says what the chart is, with the first, last, lowest and highest value of each series, the share of each slice, the steps of a funnel, the boxes with their quartiles, or the countries with the largest first. The table stays, and the sentence below a line. The plain text has the line made of characters, as before. In the HTML, the bars and the line made of table cells are only where there is no picture.
 
 ### Letters
 
@@ -70,7 +92,7 @@ The font is Go Regular by Bigelow & Holmes, with the Latin, Greek and Cyrillic a
 
 ## Consequences
 
-- **Line, area, bar and pie charts are drawn twice now.** Whoever changes what such a chart shows has to change both, and `pictureCases.json` finds what was forgotten. A new kind of chart has no picture until somebody draws it.
-- An email with pictures is larger, usually by 30 to 70 KB for each chart.
+- **Eight kinds of charts are drawn twice now.** Whoever changes what such a chart shows has to change both, and `pictureCases.json` finds what was forgotten. A new kind of chart has no picture until somebody draws it.
+- An email with pictures is larger, usually by 30 to 110 KB for each chart, and by about 200 KB for a map.
 - Mail programs that block pictures show the alternative text. Many of them do not block those that are in the message.
 - PDF files in emails are still not possible.

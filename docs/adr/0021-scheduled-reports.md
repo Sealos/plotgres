@@ -62,7 +62,7 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 
 **Charts can be read without pictures**
 
-- **There is no headless browser**, which would add several hundred megabytes to an image of about 20, and a large target. Plotgres [draws line, area, bar and pie charts itself](0058-pictures-in-emails.md) for emails. The following is for the other channels and the plain text, and for charts without a picture.
+- **There is no headless browser**, which would add several hundred megabytes to an image of about 20, and a large target. Plotgres [draws most kinds of charts itself](0058-pictures-in-emails.md) for emails. The following is for the other channels and the plain text, and for charts without a picture.
 - Bars and slices with one series have a bar beside each row, made of table cells. A line with one series is drawn with up to 30 columns, also of table cells, and as block characters such as ▁▃▂█ in plain text and in Slack. Beside it are its first, last, lowest and highest value. Both need no picture, work with blocked images, and say most of what such a chart says at a glance.
 - Charts with several series, scatter plots and pivot tables are tables of the rows of the result. The link shows the chart.
 - **A report never shows another number than the app.** The points of a line are in the order of its axis and not in that of the result, the slices of a pie begin with the largest, and values have the format of the chart. The server does this again in Go, so `web/src/charts/reportCases.json` has cases that the tests of both sides check. Two things differ, and neither is another number: the language is always English, and dates are written as 2026-01-31, or as “Jan 2026” where the builder cut them to a period.

@@ -58,5 +58,5 @@ The box plot of an import has its rows from SQL. The import puts the SQL for the
 
 - The definition of a question without SQL can have a third form. Code that reads `columns` for the result asks `Headings` on the server and `resultNames` in the web app, as for cohorts.
 - A kind can have no series. Code that takes the first one has to expect none.
-- In a report by email, a gauge is a number, a funnel and regions are bars, and a box plot is a table.
-- Newer browsers can know another name for a country. Then a text can be found in one browser and not in an older one. The codes do not change.
+- Reports by email have [pictures of all four](0058-pictures-in-emails.md), beside the number or the table. In the plain text, in Slack and in Microsoft Teams, a gauge is a number and the others are tables.
+- Newer browsers can know another name for a country. Then a text can be found in one browser and not in an older one, or not on the server, which has [a list of its own](0058-pictures-in-emails.md#more-kinds). The codes do not change.

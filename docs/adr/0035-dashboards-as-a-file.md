@@ -24,7 +24,7 @@ Sizes are those of the compressed images for amd64, read from their registries o
 
 **It is D: a menu item "Print or save as PDF" that opens the print dialog of the browser, with a layout for paper.** It costs nothing on the server, opens no new way to data, and every browser has it.
 
-**A and B are not worth it.** Reports already have figures, tables and small charts made of characters, which can be read with blocked pictures and by people who cannot see. [Reports by email got pictures later](0058-pictures-in-emails.md), in way C: Plotgres draws four kinds of charts itself. That added 0.36 MB, and not a few.
+**A and B are not worth it.** Reports already have figures, tables and small charts made of characters, which can be read with blocked pictures and by people who cannot see. [Reports by email got pictures later](0058-pictures-in-emails.md), in way C: Plotgres draws eight kinds of charts itself. That added 0.5 MB, and not a few.
 
 **It is not as small as it looks.** Before we built it, we printed a dashboard with a chart and a table on A4 in Chromium, without any change:
 

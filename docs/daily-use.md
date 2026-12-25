@@ -947,8 +947,9 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
 | A text | The text |
 
 - A table has the first 20 rows and 8 columns, and says how many more there are. Of a time series with the oldest first it has the **last** 20 rows instead, in the same order: “The last 20 of 24 rows”. A time series is a chart over dates, a question of the builder for each month or another period, or a date with nothing but numbers, money and durations beside it. Rows with a date after now are not the latest: “The last 20 of 24 rows up to now. 6 rows after these are not shown.” A result with more rows than the connection or the question allows is shown from its beginning. A period that is not over yet is marked: “Dec 2026, not over yet”. If the dashboard has more than 6 cards, each table has fewer rows, but at least 5. Sort the question so that the important rows come first.
-- **Pictures** show the whole chart, also if the table has only some of its rows. They are in the message, so nothing is loaded when somebody opens it. Whoever cannot see them, or whose mail program blocks them, has a description and the table. There is no picture if
+- **Pictures** show the whole chart, also if the table has only some of its rows. A box plot has the first 40 boxes. A map of regions has the numbers of the 10 largest countries below it, and what it could not find is named there. They are in the message, so nothing is loaded when somebody opens it. Whoever cannot see them, or whose mail program blocks them, has a description and the table. There is no picture if
   - the chart uses a column that is hidden in its table
+  - a funnel has more than 25 steps, or no country of a map of regions is known
   - a name has letters other than Latin, Greek or Cyrillic ones, or an emoji
   - rows are missing because of a limit of the connection, or there are more than 10,000 rows or 500 places with bars
   - a value has more than 2,000 characters, or a number is too long to be written beside its bar

@@ -144,6 +144,37 @@ test.describe("as a viewer", () => {
 test.describe("as an administrator", () => {
   test.use({ role: "administrator" });
 
+  test("an email has pictures of funnels, gauges, box plots and countries", async ({ library, browser }) => {
+    const connection = await library.connection();
+    const steps = "SELECT * FROM (VALUES (1, 'Visited', 2000), (2, 'Basket', 500), (3, 'Paid', 400)) AS t (n, step, people) ORDER BY n";
+    const gauge = { visualization: { type: "gauge", y_min: 0, y_max: 100, series: [{ column: "score", label: "Score" }], goals: [{ label: "Goal", value: 90, column: null, right_axis: false }],
+      ranges: [{ from: 0, label: "Low", color: "red" }, { from: 50, label: "Good", color: "green" }] } };
+    const joins = [{ type: "inner", left_alias: "orders", alias: "customers", schema: "public", table: "customers", left_columns: ["customer_id"], right_columns: ["id"] },
+      { type: "inner", left_alias: "orders", alias: "lines", schema: "public", table: "order_lines", left_columns: ["id"], right_columns: ["order_id"] }];
+    const spread = { source: { alias: "orders", schema: "public", table: "orders" }, joins, columns: [{ alias: "customers", column: "country" }], filters: [], box: { alias: "lines", column: "unit_price" } };
+    const board = await library.dashboard([
+      { question: await library.question(connection, steps, { name: unique("Steps"), ...chart("funnel", "step", "people") }) },
+      { question: await library.question(connection, "SELECT 72 AS score", { name: unique("Score"), ...gauge }), y: 4 },
+      { question: await library.built(connection, spread, { name: unique("Prices"), visualization: { type: "boxplot", x_column: "country", series: [] } }), y: 8 },
+      { question: await library.question(connection, "SELECT country, count(*) AS customers FROM customers GROUP BY 1 UNION ALL SELECT 'Atlantis', 1", { name: unique("Countries"), ...chart("regions", "country", "customers") }), y: 12 },
+    ], { name: unique("More kinds") });
+    const { html } = await library.send<{ html: string }>("POST", `/api/dashboards/${board.id}/reports/preview`, {
+      name: "More kinds", schedule: { frequency: "daily", time: "07:00", time_zone: "Europe/Rome" }, filters: {}, include_files: false, destinations: [],
+    });
+    for (const [size, viewport] of [["wide", { width: 900, height: 1200 }], ["narrow", phone]] as const) {
+      const context = await browser.newContext({ viewport, javaScriptEnabled: false, offline: true });
+      const program = await context.newPage();
+      await program.setContent(html);
+      await expect(program.getByRole("img", { name: "with 3 steps: Visited 2,000, Basket 500 (25% of the first step), Paid 400 (20% of the first step, 80% of the step before)." })).toBeVisible();
+      await expect(program.getByRole("img", { name: "Gauge of Score: 72, between 0 and 100. It is in the range Good: 50 to 100. Goal: 90." })).toBeVisible();
+      await expect(program.getByRole("img", { name: /Box plot, Median of unit price by country\. .*: median [\d.]+, half from/ })).toBeVisible();
+      await expect(program.getByRole("img", { name: /Map of regions, customers by country, the largest first\./ })).toBeVisible();
+      await expect(program.getByText(/no country is called "Atlantis"/)).toBeVisible();
+      await screenshot(program, `email-more-kinds-${size}`);
+      await context.close();
+    }
+  });
+
   test("the reports of everybody are listed, and one is paused", async ({ page, library }) => {
     const connection = await library.connection();
     const board = await library.dashboard([{ question: await library.question(connection, "SELECT 1 AS one") }], { name: unique("Board") });
