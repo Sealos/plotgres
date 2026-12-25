@@ -21,21 +21,21 @@ These things are missing too, and you may expect them:
 
 - Without SQL, you can calculate only with numbers, not with dates. A question can only start from another one that was built without SQL too.
 - There are no funnels, gauges, box plots or maps of regions.
-- Reports by email have tables and small charts made of characters, and no pictures.
+- Reports by email have tables and simple bars and lines, and no pictures of your charts.
 
 ## Everything is in one edition
 
 There is no paid edition, no key to enter, and no limit on people. These are included, which you may know as paid features of other products:
 
-- sign-in with Google, Microsoft, any [OpenID Connect](sign-in.md) provider or [SAML](sign-in.md#saml), with roles and groups from there
-- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it). Connections that use it have no schedules, alerts, reports or public links.
-- [dashboards in your own site](embedding.md), where each customer sees only their own rows
+- sign-in with Google, Microsoft, any other [OpenID Connect](sign-in.md) provider or [SAML](sign-in.md#saml), with roles and groups from there if the provider sends them, which Google does not
+- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it). A connection with row-level security, checked or not, has no schedules, alerts or reports, and is not in public links or in dashboards in your own site.
+- [dashboards in your own site](embedding.md), where each customer sees only their own rows: your server signs who the customer is, and the questions filter by it
 - [earlier versions](daily-use.md#earlier-versions), an [audit log](security.md#what-is-recorded) and the history of all queries
 - an [API and an MCP server](public-api.md) for other programs and AI applications
 
 ## Compared with others
 
-Compared on 25 December 2026: the released versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
+Compared on 25 December 2026: the versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. The links lead to what we read. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
 
 | | Plotgres 0.5 | [Metabase](https://www.metabase.com/pricing/) 0.66 | [Redash](https://github.com/getredash/redash) 26.9 | [Superset](https://superset.apache.org) 6.1 |
 |---|---|---|---|---|
@@ -43,15 +43,15 @@ Compared on 25 December 2026: the released versions that you run yourself, by th
 | In use since | 2026 | 2015 | 2013 | 2015 |
 | Licence | Source-available, not to be sold | AGPL, or commercial for the paid plans | BSD | Apache 2.0 |
 | Questions without SQL | Yes | Yes, with more | No | Yes |
-| Sign-in with OpenID Connect | Yes | Paid [¹](#notes) | Only Google. Others are coming | Yes |
-| Sign-in with SAML | Yes | Paid | Yes | Coming in version 7 |
-| Second factor for passwords | Yes | Paid | Not found | Not found |
-| Each person sees only their own rows | Yes, with policies in PostgreSQL | Paid | Not found | Yes, with rules in the app |
-| Dashboards in your own site, for each customer | Yes | Yes, with a banner of Metabase. Paid without it | Not found | Yes |
-| Audit log or activity page | Yes | Paid | Only through the API | Yes |
-| Reports by email, each with its own filters | Yes | Paid. Without own filters it is free | No | Yes, marked as a test |
-| Earlier versions, with restore | Yes | Yes | No | Coming in version 7 |
-| MCP server for AI applications | Yes | Yes | Not found | Yes, as an extra package |
+| Sign-in with OpenID Connect | Yes | [Google](https://github.com/metabase/metabase/blob/v0.66.3/docs/people-and-groups/google-sign-in.md) is free, others are paid [¹](#notes) | Only Google. [Others are coming](https://github.com/getredash/redash/pull/6783) | [Yes](https://github.com/apache/superset/blob/6.1.0/docs/admin_docs/configuration/configuring-superset.mdx) |
+| Sign-in with SAML | Yes | [Paid](https://www.metabase.com/pricing/) | [Yes](https://redash.io/help/user-guide/users/authentication-options) | [Coming in version 7](https://github.com/apache/superset/blob/7.0.0rc3/UPDATING.md) |
+| Second factor for passwords | Yes | [Paid](https://github.com/metabase/metabase/blob/v0.66.3/docs/people-and-groups/two-factor-authentication.md) | Not found | Not found |
+| Each person sees only their own rows | Yes, with policies in PostgreSQL | [Paid](https://github.com/metabase/metabase/blob/v0.66.3/docs/permissions/row-and-column-security.md) | Not found | [Yes, with rules in the app](https://github.com/apache/superset/blob/6.1.0/docs/admin_docs/security/security.mdx) |
+| Dashboards in your own site, for each customer | Yes | [Yes, with a banner of Metabase](https://github.com/metabase/metabase/blob/v0.66.3/docs/embedding/guest-embedding.md). Paid without it | Not found | [Yes](https://github.com/apache/superset/blob/6.1.0/docs/docs/using-superset/embedding.mdx) |
+| Audit log or activity page | Yes | [Paid](https://github.com/metabase/metabase/blob/v0.66.3/docs/usage-and-performance-tools/usage-analytics.md) | [Only through the API](https://github.com/getredash/redash/blob/v26.9.0/redash/handlers/events.py) | [Yes](https://github.com/apache/superset/blob/6.1.0/superset/initialization/__init__.py) |
+| Reports by email, each with its own filters | Yes | [Paid](https://github.com/metabase/metabase/blob/v0.66.3/docs/dashboards/subscriptions.md). Without own filters it is free | [No](https://github.com/getredash/redash/issues/14) | [Yes, marked as a test](https://github.com/apache/superset/blob/6.1.0/superset/config.py) |
+| Earlier versions, with restore | Yes | [Yes](https://github.com/metabase/metabase/blob/v0.66.3/docs/exploration-and-organization/history.md) | No | [Coming in version 7](https://github.com/apache/superset/blob/7.0.0rc3/UPDATING.md) |
+| MCP server for AI applications | Yes | [Yes](https://github.com/metabase/metabase/blob/v0.66.3/docs/ai/mcp.md) | Not found | [Yes, as an extra package](https://github.com/apache/superset/blob/6.1.0/docs/admin_docs/configuration/mcp-server.mdx) |
 
 ### Notes
 
@@ -67,7 +67,7 @@ Plotgres [imports](import.md) connections, questions, charts, dashboards and fil
 
 - enter the passwords of the connections again, and their SSH tunnels and certificates
 - invite the people, and give them access
-- make alerts, reports, schedules and public links again
+- make alerts, reports, schedules, public links and dashboards in your own site again
 - write the queries again that the report names as skipped, for example those with a condition in the SQL
 - compare the numbers that matter
 
