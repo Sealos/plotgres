@@ -184,12 +184,12 @@ func TestWhoChangesLists(t *testing.T) {
 
 	// A list that is gone cannot be brought back with other rows by somebody who could not have replaced it, not even by the one
 	// whose it was. Whether a question still has the name does not matter.
-	former := func(name string) int {
-		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.former_lists WHERE connection_id = $1 AND name = $2", id, name)
+	known := func(name string) int {
+		return scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.team_list_names WHERE connection_id = $1 AND name = $2", id, name)
 	}
 	mine := explorer.paste(id, "mine", "id\n1", "private", true)
 	explorer.send("DELETE", "/api/lists/"+mine, nil).want(http.StatusNoContent)
-	if former("mine") != 0 {
+	if known("mine") != 0 {
 		t.Error("the name of a private list is remembered")
 	}
 	writer.send("DELETE", path, nil).want(http.StatusNoContent)
@@ -206,28 +206,19 @@ func TestWhoChangesLists(t *testing.T) {
 		t.Errorf("%q and %q", one, other)
 	}
 	message(explorer, "unused")
-	// Whoever may write SQL takes it again. After that it is a list like any other.
+	// Whoever may write SQL can use it again.
 	again := writer.paste(id, "chosen", "id\n1")
-	if former("chosen") != 0 || former("unused") != 1 {
-		t.Error("the wrong names are remembered")
-	}
 	a.admin.send("DELETE", "/api/lists/"+again, nil).want(http.StatusNoContent)
 	message(owner, "chosen")
 	shared := writer.paste(id, "chosen", "id\n1", "private", true)
-	if former("chosen") != 1 {
-		t.Error("a private list took the name")
-	}
 	writer.send("POST", "/api/lists/"+shared+"/share", nil).want(http.StatusOK)
-	if former("chosen") != 0 {
-		t.Error("a shared list did not take the name")
-	}
 	// Another connection has names of its own, and they go with it.
 	other := a.connection("name", "Other")
 	a.grant(other, explorer, access.Explore)
 	gone := explorer.paste(other, "unused", "1")
 	explorer.send("DELETE", "/api/lists/"+gone, nil).want(http.StatusNoContent)
 	a.admin.send("DELETE", "/api/connections/"+other, nil).want(http.StatusNoContent)
-	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.former_lists"); got != 1 {
+	if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.team_list_names"); got != 2 || known("chosen") != 1 {
 		t.Errorf("%d names are left", got)
 	}
 }
@@ -247,13 +238,13 @@ func TestNamesOfListsTellNothing(t *testing.T) {
 
 	// use gives a name everything that is private: a list, questions of both kinds, also one that reads another, and one in the
 	// archive that is still on a dashboard which people outside see.
-	hidden := []string{}
+	hidden := map[string][]string{} // the questions with a name
 	shown := owner.send("POST", "/api/questions", questionOn(id, "SELECT 1")).want(http.StatusCreated).id()
 	use := func(name string, keepsList bool) {
 		list := owner.paste(id, name, "id\n2", "private", true)
 		question := func(in object) string {
 			made := owner.send("POST", "/api/questions", with(in, "folder_id", library.Personal)).want(http.StatusCreated).id()
-			hidden = append(hidden, made)
+			hidden[name] = append(hidden[name], made)
 			return made
 		}
 		written := question(questionOn(id, "SELECT id FROM {{list:"+name+"}}"))
@@ -354,21 +345,109 @@ func TestNamesOfListsTellNothing(t *testing.T) {
 		return writerToken.send("POST", "/api/mcp", call("run_sql", object{"connection_id": id, "sql": "SELECT * FROM {{list:" + name + "}}"}))
 	})
 
-	// An administrator can move, copy and give away the private question of somebody else, and does not hear of its list.
-	for _, question := range hidden[len(hidden)-4 : len(hidden)-2] {
-		for _, got := range []answer{
-			a.admin.send("POST", "/api/library/transfer", with(these(ref("question", question)), "owner_id", writer.id)),
-			a.admin.send("POST", "/api/library/move", moveTo(library.Top, ref("question", question))),
-		} {
-			if strings.Contains(got.body, used) || got.status != http.StatusNoContent {
-				t.Errorf("an administrator gets %d %s", got.status, got.body)
-			}
-		}
+	// An administrator can give away the private question of somebody else, and cannot share it. Neither says whether there is a list.
+	without, _ := names(false)
+	for at, what := range []string{"SQL", "no SQL"} {
+		same("sharing a question with "+what, used, without, func(name string) answer {
+			got := a.admin.send("POST", "/api/library/move", moveTo(library.Top, ref("question", hidden[name][at])))
+			got.wantError(http.StatusConflict, "missing_list")
+			return got
+		})
+		same("giving a question away with "+what, used, without, func(name string) answer {
+			return a.admin.send("POST", "/api/library/transfer", with(these(ref("question", hidden[name][at])), "owner_id", writer.id)).want(http.StatusNoContent)
+		})
 	}
 	// The audit log has no name of a list that was only private, also if its question is still on a public dashboard.
 	if got := scan[int](t, a.metadata, `SELECT count(*) FROM plotgres.audit_events e LEFT JOIN plotgres.audit_event_changes c ON c.event_id = e.id
 		WHERE $1 IN (e.target_name, c.new_value, c.old_value)`, used); got != 0 {
 		t.Errorf("%d entries of the audit log have the name", got)
+	}
+}
+
+// A question of the team never has the name of a list that the team never had. Otherwise whoever may only explore could give it one,
+// also for people outside, and refusing the name would tell them what SQL reads that they may not see.
+func TestTheTeamGetsNoQuestionWithoutItsList(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	owner, explorer, writer := a.person("Owner", server.RoleEditor), a.person("Explorer", server.RoleEditor), a.person("Writer", server.RoleEditor)
+	a.grant(id, owner, access.SQL)
+	a.grant(id, explorer, access.Explore)
+	a.grant(id, writer, access.SQL)
+	list := owner.paste(id, "goals", "id\n2", "private", true)
+	private := func(in object) string {
+		return owner.send("POST", "/api/questions", with(in, "folder_id", library.Personal)).want(http.StatusCreated).id()
+	}
+	written, built := private(questionOn(id, "SELECT id FROM {{list:goals}}", "name", "Written")), private(builtOn(id, inList("goals", "id")))
+	onBoard, back := private(questionOn(id, "SELECT 1 FROM {{list:goals}}")), private(questionOn(id, "SELECT 2 FROM {{list:goals}}"))
+	board, open := owner.dashboardIn(library.Personal, cardFor(onBoard)), owner.dashboardIn(library.Personal, cardFor(back))
+	owner.send("DELETE", "/api/questions/"+back, nil).want(http.StatusNoContent)
+	owner.send("POST", "/api/library/move", moveTo(library.Top, ref("dashboard", open))).want(http.StatusNoContent)
+
+	ways := map[string]func(p *person) answer{
+		"moving SQL": func(p *person) answer {
+			return p.send("POST", "/api/library/move", moveTo(library.Top, ref("question", written)))
+		},
+		"moving another": func(p *person) answer {
+			return p.send("POST", "/api/library/move", moveTo(library.Top, ref("question", built)))
+		},
+		"with a board": func(p *person) answer {
+			return p.send("POST", "/api/library/move", moveTo(library.Top, ref("dashboard", board), ref("question", onBoard)))
+		},
+		"copying a board": func(p *person) answer {
+			return p.send("POST", "/api/dashboards/"+board+"/copy", object{"name": "Copy", "folder_id": library.Top, "with_questions": true})
+		},
+		"restoring": func(p *person) answer {
+			return p.send("POST", "/api/library/restore", with(these(ref("question", back)), "private_questions", "share"))
+		},
+	}
+	none := func() {
+		t.Helper()
+		if got := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id WHERE q.folder_id IS NOT NULL"); got != 0 {
+			t.Errorf("the team has %d questions without their list", got)
+		}
+	}
+	for what, share := range ways {
+		if got := share(a.admin); got.status != http.StatusConflict || !strings.Contains(got.body, `"missing_list"`) {
+			t.Errorf("%s, by an administrator: %d %s", what, got.status, got.body)
+		}
+		if got := share(owner); got.status != http.StatusConflict || !strings.Contains(got.body, `"reads_private"`) {
+			t.Errorf("%s, with the private list: %d %s", what, got.status, got.body)
+		}
+	}
+	none()
+	owner.send("DELETE", "/api/lists/"+list, nil).want(http.StatusNoContent)
+	for what, share := range ways {
+		if got := share(owner); got.status != http.StatusConflict || !strings.Contains(got.body, `"missing_list"`) {
+			t.Errorf("%s, after the list was deleted: %d %s", what, got.status, got.body)
+		}
+	}
+	none()
+
+	// With a list of the team, all of it works, and goes on to work when that is deleted and comes back.
+	shared := writer.paste(id, "goals", "id\n3")
+	for _, what := range []string{"moving SQL", "moving another", "copying a board", "with a board", "restoring"} {
+		if got := ways[what](owner); got.status >= http.StatusBadRequest {
+			t.Errorf("%s, with a list of the team: %d %s", what, got.status, got.body)
+		}
+	}
+	writer.send("DELETE", "/api/lists/"+shared, nil).want(http.StatusNoContent)
+	owner.send("DELETE", "/api/questions/"+written, nil).want(http.StatusNoContent)
+	owner.send("POST", "/api/library/restore", these(ref("question", written))).want(http.StatusNoContent)
+	owner.send("POST", "/api/library/move", moveTo(owner.folder("Sales", nil), ref("question", built))).want(http.StatusNoContent)
+	explorer.send("POST", "/api/lists", listOf(id, "goals", "id\n1")).wantError(http.StatusConflict, "name_used")
+
+	// A backup as the guide says it leaves out the lists, which exist at that time, but not their names.
+	writer.paste(id, "goals", "id\n3")
+	a.exec("DELETE FROM plotgres.list_columns")
+	a.exec("DELETE FROM plotgres.lists")
+	explorer.send("POST", "/api/lists", listOf(id, "goals", "id\n1")).wantError(http.StatusConflict, "name_used")
+	mine := explorer.paste(id, "goals", "id\n1", "private", true)
+	explorer.send("POST", "/api/lists/"+mine+"/share", nil).wantError(http.StatusConflict, "name_used")
+	writer.paste(id, "goals", "id\n3")
+	if got := rowsOf(explorer.see(written)); got != "3" {
+		t.Errorf("after the backup the question has %s", got)
 	}
 }
 
@@ -407,7 +486,12 @@ func TestImportDoesNotShareAPrivateList(t *testing.T) {
 	if item["moves"] != false || !strings.Contains(fmt.Sprint(item), "It reads your private list mine") || isShared() {
 		t.Errorf("it is shared: %v", item)
 	}
-	a.admin.send("POST", "/api/lists/"+list+"/share", nil).want(http.StatusOK)
+	a.admin.send("DELETE", "/api/lists/"+list, nil).want(http.StatusNoContent)
+	item = itemOf(t, o.run(a.admin, object{"folder_id": library.Top}), "questions", "States")
+	if item["moves"] != false || !strings.Contains(fmt.Sprint(item), "It reads the list mine, which the team does not have") || isShared() {
+		t.Errorf("it is shared without its list: %v", item)
+	}
+	a.admin.paste(connection, "mine", "id\n1")
 	if item := itemOf(t, o.run(a.admin, object{"folder_id": library.Top}), "questions", "States"); item["moves"] != true || !isShared() {
 		t.Errorf("it is not shared: %v", item)
 	}

@@ -40,7 +40,17 @@ func withReaders(ctx context.Context, db access.DB, ids []string) ([]string, err
 // private question of somebody else that reads a changed one is no reason: nobody may learn that it exists, and it only
 // stops working. Neither is a source that the user cannot see: the question that reads it stopped already, and whoever
 // may not see something must not learn that it is private and not deleted. It does not matter whether one of them is in the archive, because both can come back.
+//
+// It also refuses that the team gets a question with the name of a list that the team never had, see checkMissing.
 func CheckReaders(ctx context.Context, tx pgx.Tx, user server.User, changed ...string) error {
+	if err := CheckPrivate(ctx, tx, user, changed...); err != nil {
+		return err
+	}
+	return checkMissing(ctx, tx, changed)
+}
+
+// CheckPrivate is CheckReaders for a question that somebody saves: which of its new lists do not exist is said there.
+func CheckPrivate(ctx context.Context, tx pgx.Tx, user server.User, changed ...string) error {
 	var (
 		sourceID, source, reader string
 		found                    bool
@@ -99,4 +109,30 @@ func checkLists(ctx context.Context, tx pgx.Tx, user server.User, changed []stri
 	}
 	return &server.APIError{Status: http.StatusConflict, Code: "reads_private",
 		Message: fmt.Sprintf("%s reads your private list %s. Share the list with the team first, or keep the question to yourself.", question, list)}
+}
+
+// NeverTeams is SQL for whether the team never had a list with a name on a connection. Both arguments are SQL too.
+func NeverTeams(connectionID, name string) string {
+	return "NOT EXISTS (SELECT FROM plotgres.team_list_names had WHERE had.connection_id = " + connectionID + " AND had.name = " + name + ")"
+}
+
+// checkMissing refuses that the team gets a question with the name of a list that the team never had. Whoever may only explore the
+// connection could give it one: nobody can tell them that the name is in use, because they do not see what SQL reads. With a name
+// that the team had, they cannot, see the package lists. The answer is the same whether somebody has a private list with the name or
+// nobody has one.
+func checkMissing(ctx context.Context, tx pgx.Tx, changed []string) error {
+	var question, list string
+	rows, _ := tx.Query(ctx, `
+		SELECT q.name, u.name FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id
+		WHERE q.id = ANY ($1) AND q.folder_id IS NOT NULL AND `+NeverTeams("q.connection_id", "u.name")+`
+		ORDER BY lower(q.name), q.id, u.name LIMIT 1`, changed)
+	found := false
+	if _, err := pgx.ForEachRow(rows, []any{&question, &list}, func() error { found = true; return nil }); err != nil {
+		return fmt.Errorf("look for questions without their lists: %w", err)
+	}
+	if !found {
+		return nil
+	}
+	return &server.APIError{Status: http.StatusConflict, Code: "missing_list",
+		Message: fmt.Sprintf("%s reads the list %s, which the team does not have. Make a list of the team with this name first, or change the question.", question, list)}
 }

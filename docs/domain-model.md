@@ -157,7 +157,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `builder_sorts` | question_id, position, column_position, descending |
 | `lists` | connection_id, name (unique among those of the team, and for each owner among the private ones), is_private, owner_id, version, row_count, key_id, data (encrypted), updated_by |
 | `list_columns` | list_id, position, name, type (`text`, `integer`, `number`, `date`, `timestamp` or `boolean`), is_unique |
-| `former_lists` | connection_id, name. The names that deleted lists of the team had, until somebody with `sql` uses them again for the team |
+| `team_list_names` | connection_id, name. Every name that a list of the team has or had. A question of the team has no other names |
 | `question_lists` | question_id, name. The lists that a question reads |
 | `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading, latitude_column, longitude_column, size_column, hide_events |
 | `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
