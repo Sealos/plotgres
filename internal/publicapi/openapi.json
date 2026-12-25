@@ -470,6 +470,13 @@
             ],
             "type": "string"
           },
+          "list": {
+            "description": "The name of a list that somebody pasted, on the same connection. in and not_in then compare with its column list_column, in place of operands.",
+            "type": "string"
+          },
+          "list_column": {
+            "type": "string"
+          },
           "operands": {
             "description": "Always texts, such as 12.5 or 2026-01-31. between has two, in and not_in one or more, in_period a word such as last-7-days, is_empty and is_not_empty none.",
             "items": {
@@ -1231,6 +1238,10 @@
             },
             "type": "array"
           },
+          "list": {
+            "description": "The name of a list that somebody pasted, on the same connection, in place of schema and table.",
+            "type": "string"
+          },
           "right_columns": {
             "items": {
               "type": "string"
@@ -1254,8 +1265,6 @@
         "required": [
           "left_columns",
           "right_columns",
-          "schema",
-          "table",
           "type"
         ],
         "type": "object"

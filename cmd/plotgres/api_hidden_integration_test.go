@@ -83,8 +83,16 @@ var quietRoutes = map[string]quiet{
 	"POST /api/connections/{id}/builder/export":    {not: onlyRecorded + " " + onlySources},
 	"POST /api/connections/{id}/builder/json-keys": {not: onlyConnection},
 	"POST /api/connections/{id}/column-values":     {not: onlyConnection},
-	"GET /api/connections":                         {lists: []string{"/api/connections"}},
-	"GET /api/connections/{id}":                    {lists: []string{"/api/connections/{connection}"}},
+	"GET /api/lists":             {lists: []string{"/api/lists"}},
+	"POST /api/lists":            {not: "Whether a colleague has a private list with the name changes nothing: see TestPrivateLists."},
+	"POST /api/lists/read":       {not: "It says what a text means, and stores nothing."},
+	"GET /api/lists/{id}":        {hidden: one("list", "/api/lists/ID", nil)},
+	"PUT /api/lists/{id}":        {hidden: one("list", "/api/lists/ID", object{"version": 1, "text": "1"})},
+	"DELETE /api/lists/{id}":     {hidden: one("list", "/api/lists/ID", nil)},
+	"POST /api/lists/{id}/share": {hidden: one("list", "/api/lists/ID/share", nil)},
+	"GET /api/lists/{id}/usage":  {hidden: one("list", "/api/lists/ID/usage", nil)},
+	"GET /api/connections":       {lists: []string{"/api/connections"}},
+	"GET /api/connections/{id}":  {lists: []string{"/api/connections/{connection}"}},
 
 	"POST /api/folders":        {not: onlyFolders},
 	"PATCH /api/folders/{id}":  {not: onlyFolders},
@@ -261,7 +269,7 @@ func (p *person) makeSecrets(connection string) secrets {
 			"cards": []object{with(cardFor(question), "mappings", feeds("city", "city"))}, "filters": []object{with(filter("city", "text"), "choices", list)}}).want(http.StatusOK).decode()
 		p.schedule(question, daily)
 		p.send("POST", "/api/questions/"+question+"/run", object{}).want(http.StatusOK)
-		for kind, id := range map[string]string{"question": question, "dashboard": dashboard, "link": link, "card": cardsOf(saved)[0]["id"].(string),
+		for kind, id := range map[string]string{"list": p.paste(connection, fmt.Sprintf("zebra_%t", archived), "zebra", "private", true), "question": question, "dashboard": dashboard, "link": link, "card": cardsOf(saved)[0]["id"].(string),
 			"filter": filtersOf(saved)[0]["id"].(string),
 			"alert":  p.alert(question, with(returnsRows, "name", "Zebra alert", "destinations", to("owner@example.com"))),
 			"report": p.report(dashboard, weekly("name", "Zebra report", "destinations", to("owner@example.com"))),

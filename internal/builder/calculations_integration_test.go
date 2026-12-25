@@ -204,7 +204,7 @@ func TestEachElement(t *testing.T) {
 		{Field: field("posts", "day"), TimeBucket: Month}, tag, {Aggregate: Count}, {Aggregate: Count, WindowFunction: Change}}}
 	equal(t, "for each month", flat(answer(t, conn, c, d, nil)), "2026-01-01 a 1 NULL, 2026-02-01 a 0 -1, 2026-03-01 a 2 2, "+
 		"2026-01-01 b 2 NULL, 2026-02-01 b 0 -2, 2026-03-01 b 0 0, 2026-01-01 NULL 1 NULL, 2026-02-01 NULL 0 -1, 2026-03-01 NULL 0 0")
-	d = Definition{Source: source, Joins: []Join{{JoinInner, "posts", "replies", "public", "replies", []string{"id"}, []string{"post"}}}, Sorts: []Sort{{}},
+	d = Definition{Source: source, Joins: []Join{{JoinInner, "posts", "replies", "public", "replies", []string{"id"}, []string{"post"}, ""}}, Sorts: []Sort{{}},
 		Columns: []Column{tag, {Field: field("replies", "words"), Aggregate: Sum}}}
 	equal(t, "joined", flat(answer(t, conn, c, d, nil)), "a 17, b 15")
 }

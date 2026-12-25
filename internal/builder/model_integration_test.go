@@ -524,9 +524,9 @@ func TestJoinedSums(t *testing.T) {
 	d := Definition{
 		Source: Source{Alias: "o", Schema: "public", Table: "orders"},
 		Joins: []Join{
-			{JoinLeft, "o", "c", "public", "customers", []string{"customer_id"}, []string{"id"}},
-			{JoinLeft, "c", "r", "public", "customers", []string{"referred_by"}, []string{"id"}},
-			{JoinLeft, "o", "i", "public", "items", []string{"id", "id"}, []string{"order_id", "line"}},
+			{JoinLeft, "o", "c", "public", "customers", []string{"customer_id"}, []string{"id"}, ""},
+			{JoinLeft, "c", "r", "public", "customers", []string{"referred_by"}, []string{"id"}, ""},
+			{JoinLeft, "o", "i", "public", "items", []string{"id", "id"}, []string{"order_id", "line"}, ""},
 		},
 		Columns: []Column{{Field: field("o", "id")}, {Field: field("c", "name")}, {Field: field("r", "name")}, {Field: field("i", "quantity")}},
 		Sorts:   []Sort{{Column: 1, Descending: true}, {Column: 0}},

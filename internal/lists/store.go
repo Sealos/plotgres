@@ -9,8 +9,10 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -261,4 +263,48 @@ func (s *Store) open(id, connectionID string, version int, keyID string, data []
 		return nil, fmt.Errorf("unpack a list: %w", err)
 	}
 	return cells, nil
+}
+
+// Renew encrypts with the current key what still has an earlier one, so that nobody has to paste a list again after the key was
+// replaced. A list whose key is gone stays as it is.
+func (s *Service) Renew(ctx context.Context) {
+	current := s.keys.NewPieces("").KeyID
+	rows, _ := s.db.Query(ctx, "SELECT id::text, connection_id::text, version FROM plotgres.lists WHERE key_id <> $1", current)
+	type outdated struct {
+		ID, ConnectionID string
+		Version          int
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[outdated])
+	for _, l := range found {
+		err = errors.Join(err, s.renew(ctx, l.ID, l.ConnectionID, l.Version))
+	}
+	if err != nil && ctx.Err() == nil {
+		s.logger.LogAttrs(ctx, slog.LevelWarn, "some lists still need an earlier encryption key", slog.Any("error", err))
+	}
+}
+
+func (s *Store) renew(ctx context.Context, id, connectionID string, version int) error {
+	var (
+		keyID string
+		data  []byte
+	)
+	err := s.db.QueryRow(ctx, "SELECT key_id, data FROM plotgres.lists WHERE id = $1 AND version = $2", id, version).Scan(&keyID, &data)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // Somebody was faster.
+	}
+	if err != nil {
+		return fmt.Errorf("load a list for a new key: %w", err)
+	}
+	cells, err := s.open(id, connectionID, version, keyID, data)
+	if err != nil {
+		return fmt.Errorf("list %s: %w", id, err)
+	}
+	keyID, data, err = s.seal(id, connectionID, version, cells)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx, "UPDATE plotgres.lists SET key_id = $3, data = $4 WHERE id = $1 AND version = $2", id, version, keyID, data); err != nil {
+		return fmt.Errorf("store a list with a new key: %w", err)
+	}
+	return nil
 }

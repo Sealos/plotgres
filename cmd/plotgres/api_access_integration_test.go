@@ -46,6 +46,13 @@ func at(path string, body any) func(*api, scene) request {
 	}
 }
 
+// onList is a request about a list of the team.
+func onList(path string, body any) func(*api, scene) request {
+	return func(a *api, s scene) request {
+		return request{"/api/lists/" + a.admin.paste(s.connection, newName(), "1") + path, body}
+	}
+}
+
 // signInAsAnyone names another account each time. Attempts on the same one have to wait
 // longer and longer.
 func signInAsAnyone(*api, scene) request {
@@ -202,6 +209,14 @@ var policies = map[string]policy{
 	"POST /api/connections/{id}/builder/export":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/export", object{"definition": countItems})},
 	"POST /api/connections/{id}/column-values":         {server.Editor, access.SQL, 200, at("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "details"})},
 	"POST /api/connections/{id}/builder/json-keys":     {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
+	"GET /api/lists":                                   {server.Editor, "", 200, at("/api/lists", nil)},
+	"POST /api/lists":                                  {server.Editor, access.Explore, 201, func(_ *api, s scene) request { return request{"/api/lists", listOf(s.connection, newName(), "1")} }},
+	"POST /api/lists/read":                             {server.Editor, "", 200, at("/api/lists/read", object{"text": "1"})},
+	"GET /api/lists/{id}":                              {server.Editor, access.Explore, 200, onList("", nil)},
+	"PUT /api/lists/{id}":                              {server.Editor, access.Explore, 200, onList("", object{"version": 1, "text": "2"})},
+	"DELETE /api/lists/{id}":                           {server.Editor, access.Explore, 204, onList("", nil)},
+	"POST /api/lists/{id}/share":                       {server.Editor, access.Explore, 200, onList("/share", nil)},
+	"GET /api/lists/{id}/usage":                        {server.Editor, access.Explore, 200, onList("/usage", nil)},
 	"GET /api/questions":                               {server.SignedIn, "", 200, at("/api/questions", nil)},
 	"GET /api/questions/{id}":                          {server.SignedIn, access.View, 200, at("/api/questions/{question}", nil)},
 	"DELETE /api/questions/{id}":                       {server.Editor, access.SQL, 204, at("/api/questions/{question}", nil)},

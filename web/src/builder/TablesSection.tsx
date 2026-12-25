@@ -15,7 +15,7 @@ import {
   removeJoin,
   usesOf,
 } from "./definition";
-import { columnOptions, tableGroups, tableKey, tableOf } from "./fields";
+import { columnOptions, listGroups, listOf, tableGroups, tableKey, tableOf } from "./fields";
 import { Item, Section } from "./Item";
 import { Picker, type PickerGroup } from "./Picker";
 import { guessWords, matchWords } from "./words";
@@ -24,8 +24,9 @@ const suggestionKey = (index: number) => `suggestion ${String(index)}`;
 
 /** The table that is asked, and those that belong to it. */
 export function TablesSection({ catalog, publicTables }: { catalog: Catalog | undefined; publicTables: PublicTables | undefined }) {
-  const { connectionId, isAnswered, definition, onChange, tables, joinSuggestions: suggestions, problems, warnings, multiplyingJoins, setOpen, sources, sourceName, chooseSource } = useBuilding();
+  const { connectionId, isAnswered, definition, onChange, tables, choices, joinSuggestions: suggestions, problems, warnings, multiplyingJoins, setOpen, sources, sourceName, chooseSource } = useBuilding();
   const { source, joins } = definition;
+  const lists = choices?.lists ?? [];
   const isOnLeft = ({ join, foreign_key: name }: JoinSuggestion) =>
     tables.table(join.left_alias)?.foreign_keys?.some((key) => key.name === name && String(key.columns) === String(join.left_columns)) === true;
   const groups: PickerGroup[] = [];
@@ -45,7 +46,7 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
       groups.push({ label, options });
     }
   }
-  groups.push(...tableGroups(catalog, publicTables).map((group) => ({ ...group, label: `Any table in ${group.label}` })));
+  groups.push(...listGroups(lists), ...tableGroups(catalog, publicTables).map((group) => ({ ...group, label: `Any table in ${group.label}` })));
 
   const add = (key: string) => {
     const part = `joins[${String(joins.length)}]`;
@@ -59,7 +60,8 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
       }
       return;
     }
-    const found = tableOf(catalog, key);
+    const list = lists.find(({ name }) => name === listOf(key));
+    const found = list === undefined ? tableOf(catalog, key) : { schema: "", table: list.table };
     const left = tables.table(source.alias);
     if (found === undefined || left === undefined) {
       return;
@@ -69,7 +71,8 @@ export function TablesSection({ catalog, publicTables }: { catalog: Catalog | un
     const join: Join = {
       alias: freeAlias(definition, found.table.name),
       schema: found.schema,
-      table: found.table.name,
+      table: list === undefined ? found.table.name : "",
+      ...(list === undefined ? {} : { list: list.name }),
       type: "left",
       left_alias: source.alias,
       left_columns: [leftColumn],
@@ -118,7 +121,8 @@ function JoinItem({ join, index, multiplies, catalog, publicTables }: {
   publicTables: PublicTables | undefined;
 }) {
   const { definition, onChange, tables } = useBuilding();
-  const { alias, table, type, left_alias, left_columns, right_columns } = join;
+  const { alias, type, left_alias, left_columns, right_columns, list } = join;
+  const table = list ?? join.table;
   const change = (changes: Partial<Join>) => { onChange(changeJoin(definition, index, changes)); };
   const changePair = (at: number, side: "left_columns" | "right_columns", value: string) => { change({ [side]: join[side].with(at, value) }); };
   const [left, right] = [tables.table(left_alias), tables.table(alias)];
@@ -129,7 +133,7 @@ function JoinItem({ join, index, multiplies, catalog, publicTables }: {
       section="joins"
       part={`joins[${String(index)}]`}
       name={alias}
-      text={<><Icon name="link" size={14} />{alias}{alias !== table && <small>{table}</small>}<PublicMark status={publicTables?.statusOf(join.schema, table) ?? "no"} /></>}
+      text={<><Icon name={list === undefined ? "link" : "list"} size={14} />{alias}{alias !== table && <small>{table}</small>}{list !== undefined && <small className={styles.kind}>list</small>}<PublicMark status={publicTables?.statusOf(join.schema, table) ?? "no"} /></>}
       waitsFor={isWaiting ? "Choose the columns that connect the two tables." : undefined}
       note={
         isWaiting || right === undefined || multiplies === undefined ? undefined : multiplies
@@ -146,7 +150,8 @@ function JoinItem({ join, index, multiplies, catalog, publicTables }: {
           onChoose={(key) => {
             const found = tableOf(catalog, key);
             if (found !== undefined) {
-              change({ schema: found.schema, table: found.table.name });
+              const repaired: Join = { alias, schema: found.schema, table: found.table.name, type, left_alias, left_columns, right_columns };
+              onChange({ ...definition, joins: definition.joins.with(index, repaired) });
             }
           }}
           trigger={(props) => <Button {...props}>Use another table</Button>}

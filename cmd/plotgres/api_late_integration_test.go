@@ -68,6 +68,13 @@ func ask(path string, body any) func(*lateScene, *person) request {
 	}
 }
 
+// onLateList is a request about a private list of the person.
+func onLateList(path string, body any) func(*lateScene, *person) request {
+	return func(l *lateScene, who *person) request {
+		return request{"/api/lists/" + who.paste(l.connection, newName(), "1", "private", true) + path, body}
+	}
+}
+
 // onQuestion is a request about a question of an administrator, which has a schedule.
 func onQuestion(path string, body any) func(*lateScene, *person) request {
 	return func(l *lateScene, _ *person) request {
@@ -357,6 +364,14 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
 	"POST /api/connections/{id}/column-values":     {make: ask("/api/connections/{connection}/column-values", object{"schema": "public", "table": "items", "column": "name"})},
 	"POST /api/connections/{id}/builder/json-keys": {make: ask("/api/connections/{connection}/builder/json-keys", object{"schema": "public", "table": "items", "column": "details"})},
+
+	"POST /api/lists": {make: func(l *lateScene, _ *person) request {
+		return request{"/api/lists", listOf(l.connection, newName(), "1")}
+	}},
+	"POST /api/lists/read":       {not: "It answers with what somebody sent, and neither reads nor stores anything."},
+	"PUT /api/lists/{id}":        {make: onLateList("", object{"version": 1, "text": "2"})},
+	"DELETE /api/lists/{id}":     {make: onLateList("", nil)},
+	"POST /api/lists/{id}/share": {make: onLateList("/share", nil)},
 
 	"POST /api/questions": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/questions", questionOn(l.connection, "SELECT 2", "name", "New")}

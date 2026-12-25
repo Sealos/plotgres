@@ -18,6 +18,7 @@ export const eventKinds = [
   { value: "api", label: "API and access tokens" },
   { value: "export", label: "Exports" },
   { value: "library", label: "Library" },
+  { value: "list", label: "Lists" },
   { value: "deletion", label: "Deletions" },
 ];
 
@@ -108,6 +109,10 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   token_revoked: (target) => `Revoked the access token ${target ?? ""}`,
   result_exported: (target, connection) =>
     connection === undefined ? `Started an export of a query on ${target ?? ""}` : `Started an export of ${target ?? ""} from ${connection}`,
+  list_created: (target, connection) => `Pasted the list ${target ?? ""} for ${connection ?? ""}`,
+  list_replaced: (target, connection) => `Replaced the list ${target ?? ""} on ${connection ?? ""}`,
+  list_shared: (target, connection) => `Shared the list ${target ?? ""} on ${connection ?? ""} with the team`,
+  list_deleted: (target, connection) => `Deleted the list ${target ?? ""} on ${connection ?? ""}`,
   question_deleted: (target, connection) => `Deleted the question ${target ?? ""} on ${connection ?? ""}`,
   dashboard_deleted: (target) => `Deleted the dashboard ${target ?? ""}`,
   question_archived: (target) => `Moved the question ${target ?? ""} to the archive`,

@@ -47,8 +47,8 @@ func TestFormulaSQL(t *testing.T) {
 			d := Definition{
 				Source: Source{Alias: "i", Schema: "shop", Table: "items"}, Formulas: test.formulas, Columns: []Column{{Field: Field{Formula: "f"}}},
 				Joins: []Join{
-					{JoinInner, "i", "o", "shop", "orders", []string{"order_id"}, []string{"id"}},
-					{JoinLeft, "o", "c", "shop", "customers", []string{"customer_id"}, []string{"id"}},
+					{JoinInner, "i", "o", "shop", "orders", []string{"order_id"}, []string{"id"}, ""},
+					{JoinLeft, "o", "c", "shop", "customers", []string{"customer_id"}, []string{"id"}, ""},
 				},
 			}
 			query := mustCompile(t, shop(), d)

@@ -176,16 +176,19 @@ func hasNames(rows []row, width int, isFile bool) bool {
 	if len(rows) < 2 || len(first) < width {
 		return false
 	}
-	seen := map[string]bool{}
+	seen, isWords := map[string]bool{}, true
 	for _, cell := range first[:width] {
 		cell = trim(cell)
 		if cell == "" || seen[cell] || typeOf([]string{cell}, ways{}) != parameters.Text || leadingZero.MatchString(cell) || strings.IndexFunc(cell, unicode.IsLetter) < 0 {
 			return false
 		}
-		if _, isWord := words[strings.ToLower(cell)]; isWord {
-			return false
-		}
-		seen[cell] = true
+		_, isWord := words[strings.ToLower(cell)]
+		seen[cell], isWords = true, isWords && isWord
+	}
+	// No can be the name of a column too, if something else is below.
+	isWords = isWords && !slices.ContainsFunc(rows[1].cells, func(cell string) bool { return words[strings.ToLower(trim(cell))] == "" })
+	if isWords {
+		return false
 	}
 	if width > 1 || isFile {
 		return true

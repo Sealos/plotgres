@@ -1,7 +1,7 @@
 import { type CatalogTable, estimate, type Catalog, kindNames } from "../sql/catalog";
 import type { QuestionSummary } from "../api/types";
 import type { PublicTables } from "../schema/publicTables";
-import type { Definition, Field, Tables } from "./definition";
+import type { Definition, Field, SourceQuestion, Tables } from "./definition";
 import { emptyField, maxFormulas, usesOf } from "./definition";
 import type { PickerGroup } from "./Picker";
 import { categoryNames, formulaWords } from "./words";
@@ -48,6 +48,15 @@ export function questionGroups(questions: readonly QuestionSummary[], connection
     .map(({ id, name, description }) => ({ key: `${questionPrefix}${id}`, label: name, icon: "questions" as const, detail: "question", ...(description === "" ? {} : { description }) }));
   return options.length === 0 ? [] : [{ label: "Questions", options }];
 }
+
+const listPrefix = "\0\0list ";
+
+/** The pasted lists, to join them like tables. */
+export const listGroups = (lists: readonly SourceQuestion[]): readonly PickerGroup[] =>
+  (lists.length === 0 ? [] : [{ label: "Lists", options: lists.map(({ name }) => ({ key: `${listPrefix}${name}`, label: name, icon: "list" as const, detail: "pasted list" })) }]);
+
+/** The list of a key of listGroups. */
+export const listOf = (key: string) => (key.startsWith(listPrefix) ? key.slice(listPrefix.length) : undefined);
 
 /** The question of a key of questionGroups. No table has an empty schema. */
 export const questionOf = (key: string) => (key.startsWith(questionPrefix) ? key.slice(questionPrefix.length) : undefined);

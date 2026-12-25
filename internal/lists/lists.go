@@ -100,12 +100,8 @@ type List struct {
 	UpdatedBy  named     `json:"updated_by"`
 }
 
-// find returns the lists that a user may know about, or only one of them.
-func find(ctx context.Context, db access.DB, user server.User, only *string) ([]List, error) {
-	levels, err := access.All(ctx, db, user)
-	if err != nil {
-		return nil, err
-	}
+// find returns the lists of these connections that a user may know about, or only one of them.
+func find(ctx context.Context, db access.DB, user server.User, connections []string, only *string) ([]List, error) {
 	rows, _ := db.Query(ctx, `
 		SELECT l.id::text, l.name, o.id::text, o.name, l.is_private, u.id::text, u.name, e.id::text, e.name, l.row_count, l.version, l.created_at, l.updated_at,
 			ARRAY(SELECT c.name FROM plotgres.list_columns c WHERE c.list_id = l.id ORDER BY c.position),
@@ -115,7 +111,7 @@ func find(ctx context.Context, db access.DB, user server.User, only *string) ([]
 		JOIN plotgres.users u ON u.id = l.owner_id
 		JOIN plotgres.users e ON e.id = l.updated_by
 		WHERE l.connection_id = ANY ($1) AND (NOT l.is_private OR l.owner_id::text = $2) AND ($3::uuid IS NULL OR l.id = $3)
-		ORDER BY l.name, lower(o.name), l.is_private, l.id`, levels.Allowing(access.Explore), ownerOf(user), only)
+		ORDER BY l.name, lower(o.name), l.is_private, l.id`, connections, ownerOf(user), only)
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (l List, err error) {
 		var names, types []string
 		err = row.Scan(&l.ID, &l.Name, &l.Connection.ID, &l.Connection.Name, &l.Private, &l.Owner.ID, &l.Owner.Name, &l.UpdatedBy.ID, &l.UpdatedBy.Name,
@@ -131,20 +127,29 @@ func find(ctx context.Context, db access.DB, user server.User, only *string) ([]
 	return found, nil
 }
 
-// one returns a list that the user may know about, or access.ErrNotFound.
+// one returns a list that the user may use, access.ErrNotFound or access.ErrForbidden.
 func one(ctx context.Context, db access.DB, user server.User, id string) (List, error) {
-	found, err := find(ctx, db, user, &id)
+	levels, err := access.All(ctx, db, user)
+	if err != nil {
+		return List{}, err
+	}
+	found, err := find(ctx, db, user, levels.Allowing(access.View), &id)
 	if err != nil {
 		return List{}, err
 	}
 	if len(found) == 0 {
 		return List{}, access.ErrNotFound
 	}
-	return found[0], nil
+	return found[0], levels.Of(found[0].Connection.ID).Check(access.Explore)
 }
 
 func (s *Service) list(_ http.ResponseWriter, r *http.Request) (any, error) {
-	found, err := find(r.Context(), s.db, server.CurrentUser(r.Context()), nil)
+	user := server.CurrentUser(r.Context())
+	levels, err := access.All(r.Context(), s.db, user)
+	if err != nil {
+		return nil, err
+	}
+	found, err := find(r.Context(), s.db, user, levels.Allowing(access.Explore), nil)
 	return struct {
 		Lists []List `json:"lists"`
 	}{append([]List{}, found...)}, err
@@ -329,7 +334,7 @@ func isUnique(cells []*string) bool {
 func (s *Service) changed(ctx context.Context, tx pgx.Tx, l List, action audit.Action) error {
 	name := l.Name
 	if l.Private {
-		name = "A private list"
+		name = "(private)"
 	}
 	err := audit.Record(ctx, tx, audit.Event{Action: action, Actor: audit.CurrentUser(ctx), Target: audit.List(l.ID, name),
 		Connection: &audit.Named{ID: l.Connection.ID, Name: l.Connection.Name}})

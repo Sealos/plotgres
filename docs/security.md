@@ -120,6 +120,8 @@ SELECT key_id, string_agg(name, ', ') AS connections FROM (
     FROM plotgres.second_factors JOIN plotgres.users ON users.id = user_id
   UNION ALL SELECT key_id, '(Slack)' FROM plotgres.slack_workspace
   UNION ALL SELECT key_id, '(key of the site ' || name || ')' FROM plotgres.embed_keys
+  UNION ALL SELECT l.key_id, '(list ' || l.name || CASE WHEN is_private THEN ', private to ' || email ELSE '' END || ')'
+    FROM plotgres.lists l JOIN plotgres.users u ON u.id = owner_id
   UNION ALL SELECT address_key_id, '(' || channel || ') ' || name FROM plotgres.webhooks
 ) AS encrypted GROUP BY key_id;
 ```

@@ -52,6 +52,10 @@ const timeOperatorNames: Partial<Record<Operator, string>> = {
 export const operatorName = (operator: Operator, category: TypeCategory) =>
   (isTime(category) ? timeOperatorNames[operator] : undefined) ?? operatorNames[operator];
 
+/** The condition of a filter in words, which its value follows. */
+export const conditionName = ({ operator, list }: Pick<Filter, "operator" | "list">, category: TypeCategory) =>
+  (list === "" ? operatorName(operator, category) : operator === "in" ? "is in the list" : "is not in the list");
+
 export const bucketNames: Record<TimeBucket, string> = {
   hour: "hour",
   day: "day",
@@ -176,7 +180,10 @@ export function columnName(column: Column, definition: Pick<Definition, "joins">
 }
 
 /** The parameter is named by its label. */
-export function filterValue({ operator, operands, parameter }: Filter, labelOf: (parameter: string) => string): string {
+export function filterValue({ operator, operands, parameter, list, list_column: column }: Filter, labelOf: (parameter: string) => string): string {
+  if (list !== "") {
+    return column === "" ? list : `${list} (${column})`;
+  }
   if (parameter !== "") {
     return `(asks for ${labelOf(parameter)})`;
   }
@@ -195,7 +202,7 @@ export function filterValue({ operator, operands, parameter }: Filter, labelOf: 
 }
 
 export const filterName = (filter: Filter, definition: Pick<Definition, "joins">, category: TypeCategory, labelOf = (name: string) => name) =>
-  `${fieldName(filter, definition)} ${operatorName(filter.operator, category)} ${filterValue(filter, labelOf)}`.trim();
+  `${fieldName(filter, definition)} ${conditionName(filter, category)} ${filterValue(filter, labelOf)}`.trim();
 
 /** The item of the panel that a part belongs to, such as filters[2] for filters[2].operands[0]. */
 export const itemOf = (part: string) => /^(joins|formulas|columns|filters|sorts)\[\d+\]/.exec(part)?.[0];
@@ -214,7 +221,7 @@ export function partName(part: string, definition: Definition): string {
     case "columns":
       return named(column) ?? "a column";
     case "joins":
-      return join === undefined ? "a table" : `the table ${join.table}`;
+      return join === undefined ? "a table" : (join.list === undefined ? `the table ${join.table}` : `the list ${join.list}`);
     case "sorts":
       return `the sort by ${named(sort && definition.columns[sort.column]) ?? "a column"}`;
     default:
@@ -254,7 +261,7 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
     return matchAny && unit.length > 1 ? `(${words})` : words;
   });
   return [
-    { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table }) => table)].join(", ") },
+    { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table, list }) => (list === undefined ? table : `the list ${list}`))].join(", ") },
     ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
     ...(isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
     ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),

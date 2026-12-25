@@ -70,7 +70,7 @@ func TestJoinsOfDifferentTypes(t *testing.T) {
 			rows, err := run(t, conn, "SELECT coalesce(max(n), 0) FROM (SELECT count(*) AS n FROM "+l+" l JOIN "+r+" r ON (l.v = r.v) IS TRUE GROUP BY l.ctid) matches", nil)
 			d := Definition{
 				Source:  Source{Alias: "l", Schema: "public", Table: l},
-				Joins:   []Join{{JoinLeft, "l", "r", "public", r, []string{"v"}, []string{"v"}}},
+				Joins:   []Join{{JoinLeft, "l", "r", "public", r, []string{"v"}, []string{"v"}, ""}},
 				Columns: []Column{{Field: field("l", "n"), Aggregate: Sum}},
 			}
 			query, compileErr := Compile(c, d)
@@ -126,7 +126,7 @@ func TestJoinsWithSeveralColumns(t *testing.T) {
 	} {
 		d := Definition{
 			Source:  Source{Alias: "l", Schema: "public", Table: "l"},
-			Joins:   []Join{{JoinInner, "l", "r", "public", "r", strings.Fields(test.left), strings.Fields(test.right)}},
+			Joins:   []Join{{JoinInner, "l", "r", "public", "r", strings.Fields(test.left), strings.Fields(test.right), ""}},
 			Columns: []Column{{Field: field("l", "n"), Aggregate: Sum}},
 		}
 		equal(t, test.left, flat(answer(t, conn, c, d, nil)), test.want)

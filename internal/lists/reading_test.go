@@ -91,6 +91,7 @@ func TestRead(t *testing.T) {
 		"of a spreadsheet":   {Pasted{Text: "x\nSANT\nFALSKT"}, "x boolean / true / false"},
 		"Norway":             {Pasted{Text: "land\nNO\nNO", Header: &yes}, "land text / NO / NO"},
 		"not yes or no":      {Pasted{Text: "x\nmaybe", Columns: column(parameters.Boolean), Header: &yes}, "x boolean / - ! 2 x: maybe is not yes or no"},
+		"No is a name":       {Pasted{Text: "No\tJa\n1\tja\n2\tnein"}, "No integer, Ja boolean / 1|true / 2|false"},
 		"text stays":         {Pasted{Text: "a\tb\n x \tNULL\n\t{1}"}, "a text, b text /  x |NULL / -|{1}"},
 		"cells with quotes":  {Pasted{Text: "a\tb\n\"x\ny\"\t5\" pipe\n\"two \"\"\"\t\"Big\" one"}, "a text, b text / x\ny|5\" pipe / two \"|\"Big\" one"},
 		"a file":             {Pasted{Text: "\ufeffid;name\n1;\"a;b\"\n2;c\n", IsFile: true}, "id integer, name text / 1|a;b / 2|c"},

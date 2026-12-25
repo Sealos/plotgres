@@ -30,6 +30,9 @@ const editing: Record<QuestionKind, readonly AccessLevel[]> = { sql: ["sql"], bu
 /** Only a courtesy, as everything that is hidden: the server decides. */
 export const canEdit = (kind: QuestionKind, access: AccessLevel) => editing[kind].includes(access);
 
+/** What is needed to see what a database has, and to make lists for it. */
+export const mayExplore = (access: AccessLevel) => canEdit("builder", access);
+
 /** The last part of the address of a question that has no other yet. */
 export const newQuestionNames: Record<QuestionKind, string> = { sql: "new", builder: "build" };
 

@@ -4,7 +4,7 @@ import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
 import { isSortable } from "../builder/choices";
-import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withSource } from "../builder/definition";
+import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withLists, withSource } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { UnfinishedFilters } from "../builder/UnfinishedFilters";
 import { useChoices, useCompiled } from "../builder/useBuilder";
@@ -309,7 +309,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
   };
   const canSort = ({ name }: ResultColumn) => {
     const column = definition?.columns[columnNames(columns).indexOf(name)];
-    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(withSource(schema.catalog, choices.data?.source), definition), column);
+    return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(withLists(withSource(schema.catalog, choices.data?.source), choices.data?.lists), definition), column);
   };
 
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
