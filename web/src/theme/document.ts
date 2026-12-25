@@ -16,10 +16,16 @@ export const writeDocument = (theme: Theme) => `${JSON.stringify(toDocument(them
 
 export const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) && value.length === 7;
 
+/** Letters and symbols that nobody can see. The server has the same list. */
+const looksEmpty = "\u115f\u1160\u2800\u3164\uffa0";
+
 /** What is wrong with a text as the name of a theme. */
 export function nameProblem(name: string): string | undefined {
   if (/\p{Cc}/u.test(name)) {
     return "The name must be one line of text.";
+  }
+  if (name !== "" && !Array.from(name).some((character) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(character) && !looksEmpty.includes(character))) {
+    return "The name must have a character that can be seen.";
   }
   const { length } = Array.from(name);
   // Half of a character, which no database can store.

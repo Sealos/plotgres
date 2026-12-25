@@ -2,7 +2,7 @@
 CREATE TABLE plotgres.user_themes (
     id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id       uuid        NOT NULL REFERENCES plotgres.users ON DELETE CASCADE,
-    name          text        NOT NULL CHECK (name ~ '\S'),
+    name          text        NOT NULL CHECK (name <> ''),
     accent        text        NOT NULL CHECK (accent ~ '^#[0-9a-f]{6}$'),
     ground        text        NOT NULL CHECK (ground ~ '^#[0-9a-f]{6}$'),
     rail          text        NOT NULL CHECK (rail ~ '^#[0-9a-f]{6}$'),

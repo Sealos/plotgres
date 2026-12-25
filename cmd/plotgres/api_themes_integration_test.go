@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode"
 
 	"github.com/Sealos/plotgres/internal/server"
 )
@@ -108,6 +109,18 @@ func TestThemesAreRefused(t *testing.T) {
 	} {
 		ada.send("POST", "/api/account/themes", document).wantError(http.StatusUnprocessableEntity, code)
 		ada.send("PUT", "/api/account/themes/"+own, document).wantError(http.StatusUnprocessableEntity, code)
+	}
+	// The database has nothing to add, whatever its locale takes for a space.
+	for r := rune(0x80); r <= 0xffff; r++ {
+		if unicode.In(r, unicode.Z, unicode.C, unicode.M) || r == 0x2800 || r == 0x3164 {
+			if r >= 0xd800 && r < 0xf900 || unicode.Is(unicode.M, r) && r > 0x0400 {
+				continue // Halves of characters, private ones, and more marks of the same kind.
+			}
+			ada.send("POST", "/api/account/themes", themeDocument(string(r))).wantError(http.StatusUnprocessableEntity, "invalid_name")
+			if got := ada.send("PUT", "/api/account/themes/"+own, themeDocument(string(r)+"x"+string(r))); got.status != http.StatusOK && got.status != http.StatusUnprocessableEntity {
+				t.Errorf("a name with %U: %d, %s", r, got.status, got.body)
+			}
+		}
 	}
 	ada.send("POST", "/api/account/themes", themeDocument(strings.Repeat("x", 4<<10))).wantError(http.StatusRequestEntityTooLarge, "body_too_large")
 	if themes := ada.send("GET", "/api/account/themes", nil).want(http.StatusOK).decode()["themes"].([]any); len(themes) != 1 {

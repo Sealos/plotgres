@@ -69,6 +69,9 @@ func parse(document []byte) (Theme, error) {
 	if err := server.CheckLine("name", name.text, 1, maxName); err != nil {
 		return Theme{}, err
 	}
+	if !strings.ContainsFunc(name.text, isVisible) {
+		return Theme{}, server.Invalid("invalid_name", "The name must have a character that can be seen.")
+	}
 	for _, field := range []string{"accent", "ground", "rail"} {
 		v := values[field]
 		v.text = strings.ToLower(v.text)
@@ -86,6 +89,11 @@ func parse(document []byte) (Theme, error) {
 
 // isSpace is what JavaScript trims from a text, so that the browser and the server agree about a name.
 func isSpace(r rune) bool { return r == '\ufeff' || r != '\u0085' && unicode.IsSpace(r) }
+
+// isVisible leaves out marks, spaces, what only formats, and the characters that look empty although Unicode calls them letters or symbols.
+func isVisible(r rune) bool {
+	return unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S) && !strings.ContainsRune("\u115f\u1160\u2800\u3164\uffa0", r)
+}
 
 // value is a text or a number, as it was written.
 type value struct {

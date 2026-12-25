@@ -51,6 +51,16 @@ describe("the colours of a page", () => {
     expect(localStorage.getItem(colorsKey)).toBeNull();
   });
 
+  it.each(["null", "7", "\"text\"", "[\"--color-accent\"]", "{\"--color-accent\": 7}", "{broken"])("do not stop the app if %s was kept, and forget it", async (text) => {
+    localStorage.setItem(colorsKey, text);
+    vi.resetModules();
+    const fresh = await import("./colors"); // It reads them while it loads.
+    expect(localStorage.getItem(colorsKey)).toBeNull();
+    fresh.showColors({ ready: "fjord" });
+    expect(accent()).toBe(fjord["--color-accent"]);
+    fresh.showColors(undefined);
+  });
+
   it("are read again by what draws with them", () => {
     const seen: string[] = [];
     const Canvas = () => {

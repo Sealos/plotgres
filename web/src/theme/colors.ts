@@ -26,11 +26,29 @@ export function themeOf(chosen: ChosenTheme | undefined): Theme {
   return Object.hasOwn(readyThemes, ready) ? readyThemes[ready as keyof typeof readyThemes] : readyThemes[defaultTheme];
 }
 
+/** What was kept, if it is what showColors writes. Anything else is forgotten. */
 function readKept(): Record<string, string> {
   try {
-    return JSON.parse(localStorage.getItem(colorsKey) ?? "{}") as Record<string, string>;
+    const text = localStorage.getItem(colorsKey);
+    if (text === null) {
+      return {};
+    }
+    const kept = parse(text);
+    if (typeof kept === "object" && kept !== null && !Array.isArray(kept) && Object.values(kept).every((value) => typeof value === "string")) {
+      return kept as Record<string, string>;
+    }
+    localStorage.removeItem(colorsKey);
   } catch {
-    return {}; // Storage is blocked, or has something else. public/theme.js did not use it either.
+    // Storage is blocked.
+  }
+  return {};
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }
 

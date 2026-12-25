@@ -44,7 +44,7 @@ The button **⋯** of a theme has **Copy as JSON** and **Save as file**. Somebod
 }
 ```
 
-All fields are required, and there can be no others. The name has 1 to 60 characters, the three colours are written like `#a8d1f7`, and `contrast` is `normal` or `high`. A file has at most 4 KB. Plotgres refuses everything else, and names the field.
+All fields are required, and there can be no others. The name has 1 to 60 characters, one of which can be seen, the three colours are written like `#a8d1f7`, and `contrast` is `normal` or `high`. A file has at most 4 KB. Plotgres refuses everything else, and names the field.
 
 ## The library
 
