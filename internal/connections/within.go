@@ -95,15 +95,25 @@ func (s *Service) Prepare(ctx context.Context, name string, given Settings, secr
 	if passphrase := reveal(secrets.SSHKeyPassphrase); passphrase != nil {
 		in.SSHKeyPassphrase = *passphrase
 	}
-	// Everything is given, so nothing is taken over from what is stored.
-	in.FirstWeekday, in.AllowServerPrograms, in.ForbidStoredResults = &in.settings.FirstWeekday, &in.settings.AllowServerPrograms, &in.settings.ForbidStoredResults
-	in.ForbidPublicLinks, in.ForbidValueSuggestions = &in.settings.ForbidPublicLinks, &in.settings.ForbidValueSuggestions
-	first, programs, results, links, values := *in.FirstWeekday, *in.AllowServerPrograms, *in.ForbidStoredResults, *in.ForbidPublicLinks, *in.ForbidValueSuggestions
-	in.FirstWeekday, in.AllowServerPrograms, in.ForbidStoredResults, in.ForbidPublicLinks, in.ForbidValueSuggestions = &first, &programs, &results, &links, &values
+	in.giveAll()
 	if err := s.validate(ctx, &in); err != nil {
 		return nil, err
 	}
 	return &Prepared{in}, nil
+}
+
+// giveAll says of every setting that it is given, so that complete takes nothing over from what is stored. It finds the settings
+// by their names, so that a new one is not forgotten here.
+func (in *input) giveAll() {
+	all, given := reflect.ValueOf(in).Elem(), reflect.ValueOf(in.settings)
+	for i := range all.NumField() {
+		field := all.Type().Field(i)
+		if setting := given.FieldByName(field.Name); field.Type.Kind() == reflect.Pointer && setting.IsValid() {
+			value := reflect.New(setting.Type())
+			value.Elem().Set(setting)
+			all.Field(i).Set(value)
+		}
+	}
 }
 
 func reveal(given *config.Secret) *string {

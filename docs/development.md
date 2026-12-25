@@ -68,6 +68,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/email` | Sends messages with SMTP, shows its settings and tests them |
 | `internal/slack` | Sends messages to channels of Slack, and stores, shows and tests its settings |
 | `internal/webhooks` | Sends messages to Microsoft Teams and to webhooks, and stores, shows and tests their addresses |
+| `internal/sqlhelp`, `web/src/sqlhelp` | Help with SQL from a language model: the settings, what is sent, the limits, and the dialog |
 | `internal/outbound` | The HTTP client of every channel, with the policy for addresses, and errors without addresses |
 | `internal/config` | Environment variables and their validation |
 | `internal/access` | The access level of a user on a connection. Every handler that touches one asks it |
@@ -171,6 +172,7 @@ server.Route{
 ```
 
 - `Access` is required: `Public`, `SignedIn`, `Editor`, `Administrator`, or `PublicLink` for visitors, where nobody looks at the session. The server refuses to start if a route has none, so the integration tests fail too. Without a session they answer 401, and with a role that is too low 403. If the request [names another user](api.md#routes) than the one of the session, every route answers 409.
+- **While an administrator [looks as somebody else](adr/0052-see-as-somebody-else.md), a route is refused unless it has `WhileLooking`.** Set it only if people need the route for looking at the library, a dashboard or a question, and it changes nothing, gives no file and hides what is private: `server.User.ID` is nobody's then, so whatever compares an owner with it finds nothing private. Where the access of the person counts, use `server.User.AccessID`, and never to decide who owns something. `TestWhileLookingOnlyLookingWorks` has the list of these routes, and `TestLookingHidesWhatIsPrivate` tries all of them with what `quietRoutes` says about them. In the web app, `user.look` is there then, and the role is that of a viewer.
 - With `Scopes`, a route is for [access tokens](#the-public-api) and nothing else. Without, it knows no tokens.
 - A role is only the first check. Handlers still check the access level on the connection with `internal/access`, as described in the [domain model](domain-model.md#permissions).
 - Add the route to the table in `cmd/plotgres/api_access_integration_test.go`, which tests it for every role and level and fails if one is missing, and to [the API](api.md).
@@ -275,6 +277,16 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - Whatever gives the team a question calls `library.CheckReaders`, which also looks for lists that the team never had.
 - Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
 - `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
+
+## Help with SQL
+
+[ADR 54](adr/0054-help-with-sql.md) has the reasons.
+
+- **Only `compose` in `internal/sqlhelp/prompt.go` writes what is sent.** It gets an `input`, which has no field for data, and a catalog. If a catalog learns something new, `describeTable` leaves it out until you add it. `TestOnlyNamesTypesKeysAndComments` and `TestOnlyTheSchemaIsSent` compare all of it.
+- A preview and a request come from the same function, `prepare`. Keep it so: people read the one and agree to the other.
+- An answer is text. Never show it as HTML or Markdown, and never run it.
+- `e2e/model/server.ts` is the model of the end-to-end tests, and `testslack` with another host that of the integration tests. **No test may ask a real one.**
+- To try it with `make dev`, start that program with `node e2e/model/server.ts`, and pass `PLOTGRES_SQL_HELP_PROVIDER=chat_completions`, `PLOTGRES_SQL_HELP_URL=http://host.docker.internal:8000/v1` and `PLOTGRES_SQL_HELP_MODEL=made-up`. If Go is installed on your computer, write `localhost`.
 
 ## Maps
 
@@ -442,6 +454,7 @@ Most of the time of these tests is waiting, so what they wait for counts:
 
 - `storetest.New(t)` returns a metadata database that has every migration already. The migrations run once in each package, and each test gets a copy. The package needs `func TestMain(m *testing.M) { storetest.Main(m) }`. Use `testdb.New(t)` for the databases that people query, and where the migrations are what is tested.
 - `make pooler-up` starts PgBouncer in transaction mode, and `PLOTGRES_TEST_POOLER` is its host and port. `make test-integration` does both. Tests of what depends on a transaction or a session use `everyWay` in `internal/query`, which runs them directly and through the pooler.
+- The SQL that `internal/query/rights.go` writes is for the databases of others. `TestTheSQLTakesTheRightAway` runs it and looks again: add each new right there. Names in it come from the database, so they are always quoted, and never in a comment.
 - The SQL of `internal/query/identity.go` runs in the databases of others and has to hold against any SQL. Add each new idea to get around it to `TestSignedIdentityCannotBeChanged`.
 - `testdb.NewForeign(t)` returns a database on another server, for tests of foreign tables. CI gives a PostgreSQL 14 to the tests with 18, and the other way round, with `PLOTGRES_TEST_FOREIGN_DATABASE_URL`, and with `PLOTGRES_TEST_FOREIGN_ADDRESS` for the host and port that the first server has to use. Without them, it is the same server, which then connects to itself.
 - Wait for a signal, such as a line in the log or a row, with `await`, and never for a time. A time is right only to show that something does *not* happen.
@@ -629,10 +642,10 @@ make demo-up
 
 The first command builds the demo and the website around it. The second tests it in Chrome, and with `DEMO_BROWSERS="firefox webkit"` in others that Playwright has installed. The last one shows it at <http://localhost:8091/plotgres/demo/>.
 
-- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`), its support (`support.sql`) and the example questions (`example.ts`). `bridge.ts` lets the shop read the support, in the place of `postgres_fdw`. `web/src/demo.ts` is the only place where the web app knows about it.
+- `internal/demo` connects the server with JavaScript, and `web/demo` has the page, the workers, the shop (`shop.sql`), its support (`support.sql`) and the example questions (`example.ts`), and two people who see other rows (`people.sql` and `people.ts`). `bridge.ts` lets the shop read the support, in the place of `postgres_fdw`. `web/src/demo.ts` is the only place where the web app knows about it.
 - If a change of the API breaks what `example.ts` sends, the test fails: adapt it there.
 - A request must not take a second connection to the metadata while it has one, for example by using the pool inside `store.InTx`. The demo has only one and would wait forever.
-- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If the SQL of the two databases, `support.ts`, `example.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
+- What visitors made stays in their browser when a new version is published, and migrations run there as in an installation. If the SQL of the databases, `support.ts`, `example.ts`, `people.ts` or the major version of PostgreSQL in PGlite changes, the demo starts again for them, because old questions or files may not fit. `storeMark` in `web/demo/vite.config.ts` decides this.
 - `support.sql` makes tickets in which something can be found, such as a product that often breaks. A test calculates the numbers of the questions a second time from the single tables.
 - `renew.js` loads the page again if a visitor still has an old one, whose files are gone. `e2e/demo/server.ts` can be such a website, see there.
 - `web/demo/licences.ts` publishes the licences of everything in the demo as `licences.txt`, with the parts that [the program](#programs-without-docker) has too. The build fails if a package has none, also for packages inside the JavaScript of PGlite. It cannot know which libraries are inside its WebAssembly or were copied into its source, so check the list `insidePGlite` when you update it.

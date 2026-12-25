@@ -546,7 +546,7 @@ func TestANewTokenDoesNotEndRequests(t *testing.T) {
 func TestSettingThatIsNotSentStays(t *testing.T) {
 	t.Parallel()
 	a := newAPI(t)
-	for _, name := range []string{"allow_server_programs", "forbid_stored_results", "forbid_value_suggestions"} {
+	for _, name := range []string{"allow_server_programs", "forbid_stored_results", "forbid_value_suggestions", "allow_sql_help"} {
 		path := "/api/connections/" + a.connection(name, true)
 		old := with(a.settings, "name", "Renamed")
 		delete(old, name)

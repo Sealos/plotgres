@@ -48,6 +48,7 @@ import (
 	"github.com/Sealos/plotgres/internal/server"
 	"github.com/Sealos/plotgres/internal/sharing"
 	"github.com/Sealos/plotgres/internal/slack"
+	"github.com/Sealos/plotgres/internal/sqlhelp"
 	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/themes"
 	"github.com/Sealos/plotgres/internal/tokens"
@@ -92,6 +93,7 @@ type modules struct {
 	importing      *importing.Service
 	files          *files.Service
 	themes         *themes.Service
+	sqlHelp        *sqlhelp.Service
 	maps           config.Maps
 }
 
@@ -222,7 +224,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 		audit:          audit.New(db, logger),
 		retention: retention.New(db, logger,
 			slices.Concat(audit.Retention(cfg.AuditDays), runs.Retention(cfg.HistoryDays, cfg.HistoryRows), results.Retention(cfg.ResultDays), reports.Retention(cfg.HistoryDays, cfg.HistoryRows), versions.Retention(cfg.VersionDays),
-				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention()})...),
+				[]retention.Rule{jobs.Retention(cfg.HistoryDays, cfg.HistoryRows), alerts.Retention(cfg.HistoryDays, cfg.HistoryRows), delivery.Retention(), saml.Retention(), sharing.Retention(), tokens.Retention(), sqlhelp.Retention(cfg.HistoryDays)})...),
 		email:    email.New(db, sender, cfg.PublicOrigin, logger, authentication.Recheck),
 		slack:    workspace,
 		webhooks: addresses,
@@ -250,6 +252,8 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 	m.importing = importing.New(db, logger, authentication.Recheck, dialer.Dial, m.connections, m.questions, m.dashboards)
 	m.files = files.New(db, logger, authentication.Recheck, files.Secrets{Getenv: config.Getenv, Directory: cfg.SecretsDirectory}, authentication, m.connections, m.questions, m.dashboards, m.library)
 	m.themes = themes.New(db, logger, authentication.CheckOwnSession)
+	m.sqlHelp = sqlhelp.New(db, logger, authentication.Recheck, keys, dialer, m.catalog, cfg.SQLHelp, cfg.SQLHelpLimits, cfg.HistoryDays)
+	m.connections.UseSQLHelp(m.sqlHelp.IsOn)
 	// The kinds of jobs go here.
 	m.jobs = jobs.New(db, logger, authentication.CheckOwnSession, stored.Job(m.runs), m.alerts, m.reports)
 	m.jobs.KeepToHalf(m.alerts.Name())
@@ -260,7 +264,7 @@ func newModules(cfg config.Config, metadata *store.Store, logger *slog.Logger) (
 func (m *modules) routes() []server.Route {
 	return slices.Concat(m.authentication.Routes(), m.providers.Routes(), m.saml.Routes(), m.connections.Routes(), m.groups.Routes(), m.questions.Routes(), m.lists.Routes(), m.dashboards.Routes(), m.library.Routes(), m.browse.Routes(), m.runs.Routes(), m.events.Routes(),
 		m.catalog.Routes(), m.foreign.Routes(), m.audit.Routes(), m.jobs.Routes(), m.results.Routes(), m.alerts.Routes(), m.reports.Routes(), m.email.Routes(), m.slack.Routes(), m.webhooks.Routes(), m.outbox.Routes(), m.sharing.Routes(),
-		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), m.files.Routes(), m.themes.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
+		m.tokens.Routes(), m.publicAPI.Routes(), m.mcp.Routes(), m.importing.Routes(), m.files.Routes(), m.themes.Routes(), m.sqlHelp.Routes(), server.MapRoutes(m.maps.TilesURL, m.maps.Attribution, m.sharing.ForVisitors, m.sharing.ForEmbedded))
 }
 
 // background does the regular work of the modules until ctx ends. Queries are watched, and
@@ -268,6 +272,7 @@ func (m *modules) routes() []server.Route {
 func (m *modules) background(ctx, drained context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.authentication.CleanUp(ctx) })
+	wg.Go(func() { m.authentication.WatchLooks(ctx) })
 	wg.Go(func() { m.authentication.SendResetLinks(drained) })
 	wg.Go(func() { m.outbox.Run(ctx) })
 	wg.Go(func() { m.lists.Renew(ctx) })

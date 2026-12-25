@@ -20,6 +20,8 @@ A team wants its dashboards in git: to review a change before others see it, to 
 
 Not in the files: results, values of pasted lists, secrets, whatever is in a personal folder, also in one's own, and what sends or publishes: schedules, alerts, reports, public links and embeds. The export says what it left out.
 
+Events that [programs send](0056-events-from-programs.md) are not in the files either, nor are their addresses and secrets. The program decides about such an event, so a file that names one changes nothing, and the report says so.
+
 ## One way in, shared with the import
 
 The [import](0041-import-from-other-products.md) has solved much of this. The files use its tables for what an item outside became here, its functions that save within a larger change, its look at what people outside see, and its rule that only what somebody saw is done. They do not use what converts another product, because nothing is converted.

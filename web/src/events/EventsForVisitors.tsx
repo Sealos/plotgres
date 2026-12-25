@@ -6,13 +6,24 @@ import { personalFolder } from "../app/folders";
 import type { ChartEvent } from "../charts/events";
 import { Checkbox } from "../ui";
 import styles from "./events.module.css";
-import { type ChosenEvent, drawnEventsPath, type EventList, type ReadEvent } from "./types";
+import { type ChosenEvent, drawnEventsPath, type EventList, type ReadEvent, type WrittenEvent } from "./types";
 import { whenOf } from "./words";
 
 /** As many as the server lets a link show. */
 const mostOutside = 200;
 
 const none: readonly ChosenEvent[] = [];
+
+/** Whatever a program sends, it takes no place from what people wrote. Programs take turns, so none of them takes all places either. */
+function fairly(events: readonly WrittenEvent[]): readonly WrittenEvent[] {
+  const sent = new Map<string, number>();
+  const turnOf = ({ by_program: isSent, author }: WrittenEvent) => {
+    const turn = isSent === true ? (sent.get(author.id) ?? 0) + 1 : 0;
+    sent.set(author.id, turn);
+    return turn;
+  };
+  return events.map((event) => ({ event, turn: turnOf(event) })).sort((a, b) => a.turn - b.turn).map(({ event }) => event);
+}
 
 /**
  * Which events people without an account see, for a form in which somebody decides it. `chosen` are those that they see
@@ -26,7 +37,8 @@ export function useEventsForVisitors({ folder_id: folderId, hide_events: hidden 
   /** What visitors saw when the form was opened. */
   const [before] = useState(chosen);
   // What is private, or comes from a question, never gets to visitors.
-  const all = (list.data?.events ?? []).filter((event) => event.folder_id !== personalFolder && !chosen.some(({ id }) => id === event.id));
+  const open = (list.data?.events ?? []).filter((event) => event.folder_id !== personalFolder && !chosen.some(({ id }) => id === event.id));
+  const all = fairly(open);
   // One that is chosen never makes room for a new one.
   const fresh = all.slice(0, Math.max(mostOutside - chosen.length, 0));
   const hasChosen = chosen.length > 0;
@@ -79,7 +91,7 @@ export function EventsForVisitors({ choice: { ended, isOutdated, chosen, fresh, 
     return changed;
   }
   const isNew = chosen.length === 0;
-  const cut = isCut ? ` Visitors can see at most ${String(mostOutside)} events, so only the latest are here.` : "";
+  const cut = isCut ? ` Visitors can see at most ${String(mostOutside)} events, so not all are here: first those that people wrote, then the latest of each program.` : "";
   return (
     <>
       {changed}

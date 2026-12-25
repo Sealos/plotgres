@@ -8,11 +8,13 @@ export const eventKinds = [
   { value: "sign_in", label: "Signing in and out" },
   { value: "user", label: "Users and passwords" },
   { value: "access", label: "Access" },
+  { value: "look", label: "Seeing as somebody else" },
   { value: "schedule", label: "Schedules" },
   { value: "alert", label: "Alerts" },
   { value: "report", label: "Reports" },
   { value: "connection", label: "Connections" },
   { value: "slack", label: "Slack" },
+  { value: "sql_help", label: "Help with SQL" },
   { value: "webhook", label: "Teams and webhooks" },
   { value: "sharing", label: "Public links" },
   { value: "api", label: "API and access tokens" },
@@ -32,6 +34,8 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   second_factor_asked: (target) => `Someone entered the right password of ${target ?? ""}, and was asked for a second factor`,
   signed_out: () => "Signed out",
   sessions_ended: (target) => (target === undefined ? "Ended their own sessions" : `Ended the sessions of ${target}`),
+  look_started: (target) => `Started to see Plotgres as ${target ?? ""}`,
+  look_ended: (target) => `Stopped seeing Plotgres as ${target ?? ""}`,
   setup_completed: () => "Completed the setup",
   user_created: (target) => `Added the user ${target ?? ""}`,
   user_changed: (target) => (target === undefined ? "Changed their own account" : `Changed the user ${target}`),
@@ -91,6 +95,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   slack_connected: () => "Connected Slack",
   slack_changed: () => "Changed the settings for Slack",
   slack_disconnected: () => "Disconnected Slack",
+  sql_help_connected: () => "Turned on the help with SQL",
+  sql_help_changed: () => "Changed the settings for the help with SQL",
+  sql_help_disconnected: () => "Turned off the help with SQL",
   webhook_created: (target) => `Added the address ${target ?? ""} for messages`,
   webhook_changed: (target) => `Changed the address ${target ?? ""} for messages`,
   webhook_deleted: (target) => `Removed the address ${target ?? ""} for messages`,
@@ -99,6 +106,9 @@ const sentences: Record<string, (target: string | undefined, connection: string 
   share_link_revoked: (target) => `Withdrew a public link to ${target ?? ""}`,
   public_dashboard_changed: (target) => `Changed ${target ?? ""}, which has a public link`,
   public_event_changed: (target) => `Changed or deleted the event ${target ?? ""}, which visitors can see`,
+  event_address_created: (target) => `Made the address ${target ?? ""}, to which programs send events`,
+  event_address_replaced: (target) => `Gave the address ${target ?? ""} for events a new secret`,
+  event_address_withdrawn: (target) => `Withdrew the address ${target ?? ""} for events`,
   embedding_changed: () => "Changed whether other sites can show dashboards with signed tokens",
   embed_key_created: () => "Made a key for another site",
   embed_key_deleted: () => "Deleted a key of another site",
@@ -179,6 +189,8 @@ const fieldNames: Record<string, string> = {
   share_card: "Only the card",
   share_lists: "Lists of the filters",
   share_events: "Events",
+  event_address: "By a program, through the address",
+  events_deleted: "Its events were deleted",
   group_session_hours: "Hours until they sign in again",
   api_tokens: "Access tokens",
   token_max_days: "Longest time of a token in days",
@@ -188,15 +200,28 @@ const fieldNames: Record<string, string> = {
   application: "Application of",
   scopes: "Used for",
   expires_at: "End",
+  allow_sql_help: "Help with SQL may send its schema",
   allow_server_programs: "Allowing a user that can control the database server",
   include_files: "CSV files",
   slack_method: "Connected with",
   slack_default_channel: "Default channel",
   slack_channels: "Channels that may be used",
   slack_secret: "Token or address of the webhook",
+  sql_help_provider: "Provider",
+  sql_help_address: "Address",
+  sql_help_model: "Model",
+  sql_help_key: "Key",
   webhook_channel: "Channel",
   webhook_address: "Address",
   webhook_secret: "Signing secret",
+};
+
+/** Why somebody did not see Plotgres as somebody else any more. */
+const lookEnds: Record<string, string> = {
+  ended: "stopped by hand",
+  signed_out: "one of them signed out",
+  time: "the time was over",
+  access: "one of them got another role or was deactivated",
 };
 
 const nameOfField = (field: string) => {
@@ -214,7 +239,7 @@ function nameOfValue(field: string, value: string): string {
   if (field === "identity_key") {
     return value === "" ? "none" : value;
   }
-  if (["product", "address", "questions_created", "questions_updated", "source", "items_created", "items_updated", "items_archived", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "share_link", "share_link_maker", "share_card", "share_events", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
+  if (["product", "address", "questions_created", "questions_updated", "source", "items_created", "items_updated", "items_archived", "dashboards_created", "dashboards_updated", "group", "provider", "group_session_hours", "owner", "tag", "dashboard", "question", "list", "slack_default_channel", "slack_channels", "sql_help_provider", "sql_help_address", "sql_help_model", "share_link", "share_link_maker", "share_card", "share_events", "event_address", "expires_at", "application", "application_hosts", "embed_key", "embed_key_id", "embed", "signed_filters"].includes(field)) {
     return value; // A name, whatever it is.
   }
   if (field === "scopes") {
@@ -226,8 +251,11 @@ function nameOfValue(field: string, value: string): string {
   if (field === "slack_method") {
     return value === "webhook" ? "a webhook" : "a bot token";
   }
-  if (["active", "connect_by_email", "allow_server_programs", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
+  if (["active", "connect_by_email", "allow_server_programs", "allow_sql_help", "forbid_public_links", "forbid_value_suggestions", "public_links", "signed_embedding", "share_lists", "api_tokens", "mcp"].includes(field)) {
     return value === "true" ? "yes" : "no";
+  }
+  if (field === "reason") {
+    return lookEnds[value] ?? value;
   }
   // Values of a newer version stay as they are.
   const names: Record<string, string> = field === "role" ? (roleNames satisfies Record<Role, string>) : (accessNames satisfies Record<AccessLevel, string>);

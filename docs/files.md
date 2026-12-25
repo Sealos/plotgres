@@ -242,9 +242,11 @@ jobs:
 - **Cards** need an `id` too, which counts only on their dashboard. Public links to a single card stay with it. A **filter** can have one, so that it can get another name.
 - What has its usual value can be left out. A field that does not exist is an error, so that a typing error does not go unnoticed.
 
+- **A new `repository` address** in `plotgres.yaml` counts only once a run may write everything that the source manages. Until then, Plotgres keeps the one that it has.
+
 The easiest way to learn a field is to make something in Plotgres and export it.
 
-**Never in files:** results, the values of [pasted lists](daily-use.md#pasted-lists), secrets, what is in personal folders, and what sends or publishes something: schedules, alerts, reports, public links and dashboards in other sites. Questions whose rows are events, groups at a sign-in provider, and the settings of Plotgres are not in files either.
+**Never in files:** results, the values of [pasted lists](daily-use.md#pasted-lists), secrets, what is in personal folders, events that [programs send](daily-use.md#events) with the addresses for them, and what sends or publishes something: schedules, alerts, reports, public links and dashboards in other sites. Questions whose rows are events, groups at a sign-in provider, and the settings of Plotgres, such as the model and the key for the help with SQL, are not in files either.
 
 ## What happens when
 

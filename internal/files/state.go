@@ -135,27 +135,29 @@ const (
 	personal
 	// closed is for what they see and may not change.
 	closed
+	// sent is for an event that came from a program.
+	sent
 )
 
 // look finds out about an item of the library, by its identifier here.
 func (s *state) look(ctx context.Context, kind Kind, id string) (standing, error) {
 	var (
 		folder, owner, connection, questionKind string
-		inArchive                               bool
+		inArchive, byProgram                    bool
 	)
-	table, extra := "plotgres.dashboards", "'', ''"
+	table, extra, program := "plotgres.dashboards", "'', ''", "false"
 	switch kind {
 	case Question:
 		table, extra = "plotgres.questions", "i.connection_id::text, i.kind"
 	case Event:
-		table = "plotgres.chart_events"
+		table, program = "plotgres.chart_events", "i.address_id IS NOT NULL"
 	case Dashboard, Folder, User, Group, Connection, aboutSource:
 	}
 	archive, ownerOf := "i.archived_at IS NOT NULL", library.OwnerOf("i")
 	if kind == Event {
 		archive, ownerOf = "false", "i.owner_id"
 	}
-	err := s.tx.QueryRow(ctx, "SELECT "+library.FolderOf("i")+", "+ownerOf+"::text, "+archive+", "+extra+" FROM "+table+" i WHERE i.id = $1", id).Scan(&folder, &owner, &inArchive, &connection, &questionKind)
+	err := s.tx.QueryRow(ctx, "SELECT "+library.FolderOf("i")+", "+ownerOf+"::text, "+archive+", "+extra+", "+program+" FROM "+table+" i WHERE i.id = $1", id).Scan(&folder, &owner, &inArchive, &connection, &questionKind, &byProgram)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return absent, nil
 	}
@@ -181,6 +183,8 @@ func (s *state) look(ctx context.Context, kind Kind, id string) (standing, error
 		return absent, nil
 	case inArchive:
 		return archived, nil
+	case byProgram:
+		return sent, nil
 	case folder == library.Personal:
 		return personal, nil
 	case !mayChange:

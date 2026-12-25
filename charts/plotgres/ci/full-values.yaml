@@ -111,6 +111,17 @@ slack:
     key: slack
   defaultChannel: "#alerts"
   channels: ["#sales", C0123456789]
+sqlHelp:
+  provider: chat_completions
+  url: http://models.example.svc:11434/v1
+  model: made-up
+  keySecret:
+    name: keys
+    key: sql-help
+  perUser: 10
+  total: 200
+  maxKilobytes: 20
+  timeoutSeconds: 300
 teams:
   webhooksSecret:
     name: keys

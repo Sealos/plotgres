@@ -394,12 +394,15 @@ func (s *state) exportLibrary(ctx context.Context, add func(Kind, string, conten
 		}
 		add(Dashboard, b.ID, s.dashboardOf(b.ID, d))
 	}
-	written, err := events.OfTeam(ctx, s.tx)
+	written, sent, err := events.OfTeam(ctx, s.tx)
 	if err != nil {
 		return err
 	}
 	for _, e := range written {
 		add(Event, e.ID, s.eventOf(e))
+	}
+	if sent > 0 {
+		leaveOut(fmt.Sprintf("Events that programs sent (%d). They come from the programs, not from files.", sent))
 	}
 	if own > 0 {
 		leaveOut(fmt.Sprintf("%d in your personal folder. Move them to a folder of the team first if they belong into the files.", own))

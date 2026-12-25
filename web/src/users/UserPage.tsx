@@ -10,6 +10,7 @@ import { useSession } from "../session/session";
 import { PageHeader } from "../shell/AppShell";
 import { Tabs } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
+import { LookButton } from "./LookButton";
 import { UserAccess } from "./UserAccess";
 import { startPage } from "./users";
 import { UserSettings } from "./UserSettings";
@@ -46,7 +47,7 @@ function User({ id, section }: { id: string; section: "settings" | "access" }) {
           <NotFoundPage />
         ) : (
           <>
-            <PageHeader title={user.name} description={user.email} />
+            <PageHeader title={user.name} description={user.email} actions={user.active && user.role !== "administrator" && <LookButton key={id} user={user} />} />
             <Tabs
               label="User"
               selected={section}

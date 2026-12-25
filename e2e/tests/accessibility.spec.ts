@@ -64,6 +64,15 @@ test.describe("as an editor", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("row", { name })).toBeVisible(); });
     await page.getByRole("button", { name: "New event" }).click();
     await expectAccessible(page, async () => { await expect(page.getByLabel("Folder")).toBeVisible(); });
+    const address = unique("Deployments");
+    await page.goto("/events/addresses");
+    await page.getByRole("button", { name: "New address" }).first().click();
+    await page.getByLabel("Name").fill(address);
+    await page.getByLabel("Folder").selectOption(folder.id);
+    await page.getByRole("button", { name: "Make address" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByLabel("Secret", { exact: true })).toBeVisible(); });
+    await page.getByRole("button", { name: "Done" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("button", { name: `More for ${address}` })).toBeVisible(); });
     await page.goto(`/dashboards/${dashboard.id}`);
     await expectAccessible(page, async () => { await expect(page.getByRole("toolbar", { name: "Events" }).getByRole("button", { name })).toBeVisible(); });
   });
@@ -86,6 +95,22 @@ test.describe("as an editor", () => {
     await expect(page.getByRole("button", { name: "Preview" })).toBeVisible();
     await page.getByRole("button", { name: "Preview" }).click();
     await expectAccessible(page, async () => { await expect(page.getByRole("grid", { name: "Rows of orders" })).toBeVisible(); });
+  });
+
+  test("the help with SQL can be used by everyone", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql", allow_sql_help: true });
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    await expect(page.getByRole("textbox", { name: /^SQL of/ })).toBeFocused();
+    await page.keyboard.insertText("select 1");
+    await page.getByRole("button", { name: "Help with SQL" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("menuitem", { name: /^Describe/ })).toBeVisible(); });
+    await page.getByRole("menuitem", { name: /^Describe/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("What do you want to know?").fill("Orders of each country");
+    await dialog.getByRole("button", { name: "Read what is sent" }).click();
+    await expectAccessible(page, async () => { await expect(dialog.getByRole("region", { name: "What is sent" })).toBeVisible(); });
+    await dialog.getByRole("button", { name: "Send", exact: true }).click();
+    await expectAccessible(page, async () => { await expect(dialog.getByRole("button", { name: "Use this SQL" })).toBeVisible(); });
   });
 
   test("pasted lists can be used by everyone", async ({ page, library }) => {

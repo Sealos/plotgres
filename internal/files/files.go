@@ -360,7 +360,7 @@ func (s *Service) managed(w http.ResponseWriter, r *http.Request) {
 					return access.ErrNotFound
 				case closed: // Only somebody who can change it needs to know.
 					return access.View.Check(access.SQL)
-				case there, personal:
+				case there, personal, sent:
 				}
 			}
 			rows, _ := tx.Query(ctx, `SELECT s.instance, CASE WHEN s.address <> s.instance THEN s.address ELSE '' END, coalesce(i.path, '')

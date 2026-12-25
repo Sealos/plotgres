@@ -122,6 +122,35 @@ There are no suggestions for names, emails and other columns with many different
 
 The column must come from a table, also through a subquery or `WITH`, and not from a function or a calculation. An administrator can turn off the common values for a connection.
 
+### Help with SQL
+
+If an administrator [set up a language model](configuration.md#help-with-sql) and allowed it for the connection, **Help with SQL** stands beside the editor. You need the access **SQL**.
+
+- **Describe what you want** gets a proposal. If there is SQL in the editor, the model starts from it. You see the difference to your SQL, and choose **Use this SQL** or **Discard**. Undo in the editor brings yours back.
+- **Explain this SQL** says in words what the query returns.
+- **Help with this error**, below an error of PostgreSQL, proposes SQL without it.
+
+**The answers can be wrong**, also if they look right. A model can take the wrong table, count something twice or forget a condition. Read the SQL, and compare its result with something that you know. Nothing runs by itself, and SQL that you take has the same rights and limits as if you had written it.
+
+**You can read exactly what is sent.** The first time on a connection you have to, and later **Show what is sent** has it. After an answer, **Show what was sent** does. It goes to the model that the dialog names:
+
+- what you write, and all the SQL in the editor. **If your SQL has a name, an email or another value in it, that is sent too.** A [pasted list](#pasted-lists) that you use as `{{list:name}}` gets another name there, such as `list_1`, and so does its name in the rest of your SQL and text. **A name of a list that you only mention, without `{{list:name}}` anywhere, is sent as you typed it**: Plotgres cannot know that the word is one. A word that is also the name of a table or a column, or a word of SQL such as `count`, stays as it is, and so does a name directly beside other letters, as in Japanese or Chinese text without spaces
+- the names, types, keys and comments of tables that the connection can read
+- of an error, only its code and its place, because its text can quote your data
+
+Rows, results, the values of parameters and suggested values stay in Plotgres. So the model does not know which values a column has: say that an order is `paid` and not `Paid`, if it matters.
+
+**If a database is too large**, the dialog says how many tables are sent and which are not. These come first, as far as there is room:
+
+1. tables that your text or your SQL names
+2. tables with a key to one of those, or from one
+3. tables with a name or a column that is similar to a word of your text
+4. all others, by their names
+
+So write the names of the tables that you mean.
+
+The page says so if you asked too often within an hour, or all people together within a day.
+
 ## Look at a table
 
 Choose a table in the schema, beside the SQL editor or on the page of its connection, and press **Preview**. You see its first 100 rows without writing a query. This also works for views. It needs the access **Explore**.
@@ -576,9 +605,47 @@ SELECT released_at, 'Version ' || version AS name FROM releases ORDER BY release
 - The first 500 rows are used, or fewer if the rows are very long, so begin with the newest. A note says if there are more, or if rows have no name or no date.
 - If the question is in the archive, its events are missing until somebody restores it. A note on the charts and under **Events** says so.
 
+**Programs can send events**, for example a deployment script. Press **From a program** and then **New address**. It has a name, such as Deployments, which everybody sees beside its events, and one folder of the team. Its secret is shown once:
+
+```sh
+curl --fail-with-body --header "Authorization: Bearer $PLOTGRES_EVENTS" \
+  --json '{"name": "Release 2.4", "id": "release-2.4", "description": "With a new checkout"}' \
+  https://plotgres.example.com/api/incoming-events
+```
+
+In GitHub Actions, save the secret as `PLOTGRES_EVENTS` under the secrets of the repository, and add a step after the deployment:
+
+```yaml
+- name: Tell Plotgres
+  env:
+    PLOTGRES_EVENTS: ${{ secrets.PLOTGRES_EVENTS }}
+  run: |
+    jq --null-input --arg name "$GITHUB_REPOSITORY $GITHUB_REF_NAME" --arg id "$GITHUB_REPOSITORY $GITHUB_RUN_ID" '{name: $name, id: $id}' |
+      curl --fail-with-body --silent --show-error --max-time 10 --retry 3 --retry-max-time 60 \
+        --header "Authorization: Bearer $PLOTGRES_EVENTS" --json @- \
+        https://plotgres.example.com/api/incoming-events
+```
+
+Each run of the workflow is one event, also if you run it again. Its name has the branch or the tag. To let a problem here not fail the deployment, add `continue-on-error: true` to the step.
+
+| Field | |
+|---|---|
+| `name` | What happened, at most 200 characters |
+| `description` | Optional, at most 2,000 characters |
+| `day` or `at` | Optional. A whole day, such as `2026-03-12`, or a time with its offset, such as `2026-03-12T09:30:00+01:00`. Without them, it is now |
+| `id` | Optional. What your program calls the event, at most 200 characters. The same `id` again changes the event and makes no second one. What you leave out then stays as it was |
+
+- **With the secret, a program adds events to this folder and changes its own**, and nothing else. It reads nothing, and the answer is empty.
+- **If your program cannot send a header**, put the secret at the end of the address: `https://plotgres.example.com/api/incoming-events/plotgres_evt_…`. It still has to send this JSON. Addresses end up in logs, so read [what your proxy may log](security.md#addresses-for-events).
+- The address stops when the person who made it is deactivated or may not write events any more, and when its folder is deleted. The list says so. The program then gets the status 401, as with a wrong secret.
+- **New secret**, in the menu of the address, replaces the one before at once. **Withdraw** ends the address, and can delete what it sent. Administrators see the addresses of everybody and can withdraw them.
+- An address sends at most 100 new events in 24 hours, and keeps the 500 that it sent last. Charts show the latest 2,000 of all programs, besides those of people.
+- You can correct such an event, but the program replaces that if it sends the same `id` again. If you move it to another folder, the program does not change it any more.
+- Visitors see such an event only if [somebody chose it](sharing.md#make-a-public-link). If the program changes it afterwards, they stop to see it until somebody chooses it again.
+
 **Where the line stands:** in a chart by month, an event is at the month that it was in, because the point or the bar stands for all of it. In a chart with single times, it is at its time, as the clocks in the time zone of the connection show it.
 
-To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events are shown. Events are only on charts: tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
+To leave events out, turn off **Events** in the settings of a chart, or for all charts of a dashboard while you edit it, under **Name and refresh**. The latest 1,000 events that people wrote are shown, and the latest 2,000 of programs. Events are only on charts: tables, pivot tables, maps, exported files, reports and alerts have none. Visitors of a public link see none, [unless you choose it](sharing.md#make-a-public-link).
 
 ### Totals and incomplete results
 

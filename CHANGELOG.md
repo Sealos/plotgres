@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.5.0](https://github.com/Sealos/plotgres/compare/v0.4.1...v0.5.0) (2026-12-25)
+
+
+### Added
+
+* go deeper into charts and tables with a click ([#189](https://github.com/Sealos/plotgres/issues/189)) ([b0753ae](https://github.com/Sealos/plotgres/commit/b0753ae9f633acc1acacd0fc7d5dd9952a65b742))
+* let each person choose and make a colour theme ([#192](https://github.com/Sealos/plotgres/issues/192)) ([502c473](https://github.com/Sealos/plotgres/commit/502c47328b8f6865236fbed45f6ddab425aa21e1))
+* say what changed between two periods ([#193](https://github.com/Sealos/plotgres/issues/193)) ([1b5cc58](https://github.com/Sealos/plotgres/commit/1b5cc584b23fe2dab7504fae4f925461b39411b8))
+* show on charts what happened ([#194](https://github.com/Sealos/plotgres/issues/194)) ([929ceda](https://github.com/Sealos/plotgres/commit/929ceda2fd2d2e3c6a5477734dc5a5eabf1ead16))
+* show the first steps, and make forms and lists easier ([#181](https://github.com/Sealos/plotgres/issues/181)) ([73410e4](https://github.com/Sealos/plotgres/commit/73410e440ca4c916591b634cf58b8dd49da1fdfb))
+* show with cohorts who comes back ([#190](https://github.com/Sealos/plotgres/issues/190)) ([419e6e7](https://github.com/Sealos/plotgres/commit/419e6e707902ff8affa701234debf286db127f28))
+* use a pasted list like a table ([#197](https://github.com/Sealos/plotgres/issues/197)) ([f41f7b1](https://github.com/Sealos/plotgres/commit/f41f7b16dde21bb8cab0c7a2768c398fd9aa6d9a))
+
+
+### Fixed
+
+* give the team no question without its list ([#198](https://github.com/Sealos/plotgres/issues/198)) ([0764875](https://github.com/Sealos/plotgres/commit/07648759911388605f3eb9a7cce5227c75f44ecc))
+* keep the place of an ended query until its process is gone ([#182](https://github.com/Sealos/plotgres/issues/182)) ([60b6d10](https://github.com/Sealos/plotgres/commit/60b6d10979ca26c6372ebee8b6f0190e9a18fd26))
+* keep the text of a dialog in view on a phone ([#202](https://github.com/Sealos/plotgres/issues/202)) ([8297b0c](https://github.com/Sealos/plotgres/commit/8297b0cde08c308b61cae98d84289f72576f8444))
+* keep the text of a dialog in view on a phone, and correct the guides on backslashes ([8297b0c](https://github.com/Sealos/plotgres/commit/8297b0cde08c308b61cae98d84289f72576f8444))
+* make the new features fit together ([#201](https://github.com/Sealos/plotgres/issues/201)) ([75f4dd3](https://github.com/Sealos/plotgres/commit/75f4dd3619472520adba61783d35d73a9f991636))
+* show visitors only events that somebody chose ([#196](https://github.com/Sealos/plotgres/issues/196)) ([46876c8](https://github.com/Sealos/plotgres/commit/46876c83fa72b31b47a98e70e419e45674f0bf69))
+
 ## [0.4.1](https://github.com/Sealos/plotgres/compare/v0.4.0...v0.4.1) (2026-12-24)
 
 

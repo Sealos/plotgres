@@ -533,3 +533,29 @@ it("brings nothing back of a chart from before a version was restored", async ()
   expect(sent("PUT /api/questions/q1")[1]).toMatchObject({ visualization: { type: "bar", goals: [], series: [{ column: "orders", label: "", color: null }] } });
   expect((sent("PUT /api/questions/q1")[1] as { visualization: Question["visualization"] }).visualization.series).toHaveLength(1);
 });
+
+describe("the help with SQL", () => {
+  const failing = () => ndjson([columnsLine(["n", "integer"]), { ...lastLine, error: { code: "query_failed", message: "invalid input: \"Ada\"", detail: "Ada", sqlstate: "22P02", position: 8 } }]);
+
+  it("is nowhere if the connection does not allow it", async () => {
+    routes["POST /api/connections/c1/run"] = failing;
+    open(testQuestion());
+    expect(await screen.findByText("Go to the error")).toBeDefined();
+    expect(screen.queryByText(/Help with/)).toBeNull();
+    expect(requests.some(({ route }) => route.includes("sql-help"))).toBe(false);
+  });
+
+  it("gets the code of an error, and never its text", async () => {
+    routes["POST /api/connections/c1/run"] = failing;
+    routes["POST /api/connections/c1/sql-help/preview"] = () => Response.json({ receiver: { host: "h", model: "m" }, instructions: "", message: "", tables_sent: 1, tables_total: 1, left_out: [] });
+    render(
+      <ToastProvider><SessionContext value={testSession()}><RouterProvider router={createMemoryRouter([
+        { path: "*", element: <SqlQuestion connections={[{ id: "c1", name: "Shop", access: "sql", sql_help: true }]} question={testQuestion()} onCreated={vi.fn()} /> },
+      ], { initialEntries: ["/questions/x"] })} /></SessionContext></ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Help with this error" }));
+    await waitFor(() => { expect(sent("POST /api/connections/c1/sql-help/preview")).toEqual([{ kind: "correct", question: "", sql: "select 1 as n", error: { sqlstate: "22P02", position: 8 } }]); });
+    expect(await screen.findByRole("dialog", { name: "Help with this error" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Help with SQL", hidden: true })).toBeDefined();
+  });
+});

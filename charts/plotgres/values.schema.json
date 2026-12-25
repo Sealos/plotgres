@@ -946,6 +946,75 @@
         }
       }
     },
+    "sqlHelp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "enum": [
+            "",
+            "anthropic",
+            "chat_completions"
+          ],
+          "description": "PLOTGRES_SQL_HELP_PROVIDER"
+        },
+        "url": {
+          "type": "string",
+          "description": "PLOTGRES_SQL_HELP_URL. Checked by the templates, because an error of the schema would print the value."
+        },
+        "model": {
+          "type": "string",
+          "description": "PLOTGRES_SQL_HELP_MODEL"
+        },
+        "key": {
+          "type": "string",
+          "description": "PLOTGRES_SQL_HELP_KEY. Checked by the templates, because an error of the schema would print the value."
+        },
+        "keySecret": {
+          "$ref": "#/definitions/secretKey"
+        },
+        "keyFile": {
+          "type": "string",
+          "description": "PLOTGRES_SQL_HELP_KEY_FILE. Checked by the templates, because an error of the schema would print the value."
+        },
+        "perUser": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "PLOTGRES_SQL_HELP_PER_USER"
+        },
+        "total": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "PLOTGRES_SQL_HELP_TOTAL"
+        },
+        "maxKilobytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "PLOTGRES_SQL_HELP_MAX_KILOBYTES"
+        },
+        "timeoutSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 900,
+          "description": "PLOTGRES_SQL_HELP_TIMEOUT_SECONDS"
+        }
+      }
+    },
     "extraEnv": {
       "type": "array",
       "items": {

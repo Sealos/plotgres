@@ -88,6 +88,9 @@ func (s *Service) ChangePerson(ctx context.Context, tx pgx.Tx, id, name string, 
 		if err := deletePasswordLinks(ctx, tx, id); err != nil {
 			return err
 		}
+		if err := endBrokenLooks(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	return recordOn(ctx, tx, audit.UserChanged, id, after.Name, changesOf(before, after)...)
 }

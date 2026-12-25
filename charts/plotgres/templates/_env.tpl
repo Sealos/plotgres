@@ -407,6 +407,43 @@ a test there fails if one is missing. Secret values are only referenced.
   value: {{ join "," . | quote }}
 {{- end }}
 {{- end }}
+{{- with include "plotgres.sqlHelp" . | fromYaml }}
+{{- with .provider }}
+- name: PLOTGRES_SQL_HELP_PROVIDER
+  value: {{ . | quote }}
+{{- end }}
+{{- with .url }}
+- name: PLOTGRES_SQL_HELP_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .model }}
+- name: PLOTGRES_SQL_HELP_MODEL
+  value: {{ . | quote }}
+{{- end }}
+{{- if .keyFile }}
+- name: PLOTGRES_SQL_HELP_KEY_FILE
+  value: {{ .keyFile | quote }}
+{{- else if or .key .keySecret.name }}
+- name: PLOTGRES_SQL_HELP_KEY
+  {{- include "plotgres.secretRef" (list .keySecret $secret "PLOTGRES_SQL_HELP_KEY") | nindent 2 }}
+{{- end }}
+{{- with .perUser }}
+- name: PLOTGRES_SQL_HELP_PER_USER
+  value: {{ . | int64 | quote }}
+{{- end }}
+{{- with .total }}
+- name: PLOTGRES_SQL_HELP_TOTAL
+  value: {{ . | int64 | quote }}
+{{- end }}
+{{- with .maxKilobytes }}
+- name: PLOTGRES_SQL_HELP_MAX_KILOBYTES
+  value: {{ . | int64 | quote }}
+{{- end }}
+{{- with .timeoutSeconds }}
+- name: PLOTGRES_SQL_HELP_TIMEOUT_SECONDS
+  value: {{ . | int64 | quote }}
+{{- end }}
+{{- end }}
 {{- with include "plotgres.teams" . | fromYaml }}
 {{- if .webhooksFile }}
 - name: PLOTGRES_TEAMS_WEBHOOKS_FILE
@@ -537,6 +574,15 @@ PLOTGRES_SLACK_BOT_TOKEN: slack.botToken or slack.botTokenSecret
 PLOTGRES_SLACK_BOT_TOKEN_FILE: slack.botTokenFile
 PLOTGRES_SLACK_DEFAULT_CHANNEL: slack.defaultChannel
 PLOTGRES_SLACK_CHANNELS: slack.channels
+PLOTGRES_SQL_HELP_PROVIDER: sqlHelp.provider
+PLOTGRES_SQL_HELP_URL: sqlHelp.url
+PLOTGRES_SQL_HELP_MODEL: sqlHelp.model
+PLOTGRES_SQL_HELP_KEY: sqlHelp.key or sqlHelp.keySecret
+PLOTGRES_SQL_HELP_KEY_FILE: sqlHelp.keyFile
+PLOTGRES_SQL_HELP_PER_USER: sqlHelp.perUser
+PLOTGRES_SQL_HELP_TOTAL: sqlHelp.total
+PLOTGRES_SQL_HELP_MAX_KILOBYTES: sqlHelp.maxKilobytes
+PLOTGRES_SQL_HELP_TIMEOUT_SECONDS: sqlHelp.timeoutSeconds
 PLOTGRES_TEAMS_WEBHOOKS: teams.webhooks or teams.webhooksSecret
 PLOTGRES_TEAMS_WEBHOOKS_FILE: teams.webhooksFile
 PLOTGRES_WEBHOOKS: webhooks.addresses or webhooks.addressesSecret

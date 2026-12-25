@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 )
 
 // Role is what a user may do in general. Access to each connection is separate.
@@ -24,6 +25,7 @@ func (r Role) Valid() bool {
 
 // User is the person who sent a request.
 type User struct {
+	// ID says whose things somebody sees as their own, so it is nobody's while an administrator looks as this user. See AccessID.
 	ID    string
 	Email string
 	Name  string
@@ -42,6 +44,33 @@ type User struct {
 	// The ID and the name are those of the token itself if it is a service token: nobody is
 	// behind it then.
 	Token *Token
+	// Look is there while an administrator sees Plotgres as this user. The role, the name and the email are then those of the
+	// user, SessionID is that of the administrator, and ID is Nobody. Only Options.Authenticate sets it, and only routes with Route.WhileLooking or Route.EndsLooking
+	// ever get such a user.
+	Look *Look
+}
+
+// Look is how an administrator sees Plotgres as somebody else. It belongs to one session, and changes nothing.
+type Look struct {
+	ID string
+	// UserID is as whom the administrator looks.
+	UserID string
+	// ByID and ByName are those of the administrator.
+	ByID, ByName string
+	EndsAt       time.Time
+}
+
+// Nobody is an identifier that no user has. It is the ID of everybody who only looks. So whatever compares an owner with
+// User.ID finds nothing that is private, also in code that knows nothing of looks.
+const Nobody = "00000000-0000-0000-0000-000000000000"
+
+// AccessID is whose role and access count: the ID, or as whom an administrator looks. Use it only for that, and for saying who
+// it is. It must never decide who owns something: what is private to the person is not for the administrator.
+func (u User) AccessID() string {
+	if u.Look != nil {
+		return u.Look.UserID
+	}
+	return u.ID
 }
 
 // Principal names who has the limits of queries: a user, everyone who has a public link, or everyone who sees an embed
@@ -52,6 +81,9 @@ func (u User) Principal() string {
 	}
 	if u.IsService() {
 		return "service:" + u.ID
+	}
+	if u.Look != nil { // Nothing is shared with the person, nor with the next look.
+		return "look:" + u.Look.ID
 	}
 	return "user:" + u.ID
 }
@@ -103,6 +135,9 @@ var ErrNotSignedIn = errors.New("not signed in")
 
 // ErrRoleTooLow is for users whose role does not allow what they asked for.
 var ErrRoleTooLow = &APIError{http.StatusForbidden, "forbidden", "Your role does not allow this."}
+
+// ErrOnlyLooking is for everything that is not possible while somebody looks as another person.
+var ErrOnlyLooking = &APIError{http.StatusForbidden, "only_looking", "You see Plotgres as somebody else, so you can only look. End that first."}
 
 // ErrSignInRequired answers a request without a valid session.
 var ErrSignInRequired = &APIError{http.StatusUnauthorized, "sign_in_required", "Sign in to continue."}
@@ -164,7 +199,7 @@ func (a Access) permits(role Role) bool {
 		return role == RoleEditor || role == RoleAdministrator
 	case Administrator:
 		return role == RoleAdministrator
-	case PublicLink: // Nobody is signed in there.
+	case PublicLink, Secret: // Nobody is signed in there.
 		return false
 	default:
 		return false
@@ -176,14 +211,16 @@ func (a Access) permits(role Role) bool {
 // the next one who signs in. Clients with one user, such as scripts, can leave it out.
 const userHeader = "Plotgres-User-Id"
 
-// authorize enforces a route's policy.
-func (o Options) authorize(access Access, next http.Handler) http.Handler {
-	if access == PublicLink {
+// authorize enforces a route's policy. While somebody looks as another person, a route is refused unless it says that
+// it is for that. So one that is added later is refused too.
+func (o Options) authorize(route Route, next http.Handler) http.Handler {
+	access := route.Access
+	if access == PublicLink || access == Secret {
 		return next // Whoever is signed in at this browser makes no difference, so nobody looks.
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		meant := r.Header.Get(userHeader)
-		if access == Public && meant == "" {
+		if access == Public && meant == "" && (route.WhileLooking || route.EndsLooking) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -198,13 +235,21 @@ func (o Options) authorize(access Access, next http.Handler) http.Handler {
 			WriteFailure(w, r, o.Logger, ErrSignInRequired)
 		case err != nil:
 			WriteFailure(w, r, o.Logger, err)
-		case meant != "" && meant != user.ID:
+		case user.Look != nil && route.EndsLooking && meant == user.Look.ByID:
+			// A tab from before the look can end it.
+			if access != Public {
+				r = r.WithContext(context.WithValue(context.WithValue(r.Context(), policyKey, access), userKey, user))
+			}
+			next.ServeHTTP(w, r)
+		case meant != "" && meant != user.AccessID():
 			WriteError(w, r, http.StatusConflict, "other_user", "Someone else has signed in at this browser since.")
+		case user.Look != nil && !route.WhileLooking && !route.EndsLooking:
+			WriteFailure(w, r, o.Logger, ErrOnlyLooking)
 		case access == Public:
 			next.ServeHTTP(w, r) // Nobody is identified there.
 		case !access.permits(user.Role):
 			o.Logger.LogAttrs(r.Context(), slog.LevelWarn, "access denied", append(RequestAttrs(r.Context()),
-				slog.String("user_id", user.ID), slog.String("route", r.Pattern))...)
+				slog.String("user_id", user.AccessID()), slog.String("route", r.Pattern))...)
 			WriteFailure(w, r, o.Logger, ErrRoleTooLow)
 		default:
 			ctx := context.WithValue(r.Context(), policyKey, access)

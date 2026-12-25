@@ -990,3 +990,98 @@ func TestAsManyFilesAsAllowed(t *testing.T) {
 	}
 	files.send("POST", "/api/files/apply", object{"files": append(sent, object{"path": "x.yaml", "content": ""})}).wantError(http.StatusUnprocessableEntity, "too_many_files")
 }
+
+// What a program sent belongs to the program. Files neither have it nor change it, also if they name it.
+func TestFilesAndEventsFromPrograms(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn, behindProxy), t.TempDir()
+	editor := a.person("Editor", server.RoleEditor)
+	files := editor.issue("Files", "files:write", "library:read")
+	address, secret := editor.eventAddress("Deployments", library.Top)
+	a.program(secret).tell(object{"name": "Release 1", "id": "1", "day": "2026-03-12"}).want(http.StatusNoContent)
+	editor.send("POST", "/api/events", object{"name": "New prices", "description": "", "day": "2026-03-12"}).want(http.StatusCreated)
+	wantLines(t, files.must("export", directory), "Events that programs sent (1).")
+	all := strings.Join(slicesOf(contentsOf(t, directory)), "")
+	if !strings.Contains(all, "New prices") {
+		t.Error("what a person wrote is missing")
+	}
+	for _, private := range []string{"Release 1", "Deployments", address, secret} {
+		if strings.Contains(all, private) {
+			t.Errorf("the files have %q", private)
+		}
+	}
+
+	row := func() string {
+		return scan[string](t, a.metadata, "SELECT string_agg(e::text, ' ') FROM plotgres.chart_events e WHERE address_id IS NOT NULL")
+	}
+	before, sent := row(), a.named("chart_events", "Release 1")
+	put(t, directory, "release.yaml", "kind: event\nid: "+sent+"\nname: Another\nday: \"2026-01-01\"\n")
+	wantLines(t, files.must("apply", directory, "-yes"), `= event "Another" (release.yaml)`, "A program sent it to Plotgres, so files do not change it.")
+	if err := os.Remove(filepath.Join(directory, "release.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if output := files.must("apply", directory, "-yes", "-archive-missing"); strings.Contains(output, "Release") {
+		t.Errorf("a run names it:\n%s", output)
+	}
+	if after := row(); after != before {
+		t.Errorf("it was\n%s\nand is\n%s", before, after)
+	}
+	// The program still changes it.
+	a.program(secret).tell(object{"name": "Release 1.1", "id": "1", "day": "2026-03-12"}).want(http.StatusNoContent)
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.chart_events WHERE address_id IS NOT NULL"); n != 1 {
+		t.Errorf("the program has %d events", n)
+	}
+}
+
+func TestTheHelpWithSQLInFiles(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), t.TempDir()
+	connection := a.connection("allow_sql_help", true)
+	files := a.admin.issue("Files", "admin:write")
+	files.must("export", directory)
+	if all := strings.Join(slicesOf(contentsOf(t, directory)), ""); !strings.Contains(all, "\nallow_sql_help: true\n") {
+		t.Errorf("the export has\n%s", all)
+	}
+	allowed := func() bool {
+		return scan[bool](t, a.metadata, "SELECT allow_sql_help FROM plotgres.connections WHERE id = $1", connection)
+	}
+	// As with every setting, what a file leaves out has its usual value.
+	path := edit(t, directory, "allow_sql_help: true\n", "")
+	wantLines(t, files.must("apply", directory, "-yes"), path+"): allow_sql_help")
+	if allowed() {
+		t.Error("a file that leaves it out allows it")
+	}
+	edit(t, directory, "kind: connection\n", "kind: connection\nallow_sql_help: true\n")
+	files.must("apply", directory, "-yes")
+	if !allowed() {
+		t.Error("a file cannot allow it")
+	}
+	changes := ""
+	for _, event := range a.admin.events("") {
+		changes += describe(event) + "\n"
+	}
+	wantLines(t, changes, "allow_sql_help:true>false", "allow_sql_help:false>true")
+}
+
+// An administrator who looks as somebody sees what their role allows. So another role ends that, whoever changes it.
+func TestAnotherRoleFromAFileEndsLooks(t *testing.T) {
+	t.Parallel()
+	a, directory := newAPI(t, tokensOn), t.TempDir()
+	editor := a.person("Editor", server.RoleEditor)
+	files := a.admin.issue("Files", "admin:write")
+	put(t, directory, "plotgres.yaml", aboutFiles)
+	user := func(role string) string {
+		return "kind: user\nemail: " + editor.email + "\nname: Editor\nrole: " + role + "\n"
+	}
+	a.admin.lookAs(editor)
+	put(t, directory, "editor.yaml", user("viewer"))
+	files.must("apply", directory, "-yes")
+	put(t, directory, "editor.yaml", user("editor"))
+	files.must("apply", directory, "-yes")
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.looks"); n != 0 {
+		t.Error("the look works again")
+	}
+	if got := a.admin.lookEvents(); len(got) != 2 {
+		t.Errorf("the activity log has %q", got)
+	}
+}

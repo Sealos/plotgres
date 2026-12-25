@@ -273,7 +273,7 @@ func (a *applying) compare(ctx context.Context, w *wanted) (*change, error) {
 		c.note("It is in your personal folder here, and stays there. Move it to a folder of the team in Plotgres, or remove the file.")
 	case closed:
 		c.Problem = "You may not change this question. That needs more access to its connection."
-	case there:
+	case there, sent: // Programs send only events.
 	}
 	if c.Problem != "" || c.Action == stays {
 		return c, nil
@@ -703,7 +703,7 @@ func (a *applying) click(ctx context.Context, f clickFile) (dashboards.Click, er
 }
 
 func (a *applying) applyEvents(ctx context.Context) error {
-	all, err := events.OfTeam(ctx, a.tx)
+	all, _, err := events.OfTeam(ctx, a.tx)
 	if err != nil {
 		return err
 	}
@@ -717,6 +717,11 @@ func (a *applying) applyEvents(ctx context.Context) error {
 		c, err := a.begin(w, func(id string) (_ bool, err error) { at, err = a.look(ctx, Event, id); return at != absent, err }, nil)
 		if err != nil {
 			return err
+		}
+		if at == sent {
+			c.Action = stays
+			c.note("A program sent it to Plotgres, so files do not change it. Remove the file.")
+			continue
 		}
 		if at == personal {
 			c.Action = stays
