@@ -387,6 +387,37 @@ webhooks:
   # PLOTGRES_WEBHOOK_SECRETS_FILE: path in the container, see extraVolumes.
   signingSecretsFile: ""
 
+# -- Help with SQL ---------------------------------------------------------------
+# A language model that helps people who write SQL. Off without a provider. An administrator
+# can also set one up in Plotgres, and decides there for each connection whether its schema
+# may be sent.
+sqlHelp:
+  # PLOTGRES_SQL_HELP_PROVIDER: anthropic, or chat_completions for most other services and
+  # for most programs that run a model on your own server.
+  provider: ""
+  # PLOTGRES_SQL_HELP_URL: what comes before /chat/completions, for example
+  # http://models.example.svc:11434/v1. Default for anthropic: https://api.anthropic.com
+  url: ""
+  # PLOTGRES_SQL_HELP_MODEL: the name that the provider gives the model.
+  model: ""
+  # PLOTGRES_SQL_HELP_KEY: use at most one of the three. A server of yours may want none. The
+  # chart stores this one in a Secret.
+  key: ""
+  # A Secret of yours that contains the key.
+  keySecret:
+    name: ""
+    key: PLOTGRES_SQL_HELP_KEY
+  # PLOTGRES_SQL_HELP_KEY_FILE: path in the container, see extraVolumes.
+  keyFile: ""
+  # PLOTGRES_SQL_HELP_PER_USER: requests that one person can send in an hour. Default: 30.
+  perUser: null
+  # PLOTGRES_SQL_HELP_TOTAL: requests that all people can send in a day. Default: 1000.
+  total: null
+  # PLOTGRES_SQL_HELP_MAX_KILOBYTES: size of one request. Default: 40.
+  maxKilobytes: null
+  # PLOTGRES_SQL_HELP_TIMEOUT_SECONDS: how long an answer can take. Default: 120.
+  timeoutSeconds: null
+
 # Any other environment variable, as in a pod: value, or valueFrom with a
 # secretKeyRef or configMapKeyRef. Settings listed above are refused here.
 extraEnv: []

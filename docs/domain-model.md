@@ -130,6 +130,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `slack_workspace` | method, ciphertext, key_id, updated_at. At most one row |
 | `slack_channels` | channel, position, is_default |
 | `webhooks` | channel (`teams` or `webhook`) and name (unique together, case-insensitive), address_ciphertext, address_key_id, secret_ciphertext, secret_key_id (null for Teams), created_at, updated_at. Alerts, reports and deliveries refer to them by the name |
+| `sql_help_settings` | provider (`anthropic` or `chat_completions`), address, model, ciphertext and key_id (null without a key), updated_at. At most one row |
+| `sql_help_uses` | user_id, kind (`describe`, `explain` or `correct`), asked_at, sent_bytes, input_tokens, output_tokens (null if the model did not count). One row for each request to the model, without what was asked. Kept as long as the history |
 | `deliveries` | channel, kind, user_id, subject_id, recipient, status, attempts, sending, next_attempt_at, expires_at, finished_at, error |
 | `user_identities` | user_id, issuer, subject (unique together), domain, last_used_at, groups_read_at, group_count, groups_problem, groups_ended_by_password. One for each user and issuer |
 | `group_mappings` | provider, group_name (unique together), role (or null), role_from_environment |
@@ -141,7 +143,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `identity_groups` | identity_id, mapping_id. Which mapped groups a person was in when the provider last said so. A sign-in that does not confirm them ends them. Others are not stored |
 | `saml_answers` | id of a request to a provider with SAML, used_at. Kept for a day, so that no answer works twice |
 | `saml_provider` | metadata_url, issuer: what the provider with SAML was called last. At most one row |
-| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, source_version |
+| `connections` | name, host, port, database, username, password_ciphertext, key_id, tls_mode, ca_certificate, client_certificate, client_key_ciphertext, client_key_key_id, ssh_host (empty without a tunnel), ssh_port, ssh_username, ssh_host_key, ssh_key_ciphertext, ssh_key_key_id, max_connections, statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity, allow_server_programs, forbid_stored_results, forbid_public_links, forbid_value_suggestions, allow_sql_help, source_version |
 | `connection_identity_keys` | connection_id, name, ciphertext, key_id. The key with which the database checks who runs a query, encrypted. At most one for each connection |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |

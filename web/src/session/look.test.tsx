@@ -23,7 +23,7 @@ function start(path: string, { looking = false, seconds = 600 } = {}) {
   const question = testQuestion({ scheduled: true });
   const server = serve({
     "GET /api/account": () => Response.json(state.looking ? { ...bo, look: { id: "l1", by: { id: "u1", name: "Ada" }, seconds_left: seconds } } : ada),
-    "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql" }] }),
+    "GET /api/connections": () => Response.json({ connections: [{ id: "c1", name: "Shop", access: "sql", sql_help: true }] }),
     "GET /api/questions": () => Response.json({ questions: [{ ...question, sql: undefined, visualization_type: "table" }] }),
     "GET /api/questions/q1": () => Response.json(question),
     "GET /api/dashboards": () => Response.json({ dashboards: [{ id: "d1", name: "Sales", description: "", refresh_seconds: null, version: 1, ...team }] }),
@@ -98,6 +98,12 @@ it.each([["/dashboards"], ["/dashboards/d1"], ["/questions"], ["/questions/q1"],
     expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("link", { name })).toBeNull();
   }
+});
+
+it.each([[false], [true]])("offers help with SQL only to whoever may change something, looking: %s", async (looking) => {
+  start("/questions/new?kind=sql", { looking });
+  await screen.findByRole("button", { name: /^Run/ });
+  expect(screen.queryAllByRole("button", { name: "Help with SQL" })).toHaveLength(looking ? 0 : 1);
 });
 
 it("shows the page of the administrator again when the time is over", async () => {

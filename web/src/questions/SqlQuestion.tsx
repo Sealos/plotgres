@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Question } from "../api/types";
 import { useColumnValues } from "../connections/useColumnValues";
 import { useSchema } from "../connections/useSchema";
+import { inDemo } from "../demo";
 import { useSettling } from "../editor/settling";
 import { useCatalogWithLists } from "../pasted/usePastedLists";
 import { ListSettings } from "../lists/ListSettings";
@@ -36,7 +37,7 @@ import { hasColumnsOf, suggestChart } from "./visualization";
 /** The workspace of a question whose SQL this person may write. */
 export function SqlQuestion(props: QuestionEditorProps) {
   const { question } = props;
-  const { api } = useSession();
+  const { api, user } = useSession();
   const toast = useToast();
   const editing = useQuestionDraft(props, emptyDraft, toSqlDraft);
   const { saved, draft, change, changeConnection, changed, connection, connections, title, onConnection, dialog, setDialog, saving } = editing;
@@ -227,6 +228,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         changed={changed}
         actions={<QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />}
         tools={<Button variant="quiet" onClick={() => { setDialog("history"); }}>Recent queries</Button>}
+        offersHelp={connection?.sql_help === true && user.look === undefined && !inDemo}
         resultActions={
           <ResultButtons
             exporting={exporting}

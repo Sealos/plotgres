@@ -120,6 +120,31 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- end }}
 {{- end }}
 
+{{- $sqlHelp := include "plotgres.sqlHelp" . | fromYaml }}
+{{- with $sqlHelp }}
+{{- $keys := compact (list .key .keySecret.name .keyFile) | len }}
+{{- if gt $keys 1 }}
+{{- fail "\n\nSet only one of sqlHelp.key, sqlHelp.keySecret.name and sqlHelp.keyFile." }}
+{{- end }}
+{{- if and (or .url .model $keys) (not .provider) }}
+{{- fail "\n\nsqlHelp.url, sqlHelp.model and the key do nothing without sqlHelp.provider." }}
+{{- end }}
+{{- if .provider }}
+{{- if not .model }}
+{{- fail "\n\nsqlHelp also needs sqlHelp.model." }}
+{{- end }}
+{{- if and (eq .provider "anthropic") (not $keys) }}
+{{- fail "\n\nsqlHelp.provider anthropic needs one of sqlHelp.key, sqlHelp.keySecret.name and sqlHelp.keyFile." }}
+{{- end }}
+{{- if and (eq .provider "chat_completions") (not .url) }}
+{{- fail "\n\nsqlHelp.provider chat_completions needs sqlHelp.url, such as https://models.example.com/v1." }}
+{{- end }}
+{{- if and .url (not (regexMatch "^https?://[^@?#\\s]+$" .url)) }}
+{{- fail "\n\nsqlHelp.url must be an address such as https://models.example.com/v1, without a password." }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{- $teams := include "plotgres.teams" . | fromYaml }}
 {{- $webhooks := include "plotgres.webhooks" . | fromYaml }}
 {{- $teamsCount := compact (list $teams.webhooks $teams.webhooksSecret.name $teams.webhooksFile) | len }}
@@ -140,7 +165,7 @@ What the schema cannot check, or could only report by printing a secret value.
 {{- if and (or $teamsCount $addressCount) (not .Values.settings.publicUrl) }}
 {{- fail "\n\nteams and webhooks also need settings.publicUrl, because the links in the messages start with it." }}
 {{- end }}
-{{- range $path, $file := dict "teams.webhooksFile" $teams.webhooksFile "webhooks.addressesFile" $webhooks.addressesFile "webhooks.signingSecretsFile" $webhooks.signingSecretsFile "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile "slack.webhookUrlFile" $slack.webhookUrlFile "slack.botTokenFile" $slack.botTokenFile }}
+{{- range $path, $file := dict "teams.webhooksFile" $teams.webhooksFile "webhooks.addressesFile" $webhooks.addressesFile "webhooks.signingSecretsFile" $webhooks.signingSecretsFile "encryptionKey.file" .Values.encryptionKey.file "previousEncryptionKeys.file" .Values.previousEncryptionKeys.file "smtp.passwordFile" $smtp.passwordFile "slack.webhookUrlFile" $slack.webhookUrlFile "slack.botTokenFile" $slack.botTokenFile "sqlHelp.keyFile" $sqlHelp.keyFile }}
 {{- /* A key can begin with a slash too, but always ends with an equals sign. */}}
 {{- if and $file (not (regexMatch "^/[^=,\\s]+$" $file)) }}
 {{- fail (printf "\n\n%s must be the absolute path of a file in the container, without = , or spaces, and not the key itself." $path) }}
@@ -208,6 +233,7 @@ What the schema cannot check, or could only report by printing a secret value.
   "smtp.passwordSecret" (list $smtp.passwordSecret "PLOTGRES_SMTP_PASSWORD")
   "slack.webhookUrlSecret" (list $slack.webhookUrlSecret "PLOTGRES_SLACK_WEBHOOK_URL")
   "slack.botTokenSecret" (list $slack.botTokenSecret "PLOTGRES_SLACK_BOT_TOKEN")
+  "sqlHelp.keySecret" (list $sqlHelp.keySecret "PLOTGRES_SQL_HELP_KEY")
   "teams.webhooksSecret" (list $teams.webhooksSecret "PLOTGRES_TEAMS_WEBHOOKS")
   "webhooks.addressesSecret" (list $webhooks.addressesSecret "PLOTGRES_WEBHOOKS")
   "webhooks.signingSecretsSecret" (list $webhooks.signingSecretsSecret "PLOTGRES_WEBHOOK_SECRETS")

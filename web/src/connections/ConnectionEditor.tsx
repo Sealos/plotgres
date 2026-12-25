@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { toFormErrors } from "../api/failures";
 import type { ConnectionDetails, IdentitySetup } from "../api/types";
+import { useResource } from "../api/useResource";
 import { useConnections } from "../app/connections";
 import { usePageNavigate } from "../app/late";
 import { useUnsavedChanges } from "../app/useUnsavedChanges";
@@ -14,7 +15,9 @@ import {
 } from "../screens/connection";
 import { ConnectionForm } from "../screens/ConnectionForm";
 import type { HostKey } from "../screens/TunnelFields";
+import { inDemo } from "../demo";
 import { useSession } from "../session/session";
+import { type SqlHelpAnswer, sqlHelpPath } from "../sqlhelp/types";
 import { type FormErrors, useToast } from "../ui";
 import { useConnectionTest } from "./useConnectionTest";
 
@@ -26,6 +29,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
   const toast = useToast();
   const [initial] = useState(() => (connection === undefined ? newConnection : toConnectionValues(connection)));
   const { test, start } = useConnectionTest(initial, connection?.id);
+  const help = useResource<SqlHelpAnswer>(inDemo ? undefined : sqlHelpPath);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
   const [changed, setChanged] = useState(false);
@@ -56,6 +60,7 @@ export function ConnectionEditor({ connection }: { connection?: ConnectionDetail
         certificateExpires={connection?.client_certificate_expires_at}
         hostKeyFingerprint={connection?.ssh_host_key_fingerprint}
         readHostKey={(host, port) => api.request<HostKey>("/api/connections/ssh-host-key", { method: "POST", body: { host, port } })}
+        sqlHelp={help.data?.settings ?? undefined}
         test={test}
         onTest={start}
         saving={saving}

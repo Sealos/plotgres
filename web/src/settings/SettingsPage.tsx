@@ -24,6 +24,7 @@ import { PublicLinkSettings } from "./PublicLinkSettings";
 import styles from "./settings.module.css";
 import { SignInSettings } from "./SignInSettings";
 import { SlackSettings } from "./SlackSettings";
+import { SqlHelpSettings } from "./SqlHelpSettings";
 import { WebhookSettings } from "./WebhookSettings";
 
 /** What whoever runs the server configured, for administrators. */
@@ -61,6 +62,7 @@ function Settings() {
       {!inDemo && <PublicLinkSettings />}
       {!inDemo && <EmbeddingSettings />}
       {!inDemo && <ApiSettings />}
+      {!inDemo && <SqlHelpSettings />}
       <h2 className={styles.heading}>Messages</h2>
       <Messages />
     </>

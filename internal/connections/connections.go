@@ -46,7 +46,12 @@ type Service struct {
 	// the transaction has locked its user.
 	checkSession func(tx pgx.Tx, r *http.Request) error
 	results      Results
+	// helps is whether a language model is set up that helps with SQL. nil means never.
+	helps func(context.Context) (bool, error)
 }
+
+// UseSQLHelp sets how to know whether a language model is set up. It is asked only for connections that allow it.
+func (s *Service) UseSQLHelp(helps func(context.Context) (bool, error)) { s.helps = helps }
 
 // Results is told when the stored results of a connection must not be shown any more, in the
 // transaction of the change. It is the Service of the package results.
@@ -101,6 +106,8 @@ type settings struct {
 	ForbidPublicLinks       bool           `json:"forbid_public_links"`
 	// ForbidValueSuggestions keeps values of the data out of the suggestions of the SQL editor.
 	ForbidValueSuggestions bool `json:"forbid_value_suggestions"`
+	// AllowSQLHelp lets the schema go to the language model that helps with SQL.
+	AllowSQLHelp bool `json:"allow_sql_help"`
 	// AllowServerPrograms accepts a role that can take over the database server.
 	AllowServerPrograms bool `json:"allow_server_programs"`
 	// ClientCertificate is empty if the server does not ask for one. There is a key if there is a certificate.
@@ -110,14 +117,14 @@ type settings struct {
 
 const settingsColumns = `host, port, database, username, tls_mode, ca_certificate, max_connections,
 	statement_timeout_seconds, row_limit, byte_limit_megabytes, time_zone, first_weekday, default_access, expose_user_identity,
-	forbid_stored_results, forbid_public_links, allow_server_programs, forbid_value_suggestions, client_certificate,
+	forbid_stored_results, forbid_public_links, allow_server_programs, forbid_value_suggestions, allow_sql_help, client_certificate,
 	ssh_host, ssh_port, ssh_username, ssh_host_key`
 
 // fields are in the order of settingsColumns.
 func (c *settings) fields() []any {
 	return []any{&c.Host, &c.Port, &c.Database, &c.Username, &c.TLSMode, &c.CACertificate, &c.MaxConnections,
 		&c.StatementTimeoutSeconds, &c.RowLimit, &c.ByteLimitMegabytes, &c.TimeZone, &c.FirstWeekday, &c.DefaultAccess, &c.ExposeUserIdentity,
-		&c.ForbidStoredResults, &c.ForbidPublicLinks, &c.AllowServerPrograms, &c.ForbidValueSuggestions, &c.ClientCertificate,
+		&c.ForbidStoredResults, &c.ForbidPublicLinks, &c.AllowServerPrograms, &c.ForbidValueSuggestions, &c.AllowSQLHelp, &c.ClientCertificate,
 		&c.SSHHost, &c.SSHPort, &c.SSHUsername, &c.SSHHostKey}
 }
 
@@ -137,6 +144,7 @@ type input struct {
 	ForbidStoredResults    *bool   `json:"forbid_stored_results"`
 	ForbidPublicLinks      *bool   `json:"forbid_public_links"`
 	ForbidValueSuggestions *bool   `json:"forbid_value_suggestions"`
+	AllowSQLHelp           *bool   `json:"allow_sql_help"`
 	// Password is nil to keep the stored one, and empty for none.
 	Password *string `json:"password"`
 	// IdentityKey is nil to keep the stored one, and empty for none. Without ExposeUserIdentity there is none.
@@ -171,6 +179,10 @@ func (in *input) complete(stored settings) {
 	in.settings.ForbidValueSuggestions = stored.ForbidValueSuggestions
 	if in.ForbidValueSuggestions != nil {
 		in.settings.ForbidValueSuggestions = *in.ForbidValueSuggestions
+	}
+	in.settings.AllowSQLHelp = stored.AllowSQLHelp
+	if in.AllowSQLHelp != nil {
+		in.settings.AllowSQLHelp = *in.AllowSQLHelp
 	}
 }
 
@@ -493,7 +505,28 @@ type details struct {
 
 type body struct {
 	Summary
+	// SQLHelp is there if this person can get help with SQL on it.
+	SQLHelp bool `json:"sql_help,omitempty"`
 	*details
+}
+
+// addHelp says on which of these connections the user can get help with SQL.
+func (s *Service) addHelp(ctx context.Context, records []record, bodies []body) error {
+	asked, on := s.helps == nil, false
+	for i, c := range records {
+		if !c.AllowSQLHelp || !bodies[i].Access.Allows(access.SQL) {
+			continue
+		}
+		if !asked {
+			var err error
+			if on, err = s.helps(ctx); err != nil {
+				return err
+			}
+			asked = true
+		}
+		bodies[i].SQLHelp = on
+	}
+	return nil
 }
 
 func describe(user server.User, c record, level access.Level) body {
@@ -544,6 +577,10 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	for i, c := range records {
 		bodies[i] = describe(user, c, levels.Of(c.ID))
 	}
+	if err := s.addHelp(ctx, records, bodies); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	server.WriteJSON(w, http.StatusOK, struct {
 		Connections []body `json:"connections"`
 	}{bodies})
@@ -569,7 +606,12 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, describe(user, c, level))
+	bodies := []body{describe(user, c, level)}
+	if err := s.addHelp(ctx, []record{c}, bodies); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, bodies[0])
 }
 
 // asAdministrator runs a change, unless the user lost the role or the session after
@@ -769,6 +811,8 @@ func changesOf(before, after record, in input) []audit.Change {
 			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.ForbidPublicLinks), strconv.FormatBool(after.ForbidPublicLinks)))
 		case field == "forbid_value_suggestions":
 			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.ForbidValueSuggestions), strconv.FormatBool(after.ForbidValueSuggestions)))
+		case field == "allow_sql_help":
+			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.AllowSQLHelp), strconv.FormatBool(after.AllowSQLHelp)))
 		case field == "allow_server_programs":
 			changes = append(changes, audit.Changed(field, strconv.FormatBool(before.AllowServerPrograms), strconv.FormatBool(after.AllowServerPrograms)))
 		default:

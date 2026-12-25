@@ -97,6 +97,22 @@ test.describe("as an editor", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("grid", { name: "Rows of orders" })).toBeVisible(); });
   });
 
+  test("the help with SQL can be used by everyone", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "sql", allow_sql_help: true });
+    await page.goto(`/questions/new?connection=${connection.id}`);
+    await expect(page.getByRole("textbox", { name: /^SQL of/ })).toBeFocused();
+    await page.keyboard.insertText("select 1");
+    await page.getByRole("button", { name: "Help with SQL" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("menuitem", { name: /^Describe/ })).toBeVisible(); });
+    await page.getByRole("menuitem", { name: /^Describe/ }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("What do you want to know?").fill("Orders of each country");
+    await dialog.getByRole("button", { name: "Read what is sent" }).click();
+    await expectAccessible(page, async () => { await expect(dialog.getByRole("region", { name: "What is sent" })).toBeVisible(); });
+    await dialog.getByRole("button", { name: "Send", exact: true }).click();
+    await expectAccessible(page, async () => { await expect(dialog.getByRole("button", { name: "Use this SQL" })).toBeVisible(); });
+  });
+
   test("pasted lists can be used by everyone", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
     const name = unique("goals").replaceAll(" ", "_");

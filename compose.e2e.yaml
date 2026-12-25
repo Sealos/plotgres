@@ -34,6 +34,18 @@ services:
     # It also passes on what e2e/recorded.ts answers on this machine.
     extra_hosts: ["application.localhost:host-gateway"]
 
+  # In place of a language model, for the help with SQL.
+  model:
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    command: node /model/server.ts
+    init: true # So that it stops at once.
+    volumes: ["./e2e/model:/model:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/health"]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+
   server:
     build: .
     # Without E2E_IMAGE, an image of this copy's own, removed at the end.
@@ -76,6 +88,9 @@ services:
       PLOTGRES_SMTP_PASSWORD: smtp-password
       PLOTGRES_SMTP_FROM: Plotgres <plotgres@example.com>
       PLOTGRES_SMTP_ALLOWED_DOMAINS: example.com
+      PLOTGRES_SQL_HELP_PROVIDER: chat_completions
+      PLOTGRES_SQL_HELP_URL: http://model:8000/v1
+      PLOTGRES_SQL_HELP_MODEL: made-up-model
       # In addition to the authorities of the image.
       SSL_CERT_DIR: /run/ca
     ports: ["127.0.0.1:${E2E_PORT}:8080"]

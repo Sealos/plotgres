@@ -36,6 +36,10 @@ webhooks:
 slack:
   botTokenFile: /run/secrets/plotgres/slack
   defaultChannel: "#alerts"
+sqlHelp:
+  provider: anthropic
+  model: made-up
+  keyFile: /run/secrets/plotgres/sql-help
 extraVolumes:
   - name: keys
     secret: { secretName: keys }
