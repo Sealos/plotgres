@@ -1,4 +1,4 @@
-import type { ConnectionWarning } from "../screens/connection";
+import type { ConnectionWarning } from "./connection";
 
 /** Something that the user of a connection may do besides reading. */
 export interface Right {

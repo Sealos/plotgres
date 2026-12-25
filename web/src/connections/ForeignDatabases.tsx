@@ -10,7 +10,7 @@ import { useLatest } from "../app/late";
 import { PageSection } from "../app/PageSection";
 import { ResourceView } from "../app/ResourceView";
 import { useSession } from "../session/session";
-import { CopyField } from "../sharing/CopyField";
+import { CopyField } from "../app/CopyField";
 import { Button, Form, type FormErrors, Icon, LoadingState, requireFields, Select, TextArea, TextField, textOf } from "../ui";
 import {
   chosenSchemas,

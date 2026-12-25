@@ -6,7 +6,7 @@ import { accessNames } from "../connections/access";
 import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
 import { type Role } from "../shell/navigation";
-import { CopyField } from "../sharing/CopyField";
+import { CopyField } from "../app/CopyField";
 import { Button, Checkbox, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField } from "../ui";
 import { McpConnection } from "./McpConnection";
 import styles from "./tokens.module.css";

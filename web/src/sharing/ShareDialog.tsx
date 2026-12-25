@@ -11,7 +11,7 @@ import { EventsForVisitors, useEventsForVisitors } from "../events/EventsForVisi
 import { useSession } from "../session/session";
 import { Button, Checkbox, ConfirmDialog, Dialog, Form, type FormErrors, FormFields, Select, textOf } from "../ui";
 import { Audience } from "./Audience";
-import { CopyField } from "./CopyField";
+import { CopyField } from "../app/CopyField";
 import { type EmbedTheme, embedCode, linkAddress } from "./embed";
 import { EmbedSection } from "./EmbedSection";
 import { LinkTable } from "./LinkTable";

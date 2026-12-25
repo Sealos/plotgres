@@ -10,7 +10,7 @@ import { nameOf } from "../dashboards/CardFrame";
 import { EventsForVisitors, useEventsForVisitors } from "../events/EventsForVisitors";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, Form, type FormErrors, FormFields, Icon, Select, textOf, useToast } from "../ui";
-import { CopyField } from "./CopyField";
+import { CopyField } from "../app/CopyField";
 import styles from "./sharing.module.css";
 import { ShownTables, type ShownTablesAnswer } from "./ShownTables";
 import { type DashboardEmbedding, dashboardEmbedPath, dashboardTablesPath, type Embed, type EmbedFilter } from "./types";

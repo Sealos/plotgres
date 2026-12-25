@@ -6,9 +6,8 @@ import type { Resource } from "../api/useResource";
 import { ResourceView } from "../app/ResourceView";
 import { givenLevels } from "../connections/access";
 import { useSession } from "../session/session";
-import type { Role } from "../shell/navigation";
+import { type Role, roleOptions } from "../shell/navigation";
 import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, textOf, TextField, useToast } from "../ui";
-import { roleOptions } from "../users/users";
 import { type GroupMapping, type GroupProvider, groupsPath } from "./groups";
 import styles from "./groups.module.css";
 

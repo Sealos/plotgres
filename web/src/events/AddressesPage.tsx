@@ -10,7 +10,7 @@ import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
 import { useSession } from "../session/session";
-import { CopyField } from "../sharing/CopyField";
+import { CopyField } from "../app/CopyField";
 import { PageHeader } from "../shell/AppShell";
 import { Badge, Button, Checkbox, ConfirmDialog, Dialog, EmptyState, Form, type FormErrors, FormFields, IconButton, ListTable, Menu, MenuItem, requireFields, textOf, TextField, useToast } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";

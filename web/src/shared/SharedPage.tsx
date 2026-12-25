@@ -17,7 +17,7 @@ import { DashboardTabs } from "../dashboards/DashboardTabs";
 import { FilterBar } from "../dashboards/FilterBar";
 import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { tabFor, tabParameter } from "../dashboards/tabs";
-import { useRepeat } from "../dashboards/useRepeat";
+import { useRepeat } from "../app/useRepeat";
 import { summaryOf } from "../dashboards/values";
 import { DashboardSheet, noAnswerYet, type PaperCard } from "../print/Sheet";
 import { usePrinting } from "../print/usePrinting";

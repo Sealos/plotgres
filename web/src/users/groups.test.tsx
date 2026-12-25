@@ -5,7 +5,7 @@ import { afterEach, expect, it } from "vitest";
 import type { Identity, UserAccount, UserConnection } from "../api/types";
 import { routes } from "../routes";
 import { serve } from "../test/server";
-import { deciding } from "./groups";
+import { deciding } from "../groups/ofUser";
 
 afterEach(cleanup);
 

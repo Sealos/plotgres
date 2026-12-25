@@ -4,8 +4,8 @@ import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router"
 import { Chart } from "../charts/Chart";
 import type { ChartSpec } from "../charts/model";
 import { resultFromColumns, type ResultSet } from "../results/resultSet";
-import { type ConnectionTest, type ConnectionValues, newConnection } from "../screens/connection";
-import { ConnectionForm } from "../screens/ConnectionForm";
+import { type ConnectionTest, type ConnectionValues, newConnection } from "../connections/connection";
+import { ConnectionForm } from "../connections/ConnectionForm";
 import { SetupScreen } from "../screens/SetupScreen";
 import { SignInScreen } from "../screens/SignInScreen";
 import { AppShell, PageHeader } from "../shell/AppShell";

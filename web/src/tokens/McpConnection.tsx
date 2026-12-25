@@ -1,4 +1,4 @@
-import { CopyField } from "../sharing/CopyField";
+import { CopyField } from "../app/CopyField";
 import styles from "./tokens.module.css";
 
 /** What stands for the token where nobody knows it: Plotgres shows one only once. */

@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import type { QuestionKind, QuestionSummary } from "../api/types";
 import { ActiveFilters, PhoneFilters } from "../app/ActiveFilters";
 import { useConnections } from "../app/connections";
-import { ItemMenu, useItemActions } from "../app/ItemActions";
+import { ItemMenu, useItemActions } from "../library/ItemActions";
 import { FacetsContext, readFacets, useFolders, useQuestions, visualizationIcons, visualizationNames } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { MoreItems } from "../app/MoreItems";

@@ -121,7 +121,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `web/src/ui` | Core components: buttons, fields, dialogs, menus, states |
 | `web/src/shell` | Navigation, user menu and page header |
 | `web/src/results`, `web/src/charts` | Results table and charts, both drawn from a `ResultSet` |
-| `web/src/screens` | Whole screens, given data and callbacks as props |
+| `web/src/screens` | The screens for signing in and setting up, given data and callbacks as props |
 | `web/src/api` | API client, the types of its answers, errors and NDJSON streams |
 | `web/src/routes.tsx`, `web/src/app` | The addresses of the web app, and what its pages share |
 | `web/src/session` | Setup, sign-in, the signed-in user and unsaved work |
@@ -544,6 +544,7 @@ Never use `now()` or `random()` there. Changing existing data can break tests th
 
 ## Web app
 
+- The folders of `web/src` are in layers, and import only from their own and from those below: `web/layers.js` lists them, and `pnpm lint` checks it. Put a new folder there. If a lower layer needs something from a higher one, move that down, usually to `app`. The few files that do not follow this yet are listed beside the layers. Tests may import everything.
 - `SessionGate` shows the setup or the sign-in in place of the page, without another address. When a session ends, it asks for the password in a dialog, so the page behind it keeps its state. Pages get the user and the API client from `useSession`. The client belongs to that user: once someone else signs in at the same browser, the server refuses its requests and the page changes to the new user.
 - `/sign-in/<provider>` has the button that goes to an identity provider, and `/sign-in/<provider>/callback` receives its answer. Both are outside of `SessionGate` too. When a session ended, a provider opens in another tab, and this one notices the new session.
 - `/choose-password` is outside of `SessionGate`, because a link to choose a password must work whoever is signed in at that browser. Its requests name no user.

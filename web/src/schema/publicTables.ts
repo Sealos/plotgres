@@ -4,7 +4,7 @@ import { onChange } from "../api/changes";
 import { describeError } from "../api/failures";
 import type { Named } from "../api/types";
 import { useResource } from "../api/useResource";
-import { useRepeat } from "../dashboards/useRepeat";
+import { useRepeat } from "../app/useRepeat";
 
 /** Why Plotgres cannot tell all tables that a question reads. Empty if it can. */
 export type Doubt = "" | "function" | "statistics" | "failed" | "unavailable" | "too_many" | "parts" | "connection" | "stored";

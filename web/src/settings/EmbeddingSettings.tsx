@@ -8,7 +8,7 @@ import { ResourceView } from "../app/ResourceView";
 import { TimeAgo } from "../app/TimeAgo";
 import { OwnProof, proofErrorFields, proofOf, proofRequired } from "../secondFactor/OwnProof";
 import { useSession } from "../session/session";
-import { CopyField } from "../sharing/CopyField";
+import { CopyField } from "../app/CopyField";
 import sharingStyles from "../sharing/sharing.module.css";
 import { type CreatedEmbedKey, type EmbedKey, embedKeysPath, type EmbeddingSettings as Settings, embeddingPath } from "../sharing/types";
 import { Badge, Button, Checkbox, ConfirmDialog, Dialog, EmptyState, Form, type FormErrors, FormFields, ListTable, requireFields, textOf, TextField, useToast } from "../ui";

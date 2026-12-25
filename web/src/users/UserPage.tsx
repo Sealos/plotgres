@@ -12,7 +12,7 @@ import { Tabs } from "../ui";
 import { usePageTitle } from "../ui/usePageTitle";
 import { LookButton } from "./LookButton";
 import { UserAccess } from "./UserAccess";
-import { startPage } from "./users";
+import { startPage } from "../shell/navigation";
 import { UserSettings } from "./UserSettings";
 
 /** Who a user is, whether they can sign in, and what they may use. */
