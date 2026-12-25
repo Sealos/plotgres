@@ -1,10 +1,11 @@
 /* Signs the visitor in, and fills a new Plotgres with what the demo shows, all through its API. */
+import { addPeople } from "./people";
 
 export type Call = (method: string, path: string, body?: object) => Promise<{ status: number; body: object }>;
 
 /* Not secrets: this Plotgres is reachable only from the browser that it runs in. */
-const operator = { email: "operator@example.com", password: "only in this browser" };
-const visitor = { email: "visitor@example.com", password: "also only in this browser" };
+export const operator = { email: "operator@example.com", password: "only in this browser" };
+export const visitor = { email: "visitor@example.com", password: "also only in this browser" };
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
@@ -332,6 +333,7 @@ async function fill(call: Call, timeZone: string) {
   const { id: connectionId } = await request("POST", "/api/connections", connection(shop, zone));
   await request("POST", "/api/connections", connection(support, zone));
   await request("POST", "/api/users", { ...visitor, name: "Visitor", role: "editor" });
+  await addPeople(request, connection(shop, zone));
 
   await request("POST", "/api/session", visitor);
   for (const { name, description, text, textHeight, questions } of [home, combined]) {

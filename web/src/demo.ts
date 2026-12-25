@@ -5,3 +5,9 @@
  * builds contain nothing of it.
  */
 export const inDemo = import.meta.env.MODE === "demo";
+
+/** As whom a visitor of the demo can look, though they are no administrator. web/demo/src/people.ts lets them. */
+export const demoPeople = [
+  { name: "Lena Brandt", email: "lena@example.com" },
+  { name: "Marco Rossi", email: "marco@example.com" },
+] as const;

@@ -8,6 +8,7 @@ import { canEdit, newQuestionPath } from "../connections/access";
 import { DashboardDialog } from "../dashboards/DashboardDialog";
 import { keepingTab, tabParameter } from "../dashboards/tabs";
 import { type InnerLinks, InnerLinksContext } from "../results/links";
+import { inDemo } from "../demo";
 import { hasDrafts } from "../session/drafts";
 import { useSession } from "../session/session";
 import { hasUnsavedPage } from "../session/unsaved";
@@ -84,7 +85,7 @@ export function SignedInLayout() {
 }
 
 function Shell({ connections, library }: { connections: Resource<{ connections: readonly ConnectionSummary[] }>; library: Library }) {
-  const { user, signOut } = useSession();
+  const { user, signOut, beginLook } = useSession();
   const isLooking = user.look !== undefined;
   const toast = useToast();
   const navigate = useNavigate();
@@ -212,6 +213,7 @@ function Shell({ connections, library }: { connections: Resource<{ connections: 
         onShowShortcuts={() => { setDialog("shortcuts"); }}
         onOpenAccount={() => { void navigate("/account"); }}
         onOpenThemes={() => { void navigate("/account#appearance"); }}
+        onSeeAs={inDemo ? (email) => { beginLook(email).catch((error: unknown) => { toast("error", toApiError(error).message); }); } : undefined}
         onSignOut={() => {
           if (hasUnsavedPage() || hasDrafts()) {
             setDialog("sign-out");

@@ -4,9 +4,11 @@
  */
 import wasmExec from "../generated/wasm_exec.js?url";
 import { createEmpty, Database, isMissing, isStopped } from "./database";
-import { type Call, findHome, signIn } from "./example";
+import { type Call, findHome, operator, signIn, visitor } from "./example";
 import { loadFiles } from "./files";
 import { type FromServer, type Headers, reasonOf, type ToServer, type WorkerScope } from "./messages";
+import { createLooks } from "./people";
+import people from "./people.sql?raw";
 import shop from "./shop.sql?raw";
 import { deleteOldStores, findStores, storeName } from "./stores";
 import { support } from "./support";
@@ -96,6 +98,8 @@ const call: Call = (method, path, body) =>
     });
   });
 
+const looks = createLooks(call, operator, visitor);
+
 /** Passes the log of the server to the console, and finds the token of the setup in it. */
 function readLog(onSetupToken: (token: string) => void) {
   const decoder = new TextDecoder();
@@ -124,7 +128,7 @@ async function start(persistent: boolean, timeZone: string) {
   const { known, outdated } = persistent ? await findStores() : { known: false, outdated: false };
   metadata = new Database(postgres, { store: persistent ? storeName : undefined, empty: known ? undefined : empty });
   metadata.onNotStored = () => { scope.postMessage({ type: "notStored" }); };
-  const shopAndSupport = new Database(postgres, { sql: shop, empty, second: support });
+  const shopAndSupport = new Database(postgres, { sql: shop + people, empty, second: support });
   // Nobody waits for this, because the app can open before.
   shopAndSupport.ready.catch((error: unknown) => { scope.postMessage({ type: "failed", reason: reasonOf(error) }); });
   shopAndSupport.onNotRestarted = () => { scope.postMessage({ type: "notRestarted" }); };
@@ -212,6 +216,18 @@ scope.onmessage = ({ data }) => {
       break;
     case "request": {
       const { id, method, path, headers, body } = data;
+      const answered = looks.answer(method, path, body);
+      if (answered !== undefined) {
+        answered.then(({ status, body: answer }) => {
+          scope.postMessage({ type: "head", id, status, headers: [["Content-Type", "application/json"]] });
+          if (status !== 204) {
+            const bytes = new TextEncoder().encode(JSON.stringify(answer));
+            scope.postMessage({ type: "data", id, bytes }, [bytes.buffer]);
+          }
+          scope.postMessage({ type: "end", id, error: null });
+        }, (error: unknown) => { scope.postMessage({ type: "end", id, error: reasonOf(error) }); });
+        break;
+      }
       running.set(
         id,
         send(method, path, headers, body, {

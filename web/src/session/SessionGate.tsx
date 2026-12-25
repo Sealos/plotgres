@@ -8,6 +8,7 @@ import { toApiError, toFormErrors } from "../api/failures";
 import type { Account } from "../api/types";
 import { useLatest } from "../app/late";
 import { useRetry } from "../app/useRetry";
+import { inDemo } from "../demo";
 import { isLowerRole } from "../shell/navigation";
 import { SetupScreen } from "../screens/SetupScreen";
 import { EntryLayout } from "../screens/EntryLayout";
@@ -251,7 +252,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }, [api, startAgain]);
   const endLook = useCallback(async () => {
     await anyone.request("/api/look", { method: "DELETE" });
-    startAgain(userId === undefined ? "/" : `/users/${userId}`);
+    startAgain(userId === undefined || inDemo ? "/" : `/users/${userId}`);
   }, [anyone, startAgain, userId]);
   // The server ends it by itself. This tab then shows that, also if nobody touches it.
   const lookEndsAt = user?.look?.endsAt;
