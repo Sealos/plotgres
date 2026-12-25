@@ -154,6 +154,37 @@ describe("what changed between two periods", () => {
     expect(within(select).getAllByRole("option").map((option) => (option as HTMLOptionElement).value)).toEqual(["2026-03-29 01:00:00+01"]);
   });
 
+  it("says that one of two months is longer", async () => {
+    const { dialog } = await start();
+    expect(within(dialog).getByText("May 2026 has 1 day more than Jun 2026.")).toBeDefined();
+  });
+
+  it("keeps the column of the rows that are open, also in a browser where a press gives no focus", async () => {
+    let release: (() => void) | undefined;
+    const waits = new Promise<void>((resolve) => { release = resolve; });
+    const file = "POST /api/connections/c1/builder/export";
+    const { sent, dialog } = await start({ more: {
+      [run]: async (body, headers) => {
+        if ((body as Sent).compare?.by.column === "country") {
+          await waits;
+        }
+        return answers(body, headers);
+      },
+      [file]: () => new Response("id\n41\n"),
+    } });
+    const button = await within(dialog).findByRole("button", { name: "700: show the rows of web, Jun 2026" });
+    fireEvent.click(button);
+    const rows = await screen.findByRole("dialog", { name: "The rows behind web, Jun 2026" });
+    release?.();
+    // The other column says more, and would come first now.
+    await waitFor(() => { expect(within(dialog).queryByRole("button", { name: "Stop", hidden: true })).toBeNull(); });
+    fireEvent.click(within(rows).getByRole("button", { name: "Export as CSV" }));
+    await waitFor(() => { expect(sent(file)).toHaveLength(1); });
+    expect((sent(file)[0] as { definition: { columns: object[] } }).definition.columns[2]).toMatchObject({ column: "channel" });
+    fireEvent.click(within(rows).getAllByRole("button", { name: "Close" })[0] ?? rows);
+    expect(within(dialog).getByRole("tab", { selected: true }).textContent).toBe("By channel");
+  });
+
   it("stops, and goes on with the column that somebody chooses", async () => {
     // The connection stays open until the browser closes it, which nothing does here by itself.
     let connection: ReadableStreamDefaultController | undefined;

@@ -133,6 +133,8 @@ export interface Extent {
   firstDays: number;
   /** Whether today is one of these days. */
   withToday?: boolean;
+  /** Of two that are over and compared whole, the one that has more days. */
+  longer?: { start: string; than: string; days: number };
 }
 
 const day = 86_400_000;
@@ -149,13 +151,15 @@ export function extentOf(starts: readonly string[], period: Period, today: strin
   if (future !== undefined) {
     return { open: future.start, hasNotBegun: true, firstDays: 0 };
   }
+  const [longest, shortest] = [...all].sort((a, b) => b.length - a.length);
   const current = all.find(({ last }) => last >= today);
   if (current === undefined) {
-    return { firstDays: 0 };
+    return longest === undefined || shortest === undefined || longest.length === shortest.length ? { firstDays: 0 }
+      : { firstDays: 0, longer: { start: longest.start, than: shortest.start, days: longest.length - shortest.length } };
   }
   const passed = days(current.first, today);
-  if (passed === current.length) {
-    return { open: current.start, firstDays: 0 };
+  if (all.every(({ length }) => length === passed)) {
+    return { open: current.start, firstDays: 0 }; // Its last day, and the other one is as long.
   }
   const firstDays = Math.min(passed, ...all.map(({ length }) => length));
   return { open: current.start, firstDays, withToday: firstDays === passed };

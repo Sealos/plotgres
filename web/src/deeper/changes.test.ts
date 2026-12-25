@@ -73,10 +73,28 @@ describe("the parts of a change", () => {
 
 describe("how much of two periods is compared", () => {
   it.each([
-    [["2026-06-01", "2026-05-01"], "month", "2026-07-01", { firstDays: 0 }],
+    [["2026-08-01", "2026-07-01"], "month", "2026-09-01", { firstDays: 0 }],
     [["2026-06-01 00:00:00+02", "2026-05-01"], "month", "2026-06-17", { open: "2026-06-01 00:00:00+02", firstDays: 17, withToday: true }],
     [["2026-05-01", "2026-06-01"], "month", "2026-06-17", { open: "2026-06-01", firstDays: 17, withToday: true }],
-    [["2026-06-01", "2026-05-01"], "month", "2026-06-30", { open: "2026-06-01", firstDays: 0 }],
+    // The last day of a period, compared with one that is longer, shorter or as long.
+    [["2026-06-01", "2026-05-01"], "month", "2026-06-30", { open: "2026-06-01", firstDays: 30, withToday: true }],
+    [["2026-03-01", "2026-02-01"], "month", "2026-03-31", { open: "2026-03-01", firstDays: 28, withToday: false }],
+    [["2026-08-01", "2026-07-01"], "month", "2026-08-31", { open: "2026-08-01", firstDays: 0 }],
+    [["2026-01-01", "2025-10-01"], "quarter", "2026-03-31", { open: "2026-01-01", firstDays: 90, withToday: true }],
+    [["2026-04-01", "2026-01-01"], "quarter", "2026-06-30", { open: "2026-04-01", firstDays: 90, withToday: false }],
+    [["2024-01-01", "2023-01-01"], "year", "2024-12-31", { open: "2024-01-01", firstDays: 365, withToday: false }],
+    [["2025-01-01", "2024-01-01"], "year", "2025-12-31", { open: "2025-01-01", firstDays: 365, withToday: true }],
+    [["2026-01-01", "2025-01-01"], "year", "2026-12-31", { open: "2026-01-01", firstDays: 0 }],
+    [["2026-06-01", "2026-05-25"], "week", "2026-06-07", { open: "2026-06-01", firstDays: 0 }],
+    [["2026-06-17 09:00:00", "2026-06-17 08:00:00"], "hour", "2026-06-17", { open: "2026-06-17 09:00:00", firstDays: 0 }],
+    // The first day.
+    [["2026-03-01", "2026-02-01"], "month", "2026-03-01", { open: "2026-03-01", firstDays: 1, withToday: true }],
+    [["2026-04-01", "2026-01-01"], "quarter", "2026-04-01", { open: "2026-04-01", firstDays: 1, withToday: true }],
+    [["2024-01-01", "2023-01-01"], "year", "2024-01-01", { open: "2024-01-01", firstDays: 1, withToday: true }],
+    // Both are over, and one is longer.
+    [["2026-03-01", "2026-02-01"], "month", "2026-04-01", { firstDays: 0, longer: { start: "2026-03-01", than: "2026-02-01", days: 3 } }],
+    [["2026-02-01 00:00:00+01", "2026-01-01"], "month", "2026-04-01", { firstDays: 0, longer: { start: "2026-01-01", than: "2026-02-01 00:00:00+01", days: 3 } }],
+    [["2025-01-01", "2024-01-01"], "year", "2026-04-01", { firstDays: 0, longer: { start: "2024-01-01", than: "2025-01-01", days: 1 } }],
     [["2026-06-01", "2025-06-01"], "month", "2026-05-20", { open: "2026-06-01", hasNotBegun: true, firstDays: 0 }],
     // The other month is shorter, and the count is that of both.
     [["2026-03-01", "2026-02-01"], "month", "2026-03-30", { open: "2026-03-01", firstDays: 28, withToday: false }],

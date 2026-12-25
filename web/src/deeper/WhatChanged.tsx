@@ -33,6 +33,8 @@ type Side = "now" | "before";
 type Names = readonly [now: string, before: string];
 
 interface Rows {
+  /** Kept with them, because the columns can change their order below the dialog. */
+  column: number;
   label: string;
   value: string | null;
   start: string;
@@ -70,12 +72,15 @@ function totalText({ now, before, change, ...rest }: Changed, [nowName, beforeNa
 }
 
 /** What makes the comparison less than it seems. */
-function Notes({ asked, compare, extent: { open, hasNotBegun, firstDays, withToday }, isCut, write }: { asked: AskedQuestion; compare: Comparable; extent: Extent; isCut: boolean; write: (start: string) => string }) {
+function Notes({ asked, compare, extent: { open, hasNotBegun, firstDays, withToday, longer }, isCut, write }: { asked: AskedQuestion; compare: Comparable; extent: Extent; isCut: boolean; write: (start: string) => string }) {
   const notes: string[] = [];
   if (open !== undefined) {
     notes.push(`${write(open)} ${hasNotBegun === true ? "has not begun" : "is not over"} yet. ${firstDays > 0
       ? `This compares the ${firstDays === 1 ? "first day" : `first ${String(firstDays)} days`} of both${withToday === true ? ", and today is not over either" : ""}.`
       : "Its numbers can still change."}`);
+  }
+  if (longer !== undefined) {
+    notes.push(`${write(longer.start)} has ${String(longer.days)} ${longer.days === 1 ? "day" : "days"} more than ${write(longer.than)}.`);
   }
   if (isCutByFilter(asked, compare)) {
     notes.push("The question has a filter on these dates. It counts for both periods, so one of them can be there only in part.");
@@ -247,13 +252,21 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   const overTime = compare.over_time;
   const by = selected === undefined ? undefined : columns[selected];
 
-  const showRows = (line: ChangedLine, start: string) => {
-    setRows({ value: line.value, start, label: `${nameOf(line, by?.title ?? "", selectedChange?.type ?? "")}, ${write(start)}` });
+  /** Keeps the column that somebody uses, and the order. Not every browser gives the focus to what is pressed. */
+  const hold = (column: number | undefined) => {
+    if (picked === undefined && column !== undefined) {
+      setOrder(shown);
+      setPicked(column);
+    }
+  };
+  const showRows = (column: number, line: ChangedLine, start: string) => {
+    hold(column);
+    setRows({ column, value: line.value, start, label: `${nameOf(line, titleOf(column), found.get(column)?.type ?? "")}, ${write(start)}` });
   };
   const contentOf = (column: number) => {
     const changed = found.get(column);
     if (changed !== undefined) {
-      return <Parts changed={changed} title={titleOf(column)} names={names} format={format} onRows={(line, side) => { showRows(line, side === "now" ? pressed : from); }} />;
+      return <Parts changed={changed} title={titleOf(column)} names={names} format={format} onRows={(line, side) => { showRows(column, line, side === "now" ? pressed : from); }} />;
     }
     const outcome = outcomes.get(column);
     const again = (label: string) => <Button onClick={() => { add(column, requestWith(from)); }}>{label}</Button>;
@@ -304,7 +317,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         )}
         <Notes asked={asked} compare={compare} extent={extent} isCut={part.result.truncated || part.result.limited === true} write={write} />
         {/* Whoever is in here keeps the order of the columns, also when the last answer comes. */}
-        <div ref={parts} onFocus={() => { if (picked === undefined && selected !== undefined) { setOrder(shown); setPicked(selected); } }}>
+        <div ref={parts} onFocus={() => { hold(selected); }} onPointerDown={() => { hold(selected); }}>
           {selected === undefined ? <p className={styles.note}>No column of these tables is known to have few different values. Choose one above.</p> : (
             <Tabs
               label="Columns"
@@ -326,12 +339,12 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         )}
         <p className="visually-hidden" role="status">{isDone && selectedChange !== undefined ? `Compared by ${titleOf(selected)}. ${whereIsIt(selectedChange, titleOf(selected), format)}` : ""}</p>
       </Dialog>
-      {rows !== undefined && by !== undefined && (
+      {rows !== undefined && (
         <PartContext value={undefined}>
           <RowsBehind
             key={rows.label}
             label={rows.label}
-            asked={{ ...asked, storedAt: undefined, definition: { ...asked.definition, columns: [...asked.definition.columns, newColumn(by.field)] } }}
+            asked={{ ...asked, storedAt: undefined, definition: { ...asked.definition, columns: [...asked.definition.columns, newColumn(columns[rows.column]?.field ?? {})] } }}
             values={valuesThen(asked)}
             groups={[...others, { column: at, values: [rows.start] }, { column: asked.definition.columns.length, ...(rows.value === null ? { empty: true } : { values: [rows.value] }) }]}
             firstDays={extent.firstDays}
