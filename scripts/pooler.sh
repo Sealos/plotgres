@@ -10,7 +10,13 @@ name=$1 network=$2 target=$3 user=$4 port=${5:-}
 
 # The same version and content every time. Docker fetches it once, before the wait below begins.
 image=ghcr.io/cloudnative-pg/pgbouncer:1.26.1@sha256:9f648625e11f67f5171f1edd31648c7d02a1a4a5e1b8adf7d4a9db30dce8c22b
-docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image" >/dev/null
+# The registry sometimes refuses a request because there are too many at that moment.
+pulls=0
+until docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image" >/dev/null; do
+	pulls=$((pulls + 1))
+	[ "$pulls" -lt 4 ] || exit 1
+	sleep $((pulls * 5))
+done
 
 docker rm --force "$name" >/dev/null 2>&1 || true
 # It asks PostgreSQL for the password of each role, so it knows those that the tests make. The pool is small, so that

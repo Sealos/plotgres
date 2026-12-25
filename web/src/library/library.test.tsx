@@ -216,6 +216,7 @@ describe("folders", () => {
     expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: "Move everything in it to Sales" }).checked).toBe(true);
     fireEvent.click(within(dialog).getByRole("radio", { name: /into the archive/ }));
     expect(dialog.textContent).toContain("Their public links stop at once");
+    expect(dialog.textContent).not.toContain("on every chart");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete folder" }));
     await waitFor(() => { expect(requests).toEqual([{ method: "DELETE", path: `/api/folders/${italy}?contents=archive`, body: undefined }]); });
     await waitFor(() => { expect(router.state.location.search).toBe(`?folder=${sales}`); });
@@ -239,7 +240,10 @@ it("does not keep the choice to archive for the next folder", async () => {
   press("Cancel");
   await act(() => router.navigate(`/library?folder=${stock}`));
   await table("Stock");
-  expect((await ask()).getByRole<HTMLInputElement>("radio", { name: /^Move everything/ }).checked).toBe(true);
+  const dialog = await ask();
+  expect(dialog.getByRole<HTMLInputElement>("radio", { name: /^Move everything/ }).checked).toBe(true);
+  // The folder above is the one at the top.
+  expect(dialog.getByText(/The events then stand on every chart\.$/)).toBeDefined();
 });
 
 describe("several items", () => {

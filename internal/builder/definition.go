@@ -347,4 +347,6 @@ type Parameter struct {
 	Type ParameterType `json:"type"`
 	// Multiple is whether it can have several values, for In and NotIn.
 	Multiple bool `json:"multiple,omitempty"`
+	// Values are those of the answer that somebody goes on from. Only Steps and Compare look at them.
+	Values []string `json:"-"`
 }

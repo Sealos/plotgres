@@ -140,6 +140,7 @@ describe("what changed between two periods", () => {
     const [name = ""] = draftNames("u1");
     const draft = readDraft("u1", name) as BuilderDraft;
     expect(draft.definition?.columns.map(({ column, aggregate }) => column + aggregate)).toEqual(["at", "country", "count"]);
+    expect(draft.eventsFrom).toBe("f");
     expect(draft.chart).toMatchObject({ type: "bar", x: "at_month", group: "country", series: [{ column: "count" }] });
   });
 

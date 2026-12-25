@@ -74,7 +74,7 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
         setShown("rows");
         return;
       }
-      const body = { definition: asked.definition, parameters: withoutLists(asked.parameters), behind: { groups }, ...originOf(asked.startsFrom), ...(part.column === undefined ? {} : { measure: part.column }) };
+      const body = { definition: asked.definition, parameters: withoutLists(asked.parameters), values: valuesThen(asked), behind: { groups }, ...originOf(asked.startsFrom), ...(part.column === undefined ? {} : { measure: part.column }) };
       const answer = await api.request<{ steps: readonly NextStep[]; compare?: Comparable }>(`/api/connections/${asked.connectionId}/builder/steps`, { method: "POST", body, signal });
       setSteps(answer.steps);
       setCompare(answer.compare);

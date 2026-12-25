@@ -735,3 +735,52 @@ func TestEventsReadLists(t *testing.T) {
 	// An administrator may open what is private, but not the list.
 	a.admin.send("POST", "/api/event-questions/"+own+"/run", object{}).wantError(http.StatusUnprocessableEntity, "unknown_list")
 }
+
+// Whoever makes a public link reads which pasted lists it shows something of.
+func TestLinksNameTheirPastedLists(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, publicLinksOn)
+	a.createItems()
+	id := a.connection()
+	writer, explorer, viewer := a.person("Writer", server.RoleEditor), a.person("Explorer", server.RoleEditor), a.person("Viewer", server.RoleEditor)
+	a.grant(id, writer, access.SQL)
+	a.grant(id, explorer, access.Explore)
+	a.grant(id, viewer, access.View)
+	writer.paste(id, "vip", "id\n1")
+	goals := writer.paste(id, "goals", "id\n1")
+	writer.paste(id, "unused", "id\n1")
+	source := writer.build(id, inList("vip", "id"))
+	dashboard := a.dashboard(
+		cardFor(writer.send("POST", "/api/questions", questionOn(id, "SELECT * FROM {{list:vip}}, {{list:goals}}")).want(http.StatusCreated).id()),
+		with(cardFor(writer.build(id, object{"source": object{"alias": "chosen", "question_id": source}, "columns": []object{{"aggregate": "count"}}})), "y", 4),
+	)["id"].(string)
+	path := "/api/dashboards/" + dashboard + "/public-tables"
+	shown := func(who *person, path string) string {
+		t.Helper()
+		c := who.send("GET", path, nil).want(http.StatusOK).decode()["connections"].([]any)[0].(object)
+		got := fmt.Sprint(c["pasted"])
+		for _, card := range c["cards"].([]any) {
+			got += fmt.Sprint(" ", card.(object)["pasted"])
+		}
+		return got
+	}
+	_, link := viewer.share(dashboard, object{})
+	const named, unnamed = "[map[name:goals] map[name:vip]] [0 1] [1]", "[map[] map[]] [0 1] [1]"
+	for who, want := range map[*person]string{a.admin: named, writer: named, explorer: named, viewer: unnamed} {
+		if got := shown(who, path); got != want {
+			t.Errorf("%s: %s, want %s", who.email, got, want)
+		}
+	}
+	if got := shown(viewer, "/api/share-links/"+link+"/tables"); got != unnamed {
+		t.Errorf("the link for its maker: %s", got)
+	}
+
+	// Without the list of the team, a private one with its name is on no link, and nobody hears of it, not even its owner.
+	writer.send("DELETE", "/api/lists/"+goals, nil).want(http.StatusNoContent)
+	writer.paste(id, "goals", "id\n666", "private", true)
+	for _, who := range []*person{a.admin, writer, explorer} {
+		if got := shown(who, path); got != "[map[name:vip]] [0] [0]" {
+			t.Errorf("with a private list: %s", got)
+		}
+	}
+}

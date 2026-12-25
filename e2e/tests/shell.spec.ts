@@ -144,3 +144,51 @@ test.describe("on a phone", () => {
     }
   });
 });
+
+for (const role of ["administrator", "editor", "viewer"] as const) {
+  test.describe(`in a low window, as ${role === "viewer" ? "a" : "an"} ${role}`, () => {
+    test.use({ role });
+
+    test("both ends of the bar stay, and every page can be reached", async ({ page }) => {
+      await page.goto("/account");
+      const bar = page.getByRole("navigation", { name: "Main" });
+      const account = page.getByRole("button", { name: /^Account/ });
+      // With and without words beside the icons.
+      for (const width of [1440, 1280]) {
+        for (const height of [360, 520, 600, 640, 720]) {
+          await page.setViewportSize({ width, height });
+          const size = `${String(width)}×${String(height)}`;
+          await expect(account, size).toBeInViewport({ ratio: 1 });
+          await expect(page.getByRole("button", { name: "Go to" }), size).toBeInViewport({ ratio: 1 });
+          // Only the pages scroll, and only if there is no other way.
+          const hidden = await bar.evaluate((list) => list.scrollHeight - list.clientHeight);
+          if (height >= 600) {
+            expect(hidden, size).toBe(0);
+          }
+          const links = bar.getByRole("link");
+          for (const link of [links.last(), links.first()]) {
+            await link.focus();
+            await expect(link, size).toBeInViewport({ ratio: 1 });
+            const [inside, around] = [await link.boundingBox(), await bar.boundingBox()];
+            expect(inside?.y, size).toBeGreaterThanOrEqual(Math.floor(around?.y ?? 0));
+            expect((inside?.y ?? 0) + (inside?.height ?? 0), size).toBeLessThanOrEqual(Math.ceil((around?.y ?? 0) + (around?.height ?? 0)));
+          }
+          // The menu and the hint reach out of the bar.
+          await account.click();
+          await expect(page.getByRole("menuitem", { name: "Sign out" }), size).toBeInViewport({ ratio: 1 });
+          await page.keyboard.press("Escape");
+          const keyboard = page.getByRole("button", { name: "Keyboard" });
+          const [hint, button] = await keyboard.evaluate((element) => [element.querySelector("kbd, span[class*=hint]"), element].map((each) => each?.getBoundingClientRect().right ?? 0));
+          expect(hint, size).toBeGreaterThan(button ?? 0);
+          expect(await keyboard.evaluate((element) => {
+            const clips = [];
+            for (let above = element.parentElement; above !== null && above !== document.body; above = above.parentElement) {
+              clips.push(getComputedStyle(above).overflowX);
+            }
+            return clips.every((value) => value === "visible");
+          }), size).toBe(true);
+        }
+      }
+    });
+  });
+}

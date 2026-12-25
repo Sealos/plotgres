@@ -37,16 +37,31 @@ func scanQuestion(row pgx.CollectableRow) (q eventQuestion, err error) {
 	return q, row.Scan(&q.ID, &q.Question.ID, &q.Question.Name, &q.TimeColumn, &q.NameColumn, &q.FolderID, &q.Author.ID, &q.Author.Name)
 }
 
-func listQuestions(ctx context.Context, tx pgx.Tx, user server.User, folder *string) ([]eventQuestion, error) {
-	levels, err := access.All(ctx, tx, user)
-	if err != nil {
-		return nil, err
-	}
+func listQuestions(ctx context.Context, tx pgx.Tx, user server.User, folder *string, levels access.Levels) ([]eventQuestion, error) {
 	rows, _ := tx.Query(ctx, selectQuestions+listed+" AND "+library.Listed("q", "$1")+" AND q.connection_id = ANY ($3::uuid[]) ORDER BY lower(q.name), e.id",
 		user.ID, folder, levels.Allowing(access.View))
 	found, err := pgx.CollectRows(rows, scanQuestion)
 	if err != nil {
 		return nil, fmt.Errorf("list the questions with events: %w", err)
+	}
+	return found, nil
+}
+
+// archivedQuestion is one whose events are missing until somebody restores it.
+type archivedQuestion struct {
+	// Name is empty for viewers, who do not see the archive.
+	Name string `json:"name,omitempty"`
+}
+
+// listArchived returns the questions that listQuestions leaves out only because they are in the archive.
+func listArchived(ctx context.Context, tx pgx.Tx, user server.User, folder *string, levels access.Levels) ([]archivedQuestion, error) {
+	// One can give events in several folders.
+	rows, _ := tx.Query(ctx, `SELECT CASE WHEN $4 THEN q.name ELSE '' END FROM plotgres.event_questions e JOIN plotgres.questions q ON q.id = e.question_id
+		WHERE `+listed+` AND q.archived_at IS NOT NULL AND (q.folder_id IS NOT NULL OR `+library.OwnerOf("q")+` = $1) AND q.connection_id = ANY ($3::uuid[]) GROUP BY q.id ORDER BY lower(q.name), q.id`,
+		user.ID, folder, levels.Allowing(access.View), user.Role != server.RoleViewer)
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[archivedQuestion])
+	if err != nil {
+		return nil, fmt.Errorf("list the archived questions with events: %w", err)
 	}
 	return found, nil
 }

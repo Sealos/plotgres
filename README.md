@@ -2,13 +2,15 @@
 
 Simply PostgreSQL analytics.
 
-Plotgres is a lightweight, self-hosted business intelligence platform for teams that use PostgreSQL. It runs as one application container and one PostgreSQL database.
+Dashboards, questions and alerts for your PostgreSQL, on your own server. Click a question together or write SQL, draw the answer as a chart, and share it with your team. It runs as one container and one PostgreSQL database.
 
 ![A dashboard in Plotgres with invented data of a shop.](docs/images/dashboard-light.webp)
 
-You build a question from a table, or write it in SQL, draw the answer as a chart, and put it on a dashboard. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard. If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database.
+With a question that you clicked together, press the chart to see the rows behind a value, or [what changed](docs/daily-use.md#what-changed) since last month. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard. If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database.
 
-**Status:** young, with [releases](https://github.com/Sealos/plotgres/releases). [Make backups](docs/installation.md#back-up). The [roadmap](docs/roadmap.md#what-is-missing) says what is missing.
+**Everything is in one edition:** sign-in with OpenID Connect and SAML, row-level security, dashboards in your own site, an audit log and earlier versions. Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-query) for people who write SQL. It is much harder to get around once your database [checks who asks](docs/security.md#let-the-database-check-it).
+
+**Is it for you?** Plotgres reads only PostgreSQL, you run it yourself, and it is young: nobody from outside has audited it. [For whom it is, for whom not, and how it compares](docs/who-it-is-for.md). [Make backups](docs/installation.md#back-up).
 
 - [Try it in your browser](https://sealos.github.io/plotgres/demo/), with the data of an invented shop and nothing to install
 - [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), or on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md)
@@ -20,10 +22,10 @@ You build a question from a table, or write it in SQL, draw the answer as a char
 - [Show each customer their own data](docs/embedding.md) in your site, with signed tokens
 - [Configuration](docs/configuration.md), with email, Slack, Microsoft Teams and [webhooks](docs/webhooks.md), and [sign-in with Google, Microsoft, OpenID Connect or SAML](docs/sign-in.md)
 - [Security](docs/security.md), before you connect a database that matters
-- [Development](docs/development.md), to work on it
+- [Development](docs/development.md), to work on it, and [how to contribute](CONTRIBUTING.md)
 
 The same documentation is on the website: <https://sealos.github.io/plotgres/>.
 
 ## Licence
 
-Plotgres is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE). You can use, copy, modify and share it, including inside a company. You cannot sell it, or sell a product or service whose value comes substantially from it. This summary is not a substitute for the licence text.
+Plotgres is source-available under the [Apache License 2.0 with the Commons Clause](LICENSE). You can use, copy, modify and share it, including inside a company. You cannot sell it, or sell a product or service whose value comes substantially from it. This summary is not a substitute for the licence text. [Some questions, answered plainly](docs/who-it-is-for.md#the-licence-in-plain-words).
