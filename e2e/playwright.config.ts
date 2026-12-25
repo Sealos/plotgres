@@ -28,6 +28,9 @@ export default defineConfig<Options>({
     ...(ci ? {} : { channel: "chrome" }),
     locale: "en-US",
     timezoneId: "UTC",
+    // A menu slides into its place. On a slow computer, Playwright scrolls the page to press an item that still moves,
+    // and the menu closes.
+    contextOptions: { reducedMotion: "reduce" },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
