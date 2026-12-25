@@ -105,13 +105,18 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 func (r *Run) SaveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) error) (retried bool, err error) {
 	err = r.Save(ctx, func(tx pgx.Tx) error {
 		if failure != nil && !failure.Final {
-			if retried, err = r.willRetry(ctx, tx); err != nil || retried {
+			if again, err := r.willRetry(ctx, tx); err != nil {
 				return err
+			} else if again {
+				return errRetried
 			}
 		}
 		return f(tx)
 	})
-	return retried && err == nil, err
+	if errors.Is(err, errRetried) {
+		return true, nil
+	}
+	return false, err
 }
 
 // willRetry reports whether the run gets another attempt if this one fails now, with an error
@@ -136,6 +141,7 @@ var (
 	errLost     = errors.New("the run was taken over, or its schedule was deleted")
 	errOwner    = errors.New("the owner of the schedule is someone else, or may do something else now")
 	errStopping = errors.New("the server is stopping")
+	errRetried  = errors.New("there will be another attempt")
 )
 
 // hold keeps others away from the run until the transaction ends. It returns errLost

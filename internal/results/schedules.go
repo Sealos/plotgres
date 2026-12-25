@@ -321,10 +321,13 @@ func (s *Service) change(ctx context.Context, tx pgx.Tx, id string, user server.
 	return append(changes, audit.Changed("owner", state.Owner.Name, user.Name)), jobs.SetOwner(ctx, tx, id, user.ID)
 }
 
-// checkCount refuses one more schedule for someone who has as many as allowed.
+// checkCount refuses one more schedule for someone who has as many as allowed. The lock
+// makes other requests of this person wait. It is not that of their row, which recheck
+// shares: two requests that both have it could not both get more.
 func (s *Service) checkCount(ctx context.Context, tx pgx.Tx, user server.User) error {
-	if err := jobs.LockCount(ctx, tx, kindName, user.ID); err != nil {
-		return err
+	// Not jobs.LockCount, which has another key than the versions that were released.
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('plotgres schedules of ' || $1::text, 0))", user.ID); err != nil {
+		return fmt.Errorf("lock the schedules of a person: %w", err)
 	}
 	count, err := library.CountSchedules(ctx, tx, user, "plotgres.question_schedules")
 	if err != nil {
