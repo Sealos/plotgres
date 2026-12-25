@@ -281,6 +281,8 @@ type builderInput struct {
 	StartsFrom string `json:"starts_from"`
 	// Behind is the part of the result that the next steps go on from.
 	Behind builder.Part `json:"behind"`
+	// Values are those of the parameters in that result. Those that are missing have their defaults.
+	Values parameters.Values `json:"values"`
 	// Measure is the column that was pressed, or nil for the first one that can be compared.
 	Measure *int `json:"measure"`
 }
@@ -335,6 +337,13 @@ func (s *Service) steps(r *http.Request, connectionID string, in builderInput) (
 	}
 	d := *in.Definition
 	d.Parameters = builderParameters(in.Parameters)
+	for i, p := range in.Parameters {
+		value, given := in.Values[p.Name]
+		if !given {
+			value = p.Default()
+		}
+		d.Parameters[i].Values = value
+	}
 	steps, err := builder.Steps(known, d, in.Behind)
 	if problems := (builder.Errors)(nil); errors.As(err, &problems) {
 		return nil, Problems{problems}.APIError(KindBuilder.Editing())

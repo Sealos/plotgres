@@ -541,6 +541,36 @@ func TestStepsAreFewAndUseful(t *testing.T) {
 	if got := say(byMonth, part); got != "finer day, split size, split paid, split country, only, only" {
 		t.Errorf("steps = %s", got)
 	}
+	// So does one with a single value of several, also if it comes from a parameter. One without a value does nothing.
+	for _, test := range []struct {
+		name    string
+		filter  Filter
+		given   []string
+		any     bool
+		hasSize bool
+	}{
+		{"one of a list", Filter{Operator: In, Operands: []string{"s"}}, nil, false, false},
+		{"two of a list", Filter{Operator: In, Operands: []string{"s", "m"}}, nil, false, true},
+		{"one twice", Filter{Operator: In, Parameter: "p"}, []string{"s", "s"}, false, false},
+		{"two", Filter{Operator: In, Parameter: "p"}, []string{"s", "m"}, false, true},
+		{"none", Filter{Operator: In, Parameter: "p"}, nil, false, true},
+		{"no value", Filter{Operator: IsEmpty}, nil, false, false},
+		{"all but one", Filter{Operator: NotIn, Operands: []string{"s"}}, nil, false, true},
+		{"one, or something else", Filter{Operator: In, Operands: []string{"s"}}, nil, true, true},
+	} {
+		test.filter.Field = field("orders", "size")
+		d := Definition{Source: source, Columns: []Column{group("orders", "channel"), total}, Filters: []Filter{test.filter}, MatchAny: test.any,
+			Parameters: []Parameter{{Name: "p", Type: ParameterText, Multiple: true, Values: test.given}}}
+		if test.any {
+			d.Filters = append(d.Filters, Filter{Field: field("orders", "paid"), Operator: Equals, Operands: []string{"true"}})
+		}
+		if test.filter.Parameter == "" {
+			d.Parameters = nil
+		}
+		if got := say(d, Part{Groups: []PartGroup{{Column: 0, Values: []string{"web"}}}}); strings.Contains(got, "split size") != test.hasSize {
+			t.Errorf("%s: steps = %s", test.name, got)
+		}
+	}
 	// Of a single number, there is nothing to fix.
 	if got := say(Definition{Source: source, Columns: []Column{total}}, Part{}); got != "split size, split state, split paid" {
 		t.Errorf("steps = %s", got)

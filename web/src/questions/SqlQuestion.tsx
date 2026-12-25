@@ -19,7 +19,7 @@ import { resultOf } from "../workspace/execution";
 import type { ResultView } from "../workspace/QuestionWorkspace";
 import { type SqlRequest, SqlWorkspace } from "../workspace/SqlWorkspace";
 import { ChartPane } from "./ChartPane";
-import { declarationsForPast, emptyDraft, toParameters, toSqlDraft, withoutLists } from "./draft";
+import { declarationsForPast, emptyDraft, eventsFolderOf, toParameters, toSqlDraft, withoutLists } from "./draft";
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { MissingValues } from "../editor/MissingValues";
@@ -216,7 +216,7 @@ export function SqlQuestion(props: QuestionEditorProps) {
         keepsChart={(rows) => draft.chart === undefined || hasColumnsOf(rows, draft.chart)}
         table={(rows) => <TablePane result={rows} label={`Result of ${title}`} settings={draft.columns} open={arranging} onChange={(columns) => { change({ columns }); }} />}
         chart={(rows) => (
-          <WithEvents folderId={saved?.folder_id ?? draft.folderId}><ChartPane
+          <WithEvents folderId={eventsFolderOf(draft, saved)}><ChartPane
             result={rows}
             label={title}
             chart={draft.chart}
