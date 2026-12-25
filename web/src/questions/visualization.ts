@@ -136,18 +136,18 @@ export const isWhole = ({ type, x, latitude, longitude, series }: NamedChartSpec
  * The chart after its columns changed. Its axis, its series and the columns that group and
  * compare them belong to columns and not to names, so they get the names that these have then. The name of a column that is gone
  * stays, so that people see what is missing, unless another column has it now. Then nothing
- * is chosen in its place, and the axis is "".
+ * is chosen in its place, and the axis is "". `taken` are names that the result has besides.
  */
-export function followColumns<S extends NamedChartSpec | undefined>(spec: S, before: readonly Column[], after: readonly Column[]): S {
+export function followColumns<S extends NamedChartSpec | undefined>(spec: S, before: readonly Column[], after: readonly Column[], taken: readonly string[] = []): S {
   if (spec === undefined || before === after) {
     return spec;
   }
-  const names = columnNames(after);
+  const names = columnNames(after, taken);
   const places = newPlaces(before, after);
-  const renamed = new Map(columnNames(before).map((name, index) => [name, names[places[index] ?? -1]]));
+  const renamed = new Map(columnNames(before, taken).map((name, index) => [name, names[places[index] ?? -1]]));
   const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
   const { group, compare, latitude, longitude, size, goals, formerly, ...others }: NamedChartSpec = spec;
-  const [chart, map] = [followColumns(formerly?.chart, before, after), followColumns(formerly?.map, before, after)];
+  const [chart, map] = [followColumns(formerly?.chart, before, after, taken), followColumns(formerly?.map, before, after, taken)];
   const named = { group, compare, latitude, longitude, size };
   const ofGoals = goals?.flatMap(({ column }) => (column === undefined ? [] : [column])) ?? [];
   const optional = Object.values(named).filter((name) => name !== undefined);

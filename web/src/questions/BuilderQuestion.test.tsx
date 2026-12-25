@@ -12,6 +12,7 @@ import { serve } from "../test/server";
 import { ToastProvider } from "../ui";
 import { BuilderQuestion } from "./BuilderQuestion";
 import { toBuilderDraft } from "./draft";
+import { plainColumn } from "./tableColumns";
 import type { QuestionEditorProps } from "./useQuestionDraft";
 import { tableVisualization } from "./visualization";
 
@@ -712,6 +713,25 @@ it("groups by the same column after its heading changed", async () => {
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Group by" }).value).toBe("state");
   press("Save");
   await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { group_column: "Status", combine: "sum" } }]); });
+});
+
+it("keeps the settings of a column of a box after its group with the same name became another one", async () => {
+  layout();
+  const boxes = [["median_2", "text"], ["low", "numeric"], ["q1", "numeric"], ["median", "numeric"], ["q3", "numeric"], ["high", "numeric"], ["outliers", "numeric[]"], ["outlier_count", "bigint"], ["value_count", "bigint"]] as const;
+  server.routes[run] = () => ndjson([columnsLine(...boxes.map(([name, type]): [string, string] => [name, type])), ["Rome", "1", "2", "3", "4", "5", "{}", "0", "9"], lastLine]);
+  const question = built({ columns: [{ alias: "orders", column: "city", label: "median" }], box: { alias: "orders", column: "id" } });
+  open({ ...question, visualization: { ...tableVisualization, columns: [{ ...plainColumn("median"), label: "Middle" }] } });
+  await settled();
+  const headers = () => screen.getAllByRole("columnheader").map(({ textContent }) => textContent);
+  await waitFor(() => { expect(headers()[4]).toBe("Middlenumeric"); });
+  server.routes[compile] = never;
+  const group = await screen.findByRole<HTMLSelectElement>("combobox", { name: "A box for each" });
+  const state = await waitFor(() => within(group).getByRole<HTMLOptionElement>("option", { name: "state" }));
+  fireEvent.change(group, { target: { value: state.value } });
+  expect(await screen.findByText("Rows of an earlier query")).toBeDefined();
+  expect(headers().slice(1, 5)).toEqual(["median_2text", "lownumeric", "q1numeric", "Middlenumeric"]);
+  press("Save");
+  await waitFor(() => { expect(server.sent(put)).toMatchObject([{ visualization: { columns: [{ column: "median", label: "Middle" }] } }]); });
 });
 
 const twoSums = { columns: [{ alias: "orders", column: "city" }, { aggregate: "count", label: "A" }, { alias: "orders", column: "id", aggregate: "sum", label: "B" }] } as const;

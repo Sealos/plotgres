@@ -639,11 +639,15 @@ export function guessPair(left: CatalogTable, right: CatalogTable): [left: strin
   return same === undefined ? ["", ""] : [same.name, same.name];
 }
 
+const noNames: readonly string[] = [];
+/** The names that the result has besides those of the columns. A box has some, so a column that is called like one of them gets a number. */
+export const namesBesides = (definition: Pick<Definition, "box"> | undefined): readonly string[] => (definition?.box === undefined ? noNames : boxColumns);
+
 /** The names of the columns of the result. */
 export const resultNames = ({ cohort, box, columns }: Pick<Definition, "cohort" | "box" | "columns">): readonly string[] =>
-  (cohort !== undefined ? cohortColumns : box !== undefined ? [...columnNames(columns, boxColumns), ...boxColumns] : columnNames(columns));
+  (cohort !== undefined ? cohortColumns : [...columnNames(columns, namesBesides({ box })), ...namesBesides({ box })]);
 
-/** What the column is called that names the boxes, if there is one. A box has columns of its own, so another one with such a name gets a number. */
+/** What the column is called that names the boxes, if there is one. */
 export const nameOfBoxes = ({ columns }: Pick<Definition, "columns">): string | undefined => columnNames(columns, boxColumns)[0];
 
 /** Adds a table. A list of rows also gets its columns, except those that repeat the other side. */

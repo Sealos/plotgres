@@ -4,7 +4,7 @@ import type { Parameter, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { BuilderPanel } from "../builder/BuilderPanel";
 import { isSortable } from "../builder/choices";
-import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withLists, withSource } from "../builder/definition";
+import { asAsked, type Column, columnNames, type Definition, filtersAlike, fromSent, isUnfinished, missingIn, namesBesides, parametersOf, placedIn, sortFirst, tablesOf, waitsAgain, withLists, withSource } from "../builder/definition";
 import { SqlPreview } from "../builder/SqlPreview";
 import { UnfinishedFilters } from "../builder/UnfinishedFilters";
 import { useChoices, useCompiled } from "../builder/useBuilder";
@@ -196,12 +196,13 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     // Nothing is in between if the columns are those of the rows again, however that came about.
     setSince({ about, steps: JSON.stringify(shown) === JSON.stringify(columns) ? [columns] : [...before, columns] });
   }
+  const besides = namesBesides(definition);
   const [toShown, toDraft, tableToShown, tableToDraft] = useMemo(() => {
-    const through = <T,>(steps: typeof since.steps, follow: (now: T, before: readonly Column[], after: readonly Column[]) => T) => (chart: T) =>
-      steps.reduce((now, step, index) => follow(now, steps[index - 1] ?? step, step), chart);
+    const through = <T,>(steps: typeof since.steps, follow: (now: T, before: readonly Column[], after: readonly Column[], taken: readonly string[]) => T) => (chart: T) =>
+      steps.reduce((now, step, index) => follow(now, steps[index - 1] ?? step, step, besides), chart);
     const back = since.steps.toReversed();
     return [through<NamedChartSpec | undefined>(back, followColumns), through<NamedChartSpec | undefined>(since.steps, followColumns), through(back, followTable), through(since.steps, followTable)];
-  }, [since]);
+  }, [since, besides]);
   const shownTable = useMemo(() => tableToShown(draft.columns), [tableToShown, draft.columns]);
   const shownChart = useMemo(() => toShown(draft.chart), [toShown, draft.chart]);
   useFittingView(execution, shownChart, view, setView);
