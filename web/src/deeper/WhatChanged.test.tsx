@@ -137,6 +137,23 @@ describe("what changed between two periods", () => {
     expect(sent(run)[2]).toMatchObject({ behind: { first_days: 17 } });
   });
 
+  it("says that a chart was cut at a limit", async () => {
+    const { dialog } = await start({ more: { "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3), columns, ["2026-06-01", "1108"], { ...lastLine, row_count: 1, limited: true }]) } });
+    expect(within(dialog).getByText("The chart was cut at a limit. This compares everything, so the numbers can differ.")).toBeDefined();
+  });
+
+  it("lists the hour before once, also when the clocks change", async () => {
+    const hourly = { ...definition, columns: [{ ...at, time_bucket: "hour" }, { aggregate: "count" }] };
+    const hours = { columns: [{ name: "at_hour", type: "timestamp with time zone", period: "hour" }, { name: "count", type: "bigint" }] };
+    const { menu } = await open({ compare: { ...compare, with: "2026-03-29 02:00:00+02" }, more: {
+      "GET /api/questions/q1": () => Response.json({ ...question, definition: hourly }),
+      "POST /api/dashboards/d1/cards/a/run": () => ndjson([sourceLine(3), hours, ["2026-03-29 03:00:00+02", "1108"], ["2026-03-29 01:00:00+01", "5"], { ...lastLine, row_count: 2 }]),
+    } });
+    fireEvent.click(await within(menu).findByRole("menuitem", { name: "What changed?", hidden: true }));
+    const select = within(await screen.findByRole("dialog", { name: /^What changed in/ })).getByLabelText("Compare with");
+    expect(within(select).getAllByRole("option").map((option) => (option as HTMLOptionElement).value)).toEqual(["2026-03-29 01:00:00+01"]);
+  });
+
   it("stops, and goes on with the column that somebody chooses", async () => {
     // The connection stays open until the browser closes it, which nothing does here by itself.
     let connection: ReadableStreamDefaultController | undefined;

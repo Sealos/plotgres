@@ -24,7 +24,7 @@ The pressed period is compared with **the one right before**, also if the chart 
 
 **All filters count for both periods**, those of the question and those of the dashboard, with the values that they had. A filter on the same date can cut one of the periods: with "the last 30 days", May has only its last days. The page says that such a filter is there. To leave it out would show other numbers than the chart.
 
-**A period that is not over** is marked. Of both, only the days up to today are compared: the first 17 of June with the first 17 of May. Today is in it, and is not over either, which the page says too. Without today, the numbers would not be those of the chart, and there would be nothing to compare on the first day. For a single day or hour, there is only the mark. The server says which day it is in the time zone of the connection. The rows behind a number of the comparison are those of the same days.
+**A period that is not over** is marked. Of both, only the days up to today are compared: the first 17 of June with the first 17 of May. If the other month is shorter, both have as many days as that one: 28 on 30 March, compared with February. Today is in it, and is not over either, which the page says too. Without today, the numbers would not be those of the chart, and there would be nothing to compare on the first day. For a single day or hour, there is only the mark, and also for one that has not begun. The server says which day it is in the time zone of the connection. The rows behind a number of the comparison are those of the same days.
 
 ## The parts
 
@@ -84,4 +84,5 @@ It needs the level `explore`, as the rows behind a value. The columns can be one
 
 - A new kind of calculation that adds up has to be allowed in `Definition.addsUp`.
 - The parts of an answer belong to the moment of its query. While rows are added, two columns can have slightly different totals. Each of them adds up on its own.
+- A question can have a limit for its rows. The comparison has none, so its numbers can be larger than those of a chart that was cut. The page says so.
 - For a chart from a stored result, the comparison has the rows of now, and says so.

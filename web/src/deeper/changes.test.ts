@@ -74,14 +74,18 @@ describe("the parts of a change", () => {
 describe("how much of two periods is compared", () => {
   it.each([
     [["2026-06-01", "2026-05-01"], "month", "2026-07-01", { firstDays: 0 }],
-    [["2026-06-01 00:00:00+02", "2026-05-01"], "month", "2026-06-17", { open: "2026-06-01 00:00:00+02", firstDays: 17 }],
-    [["2026-05-01", "2026-06-01"], "month", "2026-06-17", { open: "2026-06-01", firstDays: 17 }],
+    [["2026-06-01 00:00:00+02", "2026-05-01"], "month", "2026-06-17", { open: "2026-06-01 00:00:00+02", firstDays: 17, withToday: true }],
+    [["2026-05-01", "2026-06-01"], "month", "2026-06-17", { open: "2026-06-01", firstDays: 17, withToday: true }],
     [["2026-06-01", "2026-05-01"], "month", "2026-06-30", { open: "2026-06-01", firstDays: 0 }],
-    [["2026-06-01", "2025-06-01"], "month", "2026-05-20", { open: "2026-06-01", firstDays: 0 }],
-    [["2026-06-01", "2026-05-25"], "week", "2026-06-01", { open: "2026-06-01", firstDays: 1 }],
+    [["2026-06-01", "2025-06-01"], "month", "2026-05-20", { open: "2026-06-01", hasNotBegun: true, firstDays: 0 }],
+    // The other month is shorter, and the count is that of both.
+    [["2026-03-01", "2026-02-01"], "month", "2026-03-30", { open: "2026-03-01", firstDays: 28, withToday: false }],
+    [["2026-03-01", "2026-02-01"], "month", "2026-03-28", { open: "2026-03-01", firstDays: 28, withToday: true }],
+    [["2026-06-01", "2026-07-01"], "month", "2026-06-17", { open: "2026-07-01", hasNotBegun: true, firstDays: 0 }],
+    [["2026-06-01", "2026-05-25"], "week", "2026-06-01", { open: "2026-06-01", firstDays: 1, withToday: true }],
     [["2026-06-17", "2026-06-16"], "day", "2026-06-17", { open: "2026-06-17", firstDays: 0 }],
     [["2026-06-17 09:00:00", "2026-06-17 08:00:00"], "hour", "2026-06-18", { firstDays: 0 }],
-    [["2024-01-01", "2023-01-01"], "year", "2024-12-30", { open: "2024-01-01", firstDays: 365 }],
+    [["2024-01-01", "2023-01-01"], "year", "2024-12-30", { open: "2024-01-01", firstDays: 365, withToday: true }],
   ] as const)("%j by %s on %s", (starts, period, today, want) => {
     expect(extentOf(starts, period, today)).toEqual(want);
   });

@@ -50,10 +50,11 @@ function otherPeriods({ result }: ChartPart, column: number, pressed: string, be
       there.add(start);
     }
   }
-  // Without rows in it, it is not in the chart. The chart also writes the time of a midnight.
-  const first = [...there].find((start) => (isHour ? start === before : start.slice(0, 10) === before)) ?? before;
-  there.add(first);
+  // An hour can be written with another distance from UTC after the clocks changed.
   const at = (start: string) => parseTime(start)?.instant ?? 0;
+  // Without rows in it, it is not in the chart. The chart also writes the time of a midnight.
+  const first = [...there].find((start) => (isHour ? at(start) === at(before) : start.slice(0, 10) === before)) ?? before;
+  there.add(first);
   const all = [...there].sort((a, b) => at(b) - at(a));
   const near = Math.max(0, all.indexOf(first) - mostPeriods / 2);
   return { first, all: all.slice(near, near + mostPeriods) };
@@ -69,15 +70,18 @@ function totalText({ now, before, change, ...rest }: Changed, [nowName, beforeNa
 }
 
 /** What makes the comparison less than it seems. */
-function Notes({ asked, compare, extent: { open, firstDays }, write }: { asked: AskedQuestion; compare: Comparable; extent: Extent; write: (start: string) => string }) {
+function Notes({ asked, compare, extent: { open, hasNotBegun, firstDays, withToday }, isCut, write }: { asked: AskedQuestion; compare: Comparable; extent: Extent; isCut: boolean; write: (start: string) => string }) {
   const notes: string[] = [];
   if (open !== undefined) {
-    notes.push(`${write(open)} is not over yet. ${firstDays > 0
-      ? `This compares the ${firstDays === 1 ? "first day" : `first ${String(firstDays)} days`} of both, and today is not over either.`
+    notes.push(`${write(open)} ${hasNotBegun === true ? "has not begun" : "is not over"} yet. ${firstDays > 0
+      ? `This compares the ${firstDays === 1 ? "first day" : `first ${String(firstDays)} days`} of both${withToday === true ? ", and today is not over either" : ""}.`
       : "Its numbers can still change."}`);
   }
   if (isCutByFilter(asked, compare)) {
     notes.push("The question has a filter on these dates. It counts for both periods, so one of them can be there only in part.");
+  }
+  if (isCut) {
+    notes.push("The chart was cut at a limit. This compares everything, so the numbers can differ.");
   }
   if (asked.storedAt !== undefined) {
     notes.push(`The chart is ${withinSentence(describeAge(asked.storedAt))}. This compares the rows of now, so the numbers can differ.`);
@@ -298,7 +302,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
             <p className={styles.total}>{totalText(selectedChange, names, format)}</p>
           </div>
         )}
-        <Notes asked={asked} compare={compare} extent={extent} write={write} />
+        <Notes asked={asked} compare={compare} extent={extent} isCut={part.result.truncated || part.result.limited === true} write={write} />
         {/* Whoever is in here keeps the order of the columns, also when the last answer comes. */}
         <div ref={parts} onFocus={() => { if (picked === undefined && selected !== undefined) { setOrder(shown); setPicked(selected); } }}>
           {selected === undefined ? <p className={styles.note}>No column of these tables is known to have few different values. Choose one above.</p> : (

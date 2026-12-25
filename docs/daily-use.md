@@ -489,7 +489,7 @@ A number went down. Which part of it did? Press the period in a chart over time,
 - **The parts add up to the whole change.** The eight largest have a line of their own, and the others share one. The last line has all of them together.
 - **Press a number** to see its rows. **Show all periods by country** opens the question over time, split by that column.
 - **It shows where the change is, and not why it happened.** That Italy has fewer orders does not say what happened in Italy.
-- **A period that is not over** is marked. Then only its days up to today are compared, with as many of the other period.
+- **A period that is not over** is marked. Then only its days up to today are compared, with as many of the other period. If that one is shorter, such as February, both have its number of days.
 - **All filters count for both periods.** With a filter on the same date, such as the last 30 days, one of the periods can be there only in part. The page says so.
 
 It is there for counts and sums in questions made without SQL, and needs the access level Explore. Averages, shares, running totals and numbers of different values do not add up: the average of all countries is not the sum of their averages. So they do not have it. Neither does a question that makes a group for each value of a list.

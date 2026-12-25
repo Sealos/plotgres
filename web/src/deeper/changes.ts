@@ -128,25 +128,37 @@ export function whereIsIt({ lines, change, type }: Changed, title: string, forma
 export interface Extent {
   /** The start of a period that is not over, or that has not begun. */
   open?: string;
+  hasNotBegun?: boolean;
   /** How many days of each to compare. Zero is all of them. */
   firstDays: number;
+  /** Whether today is one of these days. */
+  withToday?: boolean;
 }
 
 const day = 86_400_000;
 
-/** How much of two periods can be compared fairly. One that is not over has fewer days. */
+/** How much of two periods can be compared fairly. One that is not over has fewer days, and a month can be shorter than another one. */
 export function extentOf(starts: readonly string[], period: Period, today: string): Extent {
-  let extent: Extent = { firstDays: 0 };
-  for (const start of starts) {
-    // An hour is told by its day, which is enough for a warning.
+  const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / day + 1;
+  // An hour is told by its day, which is enough for a warning.
+  const all = starts.flatMap((start) => {
     const [first, last] = daysFrom(start, period === "hour" ? "day" : period)?.split("..") ?? [];
-    if (first === undefined || last === undefined || last < today) {
-      continue;
-    }
-    const passed = (Date.parse(today) - Date.parse(first)) / day + 1;
-    extent = { open: start, firstDays: last > today && passed > 0 ? passed : extent.firstDays };
+    return first === undefined || last === undefined ? [] : [{ start, first, last, length: days(first, last) }];
+  });
+  const future = all.find(({ first }) => first > today);
+  if (future !== undefined) {
+    return { open: future.start, hasNotBegun: true, firstDays: 0 };
   }
-  return extent;
+  const current = all.find(({ last }) => last >= today);
+  if (current === undefined) {
+    return { firstDays: 0 };
+  }
+  const passed = days(current.first, today);
+  if (passed === current.length) {
+    return { open: current.start, firstDays: 0 };
+  }
+  const firstDays = Math.min(passed, ...all.map(({ length }) => length));
+  return { open: current.start, firstDays, withToday: firstDays === passed };
 }
 
 /** Whether a filter that has a value now is about the dates that form the periods. Then one of them can be there only in part. */
