@@ -2,7 +2,9 @@ package importing
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
+	"strconv"
 
 	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/parameters"
@@ -147,12 +149,45 @@ func (c *mbCard) convertRegions(q *foundQuestion) {
 		q.asTable("It is not known which columns the map shows. It is a table here.", chooseChart)
 		return
 	}
-	if region := s.text("map.region"); region != "world_countries" {
+	region := s.text("map.region")
+	if region == "" {
+		region = c.regionOf(place)
+	}
+	switch region {
+	case "":
+		q.asTable("Its export does not say which regions the map shows. It is a table here.", "If they are countries, choose the map of regions in the question.")
+		return
+	case worldCountries:
+	default:
 		q.asTable(noRegions, chooseChart)
 		return
 	}
 	q.regions(place, value)
 	c.convertNumbers(q, value)
+	if !s.has("map.region") {
+		q.approximate("Its export does not say which regions the map shows. By the column "+strconv.Quote(cut(place, 63))+", they are countries.", "")
+	}
+}
+
+const worldCountries = "world_countries"
+
+var countryName = regexp.MustCompile(`(?i)(^|[_ ])country($|[_ ])`)
+
+// regionOf says of a map without a region what its column has, by what Metabase knows of the column or by its name. Metabase
+// decides in the same way when it draws the map, but does not look at the name.
+func (c *mbCard) regionOf(place string) string {
+	if i := slices.IndexFunc(c.Columns, func(column mbColumn) bool { return column.Name == place }); i >= 0 {
+		switch c.Columns[i].Semantic {
+		case "type/Country":
+			return worldCountries
+		case "type/State":
+			return "us_states"
+		}
+	}
+	if countryName.MatchString(place) {
+		return worldCountries
+	}
+	return ""
 }
 
 const noRegions = "It is a map of states or of other regions, and Plotgres has only countries. It is a table here."
