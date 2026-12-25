@@ -8,7 +8,7 @@ const slugs = (pattern: string) =>
     .sort();
 
 const pages = {
-  use: ["who-it-is-for", "installation", "getting-started", "daily-use", "import", "combine-databases", "sharing", "embedding", "public-api", "webhooks", "kubernetes", "terraform", "configuration", "sign-in", "reverse-proxy", "security"],
+  use: ["who-it-is-for", "installation", "getting-started", "daily-use", "import", "combine-databases", "sharing", "embedding", "files", "public-api", "webhooks", "kubernetes", "terraform", "configuration", "sign-in", "reverse-proxy", "security"],
   contribute: ["development", "benchmarks", "domain-model", "api"],
 };
 
