@@ -1,0 +1,85 @@
+.page {
+  display: grid;
+  gap: var(--space-5);
+  padding-top: var(--space-4);
+}
+
+.intro {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  max-width: 60rem;
+}
+
+.note {
+  display: flex;
+  gap: var(--space-3);
+  max-width: 60rem;
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-warning-soft);
+  overflow-wrap: anywhere;
+}
+
+.note > svg {
+  flex: none;
+  margin-top: 0.2rem;
+  color: var(--color-warning);
+}
+
+.note[data-tone="danger"] {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.note[data-tone="danger"] > svg {
+  color: var(--color-danger);
+}
+
+.note h2,
+.rights h3 {
+  font-size: var(--text-body);
+}
+
+.good {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.good > svg {
+  color: var(--color-success);
+}
+
+.rights {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rights > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.objects {
+  font-size: var(--text-label);
+}
+
+.rights summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.rights details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

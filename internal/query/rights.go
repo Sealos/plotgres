@@ -1,0 +1,312 @@
+package query
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Rights are what the role of a connection may do besides reading, each with the SQL that takes it away. Plotgres never
+// runs that SQL. refusal and warnings in access.go decide whether a connection can be used: this explains it to whoever
+// administers the database, and also finds what is only unusual.
+
+// RightKind is what a right is about.
+type RightKind string
+
+// Kinds.
+const (
+	// RightAttribute is something that a role is, such as SUPERUSER.
+	RightAttribute RightKind = "attribute"
+	// RightMember is membership in a role of PostgreSQL that gives something, such as pg_write_all_data.
+	RightMember RightKind = "member"
+	// RightOwner is for a database, schemas or tables that the role owns, so that it can do everything with them.
+	RightOwner RightKind = "owner"
+	// The others are privileges.
+	RightDatabase RightKind = "database"
+	RightSchema   RightKind = "schema"
+	RightTable    RightKind = "table"
+	RightSequence RightKind = "sequence"
+	// RightFunction is for functions that run with the rights of their owner.
+	RightFunction RightKind = "function"
+	// RightFileFunction is for functions of PostgreSQL that reach the files of the server.
+	RightFileFunction RightKind = "file_function"
+)
+
+// Source is where the role has a right from.
+type Source string
+
+// Sources.
+const (
+	FromItself Source = "itself"
+	FromGroup  Source = "group"
+	FromPublic Source = "public" // every role has it
+)
+
+// Right is something that the role may do, with everything that it may do the same with.
+type Right struct {
+	Kind RightKind
+	// Can are the privileges, the attribute, the role of PostgreSQL, or what it owns: DATABASE, SCHEMA or TABLE.
+	Can []string
+	// Objects are written as in SQL. There are none for an attribute and a membership.
+	Objects []string
+	Source  Source
+	// Group is there with FromGroup. It can be a group of a group.
+	Group string
+	// RunAs is the role that gave it, or that owns the objects. A superuser can run the SQL too.
+	RunAs string
+	// SQL takes it away.
+	SQL string
+}
+
+// RightsReport is what Rights finds.
+type RightsReport struct {
+	Role   string
+	Rights []Right
+	// Cut is whether there are more than were looked at.
+	Cut bool
+	// Refusal is why the connection cannot be used, or nil.
+	Refusal error
+	// Warnings have only those about the data of Plotgres, for which no SQL is enough.
+	Warnings []Warning
+}
+
+// mostRights is how many privileges on objects are looked at.
+const mostRights = 2000
+
+// rightsSQL lists what the role has, one line for each object and place that it comes from. Every condition uses the same
+// roles as the check of a connection. Names that become a part of SQL are quoted here.
+const rightsSQL = reachableRoles + `, grantee (oid, name, source) AS (
+	SELECT oid, rolname, CASE WHEN other THEN 'group' ELSE 'itself' END FROM reachable
+	UNION ALL SELECT 0, '', 'public'
+), relation AS (
+	SELECT c.oid, format('%%I.%%I', n.nspname, c.relname) AS name, c.relowner AS owner, c.relkind = 'S' AS is_sequence,
+		coalesce(c.relacl, acldefault(CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END::"char", c.relowner)) AS acl
+	FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+	WHERE c.relkind IN ('r', 'p', 'v', 'f', 'S') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+), given (kind, object, owner, acl, wanted) AS (
+	SELECT 'database', quote_ident(datname), datdba, coalesce(datacl, acldefault('d', datdba)),
+		CASE WHEN datname = current_database() THEN ARRAY['CREATE', 'TEMPORARY'] ELSE ARRAY['CONNECT'] END
+	FROM pg_database WHERE datallowconn AND NOT datistemplate
+	UNION ALL
+	SELECT 'schema', quote_ident(nspname), nspowner, coalesce(nspacl, acldefault('n', nspowner)), ARRAY['CREATE']
+	FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
+	UNION ALL
+	SELECT CASE WHEN is_sequence THEN 'sequence' ELSE 'table' END, name, owner, acl,
+		CASE WHEN is_sequence THEN ARRAY['USAGE', 'UPDATE'] ELSE ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'] END
+	FROM relation
+	UNION ALL
+	SELECT 'table', r.name, r.owner, a.attacl, ARRAY['INSERT', 'UPDATE', 'REFERENCES']
+	FROM relation r JOIN pg_attribute a ON a.attrelid = r.oid WHERE a.attacl IS NOT NULL AND NOT a.attisdropped
+	UNION ALL
+	SELECT CASE WHEN n.nspname = 'pg_catalog' THEN 'file_function' ELSE 'function' END, p.oid::regprocedure::text, p.proowner,
+		coalesce(p.proacl, acldefault('f', p.proowner)), ARRAY['EXECUTE']
+	FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+	WHERE CASE WHEN n.nspname = 'pg_catalog' THEN p.proname IN ('pg_read_file', 'pg_read_binary_file', 'lo_export', 'pg_file_write', 'pg_file_rename')
+		ELSE p.prosecdef AND p.prorettype NOT IN ('trigger'::regtype, 'event_trigger'::regtype) AND n.nspname <> 'plotgres_identity'
+			AND EXISTS (SELECT FROM reachable r WHERE has_schema_privilege(r.oid, n.oid, 'USAGE')) END
+), found (kind, can, object, source, holder, run_as) AS (
+	SELECT 'attribute', attribute, '', g.source, g.name, ''
+	FROM reachable r JOIN grantee g ON g.oid = r.oid, LATERAL (VALUES
+		('SUPERUSER', r.rolsuper), ('CREATEROLE', r.rolcreaterole), ('REPLICATION', r.rolreplication), ('BYPASSRLS', r.rolbypassrls),
+		('CREATEDB', (SELECT rolcreatedb FROM pg_roles d WHERE d.oid = r.oid))) AS a (attribute, has)
+	WHERE has
+	UNION ALL
+	SELECT 'member', p.rolname, '', g.source, g.name, CASE WHEN m.grantor = 10 THEN '' ELSE pg_get_userbyid(m.grantor) END
+	FROM pg_auth_members m JOIN grantee g ON g.oid = m.member JOIN reachable p ON p.oid = m.roleid
+	WHERE g.name !~ '^pg_' AND p.rolname IN ('pg_write_all_data', 'pg_read_all_data', 'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files',
+		'pg_monitor', 'pg_read_all_stats', 'pg_signal_backend', 'pg_signal_autovacuum_worker', 'pg_maintain', 'pg_checkpoint', 'pg_create_subscription', 'pg_use_reserved_connections')
+	UNION ALL
+	SELECT 'owner', o.what, o.object, g.source, g.name, g.name
+	FROM grantee g JOIN (
+		SELECT 'DATABASE', quote_ident(datname), datdba FROM pg_database
+		UNION ALL SELECT 'SCHEMA', quote_ident(nspname), nspowner FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
+		UNION ALL SELECT 'TABLE', name, owner FROM relation) o (what, object, owner) ON o.owner = g.oid
+	UNION ALL
+	SELECT v.kind, a.privilege_type, v.object, g.source, g.name, pg_get_userbyid(a.grantor)
+	FROM given v, LATERAL aclexplode(v.acl) a JOIN grantee g ON g.oid = a.grantee
+	WHERE a.privilege_type = ANY (v.wanted) AND a.grantee <> v.owner
+)
+SELECT DISTINCT kind, can, object, source, holder, run_as FROM found ORDER BY kind, object, source, holder, run_as, can LIMIT ` // mostRights follows.
+
+// waysSQL says through which memberships of its own the role reaches each group.
+const waysSQL = reachableRoles + `
+SELECT DISTINCT g.rolname, d.rolname, CASE WHEN m.grantor = 10 THEN '' ELSE pg_get_userbyid(m.grantor) END
+FROM session s JOIN pg_auth_members m ON m.member = s.oid JOIN reachable d ON d.oid = m.roleid JOIN reachable g ON g.oid = d.oid OR pg_has_role(d.oid, g.oid, 'MEMBER')
+WHERE NOT s.rolsuper
+ORDER BY 1, 2, 3 LIMIT 500`
+
+// membership is one of the role itself, which leads to a group.
+type membership struct{ role, grantor string }
+
+// rights reads what the role has.
+func (in inspector) rights(ctx context.Context) (role string, rights []Right, cut bool, err error) {
+	privilege := "MEMBER"
+	if in.version >= 160000 {
+		privilege = "SET"
+	}
+	name, err := in.row(ctx, "SELECT session_user::text", 1)
+	if err != nil {
+		return "", nil, false, err
+	}
+	role = name[0]
+	lines, err := ownQuery(ctx, in.pg, fmt.Sprintf(waysSQL, privilege), 3, 500)
+	if err != nil {
+		return "", nil, false, err
+	}
+	ways := map[string][]membership{}
+	for _, line := range lines {
+		ways[line[0]] = append(ways[line[0]], membership{line[1], line[2]})
+	}
+	lines, err = ownQuery(ctx, in.pg, fmt.Sprintf(rightsSQL, privilege)+fmt.Sprint(mostRights+1), 6, mostRights+1)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if cut = len(lines) > mostRights; cut {
+		lines = lines[:mostRights]
+	}
+	// First what may be done with one object, and then the objects for which that is the same.
+	type place struct{ kind, object, source, holder, runAs string }
+	var places []place
+	can := map[place][]string{}
+	for _, line := range lines {
+		at := place{line[0], line[2], line[3], line[4], line[5]}
+		one := []string{"attribute", "member", "owner"}
+		if slices.Contains(one, at.kind) { // Each of these is a right of its own.
+			at.object = line[1] + " " + at.object
+		}
+		if can[at] == nil {
+			places = append(places, at)
+		}
+		can[at] = append(can[at], line[1])
+	}
+	known := map[string]int{}
+	for _, at := range places {
+		_, object, isOne := strings.Cut(at.object, " ")
+		if !slices.Contains([]string{"attribute", "member", "owner"}, at.kind) {
+			object, isOne = at.object, false
+		}
+		right := Right{Kind: RightKind(at.kind), Can: can[at], Source: Source(at.source), RunAs: at.runAs}
+		if right.Source == FromGroup {
+			right.Group = at.holder
+		}
+		key := fmt.Sprintf("%q", []string{at.kind, strings.Join(right.Can, " "), at.source, at.holder, at.runAs})
+		i, isKnown := known[key]
+		if !isKnown {
+			i = len(rights)
+			known[key] = i
+			rights = append(rights, right)
+		}
+		if !isOne || object != "" {
+			rights[i].Objects = append(rights[i].Objects, object)
+		}
+	}
+	for i := range rights {
+		rights[i].SQL = rights[i].takeAway(role, ways[rights[i].Group], in.version >= 160000)
+	}
+	slices.SortStableFunc(rights, func(a, b Right) int { return a.weight() - b.weight() })
+	return role, rights, cut, nil
+}
+
+// weight sorts what is worst first, and what every role has last: it is there unless somebody took it away.
+func (r Right) weight() int {
+	order := []RightKind{RightAttribute, RightMember, RightFileFunction, RightOwner, RightTable, RightSequence, RightSchema, RightFunction, RightDatabase}
+	weight := slices.Index(order, r.Kind)
+	if r.Source == FromPublic {
+		weight += len(order)
+	}
+	return weight
+}
+
+func quoteName(name string) string { return pgx.Identifier{name}.Sanitize() }
+
+func leave(group, member, grantor string, namesGrantor bool) string {
+	sql := "REVOKE " + quoteName(group) + " FROM " + quoteName(member)
+	if namesGrantor && grantor != "" { // Otherwise only what the one who runs it gave would end, from version 16 on.
+		sql += " GRANTED BY " + quoteName(grantor)
+	}
+	return sql + ";"
+}
+
+// takeAway writes the SQL. Its comments have no names: a name can have a line break, which would end the comment.
+func (r Right) takeAway(role string, ways []membership, namesGrantor bool) string {
+	holder := quoteName(role)
+	switch r.Source {
+	case FromGroup:
+		holder = quoteName(r.Group)
+	case FromPublic:
+		holder = "PUBLIC"
+	case FromItself:
+	}
+	var sql string
+	switch objects := strings.Join(r.Objects, ", "); r.Kind {
+	case RightAttribute:
+		sql = "ALTER ROLE " + holder + " NO" + r.Can[0] + ";"
+	case RightMember:
+		member := role
+		if r.Source == FromGroup {
+			member = r.Group
+		}
+		sql = leave(r.Can[0], member, r.RunAs, namesGrantor)
+	case RightOwner:
+		lines := []string{"-- Write the name of another role in the place of new_owner."}
+		for _, object := range r.Objects {
+			lines = append(lines, "ALTER "+r.Can[0]+" "+object+" OWNER TO new_owner;")
+		}
+		sql = strings.Join(lines, "\n")
+	case RightFunction, RightFileFunction:
+		sql = "REVOKE EXECUTE ON ROUTINE " + objects + " FROM " + holder + ";"
+	case RightDatabase, RightSchema, RightTable, RightSequence:
+		sql = "REVOKE " + strings.Join(r.Can, ", ") + " ON " + strings.ToUpper(string(r.Kind)) + " " + objects + " FROM " + holder + ";"
+	}
+	switch r.Source {
+	case FromPublic:
+		return "-- This takes it away from every role. Give it to the roles that need it first, with GRANT.\n" + sql
+	case FromGroup:
+		out := []string{"-- Either take the user out of the group. It then loses everything that the group gives:"}
+		for _, way := range ways {
+			out = append(out, leave(way.role, role, way.grantor, namesGrantor))
+		}
+		return strings.Join(out, "\n") + "\n\n-- Or take the right away from everybody in the group:\n" + sql
+	case FromItself:
+	}
+	return sql
+}
+
+// Rights lists what the role of a connection may do too much. It also works for a connection that is refused, which has the
+// most to say. Nothing but the system catalogs is read, and the session is closed afterwards.
+func (m *Manager) Rights(ctx context.Context, c Connection) (report RightsReport, err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	leave, err := m.enterCheck(ctx, c, cancel)
+	if err != nil {
+		return RightsReport{}, err
+	}
+	defer leave()
+	session, err := m.pools.connectWith(ctx, c, func(ctx context.Context, in inspector) (err error) {
+		if report.Role, report.Rights, report.Cut, err = in.rights(ctx); err != nil {
+			return err
+		}
+		if report.Warnings, err = in.warnings(ctx, c.ExposeUserIdentity); err != nil {
+			return err
+		}
+		report.Warnings = slices.DeleteFunc(report.Warnings, func(w Warning) bool {
+			return w.Code != WarnMetadataFunctions && w.Code != WarnMetadataServer
+		})
+		// The last one, because an error of the server ends the transaction.
+		refusal := in.refusal(ctx, c, m.options.MetadataSystem)
+		if errors.As(refusal, new(*RefusedError)) {
+			report.Refusal = refusal
+			return nil
+		}
+		return refusal
+	})
+	if err != nil {
+		return RightsReport{}, classifySetup(ctx, err)
+	}
+	closeSession(session.pg)
+	return report, nil
+}

@@ -72,6 +72,7 @@ func (s *Service) Routes() []server.Route {
 		{Method: http.MethodPut, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}", Access: server.Administrator, Handler: http.HandlerFunc(s.delete)},
 		{Method: http.MethodPost, Path: "/api/connections/{id}/test", Access: server.Administrator, Handler: http.HandlerFunc(s.testSaved)},
+		{Method: http.MethodGet, Path: "/api/connections/{id}/rights", Access: server.Administrator, Handler: http.HandlerFunc(s.listRights)},
 		{Method: http.MethodGet, Path: "/api/connections/{id}/grants", Access: server.Administrator, Handler: http.HandlerFunc(s.listGrants)},
 		{Method: http.MethodPut, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.setGrant)},
 		{Method: http.MethodDelete, Path: "/api/connections/{id}/grants/{user_id}", Access: server.Administrator, Handler: http.HandlerFunc(s.deleteGrant)},
