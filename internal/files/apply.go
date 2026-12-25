@@ -59,6 +59,7 @@ type change struct {
 
 	local   string // its identifier here, or empty
 	version int    // the one here before the run
+	before  []byte // the fingerprint of what it was here, for what has no version
 }
 
 func (c *change) note(format string, args ...any) {
@@ -248,6 +249,12 @@ func differing(a, b content) []string {
 	return names
 }
 
+// against notes what a file changes about something that is here.
+func (c *change) against(now, next content) {
+	c.before = hashOf(string(write(now)))
+	c.Fields = differing(now, next)
+}
+
 // remember says in the tables of the import what an item became.
 func (a *applying) remember(ctx context.Context, w *wanted, id string, version *int) error {
 	reference := column(w.kind)
@@ -337,8 +344,8 @@ func (a *applying) archive(ctx context.Context, c *change) error {
 	kind := library.Dashboard
 	if c.Kind == Question {
 		kind = library.Question
-		sql = `SELECT (SELECT count(DISTINCT l.id) FROM plotgres.share_links l JOIN plotgres.cards c ON c.dashboard_id = l.dashboard_id WHERE c.question_id = $1 AND (l.expires_at IS NULL OR l.expires_at > now())),
-			(SELECT count(DISTINCT e.id) FROM plotgres.embeds e JOIN plotgres.cards c ON c.dashboard_id = e.dashboard_id WHERE c.question_id = $1),
+		sql = `SELECT (SELECT count(DISTINCT l.id) FROM plotgres.share_links l JOIN plotgres.cards c ON c.dashboard_id = l.dashboard_id JOIN plotgres.dashboards d ON d.id = l.dashboard_id WHERE c.question_id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > now())),
+			(SELECT count(DISTINCT e.id) FROM plotgres.embeds e JOIN plotgres.cards c ON c.dashboard_id = e.dashboard_id JOIN plotgres.dashboards d ON d.id = e.dashboard_id WHERE c.question_id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL),
 			(SELECT count(DISTINCT d.id) FROM plotgres.cards c JOIN plotgres.dashboards d ON d.id = c.dashboard_id WHERE c.question_id = $1 AND d.folder_id IS NOT NULL AND d.archived_at IS NULL)`
 	}
 	var links, embeds, boards int
@@ -384,7 +391,7 @@ func (a *applying) seal(files []File) {
 	slices.SortFunc(files, func(x, y File) int { return cmp.Compare(x.Path, y.Path) })
 	parts := []any{a.report.Source, a.report.Changes, a.report.Problems, files, a.options, a.parts}
 	for _, c := range a.report.Changes {
-		parts = append(parts, c.version)
+		parts = append(parts, c.version, c.before)
 	}
 	a.report.Plan = hex.EncodeToString(hashOf(parts...))
 }

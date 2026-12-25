@@ -48,6 +48,13 @@ func (s *state) choicesOf(c *parameters.Choices) *parameters.Choices {
 	return &next
 }
 
+// isBroken is whether a link to a dashboard does not work now. It can work again, for example when the dashboard comes back from
+// the archive.
+func isBroken(link *questions.Link) bool {
+	return link != nil && link.Kind == questions.LinkDashboard &&
+		(link.DashboardID == nil || link.DashboardName == nil || slices.ContainsFunc(link.Filters, func(l questions.LinkFilter) bool { return l.Name == "" }))
+}
+
 // questionOf writes a question that comes from questions.OpenWhole.
 func (s *state) questionOf(q questions.Question) *questionFile {
 	f := &questionFile{Kind: Question, ID: s.outsideOf(Question, q.ID), Name: q.Name, Description: q.Description, Folder: s.folderRef(q.FolderID), Tags: q.Tags,
@@ -72,8 +79,8 @@ func (s *state) questionOf(q questions.Question) *questionFile {
 		if link.Kind != questions.LinkDashboard {
 			continue
 		}
-		if link.DashboardID == nil || link.DashboardName == nil || slices.ContainsFunc(link.Filters, func(l questions.LinkFilter) bool { return l.Name == "" }) {
-			f.Visualization.Columns[i].Link = nil // It leads nowhere now.
+		if isBroken(c.Link) {
+			f.Visualization.Columns[i].Link = nil // See applying.keepLinks.
 			continue
 		}
 		id := s.outsideOf(Dashboard, *link.DashboardID)
@@ -146,6 +153,21 @@ func (s *state) groupOf(g groups.Whole) *groupFile {
 
 var notInVariables = regexp.MustCompile(`[^A-Z0-9]+`)
 
+func variableOf(name string) string {
+	return strings.Trim(notInVariables.ReplaceAllString(strings.ToUpper(name), "_"), "_")
+}
+
+// noteSharedNames finds the names of connections that would give the same variable.
+func (s *state) noteSharedNames(all []connections.Whole) {
+	seen := map[string]bool{}
+	s.sharedNames = map[string]bool{}
+	for _, c := range all {
+		name := variableOf(c.Name)
+		s.sharedNames[name] = seen[name]
+		seen[name] = true
+	}
+}
+
 // connectionOf writes a connection. places has those of its secrets that files named. For another secret, it proposes a variable.
 func (s *state) connectionOf(c connections.Whole, places map[string]secretPlace, all []groups.Whole) *connectionFile {
 	gives, people := map[string]access.Level{}, map[string]access.Level{}
@@ -158,9 +180,9 @@ func (s *state) connectionOf(c connections.Whole, places map[string]secretPlace,
 		people[email] = level
 	}
 	f := &connectionFile{Kind: Connection, ID: s.outsideOf(Connection, c.ID), Name: c.Name, Settings: c.Settings, Groups: &gives, People: &people}
-	name := strings.Trim(notInVariables.ReplaceAllString(strings.ToUpper(c.Name), "_"), "_")
-	if name == "" {
-		name = strings.ToUpper(strings.ReplaceAll(c.ID[:8], "-", "_"))
+	name := variableOf(c.Name)
+	if name == "" || s.sharedNames[name] { // Otherwise one password would go to two hosts.
+		name = strings.Trim(name+"_"+strings.ToUpper(c.ID[:8]), "_")
 	}
 	for secret, has := range map[string]bool{"password": c.HasPassword, "client_key": c.HasClientKey, "ssh_key": c.HasSSHKey, "ssh_key_passphrase": places["ssh_key_passphrase"] != secretPlace{}, "identity_key": c.HasIdentityKey} {
 		if !has {
@@ -236,6 +258,7 @@ func export(ctx context.Context, s *state, from source, parts []Kind, onlyManage
 	from.Kind, from.Format = aboutSource, Format
 	all.Files = append(all.Files, Exported{aboutSource, "", File{SourceFile, string(write(from))}})
 	paths, foreign := map[string]bool{SourceFile: true}, 0
+	present, named := map[string]bool{}, map[string][]string{} // Both are for the items of the library.
 	add := func(kind Kind, id string, c content) {
 		k, isOurs := s.known[kind][c.key()]
 		if s.others[kind][id] != "" && !isOurs {
@@ -250,6 +273,10 @@ func export(ctx context.Context, s *state, from source, parts []Kind, onlyManage
 			at = directories[kind] + "/" + notInPaths.ReplaceAllString(strings.ToLower(c.key()), "-") + ".yaml"
 		}
 		paths[at] = true
+		present[string(kind)+" "+c.key()] = true
+		if needs := needsOf(c); len(needs) > 0 {
+			named[fmt.Sprintf("The %s %s", kind, c.title())] = append(named[fmt.Sprintf("The %s %s", kind, c.title())], needs...)
+		}
 		all.Files = append(all.Files, Exported{kind, c.key(), File{at, string(write(c))}})
 	}
 	if isPart(parts, Connection) {
@@ -260,6 +287,11 @@ func export(ctx context.Context, s *state, from source, parts []Kind, onlyManage
 	if isPart(parts, Question) {
 		if err := s.exportLibrary(ctx, add, func(text string) { all.LeftOut = append(all.LeftOut, text) }); err != nil {
 			return all, err
+		}
+	}
+	for _, name := range sortedKeys(named) {
+		if slices.ContainsFunc(named[name], func(ref string) bool { return !present[ref] }) {
+			all.LeftOut = append(all.LeftOut, name+" is in the files, but not everything that it shows or leads to, for example because that is in the archive. So another Plotgres refuses it. Restore that first, or take it out.")
 		}
 	}
 	slices.SortFunc(all.Files, func(a, b Exported) int { return cmp.Compare(a.Path, b.Path) })
@@ -294,6 +326,7 @@ func (s *state) exportAdministration(ctx context.Context, add func(Kind, string,
 	if err != nil {
 		return err
 	}
+	s.noteSharedNames(found)
 	for _, c := range found {
 		add(Connection, c.ID, s.connectionOf(c, places[c.ID], teams))
 	}
@@ -332,6 +365,11 @@ func (s *state) exportLibrary(ctx context.Context, add func(Kind, string, conten
 		if err != nil {
 			return err
 		}
+		for _, column := range q.Visualization.Columns {
+			if isBroken(column.Link) {
+				leaveOut(fmt.Sprintf("The link of the column %s in the question %s, because it does not lead to a dashboard that everybody can open.", column.Column, l.Name))
+			}
+		}
 		add(Question, l.ID, s.questionOf(q))
 	}
 	boards, err := dashboards.OfUser(ctx, s.tx, s.user)
@@ -367,4 +405,45 @@ func (s *state) exportLibrary(ctx context.Context, add func(Kind, string, conten
 		leaveOut(fmt.Sprintf("%d in your personal folder. Move them to a folder of the team first if they belong into the files.", own))
 	}
 	return nil
+}
+
+// needsOf returns the questions and dashboards that a file names.
+func needsOf(c content) []string {
+	needs := []string{}
+	add := func(kind Kind, ref string) {
+		if ref != "" {
+			needs = append(needs, string(kind)+" "+ref)
+		}
+	}
+	list := func(c *parameters.Choices) {
+		if c != nil {
+			add(Question, c.QuestionID)
+		}
+	}
+	switch f := c.(type) {
+	case *questionFile:
+		for _, p := range f.Parameters {
+			list(p.Choices)
+		}
+		if f.Definition != nil {
+			add(Question, f.Definition.Source.QuestionID)
+		}
+		for _, column := range f.Visualization.Columns {
+			if column.Link != nil && column.Link.DashboardID != nil {
+				add(Dashboard, *column.Link.DashboardID)
+			}
+		}
+	case *dashboardFile:
+		for _, filter := range f.Filters {
+			list(filter.Choices)
+		}
+		for _, card := range f.Cards {
+			add(Question, card.Question)
+			if card.Click != nil {
+				add(Question, card.Click.Question)
+				add(Dashboard, card.Click.Dashboard)
+			}
+		}
+	}
+	return needs
 }

@@ -142,6 +142,7 @@ func TestFilesThatAreRefused(t *testing.T) {
 		"twice":            {"kind: folder\nid: a\nid: b\nname: A", "twice"},
 		"two in one":       {"kind: folder\nid: a\nname: A\n---\nkind: folder\n", "only one item"},
 		"an alias":         {"kind: folder\nid: &a b\nname: *a", "anchors"},
+		"a secret like *":  {"kind: connection\nid: a\nname: A\npassword: *correct-horse", "anchors"},
 		"a merge":          {"kind: folder\n<<: {id: a}\nname: A", "name of a field"},
 		"a number":         {"kind: folder\nid: a\nname: 12", "Put it in quotes"},
 		"no id":            {"kind: folder\nname: A", "id has to be a word"},

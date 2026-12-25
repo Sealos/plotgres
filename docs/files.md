@@ -229,7 +229,7 @@ jobs:
 | Export, and `--dry-run` | `library:read` | `admin:read` |
 | Apply | `files:write` | `admin:write` |
 
-- Choose only what you need. Without the two for connections, groups and people, leave those files out, or run the command with `--part library`. `--part administration` is the opposite.
+- Choose only what you need. If the token has no scope for some of the files, nothing is applied. Then run the command with `--part library`, which leaves out connections, groups and people, or with `--part administration`, which has only these.
 - **`files:write` also changes what people outside see**, on a dashboard with a public link or in another site. Other tokens cannot do that. The dry run says it before.
 - Only administrators can make a token with `admin:read` or `admin:write`. It works only for files, and only while its person is an administrator. **Whoever has one with `admin:write` decides who can see which data.** Keep it as you keep a password of an administrator.
 - For questions and dashboards, the token can do what its person can, with the rights of an editor. What is in a personal folder is not in an export, and what is private to others looks as if it did not exist.
@@ -250,7 +250,7 @@ The easiest way to learn a field is to make something in Plotgres and export it.
 
 | | What `plotgres apply` does |
 |---|---|
-| Somebody changed an item in Plotgres | It becomes like the file again. The report says that somebody changed it. The change is in the [history](daily-use.md#earlier-versions) of the question or dashboard |
+| Somebody changed an item in Plotgres | It becomes like the file again. For a question or a dashboard, the report says that somebody changed it, and the change is in the [history](daily-use.md#earlier-versions) |
 | It was deleted in Plotgres | It is made again |
 | It is in the archive, or somebody moved it to their own personal folder | It stays there, and the report says so |
 | The file is gone | The item stays, and the files do not manage it any more. With `--archive-missing`, a question or a dashboard goes to the archive. Nothing else is ever removed |
@@ -270,6 +270,8 @@ In Plotgres, a question, dashboard, connection or group from files says so, with
 - **Files make no administrators, and do not change them.** Do that in Plotgres. A new person with the role administrator in a file becomes an editor.
 - A new person has no password. Make a password link for them under **Users**, unless they sign in with a [provider](sign-in.md).
 - **`members`, `groups` and `people` are complete lists.** Whoever is missing in one loses what it gives, and the report names them. If you leave the field out, nothing about it changes. So you can declare a connection, and still give access to it in Plotgres.
+- **Deactivated accounts do not count in these lists.** What such a person had stays with the account, and works again if you activate it.
+- One run can add databases on about 20 new servers. For more, wait a minute and run it again with the others.
 
 ### Secrets
 

@@ -255,6 +255,8 @@ func writeLine(b *bytes.Buffer, text string) {
 
 const maxDepth = 20
 
+var errAnchor = errors.New("anchors and aliases are not allowed. Write the value again, or put a text that begins with * or & in quotes")
+
 var errSeveral = errors.New("a file has only one item")
 
 // parse reads a file into plain values: maps, lists, texts, numbers and booleans. Anchors are refused, because a small file
@@ -265,6 +267,9 @@ func parse(content []byte) (map[string]any, error) {
 	if err := decoder.Decode(&document); errors.Is(err, io.EOF) {
 		return nil, errors.New("it is empty")
 	} else if err != nil {
+		if strings.Contains(err.Error(), "anchor") { // Its message repeats the name, which can be a secret that begins with *.
+			return nil, errAnchor
+		}
 		return nil, errors.New(strings.TrimPrefix(err.Error(), "yaml: "))
 	}
 	if err := decoder.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
@@ -335,6 +340,22 @@ func valueOf(node *yaml.Node, depth int) (any, error) {
 	case yaml.DocumentNode, yaml.AliasNode:
 	}
 	return nil, wrong("this is not known")
+}
+
+// count returns how many values there are in what parse returns.
+func count(value any) int {
+	n := 1
+	switch v := value.(type) {
+	case map[string]any:
+		for _, item := range v {
+			n += count(item)
+		}
+	case []any:
+		for _, item := range v {
+			n += count(item)
+		}
+	}
+	return n
 }
 
 // read fills target with the fields of a file. A field that does not exist is an error: it would else be a setting that

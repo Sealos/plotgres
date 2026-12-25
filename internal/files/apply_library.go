@@ -115,7 +115,11 @@ func (a *applying) applyFolders(ctx context.Context) error {
 			if parentErr != nil {
 				return "", nil
 			}
-			return library.SameFolder(ctx, a.tx, f.Name, parent)
+			id, err := library.SameFolder(ctx, a.tx, f.Name, parent)
+			if _, wasThere := here[id]; !wasThere {
+				id = "" // Another file has just made it, so saving this one says that the name is taken.
+			}
+			return id, err
 		})
 		if err != nil {
 			return err
@@ -123,7 +127,7 @@ func (a *applying) applyFolders(ctx context.Context) error {
 		if c.local != "" {
 			now := a.folderOf(here[c.local])
 			now.ID = f.ID
-			if c.Fields = differing(now, f); len(c.Fields) > 0 {
+			if c.against(now, f); len(c.Fields) > 0 {
 				c.Action = update
 			}
 		}
@@ -519,8 +523,29 @@ func (a *applying) writeQuestion(ctx context.Context, w *wanted, id string, vers
 		}
 		d.Visualization.Columns[i].Link = &link
 	}
+	if id != "" {
+		if err := a.keepLinks(ctx, id, d.Visualization.Columns); err != nil {
+			return "", 0, false, err
+		}
+	}
 	q, err := a.service.questions.Put(ctx, a.tx, id, version, d)
 	return q.ID, q.Version, isLater, err
+}
+
+// keepLinks leaves the links that do not work now as they are, unless the file has another one: an export cannot have them.
+func (a *applying) keepLinks(ctx context.Context, id string, columns []questions.Column) error {
+	now, err := questions.OpenWhole(ctx, a.tx, a.user, id)
+	if err != nil {
+		return err
+	}
+	for _, before := range now.Visualization.Columns {
+		for i := range columns {
+			if columns[i].Column == before.Column && columns[i].Link == nil && isBroken(before.Link) {
+				columns[i].Link = before.Link
+			}
+		}
+	}
+	return nil
 }
 
 func (a *applying) link(ctx context.Context, link questions.Link) (questions.Link, error) {
@@ -545,14 +570,15 @@ func (a *applying) writeDashboard(ctx context.Context, w *wanted, id string, ver
 		return "", 0, false, err
 	}
 	before := map[string]string{} // the questions of the cards that are there
-	known := map[string]string{}  // the filters here, by their names in the file
+	kept := map[string]dashboards.PlacedCard{}
+	known := map[string]string{} // the filters here, by their names in the file
 	if id != "" {
 		now, err := dashboards.OpenWhole(ctx, a.tx, a.user, id)
 		if err != nil {
 			return "", 0, false, err
 		}
 		for _, c := range now.Cards {
-			before[c.ID] = ""
+			before[c.ID], kept[c.ID] = "", c
 			if c.QuestionID != nil {
 				before[c.ID] = *c.QuestionID
 			}
@@ -575,8 +601,11 @@ func (a *applying) writeDashboard(ctx context.Context, w *wanted, id string, ver
 		// A card keeps its question. With another one, it is another card.
 		if at := a.part("card", f.ID, c.ID); at != "" {
 			if question, ok := before[at]; ok && (cards[i].QuestionID == nil && question == "" || cards[i].QuestionID != nil && question == *cards[i].QuestionID) {
-				cards[i].ID = at
+				cards[i].ID, cards[i].KeepsAll, cards[i].KeepsClick = at, kept[at].KeepsAll, kept[at].KeepsClick && c.Click == nil
 			}
+		}
+		if cards[i].KeepsAll { // Its question is in the archive, so nobody can say what fits to it.
+			continue
 		}
 		if c.Click == nil {
 			continue
@@ -621,6 +650,10 @@ func (a *applying) part(kind, dashboard, ref string) string {
 
 func (a *applying) rememberPart(ctx context.Context, kind, dashboard, ref, id string) error {
 	external := dashboard + "/" + ref
+	// One that got another id in the file is still the same here.
+	if _, err := a.tx.Exec(ctx, "DELETE FROM plotgres.imported_items WHERE source_id = $1 AND kind = $2 AND "+kind+"_id = $3 AND external_id <> $4", a.sourceID, kind, id, external); err != nil {
+		return fmt.Errorf("forget an earlier id of a %s: %w", kind, err)
+	}
 	a.cardsAndFilters[kind+" "+external], a.outsideParts[id] = id, external
 	_, err := a.tx.Exec(ctx, `
 		INSERT INTO plotgres.imported_items (source_id, kind, external_id, `+kind+`_id) VALUES ($1, $2, $3, $4)
@@ -677,7 +710,7 @@ func (a *applying) applyEvents(ctx context.Context) error {
 		}
 		if c.local != "" {
 			now := a.eventOf(here[c.local])
-			if c.Fields = differing(now, f); len(c.Fields) > 0 {
+			if c.against(now, f); len(c.Fields) > 0 {
 				c.Action = update
 			}
 		}

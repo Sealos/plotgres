@@ -39,6 +39,8 @@ type state struct {
 	others map[Kind]map[string]string
 	// cardsAndFilters has the cards and filters by their identifiers in files, and outsideParts the other way round.
 	cardsAndFilters, outsideParts map[string]string
+	// sharedNames are those of variables that would fit several connections.
+	sharedNames map[string]bool
 }
 
 func column(kind Kind) string { return string(kind) + "_id" }
@@ -66,7 +68,7 @@ func readState(ctx context.Context, tx pgx.Tx, user server.User, name string) (*
 		SELECT i.kind, i.external_id, s.instance, s.instance = $2, coalesce(i.folder_id, i.user_id, i.group_id, i.connection_id, i.question_id, i.dashboard_id, i.event_id)::text,
 			i.version, i.content_hash, coalesce(i.path, ''), i.present
 		FROM plotgres.imported_items i JOIN plotgres.import_sources s ON s.id = i.source_id
-		WHERE s.product = $1 AND i.kind NOT IN ('card', 'filter')`, product, name)
+		WHERE s.product = $1 AND i.kind NOT IN ('card', 'filter') ORDER BY i.source_id, i.kind, i.external_id`, product, name)
 	if _, err := pgx.ForEachRow(rows, []any{&kind, &external, &source, &isOurs, &k.id, &k.version, &k.hash, &k.path, &k.present}, func() error {
 		switch {
 		case isOurs:
@@ -85,7 +87,7 @@ func readState(ctx context.Context, tx pgx.Tx, user server.User, name string) (*
 		return s, nil
 	}
 	var id string
-	rows, _ = tx.Query(ctx, "SELECT kind, external_id, coalesce(card_id, filter_id)::text FROM plotgres.imported_items WHERE source_id = $1 AND kind IN ('card', 'filter') AND num_nonnulls(card_id, filter_id) = 1", s.sourceID)
+	rows, _ = tx.Query(ctx, "SELECT kind, external_id, coalesce(card_id, filter_id)::text FROM plotgres.imported_items WHERE source_id = $1 AND kind IN ('card', 'filter') AND num_nonnulls(card_id, filter_id) = 1 ORDER BY external_id", s.sourceID)
 	if _, err := pgx.ForEachRow(rows, []any{&kind, &external, &id}, func() error {
 		s.cardsAndFilters[string(kind)+" "+external], s.outsideParts[id] = id, external
 		return nil

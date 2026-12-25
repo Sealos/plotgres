@@ -293,6 +293,7 @@ test.describe("files", () => {
     await expect(note).toContainText("This group comes from files.");
     await screenshot(page, "files-group");
     await page.goto("/activity");
+    await page.getByRole("tab", { name: "Audit log" }).click();
     await expect(page.getByText("Applied files").first()).toBeVisible();
   });
 });

@@ -63,6 +63,7 @@ func OpenWhole(ctx context.Context, tx pgx.Tx, user server.User, id string) (w W
 					next.Parameters[parameter] = f.Name
 				}
 			}
+			next.KeepsAll = true
 			w.Cards = append(w.Cards, next)
 			continue
 		}
@@ -80,7 +81,7 @@ func OpenWhole(ctx context.Context, tx pgx.Tx, user server.User, id string) (w W
 			case clicked.Works || clicked.Archived || clicked.Kind == clickNone || clicked.Kind == clickRows:
 				next.Click = &clicked
 			default:
-				w.Broken = true
+				w.Broken, next.KeepsClick = true, true
 			}
 		}
 		w.Cards = append(w.Cards, next)

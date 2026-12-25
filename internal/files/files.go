@@ -83,29 +83,28 @@ var (
 	errNothing = errors.New("there are problems")
 )
 
-// partsOf returns the kinds that a request is about, once the token has the scopes for them.
-func partsOf(ctx context.Context, part string, administers, writes bool) ([]Kind, error) {
-	kinds := []Kind{}
-	if part == "" || part == Library {
-		var err error
-		if writes {
-			err = server.RequireScope(ctx, server.ScopeWriteFiles)
-		} else if server.RequireScope(ctx, server.ScopeWriteFiles) != nil {
-			err = server.RequireScope(ctx, server.ScopeReadLibrary)
+// partsOf returns the kinds that a request is about, once the token has the scopes for them. has says which parts there are
+// something for. Without a choice of the person, all of them have to be possible: nothing may be left out without a word.
+func partsOf(ctx context.Context, part string, hasLibrary, administers, writes bool) ([]Kind, error) {
+	if part != "" {
+		if part != Library && part != Administration {
+			return nil, errPart
 		}
-		// Without a choice, a token that is only for the administration is about that.
-		if err != nil && (part != "" || !administers) {
+		hasLibrary, administers = part == Library, part == Administration
+	}
+	kinds := []Kind{}
+	if hasLibrary || !administers {
+		err := server.RequireScope(ctx, server.ScopeWriteFiles)
+		if err != nil && !writes && server.RequireScope(ctx, server.ScopeReadLibrary) == nil {
+			err = nil
+		}
+		if err != nil {
 			return nil, err
 		}
-		if err == nil || part != "" {
-			kinds = append(kinds, Folder, Question, Dashboard, Event)
-		}
+		kinds = append(kinds, Folder, Question, Dashboard, Event)
 	}
-	if part == Administration || part == "" && administers {
+	if administers {
 		kinds = append(kinds, User, Group, Connection)
-	}
-	if part != "" && part != Library && part != Administration {
-		return nil, errPart
 	}
 	return kinds, nil
 }
@@ -154,7 +153,8 @@ func (s *Service) export(w http.ResponseWriter, r *http.Request) {
 			return server.Invalid("invalid_repository", sentence(err))
 		}
 		token := server.CurrentToken(r.Context())
-		parts, err := partsOf(r.Context(), in.Part, token.Has(server.ScopeReadAdministration) || token.Has(server.ScopeWriteAdministration), false)
+		reads, administers := token.Has(server.ScopeReadLibrary) || token.Has(server.ScopeWriteFiles), token.Has(server.ScopeReadAdministration) || token.Has(server.ScopeWriteAdministration)
+		parts, err := partsOf(r.Context(), in.Part, reads, administers, false)
 		if err != nil {
 			return err
 		}
@@ -165,6 +165,9 @@ func (s *Service) export(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			found, err = export(ctx, state, source{Source: in.Source, Repository: in.Repository}, parts, in.OnlyManaged)
+			if in.Part == "" && !isPart(parts, Question) {
+				found.LeftOut = append(found.LeftOut, "Questions, dashboards, folders and events, because the token has no scope for them.")
+			}
 			return err
 		})
 		return err
@@ -202,7 +205,7 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request) {
 			return nil, errMany
 		}
 		files, problems := parseAll(in.Files)
-		parts, err := partsOf(r.Context(), in.Part, files.administers(), in.Plan != "")
+		parts, err := partsOf(r.Context(), in.Part, files.hasLibrary(), files.administers(), in.Plan != "")
 		if err != nil {
 			return nil, err
 		}

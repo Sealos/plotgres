@@ -222,7 +222,16 @@ type wanted struct {
 type set struct {
 	source source
 	items  map[Kind]map[string]*wanted
+	// values is how many there are in all files.
+	values int
 }
+
+const (
+	// maxFile is in bytes, with room for the longest SQL.
+	maxFile = 1 << 20
+	// maxValues keeps the memory small: a value of one letter takes a hundred times as much there.
+	maxValues = 500_000
+)
 
 func (s *set) of(kind Kind) []*wanted {
 	return slices.SortedFunc(maps.Values(s.items[kind]), func(a, b *wanted) int { return cmp.Compare(a.key(), b.key()) })
@@ -230,6 +239,10 @@ func (s *set) of(kind Kind) []*wanted {
 
 func (s *set) administers() bool {
 	return len(s.items[User])+len(s.items[Group])+len(s.items[Connection]) > 0
+}
+
+func (s *set) hasLibrary() bool {
+	return len(s.items[Folder])+len(s.items[Question])+len(s.items[Dashboard])+len(s.items[Event]) > 0
 }
 
 // validID has room for the identifier of a card behind that of its dashboard.
@@ -278,6 +291,9 @@ func (s *set) add(f File) error {
 	if len(f.Path) == 0 || len(f.Path) > 500 || path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path || strings.HasPrefix(f.Path, "../") || strings.ContainsFunc(f.Path, func(c rune) bool { return c < ' ' }) || !utf8.ValidString(f.Path) {
 		return errors.New("the path of the file cannot be used")
 	}
+	if len(f.Content) > maxFile {
+		return errors.New("the file is larger than 1 MB")
+	}
 	if !utf8.ValidString(f.Content) || strings.Contains(f.Content, "\x00") {
 		return errors.New("it is no text in UTF-8")
 	}
@@ -287,6 +303,9 @@ func (s *set) add(f File) error {
 	fields, err := parse([]byte(f.Content))
 	if err != nil {
 		return err
+	}
+	if s.values += count(fields); s.values > maxValues {
+		return errors.New("the files have too many values together. Apply them in several parts")
 	}
 	kind, _ := fields["kind"].(string)
 	w := &wanted{kind: Kind(kind), path: f.Path}

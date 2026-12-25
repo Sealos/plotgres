@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -85,7 +86,7 @@ func (a *applying) applyPeople(ctx context.Context) (map[string]auth.Account, er
 		}
 		if c.Action != create {
 			c.Notes = slices.DeleteFunc(c.Notes, func(string) bool { return c.Problem == "" && a.others[User][now.ID] == "" }) // The email says who it is.
-			c.Fields = differing(&userFile{User, now.Email, now.Name, now.Role}, f)
+			c.against(&userFile{User, now.Email, now.Name, now.Role}, f)
 		}
 		switch {
 		case !exists && f.Role == server.RoleAdministrator:
@@ -161,12 +162,21 @@ func (a *applying) applyGroups(ctx context.Context, people map[string]auth.Accou
 			return err
 		}
 		now := here[c.local]
+		if f.Members != nil {
+			// Whoever has a deactivated account keeps their place. It counts as a member if the file names them.
+			for _, email := range now.Inactive {
+				if slices.Contains(*f.Members, email) {
+					now.Members = append(slices.Clone(now.Members), email)
+				}
+			}
+			slices.Sort(now.Members)
+		}
 		if c.local != "" {
 			current := a.groupOf(now)
 			if f.Members == nil {
 				current.Members = nil
 			}
-			if c.Fields = differing(current, f); len(c.Fields) > 0 {
+			if c.against(current, f); len(c.Fields) > 0 {
 				c.Action = update
 			}
 		}
@@ -182,7 +192,7 @@ func (a *applying) applyGroups(ctx context.Context, people map[string]auth.Accou
 					if err != nil {
 						return err
 					}
-					if !slices.Contains(now.Members, email) && !slices.Contains(now.Inactive, email) {
+					if !slices.Contains(now.Members, email) {
 						added = append(added, userID)
 						c.note("%s joins the group.", email)
 					}
@@ -215,6 +225,7 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 	if err != nil {
 		return err
 	}
+	a.noteSharedNames(all)
 	here := map[string]connections.Whole{}
 	for _, one := range all {
 		here[one.ID] = one
@@ -236,6 +247,14 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 			return err
 		}
 		now := here[c.local]
+		if f.People != nil && c.local != "" {
+			now.Grants = maps.Clone(now.Grants)
+			for email, level := range now.Inactive { // As for the members of a group.
+				if _, isNamed := (*f.People)[email]; isNamed {
+					now.Grants[email] = level
+				}
+			}
+		}
 		if c.local != "" {
 			current := a.connectionOf(now, places[c.local], teams)
 			for name, place := range f.secretsOf() {
@@ -249,7 +268,7 @@ func (a *applying) applyConnections(ctx context.Context, people map[string]auth.
 			if f.People == nil {
 				current.People = nil
 			}
-			c.Fields = differing(current, f)
+			c.against(current, f)
 		}
 		err = a.try(ctx, c, func() error {
 			if prepared.err != nil {
