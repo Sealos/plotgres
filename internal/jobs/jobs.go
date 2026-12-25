@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -178,10 +177,9 @@ const recordTimeout = 10 * time.Second
 
 // Service runs the jobs, and shows them to administrators.
 type Service struct {
-	db     *pgxpool.Pool
-	logger *slog.Logger
-	// checkSession refuses a request whose session ended after it was accepted.
-	checkSession func(pgx.Tx, *http.Request) error
+	db           *pgxpool.Pool
+	logger       *slog.Logger
+	checkSession access.CheckSession
 	kinds        map[string]Kind
 	names        []string
 	// bounded are the kinds that leave workers to the others.
@@ -194,7 +192,7 @@ type Service struct {
 }
 
 // New returns a Service for these kinds of jobs. Every instance can run it.
-func New(db *pgxpool.Pool, logger *slog.Logger, checkSession func(pgx.Tx, *http.Request) error, kinds ...Kind) *Service {
+func New(db *pgxpool.Pool, logger *slog.Logger, checkSession access.CheckSession, kinds ...Kind) *Service {
 	s := &Service{db: db, logger: logger, checkSession: checkSession, kinds: map[string]Kind{}, bounded: map[string]*bound{}, inTurn: []string{}, limits: defaults, ended: make(chan struct{}, 1)}
 	for _, kind := range kinds {
 		s.kinds[kind.Name()] = kind

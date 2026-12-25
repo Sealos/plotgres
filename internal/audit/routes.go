@@ -12,10 +12,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-const pageSize = 50
+var newest = paging.Newest{At: "e.occurred_at", ID: "e.id"}
 
 // Service shows the events.
 type Service struct {
@@ -46,7 +47,7 @@ type eventBody struct {
 	Token *Named `json:"token"`
 }
 
-// filter turns the query of the address into conditions.
+// filter turns the query of the address into conditions, of which there is at least one.
 func filter(r *http.Request) (conditions []string, args []any, err error) {
 	query := r.URL.Query()
 	add := func(condition string, value any) {
@@ -82,16 +83,8 @@ func filter(r *http.Request) (conditions []string, args []any, err error) {
 			add(condition, at)
 		}
 	}
-	if value, last, found := server.ParseCursor(r); found {
-		at, timeErr := time.Parse(time.RFC3339Nano, value)
-		id, idErr := access.ParseID(last)
-		if timeErr != nil || idErr != nil {
-			return nil, nil, server.ErrInvalidCursor
-		}
-		args = append(args, at, id)
-		conditions = append(conditions, fmt.Sprintf("(e.occurred_at, e.id) < ($%d, $%d)", len(args)-1, len(args)))
-	}
-	return conditions, args, nil
+	before, args, err := newest.Before(r, args...)
+	return append(conditions, before), args, err
 }
 
 // list answers with one page, newest first. The parameter before is the
@@ -106,13 +99,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, s.logger, err)
 		return
 	}
-	var next *string // nil on the last page
-	if len(events) > pageSize {
-		events = events[:pageSize]
-		last := events[pageSize-1]
-		cursor := server.Cursor(last.OccurredAt.UTC().Format(time.RFC3339Nano), last.ID)
-		next = &cursor
-	}
+	events, next := paging.Cut(events, func(e eventBody) (time.Time, string) { return e.OccurredAt, e.ID })
 	server.WriteJSON(w, http.StatusOK, struct {
 		Events     []eventBody `json:"events"`
 		NextBefore *string     `json:"next_before"`
@@ -120,7 +107,6 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) find(ctx context.Context, conditions []string, args []any) ([]eventBody, error) {
-	where := strings.Join(append([]string{"true"}, conditions...), " AND ")
 	rows, _ := s.db.Query(ctx, `
 		SELECT e.id, e.occurred_at, e.action, e.actor_id, e.actor_name, e.target_kind, e.target_id, e.target_name,
 			e.connection_id, e.connection_name, host(e.ip_address), e.token_id, e.token_name, c.fields, c.old_values, c.new_values
@@ -129,8 +115,7 @@ func (s *Service) find(ctx context.Context, conditions []string, args []any) ([]
 			SELECT array_agg(field ORDER BY position) AS fields, array_agg(old_value ORDER BY position) AS old_values,
 				array_agg(new_value ORDER BY position) AS new_values
 			FROM plotgres.audit_event_changes WHERE event_id = e.id) c
-		WHERE `+where+`
-		ORDER BY e.occurred_at DESC, e.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+		WHERE `+strings.Join(conditions, " AND ")+newest.Order(), args...)
 	events, err := pgx.CollectRows(rows, scanEvent)
 	if err != nil {
 		return nil, fmt.Errorf("list audit events: %w", err)

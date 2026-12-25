@@ -354,6 +354,38 @@ const ValidSession = "(s.expires_at > now() AND s.last_seen_at > now() - interva
 // a token that token.
 type Recheck func(tx pgx.Tx, r *http.Request) (context.Context, error)
 
+// AsAdministrator runs a change in a transaction, unless the person lost the role or the session after the request was
+// accepted. The context is that of Recheck.
+func (c Recheck) AsAdministrator(r *http.Request, db *pgxpool.Pool, change func(ctx context.Context, tx pgx.Tx) error) error {
+	return store.InTx(r.Context(), db, func(tx pgx.Tx) error {
+		ctx, err := c(tx, r)
+		if err != nil {
+			return err
+		}
+		if err := RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
+			return err
+		}
+		return change(ctx, tx)
+	})
+}
+
+// CheckSession refuses a request whose session ended after it was accepted, in the transaction of its change, which has
+// locked the user.
+type CheckSession func(tx pgx.Tx, r *http.Request) error
+
+// AsAdministrator is Recheck.AsAdministrator for what needs only the session. Whoever lost the role as well hears of that first.
+func (c CheckSession) AsAdministrator(r *http.Request, db *pgxpool.Pool, change func(tx pgx.Tx) error) error {
+	return store.InTx(r.Context(), db, func(tx pgx.Tx) error {
+		if err := RequireAdministrator(r.Context(), tx, server.CurrentUser(r.Context())); err != nil {
+			return err
+		}
+		if err := c(tx, r); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
 // reviewInterval is how long it can take until Recheck.Read notices that the access ended.
 const reviewInterval = time.Second
 

@@ -36,11 +36,11 @@ var (
 type Service struct {
 	db           *pgxpool.Pool
 	logger       *slog.Logger
-	checkSession func(tx pgx.Tx, r *http.Request) error
+	checkSession access.CheckSession
 }
 
 // New returns a Service. checkSession refuses a request whose session ended, in the transaction of its change.
-func New(db *pgxpool.Pool, logger *slog.Logger, checkSession func(tx pgx.Tx, r *http.Request) error) *Service {
+func New(db *pgxpool.Pool, logger *slog.Logger, checkSession access.CheckSession) *Service {
 	return &Service{db: db, logger: logger, checkSession: checkSession}
 }
 
@@ -201,16 +201,7 @@ func (s *Service) listOfUser(w http.ResponseWriter, r *http.Request) {
 
 // change runs f in a transaction, unless the user lost the role or the session after the request was accepted.
 func (s *Service) change(r *http.Request, f func(ctx context.Context, tx pgx.Tx) error) error {
-	ctx := r.Context()
-	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
-		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
-			return err
-		}
-		if err := s.checkSession(tx, r); err != nil {
-			return err
-		}
-		return f(ctx, tx)
-	})
+	err := s.checkSession.AsAdministrator(r, s.db, func(tx pgx.Tx) error { return f(r.Context(), tx) })
 	if known := new(pgconn.PgError); errors.As(err, &known) && known.ConstraintName == "people_groups_name_key" {
 		return errNameTaken
 	}
