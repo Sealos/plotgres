@@ -654,9 +654,9 @@ var lateRequests = map[string]lateRequest{
 	"PATCH /api/v1/dashboards/{id}: its cards": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
 		return request{"/api/v1/dashboards/" + l.dashboard()["id"].(string), object{"version": 1, "add_cards": []object{{"question_id": l.question(l.connection, "SELECT 1")}}}}
 	}},
-	"POST /api/v1/folders":                  {make: func(*lateScene, *person) request { return request{"/api/v1/folders", object{"name": rand.Text()}} }},
-	"POST /api/v1/library/move":             {private: true, make: onItem("/api/v1/library/move", object{"folder_id": library.Top})},
-	"POST /api/files/export": {not: "It changes nothing, and reads everything in one transaction after it checked the person again."},
+	"POST /api/v1/folders":      {make: func(*lateScene, *person) request { return request{"/api/v1/folders", object{"name": rand.Text()}} }},
+	"POST /api/v1/library/move": {private: true, make: onItem("/api/v1/library/move", object{"folder_id": library.Top})},
+	"POST /api/files/export":    {not: "It changes nothing, and reads everything in one transaction after it checked the person again."},
 	"POST /api/files/apply": {make: func(l *lateScene, _ *person) request {
 		files := []object{{"path": "plotgres.yaml", "content": "kind: plotgres\nformat: 1\nsource: files\n"}, {"path": "a.yaml", "content": "kind: folder\nid: a\nname: " + rand.Text() + "\n"}}
 		plan := l.person("Looks", server.RoleEditor).issue("Looks", "files:write").send("POST", "/api/files/apply", object{"files": files}).want(http.StatusOK).decode()["plan"]

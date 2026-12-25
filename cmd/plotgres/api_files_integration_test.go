@@ -382,9 +382,18 @@ func TestTwoSourcesOfFiles(t *testing.T) {
 	put(t, other, "q.yaml", "kind: question\nid: "+question+"\nname: Theirs\nconnection: Shop\nsql: SELECT 1\nvisualization: {type: table}\n")
 	wantLines(t, files.mustFail("apply", other, "-yes"), "The files of words manage it", "--take-over", "Nothing was applied")
 	wantLines(t, files.must("apply", other, "-yes", "-take-over"), `~ question "Theirs"`, "The files of words managed it until now.")
-	// The first ones do not know it any more: a second question would be theirs.
-	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.imported_items WHERE question_id = $1", question); n != 1 {
-		t.Errorf("%d sources have it", n)
+	// The first ones are refused then, and do not make a second question. They cannot archive what is not theirs either.
+	wantLines(t, files.mustFail("apply", directory, "-yes"), "The files of others manage it")
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions"); n != 2 {
+		t.Errorf("there are %d questions", n)
+	}
+	put(t, directory, "board.yaml", "kind: dashboard\nid: board\nname: Board\nfolder: numbers\nfilters:\n  - {name: n, type: integer}\n")
+	if err := os.Remove(filepath.Join(directory, "one.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	files.must("apply", directory, "-yes", "-archive-missing")
+	if n := scan[int](t, a.metadata, "SELECT count(*) FROM plotgres.questions WHERE archived_at IS NOT NULL"); n != 0 {
+		t.Error("files archived what others manage")
 	}
 	again := t.TempDir()
 	files.must("export", again, "-source", "others", "-only-managed")

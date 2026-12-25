@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,6 +41,8 @@ const (
 const (
 	MaxFiles = 5000
 	MaxBytes = 20 << 20
+	// bodyTime is how long the files can take to arrive.
+	bodyTime = time.Minute
 )
 
 // Service exports and applies files.
@@ -75,7 +78,6 @@ func (s *Service) Routes() []server.Route {
 var (
 	errPart    = server.Invalid("invalid_part", "The part has to be library or administration.")
 	errMany    = server.Invalid("too_many_files", fmt.Sprintf("There can be at most %d files.", MaxFiles))
-	errBusy    = &server.APIError{Status: http.StatusConflict, Code: "files_busy", Message: "Other files are being applied. Try again when that is done."}
 	errChanged = &server.APIError{Status: http.StatusConflict, Code: "files_changed",
 		Message: "Something has changed since the dry run, in the files or in Plotgres. Nothing was applied. Run the command again, and look at what it would do now."}
 	errNothing = errors.New("there are problems")
@@ -182,16 +184,19 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request) {
 		Plan string `json:"plan"`
 		options
 	}
+	// Whoever waits has sent nothing yet that takes memory.
 	select {
 	case s.working <- struct{}{}:
 		defer func() { <-s.working }()
-	default:
-		server.WriteFailure(w, r, s.logger, errBusy)
+	case <-r.Context().Done():
 		return
 	}
+	// A body that never ends would keep all others waiting. Test recorders do not support deadlines.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTime))
 	if !server.ReadJSON(w, r, &in) {
 		return
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 	report, err := func() (*Report, error) {
 		if len(in.Files) > MaxFiles {
 			return nil, errMany

@@ -251,9 +251,13 @@ func differing(a, b content) []string {
 // remember says in the tables of the import what an item became.
 func (a *applying) remember(ctx context.Context, w *wanted, id string, version *int) error {
 	reference := column(w.kind)
-	// Another name for it is gone from the files, or belongs to other files that these take over from.
-	_, err := a.tx.Exec(ctx, `DELETE FROM plotgres.imported_items i USING plotgres.import_sources s
-		WHERE s.id = i.source_id AND s.product = $1 AND i.`+reference+` = $2 AND i.kind = $3 AND NOT (i.source_id = $4 AND i.external_id = $5)`, product, id, w.kind, a.sourceID, w.key())
+	// Another name for it is gone from these files.
+	_, err := a.tx.Exec(ctx, "DELETE FROM plotgres.imported_items WHERE source_id = $1 AND kind = $2 AND "+reference+" = $3 AND external_id <> $4", a.sourceID, w.kind, id, w.key())
+	if err == nil && a.others[w.kind][id] != "" {
+		// Other files from which these take it over still know it, so that they are refused, and do not make a second one.
+		_, err = a.tx.Exec(ctx, `UPDATE plotgres.imported_items i SET present = false FROM plotgres.import_sources s
+			WHERE s.id = i.source_id AND s.product = $1 AND i.`+reference+` = $2 AND i.source_id <> $3`, product, id, a.sourceID)
+	}
 	if err != nil {
 		return fmt.Errorf("forget an earlier file: %w", err)
 	}
@@ -297,7 +301,7 @@ func (a *applying) settleMissing(ctx context.Context) error {
 		slices.Sort(missing)
 		for _, key := range missing {
 			k := a.known[kind][key]
-			if k.id == nil || a.taken[string(kind)+" "+*k.id] != nil {
+			if k.id == nil || a.taken[string(kind)+" "+*k.id] != nil || a.others[kind][*k.id] != "" { // Others manage it now.
 				continue
 			}
 			if kind == Question || kind == Dashboard || kind == Event {
