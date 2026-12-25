@@ -118,7 +118,13 @@ func compareAs(columnType string, headings []*heading) comparison {
 			return compareNumbers(*a.value, *b.value)
 		}
 	}
-	return func(a, b *heading) int { return compareNames(*a.value, *b.value) }
+	names := make(map[*heading][]rune, len(headings))
+	for _, h := range headings {
+		if h.value != nil {
+			names[h] = folded(*h.value)
+		}
+	}
+	return func(a, b *heading) int { return compareNames(names[a], names[b]) }
 }
 
 // timeRank places what is no usual year at the ends.
@@ -154,9 +160,8 @@ func compareNumbers(a, b string) int {
 }
 
 // compareNames is close to the order that browsers have for English, with numbers inside of names by their size. Where it
-// differs, for example for signs, only the order of a legend does.
-func compareNames(a, b string) int {
-	left, right := []rune(folded(a)), []rune(folded(b))
+// differs, for example for signs, only the order of a legend does. The names are folded.
+func compareNames(left, right []rune) int {
 	for len(left) > 0 && len(right) > 0 {
 		one, afterOne := leadingNumber(left)
 		other, afterOther := leadingNumber(right)
@@ -176,13 +181,13 @@ func compareNames(a, b string) int {
 }
 
 // folded is a name without accents, in small letters.
-func folded(name string) string {
-	return strings.Map(func(r rune) rune {
+func folded(name string) []rune {
+	return []rune(strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
 		}
 		return unicode.ToLower(r)
-	}, norm.NFD.String(name))
+	}, norm.NFD.String(name)))
 }
 
 // leadingNumber returns the digits at the beginning, without the zeros before them. The digit of a zero alone stays.

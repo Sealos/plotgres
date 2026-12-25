@@ -555,6 +555,10 @@ func (c *collection) omit(card dashboards.ShownCard, why, detail string) {
 
 func (c *collection) include(card dashboards.ShownCard, connectionID string, section delivery.Section, file *delivery.File) {
 	size := sizeOf(section)
+	if c.texts+size > maxTexts && section.Picture != nil { // The numbers matter more.
+		section.Picture = nil
+		size = sizeOf(section)
+	}
 	if c.texts+size > maxTexts {
 		c.omit(card, whyTooLong, whyTooLong)
 		return

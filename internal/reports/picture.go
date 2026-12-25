@@ -168,10 +168,15 @@ func (t *table) drawModel(ctx context.Context, m *model, notes *[]string) (drawn
 	}
 	chart.Left.Least, chart.Left.Most = m.limits(v, fromZero)
 	var left, right []string
+	averaged := 0
 	for _, s := range m.series {
 		drawnAs := pictures.Series{Name: oneLine([]byte(s.label)), Color: s.color, Form: m.form, Stacks: s.stacks, Right: s.right, Values: s.numbers}
 		if s.asLine {
 			drawnAs.Form = pictures.Line
+		}
+		if drawnAs.Form != pictures.Bar && !s.stacks && isDense(s.numbers) {
+			averaged++
+			drawnAs.Values = averages(s.numbers)
 		}
 		if v.ShowLabels && places <= maxLabelled {
 			drawnAs.Labels = make([]string, places)
@@ -199,6 +204,10 @@ func (t *table) drawModel(ctx context.Context, m *model, notes *[]string) (drawn
 	if drawn, err = chart.Draw(ctx); err != nil {
 		return nil, "", err
 	}
+	if averaged > 0 {
+		which := map[bool]string{true: "the line shows", false: "some lines show"}[len(m.series) == 1]
+		*notes = append(*notes, plural(places, "point is", "points are")+" too many to be told apart, so "+which+" averages of neighbours, without single peaks.")
+	}
 	if outside := m.outside(chart.Left.Least, chart.Left.Most); outside > 0 {
 		*notes = append(*notes, plural(outside, "value is", "values are")+" outside the vertical axis, which has fixed ends.")
 	}
@@ -206,6 +215,46 @@ func (t *table) drawModel(ctx context.Context, m *model, notes *[]string) (drawn
 		*notes = append(*notes, "There is no room for every name in the picture.")
 	}
 	return drawn, alt, nil
+}
+
+// manyPoints is how many points a line has at least that can be a solid block, and shownPoints how many a picture can show.
+const manyPoints, shownPoints = 2000, 1000
+
+// isDense reports whether a line goes up and down so often that nothing is left between. A long smooth one does not. It is
+// isDense in web/src/charts/model.ts.
+func isDense(numbers []float64) bool {
+	if len(numbers) <= manyPoints {
+		return false
+	}
+	least, most, way, before := math.Inf(1), math.Inf(-1), 0.0, math.NaN()
+	for _, number := range numbers {
+		if math.IsNaN(number) {
+			continue
+		}
+		if least, most = min(least, number), max(most, number); !math.IsNaN(before) {
+			way += math.Abs(number - before)
+		}
+		before = number
+	}
+	return most > least && way/(most-least) > 500 // How many times it crosses the whole height.
+}
+
+// averages has at each place the average of those around it that share its pixels.
+func averages(numbers []float64) []float64 {
+	around := len(numbers)/shownPoints/2 + 1
+	smooth := make([]float64, len(numbers))
+	for i := range numbers {
+		sum, count := 0.0, 0.0
+		for _, number := range numbers[max(0, i-around):min(len(numbers), i+around+1)] {
+			if !math.IsNaN(number) {
+				sum, count = sum+number, count+1
+			}
+		}
+		if smooth[i] = sum / count; math.IsNaN(numbers[i]) {
+			smooth[i] = numbers[i]
+		}
+	}
+	return smooth
 }
 
 // name has the number of a goal, if it is the same everywhere.
@@ -361,6 +410,23 @@ func (t *table) describe(m *model, names []string) string {
 	for _, g := range m.goals {
 		if g.constant != nil {
 			text += " " + g.name(t.plan.v) + "."
+			continue
+		}
+		least, most := -1, -1
+		for place, number := range g.numbers {
+			if math.IsNaN(number) {
+				continue
+			}
+			if least < 0 || number < g.numbers[least] {
+				least = place
+			}
+			if most < 0 || number > g.numbers[most] {
+				most = place
+			}
+		}
+		if least >= 0 {
+			style := styleOfAxis(t.plan.v, g.RightAxis)
+			text += " " + g.name(t.plan.v) + ": from " + style.write(*g.texts[least]) + " to " + style.write(*g.texts[most]) + "."
 		}
 	}
 	return text

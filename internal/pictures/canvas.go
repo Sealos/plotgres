@@ -194,11 +194,19 @@ func (c *canvas) line(ink image.Image, width float64, points []point, dashes ...
 			if part%2 == 0 {
 				add(between(from, to, done/length), between(from, to, next/length))
 			}
-			if left -= next - done; left <= 0 {
+			// A rest that is too small to change done would keep this going for ever.
+			if left -= next - done; left < 1e-6 {
 				part++
 				left = dashes[part%len(dashes)]
 			}
 			done = next
+		}
+		// A long line that goes up and down has very many dashes. This also ends the work when its time is over.
+		if len(shapes) > 5000 {
+			c.polygons(ink, shapes...)
+			if shapes = shapes[:0]; c.err != nil {
+				return
+			}
 		}
 	}
 	c.polygons(ink, shapes...)

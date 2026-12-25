@@ -60,8 +60,8 @@ type plannedGoal struct {
 	label  string
 }
 
-// planOf finds the columns of a chart. It returns nil if the web app would not draw it either, and also if it draws a column that the
-// table does not show: a picture of a report never has more than its table.
+// planOf finds the columns of a chart. It returns nil if the web app would not draw it either, and also if it draws a column that is hidden
+// in its table. One that the table only has no room for is no secret, and a chart with eight series needs nine.
 func (t *table) planOf() *plan {
 	v := t.question.Visualization
 	kind := v.Type.Kind()
@@ -125,12 +125,12 @@ func hasCohorts(columns []query.Column) bool {
 }
 
 // add keeps a row. It returns false if there is too much for a picture.
-func (p *plan) add(values [][]byte) bool {
+func (p *plan) add(columns []query.Column, values [][]byte) bool {
 	for column, kept := range p.kept {
 		if kept == nil {
 			continue
 		}
-		if len(kept) == maxPoints || len(values[column]) > maxName {
+		if len(kept) == maxPoints || len(values[column]) > maxName || timeline.IsNumeric(columns[column].Type) && len(values[column]) > maxDigits {
 			return false
 		}
 		var text *string
@@ -261,7 +261,7 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	if p.group >= 0 {
 		colors = assignColors(all.names)
 	}
-	gaps, isEmpty := 0, true
+	gaps, without, isEmpty := 0, 0, true
 	for i, s := range all.series {
 		if i < len(colors) {
 			s.color = colors[i]
@@ -280,6 +280,9 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 			case !absent[place] && math.IsNaN(number):
 				gaps++
 			}
+			if absent[place] {
+				without++
+			}
 			s.numbers[place], isEmpty = number, isEmpty && math.IsNaN(number)
 		}
 		s.texts, s.absent = values, absent
@@ -291,6 +294,12 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	if gaps > 0 {
 		m.notes = append(m.notes, plural(gaps, "value is", "values are")+" NULL, not finite or too large, and left out.")
 	}
+	if without > 0 && !m.stacked && m.form != pictures.Bar {
+		m.notes = append(m.notes, plural(without, "gap has", "gaps have")+" no row in the result.")
+	}
+	if p.group < 0 {
+		m.notes = append(m.notes, sharedPlace(m, x)...)
+	}
 	m.goals = p.drawnGoals(rows)
 	for _, g := range m.goals {
 		if missing := len(slices.DeleteFunc(slices.Clone(g.numbers), func(n float64) bool { return !math.IsNaN(n) })); missing > 0 {
@@ -299,6 +308,22 @@ func (p *plan) chart(columns []query.Column, now timeline.Moment) (*model, bool)
 	}
 	m.findPeriod(x, now)
 	return m, true
+}
+
+// sharedPlace says that several rows have the same place although there are no groups: a line then runs up and down between them.
+func sharedPlace(m *model, x query.Column) []string {
+	count := map[string]int{}
+	for _, text := range m.texts {
+		if text != nil {
+			count[*text]++
+		}
+	}
+	for i, text := range m.texts {
+		if text != nil && count[*text] > 1 {
+			return []string{"Several rows have the same " + quoted(x.Heading()) + ": " + plural(count[*text], "row", "rows") + " for " + quoted(m.names[i]) + "."}
+		}
+	}
+	return nil
 }
 
 func quoted(name string) string { return "“" + oneLine([]byte(name)) + "”" }

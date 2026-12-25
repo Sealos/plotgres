@@ -270,6 +270,7 @@ func TestWhatHasNoPicture(t *testing.T) {
 		"a name that is too long":    {drawn(questions.Bar, "city", "orders"), named, textRows([]string{long, "1"}), whole, nil},
 		"a column that is gone":      {drawn(questions.Line, "gone", "orders"), two, many[:3], whole, nil},
 		"letters of another writing": {drawn(questions.Bar, "city", "orders"), named, textRows([]string{"Rome", "2"}, []string{"東京", "1"}), whole, pictures.ErrLetters},
+		"more digits than are read":  {drawn(questions.Bar, "city", "orders"), named, textRows([]string{"Rome", "1." + strings.Repeat("0", maxDigits)}), whole, nil},
 		"a very long number":         {drawn(questions.Bar, "city", "orders"), named, textRows([]string{"Rome", strings.Repeat("9", 100)}), whole, pictures.ErrRoom},
 	} {
 		p, err := chartTable(t, test.v, test.columns, test.rows).picture(t.Context(), "", test.summary)
@@ -421,5 +422,40 @@ func TestAnEmailWithEveryKindOfPicture(t *testing.T) {
 		if err := errors.Join(os.WriteFile(filepath.Join(directory, "email.html"), []byte(page), 0o600), os.WriteFile(filepath.Join(directory, "email.txt"), []byte(text), 0o600)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestWhatIsSaidBelowAPicture(t *testing.T) {
+	two := []query.Column{{Name: "day", Type: "date"}, {Name: "orders", Type: "integer"}}
+	var noisy [][]string
+	for i := range 3000 {
+		noisy = append(noisy, []string{time.Date(2000, 1, 1+i, 0, 0, 0, 0, time.UTC).Format("2006-01-02"), strconv.Itoa(i * 7919 % 100)})
+	}
+	for want, rows := range map[string][][]string{
+		"Several rows have the same “day”: 2 rows for “2026-01-01”.":                                                  {{"2026-01-01", "1"}, {"2026-01-01", "5"}, {"2026-01-02", "2"}},
+		"3,000 points are too many to be told apart, so the line shows averages of neighbours, without single peaks.": noisy,
+	} {
+		if p := pictureOf(t, chartTable(t, drawn(questions.Line, "day", "orders"), two, textRows(rows...))); p == nil || p.Note != want {
+			t.Errorf("%+v, want %s", p, want)
+		}
+	}
+	rows := monthRows()
+	*rows[0][3] = "35" // The groups do not agree on the goal there any more.
+	p := pictureOf(t, chartTable(t, grouped(questions.Line), months, append(rows[:5], rows[6:]...)))
+	if !strings.Contains(p.Note, "1 gap has no row in the result.") || !strings.Contains(p.Note, "“target” has no single number at 1 place.") || !strings.Contains(p.Alt, "target: from 40 to 40.") {
+		t.Errorf("%s\n%s", p.Note, p.Alt)
+	}
+}
+
+// More columns than the table has room for are no secret.
+func TestAChartWithEightSeries(t *testing.T) {
+	v, columns, row := drawn(questions.Bar, "city", "n1"), []query.Column{{Name: "city", Type: "text"}}, []string{"Rome"}
+	v.Series = nil
+	for i := range 8 {
+		name := "n" + strconv.Itoa(i+1)
+		v.Series, columns, row = append(v.Series, questions.Series{Column: name}), append(columns, query.Column{Name: name, Type: "integer"}), append(row, strconv.Itoa(i))
+	}
+	if pictureOf(t, chartTable(t, v, columns, textRows(row))) == nil {
+		t.Error("no picture")
 	}
 }

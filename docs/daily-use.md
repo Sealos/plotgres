@@ -857,7 +857,8 @@ A report sends a dashboard to people regularly, by email, to Slack or Microsoft 
   - the chart uses a column that is hidden in its table
   - a name has letters other than Latin, Greek or Cyrillic ones, or an emoji
   - rows are missing because of a limit of the connection, or there are more than 10,000 rows or 500 places with bars
-  - the pictures before it have 1.5 MB together
+  - a value has more than 2,000 characters, or a number is too long to be written beside its bar
+  - it would have more than 400 KB, or all pictures of the message together more than 1.5 MB
 
   Then a chart with one series has a bar beside each row, or a small line made of characters. Events and [colour themes](#colour-themes) are not in pictures.
 - **CSV files** have all rows, up to 2 MB for each file and 4 MB for all. A file that is cut says so in its last line. They follow the rules of the [export](#export-as-csv).

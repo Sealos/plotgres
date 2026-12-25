@@ -113,7 +113,7 @@ func (t *table) Row(_ context.Context, values [][]byte) error {
 	t.count++
 	t.keep(values)
 	t.follow(values)
-	if t.plan != nil && !t.plan.add(values) {
+	if t.plan != nil && !t.plan.add(t.columns, values) {
 		t.plan = nil
 	}
 	if series, at := t.trendOf(); series >= 0 && t.count <= maxPoints {

@@ -543,8 +543,14 @@ func (d *drawing) drawGoals() {
 		if where == leftOf {
 			left -= width
 		}
-		for _, shift := range []float64{-5, 5 + ascent, -5 - lineHeight, 5 + ascent + lineHeight, -5 - 2*lineHeight, 5 + ascent + 2*lineHeight} {
-			b := box{left - 2, at.y + shift - ascent - 1, left + width + 2, at.y + shift + 3}
+		shifts := []float64{-5, 5 + ascent, -5 - lineHeight, 5 + ascent + lineHeight, -5 - 2*lineHeight, 5 + ascent + 2*lineHeight}
+		for n, shift := range shifts {
+			// Without room anywhere, a name that covers something is better than a line that nobody can explain.
+			if n == 0 && !slices.ContainsFunc(shifts, func(shift float64) bool { return d.isFree(nameBox(left, width, at.y+shift)) }) {
+				d.outlined(d.pen, ink, name, point{at.x, min(max(at.y+shift, d.plot.top+ascent), d.plot.bottom-4)}, where)
+				break
+			}
+			b := nameBox(left, width, at.y+shift)
 			if d.isFree(b) {
 				d.taken = append(d.taken, b)
 				d.outlined(d.pen, ink, name, point{at.x, at.y + shift}, where)
@@ -552,6 +558,11 @@ func (d *drawing) drawGoals() {
 			}
 		}
 	}
+}
+
+// nameBox is the room of a name that stands on a line at this height.
+func nameBox(left, width, y float64) box {
+	return box{left - 2, y - ascent - 1, left + width + 2, y + 3}
 }
 
 // steps goes to the middle between two places, because a goal holds for the whole of each.

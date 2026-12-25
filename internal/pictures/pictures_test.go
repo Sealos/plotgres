@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -244,4 +245,30 @@ func BenchmarkUsual(b *testing.B) {
 		}
 		b.ReportMetric(float64(len(p.PNG)), "bytes")
 	}
+}
+
+// A dash that ends almost where a line bends once kept a loop going for ever, whatever the time for it.
+func TestDashesEnd(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // It has to be the same each time.
+	c := newCanvas(t.Context(), 200, 200)
+	for range 2000 {
+		points := make([]point, 30)
+		for i := range points {
+			points[i] = point{float64(i) * 200 / 29, random.Float64() * 200}
+		}
+		for _, dashes := range [][]float64{{6, 4}, {4, 3}, {2, 4}} {
+			// Outside of the picture, so that only the dashes take time.
+			c.clip = box{1000, 0, 1001, 200}
+			c.line(ink, 1, points, dashes...)
+		}
+	}
+	noisy := lines(8, 10_000, Line, false)
+	for i := range noisy.Series {
+		noisy.Series[i].Right = i > 0
+		for j := range noisy.Series[i].Values {
+			noisy.Series[i].Values[j] = random.Float64()
+		}
+	}
+	noisy.Right = Up{Write: write}
+	drawn(t, "noisy", noisy)
 }

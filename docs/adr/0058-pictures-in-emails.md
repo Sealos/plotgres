@@ -29,8 +29,8 @@ Measured on 25 December 2026, for amd64, without the web app:
 ### What a picture shows
 
 - **The same as the app.** `internal/reports/chart.go` decides it as `prepareChart` does in the web app, with the same colours, order of groups, sums and goals. `web/src/charts/pictureCases.json` has examples that the tests of both check. It is no copy of what ECharts draws: marks of the axes can be at other round numbers.
-- **Never more than the table of the same card.** If a chart uses a column that is hidden in the table, it has no picture. If rows are missing because of a limit of the connection, it has none either. A picture is made of the result that the table is made of, so whoever may not have the one does not get the other.
-- What the app says below a chart stands below the picture, for example that a period is not over yet, or that 8 of 20 groups are shown.
+- **Never what the table of the same card hides.** If a chart uses a column that is hidden in the table, it has no picture. A column that the table only has no room for, because it shows eight, is no secret: a chart with eight series needs nine. If rows are missing because of a limit of the connection, it has none either. A picture is made of the result that the table is made of, so whoever may not have the one does not get the other.
+- What somebody has to know who looks at it stands below the picture, as in the app: for example that a period is not over yet, that 8 of 20 groups are shown, or that a line with thousands of points shows averages.
 - Events are not in it, because they are not in reports.
 - The colours are those of the light theme. [Themes](0047-colour-themes.md) do not change them, as they do not change the rest of an email.
 
@@ -55,8 +55,9 @@ The font is Go Regular by Bigelow & Holmes, with the Latin, Greek and Cyrillic a
 
 ### Limits
 
-- A chart has at most 10,000 rows, 500 places with bars, and 4 MB of values.
+- A chart has at most 10,000 rows, 500 places with bars, and 4 MB of values, each with at most 2,000 bytes, and numbers with at most 1,000 digits.
 - A picture takes at most 10 seconds and has at most 400 KB. All of a message have at most 1.5 MB, in the order of the cards. With files and texts, a message still stays below 10 MB.
+- A chart whose numbers are too long for an axis or beside a bar has no picture.
 - **What goes over a limit has no picture, and the report is sent.** This is also so if drawing fails. The log then says which card it was, without any value.
 
 ## Alternatives
