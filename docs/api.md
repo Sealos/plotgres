@@ -26,6 +26,7 @@ Level is what the user needs on the connection. Without `view` the answer is 404
 | `GET /api/users/{id}/groups` | administrator | |
 | `GET /api/sign-in/settings` | administrator | |
 | `GET /api/users/{id}/identities`, `DELETE /api/users/{id}/identities/{identity_id}` | administrator | |
+| `GET` and `POST /api/account/themes`, `PUT /api/account/themes/chosen`, `PUT` and `DELETE /api/account/themes/{id}` | any, for their own | |
 | `GET` and `POST /api/account/tokens`, `DELETE /api/account/tokens/{id}` | any, for their own | |
 | `GET` and `POST /api/tokens`, `DELETE /api/tokens/{id}`, `GET` and `PUT /api/api-settings` | administrator | |
 | `GET /api/connections`, `GET /api/connections/{id}` | any | `view` |
@@ -127,6 +128,10 @@ A `PUT` replaces the whole resource. Questions and dashboards send back the `ver
 - `last_sign_in_at` is null if no sign-in is recorded. Someone may still have signed in before Plotgres recorded it: the update took over only the sessions that had not ended. Changing one's own password counts, because the session starts anew.
 - `GET /api/users/{id}/connections` lists every connection with its `default_access`, the user's `grant` (null if the default applies) and the resulting `access`. The routes for grants below change it.
 - `PATCH /api/account` changes only the `name`. The email is what people sign in with, and what row-level security sees, so only administrators change it.
+- `GET /api/account` also has the `theme` of the user, and so has the answer to a sign-in: `{"ready": "fjord"}` for one of the [ready themes](daily-use.md#colour-themes), or `{"own": {…}}` with a theme that the user made.
+- `GET /api/account/themes` has the theme in use as `chosen`, the user's own `themes`, and `most`, how many there can be. The routes that change something answer with the same.
+- `POST /api/account/themes` takes a theme [as people share it](daily-use.md#share-a-theme), and uses it from then on. `PUT /api/account/themes/{id}` replaces one. A wrong field is 422 with its name in the code, such as `invalid_accent`, and one that a theme does not have is `unknown_field`. More than 4 KB is 413, and a theme too many 409 `too_many_themes`.
+- `PUT /api/account/themes/chosen` takes `{"ready"}` or `{"id"}`. Deleting the theme in use goes back to `butter`.
 - `PUT /api/account/password` ends all of one's own sessions except the one that asks. That one gets a new cookie, and the old cookie stops working. What it runs, and requests that were accepted before, go on.
 - `DELETE /api/account/sessions` ends all of one's own sessions except the one that asks.
 - A change, also of a connection or a grant, is refused with 401 or 403 if the session, or the role of the administrator, ended while the request was in progress.

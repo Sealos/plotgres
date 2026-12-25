@@ -52,7 +52,7 @@ export function ImportTheme({ onClose, onRead }: { onClose: () => void; onRead: 
           }
         }}
       >
-        <TextField name="file" label="File" optional type="file" accept=".json,application/json" onChange={({ target }) => { void load(target.files?.[0]); }} />
+        <TextField name="file" label="File" optional type="file" data-autofocus accept=".json,application/json" onChange={({ target }) => { void load(target.files?.[0]); }} />
         <TextArea name="document" label="Theme as JSON" code rows={9} spellCheck={false} value={text} onChange={({ target }) => { setText(target.value); }} hint="You see it before it is saved." />
         <div className={styles.actions}>
           <Button type="submit" variant="primary">Look at it</Button>

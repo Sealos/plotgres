@@ -63,6 +63,8 @@
   --color-emphasis: light-dark(#2b2618, #fbe38e);
   /* Beside what is selected, for themes whose accent is only a grey and cannot say it alone. */
   --color-selected-mark: transparent;
+  /* Around what is filled with the accent, for themes whose accent is almost the ground. */
+  --color-accent-outline: transparent;
 
   /* Never without an icon or a text. Warnings are orange, to differ from the accent. */
   --color-success: light-dark(#1d6b38, #74cf93);

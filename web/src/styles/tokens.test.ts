@@ -217,6 +217,14 @@ describe("themes", () => {
     expect(marks({ ...readyThemes.fjord, accent: "#808080" })).toBe(true);
   });
 
+  it("have an outline around what is filled with an accent that is almost the ground", () => {
+    const outlined = (theme: Theme) => (["light", "dark"] as const).filter((mode) => derive(theme, mode)["accent-outline"] !== "transparent");
+    for (const theme of Object.values(readyThemes)) {
+      expect([theme.name, outlined(theme)]).toEqual([theme.name, theme.name === "Ink" ? ["dark"] : []]);
+    }
+    expect(outlined({ ...readyThemes.fjord, accent: "#ffffff" })).toEqual(["light"]);
+  });
+
   it("can be read whatever somebody chooses", () => {
     let state = 184;
     const random = () => { // mulberry32, always from the same start

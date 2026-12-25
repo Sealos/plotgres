@@ -206,9 +206,11 @@ function ThemeCard({ theme, isChosen, pending, onChoose, children }: ThemeCardPr
           <span>{theme.name}</span>
         </span>
       </button>
-      <Menu label={theme.name} trigger={(props) => <IconButton {...props} icon="more" label={`More about ${theme.name}`} className={styles.more} />}>
-        {children}
-      </Menu>
+      <div className={styles.more}>
+        <Menu label={theme.name} trigger={(props) => <IconButton {...props} icon="more" label={`More about ${theme.name}`} />}>
+          {children}
+        </Menu>
+      </div>
     </li>
   );
 }

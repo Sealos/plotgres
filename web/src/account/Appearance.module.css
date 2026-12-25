@@ -115,6 +115,21 @@
   color: var(--color-warning);
 }
 
+/* Above the fields, and in view while they change, if there is room. */
+@media (width < 48rem) {
+  .live {
+    order: -1;
+  }
+
+  @media (height >= 40rem) {
+    .live {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+    }
+  }
+}
+
 @media (width >= 48rem) {
   .editor {
     grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);

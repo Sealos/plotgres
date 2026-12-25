@@ -7,6 +7,7 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | Term | Meaning |
 |---|---|
 | **User** | A person who signs in. Has one role: administrator, editor or viewer. |
+| **Theme** | The colours that a user sees: a ready one, or one of their own, made of three colours. |
 | **Password link** | A secret URL with which a user chooses a password. It works once and expires. An administrator hands it over, or Plotgres sends it. |
 | **Provider** | A service outside of Plotgres that confirms who someone is, such as Google. |
 | **Identity** | What a provider calls a user: its issuer and a subject. With it, the user signs in without a password. |
@@ -96,7 +97,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 
 | Table | Main columns |
 |---|---|
-| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at, groups_confirmed_at |
+| `users` | email (unique, case-insensitive), name, password_hash (null until one is chosen), role, role_by_hand (the one that an administrator gave, while a group decides), role_held (why the role stays although no group gives it any more), group_account (`active` or `ended`, for accounts that exist only because of a group), active, connect_by_email, last_sign_in_at, groups_confirmed_at, ready_theme, own_theme_id (one of the two is in use: ready_theme is the default while own_theme_id is there) |
+| `user_themes` | user_id, name, accent, ground, rail (colours like `#a8d1f7`), high_contrast. The colour themes that a person made, at most 20 |
 | `sessions` | token_hash, user_id, expires_at, last_seen_at, password_only (whether it began with a password and nothing else) |
 | `second_factors` | user_id (at most one for each), id, secret (encrypted), last_period, failures, stopped_until |
 | `recovery_codes` | user_id, code_hash. Deleted when they are used |

@@ -69,7 +69,7 @@ export function ThemeEditor({ draft, onClose, onSaved }: ThemeEditorProps) {
         <Form pending={pending} errors={errors} validate={validate} onSubmit={() => { void save(); }}>
           <FormFields saving={pending}>
             <div className={styles.fields}>
-              <TextField name="name" label="Name" maxLength={maxNameLength * 2} value={values.name} onChange={({ target }) => { change({ name: target.value }); }} />
+              <TextField name="name" label="Name" data-autofocus maxLength={maxNameLength * 2} value={values.name} onChange={({ target }) => { change({ name: target.value }); }} />
               {colors.map(({ name, label, hint }) => (
                 <div key={name} className={styles.color}>
                   <TextField name={name} label={label} hint={hint} code spellCheck={false} autoCapitalize="none" value={values[name]} onChange={({ target }) => { change({ [name]: target.value.trim() }); }} />
@@ -94,7 +94,7 @@ export function ThemeEditor({ draft, onClose, onSaved }: ThemeEditorProps) {
             <Button onClick={onClose}>Cancel</Button>
           </div>
         </Form>
-        <ThemePreview theme={shown} />
+        <div className={styles.live}><ThemePreview theme={shown} /></div>
       </div>
     </Dialog>
   );

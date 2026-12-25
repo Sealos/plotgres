@@ -44,7 +44,7 @@ export type Palette = Record<
   | Neutral
   | "rail" | "rail-hover" | "rail-text" | "on-rail" | "rail-accent" | "on-rail-accent"
   | "accent" | "accent-hover" | "accent-edge" | "accent-line" | "accent-soft" | "on-accent"
-  | "link" | "emphasis" | "selected-mark",
+  | "link" | "emphasis" | "selected-mark" | "accent-outline",
   string
 >;
 
@@ -153,6 +153,8 @@ export function derive(theme: Theme, mode: Mode): Palette {
     ),
     emphasis: dark ? accentEdge : inkOfAccent,
     "selected-mark": isGrey ? accentEdge : "transparent",
+    // Pastel yellow on white has 1.28, which is enough to see a button.
+    "accent-outline": contrast(theme.accent, sheets.surface) < 1.2 ? accentEdge : "transparent",
   };
 }
 
