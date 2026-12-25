@@ -48,10 +48,11 @@ A value goes into the address of the page, like one that somebody typed, and is 
 `POST /api/connections/{id}/builder/run` and `/export` take `behind`: which columns of the definition have which values. The server compiles the definition again, with the columns of its tables in place of the calculations.
 
 - **The condition uses the same expression as the group**: `date_trunc('month', "ordered_at") = $1`, or `… IS NULL`. So it is right for every type that can form a group, also for times with time zones, days on which the clocks change, ranges, arrays and values in JSON. A condition of another shape, such as from the first to the last day, would be nearly always right.
+- **Places of PostGIS never have rows behind them.** The page shows them as GeoJSON in longitude and latitude, rounded and sometimes simplified, which is not what the column has. The builder makes no groups of places, so there is no number that stands for one. In a list, a place has no step “only this value” either, except where there is none. `TestClicksOnPlacesOfPostGIS` keeps it so.
 - For a group of each element of a list, a row counts if its list has the element.
 - The filters of the question stay, with the values that the card had. They are in parentheses if one of them is enough.
 - **It is the group that counts**, also for a running total or a share: these are the rows of July, and not of all months before it.
-- **The history has the query with `{{clicked_1}}` in the place of the value**, because a value that somebody pressed can be a name or an address. The history has no values of parameters either.
+- **The history has the query with `{{clicked_1}}` in the place of the value**, because a value that somebody pressed can be a name or an address. The history has no values of parameters either. **A next step is different**: “Only alice@example.com” makes a question with an ordinary filter, and its SQL in the history has the value. That is the same as setting this filter by hand, and a question that hid its own filter could not be understood.
 - At most 1,000 rows are shown. The table says if there are more, and the file has them all, up to the limits of an export.
 
 **It needs the level `explore`**, as the preview of a table does, whatever the card says. The rows have columns that no question shows, such as the address of a customer. A viewer would see them because of a click that an editor did not think through. Whoever wants to show rows to everybody makes a question that lists them, with the columns that are meant for it, and opens that with the value.
@@ -75,7 +76,7 @@ A list of rows has no groups. There, a cell offers only the rows with the same v
 ## Who may know what
 
 - **Setting a target needs access to it now.** One that is hidden and one that does not exist give the same answer. What a card has already can stay, also if whoever saves the dashboard cannot see it.
-- **A click works for somebody only if they can open the target.** Otherwise the page says nothing of it. Editors of the dashboard learn that there is a target which they cannot see, without its name.
+- **A click works for somebody only if they can open the target.** Otherwise the page says nothing of it. Editors of the dashboard learn that there is a target which they cannot see, without its name. If it is in the archive and they can see it there, they read that and its name. For a question, that needs the level that changes it, as in the list of the archive.
 - **A target has to be open to all who see the dashboard**: it is in a folder of the team, or both are private to the same person. This is the rule for links in tables.
 - **The target checks everything again.** An address with values is no permission.
 

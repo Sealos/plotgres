@@ -296,7 +296,7 @@ To save a dashboard, send all `tabs`. One without an `id`, or whose `id` is gone
 - `values` has at most 20. Each names a `column` of the result, and what gets its value: `filter`, the name of a filter of this dashboard in the same request, for the kind `filter`; `filter_id` for `dashboard`; and `parameter` for `question`. `period` says what a date stands for, `day`, `week`, `month`, `quarter` or `year`, for a filter of the type `period` if the question does not say it.
 - An existing card that leaves `click` out keeps what it has. To take it away, send `{"kind": "steps"}`.
 - What does not fit is 422 `invalid_click`. A target that does not exist and one that the user cannot see give the same answer. It is 409 `private_target` if others can open the dashboard and not the target.
-- In answers, `works` is there if a click does all that its author wanted, and then each value has the `name`, the `type` and `multiple` of what it sets, and `target_name` is the name of the target. With `hidden`, there is a target that the user cannot see. Viewers get only clicks that work for them.
+- In answers, `works` is there if a click does all that its author wanted, and then each value has the `name`, the `type` and `multiple` of what it sets, and `target_name` is the name of the target. With `archived`, the target is in the archive, where the user can see it (`GET /api/library/archive`), and `target_name` is there too. With `hidden`, there is a target that the user cannot see. Viewers get only clicks that work for them.
 - Visitors of public links and of other sites get only `{"values": [{"column", "filter", "period"}]}`, and only if they can change each of these filters.
 
 ### Copies

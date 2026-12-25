@@ -4,7 +4,8 @@ import { type ApiError, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { askOnce, MapBackgroundContext } from "../charts/mapBackground";
 import { type ChartPart, PartContext, type PartHandler } from "../charts/part";
-import { clickedValues } from "../charts/partValues";
+import { clickedValues, labelOfPart } from "../charts/partValues";
+import { saidOfFilter, useFollowingFocus } from "../charts/useFollowingFocus";
 import { CardResult } from "../dashboards/CardResult";
 import cardStyles from "../dashboards/CardFrame.module.css";
 import viewStyles from "../dashboards/DashboardView.module.css";
@@ -175,7 +176,7 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
           data-kind={card.kind}
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
-          <Clickable card={card} filters={filters} values={known} onApply={apply}><Card card={card} state={states.get(card.key)} /></Clickable>
+          <Clickable card={card} state={states.get(card.key)} filters={filters} values={known} onApply={apply}><Card card={card} state={states.get(card.key)} /></Clickable>
         </div>
       ))}
     </div>
@@ -209,14 +210,17 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
 }
 
 /** Lets a click set filters that are on the page. The server sends no other kind to visitors, and checks each value as always. */
-function Clickable({ card: { click }, filters, values, onApply, children }: {
+function Clickable({ card: { click }, state, filters, values, onApply, children }: {
   card: SharedCard;
+  state: CardState | undefined;
   filters: readonly ParameterDeclaration[];
   values: ParameterInput;
   onApply: (values: ParameterInput) => void;
   children: ReactNode;
 }) {
   const [note, setNote] = useState("");
+  const [said, setSaid] = useState("");
+  const { beside, follow } = useFollowingFocus(state?.answer, state?.loading === true);
   const named = click?.values.map(({ column, filter: name, period }) => {
     const filter = filters.find((each) => each.name === name);
     return filter === undefined ? undefined : { column, name, type: filter.type, ...(filter.multiple === true ? { multiple: true } : {}), ...(period === undefined ? {} : { period }) };
@@ -229,7 +233,11 @@ function Clickable({ card: { click }, filters, values, onApply, children }: {
       return;
     }
     setNote("");
-    onApply(withClicked(filters, values, found.values).values);
+    follow();
+    const { values: next, did } = withClicked(filters, values, found.values);
+    // Only what they pressed themselves.
+    setSaid(saidOfFilter(did, labelOfPart(part, [])));
+    onApply(next);
   };
   const latest = useRef(choose);
   useLayoutEffect(() => { latest.current = choose; });
@@ -237,6 +245,7 @@ function Clickable({ card: { click }, filters, values, onApply, children }: {
   return (
     <PartContext value={isKnown ? handler : undefined}>
       {children}
+      <span ref={beside} className="visually-hidden" role="status">{said}</span>
       {note !== "" && <p role="status" className={styles.note}>{note}</p>}
     </PartContext>
   );

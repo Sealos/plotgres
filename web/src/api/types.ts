@@ -616,10 +616,12 @@ export interface CardClick {
   dashboard_id?: string;
   question_id?: string;
   values?: readonly ClickValue[];
-  /** There if the target can be opened. */
+  /** There if the target can be opened, or is in the archive. */
   target_name?: string;
   /** Whether there is a target that this person cannot see. */
   hidden?: boolean;
+  /** Whether the target is in the archive, where this person can see it. */
+  archived?: boolean;
   /** Whether it does all that its author wanted. */
   works?: boolean;
 }

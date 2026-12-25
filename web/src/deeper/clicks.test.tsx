@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Card, CardClick, Dashboard, DashboardFilter, DashboardInput, Question } from "../api/types";
 import { type EditedCard, toDashboardInput } from "../dashboards/cards";
-import { withFilterNamed } from "../dashboards/clicks";
+import { noClick, withFilterNamed } from "../dashboards/clicks";
+import { fitAll } from "../dashboards/filters";
 import { tableVisualization } from "../questions/visualization";
 import { routes as pages } from "../routes";
 import { clearDrafts, draftNames, readDraft } from "../session/drafts";
 import type { BuilderDraft } from "../questions/draft";
-import { lastLine, ndjson, sourceLine, testQuestion } from "../test/api";
+import { lastLine, ndjson, sourceLine, testClient, testQuestion } from "../test/api";
 import { type Handler, serve } from "../test/server";
 
 const definition = {
@@ -203,6 +204,49 @@ describe("what an editor chose", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(sent(save)).toHaveLength(1); });
     expect((sent(save)[0] as DashboardInput).cards).toMatchObject([{ id: "a", click: { kind: "filter", values: [{ column: "land", filter: "land" }] } }]);
+  });
+});
+
+describe("a target that is in the archive or gone", () => {
+  const archived: CardClick = { kind: "dashboard", dashboard_id: "d2", target_name: "Old one", archived: true, values: [{ column: "land", filter_id: "x" }] };
+  const open = async () => {
+    fireEvent.click(await screen.findByRole("menuitem", { name: "What a click does", hidden: true }));
+    return screen.findByRole("dialog", { name: "What a click on Orders in SQL does" });
+  };
+
+  it("is named, and can be applied as it is", async () => {
+    start(written, archived, { path: "/dashboards/d1/edit" });
+    const dialog = await open();
+    expect(within(dialog).getByText(/^This dashboard is in the archive/)).toBeDefined();
+    expect(within(dialog).getByRole("button", { name: "Dashboard: Old one" })).toBeDefined();
+    expect(within(dialog).queryByText(/you cannot see/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: /^What a click/ })).toBeNull(); });
+  });
+
+  it("says nothing more of one that is hidden, and can be applied as it is", async () => {
+    start(written, { kind: "question", hidden: true }, { path: "/dashboards/d1/edit" });
+    const dialog = await open();
+    expect(within(dialog).getByText(/^It leads to something that you cannot see/)).toBeDefined();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: /^What a click/ })).toBeNull(); });
+  });
+
+  it("does not keep a new dashboard from being saved", async () => {
+    const { routes } = serve({
+      "GET /api/dashboards/here": () => Response.json({ folder_id: "f", owner: { id: "u2" }, filters: [{ id: "x" }] }),
+      "GET /api/dashboards/private": () => Response.json({ folder_id: "personal", owner: { id: "u2" }, filters: [{ id: "x" }] }),
+      "GET /api/questions/asked": () => Response.json({ folder_id: "f", owner: { id: "u2" }, parameters: [{ name: "other" }] }),
+    });
+    const card = (title: string, click: CardClick): EditedCard => ({ key: title, kind: "question", status: "ready", title, place: { x: 0, y: 0, width: 1, height: 1 }, click: { ...click, works: true } });
+    const to = (id: string): CardClick => ({ kind: "dashboard", dashboard_id: id, values: [{ column: "a", filter_id: "x" }] });
+    const cards: EditedCard[] = [card("Here", to("here")), card("Deleted", to("gone")), card("Private", to("private")), card("Changed", { kind: "question", question_id: "asked", values: [{ column: "a", parameter: "land" }] }), { ...card("Hidden", noClick), click: { kind: "question", hidden: true } }];
+    const { cards: fitting, note } = await fitAll(testClient(), cards, [], "u1");
+    expect(fitting.map(({ newClick }) => newClick?.kind)).toEqual([undefined, "steps", "steps", "steps", "steps"]);
+    expect(note).toBe(" A click does what every click does to begin with, because it led to something that is gone or not yours to see: Deleted, Private, Changed, Hidden.");
+    // Nobody knows whether it is gone if the server does not answer.
+    routes["GET /api/dashboards/here"] = () => new Response("Bad gateway", { status: 502 });
+    await expect(fitAll(testClient(), cards, [], "u1")).rejects.toThrow();
   });
 });
 

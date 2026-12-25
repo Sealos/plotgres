@@ -65,18 +65,19 @@ const keyOf = ({ filter, filter_id, parameter }: Pick<ClickValue, "filter" | "fi
 
 function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDialogProps & { card: EditedCard }) {
   const { question } = card;
-  const [click, setClick] = useState<CardClick>(() => {
+  const [before] = useState<CardClick>(() => {
     const now = clickOf(card);
     // A filter can have got another name since.
     return now.kind !== "filter" ? now : { ...now, values: (now.values ?? []).map((value) => ({ ...value, filter: filters.find(({ id }) => id !== undefined && id === value.filter_id)?.name ?? value.filter ?? "" })) };
   });
+  const [click, setClick] = useState(before);
   const [problem, setProblem] = useState<string>();
   const isBuilt = question?.kind === "builder";
   // Before there is an answer, the definition says which columns there are, for whoever may see it.
   const whole = useResource<Question>(shown === undefined && question !== undefined ? `/api/questions/${question.id}` : undefined);
   const columns: readonly ResultColumn[] = shown ?? (whole.data?.definition === undefined ? [] : columnNames(fromSent(whole.data.definition).columns).map((name) => ({ name, type: "" })));
-  const target = useResource<{ name: string; filters: readonly DashboardFilter[] }>(click.kind === "dashboard" && click.dashboard_id !== undefined ? `/api/dashboards/${encodeURIComponent(click.dashboard_id)}` : undefined);
-  const opened = useResource<Question>(click.kind === "question" && click.question_id !== undefined ? `/api/questions/${encodeURIComponent(click.question_id)}` : undefined);
+  const target = useResource<{ name: string; filters: readonly DashboardFilter[] }>(click.kind === "dashboard" && click.dashboard_id !== undefined && click.archived !== true ? `/api/dashboards/${encodeURIComponent(click.dashboard_id)}` : undefined);
+  const opened = useResource<Question>(click.kind === "question" && click.question_id !== undefined && click.archived !== true ? `/api/questions/${encodeURIComponent(click.question_id)}` : undefined);
   const targets: readonly Target[] =
     click.kind === "filter" ? filters.map((filter) => ({ key: filter.name, title: titleOfFilter(filter), type: filter.type, as: { filter: filter.name } }))
     : click.kind === "dashboard" ? (target.data?.filters ?? []).flatMap((filter) => (filter.id === undefined ? [] : [{ key: filter.id, title: titleOfFilter(filter), type: filter.type, as: { filter_id: filter.id } }]))
@@ -100,7 +101,9 @@ function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDi
   };
   const apply = () => {
     const missing = values.map((value) => targets.find(({ key }) => key === keyOf(value, click.kind)) ).find((to, index) => to !== undefined && needsPeriod(to, values[index]?.column ?? "") && values[index]?.period === undefined);
-    if (lost.length > 0) {
+    if (click === before) {
+      onClose(); // It stays as it is, also what this person cannot see or repair.
+    } else if (lost.length > 0) {
       setProblem("Remove what is not there any more first.");
     } else if (click.kind === "filter" && values.length === 0) {
       setProblem("Choose at least one filter, or let a click do something else.");
@@ -131,6 +134,7 @@ function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDi
       {kind === "rows" && <p className={styles.hint}>Only people who may explore the connection see the rows, because they have every column of the tables. For everybody else, a click does nothing. To show rows to all, let a click open a question that lists them.</p>}
       {!isBuilt && <p className={styles.hint}>This question is written in SQL. Plotgres does not guess from SQL which rows are behind a value, so it cannot show them or offer next steps. Make a question that lists the rows, with a parameter for the value, and let a click open it.</p>}
       {click.hidden === true && <p className={styles.warning}>It leads to something that you cannot see. It stays as it is unless you choose something else.</p>}
+      {click.archived === true && <p className={styles.warning}>This {click.kind} is in the archive, so a click does nothing. It works again once somebody restores it there. You can also choose another one.</p>}
       {(click.kind === "dashboard" || click.kind === "question") && (
         <TargetPicker
           key={click.kind}

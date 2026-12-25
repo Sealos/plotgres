@@ -11,6 +11,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 func clickTo(kind string, changes ...any) object { return with(object{"kind": kind}, changes...) }
@@ -145,6 +146,8 @@ func TestClicksOfCards(t *testing.T) {
 	reader.setClick(rows, clickTo("none")).want(http.StatusOK)
 	reader.setClick(rows, clickTo("rows")).wantError(http.StatusForbidden, "forbidden")
 
+	secondQuestion := a.question(connection, "SELECT 2", "name", "Second")
+	opens := editor.dashboardIn(library.Top, with(cardFor(written), "click", clickTo("question", "question_id", secondQuestion)))
 	// Without one of its parts, a click does nothing. Only editors hear of it.
 	editor.setClick(board, clickTo("dashboard", "dashboard_id", target["id"], "values", []object{{"column": "land", "filter_id": order}})).want(http.StatusOK)
 	editor.send("PUT", "/api/dashboards/"+target["id"].(string), object{"name": "Target", "cards": []any{}, "filters": []any{}, "known_filters": known(target), "version": 1}).want(http.StatusOK)
@@ -152,9 +155,21 @@ func TestClicksOfCards(t *testing.T) {
 		t.Errorf("without its filter, an editor reads %q, and a viewer %v", got, viewer.clickOf(board))
 	}
 	a.admin.send("POST", "/api/library/archive", these(ref("dashboard", target["id"].(string)))).want(http.StatusNoContent)
-	if got := encoded(t, editor.clickOf(board)); strings.Contains(got, "Target") || viewer.clickOf(board) != nil {
-		t.Errorf("of a target in the archive, an editor reads %s", got)
+	if got := editor.clickOf(board).(object); got["archived"] != true || got["target_name"] != "Target" || got["hidden"] != nil || got["works"] != nil || viewer.clickOf(board) != nil {
+		t.Errorf("of a target in the archive, an editor reads %v, and a viewer %v", got, viewer.clickOf(board))
 	}
+	a.admin.send("POST", "/api/library/archive", these(ref("question", secondQuestion))).want(http.StatusNoContent)
+	if got := editor.clickOf(opens).(object); got["archived"] != true || got["target_name"] != "Second" {
+		t.Errorf("of a question in the archive, an editor reads %v", got)
+	}
+	// The archive does not list it for somebody who may not change it.
+	if got := reader.clickOf(opens).(object); got["hidden"] != true || got["archived"] != nil || got["target_name"] != nil {
+		t.Errorf("of a question that they do not see in the archive, somebody reads %v", got)
+	}
+	// Nothing new leads there.
+	editor.setClick(rows, clickTo("question", "question_id", secondQuestion)).wantError(http.StatusUnprocessableEntity, "invalid_click")
+	// Sent once more, it stays.
+	editor.setClick(opens, clickTo("question", "question_id", secondQuestion)).want(http.StatusOK)
 	a.admin.send("POST", "/api/library/delete", these(ref("dashboard", target["id"].(string)))).want(http.StatusNoContent)
 	if got := editor.clickOf(board).(object); got["dashboard_id"] != nil || got["kind"] != "dashboard" || got["works"] != nil {
 		t.Errorf("without its target, an editor reads %v", got)
@@ -263,6 +278,12 @@ func TestClicksKeepSecrets(t *testing.T) {
 		if body := who.send("GET", "/api/dashboards/"+board, nil).body; strings.Contains(body, "zebra") || strings.Contains(body, known(target)[0].(string)) {
 			t.Errorf("%s learns of the filter: %s", who.email, body)
 		}
+	}
+	// In the archive, it stays as unknown to whoever could not see it before.
+	owner.setClick(board, clickTo("question", "question_id", elsewhere)).want(http.StatusOK)
+	a.admin.send("POST", "/api/library/archive", these(ref("question", elsewhere))).want(http.StatusNoContent)
+	if got := colleague.clickOf(board).(object); got["hidden"] != true || got["archived"] != nil || got["target_name"] != nil {
+		t.Errorf("of a hidden question in the archive, an editor reads %v", got)
 	}
 	// The same in the versions, also for what was shared when it was saved.
 	shared := owner.dashboardIn(library.Top)
@@ -518,4 +539,57 @@ func TestRowsBehindAValue(t *testing.T) {
 	}
 	a.grant(connection, author, access.View)
 	author.send("POST", path+"run", body).wantError(http.StatusForbidden, "forbidden")
+}
+
+// The page has the places of PostGIS as GeoJSON, which is not what the column has: comparing the two would give no rows, or fail. So
+// no step may do that. The builder makes no groups of places, which is why there is never a number with rows behind such a value.
+func TestClicksOnPlacesOfPostGIS(t *testing.T) {
+	t.Parallel()
+	testdb.NeedPostGIS(t)
+	a := newAPI(t)
+	a.execData(`CREATE EXTENSION postgis;
+		CREATE DOMAIN spot AS geometry;
+		CREATE TABLE shops (id int PRIMARY KEY, city text, place geometry(Point, 28992), globe geography, spot spot, places geometry[]);
+		INSERT INTO shops SELECT n, CASE WHEN n < 3 THEN 'Amsterdam' ELSE 'Utrecht' END, p, ST_Transform(p, 4326)::geography, p, ARRAY[p]
+			FROM generate_series(1, 3) n, ST_Transform(ST_SetSRID(ST_MakePoint(4.9, 52.37), 4326), 28992) p;
+		INSERT INTO shops (id, city) VALUES (4, 'Nowhere');
+		GRANT SELECT ON shops TO ` + a.reader)
+	path := "/api/connections/" + a.connection() + "/builder/"
+	shops := object{"alias": "shops", "schema": "public", "table": "shops"}
+	count := object{"aggregate": "count"}
+	send := func(what string, definition object, groups ...object) answer {
+		return a.admin.send("POST", path+what, object{"definition": definition, "behind": object{"groups": groups}})
+	}
+	for _, name := range []string{"place", "globe", "spot", "places"} {
+		grouped := object{"source": shops, "columns": []object{column("shops", name), count}}
+		for _, what := range []string{"run", "steps"} {
+			if got := send(what, grouped, object{"column": 0, "empty": true}); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "cannot form groups") {
+				t.Errorf("%s of groups of %s: %d %s", what, name, got.status, got.body)
+			}
+		}
+		list := object{"source": shops, "columns": []object{column("shops", "city"), column("shops", name)}, "sorts": []object{{"column": 0}}}
+		shown := a.admin.runAt(path+"run", object{"definition": list})
+		value := *shown.rows[0][1]
+		if name != "places" && !strings.Contains(value, `"coordinates"`) {
+			t.Fatalf("%s is shown as %s", name, value)
+		}
+		steps := func(group object) []any {
+			return send("steps", list, group).want(http.StatusOK).decode()["steps"].([]any)
+		}
+		if got := steps(object{"column": 1, "values": []string{value}}); len(got) != 0 {
+			t.Errorf("a value of %s has the steps %v", name, got)
+		}
+		// No place is no place, whatever is shown.
+		if got := steps(object{"column": 1, "empty": true}); len(got) != 1 {
+			t.Errorf("no value of %s has the steps %v", name, got)
+		} else if rows := a.admin.runAt(path+"run", object{"definition": got[0].(object)["definition"]}); len(rows.rows) != 1 || *rows.rows[0][0] != "Nowhere" {
+			t.Errorf("without %s are %s", name, rowsOf(rows))
+		}
+	}
+	// The rows behind another value have their places as always.
+	cities := object{"source": shops, "columns": []object{column("shops", "city"), count}}
+	behind := a.admin.runAt(path+"run", object{"definition": cities, "behind": object{"groups": []object{{"column": 0, "values": []string{"Amsterdam"}}}}})
+	if len(behind.rows) != 2 || !strings.Contains(*behind.rows[0][2], `"coordinates":[4.9,52.37]`) {
+		t.Errorf("behind Amsterdam are %s", rowsOf(behind))
+	}
 }

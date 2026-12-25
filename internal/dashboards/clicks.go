@@ -48,10 +48,13 @@ type click struct {
 
 	// The rest is for whoever reads it, and is ignored in a request.
 
-	// TargetName is there if they can open the target, and so can everybody who sees the dashboard.
+	// TargetName is there if they can open the target, and so can everybody who sees the dashboard. It is also there if the target is
+	// in the archive, where they can see it.
 	TargetName *string `json:"target_name,omitempty"`
 	// Hidden is whether there is a target that they may not know. Only editors hear of it.
 	Hidden bool `json:"hidden,omitempty"`
+	// Archived is whether the target is in the archive, for whoever can see it there.
+	Archived bool `json:"archived,omitempty"`
 	// Works is whether a click does all that its author wanted.
 	Works bool `json:"works,omitempty"`
 }
@@ -74,7 +77,7 @@ type clickValue struct {
 
 // stored leaves out what is only for reading.
 func (c click) stored() click {
-	c.TargetName, c.Hidden, c.Works = nil, false, false
+	c.TargetName, c.Hidden, c.Archived, c.Works = nil, false, false, false
 	values := make([]clickValue, len(c.Values))
 	for i, v := range c.Values {
 		values[i] = clickValue{Column: v.Column, Filter: v.Filter, FilterID: v.FilterID, Parameter: v.Parameter, Period: v.Period}
@@ -219,6 +222,13 @@ func showClicks(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 	return nil
 }
 
+// clickBoard is a dashboard to which a click leads.
+type clickBoard struct {
+	name string
+	audienceOf
+	archived bool
+}
+
 // clickTargets is what the clicks of a dashboard lead to.
 type clickTargets struct {
 	user        server.User
@@ -226,12 +236,9 @@ type clickTargets struct {
 	// filters are those of the dashboard itself, which can be an earlier version of it.
 	filters []filterBody
 	board   audienceOf
-	// dashboards are those that the user may see, by identifier.
-	dashboards map[string]struct {
-		name string
-		audienceOf
-	}
-	questions map[string]questions.Question
+	// dashboards are those that the user may see, by identifier, also in the archive. So are the questions.
+	dashboards map[string]clickBoard
+	questions  map[string]questions.Question
 	// others are the filters of these dashboards.
 	others map[string]struct {
 		filter
@@ -243,24 +250,20 @@ func (t *clickTargets) find(ctx context.Context, tx pgx.Tx, dashboardID string, 
 	if t.board, err = audienceOfDashboard(ctx, tx, dashboardID); err != nil {
 		return err
 	}
-	t.dashboards = map[string]struct {
-		name string
-		audienceOf
-	}{}
+	t.dashboards = map[string]clickBoard{}
 	t.others = map[string]struct {
 		filter
 		dashboardID string
 	}{}
 	if len(dashboardIDs) > 0 {
-		var id, name string
-		var where audienceOf
-		rows, _ := tx.Query(ctx, "SELECT d.id::text, d.name, "+library.FolderOf("d")+", "+library.OwnerOf("d")+"::text FROM plotgres.dashboards d WHERE d.id = ANY ($1::uuid[]) AND d.archived_at IS NULL", dashboardIDs)
-		if _, err := pgx.ForEachRow(rows, []any{&id, &name, &where.folder, &where.owner}, func() error {
-			if library.MaySee(t.user, where.folder, where.owner) {
-				t.dashboards[id] = struct {
-					name string
-					audienceOf
-				}{name, where}
+		var (
+			id    string
+			board clickBoard
+		)
+		rows, _ := tx.Query(ctx, "SELECT d.id::text, d.name, "+library.FolderOf("d")+", "+library.OwnerOf("d")+"::text, d.archived_at IS NOT NULL FROM plotgres.dashboards d WHERE d.id = ANY ($1::uuid[])", dashboardIDs)
+		if _, err := pgx.ForEachRow(rows, []any{&id, &board.name, &board.folder, &board.owner, &board.archived}, func() error {
+			if library.MaySee(t.user, board.folder, board.owner) {
+				t.dashboards[id] = board
 			}
 			return nil
 		}); err != nil {
@@ -290,7 +293,11 @@ func (t *clickTargets) find(ctx context.Context, tx pgx.Tx, dashboardID string, 
 			return err
 		}
 		for id, q := range t.questions {
-			if !q.MaySee(t.user, levels.Of(q.Connection.ID)) {
+			level, needed := levels.Of(q.Connection.ID), access.View
+			if q.Archived {
+				needed = q.Kind.Editing() // as in the list of the archive
+			}
+			if !level.Allows(needed) || !library.MaySee(t.user, q.FolderID, q.Owner.ID) {
 				delete(t.questions, id)
 			}
 		}
@@ -400,6 +407,7 @@ func (t clickTargets) show(c click, card cardBody) click {
 			break
 		}
 		c.TargetName = &target.name
+		c.Archived, c.Works = target.archived, !target.archived
 		for i, v := range c.Values {
 			f, ok := t.filterOf(*c.DashboardID, textOf(v.FilterID))
 			if !ok {
@@ -422,6 +430,7 @@ func (t clickTargets) show(c click, card cardBody) click {
 			break
 		}
 		c.TargetName = &q.Name
+		c.Archived, c.Works = q.Archived, !q.Archived
 		for i, v := range c.Values {
 			at := slices.IndexFunc(q.Parameters, func(p parameters.Parameter) bool { return p.Name == v.Parameter })
 			if at < 0 {

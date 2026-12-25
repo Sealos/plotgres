@@ -203,9 +203,12 @@ test.describe("as an editor", () => {
     const card = visitor.getByRole("region", { name: "Customers by country" });
     await expect(visitor.getByRole("region", { name: "Orders by status" }).getByRole("listitem").first()).toBeVisible();
     await expect(visitor.getByRole("region", { name: "Orders by status" }).getByRole("button", { name: /\. / })).toHaveCount(0);
-    await card.getByRole("button", { name: /^IT: .*\. Filter by this$/ }).click();
+    await card.getByRole("button", { name: /^IT: .*\. Filter by this$/ }).focus();
+    await visitor.keyboard.press("Enter");
     await expect(visitor).toHaveURL(new RegExp(`/shared#${token}\\?land=IT$`));
     await expect(card.getByRole("listitem")).toHaveCount(1);
+    await expect(card.getByRole("button", { name: /^IT: .*\. Filter by this$/ })).toBeFocused();
+    await expect(visitor.getByText("Filtered by IT. The same again takes the filter out.")).toBeAttached();
     await expect(visitor.getByRole("menu")).toHaveCount(0);
     await screenshot(visitor, "shared-click");
   });

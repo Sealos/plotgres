@@ -469,7 +469,7 @@ For a question made without SQL, a click opens a menu. Nothing changes until you
 - **Split by status** shows the same rows by another column. Plotgres offers up to three that probably have few values.
 - **Only Italy** keeps the question and fixes one of its groups, if it has several.
 
-The last three open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. Back leads to the dashboard. The menu is also on the page of a question.
+The last three open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. The value of such a filter is in the SQL of [your recent queries](#your-recent-queries) and of the activity log, as with a filter that you set by hand. The list of rows leaves the value out there. Back leads to the dashboard. The menu is also on the page of a question.
 
 - **The rows are exactly those of the part**: a value that is missing is not an empty text, a month begins in the time zone of the connection, and "Other" has the rows of all groups in it. Each row counts once, also if a column with several values has the value twice.
 - **They are the rows of the group.** For a running total or a share, these are the rows of that month, and not of all months before it.
@@ -495,7 +495,7 @@ While you edit a dashboard, choose **What a click does** in the menu of a card.
 - **For a period**, such as a month in a chart, use a filter for a period: it gets all days of the month. In SQL, nobody knows whether 1 July stands for a day or a month, so you say it. A filter for a date gets the first day.
 - **"Other" needs a filter with several values**, and works for up to 100 of them.
 - **A value that is missing, or an empty text, does nothing**, because a filter cannot look for it. The page says so.
-- **If something is gone**, such as the filter, the column or the other dashboard, a click does nothing until you choose again.
+- **If something is gone**, such as the filter, the column or the other dashboard, a click does nothing until you choose again. If the other dashboard or question is in the archive, it works again once somebody restores it.
 - **Only people who can open the target** can go there. If it is in your personal folder, move it to a folder of the team first.
 
 **Questions in SQL.** Plotgres does not guess from SQL which rows are behind a value: a wrong guess looks like a right answer. Make a question that lists the rows, with a parameter for the value, and let a click open it. This is also the way to show rows to viewers, with only the columns that are meant for them.

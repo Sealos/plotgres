@@ -1,12 +1,14 @@
 import type { ApiClient } from "../api/client";
-import type { Card, DashboardFilter, Filter, FilterMapping, Parameter, Question } from "../api/types";
+import { toApiError } from "../api/failures";
+import type { Card, Dashboard, DashboardFilter, Filed, Filter, FilterMapping, Parameter, Question } from "../api/types";
+import { personalFolder } from "../app/folders";
 import type { ParameterDeclaration, ParameterInput } from "../sql/parameters";
 import type { Choices } from "../sql/choices";
 import type { PeriodDays } from "../sql/periods";
 import { fromSeveral, readList, type SentValue, toSentValue, toSeveral, writeList } from "../sql/several";
 import type { EditedCard } from "./cards";
 import { nameOf } from "./CardFrame";
-import { withFilterNamed } from "./clicks";
+import { clickOf, noClick, withFilterNamed } from "./clicks";
 
 type Mapped = Pick<Card, "status" | "question" | "mappings">;
 
@@ -125,17 +127,47 @@ async function fitted(api: ApiClient, card: EditedCard, filters: readonly Filter
 }
 
 /**
+ * A new card without its click, if that leads to something that is gone, private to somebody else than `owner`, or without what
+ * the click sets. The server would refuse the whole dashboard for it.
+ */
+async function withoutLostClick(api: ApiClient, card: EditedCard, owner: string | undefined): Promise<EditedCard> {
+  const { kind, dashboard_id: dashboard, question_id: question, values = [] } = clickOf(card);
+  const id = kind === "dashboard" ? dashboard : kind === "question" ? question : undefined;
+  if (id === undefined) {
+    // One that was gone or hidden already is not sent either.
+    return kind === "dashboard" || kind === "question" ? { ...card, newClick: noClick } : card;
+  }
+  try {
+    const target = await api.request<Partial<Pick<Dashboard, "filters">> & Partial<Pick<Question, "parameters">> & Filed>(`/api/${kind}s/${encodeURIComponent(id)}`);
+    const isThere = target.folder_id !== personalFolder || owner === undefined || target.owner.id === owner;
+    const has = values.every(({ filter_id: filter, parameter }) =>
+      (kind === "dashboard" ? target.filters?.some((each) => each.id === filter) : target.parameters?.some(({ name }) => name === parameter)) === true);
+    return isThere && has ? card : { ...card, newClick: noClick };
+  } catch (error) {
+    if (toApiError(error).status === 404) {
+      return { ...card, newClick: noClick };
+    }
+    throw error;
+  }
+}
+
+/**
  * The new ones among these cards as `fitted` makes them. The note says which filters do not act on them any more, so that
  * nobody takes their rows for filtered ones.
  */
-export async function fitAll(api: ApiClient, cards: readonly EditedCard[], filters: readonly Filter[]): Promise<{ cards: readonly EditedCard[]; note: string }> {
-  const fitting = await Promise.all(cards.map(async (card) => (card.id === undefined ? await fitted(api, card, filters) : card)));
+export async function fitAll(api: ApiClient, cards: readonly EditedCard[], filters: readonly Filter[], owner?: string): Promise<{ cards: readonly EditedCard[]; note: string }> {
+  const fitting = await Promise.all(cards.map(async (card) => (card.id === undefined ? await withoutLostClick(api, await fitted(api, card, filters), owner) : card)));
+  const still = fitting.filter((card, index) => card.newClick === noClick && cards[index]?.newClick !== noClick).map(nameOf);
   const lost = fitting.flatMap((card, index) =>
     (cards[index]?.mappings ?? []).filter((mapping) => card.mappings?.includes(mapping) !== true).map(({ filter }) => {
       const from = filters.find(({ name }) => name === filter);
       return `${from === undefined ? filter : titleOfFilter(from)} on ${nameOf(card)}`;
     }));
-  return { cards: fitting, note: lost.length === 0 ? "" : ` Some filters do nothing on a card any more, because its question changed: ${lost.join(", ")}.` };
+  const notes = [
+    ...(lost.length === 0 ? [] : [` Some filters do nothing on a card any more, because its question changed: ${lost.join(", ")}.`]),
+    ...(still.length === 0 ? [] : [` A click does what every click does to begin with, because it led to something that is gone or not yours to see: ${still.join(", ")}.`]),
+  ];
+  return { cards: fitting, note: notes.join("") };
 }
 
 /** A parameter of a card on the dashboard. */

@@ -1,8 +1,9 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import type { Card, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
 import { type ChartPart, PartContext, type PartHandler, type ScreenPoint } from "../charts/part";
+import { saidOfFilter, useFollowingFocus } from "../charts/useFollowingFocus";
 import { canEdit } from "../connections/access";
 import type { CardRun } from "../dashboards/useCardRuns";
 import { useSession } from "../session/session";
@@ -31,18 +32,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
   const navigate = usePageNavigate();
   const [chosen, setChosen] = useState<Chosen & { key: number }>();
   const [said, setSaid] = useState("");
-  const note = useRef<HTMLSpanElement>(null);
-  /** Whether the part that was pressed can go with the next answer, and the focus with it. */
-  const followsFocus = useRef(false);
-  const execution = run?.execution;
-  useEffect(() => {
-    if (followsFocus.current && run?.refreshing !== true) {
-      followsFocus.current = false;
-      if (document.activeElement === document.body) {
-        note.current?.parentElement?.querySelector<HTMLElement>("[role=application], li[data-part] button:last-child, td button, [role=gridcell][tabindex='0'], button[aria-label]")?.focus();
-      }
-    }
-  }, [execution, run?.refreshing]);
+  const { beside, follow } = useFollowingFocus(run?.execution, run?.refreshing === true);
   const kind = click?.kind ?? "steps";
   // Only a courtesy: the server decides who may see the rows of a table.
   const canExplore = question?.kind === "builder" && canEdit("builder", question.access);
@@ -73,12 +63,12 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
     if (kind === "filter") {
       const label = labelOfPart(part, []);
       // Whoever sees the page sees the filter change.
-      followsFocus.current = true;
-      setSaid(onFilter(given) === "set" ? `Filtered by ${label}. The same again takes the filter out.` : "The filter is out again.");
+      follow();
+      setSaid(saidOfFilter(onFilter(given), label));
       return;
     }
     void navigate(addressWith(kind === "dashboard" ? `/dashboards/${click?.dashboard_id ?? ""}` : `/questions/${click?.question_id ?? ""}`, given));
-  }, [api, question, run, kind, click, toast, navigate, onFilter]);
+  }, [api, question, run, kind, click, toast, navigate, onFilter, follow]);
 
   const target = click?.target_name;
   const handler = useMemo<PartHandler | undefined>(() => (isThere ? {
@@ -89,7 +79,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
   return (
     <PartContext value={handler}>
       {children}
-      <span ref={note} className="visually-hidden" role="status">{said}</span>
+      <span ref={beside} className="visually-hidden" role="status">{said}</span>
       {chosen !== undefined && <NextSteps key={chosen.key} chosen={chosen} onClose={() => { setChosen(undefined); }} />}
     </PartContext>
   );
