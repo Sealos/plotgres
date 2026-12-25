@@ -28,12 +28,38 @@ These things are missing too, and you may expect them:
 There is no paid edition, no key to enter, and no limit on people. These are included, which you may know as paid features of other products:
 
 - sign-in with Google, Microsoft, any [OpenID Connect](sign-in.md) provider or [SAML](sign-in.md#saml), with roles and groups from there
-- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it).
+- [row-level security](security.md#tell-the-database-who-runs-a-query): Plotgres tells your database who is asking, and your own policies decide which rows come back. **It has a limit:** whoever writes SQL can pretend to be somebody else, until the owner of the database runs the SQL with which [the database checks it](security.md#let-the-database-check-it). Connections that use it have no schedules, alerts, reports or public links.
 - [dashboards in your own site](embedding.md), where each customer sees only their own rows
 - [earlier versions](daily-use.md#earlier-versions), an [audit log](security.md#what-is-recorded) and the history of all queries
 - an [API and an MCP server](public-api.md) for other programs and AI applications
 
-<!-- comparison -->
+## Compared with others
+
+Compared on 25 December 2026: the released versions that you run yourself, by the documentation, prices and code of their makers. These products change, so look at their pages before you decide. If something is wrong here, please [tell us](https://github.com/Sealos/plotgres/issues).
+
+| | Plotgres 0.5 | [Metabase](https://www.metabase.com/pricing/) 0.66 | [Redash](https://github.com/getredash/redash) 26.9 | [Superset](https://superset.apache.org) 6.1 |
+|---|---|---|---|---|
+| Databases | Only PostgreSQL | Many | Many | Many |
+| In use since | 2026 | 2015 | 2013 | 2015 |
+| Licence | Source-available, not to be sold | AGPL, or commercial for the paid plans | BSD | Apache 2.0 |
+| Questions without SQL | Yes | Yes, with more | No | Yes |
+| Sign-in with OpenID Connect | Yes | Paid [¹](#notes) | Only Google. Others are coming | Yes |
+| Sign-in with SAML | Yes | Paid | Yes | Coming in version 7 |
+| Second factor for passwords | Yes | Paid | Not found | Not found |
+| Each person sees only their own rows | Yes, with policies in PostgreSQL | Paid | Not found | Yes, with rules in the app |
+| Dashboards in your own site, for each customer | Yes | Yes, with a banner of Metabase. Paid without it | Not found | Yes |
+| Audit log or activity page | Yes | Paid | Only through the API | Yes |
+| Reports by email, each with its own filters | Yes | Paid. Without own filters it is free | No | Yes, marked as a test |
+| Earlier versions, with restore | Yes | Yes | No | Coming in version 7 |
+| MCP server for AI applications | Yes | Yes | Not found | Yes, as an extra package |
+
+### Notes
+
+¹ *Paid* is the plan Pro of Metabase, for 575 dollars a month with 10 people when you run it yourself. Everything else in the table is free.
+
+*Not found* means that we found nothing about it in the documentation or the code, not that the makers say no.
+
+**What others do better:** Metabase has many more charts, a much more capable way to ask without SQL, and years of use by many people. Superset has rules for rows inside of the app, so you need no policies in your database, and access for each table. Redash can read almost anything that has data.
 
 ## Coming from Metabase or Redash
 
