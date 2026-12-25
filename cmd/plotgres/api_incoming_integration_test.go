@@ -20,6 +20,7 @@ import (
 	"github.com/Sealos/plotgres/internal/config"
 	"github.com/Sealos/plotgres/internal/library"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/testdb"
 )
 
 // behindProxy lets the tests come from several places.
@@ -483,9 +484,9 @@ func TestSecretsOfAddressesStaySecret(t *testing.T) {
 	}
 	a.program(next).tell(object{"name": "Release"}).want(http.StatusNoContent)
 
-	all := func(sql string) []string {
+	all := func(sql string, args ...any) []string {
 		t.Helper()
-		rows, _ := a.metadata.Query(t.Context(), sql)
+		rows, _ := a.metadata.Query(t.Context(), sql, args...)
 		found, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
 			t.Fatal(err)
@@ -493,7 +494,7 @@ func TestSecretsOfAddressesStaySecret(t *testing.T) {
 		return found
 	}
 	everywhere := a.logs.String()
-	for _, table := range all("SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname = 'plotgres' ORDER BY 1") {
+	for _, table := range all("SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname = $1 ORDER BY 1", testdb.Schema()) {
 		everywhere += strings.Join(all("SELECT t::text FROM "+table+" t"), "\n")
 	}
 	if !strings.Contains(everywhere, "Deployments") || !strings.Contains(everywhere, "POST /api/incoming-events/{secret}") {
