@@ -12,6 +12,7 @@ import { usePageNavigate } from "../app/late";
 import { Dependents } from "../app/Dependents";
 import { useUndoDelete } from "../app/restoring";
 import { AddToDashboard } from "../dashboards/AddToDashboard";
+import { PrintItem } from "../print/PrintItem";
 import type { ResultSet } from "../results/resultSet";
 import type { StoredInfo } from "../runs/run";
 import { ScheduleDialog } from "../schedules/ScheduleDialog";
@@ -100,6 +101,7 @@ export function QuestionMenu<D extends Draft>({ editing, onStartAgain, children 
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("schedule"); }}>Schedule</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("alerts"); }}>Alerts</MenuItem>}
       {saved !== undefined && <MenuItem onSelect={() => { setDialog("versions"); }}>Versions</MenuItem>}
+      <PrintItem />
       {children}
       {changed && (saved === undefined
         ? <MenuItem onSelect={() => { discard(); onStartAgain(); }}>Start again</MenuItem>

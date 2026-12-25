@@ -14,11 +14,13 @@ import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
 import { EventsContext } from "../charts/events";
-import { rememberMaps } from "../charts/mapMemory";
+import { rememberShown } from "../charts/shown";
 import type { FilterChange } from "../deeper/CardClicks";
 import { useChartEvents } from "../events/useChartEvents";
 import { EventNotes } from "../events/WithEvents";
 import { listsOfDashboard } from "../lists/load";
+import { DashboardSheet } from "../print/Sheet";
+import { usePrinting } from "../print/usePrinting";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { hasNewerDraft, readDraft } from "../session/drafts";
 import { describeAge, withinSentence } from "../schedules/words";
@@ -39,6 +41,7 @@ import { dashboardDraftName, parseDashboardDraft } from "./draft";
 import { FilterBar } from "./FilterBar";
 import { describeReach, givenTo, periodsOf, toFields, valuesFor, valuesIn, withValuesIn } from "./filters";
 import { FullScreen } from "./FullScreen";
+import { paperCards } from "./paper";
 import { cardsOn, tabFor, tabParameter, toEditedTabs, withTab } from "./tabs";
 import { UnsavedDashboard } from "./UnsavedDashboard";
 import { asFresh, asRepeated, type CardJob, useCardRuns } from "./useCardRuns";
@@ -163,7 +166,7 @@ function OpenDashboard({
   });
   /** undefined until it is opened for the first time. */
   const [isSharing, setIsSharing] = useState<boolean>();
-  const [maps] = useState(rememberMaps);
+  const [shown] = useState(() => rememberShown());
   const path = `/dashboards/${dashboard.id}`;
   const draftName = dashboardDraftName(dashboard.id);
   /** What was unsaved when somebody confirmed the deletion. */
@@ -278,6 +281,25 @@ function OpenDashboard({
     return did;
   }, [dashboard, values, address, setAddress]);
 
+  const shownRuns = onLeaveScreen === undefined ? runs : good.runs;
+  const printing = usePrinting({
+    // Also a card whose run has not begun, and events that the charts wait for.
+    pending: () => jobs.filter(({ key }) => (runs.get(key)?.refreshing ?? true)).length + (resource.loading ? 1 : 0) + (chartEvents?.loading === true ? 1 : 0),
+    sheet: editing || dashboard.cards.length === 0 ? undefined : () => (
+      <EventsContext value={chartEvents}>
+        <DashboardSheet
+          title={dashboard.name}
+          description={dashboard.description}
+          tab={tabs.find(({ key }) => key === tab)?.name}
+          filters={summaryOf(fields, values)}
+          at={updatedAt ?? Date.now()}
+          notes={eventNotes}
+          cards={paperCards(onTab, shownRuns, shown)}
+        />
+      </EventsContext>
+    ),
+  });
+
   const cancelAll = () => {
     cancel();
     refresh.current?.focus(); // The button that was pressed goes away.
@@ -327,11 +349,10 @@ function OpenDashboard({
     );
   }
 
-  const shownRuns = onLeaveScreen === undefined ? runs : good.runs;
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <EventsContext value={chartEvents}><DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
+    <EventsContext value={chartEvents}><DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} shown={shown} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.
@@ -352,6 +373,7 @@ function OpenDashboard({
         onLeave={onLeaveScreen}
       >
         {content}
+        {printing.element}
       </FullScreen>
     );
   }
@@ -398,6 +420,7 @@ function OpenDashboard({
               {canEdit && !wide && <MenuItem onSelect={() => { void navigate(`${path}/edit${search}`); }}>Edit</MenuItem>}
               <FilingItems item={{ kind: "dashboard", id: dashboard.id, name: dashboard.name, owner: dashboard.owner, folder_id: dashboard.folder_id }} canChange={canEdit} onAct={act} />
               {dashboard.cards.length > 0 && <MenuItem onSelect={showFullScreen}>Full screen</MenuItem>}
+              {printing.print !== undefined && <MenuItem onSelect={printing.print}>Print or save as PDF</MenuItem>}
               <MenuItem onSelect={() => { setReporting(true); }}>Reports</MenuItem>
               {canEdit && <MenuItem onSelect={() => { setComparing(true); }}>Versions</MenuItem>}
               {canEdit && <MenuItem danger onSelect={() => { setDeleting(true); }}>Delete</MenuItem>}
@@ -435,6 +458,7 @@ function OpenDashboard({
         </div>
       )}
       {dialogs}
+      {printing.element}
       <Suspense>
         {reporting && <ReportsDialog dashboardId={dashboard.id} values={values} onClose={() => { setReporting(false); }} />}
         {comparing !== undefined && (

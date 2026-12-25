@@ -9,14 +9,19 @@ import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { canShowEvents, type ChartEvent, EventsContext } from "./events";
 import { kindOf } from "./kinds";
+import { MapMemoryContext } from "./mapMemory";
 import { Kpi } from "./Kpi";
 import type { MapColor } from "./mapModel";
 import { type ChartSpec, type Drawing, goingOnNote, isBlank, averagedNote, averagedSeries, latestOf, outsideNotes, percentage, prepareChart, type SeriesChart } from "./model";
 import { leavesOutNames } from "./names";
+import { PaperContext, waitingMark } from "./paper";
+import { PaperTable } from "./PaperTable";
 import { Pivot } from "./Pivot";
+import { ShownContext, type ShownMemory } from "./shown";
 
 const ChartCanvas = lazy(() => import("./ChartCanvas"));
 const MapCanvas = lazy(() => import("./MapCanvas"));
+const ChartPicture = lazy(() => import("../print/ChartPicture"));
 const ResultsTable = lazy(async () => ({ default: (await import("../results/ResultsTable")).ResultsTable }));
 
 interface Entry {
@@ -60,10 +65,23 @@ interface ChartProps {
  * container. Memoise `spec`: a new object redraws the chart.
  */
 export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
-  const [asTable, setAsTable] = useState(false);
-  const [switchedOff, setSwitchedOff] = useState<ReadonlySet<string>>(new Set());
+  const paper = use(PaperContext);
+  const shown = use(ShownContext);
+  /** Paper shows what the screen does. The screen itself begins anew. */
+  const [before] = useState(() => (paper === undefined ? undefined : shown?.read()));
+  const maps = use(MapMemoryContext);
+  /** What a picture has to look like, while one is made. */
+  const [picturing, setPicturing] = useState<ShownMemory>();
+  const [pictureFailed, setPictureFailed] = useState(false);
+  const [asTable, setAsTable] = useState(before?.asTable ?? false);
+  const [switchedOff, setSwitchedOff] = useState<ReadonlySet<string>>(before?.switchedOff ?? new Set());
   // What a filter leaves keeps its colour.
-  const [colors] = useState(() => new Map<string, ColorSlot>());
+  const [colors] = useState(() => before?.colors ?? new Map<string, ColorSlot>());
+  useEffect(() => {
+    if (paper === undefined) {
+      shown?.keep({ asTable, switchedOff, colors });
+    }
+  }, [paper, shown, asTable, switchedOff, colors]);
   const prepared = useMemo(() => prepareChart(result, spec, colors), [result, spec, colors]);
   const chart = prepared.state === "ready" ? prepared.chart : undefined;
   /** What is on the canvas now. */
@@ -88,22 +106,27 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   // the height, would decide about itself.
   const figure = useRef<HTMLElement>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
+  const paperHeight = paper?.height;
   useLayoutEffect(() => {
     const element = figure.current;
     if (element === null) {
       return;
     }
-    const measure = () => { setSize({ width: element.clientWidth, height: element.clientHeight }); };
+    const measure = () => { setSize({ width: element.clientWidth, height: paperHeight ?? element.clientHeight }); };
     measure();
+    // A sheet of paper keeps the size for which it was drawn.
+    if (paperHeight !== undefined) {
+      return;
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => { observer.disconnect(); };
-  }, []);
+  }, [paperHeight]);
   const lying = drawing !== undefined && size !== undefined && areLying(drawing, size.width, size.height) ? drawing : undefined;
   const latest = drawing === undefined || result.truncated || result.partial === true || (size?.height ?? 0) < enoughForLatest ? undefined : latestOf(drawing);
   // Decided once, for the drawing and for what is said of it.
   const width = size?.width ?? 0;
-  const averaged = useMemo(() => (drawing === undefined ? new Set<string>() : averagedSeries(drawing, hidden, width * Math.max(window.devicePixelRatio || 1, 1))), [drawing, hidden, width]);
+  const averaged = useMemo(() => (drawing === undefined ? new Set<string>() : averagedSeries(drawing, hidden, width * Math.max(window.devicePixelRatio || 1, paper === undefined ? 1 : 2))), [drawing, hidden, width, paper]);
   const total = pie?.slices.reduce((sum, { key, value }) => (hidden.has(key) ? sum : sum + value), 0) ?? 0;
   const shareOf = (key: string) => {
     const slice = hidden.has(key) ? undefined : pie?.slices.find((other) => other.key === key);
@@ -113,7 +136,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   const table = useMemo(() => (asTable ? withGoals(result, spec) : result), [asTable, result, spec]);
   let content;
   if (asTable) {
-    content = <ResultsTable result={table} label={label} settings={columns} />;
+    content = paper === undefined ? <ResultsTable result={table} label={label} settings={columns} /> : <PaperTable result={table} label={label} settings={columns} />;
   } else if (prepared.state === "empty") {
     content = (
       <EmptyState title="No rows to draw">
@@ -137,6 +160,10 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
   }
 
   const visible = entries.filter(({ key }) => !hidden.has(key)).length;
+  /** A pivot table and cohorts are tables. */
+  const canPicture = !asTable && prepared.state === "ready" && prepared.chart.type !== "pivot";
+  /** Only these need a height of their own. The others are as high as what is in them. */
+  const hasHeight = !asTable && prepared.state === "ready" && prepared.chart.type === "kpi";
 
   const advice = asTable || prepared.state !== "ready" ? undefined : prepared.advice;
   const notes = asTable || prepared.state !== "ready" ? [] : [
@@ -145,11 +172,11 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
     // The latest value says it already.
     ...(drawing === undefined || latest?.before !== undefined || goingOnNote(drawing) === "" ? [] : [goingOnNote(drawing)]),
     ...(drawing === undefined ? [] : outsideNotes(drawing, hidden)),
-    ...(drawing !== undefined && drawing.type !== "pie" && lying === undefined && leavesOutNames(drawing, size?.width ?? 0) ? ["There is no room for every name. Point at the chart, or show it as a table."] : []),
+    ...(drawing !== undefined && drawing.type !== "pie" && lying === undefined && leavesOutNames(drawing, size?.width ?? 0) ? [`There is no room for every name.${paper === undefined ? " Point at the chart, or show it as a table." : ""}`] : []),
   ];
 
   return (
-    <figure ref={figure} className={styles.chart} data-pie={pie !== undefined || undefined} aria-label={label}>
+    <figure ref={figure} className={styles.chart} data-pie={pie !== undefined || undefined} data-paper={paper?.kind} aria-label={label}>
       {latest !== undefined && (
         <p className={styles.latest}>
           <strong>{latest.value}</strong>{" "}
@@ -162,7 +189,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
       {(pie !== undefined || entries.length > 1) && (
         <ul className={styles.legend} aria-label="Series">
           {map?.scale !== undefined && <li className={styles.scale} title={map.scale}>{map.scale}</li>}
-          {entries.map(({ key, label: name, color, mark, detail }, index) => (
+          {entries.map(({ key, label: name, color, mark, detail }, index) => (paper !== undefined && hidden.has(key) ? null : (
             <li key={index}>
               <button
                 type="button"
@@ -185,11 +212,11 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
                 {pie !== undefined && <span className={styles.share}>{shareOf(key)}</span>}
               </button>
             </li>
-          ))}
+          )))}
         </ul>
       )}
-      <div className={styles.plot}>
-        <Suspense fallback={<LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
+      <div className={styles.plot} style={hasHeight && paper !== undefined ? { height: paper.height } : undefined}>
+        <Suspense fallback={paper !== undefined ? <p {...waitingMark} /> : <LoadingState shape={asTable ? "rows" : "bars"}>{asTable ? "Loading the table" : "Drawing the chart"}</LoadingState>}>
           <ErrorBoundary
             key={asTable ? "table" : "chart"}
             title={asTable ? "The table cannot be shown" : "The chart cannot be shown"}
@@ -216,13 +243,46 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
           </div>
         )}
         {notes.map((note) => <p key={note}>{note}</p>)}
+        {pictureFailed && <p role="alert">The picture could not be made.</p>}
       </figcaption>
-      <IconButton
-        icon={asTable ? "chart" : "table"}
-        label={asTable ? `Show as ${kindOf(spec.type).drawnAs}` : "Show as table"}
-        className={styles.toggle ?? ""}
-        onClick={() => { setAsTable(!asTable); }}
-      />
+      {paper === undefined && (
+        <div className={styles.tools}>
+          {canPicture && (
+            <IconButton
+              icon="picture"
+              label="Save as a picture"
+              pending={picturing !== undefined}
+              onClick={() => {
+                const { tiles } = shown?.read() ?? {};
+                setPictureFailed(false);
+                setPicturing({ read: () => ({ switchedOff: hidden, colors, ...(tiles === undefined ? {} : { tiles }) }), keep: () => undefined, map: { read: () => maps?.read(), keep: () => undefined } });
+              }}
+            />
+          )}
+          <IconButton
+            icon={asTable ? "chart" : "table"}
+            label={asTable ? `Show as ${kindOf(spec.type).drawnAs}` : "Show as table"}
+            onClick={() => { setAsTable(!asTable); }}
+          />
+        </div>
+      )}
+      {picturing !== undefined && (
+        <Suspense>
+          <ErrorBoundary title="The picture could not be made" resetKey={picturing}>
+            <ChartPicture
+              result={result}
+              spec={spec}
+              title={label}
+              columns={columns}
+              shown={picturing}
+              onDone={(failed) => {
+                setPicturing(undefined);
+                setPictureFailed(failed);
+              }}
+            />
+          </ErrorBoundary>
+        </Suspense>
+      )}
     </figure>
   );
 }

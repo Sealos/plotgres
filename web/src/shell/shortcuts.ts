@@ -158,6 +158,7 @@ export const shortcuts: readonly { title: string; /** Not on phones, which do no
       ["R", "Refresh"],
       ["E", "Edit"],
       ["F", "Full screen"],
+      ["Mod+P", "Print or save as PDF"],
     ],
   },
   {
@@ -169,6 +170,7 @@ export const shortcuts: readonly { title: string; /** Not on phones, which do no
       ["T", "Show the table"],
       ["V", "Show the chart"],
       ["B", "Show or hide the pane at the side"],
+      ["Mod+P", "Print or save as PDF"],
     ],
   },
   {

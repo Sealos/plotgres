@@ -94,3 +94,18 @@ li[data-part] button.name {
     column-gap: var(--space-2);
   }
 }
+
+/* On paper, every bar is there and every name is whole. */
+[data-paper] .bars {
+  height: auto;
+  overflow: visible;
+}
+
+[data-paper] .bars li {
+  break-inside: avoid;
+}
+
+[data-paper] .name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

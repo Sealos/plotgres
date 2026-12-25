@@ -1,0 +1,138 @@
+/* Charts and tables on a sheet of paper or in a picture. The sheet can be larger or smaller than where they were drawn. */
+.drawing {
+  position: relative;
+}
+
+.canvas,
+.canvas > div {
+  width: 100% !important;
+  height: auto;
+}
+
+.canvas > div {
+  height: auto !important;
+}
+
+.canvas svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.event {
+  position: absolute;
+  width: 0;
+}
+
+.line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-left: 1px dashed var(--color-text-muted);
+}
+
+.sign {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--color-text-muted);
+  color: var(--color-surface);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  list-style: none;
+}
+
+.list strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.number {
+  font-weight: 600;
+}
+
+.frame {
+  overflow: hidden;
+}
+
+.table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  max-width: 15rem;
+  overflow: hidden;
+  height: 1.375rem;
+  padding: 0 0.375rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.table tr {
+  break-inside: avoid;
+}
+
+.table th {
+  border-bottom-color: var(--color-control-border);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.table .right {
+  text-align: right;
+}
+
+.table .null {
+  color: var(--color-text-muted);
+}
+
+.table td[data-color] {
+  background: var(--color-control);
+}
+
+.table td[data-color="red"] {
+  background: var(--color-danger-soft);
+}
+
+.table td[data-color="orange"] {
+  background: var(--color-warning-soft);
+}
+
+.table td[data-color="green"] {
+  background: var(--color-success-soft);
+}
+
+.table td[data-color="blue"] {
+  background: var(--color-info-soft);
+}
+
+.note {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}

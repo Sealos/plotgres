@@ -11,6 +11,8 @@ import { drawnEventsPath, eventQuestionsPath, type EventList, type EventQuestion
 interface Found {
   events: readonly ChartEvent[];
   notes: readonly string[];
+  /** Whether all of them are here. */
+  isComplete?: boolean;
 }
 
 /** How long the events of questions stay while a dashboard refreshes by itself, in milliseconds. */
@@ -74,7 +76,7 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
         list = await api.request<EventList>(drawnEventsPath(folderId), { signal });
       } catch (error) {
         if (!isAborted(error, signal)) {
-          setFound({ events: [], notes: [`The events could not be loaded. ${toApiError(error).message}`] });
+          setFound({ events: [], notes: [`The events could not be loaded. ${toApiError(error).message}`], isComplete: true });
         }
         return;
       }
@@ -83,9 +85,9 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
         ...(list.more_questions ? [`Only the events of the first ${String(list.questions.length)} questions are shown.`] : []),
       ];
       const answers = new Map<string, Found>();
-      const show = () => {
+      const show = (isComplete = false) => {
         const all = list.questions.flatMap(({ id }) => answers.get(id) ?? known.current?.answers.get(id) ?? []);
-        setFound({ events: [...list.events, ...all.flatMap(({ events }) => events)], notes: [...notes, ...all.flatMap((each) => each.notes)] });
+        setFound({ events: [...list.events, ...all.flatMap(({ events }) => events)], notes: [...notes, ...all.flatMap((each) => each.notes)], isComplete });
       };
       show();
       for (const question of list.questions) {
@@ -97,7 +99,7 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
         show();
       }
       known.current = { at: kept?.at ?? performance.now(), answers };
-      show();
+      show(true);
     };
     load().catch((error: unknown) => {
       if (!isAborted(error, signal)) {
@@ -110,6 +112,6 @@ export function useChartEvents(folderId: string, { hidden = false, loaded, repea
     });
   }, [api, folderId, isOn, loaded]);
 
-  const context = useMemo<ChartEvents | undefined>(() => (hidden ? undefined : { events: found.events, ask: askForEvents }), [hidden, found, askForEvents]);
+  const context = useMemo<ChartEvents | undefined>(() => (hidden ? undefined : { events: found.events, ask: askForEvents, loading: isOn && found.isComplete !== true }), [hidden, found, askForEvents, isOn]);
   return { context, notes: isOn ? found.notes : [] };
 }

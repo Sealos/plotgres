@@ -4,8 +4,10 @@ import { type ApiError, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { EventsContext } from "../charts/events";
 import { askOnce, MapBackgroundContext } from "../charts/mapBackground";
+import { MapMemoryContext } from "../charts/mapMemory";
 import { type ChartPart, PartContext, type PartHandler } from "../charts/part";
 import { clickedValues, labelOfPart } from "../charts/partValues";
+import { rememberShown, ShownContext, type ShownMemory } from "../charts/shown";
 import { saidOfFilter, useFollowingFocus } from "../charts/useFollowingFocus";
 import { CardResult } from "../dashboards/CardResult";
 import cardStyles from "../dashboards/CardFrame.module.css";
@@ -16,6 +18,9 @@ import { FilterBar } from "../dashboards/FilterBar";
 import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { tabFor, tabParameter } from "../dashboards/tabs";
 import { useRepeat } from "../dashboards/useRepeat";
+import { summaryOf } from "../dashboards/values";
+import { DashboardSheet, noAnswerYet, type PaperCard, writeMoment } from "../print/Sheet";
+import { usePrinting } from "../print/usePrinting";
 import { toChartSpec } from "../questions/chartSpec";
 import { FormattedText } from "../richtext/FormattedText";
 import { describeAge } from "../schedules/words";
@@ -128,7 +133,7 @@ function Shared({ door, values, embedded, signed, onChange, onSites }: SharedPro
             <h1>{title}</h1>
             {dashboard.description !== "" && <p>{dashboard.description}</p>}
           </header>
-          <Cards door={door} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
+          <Cards door={door} title={title} dashboard={dashboard} values={values} onChange={onChange} onOutdated={reloadOutdated} />
         </main>
       ) : error !== undefined ? (
         <main>
@@ -148,7 +153,8 @@ const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`,
 const toDeclaration = ({ name, label, type, required, choices, ...rest }: SharedFilter): ParameterDeclaration =>
   ({ name, label, type, required, ...toSeveral(rest), ...(choices === undefined ? {} : { choices }) });
 
-function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "door" | "values" | "onChange"> & {
+function Cards({ door, title, dashboard, values, onChange, onOutdated }: Pick<SharedProps, "door" | "values" | "onChange"> & {
+  title: string;
   dashboard: SharedDashboard;
   onOutdated: () => void;
 }) {
@@ -168,6 +174,23 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
   const loadList = useCallback<LoadList>((name, { values: others, ...search }, signal) => listShared(door, name, { ...search, filters: others }, signal), [door]);
   const loadBackground = useMemo(() => askOnce(() => loadSharedTiles(door)), [door]);
   const states = useSharedCards({ door, dashboard, cards: onTab, values: known, onOutdated });
+  const [shown] = useState(() => rememberShown());
+  const printing = usePrinting({
+    pending: () => onTab.filter(({ kind, key }) => kind === "question" && states.get(key)?.loading !== false).length,
+    sheet: dashboard.cards.length === 0 ? undefined : () => (
+      <MapBackgroundContext value={loadBackground}>
+        <DashboardSheet
+          title={title}
+          // Both are hidden where another site has a heading of its own, and still say what the paper is about.
+          description={dashboard.description}
+          tab={tabs.find(({ key }) => key === tab)?.name}
+          filters={[summaryOf(filters, known), summaryOf(fixed, {})].filter((part) => part !== "").join(" · ")}
+          at={Math.max(...onTab.map(({ key }) => states.get(key)?.answer?.result.askedAt ?? 0)) || Date.now()}
+          cards={onTab.map((card) => toPaper(card, states.get(card.key), dashboard.name === "" ? "" : card.title, shown(card.key)))}
+        />
+      </MapBackgroundContext>
+    ),
+  });
   const view = (
     <div className={viewStyles.grid} style={gridStyle}>
       {[...onTab].sort((a, b) => a.y - b.y || a.x - b.x).map((card) => (
@@ -177,7 +200,9 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
           data-kind={card.kind}
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
-          <Clickable card={card} state={states.get(card.key)} filters={filters} values={known} onApply={apply}><Card card={card} state={states.get(card.key)} /></Clickable>
+          <Clickable card={card} state={states.get(card.key)} filters={filters} values={known} onApply={apply}>
+            <ShownContext value={shown(card.key)}><MapMemoryContext value={shown(card.key).map}><Card card={card} state={states.get(card.key)} /></MapMemoryContext></ShownContext>
+          </Clickable>
         </div>
       ))}
     </div>
@@ -206,8 +231,33 @@ function Cards({ door, dashboard, values, onChange, onOutdated }: Pick<SharedPro
           <DashboardTabs tabs={tabs} selected={tab} onSelect={(key) => { onChange({ ...values, [tabParameter]: [key] }, true); }}>{view}</DashboardTabs>
         )
       )}
+      {printing.print !== undefined && <p className={styles.print}><Button variant="quiet" onClick={printing.print}>Print or save as PDF</Button></p>}
+      {printing.element}
     </MapBackgroundContext>
   );
+}
+
+/** A card for a sheet of paper: what the visitor sees of it, and nothing else. */
+function toPaper({ key, kind, body = "", format, visualization, events, x, y, width, height }: SharedCard, state: CardState | undefined, title: string, shown: ShownMemory): PaperCard {
+  const { answer, error, loading = true } = state ?? {};
+  return {
+    key,
+    title,
+    age: answer?.storedAt === undefined || loading ? undefined : `From ${writeMoment(Date.parse(answer.storedAt))}`,
+    place: { x, y, width, height },
+    shown,
+    content: kind === "text" ? { kind: "text", text: body, isFormatted: format === "markdown" }
+      // An answer that is loaded again can be for other values of the filters.
+      : loading || (answer === undefined && error === undefined) ? { kind: "note", text: noAnswerYet }
+      : answer === undefined ? { kind: "note", text: `This card has no answer. ${error ?? ""}` }
+      : {
+        kind: "rows",
+        result: answer.result,
+        spec: visualization === undefined ? undefined : toChartSpec(visualization),
+        columns: visualization?.columns,
+        events: { events: events ?? [], ask: () => undefined },
+      },
+  };
 }
 
 /** Lets a click set filters that are on the page. The server sends no other kind to visitors, and checks each value as always. */

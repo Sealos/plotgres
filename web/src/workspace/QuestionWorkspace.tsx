@@ -1,6 +1,11 @@
 import { lazy, type ReactNode, Suspense, use, useEffect, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 
+import { rememberShown, ShownContext } from "../charts/shown";
+import { MapMemoryContext } from "../charts/mapMemory";
+import { PrintContext } from "../print/context";
+import { QuestionSheet } from "../print/Sheet";
+import { usePrinting } from "../print/usePrinting";
 import type { ResultSet } from "../results/resultSet";
 import type { Outdated } from "../runs/answer";
 import type { StoredInfo } from "../runs/run";
@@ -9,7 +14,7 @@ import { takesTyped } from "../editor/settling";
 import { useFrame } from "../shell/frame";
 import { useShortcuts } from "../shell/shortcuts";
 import { Badge, Button, cx, EmptyState, ErrorState, IconButton, LoadingState, Splitter, Tabs, useWide } from "../ui";
-import { type Execution, formatDuration, type QueryError, rowsText, runningText } from "./execution";
+import { type Execution, formatDuration, type QueryError, resultOf, rowsText, runningText } from "./execution";
 import styles from "./QuestionWorkspace.module.css";
 import { WorkspaceListContext } from "./listContext";
 import { defaultSizes, usePaneSizes } from "./usePaneSizes";
@@ -68,6 +73,8 @@ export interface QuestionWorkspaceProps {
   stored?: StoredInfo | undefined;
   /** If the rows belong to something else than what is on the screen now. */
   outdated?: Outdated | undefined;
+  /** The values of the parameters that the rows have, in one line. Paper says them. */
+  given?: string;
   runLabel?: string;
   onRun: () => void;
   onCancel: () => void;
@@ -122,6 +129,7 @@ export function QuestionWorkspace({
   execution,
   stored,
   outdated,
+  given = "",
   runLabel = "Run",
   onRun,
   onCancel,
@@ -234,6 +242,28 @@ export function QuestionWorkspace({
     <Answer keeps={keeps(fits)} shape={shape} execution={execution} idle={idle} errorAction={errorAction?.(reveal)} draw={draw} />
   );
 
+  const [memory] = useState(() => rememberShown()(""));
+  const rows = resultOf(execution);
+  const isPrintable = (shown === "table" || shown === "chart") && execution.state !== "idle" && execution.state !== "cancelled" && execution.state !== "failed" && outdated !== "connection";
+  const printing = usePrinting({
+    pending: () => (running || (shown === "chart" && memory.read().content?.events?.loading === true) ? 1 : 0),
+    sheet: !isPrintable ? undefined : () => {
+      // Written by the pane that shows the rows, with the settings that hide some of the columns.
+      const { content } = memory.read();
+      const isThere = !running && content !== undefined && content.result === rows;
+      return (
+        <QuestionSheet
+          title={title}
+          description={noteOf("Rows", outdated) ?? ""}
+          filters={given}
+          at={stored === undefined ? (rows?.askedAt ?? Date.now()) : Date.parse(stored.at)}
+          shown={memory}
+          content={isThere ? { kind: "rows", ...content } : { kind: "note", text: "This question had no answer yet when it was printed." }}
+        />
+      );
+    },
+  });
+
   const toggle = (browser !== undefined || hasList) && (
     wide || browserKind === "browser" ? (
       <IconButton
@@ -338,7 +368,11 @@ export function QuestionWorkspace({
   );
 
   return (
+    <PrintContext value={printing.print}>
+    <ShownContext value={memory}>
+    <MapMemoryContext value={memory.map}>
     <div className={styles.workspace}>
+      {printing.element}
       {/* Without the shell, everything stands above the question. */}
       {frame === undefined ? (
         <header className={styles.toolbar}>
@@ -436,6 +470,9 @@ export function QuestionWorkspace({
         </div>
       </div>
     </div>
+    </MapMemoryContext>
+    </ShownContext>
+    </PrintContext>
   );
 }
 

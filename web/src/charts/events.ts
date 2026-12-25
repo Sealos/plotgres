@@ -25,6 +25,8 @@ export interface ChartEvents {
   events: readonly ChartEvent[];
   /** Called by a chart that can show them, so that nothing is loaded for a page without one. */
   ask: () => void;
+  /** Whether some are still on their way. */
+  loading?: boolean;
 }
 
 export const EventsContext = createContext<ChartEvents | undefined>(undefined);

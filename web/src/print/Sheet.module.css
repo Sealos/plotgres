@@ -1,0 +1,115 @@
+/* As wide as a page of A4 between its margins. Nobody sees it: it is drawn beside the page, and only printed. */
+.sheet {
+  --card-x: 0px;
+
+  position: absolute;
+  top: 0;
+  left: -400rem;
+  width: 186mm;
+  background: var(--color-surface);
+  color: var(--color-text);
+  color-scheme: light;
+  font: var(--text-body) / 1.45 var(--font-sans);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.heading {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-control-border);
+}
+
+.heading h1 {
+  font-size: 1.25rem;
+}
+
+.heading p {
+  max-width: none;
+  color: var(--color-text-muted);
+  white-space: pre-line;
+}
+
+.heading .tab,
+.heading .filters {
+  color: var(--color-text);
+}
+
+.heading .tab {
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+.heading,
+.band,
+.place,
+.card > header,
+.card h1,
+.card h2,
+.card h3 {
+  break-inside: avoid;
+}
+
+.heading,
+.card > header {
+  break-after: avoid;
+}
+
+.band {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.place {
+  min-width: 0;
+}
+
+.card > header {
+  margin-bottom: var(--space-1);
+}
+
+.card h2 {
+  font-size: var(--text-heading);
+  overflow-wrap: anywhere;
+}
+
+.card > header p,
+.note {
+  max-width: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}
+
+.text {
+  max-width: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The figures of a card stand in one line here, also on a narrow sheet. */
+.card [data-figures] {
+  grid-template-columns: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  height: auto;
+}
+
+.card [data-figures] > div {
+  margin: 0 var(--space-2) 0 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+@page sheet {
+  margin: 12mm;
+}
+
+@media print {
+  .sheet {
+    page: sheet;
+    position: static;
+    width: auto;
+  }
+}

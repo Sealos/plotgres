@@ -4,6 +4,7 @@ import type { Value } from "../results/resultSet";
 import { Button, cx } from "../ui";
 import { nullLabel } from "./format";
 import type { PivotTable } from "./model";
+import { missingFrom, PaperContext, useFittingColumns } from "./paper";
 import { PartContext, pointBelow } from "./part";
 import styles from "./Pivot.module.css";
 import { mostShade } from "./shades";
@@ -17,8 +18,12 @@ const mostColumns = 60;
 export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
   const { rows, columns, values, columnLabel, rowLabel, cell, partAt, shade, pale, beside, totals, format } = chart;
   const handler = use(PartContext);
-  const [shownRows, setShownRows] = useState(rowStep);
-  const shownColumns = columns.slice(0, Math.max(Math.floor(mostColumns / values.length), 1));
+  const paper = use(PaperContext);
+  const { frame, shown: fitting } = useFittingColumns(columns.length);
+  const [onScreen, setShownRows] = useState(rowStep);
+  const shownRows = paper?.rows ?? onScreen;
+  const mostShown = Math.min(Math.max(Math.floor(mostColumns / values.length), 1), paper === undefined ? Infinity : fitting);
+  const shownColumns = columns.slice(0, mostShown);
   const missingColumns = columns.length - shownColumns.length;
   const missingRows = rows.length - shownRows;
 
@@ -26,10 +31,10 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
   const footer = useMemo(
     () =>
       totals && {
-        columns: shownColumnsTotals(chart, Math.max(Math.floor(mostColumns / chart.values.length), 1)),
+        columns: shownColumnsTotals(chart, mostShown),
         all: chart.values.map((_, value) => totals.ofAll?.(value)),
       },
-    [chart, totals],
+    [chart, totals, mostShown],
   );
 
   // One line of headings is enough if they would only repeat each other.
@@ -40,7 +45,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
   const totalOfRow = totals?.ofRow !== undefined && columnLabel !== undefined;
 
   return (
-    <div className={styles.frame} role="region" aria-label={`Table of ${label}`} tabIndex={0}>
+    <div ref={frame} className={styles.frame} role="region" aria-label={`Table of ${label}`} tabIndex={0}>
       <table className={styles.table}>
         <thead>
           {columnLabel !== undefined && (
@@ -51,7 +56,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
               </th>
               {beside !== undefined && <th scope="col" rowSpan={lines}>{beside.label}</th>}
               {shownColumns.map(({ key, value, label: name }) => (
-                <th key={key} scope={names ? "colgroup" : "col"} colSpan={values.length} title={name} className={cx(value === null && styles.null)}>
+                <th key={key} scope={names ? "colgroup" : "col"} colSpan={values.length} title={name} data-fits className={cx(value === null && styles.null)}>
                   {name}
                 </th>
               ))}
@@ -112,7 +117,12 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
           </tfoot>
         )}
       </table>
-      {(missingRows > 0 || missingColumns > 0) && (
+      {paper !== undefined ? (missingRows > 0 || missingColumns > 0) && (
+        <p className={styles.more}>
+          {missingFrom({ rows: Math.min(shownRows, rows.length), allRows: rows.length, columns: shownColumns.length, allColumns: columns.length })}
+          {totals?.ofRow !== undefined && " The totals include everything."}
+        </p>
+      ) : (missingRows > 0 || missingColumns > 0) && (
         <div className={styles.more}>
           {missingRows > 0 && (
             <>

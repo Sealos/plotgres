@@ -62,6 +62,8 @@ export interface SqlWorkspaceProps {
   /** See QuestionWorkspace. */
   stored?: StoredInfo | undefined;
   outdated?: Outdated | undefined;
+  /** See QuestionWorkspace. */
+  given?: string;
   onRun: (request: SqlRequest) => void;
   onCancel: () => void;
   onSave?: (() => void) | undefined;
@@ -201,6 +203,7 @@ export function SqlWorkspace(props: SqlWorkspaceProps) {
         execution={execution}
         stored={props.stored}
         outdated={props.outdated}
+        given={props.given ?? ""}
         planOutdated={props.planOutdated}
         runLabel={hasSelection ? "Run selection" : (props.runLabel ?? "Run")}
         onRun={runCurrent}

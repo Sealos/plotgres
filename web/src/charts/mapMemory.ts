@@ -4,6 +4,8 @@ import { createContext } from "react";
 export interface MapView {
   center: [latitude: number, longitude: number];
   zoom: number;
+  /** What was in view, for a map of another size. */
+  bounds?: [southWest: [latitude: number, longitude: number], northEast: [latitude: number, longitude: number]];
 }
 
 /** Keeps the view of one map while it is not on the page, for example because the full screen draws it anew. */
