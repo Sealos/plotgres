@@ -84,23 +84,26 @@ export default function ChartCanvas({ chart, hidden, averaged }: ChartCanvasProp
     if (created === undefined || element === null || !isActive) {
       return;
     }
-    const press = ({ offsetX, offsetY, target }: { offsetX: number; offsetY: number; target?: unknown }) => {
+    /** The press that a mark has answered. ECharts tells of it before the canvas does. Lines and areas have no mark there. */
+    let answered: unknown;
+    const press = (event: { offsetX: number; offsetY: number }) => {
+      const { offsetX, offsetY } = event;
       const { left, top } = element.getBoundingClientRect();
-      // What has a mark of its own says itself which one it is, right after this.
-      if (chart.type !== "pie" && chart.type !== "scatter" && target === undefined) {
+      if (chart.type !== "pie" && chart.type !== "scatter" && answered !== event) {
         latest.current?.(placeBeside(created, chart, hidden, offsetX, offsetY), { x: left + offsetX, y: top + offsetY });
       }
     };
     const pressMark = ({ componentType, dataIndex, seriesId, event }: { componentType?: string; dataIndex?: number; seriesId?: string; event?: { offsetX?: number; offsetY?: number } }) => {
-      if (componentType !== "series" || dataIndex === undefined) {
+      // Of a line, the place decides, and not the mark that happens to be near.
+      if (componentType !== "series" || dataIndex === undefined || chart.type === "line" || chart.type === "area") {
         return;
       }
+      answered = event;
       const { left, top } = element.getBoundingClientRect();
       const [x, y] = [event?.offsetX ?? 0, event?.offsetY ?? 0];
       const place = chart.type === "pie"
         ? { index: shownSlices(chart, hidden)[dataIndex] ?? -1, series: 0 }
-        // A line has one index for all of it, so where it was pressed decides.
-        : chart.type === "line" || chart.type === "area" ? placeBeside(created, chart, hidden, x, y) : { index: dataIndex, series: seriesOfId(chart, seriesId) };
+        : { index: dataIndex, series: seriesOfId(chart, seriesId) };
       latest.current?.(place, { x: left + x, y: top + y });
     };
     /** A line is too thin to say by itself that it can be pressed. */

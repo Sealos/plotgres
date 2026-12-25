@@ -3,6 +3,8 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Card, CardClick, Dashboard, DashboardFilter, DashboardInput, Question } from "../api/types";
+import { type EditedCard, toDashboardInput } from "../dashboards/cards";
+import { withFilterNamed } from "../dashboards/clicks";
 import { tableVisualization } from "../questions/visualization";
 import { routes as pages } from "../routes";
 import { clearDrafts, draftNames, readDraft } from "../session/drafts";
@@ -201,5 +203,26 @@ describe("what an editor chose", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(sent(save)).toHaveLength(1); });
     expect((sent(save)[0] as DashboardInput).cards).toMatchObject([{ id: "a", click: { kind: "filter", values: [{ column: "land", filter: "land" }] } }]);
+  });
+});
+
+describe("a filter that gets another name or goes", () => {
+  const card = (click: CardClick): EditedCard => ({ key: "a", id: "a", kind: "question", status: "ready", place: { x: 0, y: 0, width: 1, height: 1 }, click });
+  const sentOf = (edited: EditedCard): CardClick | undefined => {
+    const [sent] = toDashboardInput({ name: "", description: "", refresh_seconds: null, tags: [] }, [edited], 1).cards;
+    return sent !== undefined && "click" in sent ? sent.click : undefined;
+  };
+  const known = { column: "a", filter: "land", filter_id: "f1" };
+
+  it("sends nothing for a new name, which the server follows itself", () => {
+    const renamed = withFilterNamed(card({ kind: "filter", values: [known] }), "land", "country");
+    expect([sentOf(renamed), renamed.click?.values?.[0]?.filter]).toEqual([undefined, "country"]);
+    expect(sentOf(withFilterNamed(renamed, "country", undefined))).toEqual({ kind: "steps", values: [] });
+  });
+
+  it("never sends what this person cannot see", () => {
+    const half = card({ kind: "filter", values: [known, { column: "b" }] });
+    expect(sentOf(withFilterNamed(half, "land", "country"))).toBeUndefined();
+    expect(sentOf(withFilterNamed(half, "land", undefined))).toBeUndefined();
   });
 });

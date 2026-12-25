@@ -125,7 +125,7 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
       )}
       {ready !== undefined && steps?.map((step, index) => <MenuItem key={index} onSelect={() => { go(step); }}>{nameOfStep(step, part, ready.asked)}</MenuItem>)}
       {(isWaiting || problem !== undefined) && <p className={styles.note} role="status">{problem ?? "Looking for next steps"}</p>}
-      {steps?.length === 0 && ready !== undefined && !isSummarized(ready.asked.definition) && <p className={styles.note} role="status">There is nothing to go on with for this value.</p>}
+      {steps?.length === 0 && ready !== undefined && !isSummarized(ready.asked.definition) && <p className={styles.note} role="status">This question lists rows, and there is nothing to go on with for this one.</p>}
     </MenuAt>
   );
 }

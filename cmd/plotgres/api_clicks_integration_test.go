@@ -250,6 +250,20 @@ func TestClicksKeepSecrets(t *testing.T) {
 	if got := describeClick(owner.clickOf(board)); got != "question Private plans:" {
 		t.Errorf("another editor left %s", got)
 	}
+	// A filter of the target that acts only on what somebody cannot see is as unknown to them here as there.
+	target := owner.send("POST", "/api/dashboards", object{"name": "Target", "filters": []object{filter("zebra", "text")}, "cards": []object{
+		with(cardFor(a.question(closed, "SELECT {{z}}::text", "parameters", []object{parameter("z", "text")})), "mappings", feeds("z", "zebra"))}}).want(http.StatusCreated).decode()
+	to := clickTo("dashboard", "dashboard_id", target["id"], "values", []object{{"column": "n", "filter_id": known(target)[0]}})
+	colleague.setClick(board, to).wantError(http.StatusUnprocessableEntity, "invalid_click")
+	owner.setClick(board, to).want(http.StatusOK)
+	if got := describeClick(owner.clickOf(board)); got != "dashboard Target: n→zebra text" {
+		t.Errorf("its author reads %s", got)
+	}
+	for _, who := range []*person{colleague, viewer} {
+		if body := who.send("GET", "/api/dashboards/"+board, nil).body; strings.Contains(body, "zebra") || strings.Contains(body, known(target)[0].(string)) {
+			t.Errorf("%s learns of the filter: %s", who.email, body)
+		}
+	}
 	// The same in the versions, also for what was shared when it was saved.
 	shared := owner.dashboardIn(library.Top)
 	colleague.setClick(board, clickTo("dashboard", "dashboard_id", shared)).want(http.StatusOK)
@@ -283,6 +297,22 @@ func TestRestoringSaysWhichClicksStop(t *testing.T) {
 	const want = "A click on 1 other dashboard leads here and sets the filter Order. That does not work after this, until somebody chooses another filter."
 	if got := said(editor.restoreVersion("/api/dashboards/"+target, 1, 2).want(http.StatusOK).decode(), "ends"); !strings.Contains(got, want) {
 		t.Errorf("it ends %s", got)
+	}
+}
+
+// A click can lead to its own dashboard, with a filter that only the version has.
+func TestRestoringAClickToItself(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	connection := a.connection()
+	made := a.admin.send("POST", "/api/dashboards", object{"name": "Board", "filters": []object{filter("land", "text")}, "cards": []object{cardFor(a.question(connection, "SELECT 1 AS n"))}}).want(http.StatusCreated).decode()
+	board := made["id"].(string)
+	a.admin.setClick(board, clickTo("dashboard", "dashboard_id", board, "values", []object{{"column": "n", "filter_id": known(made)[0]}})).want(http.StatusOK)
+	before := encoded(t, a.admin.clickOf(board))
+	a.admin.send("PUT", "/api/dashboards/"+board, object{"name": "Board", "version": 2, "filters": []any{}, "known_filters": known(made), "cards": []object{keep(cardsOf(made)[0])}}).want(http.StatusOK)
+	restored := a.admin.restoreVersion("/api/dashboards/"+board, 2, 3).want(http.StatusOK).decode()
+	if after := encoded(t, a.admin.clickOf(board)); after != before || said(restored, "left_out") != "" {
+		t.Errorf("the click was %s, and is %s; left out: %s", before, after, said(restored, "left_out"))
 	}
 }
 

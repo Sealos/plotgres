@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Card, Question } from "../api/types";
 import { usePageNavigate } from "../app/late";
@@ -31,10 +31,23 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
   const navigate = usePageNavigate();
   const [chosen, setChosen] = useState<Chosen & { key: number }>();
   const [said, setSaid] = useState("");
+  const note = useRef<HTMLSpanElement>(null);
+  /** Whether the part that was pressed can go with the next answer, and the focus with it. */
+  const followsFocus = useRef(false);
+  const execution = run?.execution;
+  useEffect(() => {
+    if (followsFocus.current && run?.refreshing !== true) {
+      followsFocus.current = false;
+      if (document.activeElement === document.body) {
+        note.current?.parentElement?.querySelector<HTMLElement>("[role=application], li[data-part] button:last-child, td button, [role=gridcell][tabindex='0'], button[aria-label]")?.focus();
+      }
+    }
+  }, [execution, run?.refreshing]);
   const kind = click?.kind ?? "steps";
   // Only a courtesy: the server decides who may see the rows of a table.
   const canExplore = question?.kind === "builder" && canEdit("builder", question.access);
-  const isThere = question !== undefined && run?.outdated !== true && (kind === "steps" || kind === "rows" ? canExplore : kind !== "none" && click?.works === true);
+  // Also while a newer answer is on its way: the values belong to the one on the screen, and whoever uses the keyboard keeps their place.
+  const isThere = question !== undefined && (kind === "steps" || kind === "rows" ? canExplore : kind !== "none" && click?.works === true);
 
   const choose = useCallback((part: ChartPart, at: ScreenPoint) => {
     if (question === undefined) {
@@ -60,6 +73,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
     if (kind === "filter") {
       const label = labelOfPart(part, []);
       // Whoever sees the page sees the filter change.
+      followsFocus.current = true;
       setSaid(onFilter(given) === "set" ? `Filtered by ${label}. The same again takes the filter out.` : "The filter is out again.");
       return;
     }
@@ -75,7 +89,7 @@ export function CardClicks({ card: { question, click }, run, onFilter, children 
   return (
     <PartContext value={handler}>
       {children}
-      <span className="visually-hidden" role="status">{said}</span>
+      <span ref={note} className="visually-hidden" role="status">{said}</span>
       {chosen !== undefined && <NextSteps key={chosen.key} chosen={chosen} onClose={() => { setChosen(undefined); }} />}
     </PartContext>
   );

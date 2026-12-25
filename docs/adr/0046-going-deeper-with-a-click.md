@@ -13,7 +13,7 @@ Three things can go wrong. The rows can be others than those that the number is 
 **A part of a chart stands for rows of the result**, and never for its label. A bar that adds up several rows stands for all of them, and "Other" for the rows of all groups in it. From these rows come the values of each column, as PostgreSQL wrote them.
 
 - **NULL and an empty text are two values.** A group of NULL asks for `IS NULL`.
-- **If the rows of the part do not tell exactly which groups it has, there is no answer**, and the menu says why. This happens when a part stands for several rows and the result was cut at a limit.
+- **If the rows of the part do not tell exactly which groups it has, there is no answer**, and the menu says why. If the result was cut at a limit, a bar that adds up several rows stands for those that arrived, as the number does: if January has only the orders that are new and paid, these are the rows. If the rows cannot be named without others that may be missing, there is no answer.
 - At most 1,000 values, as in every list.
 
 ## What a card does
@@ -84,6 +84,7 @@ A list of rows has no groups. There, a cell offers only the rows with the same v
 Visitors get **only the filtering of the page that they see**, and nothing else.
 
 - `dashboards.clickForVisitor` decides it on the server. The click is there only if each of its filters is one that this visitor sees and can change. One that is fixed ([43](0043-lists-that-a-link-does-not-show.md)), signed or hidden ([40](0040-signed-embedding.md)) takes the whole click away, without a word: half of it would show something else than its author meant.
+- For people with an account, a filter of the target that acts only on cards which they cannot see is not named either. The click does not work for them then.
 - A target, its name, an identifier, the rows and the next steps are never in what visitors get. Neither is a click that names a column which they do not get.
 - **The click gives nothing that the filter did not give.** It writes a value into the field that the visitor could fill in by hand. Each request is checked as before, and does not say that it came from a click.
 

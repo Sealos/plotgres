@@ -97,6 +97,7 @@ test.describe("as an editor", () => {
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\?land=IT$/);
     await expect(card(page, "Orders by country").getByRole("listitem")).toHaveCount(1);
+    await expect(italy).toBeFocused();
     await screenshot(page, "click-filtered");
     await italy.click();
     await expect(page).toHaveURL(new RegExp(`${dashboard.id}$`));
@@ -119,6 +120,23 @@ test.describe("as an editor", () => {
     await card(page, "Orders by country").getByRole("button", { name: /^IT: / }).click();
     await expect(page).toHaveURL(new RegExp(`/questions/${written.id}\\?country=IT$`));
     await expect(page.getByLabel(/^Country/)).toHaveValue("IT");
+  });
+
+  test("the area below a line and the line itself can be pressed", async ({ page, library }) => {
+    const connection = await library.connection({ default_access: "explore" });
+    const area = await library.built(connection, monthly, { name: "Area", ...chart("area", "ordered_at_month", "count") });
+    const dashboard = await library.dashboard([{ question: area, width: 8, height: 6 }]);
+    await page.goto(`/dashboards/${dashboard.id}`);
+    const canvas = card(page, "Area").getByRole("img");
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    // From far above the line to deep inside of the area, in small steps that cross the line.
+    for (const part of [0.1, 0.3, 0.35, 0.4, 0.45, 0.6, 0.85]) {
+      await canvas.click({ position: { x: (box?.width ?? 0) / 2, y: (box?.height ?? 0) * part } });
+      await expect(page.getByRole("menu", { name: /^Next steps for / }).getByRole("menuitem").first()).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu", { name: /^Next steps for / })).toHaveCount(0);
+    }
   });
 
   test("a cell of a table and of a pivot table lead further on the page of a question", async ({ page, library }) => {

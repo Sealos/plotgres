@@ -201,7 +201,7 @@ func showClicks(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 			}
 		}
 	}
-	targets := clickTargets{user: user, filters: filters}
+	targets := clickTargets{user: user, dashboardID: dashboardID, filters: filters}
 	if len(dashboardIDs)+len(questionIDs) > 0 {
 		if err := targets.find(ctx, tx, dashboardID, dashboardIDs, questionIDs, filterIDs); err != nil {
 			return err
@@ -221,7 +221,9 @@ func showClicks(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 
 // clickTargets is what the clicks of a dashboard lead to.
 type clickTargets struct {
-	user    server.User
+	user        server.User
+	dashboardID string
+	// filters are those of the dashboard itself, which can be an earlier version of it.
 	filters []filterBody
 	board   audienceOf
 	// dashboards are those that the user may see, by identifier.
@@ -275,6 +277,9 @@ func (t *clickTargets) find(ctx context.Context, tx pgx.Tx, dashboardID string, 
 		}); err != nil {
 			return fmt.Errorf("find the filters that clicks set: %w", err)
 		}
+		if err := t.forgetSecrets(ctx, tx, filterIDs); err != nil {
+			return err
+		}
 	}
 	if len(questionIDs) > 0 {
 		levels, err := access.All(ctx, tx, t.user)
@@ -288,6 +293,76 @@ func (t *clickTargets) find(ctx context.Context, tx pgx.Tx, dashboardID string, 
 			if !q.MaySee(t.user, levels.Of(q.Connection.ID)) {
 				delete(t.questions, id)
 			}
+		}
+	}
+	return nil
+}
+
+// filterOf returns a filter that the user may know of. If a click leads to its own dashboard, it is one of what is shown, also
+// of an earlier version.
+func (t clickTargets) filterOf(dashboardID, id string) (filter, bool) {
+	if dashboardID == t.dashboardID {
+		at := slices.IndexFunc(t.filters, func(f filterBody) bool { return f.ID == id })
+		if at < 0 {
+			return filter{}, false
+		}
+		return t.filters[at].filter, true
+	}
+	f, ok := t.others[id]
+	return f.filter, ok && f.dashboardID == dashboardID
+}
+
+// forgetSecrets takes away the filters of other dashboards that act only on cards which the user cannot see: whoever opens the
+// dashboard does not learn of them there either. See reach.
+func (t *clickTargets) forgetSecrets(ctx context.Context, tx pgx.Tx, filterIDs []string) error {
+	acting := map[string][]*string{} // the questions of the cards, by filter
+	var (
+		id       string
+		question *string
+		asked    []string
+	)
+	rows, _ := tx.Query(ctx, `
+		SELECT m.filter_id::text, c.question_id::text FROM plotgres.filter_mappings m JOIN plotgres.cards c ON c.id = m.card_id
+		WHERE m.filter_id = ANY ($1::uuid[])`, filterIDs)
+	if _, err := pgx.ForEachRow(rows, []any{&id, &question}, func() error {
+		acting[id] = append(acting[id], question)
+		if question != nil {
+			asked = append(asked, *question)
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("find on what the filters of clicks act: %w", err)
+	}
+	if len(acting) == 0 {
+		return nil
+	}
+	levels, err := access.All(ctx, tx, t.user)
+	if err != nil {
+		return err
+	}
+	found, err := questions.Find(ctx, tx, asked...)
+	if err != nil {
+		return err
+	}
+	for id, on := range acting {
+		r := reach{}
+		for _, question := range on {
+			if question == nil {
+				r.deleted = true
+				continue
+			}
+			q, ok := found[*question]
+			archived := q.Archived
+			q.Archived = false
+			switch {
+			case !ok || !q.MaySee(t.user, levels.Of(q.Connection.ID)):
+				r.hidden = true
+			case !archived:
+				r.visible = true
+			}
+		}
+		if r.isSecret() {
+			delete(t.others, id)
 		}
 	}
 	return nil
@@ -326,12 +401,12 @@ func (t clickTargets) show(c click, card cardBody) click {
 		}
 		c.TargetName = &target.name
 		for i, v := range c.Values {
-			f, ok := t.others[textOf(v.FilterID)]
-			if !ok || f.dashboardID != *c.DashboardID {
+			f, ok := t.filterOf(*c.DashboardID, textOf(v.FilterID))
+			if !ok {
 				c.Works, c.Values[i].FilterID = false, nil
 				continue
 			}
-			name(i, f.filter)
+			name(i, f)
 		}
 	case clickQuestion:
 		if c.QuestionID == nil {
@@ -504,10 +579,12 @@ func (change clickChange) resolve(ctx context.Context, c click) (click, error) {
 				return c, errPrivateTarget("dashboard")
 			}
 		}
-		filters, err := findFilters(ctx, change.tx, id)
+		// With the filters that the user may know there, as when they open it.
+		target, err := findFilterState(ctx, change.tx, change.user, id)
 		if err != nil {
 			return c, err
 		}
+		filters := slices.DeleteFunc(target.filters, func(f filter) bool { return target.reaches[f.ID].isSecret() })
 		for i, v := range c.Values {
 			filterID, err := access.ParseID(*v.FilterID)
 			f, ok := withID(filters, filterID)

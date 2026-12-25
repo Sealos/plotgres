@@ -65,7 +65,11 @@ const keyOf = ({ filter, filter_id, parameter }: Pick<ClickValue, "filter" | "fi
 
 function ClickForm({ card, filters, columns: shown, onClose, onChange }: ClickDialogProps & { card: EditedCard }) {
   const { question } = card;
-  const [click, setClick] = useState<CardClick>(() => clickOf(card));
+  const [click, setClick] = useState<CardClick>(() => {
+    const now = clickOf(card);
+    // A filter can have got another name since.
+    return now.kind !== "filter" ? now : { ...now, values: (now.values ?? []).map((value) => ({ ...value, filter: filters.find(({ id }) => id !== undefined && id === value.filter_id)?.name ?? value.filter ?? "" })) };
+  });
   const [problem, setProblem] = useState<string>();
   const isBuilt = question?.kind === "builder";
   // Before there is an answer, the definition says which columns there are, for whoever may see it.

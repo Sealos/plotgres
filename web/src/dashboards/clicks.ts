@@ -30,6 +30,10 @@ export function withFilterNamed(card: EditedCard, name: string, next: string | u
     return card;
   }
   const values = click.values.flatMap((value) => (value.filter !== name ? [value] : next === undefined ? [] : [{ ...value, filter: next }]));
+  if (card.newClick === undefined && (next !== undefined || values.some(({ filter }) => filter === undefined))) {
+    // The server knows a saved one by the identifier of its filter. It also keeps what this person cannot see, which could not be sent.
+    return { ...card, click: { ...click, values } };
+  }
   return { ...card, newClick: values.length === 0 ? noClick : { ...click, values } };
 }
 
