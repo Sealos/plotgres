@@ -104,7 +104,7 @@ func writeValue(b *bytes.Buffer, v reflect.Value, indent int) {
 		writeText(b, text, indent+1)
 		return
 	}
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive // The others are written as they are.
 	case reflect.Pointer:
 		writeValue(b, v.Elem(), indent)
 	case reflect.Struct:

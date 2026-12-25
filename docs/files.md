@@ -300,4 +300,4 @@ It has to be in the directory that [`PLOTGRES_SECRETS_DIRECTORY`](configuration.
 3. If questions read [pasted lists](daily-use.md#pasted-lists), run `plotgres apply --part administration` there first, and paste the lists. Their values are not in the files.
 4. Run `plotgres apply`.
 
-This is no [backup](installation.md#restore-a-backup): the history, results, schedules, alerts and links are not in the files.
+This is no [backup](installation.md#back-up): the history, results, schedules, alerts and links are not in the files.

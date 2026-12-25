@@ -17,7 +17,7 @@ func fill(v reflect.Value, depth int) {
 		v.Set(reflect.ValueOf(time.Date(2026, 3, 12, 9, 30, 0, 123000, time.UTC)))
 		return
 	}
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive // The others cannot be in a file.
 	case reflect.String:
 		v.SetString("a: \"text\"\n  with lines \n\tand # signs")
 	case reflect.Int:
@@ -99,7 +99,7 @@ func TestEveryTextSurvives(t *testing.T) {
 		"---\na", "...\nb", "%a\nb", "a\n---\nb", "a\u2028b\nc", "\ufeffa\nb", "a\n\n  \n\nb", "😀\n😀", "\u0085", "SELECT *\nFROM a\nWHERE b = '{{c}}' -- d\n", "a ", "@a", "`a", "!a", "&a", "*a", "=", "<<", "1_000", "1:30", "+1", ".5", "a:", "?"} {
 		check(text)
 	}
-	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // It chooses examples.
+	random := rand.New(rand.NewPCG(1, 2))
 	pieces := []string{" ", "  ", "\n", "\n", "\t", "a", "b", "#", ":", "-", "'", "\"", "\\", "|", ">", "é", "\u00a0", "\r", "%", "{", "]", ",", "0"}
 	for range 20_000 {
 		var text strings.Builder

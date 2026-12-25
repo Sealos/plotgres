@@ -20,7 +20,7 @@ type secretPlace struct {
 const (
 	// secretPrefix begins the name of each variable that a file can name. Whoever writes a file also chooses the host that gets
 	// the password, so with any variable they could send out what is secret to Plotgres itself.
-	secretPrefix = "PLOTGRES_SECRET_"
+	secretPrefix = "PLOTGRES_SECRET_" //nolint:gosec // The beginning of a name.
 	maxSecret    = 200_000
 )
 

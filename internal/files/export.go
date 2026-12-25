@@ -242,7 +242,7 @@ func export(ctx context.Context, s *state, from source, parts []Kind, onlyManage
 			foreign++
 			return
 		}
-		if onlyManaged && !(isOurs && k.present) {
+		if onlyManaged && (!isOurs || !k.present) {
 			return
 		}
 		at := cmp.Or(k.path, pathFor(kind, c))
