@@ -212,10 +212,10 @@ func (c *mbCard) convertBoxes(q *foundQuestion) {
 	q.boxes(dimensions[0], metrics[0])
 	c.convertNumbers(q, metrics[0])
 	if len(dimensions) > 1 || len(metrics) > 1 {
-		q.approximate("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.", "")
+		q.aboutBoxes("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.")
 	}
 	if s.text("boxplot.whisker_type") == "min-max" {
-		q.approximate("The ends of its whiskers are the lowest and the highest value in Metabase. Here, what is far from the box is an outlier.", "")
+		q.aboutBoxes("The ends of its whiskers are the lowest and the highest value in Metabase. Here, what is far from the box is an outlier.")
 	}
 }
 
@@ -226,6 +226,9 @@ func (q *foundQuestion) boxes(group, value string) {
 	q.Visualization = v
 }
 
+// aboutBoxes is approximate for what counts only as long as the question stays a box plot, see workOutBoxes.
+func (q *foundQuestion) aboutBoxes(text string) { q.boxNotes = append(q.boxNotes, text) }
+
 const boxesByPostgres = "Its browser works out the boxes from all rows there. Here PostgreSQL works out the quartiles, in SQL around that of the question. What else the chart shows, such as the average, is left out."
 
 // workOutBoxes puts the SQL for the quartiles around that of a box plot. Until then its only series is the number.
@@ -235,7 +238,12 @@ func (q *foundQuestion) workOutBoxes() {
 		return
 	}
 	q.approximate(boxesByPostgres, "Compare the boxes with those from before.")
-	q.SQL = builder.BoxSQL(parameters.WithoutEnd(q.SQL), *v.XColumn, v.Series[0].Column)
+	for _, text := range q.boxNotes {
+		q.approximate(text, "")
+	}
+	var name string
+	q.SQL, name = builder.BoxSQL(parameters.WithoutEnd(q.SQL), *v.XColumn, v.Series[0].Column)
+	v.XColumn = &name
 	v.Series, v.Columns = []questions.Series{}, []questions.Column{} // The table beside it has other columns now.
 }
 

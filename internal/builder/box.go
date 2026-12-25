@@ -53,13 +53,14 @@ func (b *compiler) box(query *Query, from []string) (*Query, error) {
 	}
 	if len(d.Columns) > 1 {
 		b.fail("box", "can be split by one column only")
+		return nil, b.errors // The names below are for one.
 	}
 	of, ok := b.field("box", d.Box.Field)
 	if ok && of.t.category != catalog.CategoryNumber {
 		b.fail("box.column", "must be a number")
 	}
 	group, name := expression{sql: "1"}, ""
-	for i, c := range d.Columns[:min(len(d.Columns), 1)] {
+	for i, c := range d.Columns {
 		if c.Aggregate != "" || c.WindowFunction != "" {
 			b.fail(fmt.Sprintf("columns[%d].aggregate", i), "cannot be used here, because the column forms the groups")
 			continue
@@ -138,9 +139,11 @@ ORDER BY box`, "\n", line), maxOutliers, named)
 }
 
 // BoxSQL is the SQL of a Box for the rows of another query, which returns the numbers and what names their boxes. It is for
-// questions in SQL that come from elsewhere. The query must have nothing after its end, not even a semicolon.
-func BoxSQL(query, group, value string) string {
-	return "WITH numbers AS (\n  SELECT " + quoteIdentifier(group) + " AS part, (" + quoteIdentifier(value) + ")::double precision AS value\n  FROM (\n" + query + "\n) AS result" + boxSteps(group, "\n")
+// questions in SQL that come from elsewhere. The query must have nothing after its end, not even a semicolon. name is what the
+// column of the group is called in the result: another name, if a box has a column that is called so.
+func BoxSQL(query, group, value string) (sql, name string) {
+	name = (&compiler{definition: Definition{Box: &Box{}, Columns: []Column{{}}}}).names([]expression{{name: group}})[0]
+	return "WITH numbers AS (\n  SELECT " + quoteIdentifier(group) + " AS part, (" + quoteIdentifier(value) + ")::double precision AS value\n  FROM (\n" + query + "\n) AS result" + boxSteps(name, "\n"), name
 }
 
 // describeBox is describe for a box.

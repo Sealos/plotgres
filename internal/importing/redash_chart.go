@@ -66,7 +66,7 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 	}
 	if kind == questions.Boxplot {
 		if q.boxes(x, values[0]); group != "" || len(values) > 1 {
-			q.approximate("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.", "")
+			q.aboutBoxes("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.")
 		}
 		return
 	}

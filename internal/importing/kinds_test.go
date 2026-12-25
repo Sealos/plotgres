@@ -169,3 +169,32 @@ func TestBoxesWarnOfNoColumnsOfTheirOwn(t *testing.T) {
 	q.checkNames()
 	q.says(t, `"total" can have another name`)
 }
+
+// A box has columns that are called so, and the result can have each name only once.
+func TestBoxesByAColumnWithATakenName(t *testing.T) {
+	for name, want := range map[string]string{"median": "median_2", "low": "low_2", "shop": "shop"} {
+		q := metabaseChart(t, "boxplot", `{"graph.dimensions": ["`+name+`"], "graph.metrics": ["n"]}`, name, "n")
+		if x := q.Visualization.XColumn; x == nil || *x != want {
+			t.Errorf("%s: the boxes are named by %v", name, x)
+		}
+		contains(t, q.SQL, "SELECT "+name+" AS part")
+		contains(t, q.SQL, "part AS "+want+",")
+	}
+}
+
+// What the report says about boxes is wrong once there are none.
+func TestTablesInPlaceOfBoxesSayNothingOfThem(t *testing.T) {
+	card := &mbCard{Display: "boxplot", Settings: raw(t, `{"graph.dimensions": ["shop", "kind"], "graph.metrics": ["n"], "boxplot.whisker_type": "min-max"}`)}
+	redash := rdVisualization{Type: "CHART", Options: raw(t, `{"globalSeriesType": "box", "columnMapping": {"shop": "x", "kind": "series", "n": "y"}}`)}
+	for name, convert := range map[string]func(*foundQuestion){"Metabase": card.convertChart, "Redash": redash.convert} {
+		q := &foundQuestion{SQL: "SELECT 1"}
+		q.ID = "1"
+		q.approximate("Something else.", "")
+		convert(q)
+		reader := &foundQuestion{Parameters: []parameters.Parameter{{Name: "shop", Choices: &parameters.Choices{From: parameters.FromQuestion, QuestionID: "1"}}}}
+		(&found{Questions: []*foundQuestion{q, reader}}).workOutBoxes()
+		if len(q.Notes) != 2 || q.Notes[0].Text != "Something else." || !strings.Contains(q.Notes[1].Text, "also gives the values of a list") {
+			t.Errorf("%s says %+v", name, q.Notes)
+		}
+	}
+}

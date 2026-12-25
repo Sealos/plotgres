@@ -63,6 +63,16 @@ func TestBoxesAreQuestions(t *testing.T) {
 			t.Errorf("%s: %d", name, status)
 		}
 	}
+	named := object{"definition": with(pricesByMaker, "columns", []object{column("items", "maker_id"), column("items", "state", "label", "State")}), "parameters": []object{}, "values": object{}}
+	refused := a.admin.send("POST", "/api/connections/"+connection+"/builder/run", named)
+	refused.wantError(http.StatusUnprocessableEntity, "invalid_definition")
+	delete(named, "values")
+	compiled := a.admin.send("POST", "/api/connections/"+connection+"/builder/compile", named)
+	for path, got := range map[string]string{"run": refused.body, "compile": compiled.body} {
+		if !strings.Contains(got, "can be split by one column only") {
+			t.Errorf("%s says %s", path, got)
+		}
+	}
 	a.admin.send("POST", "/api/questions", builtOn(connection, pricesByMaker, "visualization", with(drawn, "series", []object{{"column": "median", "label": ""}}))).want(http.StatusUnprocessableEntity)
 }
 

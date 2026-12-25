@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 
 import { draftOf, isSummarized } from "../deeper/steps";
 import { emptyBuilderDraft, redefine } from "../questions/draft";
+import { plainColumn } from "../questions/tableColumns";
 import { boxesOf } from "../questions/visualization";
 import type { Catalog } from "../sql/catalog";
 import { compareQuestions } from "../versions/question";
@@ -73,4 +74,18 @@ it("goes on with boxes, and says in the versions what changed", () => {
   expect(draft.chart).toEqual(boxesOf("customer_id"));
   const content = (definition: Definition) => ({ definition, parameters: [] }) as unknown as Parameters<typeof compareQuestions>[0];
   expect(compareQuestions(content({ ...list, columns: [by] }), content({ ...asked, row_limit: list.row_limit }))).toEqual(["Shows how values spread now"]);
+});
+
+it("keeps the settings of the table for the group when its period or its formula gets another name", () => {
+  const setting = (name: string) => ({ ...plainColumn(name), label: "When" });
+  const of = (definition: Definition, name: string) => ({ ...emptyBuilderDraft, definition, chart: boxesOf(name), columns: [setting(name), setting("median")] });
+  const monthly = startBox(list, box, newColumn({ alias: "orders", column: "country", time_bucket: "month" }));
+  const weekly = { ...monthly, columns: [newColumn({ alias: "orders", column: "country", time_bucket: "week" })] };
+  expect(redefine(of(monthly, "country_month"), weekly)).toMatchObject({ chart: boxesOf("country_week"), columns: [setting("country_week"), setting("median")] });
+
+  // Also if a box has a column of that name.
+  const formulas = (name: string): Definition => ({ ...startBox(list, box, newColumn({ formula: name })), formulas: [{ name, operands: [] }] });
+  expect(redefine(of(formulas("gross"), "gross"), formulas("net")).columns).toEqual([setting("net"), setting("median")]);
+  expect(redefine(of(formulas("gross"), "gross"), formulas("median")).columns).toEqual([setting("median_2"), setting("median")]);
+  expect(redefine(of(formulas("median"), "median_2"), formulas("gross")).columns).toEqual([setting("gross"), setting("median")]);
 });

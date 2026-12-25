@@ -1,5 +1,6 @@
 import type { Parameter, Question, QuestionInput, QuestionKind, TableColumn, Visualization } from "../api/types";
 import { type Definition, fromSent, isDefinition, nameOfBoxes, parametersOf } from "../builder/definition";
+import { boxColumns } from "../charts/kinds";
 import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral, toSeveral } from "../sql/several";
@@ -70,7 +71,7 @@ export function redefine(draft: BuilderDraft, definition: Definition): Pick<Buil
   const chart = followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns);
   if (definition.box !== undefined && chart?.type === "boxplot") {
     // The only group can come, go or change, and with it what the boxes are of.
-    return { definition, chart: { ...chart, x: nameOfBoxes(definition) ?? "" }, columns: draft.columns, showAs: draft.showAs };
+    return { definition, chart: { ...chart, x: nameOfBoxes(definition) ?? "" }, columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns, boxColumns), showAs: draft.showAs };
   }
   return {
     definition,
