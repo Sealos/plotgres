@@ -37,7 +37,7 @@ test.describe("as an editor", () => {
     const drawing = page.getByRole("img", { name: /^Bar chart of .+, .+ by month, with 6 points/ });
     await expect(drawing).toBeVisible();
     await screenshot(page, "chart-settings");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Not saved")).toBeHidden();
 
     await page.reload();
@@ -139,7 +139,7 @@ test.describe("as an editor", () => {
     await settings(page).getByLabel("Before").fill("€");
     await settings(page).getByLabel("Decimals").fill("0");
     await expect(page.getByText(/^€\d{1,3}(,\d{3})+$/)).toBeVisible();
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Not saved")).toBeHidden();
     await page.reload();
     await expect(page.getByText(/^€\d{1,3}(,\d{3})+$/)).toBeVisible();

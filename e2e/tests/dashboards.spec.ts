@@ -52,7 +52,7 @@ test.describe("as an editor", () => {
     await expect.poll(async () => (await boxOf(page, "Second")).x).toBeLessThan(first.x + 10);
     await screenshot(page, "dashboard-edit");
 
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
     const places = async () => Object.fromEntries(
       await Promise.all(["First", "Second", "Note"].map(async (name) => {
@@ -124,12 +124,12 @@ test("signing in again while editing keeps the changes, even if someone else sav
 
   await library.send("PUT", `/api/dashboards/${dashboard.id}`, { name: "Theirs", description: "", version: 1, cards: [] });
   await page.context().clearCookies();
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByLabel("Password", { exact: true }).fill(person.password);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByText("My text")).toBeVisible();
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Replace theirs with mine" }).click();
   await expect(page.getByRole("heading", { name: dashboard.name })).toBeVisible();
   await expect(page.getByText("My text")).toBeVisible();
@@ -146,7 +146,7 @@ test("changes of a dashboard that someone deleted become a new one", async ({ pa
   await page.getByLabel("Text", { exact: true }).fill("My text");
   await page.getByRole("button", { name: "Apply" }).click();
   await library.send("DELETE", `/api/dashboards/${dashboard.id}`);
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   const offer = page.getByRole("region", { name: `Your unsaved changes of ${dashboard.name}` });
   await expect(offer).toContainText("My text");
   await screenshot(page, "dashboard-deleted");

@@ -41,8 +41,8 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
   const spec = useMemo(() => chart ?? suggestChart(result), [chart, result]);
   const memory = use(ShownContext);
   const events = use(EventsContext);
-  // The page prints what stands here.
-  useEffect(() => { memory?.keep({ content: spec === undefined ? undefined : { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
+  // The page prints what stands here, and the rows if they cannot be drawn.
+  useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
   const [open, setOpen] = useState(false);
   /** What fits the result, if the chart that was chosen does not any more. */
   const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);

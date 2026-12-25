@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 
 import { Button, isMac } from "../ui";
@@ -32,14 +32,17 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
   const [phase, setPhase] = useState<"waiting" | "drawing" | "printing">();
   const [content, setContent] = useState<ReactNode>();
   const paper = useRef<HTMLDivElement>(null);
-  /** Whether the browser is done with the sheet that is there. */
-  const isUsed = useRef(false);
-  const latest = useRef({ pending, sheet, phase });
-  useLayoutEffect(() => { latest.current = { pending, sheet, phase }; });
+  /** Whether the sheet that is there is the one to print. It is not any more once the browser has printed it. */
+  const isPrepared = useRef(false);
+  /** Each sheet is drawn from nothing, also in the place of another one. */
+  const count = useRef(0);
+  const latest = useRef({ pending, sheet });
+  useLayoutEffect(() => { latest.current = { pending, sheet }; });
 
   const [address] = useState(createHiddenAddress);
   const remove = useCallback(() => {
     address.restore();
+    isPrepared.current = false;
     setPhase(undefined);
     setContent(undefined);
   }, [address]);
@@ -47,7 +50,8 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
   const begin = useCallback(() => {
     const { sheet: make } = latest.current;
     setPhase(make === undefined ? undefined : "drawing");
-    setContent(make?.());
+    count.current += 1;
+    setContent(make && <Fragment key={count.current}>{make()}</Fragment>);
   }, []);
 
   useEffect(() => {
@@ -72,16 +76,20 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
       return;
     }
     let isGone = false;
-    if (hidesAddress) {
-      address.hide(); // The browser learns of it a moment later, so not only when it prints.
-    }
-    void whenDrawn(element).then(() => {
+    const prepare = async () => {
+      await whenDrawn(element);
+      if (!isGone && hidesAddress) {
+        address.hide();
+        // Another process of the browser writes the address on the paper, and learns of this a moment later.
+        await new Promise((resolve) => { setTimeout(resolve, 60); });
+      }
       if (!isGone) {
-        isUsed.current = false;
+        isPrepared.current = true;
         setPhase("printing");
         window.print();
       }
-    });
+    };
+    void prepare();
     return () => { isGone = true; };
   }, [phase, hidesAddress, address]);
 
@@ -106,20 +114,21 @@ export function usePrinting({ pending, sheet, hidesAddress = false }: Printable)
       if (hidesAddress) {
         address.hide();
       }
-      const { sheet: make, phase: now } = latest.current;
+      const { sheet: make } = latest.current;
       // In a frame, this can be the page around it that prints, with no more room than the frame has.
-      if (make === undefined || isFramed() || (now === "printing" && !isUsed.current)) {
+      if (make === undefined || isFramed() || isPrepared.current) {
         return;
       }
       flushSync(() => {
         setPhase("printing");
-        setContent(make());
+        count.current += 1;
+        setContent(<Fragment key={count.current}>{make()}</Fragment>);
       });
-      isUsed.current = false;
+      isPrepared.current = true;
     };
     const after = () => {
       address.restore();
-      isUsed.current = true;
+      isPrepared.current = false;
     };
     window.addEventListener("beforeprint", before);
     window.addEventListener("afterprint", after);

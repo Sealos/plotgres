@@ -64,3 +64,23 @@ it("keeps the secret part of an address off the paper, and gives it back", async
   expect(window.location.hash).toBe("#secret?city=Bari");
   window.location.hash = "";
 });
+
+it("prints what it waited for, whatever happens while it is drawn", async () => {
+  window.location.hash = "#secret";
+  const { rerender } = render(<Page text="Awaited" hidesAddress />);
+  let printed: (string | null)[] = [];
+  print.mockImplementation(() => {
+    // As browsers do it, before the page draws again.
+    window.dispatchEvent(new Event("beforeprint"));
+    printed = [screen.getByText(/on paper/).textContent, window.location.hash];
+    window.dispatchEvent(new Event("afterprint"));
+  });
+  press();
+  await screen.findByText("Awaited on paper");
+  rerender(<Page text="Loading" pending={1} hidesAddress />);
+  window.location.hash = "#secret?city=Bari";
+  await waitFor(() => { expect(print).toHaveBeenCalledTimes(1); });
+  expect(printed).toEqual(["Awaited on paper", ""]);
+  expect(window.location.hash).toBe("#secret?city=Bari");
+  window.location.hash = "";
+});

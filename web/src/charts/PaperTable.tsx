@@ -23,13 +23,13 @@ export function PaperTable({ result, label, settings = noSettings }: { result: R
     return viewOf(result, arrangement(result.columns, settings), present?.name === sort?.name && present?.type === sort?.type ? sort : undefined);
   }, [result, settings, shown]);
   const { columns, placed } = view;
-  const { frame, shown: fitting } = useFittingColumns(columns.length);
+  const { frame, shown: fitting, isCut } = useFittingColumns(columns.length);
   const writers = columns.map((column, index) => writerFor(column, placed[index]?.settings, true));
   if (columns.length === 0 && result.columns.length > 0) {
     return <p className={styles.note}>Every column is hidden.</p>;
   }
   const rows = Math.min(paper?.rows ?? Infinity, view.rowCount);
-  const missing = missingFrom({ rows, allRows: view.rowCount, more: view.truncated, columns: fitting, allColumns: columns.length });
+  const missing = missingFrom({ rows, allRows: view.rowCount, more: view.truncated, columns: fitting, allColumns: columns.length, isCut });
   const cell = (row: number, column: number) => {
     const value = view.value(row, column);
     const text = value === null ? nullLabel : (writers[column]?.(value) ?? value).replace(/\s+/g, " ");

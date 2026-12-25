@@ -31,8 +31,10 @@ export interface PaperCard {
   key: string;
   title: string;
   description?: string | undefined;
-  /** How old its rows are, if they are not from now. */
-  age?: string | undefined;
+  /** When its rows are from, in milliseconds. */
+  at?: number | undefined;
+  /** What the screen says against its rows. */
+  warning?: string | undefined;
   place: { x: number; y: number; width: number; height: number };
   /** What somebody chose for it on the screen. */
   shown?: ShownMemory | undefined;
@@ -46,8 +48,8 @@ export interface SheetProps {
   tab?: string | undefined;
   /** What the filters are set to, in one line. */
   filters?: string;
-  /** When the numbers are from, in milliseconds. */
-  at: number;
+  /** When the numbers are from, in milliseconds. Undefined without any. */
+  at: number | undefined;
   /** What else the page says above its cards. */
   notes?: readonly string[];
   cards: readonly PaperCard[];
@@ -137,20 +139,24 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
   return { key, ...place, needs, paperHeight: height, shape, drawing, rows };
 }
 
+/** Differences below this say nothing: the cards of a dashboard run one after the other. In milliseconds. */
+const sameTime = 60_000;
+
 /** A dashboard on paper. usePrinting draws it beside the page, where nobody sees it before it is printed. */
-export function DashboardSheet({ cards, ...heading }: SheetProps) {
+export function DashboardSheet({ cards, ...heading }: Omit<SheetProps, "at">) {
+  const newest = Math.max(...cards.map(({ at }) => at ?? 0));
   const bands = useMemo(() => {
     const laid = new Map(cards.map((card) => [card.key, { card, ...measure(card) }]));
     return bandsOf([...laid.values()]).map((band) => band.flatMap((at) => laid.get(at.key) ?? []).map((each, index) => ({ ...each, at: band[index] })));
   }, [cards]);
   return (
     <>
-      <SheetHeading {...heading} />
+      <SheetHeading {...heading} at={newest > 0 ? newest : undefined} />
       {bands.map((band, index) => (
         <div key={index} className={styles.band}>
           {band.map(({ card, at, drawing, rows }) => at && (
             <div key={card.key} className={styles.place} style={{ gridColumn: `${String(at.column)} / span ${String(at.span)}`, gridRow: `${String(at.row)} / span ${String(at.rows)}` } satisfies CSSProperties}>
-              <SheetCard card={card} height={drawing} rows={band.length === 1 ? rowsOfPage : rows} />
+              <SheetCard card={card} isOld={card.at !== undefined && newest - card.at > sameTime} height={drawing} rows={band.length === 1 ? rowsOfPage : rows} />
             </div>
           ))}
         </div>
@@ -176,21 +182,22 @@ function SheetHeading({ title, description = "", tab, filters = "", at, notes = 
       {tab !== undefined && <p className={styles.tab}>{tab}</p>}
       {description !== "" && <p>{description}</p>}
       {filters !== "" && <p className={styles.filters}>{filters}</p>}
-      <p>{`As of ${writeMoment(at)}`}</p>
+      {at !== undefined && <p>{`As of ${writeMoment(at)}`}</p>}
       {notes.map((note) => <p key={note}>{note}</p>)}
     </header>
   );
 }
 
-function SheetCard({ card: { title, description = "", age, shown, content }, name = title, height, rows }: { card: PaperCard; name?: string; height: number; rows: number }) {
+function SheetCard({ card: { title, description = "", at, warning, shown, content }, isOld = false, name = title, height, rows }: { card: PaperCard; /** Whether its rows are older than what stands at the top. */ isOld?: boolean; name?: string; height: number; rows: number }) {
   const paper = useMemo<Paper>(() => ({ kind: "paper", height, rows }), [height, rows]);
   return (
     <section className={styles.card} aria-label={name === "" ? "Text" : name}>
-      {(title !== "" || description !== "" || age !== undefined) && (
+      {(title !== "" || description !== "" || isOld || warning !== undefined) && (
         <header>
           {title !== "" && <h2>{title}</h2>}
           {description !== "" && <p>{description}</p>}
-          {age !== undefined && <p>{age}</p>}
+          {isOld && at !== undefined && <p>{`From ${writeMoment(at)}`}</p>}
+          {warning !== undefined && <p>{warning}</p>}
         </header>
       )}
       {content.kind === "note" ? <p className={styles.note}>{content.text}</p>

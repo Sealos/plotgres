@@ -6,7 +6,7 @@ export function createHiddenAddress() {
   let hidden: string | undefined;
   return {
     hide: () => {
-      if (hidden === undefined && window.location.hash !== "") {
+      if (window.location.hash !== "") {
         hidden = window.location.href;
         window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
       }

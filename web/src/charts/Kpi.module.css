@@ -58,3 +58,10 @@
   min-height: 100%;
   container-type: normal;
 }
+
+/* Smaller paper leaves less room than was measured, and half of a number is another number. */
+[data-paper] .value {
+  max-width: none;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}

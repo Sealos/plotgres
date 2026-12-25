@@ -146,7 +146,7 @@ test.describe("as a viewer", () => {
     const connection = await library.connection();
     const filtered = { parameters: [{ name: "city", label: "", type: "text", default_value: null, required: false }] };
     const mappings = [{ parameter: "city", filter: "city" }];
-    const slow = await library.question(connection, "select 'late ' || coalesce({{city}}, 'everywhere') as answer from pg_sleep(4)", { name: "Slow", ...filtered });
+    const slow = await library.question(connection, "select 'late ' || coalesce({{city}}, 'everywhere') as answer from pg_sleep(case when {{city}} = 'Lucca' then 30 else 4 end)", { name: "Slow", ...filtered });
     const broken = await library.question(connection, "select 1 / 0 as nothing", { name: "Broken" });
     const other = await library.question(connection, "select 'never asked for' as answer", { name: "Elsewhere" });
     const dashboard = await library.dashboard([

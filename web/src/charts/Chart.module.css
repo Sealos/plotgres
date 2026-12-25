@@ -319,7 +319,7 @@
 .chart[data-paper] .entry,
 .chart[data-paper] .scale {
   overflow: visible;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: normal;
 }
 

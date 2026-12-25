@@ -104,7 +104,7 @@ test.describe("as an editor", () => {
     await screenshot(page, "library-share-question");
     await dialog.getByRole("button", { name: "Share and add it" }).click();
     await expect(page.getByRole("region", { name })).toBeVisible();
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
     await colleague.goto(address);
     await expect(colleague.getByRole("heading", { level: 1, name })).toBeVisible();

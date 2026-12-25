@@ -19,7 +19,7 @@ import { gap, gridColumns, rowHeight } from "../dashboards/grid";
 import { tabFor, tabParameter } from "../dashboards/tabs";
 import { useRepeat } from "../dashboards/useRepeat";
 import { summaryOf } from "../dashboards/values";
-import { DashboardSheet, noAnswerYet, type PaperCard, writeMoment } from "../print/Sheet";
+import { DashboardSheet, noAnswerYet, type PaperCard } from "../print/Sheet";
 import { usePrinting } from "../print/usePrinting";
 import { toChartSpec } from "../questions/chartSpec";
 import { FormattedText } from "../richtext/FormattedText";
@@ -186,7 +186,6 @@ function Cards({ door, title, dashboard, values, onChange, onOutdated }: Pick<Sh
           description={dashboard.description}
           tab={tabs.find(({ key }) => key === tab)?.name}
           filters={[summaryOf(filters, known), summaryOf(fixed, {})].filter((part) => part !== "").join(" · ")}
-          at={Math.max(...onTab.map(({ key }) => states.get(key)?.answer?.result.askedAt ?? 0)) || Date.now()}
           cards={onTab.map((card) => toPaper(card, states.get(card.key), dashboard.name === "" ? "" : card.title, shown(card.key)))}
         />
       </MapBackgroundContext>
@@ -244,7 +243,7 @@ function toPaper({ key, kind, body = "", format, visualization, events, x, y, wi
   return {
     key,
     title,
-    age: answer?.storedAt === undefined || loading ? undefined : `From ${writeMoment(Date.parse(answer.storedAt))}`,
+    at: loading ? undefined : answer?.result.askedAt,
     place: { x, y, width, height },
     shown,
     content: kind === "text" ? { kind: "text", text: body, isFormatted: format === "markdown" }

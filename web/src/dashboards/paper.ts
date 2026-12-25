@@ -1,6 +1,6 @@
 import type { Card } from "../api/types";
 import type { ShownMemory } from "../charts/shown";
-import { noAnswerYet, type PaperCard, writeMoment } from "../print/Sheet";
+import { noAnswerYet, type PaperCard } from "../print/Sheet";
 import { toChartSpec } from "../questions/chartSpec";
 import { titleOf, withAnswer } from "./CardFrame";
 import { type CardRun, runFor } from "./useCardRuns";
@@ -34,8 +34,8 @@ function contentOf(card: Card, last: CardRun | undefined): PaperCard["content"] 
   return { kind: "rows", result: execution.result, spec: toChartSpec(question.visualization), columns: question.visualization.columns };
 }
 
-/** The cards of a dashboard for a sheet of paper, with the answers that the screen has. */
-export function paperCards(cards: readonly Card[], runs: ReadonlyMap<string, CardRun>, shown: (key: string) => ShownMemory): PaperCard[] {
+/** The cards of a dashboard for a sheet of paper, with the answers that the screen has. `failed` are those that keep earlier ones. */
+export function paperCards(cards: readonly Card[], runs: ReadonlyMap<string, CardRun>, shown: (key: string) => ShownMemory, failed?: ReadonlyMap<string, unknown>): PaperCard[] {
   return cards.map((saved) => {
     const run = runs.get(saved.id);
     const card = withAnswer(saved, run);
@@ -45,7 +45,8 @@ export function paperCards(cards: readonly Card[], runs: ReadonlyMap<string, Car
       key: id,
       title: titleOf(card),
       description: status === "ready" ? question?.description : undefined,
-      age: content.kind === "rows" && run?.stored !== undefined ? `From ${writeMoment(Date.parse(run.stored.at))}` : undefined,
+      at: content.kind !== "rows" ? undefined : run?.stored === undefined ? content.result.askedAt : Date.parse(run.stored.at),
+      warning: content.kind === "rows" && failed?.has(id) === true ? "The last refresh of this card failed." : undefined,
       place: { x, y, width, height },
       shown: shown(id),
       content,

@@ -170,7 +170,7 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
     await page.getByRole("button", { name: "Add question" }).click();
     await page.getByRole("dialog").getByRole("checkbox", { name: "My products" }).check();
     await page.getByRole("button", { name: "Add 1 question" }).click();
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page).toHaveURL(/\/demo\/dashboards\/[\da-f-]{36}$/);
     await expect(page.getByRole("button", { name: "Refresh" })).toBeVisible();
   });

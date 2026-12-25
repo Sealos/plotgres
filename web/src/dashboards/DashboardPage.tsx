@@ -292,9 +292,8 @@ function OpenDashboard({
           description={dashboard.description}
           tab={tabs.find(({ key }) => key === tab)?.name}
           filters={summaryOf(fields, values)}
-          at={updatedAt ?? Date.now()}
           notes={eventNotes}
-          cards={paperCards(onTab, shownRuns, shown)}
+          cards={paperCards(onTab, shownRuns, shown, onLeaveScreen === undefined ? undefined : good.failed)}
         />
       </EventsContext>
     ),

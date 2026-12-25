@@ -385,7 +385,7 @@ Choose **Full screen** in the menu of a dashboard, or press F. It has no menus. 
 
 Choose **Print or save as PDF** in the menu of a dashboard or of a question, or press Ctrl+P. The dialog of the browser opens, and has the printer or **Save as PDF**. Nothing is sent to the server: the paper has what your browser has already.
 
-- **At the top** are the name, the open tab, the values of the filters, and from when the numbers are. The other tabs are not printed: open each one.
+- **At the top** are the name, the open tab, the values of the filters, and from when the newest numbers are. A card whose rows are older says so itself. The other tabs are not printed: open each one.
 - **The cards** are drawn again for paper, in light colours. They keep their places where they can be read. Otherwise they move below each other. A card goes to the next page rather than be cut, if it fits on one.
 - **Charts** show what they show on the screen: series that you switched off are missing, and a map has the part that you moved it to. Events have numbers, and their names are below the chart.
 - **Tables** have as many columns as fit, and up to 32 rows on a dashboard. Beside another card they have fewer. On the page of a question they have up to 500 rows, on several pages. A line says what is missing. For all of it, [export the rows](#export-as-csv).

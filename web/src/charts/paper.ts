@@ -35,15 +35,16 @@ export const mostPaperColumns = 24;
 
 /**
  * Finds out how many columns of a table fit into its frame. The headings of those that can go have `data-fits`, in their
- * order. Without a frame that has a width, all of them do.
+ * order. Without a frame that has a width, all of them do. `isCut` is whether what has to stay is still too wide.
  */
 export function useFittingColumns(count: number) {
+  const isPaper = use(PaperContext) !== undefined;
   const frame = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState(Math.min(count, mostPaperColumns));
+  const [{ shown, isCut }, setFitting] = useState({ shown: Math.min(count, mostPaperColumns), isCut: false });
   useLayoutEffect(() => {
     const element = frame.current;
     const table = element?.querySelector("table");
-    if (element == null || table == null) {
+    if (!isPaper || element == null || table == null) {
       return;
     }
     let over = table.offsetWidth - element.clientWidth;
@@ -55,19 +56,22 @@ export function useFittingColumns(count: number) {
       over -= heading.offsetWidth;
       fitting -= 1;
     }
-    if (fitting !== shown) {
-      setShown(fitting);
+    if (fitting !== shown || over > 1 !== isCut) {
+      setFitting({ shown: fitting, isCut: over > 1 });
     }
-  }, [shown]);
-  return { frame, shown };
+  }, [isPaper, shown, isCut]);
+  return { frame, shown, isCut };
 }
 
 const count = (n: number) => n.toLocaleString("en");
 
 /** Says which rows and columns of a table are missing, or is an empty text. `more` is whether the result itself goes on. */
-export function missingFrom({ rows, allRows, more = false, columns, allColumns }: { rows: number; allRows: number; more?: boolean; columns: number; allColumns: number }): string {
+export function missingFrom({ rows, allRows, more = false, columns, allColumns, isCut = false }: { rows: number; allRows: number; more?: boolean; columns: number; allColumns: number; isCut?: boolean }): string {
   const ofRows = rows < allRows || more ? `the first ${count(rows)} of ${more ? "more than " : ""}${count(allRows)} rows` : "";
   const ofColumns = columns < allColumns ? `the first ${count(columns)} of ${count(allColumns)} columns` : "";
   const parts = [ofRows, ofColumns].filter((part) => part !== "");
-  return parts.length === 0 ? "" : `Only ${parts.join(" and ")} are here.`;
+  return [
+    ...(parts.length === 0 ? [] : [`Only ${parts.join(" and ")} are here.`]),
+    ...(isCut ? ["The right side is cut, because the table is wider than the paper."] : []),
+  ].join(" ");
 }

@@ -20,7 +20,7 @@ export function Kpi({ chart: { value, label, compare, format, part } }: { chart:
     <div ref={element} className={styles.kpi}>
       <p
         className={value === null ? styles.null : styles.value}
-        style={{ fontSize: onPaper === undefined ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` : `${String(Math.max(Math.min((onPaper * width) / 100, onPaper > 600 ? 80 : 36), 12))}px` }}
+        style={{ fontSize: onPaper === undefined ? `clamp(1.25rem, min(${width.toFixed(1)}cqi, 45cqb), 5rem)` : `${String(Math.max(Math.min((onPaper * width * 0.7) / 100, onPaper > 600 ? 80 : 36), 12))}px` }}
       >
         {handler === undefined ? text : (
           <button type="button" className={styles.part} aria-label={`${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>
