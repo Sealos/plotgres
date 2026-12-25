@@ -513,6 +513,7 @@ func TestClicksOfVisitors(t *testing.T) {
 	link, _ := s.editor.share(s.dashboardID, object{})
 	for _, path := range []string{"run", "export", "steps"} {
 		link.send("POST", "/api/connections/"+s.orders+"/builder/"+path, object{"definition": countItems, "behind": object{}}).wantError(http.StatusUnauthorized, "sign_in_required")
+		link.send("POST", "/api/connections/"+s.orders+"/builder/"+path, object{"definition": countItems, "compare": object{}}).wantError(http.StatusUnauthorized, "sign_in_required")
 	}
 }
 

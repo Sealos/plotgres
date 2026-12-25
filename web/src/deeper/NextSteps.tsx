@@ -10,9 +10,10 @@ import { writeDraft } from "../session/drafts";
 import { useSession } from "../session/session";
 import { MenuAt, MenuItem, useToast } from "../ui";
 import styles from "./NextSteps.module.css";
-import { type AskedQuestion, draftOf, groupColumns, isSummarized, nameOfStep, type NextStep, valuesThen } from "./steps";
+import { type AskedQuestion, type Comparable, draftOf, groupColumns, isSummarized, nameOfStep, type NextStep, valuesThen } from "./steps";
 import { groupsOf, labelOfPart, type PartGroup } from "../charts/partValues";
 
+const WhatChanged = lazy(async () => ({ default: (await import("./WhatChanged")).WhatChanged }));
 const RowsBehind = lazy(async () => ({ default: (await import("./RowsBehind")).RowsBehind }));
 
 /** A part that somebody pressed, and how to learn what question it belongs to. */
@@ -43,8 +44,9 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
   const [steps, setSteps] = useState<readonly NextStep[]>();
   /** A sentence in place of what cannot be offered. */
   const [problem, setProblem] = useState<string>();
-  const [showsRows, setShowsRows] = useState(false);
-  /** Whether the menu closes because the rows come in its place. */
+  const [compare, setCompare] = useState<Comparable>();
+  const [shown, setShown] = useState<"menu" | "rows" | "change">("menu");
+  /** Whether the menu closes because something comes in its place. */
   const goesOn = useRef(false);
 
   useEffect(() => {
@@ -67,12 +69,13 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
       }
       setReady({ asked, groups, label });
       if (rowsOnly) {
-        setShowsRows(true);
+        setShown("rows");
         return;
       }
-      const body = { definition: asked.definition, parameters: withoutLists(asked.parameters), behind: { groups } };
-      const answer = await api.request<{ steps: readonly NextStep[] }>(`/api/connections/${asked.connectionId}/builder/steps`, { method: "POST", body, signal });
+      const body = { definition: asked.definition, parameters: withoutLists(asked.parameters), behind: { groups }, ...(part.column === undefined ? {} : { measure: part.column }) };
+      const answer = await api.request<{ steps: readonly NextStep[]; compare?: Comparable }>(`/api/connections/${asked.connectionId}/builder/steps`, { method: "POST", body, signal });
       setSteps(answer.steps);
+      setCompare(answer.compare);
     };
     find().catch((error: unknown) => {
       if (isAborted(error, signal)) {
@@ -100,7 +103,14 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
     void navigate(`${newQuestionPath("builder", ready.asked.connectionId)}&draft=${encodeURIComponent(name)}`);
   };
 
-  if (showsRows && ready !== undefined) {
+  if (shown === "change" && ready !== undefined && compare !== undefined) {
+    return (
+      <Suspense>
+        <WhatChanged part={part} asked={ready.asked} groups={ready.groups} compare={compare} onSplit={go} onClose={onClose} />
+      </Suspense>
+    );
+  }
+  if (shown === "rows" && ready !== undefined) {
     return (
       <Suspense>
         <RowsBehind label={ready.label} asked={ready.asked} values={valuesThen(ready.asked)} groups={ready.groups} onClose={onClose} />
@@ -124,8 +134,9 @@ export function NextSteps({ chosen: { part, at, load, rowsOnly = false }, onClos
     <MenuAt label={label === "" ? "Next steps" : `Next steps for ${label}`} at={at} onClose={closed}>
       {label !== "" && <div className={styles.heading} aria-hidden="true">{label}</div>}
       {ready !== undefined && isSummarized(ready.asked.definition) && (
-        <MenuItem icon="table" onSelect={() => { goesOn.current = true; setShowsRows(true); }}>Show the rows behind it</MenuItem>
+        <MenuItem icon="table" onSelect={() => { goesOn.current = true; setShown("rows"); }}>Show the rows behind it</MenuItem>
       )}
+      {compare !== undefined && <MenuItem icon="chart" onSelect={() => { goesOn.current = true; setShown("change"); }}>What changed?</MenuItem>}
       {ready !== undefined && steps?.map((step, index) => <MenuItem key={index} onSelect={() => { go(step); }}>{nameOfStep(step, part, ready.asked)}</MenuItem>)}
       {(isWaiting || problem !== undefined) && <p className={styles.note} role="status">{problem ?? "Looking for next steps"}</p>}
       {steps?.length === 0 && ready !== undefined && !isSummarized(ready.asked.definition) && <p className={styles.note} role="status">This question lists rows, and there is nothing to go on with for this one.</p>}

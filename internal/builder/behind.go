@@ -3,6 +3,7 @@ package builder
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Sealos/plotgres/internal/catalog"
 )
@@ -11,6 +12,9 @@ import (
 // what follows.
 type Part struct {
 	Groups []PartGroup `json:"groups"`
+	// FirstDays leaves out what comes after so many days of each period, for a comparison with one that is not over. Zero is
+	// all of it.
+	FirstDays int `json:"first_days,omitempty"`
 }
 
 // PartGroup says which values a column has in the part. Columns that are not named can have any.
@@ -79,22 +83,19 @@ func (b *compiler) lister(d Definition) Definition {
 
 // behind writes the conditions for the part of a summary. Each compares the expression by which PostgreSQL made the groups, so
 // it is true for exactly their rows.
-func (b *compiler) behind(d Definition) []any {
+func (b *compiler) behind(d Definition, chosen Part, write func(value string) operand) []any {
 	if !d.isSummary() {
 		b.fail("behind", "needs a calculation, because the rows are shown already")
 		return nil
 	}
-	var parts []any
-	written := 0
-	// The history has the SQL that people see, and no values that somebody chose, because they can be personal. So it has
-	// parameters in their places.
-	write := func(value string) operand {
-		written++
-		return operand{value: value, literal: fmt.Sprintf("{{clicked_%d}}", written)}
+	if chosen.FirstDays < 0 || chosen.FirstDays > maxFirstDays {
+		b.fail("behind.first_days", "must be between 0 and %d", maxFirstDays)
+		return nil
 	}
-	for i, g := range d.Behind.Part.Groups {
+	var parts []any
+	for i, g := range chosen.Groups {
 		part := fmt.Sprintf("behind.groups[%d]", i)
-		if !d.checkGroup(b, part, i, d.Behind.Part) {
+		if !d.checkGroup(b, part, i, chosen) {
 			continue
 		}
 		c := d.Columns[g.Column]
@@ -114,7 +115,11 @@ func (b *compiler) behind(d Definition) []any {
 			if e.t.category == catalog.CategoryEnum && e.t.domain {
 				e.sql += "::text" // As in filterSQL.
 			}
-			condition = g.sql(e.sql, write)
+			if c.TimeBucket != "" && chosen.FirstDays > 0 {
+				condition = b.firstDays(part, c, g, e.sql, chosen.FirstDays, write)
+			} else {
+				condition = g.sql(e.sql, write)
+			}
 		}
 		if len(parts) > 0 {
 			parts = append(parts, "\n  AND ")
@@ -122,6 +127,31 @@ func (b *compiler) behind(d Definition) []any {
 		parts = append(parts, condition...)
 	}
 	return parts
+}
+
+// maxFirstDays is a leap year.
+const maxFirstDays = 366
+
+// firstDays is the condition for the first days of each period of a group.
+func (b *compiler) firstDays(part string, c Column, g PartGroup, period string, days int, write func(value string) operand) []any {
+	e, _ := b.field(part, c.Field)
+	condition := []any{"("}
+	for i, value := range g.Values {
+		first, _, ok := daysOf(c.TimeBucket, value)
+		if !ok {
+			b.fail(part+".values", "must be periods of at least a day")
+			return nil
+		}
+		start, _ := time.Parse(time.DateOnly, first)
+		if i > 0 {
+			condition = append(condition, " OR ")
+		}
+		condition = append(condition, period+" = ", write(value), " AND "+e.sql+" < ", write(start.AddDate(0, 0, days).Format(time.DateOnly)))
+	}
+	if g.Empty {
+		condition = append(condition, " OR "+period+" IS NULL")
+	}
+	return append(condition, ")")
 }
 
 // sql is the condition for the values of a group. PostgreSQL infers their types from the expression.

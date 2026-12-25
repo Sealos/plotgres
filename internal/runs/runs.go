@@ -291,7 +291,8 @@ func (s *Service) recordAs(r *http.Request, j *job, id string, same func(questio
 // behindRows is how many of the rows behind a part of a chart somebody sees. A file has all of them.
 const behindRows = 1000
 
-// adHocBuilder runs a definition that is not saved, or lists the rows behind a part of its result, at most as many as the limit.
+// adHocBuilder runs a definition that is not saved, lists the rows behind a part of its result, at most as many as the limit, or
+// compares a part with another period.
 // Whoever may explore a connection could ask for the same rows with another definition.
 func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Request) (job, bool, error) {
 	return func(w http.ResponseWriter, r *http.Request) (job, bool, error) {
@@ -302,6 +303,8 @@ func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Reques
 			QuestionID string                 `json:"question_id"`
 			// Behind is the part, or nil for the result itself.
 			Behind *builder.Part `json:"behind"`
+			// Compare asks for the change of a part in place of both.
+			Compare *builder.Comparison `json:"compare"`
 			fileInput
 		}
 		if !server.ReadJSON(w, r, &in) {
@@ -310,6 +313,12 @@ func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Reques
 		id, err := access.PathID(r, "id")
 		if err != nil {
 			return job{}, false, err
+		}
+		if in.Behind != nil && in.Compare != nil {
+			return job{}, false, server.Invalid("invalid_definition", "Ask for the rows or for the change, and not for both.")
+		}
+		if in.Definition != nil {
+			in.Definition.Comparison = in.Compare
 		}
 		if in.Behind != nil && in.Definition != nil {
 			in.Definition.Behind = &builder.Behind{Part: *in.Behind, Limit: limit}
@@ -321,7 +330,7 @@ func (s *Service) adHocBuilder(limit int) func(http.ResponseWriter, *http.Reques
 		if err != nil {
 			return job{}, false, err
 		}
-		if in.Behind != nil { // It is not what a saved question asks.
+		if in.Behind != nil || in.Compare != nil { // It is not what a saved question asks.
 			return j, true, nil
 		}
 		err = s.recordAs(r, &j, in.QuestionID, func(q questions.Question) bool {
@@ -346,7 +355,10 @@ func (s *Service) defined(r *http.Request, connectionID string, d *builder.Defin
 		if err != nil {
 			return err
 		}
-		if j.headings, j.order = builder.Headings(*d), questions.OrderOfDefinition(*d); d.Behind != nil {
+		switch j.headings, j.order = builder.Headings(*d), questions.OrderOfDefinition(*d); {
+		case d.Comparison != nil:
+			j.headings, j.order = nil, questions.Order{}
+		case d.Behind != nil:
 			j.headings, j.order = nil, questions.Order{Limit: int64(d.Behind.Limit)} // The columns are those of the tables.
 		}
 		return s.build(r, &j, func(r *http.Request, renew bool) (questions.Built, error) {

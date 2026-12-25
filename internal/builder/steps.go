@@ -38,13 +38,8 @@ type Step struct {
 // maxSplits is how many other columns are offered. More would be a list to read, and the builder has that.
 const maxSplits = 3
 
-// Steps returns a few definitions that go on from a part of the result of another one. All of them have ordinary filters, which
-// are true for exactly the rows of the part: where there are none, there is no such step. The error is of type Errors if the
-// definition or the part is at fault.
-func Steps(c *catalog.Catalog, d Definition, part Part) ([]Step, error) {
-	if d.Cohort != nil {
-		return []Step{}, nil // Its cells do not lead further yet.
-	}
+// ready checks a definition and a part of its result, and returns what knows the tables of the definition.
+func ready(c *catalog.Catalog, d Definition, part Part) (*compiler, error) {
 	if _, err := Compile(c, d); err != nil {
 		return nil, err
 	}
@@ -59,6 +54,20 @@ func Steps(c *catalog.Catalog, d Definition, part Part) ([]Step, error) {
 	}
 	if len(b.errors) > 0 {
 		return nil, b.errors
+	}
+	return b, nil
+}
+
+// Steps returns a few definitions that go on from a part of the result of another one. All of them have ordinary filters, which
+// are true for exactly the rows of the part: where there are none, there is no such step. The error is of type Errors if the
+// definition or the part is at fault.
+func Steps(c *catalog.Catalog, d Definition, part Part) ([]Step, error) {
+	if d.Cohort != nil {
+		return []Step{}, nil // Its cells do not lead further yet.
+	}
+	b, err := ready(c, d, part)
+	if err != nil {
+		return nil, err
 	}
 	steps := []Step{}
 	add := func(s Step, needed []need) {
@@ -334,15 +343,18 @@ func daysOf(bucket TimeBucket, value string) (first, last string, ok bool) {
 	return start.Format(time.DateOnly), end.AddDate(0, 0, -1).Format(time.DateOnly), true
 }
 
-// nextHour returns the start of the hour after another one, with the same distance from UTC, so that it is the right moment also
-// when the clocks change.
-func nextHour(value string) (string, bool) {
+// nextHour returns the start of the hour after another one.
+func nextHour(value string) (string, bool) { return hoursAfter(value, 1) }
+
+// hoursAfter keeps the distance from UTC, so that it is the right moment also when the clocks change.
+func hoursAfter(value string, hours int) (string, bool) {
 	if !bucketStart.MatchString(value) {
 		return "", false
 	}
 	for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02 15:04:05-07", "2006-01-02 15:04:05-07:00"} {
 		if at, err := time.Parse(layout, value); err == nil {
-			return at.Add(time.Hour).Format(layout), at.Year() > 0 && at.Add(time.Hour).Year() < 10_000
+			at = at.Add(time.Duration(hours) * time.Hour)
+			return at.Format(layout), at.Year() > 0 && at.Year() < 10_000
 		}
 	}
 	return "", false
