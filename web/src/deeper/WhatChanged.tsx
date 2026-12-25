@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { type Format, parseTime } from "../charts/format";
 import { type ChartPart, PartContext } from "../charts/part";
@@ -100,6 +100,7 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
   return (
     <>
       <p className={styles.where}>{whereIsIt(changed, title, format)}</p>
+      <p className={styles.note}>This is where the change is, and not why it happened.</p>
       {lines.length > 0 && (
         <table className={styles.parts}>
           <caption className="visually-hidden">{`Change by ${title}`}</caption>
@@ -147,7 +148,7 @@ function Parts({ changed, title, names, format, onRows }: PanelProps) {
           </tfoot>
         </table>
       )}
-      <p className={styles.note}>The parts add up to the whole change. They show where it is, and not why it happened.{lines.length > 0 && " Press a number to see its rows."}</p>
+      {lines.length > 0 && <p className={styles.note}>The parts add up to the whole change. Press a number to see its rows.</p>}
     </>
   );
 }
@@ -212,6 +213,17 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
   const byScore = [...first].sort((a, b) => (found.get(b)?.score ?? -1) - (found.get(a)?.score ?? -1));
   const shown = picked === undefined ? (isDone ? byScore : first) : order;
   const selected = picked ?? (isDone ? byScore[0] : [...outcomes.keys()][0]) ?? shown[0];
+
+  const parts = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // On a phone, the columns can be wider than the screen.
+    const tab = parts.current?.querySelector('[role="tab"][aria-selected="true"]');
+    const list = tab?.parentElement;
+    if (tab && list) {
+      const [own, around] = [tab.getBoundingClientRect(), list.getBoundingClientRect()];
+      list.scrollLeft += Math.max(0, own.right - around.right) - Math.max(0, around.left - own.left);
+    }
+  }, [selected]);
 
   const pick = (column: number) => {
     setOrder(shown.includes(column) ? shown : [...shown, column]);
@@ -288,7 +300,7 @@ export function WhatChanged({ part, asked, groups, compare, onSplit, onClose }: 
         )}
         <Notes asked={asked} compare={compare} extent={extent} write={write} />
         {/* Whoever is in here keeps the order of the columns, also when the last answer comes. */}
-        <div onFocus={() => { if (picked === undefined && selected !== undefined) { setOrder(shown); setPicked(selected); } }}>
+        <div ref={parts} onFocus={() => { if (picked === undefined && selected !== undefined) { setOrder(shown); setPicked(selected); } }}>
           {selected === undefined ? <p className={styles.note}>No column of these tables is known to have few different values. Choose one above.</p> : (
             <Tabs
               label="Columns"

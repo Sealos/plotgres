@@ -75,7 +75,7 @@ test.describe("as an editor", () => {
       return all;
     };
     const all = await check("2026-05-01", "May 2026");
-    await expect(dialog.getByText("They show where it is, and not why it happened.")).toBeVisible();
+    await expect(dialog.getByText("This is where the change is, and not why it happened.")).toBeVisible();
     await screenshot(page, "changed-country");
 
     const button = table.getByRole("button", { name: /show the rows of .*, Jun 2026$/ }).first();
@@ -102,7 +102,7 @@ test.describe("as an editor", () => {
     await expect(dialog.getByRole("table")).toBeVisible();
     await dialog.getByLabel("Another column").selectOption({ label: "customer id" });
     await expect(dialog.getByRole("tab", { name: "By customer id" })).toHaveAttribute("aria-selected", "true");
-    await expect(dialog.getByRole("rowheader", { name: /^\d+ others$/ })).toBeVisible();
+    await expect(dialog.getByRole("rowheader", { name: /^[\d,]+ others$/ })).toBeVisible();
     await screenshot(page, "changed-others");
     await expectAccessible(page, async () => {
       if (await dialog.count() === 0) {

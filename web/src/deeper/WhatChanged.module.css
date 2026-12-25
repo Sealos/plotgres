@@ -42,19 +42,21 @@
 }
 
 .where {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .note {
-  margin: var(--space-3) 0 0;
+  max-width: none;
+  margin: var(--space-1) 0 0;
   color: var(--color-text-muted);
   font-size: var(--text-label);
 }
 
 .parts {
   width: 100%;
+  margin: var(--space-3) 0;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }

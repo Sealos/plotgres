@@ -102,7 +102,7 @@ export function nameOf({ value, isRest, groups }: Pick<ChangedLine, "value" | "i
 
 /** Where the change is, in a sentence. Never why. */
 export function whereIsIt({ lines, change, type }: Changed, title: string, format: Format): string {
-  const told = (line: ChangedLine) => `${nameOf(line, title, type)} ${signed(line.change, format)}`;
+  const told = (line: ChangedLine) => `${nameOf(line, title, type)}: ${signed(line.change, format)}`;
   const named = lines.filter((line) => !line.isRest);
   const [first] = named;
   if (first === undefined) {
@@ -114,11 +114,15 @@ export function whereIsIt({ lines, change, type }: Changed, title: string, forma
   if (isZero(first.change)) { // The largest one.
     return `No ${title} changed.`;
   }
+  const rest = lines.find((line) => line.isRest);
+  if (rest !== undefined && Math.abs(Number(rest.change)) > Math.abs(Number(first.change))) {
+    return `The change is spread over many values. The largest single part is ${told(first)}.`;
+  }
   const against = named.find((line) => compareNumbers(line.change, zero) === -compareNumbers(first.change, zero));
   if (against !== undefined && Math.abs(Number(against.change)) * 2 >= Math.abs(Number(first.change))) {
     return `Two parts go against each other: ${told(first)} and ${told(against)}.`;
   }
-  return isZero(change) ? `The largest part is ${told(first)}, and the others make up for it.` : `The largest part is ${told(first)}.`;
+  return isZero(change) ? `The largest part is ${told(first)}. The others make up for it.` : `The largest part is ${told(first)}.`;
 }
 
 export interface Extent {

@@ -34,12 +34,13 @@ describe("the parts of a change", () => {
 
   it("are told in a sentence, which never says why", () => {
     const say = (...rows: Row[]) => whereIsIt(changed(...rows), "country", format);
-    expect(say(["IT", "640", "1020"], ["ES", "49", "100"], [null, "30", "11", 7])).toBe("The largest part is IT −380.");
-    expect(say(["IT", "1500", "1000"], ["ES", "20", "500"])).toBe("Two parts go against each other: IT +500 and ES −480.");
-    expect(say(["IT", "10", "0"], ["ES", "0", "4"], ["FR", "0", "3"], ["DE", "0", "3"])).toBe("The largest part is IT +10, and the others make up for it.");
+    expect(say(["IT", "640", "1020"], ["ES", "49", "100"], [null, "30", "11", 7])).toBe("The largest part is IT: −380.");
+    expect(say(["IT", "1500", "1000"], ["ES", "20", "500"])).toBe("Two parts go against each other: IT: +500 and ES: −480.");
+    expect(say(["IT", "10", "0"], ["ES", "0", "4"], ["FR", "0", "3"], ["DE", "0", "3"])).toBe("The largest part is IT: +10. The others make up for it.");
+    expect(say(["561", null, "4"], ["52", null, "3"], [null, "656", "1004", 1129])).toBe("The change is spread over many values. The largest single part is 561: −4.");
     expect(say(["IT", "5", "5"], ["ES", "2", "2"])).toBe("No country changed.");
     expect(say([null, "5", "9"])).toBe("All rows have the same country: no country. So this column says nothing more.");
-    expect(say(["", "5", "9"], ["ES", "2", "2"])).toBe("The largest part is empty country −4.");
+    expect(say(["", "5", "9"], ["ES", "2", "2"])).toBe("The largest part is empty country: −4.");
     expect(say()).toBe("Neither period has any rows.");
   });
 

@@ -83,7 +83,7 @@ describe("what changed between two periods", () => {
 
   it("tries a few columns one after another, and shows the one that says the most", async () => {
     const { sent, dialog } = await start();
-    expect(await within(dialog).findByText("Compared by country. The largest part is IT −380.")).toBeDefined();
+    expect(await within(dialog).findByText("Compared by country. The largest part is IT: −380.")).toBeDefined();
     expect(within(dialog).getAllByRole("tab").map(({ textContent }) => textContent)).toEqual(["By country", "By channel"]);
     expect(within(dialog).getByText("Down by 412, from 1,520 in May 2026 to 1,108 in Jun 2026 (−27%)")).toBeDefined();
     const rows = within(within(dialog).getByRole("table", { name: "Change by country" })).getAllByRole("row").map((row) => [...row.querySelectorAll("th, td:not([aria-hidden])")].map(({ textContent }) => textContent));
