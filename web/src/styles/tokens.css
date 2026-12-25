@@ -66,6 +66,9 @@
   --color-selected-mark: transparent;
   /* Around what is filled with the accent, for themes whose accent is almost the ground. */
   --color-accent-outline: transparent;
+  /* Selected text, and the current match of a search. It has to be seen beside all other text. */
+  --color-selection: light-dark(#fbe38e, #fbe38e);
+  --color-on-selection: light-dark(#2b2618, #2b2618);
 
   /* Never without an icon or a text. Warnings are orange, to differ from the accent. */
   --color-success: light-dark(#1d6b38, #74cf93);

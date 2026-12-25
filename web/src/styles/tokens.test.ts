@@ -87,6 +87,7 @@ const texts: readonly (readonly [text: string, ground: string])[] = [
   ...["danger-soft", "warning-soft", "success-soft", "info-soft", "control"].flatMap((ground): [string, string][] => [["text", ground], ["link", ground]]),
   ["text-muted", "control"],
   ["on-accent", "accent"],
+  ["on-selection", "selection"],
   ["on-accent", "accent-hover"],
   ["on-danger", "danger"],
   ["on-danger", "danger-hover"],
@@ -122,6 +123,23 @@ function problemsOf(theme: Theme, mode: Mode): string[] {
   }
   for (const color of series) {
     need(color, "color-surface", 3);
+  }
+  // The current page is brighter than the other icons, and not only another colour.
+  need("color-rail-accent", "color-rail-text", 1.25);
+  if (contrast(token("color-rail-accent"), "#000000") <= contrast(token("color-rail-text"), "#000000")) {
+    problems.push(`${mode}: the current icon is dimmer than the others`);
+  }
+  // What is filled with the accent, what is selected in a text and in a list: each is seen without a hue.
+  for (const sheet of ["surface", "raised"]) {
+    need("color-selection", `color-${sheet}`, 1.2);
+    if (contrast(token("color-accent"), token(`color-${sheet}`)) < 1.2) {
+      need("color-accent-outline", `color-${sheet}`, 3);
+    }
+  }
+  if (derive(theme, mode)["selected-mark"] !== "transparent") {
+    for (const surface of [...onSurfaces, "accent-soft"]) {
+      need("color-selected-mark", `color-${surface}`, surface === "accent-soft" ? 2.5 : 3);
+    }
   }
   // A map: the land on its ground, which is the sheet, never less than in Butter.
   need("map-land", "color-surface", contrast(original("map-land", mode), original("color-surface", mode)) - 0.01);

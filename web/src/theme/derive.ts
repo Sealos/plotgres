@@ -44,7 +44,7 @@ export type Palette = Record<
   | Neutral
   | "rail" | "rail-hover" | "rail-text" | "on-rail" | "rail-accent" | "on-rail-accent"
   | "accent" | "accent-hover" | "accent-edge" | "accent-line" | "accent-soft" | "on-accent"
-  | "link" | "emphasis" | "selected-mark" | "accent-outline",
+  | "link" | "emphasis" | "selected-mark" | "accent-outline" | "selection" | "on-selection",
   string
 >;
 
@@ -62,6 +62,7 @@ function until({ l, c, h }: Lch, step: number, fits: (hex: string) => boolean): 
   }
 }
 
+const blackOrWhite = (on: string) => (contrast("#000000", on) >= contrast("#ffffff", on) ? "#000000" : "#ffffff");
 const standsOut = (from: readonly string[], least: number) => (hex: string) => from.every((other) => contrast(hex, other) >= least);
 
 /** Works out the colours of a theme. Whatever its three colours are, every text can be read. */
@@ -114,7 +115,7 @@ export function derive(theme: Theme, mode: Mode): Palette {
   const railText = until({ l: 0.74, c: Math.min(0.03, rail.c), h: rail.h }, 0.012, onRail);
 
   const readsInk = contrast(inkOfAccent, theme.accent) >= readable;
-  const onAccent = readsInk ? inkOfAccent : contrast("#000000", theme.accent) >= contrast("#ffffff", theme.accent) ? "#000000" : "#ffffff";
+  const onAccent = readsInk ? inkOfAccent : blackOrWhite(theme.accent);
   const hasInk = onAccent !== "#ffffff";
   const accentHover = until(
     { l: accent.l + (hasInk && dark ? 0.04 : hasInk ? -0.045 : -0.05), c: accent.c * 1.12, h: accent.h }, hasInk ? 0.01 : -0.01,
@@ -126,6 +127,8 @@ export function derive(theme: Theme, mode: Mode): Palette {
   const railAccent = onRailBrighter(brighter) ? brighter : "#ffffff";
 
   const accentEdge = until({ l: dark ? Math.max(0.75, accent.l) : 0.55, c: Math.min(0.12, accent.c * 1.1), h: accent.h }, away, onSheets);
+  /** Whether what is filled with the accent looks like the sheet around it. Pastel yellow on white has 1.28, which is enough. */
+  const isHidden = [sheets.surface, sheets.raised].some((sheet) => contrast(theme.accent, sheet) < 1.2);
   /** Whether the accent is no more than another grey, so that its ground does not say that something is selected. */
   const isGrey = high || toLch(accentSoft).c < 0.02;
   return {
@@ -153,8 +156,9 @@ export function derive(theme: Theme, mode: Mode): Palette {
     ),
     emphasis: dark ? accentEdge : inkOfAccent,
     "selected-mark": isGrey ? accentEdge : "transparent",
-    // Pastel yellow on white has 1.28, which is enough to see a button.
-    "accent-outline": contrast(theme.accent, sheets.surface) < 1.2 ? accentEdge : "transparent",
+    "accent-outline": isHidden ? accentEdge : "transparent",
+    selection: isHidden ? accentEdge : theme.accent,
+    "on-selection": isHidden ? blackOrWhite(accentEdge) : onAccent,
   };
 }
 

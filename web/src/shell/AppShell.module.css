@@ -9,8 +9,9 @@
   left: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  /* It lies on the rail, and reaches out of it. */
+  background: var(--color-rail-accent);
+  color: var(--color-on-rail-accent);
 }
 
 .skip:not(:focus) {
