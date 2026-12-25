@@ -112,6 +112,9 @@ func (o Outside) Of(ctx context.Context, tx pgx.Tx, ids ...string) (map[string][
 // has the events, because visitors do not learn which time zone that is. If it is not known here, moments are left out:
 // they would be at a wrong place.
 func ForVisitor(ctx context.Context, tx pgx.Tx, link server.Link) (in func(timeZone string) []Shown, err error) {
+	if link.ID == "" { // It is one that somebody only thinks of, to know what a change does to visitors.
+		return func(string) []Shown { return nil }, nil
+	}
 	where := Links
 	if link.Signed != nil {
 		where = Embeds
