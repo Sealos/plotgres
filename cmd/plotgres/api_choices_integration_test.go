@@ -208,6 +208,9 @@ func TestOnlyListedValues(t *testing.T) {
 
 var requestID = regexp.MustCompile(`"request_id":"\w+"`)
 
+// progress is a line that an answer has only if it took a while.
+var progress = regexp.MustCompile(`\{[^{}\n]*"state":"\w+"\}\n`)
+
 // A link that does not show a list says the same about a value that is in it and about one that is not, and asks the
 // database about neither.
 func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
@@ -281,7 +284,7 @@ func TestVisitorsDoNotLearnWhatIsInAHiddenList(t *testing.T) {
 			got := link.run(shown, cards[0], object{"city": value})
 			got.header.Del("Date")
 			got.header.Del("X-Request-Id")
-			said[value] = strings.ReplaceAll(fmt.Sprint(got.status, requestID.ReplaceAllString(got.body, ""), got.header), value, "?")
+			said[value] = strings.ReplaceAll(fmt.Sprint(got.status, requestID.ReplaceAllString(progress.ReplaceAllString(got.body, ""), ""), got.header), value, "?")
 			if want == open {
 				got.want(http.StatusOK)
 			} else {
