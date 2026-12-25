@@ -20,7 +20,7 @@ const drawn = `GET /api/events?folder=${top}`;
 const release: WrittenEvent = { id: "e1", name: "Release", description: "The new shop", day: "2026-03-12", folder_id: top, author: ada, outside: false, updated_at: "2026-03-13T08:00:00.123456Z" };
 const secret: WrittenEvent = { ...release, id: "e2", name: "Secret", description: "", folder_id: "personal" };
 const list: EventList = {
-  events: [release, secret], more: false, more_questions: false, archived_questions: [],
+  events: [release, secret], more: false, more_from_programs: false, more_questions: false, archived_questions: [],
   questions: [
     { id: "s1", question: { id: "q8", name: "Releases" }, time_column: "day", name_column: "name", folder_id: top, author: ada },
     { id: "s2", question: { id: "q9", name: "Campaigns" }, time_column: "day", name_column: "name", folder_id: top, author: ada },
@@ -161,6 +161,29 @@ it("changes which columns of a question are events", async () => {
   await screen.findByLabelText("Folder");
   press("Save");
   await waitFor(() => { expect(sent("PUT /api/event-questions/s1")).toEqual([{ question_id: "q8", time_column: "day", name_column: "title", folder_id: top }]); });
+});
+
+it("says which events are left out, of people and of programs", async () => {
+  const sent: WrittenEvent = { ...release, id: "p1", name: "Build", by_program: true };
+  open("/events", { "GET /api/events": () => Response.json({ ...list, events: [release, secret, sent], questions: [], more_from_programs: true }) });
+  expect(await screen.findByText("Of the events that programs sent, only the latest 1 are shown.")).toBeDefined();
+  expect(screen.queryByText(/that people wrote, only/)).toBeNull();
+  cleanup();
+  open("/dashboards/d1", { [drawn]: () => Response.json({ ...list, events: [release, secret, sent], questions: [], more: true }) });
+  expect(await screen.findByText("Of the events that people wrote, only the latest 2 are shown.")).toBeDefined();
+  expect(screen.queryByText(/that programs sent, only/)).toBeNull();
+});
+
+it("offers what people wrote for visitors, however much programs sent", async () => {
+  const flood = Array.from({ length: 300 }, (_, n): WrittenEvent => ({ ...release, id: `p${String(n)}`, name: `Sent ${String(n)}`, day: "2090-01-01", by_program: true }));
+  open("/dashboards/d1", { [drawn]: () => Response.json({ ...list, events: [...flood, { ...release, id: "p", name: "Of another program", author: { id: "x9", name: "Quiet" }, by_program: true }, release], questions: [] }) });
+  fireEvent.click(await screen.findByRole("button", { name: /^Share/ }));
+  fireEvent.click(await screen.findByLabelText("Visitors may see events"));
+  const shown = within(screen.getByRole("list", { name: "Events that visitors see" })).getAllByRole("listitem");
+  expect(shown).toHaveLength(200);
+  expect(shown[0]?.textContent).toContain("Release");
+  expect(shown[2]?.textContent).toContain("Of another program");
+  expect(screen.getByText(/first those that people wrote, then the latest of each program\.$/)).toBeDefined();
 });
 
 it("shows visitors nothing unless somebody chooses it, and names what they will see", async () => {
@@ -323,4 +346,48 @@ it("reads a time where the reader is", () => {
   expect(fromFields("2026-03-12", "09:05", { at: at.replace(":00.000Z", ":30.000Z") })).toEqual({ at: at.replace(":00.000Z", ":30.000Z") });
   expect(toFields({ day: "2026-03-12" })).toEqual({ day: "2026-03-12", time: "" });
   expect(fromFields("2026-03-12", "")).toEqual({ day: "2026-03-12" });
+});
+
+it("makes an address for a program, and shows its secret once", async () => {
+  const address = { id: "x1", name: "Deployments", folder_id: top, owner: ada, state: "works", events: 12, created_at: "2026-03-12T08:00:00Z", last_used_at: null, may_replace: true };
+  const stopped = { ...address, id: "x2", name: "Old script", state: "person_inactive", owner: { id: "u2", name: "Bo" }, may_replace: false };
+  const secret = "plotgres_evt_ABC";
+  const { sent } = open("/events/addresses", {
+    "GET /api/event-addresses": () => Response.json({ addresses: [address, stopped] }),
+    "POST /api/event-addresses": () => Response.json({ address, secret }, { status: 201 }),
+    "POST /api/event-addresses/x1/secret": () => Response.json({ address, secret: `${secret}2` }),
+    "DELETE /api/event-addresses/x1?events=delete": () => new Response(null, { status: 204 }),
+  });
+  const row = async (name: string) => within((await screen.findByRole("rowheader", { name: new RegExp(name) })).closest("tr") ?? document.body);
+  expect((await row("Old script")).getByText("Bo is deactivated. It works again if somebody activates them.")).toBeDefined();
+  expect((await row("Deployments")).queryByText("Stopped")).toBeNull();
+
+  press("New address");
+  const folder = await screen.findByLabelText<HTMLSelectElement>("Folder");
+  expect([...folder.options].map(({ value }) => value)).toEqual(["", top]);
+  fill("Name", "Deployments");
+  press("Make address");
+  expect(await screen.findByText("Choose a folder.")).toBeDefined();
+  fill("Folder", top);
+  press("Make address");
+  expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe(secret);
+  expect(sent("POST /api/event-addresses")).toEqual([{ name: "Deployments", folder_id: top }]);
+  expect(screen.getByLabelText<HTMLTextAreaElement>(/^Example/).value).not.toContain(secret);
+  expect(screen.getByLabelText<HTMLInputElement>("Address with the secret in it").value).toBe(`${location.origin}/api/incoming-events/${secret}`);
+  press("Done");
+  expect(screen.queryByDisplayValue(secret)).toBeNull();
+
+  press("More for Old script");
+  expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).not.toContain("New secret");
+  press("More for Old script");
+  press("More for Deployments");
+  press("New secret", "menuitem");
+  press("Make new secret");
+  expect((await screen.findByLabelText<HTMLInputElement>("Secret")).value).toBe(`${secret}2`);
+  press("Done");
+  press("More for Deployments");
+  fireEvent.click(within(screen.getByRole("menu", { name: "Deployments" })).getByRole("menuitem", { name: "Withdraw" }));
+  fireEvent.click(screen.getByLabelText("Delete the 12 events that it sent too"));
+  press("Withdraw");
+  await waitFor(() => { expect(sent("DELETE /api/event-addresses/x1?events=delete")).toHaveLength(1); });
 });

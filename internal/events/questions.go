@@ -137,7 +137,7 @@ func (s *Service) createQuestion(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return "", err
 		}
-		if err := checkOwn(ctx, tx, "plotgres.event_questions", maxOwnQuestions, errManyQuestions); err != nil {
+		if err := checkOwn(ctx, tx, "plotgres.event_questions WHERE true", maxOwnQuestions, errManyQuestions); err != nil {
 			return "", err
 		}
 		return id, tx.QueryRow(ctx, `

@@ -26,9 +26,12 @@ const (
 	// PublicLink routes are for visitors with a public link, or of an embed, which the handler
 	// checks. They never look at the session.
 	PublicLink
+	// Secret routes are for programs with a secret that is good for this route alone, which the handler checks. They never look
+	// at the session either.
+	Secret
 )
 
-func (a Access) valid() bool { return a >= Public && a <= PublicLink }
+func (a Access) valid() bool { return a >= Public && a <= Secret }
 
 // Route is the only way to expose a handler.
 type Route struct {
@@ -63,7 +66,7 @@ type Route struct {
 	// Form is for a program that sends a form in place of JSON. Unlike with FormFromAnySite, pages of other sites
 	// are refused as everywhere.
 	Form bool
-	// MaxBody replaces the limit for the body of a Public route. The handler has to limit
+	// MaxBody replaces the limit for the body of a route without a session. The handler has to limit
 	// how many such bodies are read at once.
 	MaxBody int64
 }
@@ -124,7 +127,7 @@ func newMux(options Options, routes, fallbacks []Route) (*http.ServeMux, error) 
 			}
 			handler = requireType(mediaType, handler)
 		}
-		if route.Access == Public || route.Access == PublicLink {
+		if route.Access == Public || route.Access == PublicLink || route.Access == Secret {
 			handler = options.limitPublicBody(cmp.Or(route.MaxBody, maxPublicBodySize), handler)
 		}
 		if len(route.Scopes) > 0 {

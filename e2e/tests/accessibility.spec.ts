@@ -64,6 +64,15 @@ test.describe("as an editor", () => {
     await expectAccessible(page, async () => { await expect(page.getByRole("row", { name })).toBeVisible(); });
     await page.getByRole("button", { name: "New event" }).click();
     await expectAccessible(page, async () => { await expect(page.getByLabel("Folder")).toBeVisible(); });
+    const address = unique("Deployments");
+    await page.goto("/events/addresses");
+    await page.getByRole("button", { name: "New address" }).first().click();
+    await page.getByLabel("Name").fill(address);
+    await page.getByLabel("Folder").selectOption(folder.id);
+    await page.getByRole("button", { name: "Make address" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByLabel("Secret", { exact: true })).toBeVisible(); });
+    await page.getByRole("button", { name: "Done" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByRole("button", { name: `More for ${address}` })).toBeVisible(); });
     await page.goto(`/dashboards/${dashboard.id}`);
     await expectAccessible(page, async () => { await expect(page.getByRole("toolbar", { name: "Events" }).getByRole("button", { name })).toBeVisible(); });
   });

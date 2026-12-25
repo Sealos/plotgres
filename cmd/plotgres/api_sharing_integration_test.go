@@ -927,7 +927,7 @@ func TestNothingIsReadBeforeTheLimits(t *testing.T) {
 	}
 	routes := 0
 	for _, route := range a.modules.routes() {
-		if route.Access != server.Public && route.Access != server.PublicLink && len(route.Scopes) == 0 {
+		if route.Access != server.Public && route.Access != server.PublicLink && route.Access != server.Secret && len(route.Scopes) == 0 {
 			continue
 		}
 		routes++

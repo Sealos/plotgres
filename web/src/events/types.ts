@@ -6,7 +6,9 @@ export interface WrittenEvent extends Pick<ChartEvent, "name" | "description" | 
   id: string;
   /** personalFolder if only its author and administrators may know about it. */
   folder_id: string;
+  /** A person, or the address of the program that sent it. */
   author: Named;
+  by_program?: boolean;
   /** Whether a public link or another site can show it. Only editors learn that. */
   outside: boolean;
   /** Says which text somebody has read, see ReadEvent. */
@@ -34,8 +36,10 @@ export interface EventQuestion {
 
 export interface EventList {
   events: readonly WrittenEvent[];
-  /** Whether there are earlier ones, which are left out. */
+  /** Whether people wrote earlier ones, which are left out. */
   more: boolean;
+  /** The same for what programs sent, which has a limit of its own. */
+  more_from_programs: boolean;
   questions: readonly EventQuestion[];
   /** The same for questions. Only for one folder. */
   more_questions: boolean;
