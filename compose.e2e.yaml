@@ -38,6 +38,7 @@ services:
   model:
     image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
     command: node /model/server.ts
+    init: true # So that it stops at once.
     volumes: ["./e2e/model:/model:ro"]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/health"]
