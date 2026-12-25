@@ -34,7 +34,7 @@ func OwnerOf(alias string) string {
 	return "coalesce(" + alias + ".owner_id, " + alias + ".created_by)"
 }
 
-// MaySeeSQL is MaySee in SQL, for everybody but visitors with a public link: those see what access.Shared says. The
+// MaySeeSQL is MaySee in SQL, for everybody but visitors with a public link: for those, use access.Shared. The
 // arguments are SQL too: the alias of the table, the identifier of the user, and whether they are an administrator. What is
 // private always has an owner_id.
 func MaySeeSQL(alias, user, administrator string) string {
