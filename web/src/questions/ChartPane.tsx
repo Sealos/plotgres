@@ -5,7 +5,7 @@ import { Chart } from "../charts/Chart";
 import { haveSameUnits } from "../charts/axes";
 import { colorNames, type ColorSlot, colorSlots } from "../charts/colors";
 import { combineOf, type Combine } from "../charts/decimal";
-import { hasCohorts } from "../charts/cohorts";
+import { drawsCohorts, hasCohorts, whyNotCohorts } from "../charts/cohorts";
 import { chartTypes, kindOf } from "../charts/kinds";
 import { canCombine, hasOneSeries } from "../charts/model";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
@@ -111,12 +111,14 @@ function Data({ result, spec, onChange }: SettingsProps) {
   };
   const known = new Map(spec.series.map((series) => [series.column, series]));
   const isSingle = hasOneSeries(spec);
+  /** Their columns have fixed places, so there is less to choose. */
+  const areCohorts = type === "cohort" || hasCohorts(result);
 
   return (
     <>
       <fieldset className={styles.types}>
         <legend className={styles.heading}>Chart</legend>
-        {chartTypes.filter((next) => next !== "cohort" || type === next || hasCohorts(result)).map((next) => (
+        {chartTypes.filter((next) => type === next || (areCohorts ? drawsCohorts(next) : next !== "cohort")).map((next) => (
           <label key={next} title={kindOf(next).name}>
             <input
               type="radio"
@@ -131,8 +133,9 @@ function Data({ result, spec, onChange }: SettingsProps) {
           </label>
         ))}
       </fieldset>
-      {kind.located && <Places result={result} spec={spec} onChange={onChange} />}
-      {kind.places !== undefined && !kind.located && (
+      {areCohorts && <p className={styles.hint}>{whyNotCohorts}</p>}
+      {kind.located && !areCohorts && <Places result={result} spec={spec} onChange={onChange} />}
+      {kind.places !== undefined && !kind.located && !areCohorts && (
         <Select
           name="chart-x"
           label={kind.places}
@@ -144,7 +147,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           }}
         />
       )}
-      {kind.groups !== undefined && (
+      {kind.groups !== undefined && !areCohorts && (
         <Select
           name="chart-group"
           label={kind.groups}
@@ -153,7 +156,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => { choose("group", event.target.value); }}
         />
       )}
-      {kind.located && (
+      {kind.located && !areCohorts && (
         <Select
           name="chart-size"
           label="Size by"
@@ -162,7 +165,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => { choose("size", event.target.value); }}
         />
       )}
-      {type === "cohort" ? (
+      {areCohorts ? (
         <Select
           name="chart-value"
           label="Show"
@@ -202,7 +205,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           ))}
         </fieldset>
       )}
-      {kind.compares && (
+      {kind.compares && !areCohorts && (
         <Select
           name="chart-compare"
           label="Compare with"
@@ -212,7 +215,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
         />
       )}
       {(kind.lines || kind.secondAxis) && !isSingle && spec.series.length > 1 && <Placing result={result} spec={spec} onChange={onChange} />}
-      {canCombine(spec) && (
+      {canCombine(spec) && !areCohorts && (
         <Select
           name="chart-combine"
           label="Rows for the same place"
@@ -221,7 +224,7 @@ function Data({ result, spec, onChange }: SettingsProps) {
           onChange={(event) => { change({ combine: event.target.value as Combine }); }}
         />
       )}
-      {canStack(type) && (
+      {canStack(type) && !areCohorts && (
         <Checkbox
           name="chart-stacked"
           label="Stacked"
@@ -401,7 +404,7 @@ function Details({ result, spec, onChange }: SettingsProps) {
       {located && spec.group !== undefined && (
         <Checkbox name="chart-legend" label="Legend" checked={spec.legend !== false} onChange={(event) => { change({ legend: event.target.checked }); }} />
       )}
-      {kindOf(type).totals && (
+      {kindOf(type).totals && !hasCohorts(result) && (
         <Checkbox
           name="chart-totals"
           label="Totals"

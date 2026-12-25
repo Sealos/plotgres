@@ -64,7 +64,8 @@ it.each(cases)("knows what is drawn of $name", ({ visualization: { series, goals
   if (spec === undefined) {
     throw new Error("A table is not a chart");
   }
-  const all = prepareChart(resultOf(whole, 4), spec);
+  // Other kinds draw no result that has all columns of cohorts, see fitsCohorts.
+  const all = prepareChart(resultOf(spec.type === "cohort" ? whole : whole.filter((name) => name !== "is_over"), 4), spec);
   if (columns === null) {
     expect(all.state).toBe("incompatible");
     return;

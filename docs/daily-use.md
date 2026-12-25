@@ -161,7 +161,7 @@ What counts as the first time:
 - **Every other filter counts for the first time too.** With a filter for Italy, it is the first time in Italy. This is also so for the filters of a dashboard.
 - Rows without a person or without a date do not count, and nor do those with a date after today.
 
-Months and weeks are those of the calendar in the time zone of the connection, and weeks begin on Monday. The result can be saved, exported and shown on a dashboard like every other one, and **Continue in SQL** keeps the drawing. As a line chart, it has a line for each of up to eight cohorts, and a note says if there are more. Lines do not tell which months are not over yet. A click on a cell does nothing yet.
+Months and weeks are those of the calendar in the time zone of the connection, and weeks begin on Monday. The result can be saved, exported and shown on a dashboard like every other one, and **Continue in SQL** keeps the drawing. Lines, areas, bars and dots can show the newest eight cohorts, each in its own colour, and a note says if there are more. They do not tell which months are not over yet. A pivot table shows them all. Pies, KPI cards, maps, stacks and totals are not offered: percents of different cohorts cannot be added up, and one number does not stand for all. A question in SQL that returns the same columns follows the same rules. A click on a cell does nothing yet.
 
 **If it is slow:** the query reads the whole table each time. An administrator of the database can add an index that has both columns, and those of your filters after them:
 

@@ -1,8 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { resultFromColumns, type ResultSet } from "../results/resultSet";
 import { Chart } from "./Chart";
+import { whyNotCohorts } from "./cohorts";
+import { type ChartSpec, prepareChart } from "./model";
 import { PartContext } from "./part";
 
 /** Three cohorts of months. The last month is not over: 1 of 2 came back in it, and 4 people are new so far. */
@@ -74,4 +76,28 @@ it("has no averages of a result that is cut", () => {
 it("says what is missing", () => {
   render(<Chart result={resultFromColumns([{ name: "cohort", type: "date" }], [["2026-01-01"]])} spec={{ type: "cohort", x: "", series: [{ column: "percent" }] }} label="Customers" />);
   expect(screen.getByText(/Cohorts need the columns cohort, people_in_cohort/)).toBeTruthy();
+});
+
+describe("cohorts as another chart", () => {
+  const months = Array.from({ length: 12 }, (_, index) => `2026-${String(index + 1).padStart(2, "0")}-01`);
+  const twelve = result(false, months.flatMap((month, index) => Array.from({ length: 12 - index }, (_, later) => [month, "10", String(later), "5", later === 0 ? "100.00" : "50.00", index + later === 11 ? "f" : "t"])));
+  const lines: ChartSpec = { type: "line", x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] };
+
+  it.each(["line", "bar", "area", "scatter"] as const)("keeps the newest of them as a %s", (type) => {
+    // A visitor gets only the columns that are drawn.
+    const drawn = resultFromColumns([0, 2, 4].map((column) => twelve.columns[column] ?? { name: "", type: "" }), [0, 2, 4].map((column) => Array.from({ length: twelve.rowCount }, (_, row) => twelve.value(row, column))));
+    for (const of of [twelve, drawn]) {
+      const prepared = prepareChart(of, { ...lines, type });
+      const chart = prepared.state === "ready" && "series" in prepared.chart ? prepared.chart : undefined;
+      expect(chart?.series.map(({ label }) => label)).toEqual(["May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Dec 2026"]);
+      expect(prepared.state === "ready" && prepared.notes).toContain("Showing the newest 8 of 12 cohorts. The table has them all.");
+    }
+  });
+
+  it.each<[string, Partial<ChartSpec>]>([
+    ["a pie", { type: "pie", x: "cohort" }], ["a key figure", { type: "kpi" }], ["stacked bars", { type: "bar", stacked: true }], ["stacked areas", { type: "area", stacked: true }],
+    ["a line through all", { group: undefined } as unknown as Partial<ChartSpec>], ["a pivot table with totals", { type: "pivot" }], ["a map", { type: "map" }],
+  ])("shows no wrong numbers as %s", (_, changes) => {
+    expect(prepareChart(twelve, { ...lines, ...changes })).toEqual({ state: "incompatible", reason: whyNotCohorts });
+  });
 });

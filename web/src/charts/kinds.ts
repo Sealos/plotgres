@@ -1,5 +1,4 @@
 import type { IconName } from "../ui";
-import { cohortColumns } from "./cohorts";
 
 /**
  * What the web app has to know of a kind of visualization. Everything that differs between them, except how they are drawn, is
@@ -45,6 +44,9 @@ export interface Kind {
   /** How many series are drawn at most. With groups, a kind with axes draws one. */
   series: number;
 }
+
+/** The columns of a question about who comes back, in the order of CohortColumns in internal/builder/cohort.go. SQL that returns them is drawn too. */
+export const cohortColumns = ["cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"] as const;
 
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;

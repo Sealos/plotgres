@@ -3,7 +3,7 @@
  * describes the parts in internal/builder/definition.go. Here every part is present and
  * empty if it is not used, so that two definitions can be compared as text.
  */
-import { cohortColumns } from "../charts/cohorts";
+import { cohortColumns } from "../charts/kinds";
 import type { Catalog, CatalogColumn, CatalogTable, TypeCategory } from "../sql/catalog";
 
 export interface TableUse {

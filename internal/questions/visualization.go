@@ -116,6 +116,20 @@ func (v Visualization) Drawn() Visualization {
 // from the first row, and so is the number that it is compared with.
 func (v Visualization) DrawnRows() int { return v.Type.Kind().Rows }
 
+// FitsCohorts reports whether a chart of the result of a builder.Cohort gives every cohort and period a mark of its own.
+// Percents of different cohorts cannot be added up, and no single number stands for all. fitsCohorts in
+// web/src/charts/cohorts.ts is the same.
+func (v Visualization) FitsCohorts() bool {
+	if v.Type == Table || v.Type == Cohort {
+		return true
+	}
+	kind := v.Type.Kind()
+	is := func(column *string, name string) bool { return column != nil && *column == name }
+	areInPlace := is(v.XColumn, builder.CohortLater) && is(v.GroupColumn, builder.CohortStart) ||
+		v.Type == Pivot && is(v.XColumn, builder.CohortStart) && is(v.GroupColumn, builder.CohortLater)
+	return kind.Groups && !kind.Located && areInPlace && !v.Stacked && (v.Type != Pivot || !v.ShowTotals)
+}
+
 // IsForVisitors reports whether somebody without an account gets a column of the result with this name, if there is one.
 func (v Visualization) IsForVisitors(column string) bool {
 	if v.Type == Table {

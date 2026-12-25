@@ -1,3 +1,4 @@
+import { drawsCohorts, hasCohorts } from "../charts/cohorts";
 import { type ChartType, kindOf } from "../charts/kinds";
 import { hasOneSeries } from "../charts/model";
 import { isNumeric, type ResultSet } from "../results/resultSet";
@@ -63,9 +64,10 @@ function changeChart(result: ResultSet, spec: NamedChartSpec, type: ChartType): 
 /** The chart as another type. What the new type cannot show comes back with one that can, see NamedChartSpec.formerly. */
 export function changeType(result: ResultSet, spec: NamedChartSpec, type: ChartType): NamedChartSpec {
   const { formerly = {}, ...now } = spec;
-  if (type !== spec.type && (type === "cohort" || (spec.type === "cohort" && type !== "map"))) {
-    // Its columns have fixed roles, so nothing has to be chosen again.
-    return { ...(type === "cohort" ? cohortChart : cohortsAs(type)), ...look(now) };
+  if (type !== spec.type && (type === "cohort" || (hasCohorts(result) && drawsCohorts(type)))) {
+    // Its columns have fixed roles, so only what is shown was chosen.
+    const next = type === "cohort" ? cohortChart : cohortsAs(type);
+    return { ...next, ...look(now), series: now.series[0]?.column === "people" ? [{ column: "people" }] : next.series };
   }
   const [wasMap, isMap] = [kindOf(spec.type).located, kindOf(type).located];
   if (isMap) {

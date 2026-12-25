@@ -9,7 +9,7 @@ import { type ChartType, kindOf } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { ChartPart } from "./part";
 import { periodOf, periodToSummarize } from "./periods";
-import { hasCohorts, prepareCohorts } from "./cohorts";
+import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
 export type { ChartType } from "./kinds";
@@ -360,6 +360,9 @@ function prepareMapChart(result: ResultSet, spec: ChartSpec, known: Map<string, 
  * names had before, see assignColors.
  */
 export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map<string, ColorSlot>()): PreparedChart {
+  if (hasCohorts(result) && !fitsCohorts(spec)) {
+    return incompatible(whyNotCohorts);
+  }
   if (spec.type === "map") {
     return prepareMapChart(result, spec, known);
   }
@@ -694,7 +697,8 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
         }
       }
     }
-    const { shown, rest } = splitGroups(table.columns, new Map([...counts].map(([heading, count]) => [heading, String(count)])), group.type, true);
+    const { shown, rest, note } = splitGroups(table.columns, new Map([...counts].map(([heading, count]) => [heading, String(count)])), group.type, true, areCohorts(result, x, group));
+    notes.push(...note);
     const small = new Set(rest);
     return {
       ...pointsOfColumns(result, located),
@@ -751,7 +755,8 @@ function pointsOfGroups(result: ResultSet, located: Located, group: LocatedColum
   const stacked = isStacked(spec, type);
   // Exact, because close amounts can be the same number in JavaScript.
   const sizes = new Map([...amounts].map(([heading, all]) => [heading, combineValues(all, "sum") ?? "0"]));
-  const { shown, rest } = splitGroups(table.columns, sizes, group.type, stacked);
+  const { shown, rest, note } = splitGroups(table.columns, sizes, group.type, stacked, areCohorts(result, x, group));
+  notes.push(...note);
   if (rest.length > 0 && !stacked) {
     notes.push(`Showing the largest ${String(shown.length)} of ${plural(table.columns.length, "group", "groups")}. The table has them all.`);
   }
@@ -827,10 +832,18 @@ function otherParts(
   return { parts, leftOut };
 }
 
-/** Leaves a colour for the others if they are drawn too. */
-function splitGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, string>, type: string, withOthers: boolean) {
+/** Whether the groups are cohorts over time. Visitors get only the columns that are drawn, so these have to be enough. */
+const areCohorts = (result: ResultSet, x: LocatedColumn, group: LocatedColumn) =>
+  result.columns[x.column]?.name === "periods_later" && result.columns[group.column]?.name === "cohort" && isTemporal(group.type);
+
+/** Leaves a colour for the others if they are drawn too. The newest cohorts have the fewest periods, so for them the size says nothing. */
+function splitGroups(groups: readonly Heading[], sizes: ReadonlyMap<Heading, string>, type: string, withOthers: boolean, byCohort: boolean): { shown: Heading[]; rest: Heading[]; note: string[] } {
+  if (byCohort && groups.length > colorSlots.length) {
+    const shown = inOrder(groups, type).slice(-colorSlots.length);
+    return { shown, rest: [], note: [`Showing the newest ${String(shown.length)} of ${String(groups.length)} cohorts. The table has them all.`] };
+  }
   const most = groups.length > colorSlots.length && withOthers ? colorSlots.length - 1 : colorSlots.length;
-  return largestGroups(groups, sizes, type, most);
+  return { ...largestGroups(groups, sizes, type, most), note: [] };
 }
 
 const isStacked = ({ stacked }: ChartSpec, type: ChartType) => stacked === true && kindOf(type).stacks;

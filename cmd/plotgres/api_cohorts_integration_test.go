@@ -65,6 +65,8 @@ func TestCohortsAreQuestions(t *testing.T) {
 
 	for name, wrong := range map[string]object{
 		"an axis": {"type": "cohort", "x_column": "cohort", "series": drawn["series"]}, "another value": {"type": "cohort", "series": []object{{"column": "is_over", "label": ""}}}, "no value": {"type": "cohort", "series": []object{}},
+		"a pie": {"type": "pie", "x_column": "cohort", "series": drawn["series"]}, "a key figure": {"type": "kpi", "series": drawn["series"]},
+		"a stack": {"type": "bar", "x_column": "periods_later", "group_column": "cohort", "stacked": true, "series": drawn["series"]},
 	} {
 		if status := a.admin.send("POST", "/api/questions", with(body, "visualization", wrong)).status; status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d", name, status)

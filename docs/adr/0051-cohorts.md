@@ -63,7 +63,8 @@ It is a kind and not a setting of pivot tables. A pivot table has five columns t
 - The strongest shade is the 45 percent of pivot tables, on which the text can be read in light and dark.
 - **The average counts each person once**: all who came back, of all who could have. The average of the shares would give a cohort with one person the weight of one with a thousand.
 - Less than 0.1 percent is written as that, and not as 0.
-- Other kinds can draw the result too. Lines have one for each cohort, up to the eight that a chart draws. They do not tell which periods are not over.
+- **Lines, areas, bars, dots and pivot tables can draw the result too**, with periods and cohorts in fixed places. With more than eight cohorts, a chart shows the newest eight. Elsewhere it keeps the largest groups, but the newest cohorts have the fewest periods and would always be missing. They do not tell which periods are not over.
+- **Nothing else can, and nothing is added up.** The sum of percents of different cohorts has no meaning, and a KPI card would show the 100 percent of the first row. So pies, KPI cards, maps, stacks and totals are not offered, and one sentence says why. The server does not save them for a question with a cohort. For SQL with the same columns, which nobody can check before it runs, the page shows the sentence in place of the chart, and visitors read that the card cannot be shown.
 
 ## A click does nothing
 

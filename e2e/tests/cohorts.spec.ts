@@ -115,6 +115,8 @@ test.describe("as an editor", () => {
     const before = await cells(page, 3);
     await page.getByRole("radio", { name: "Line chart" }).check({ force: true });
     await expect(page.getByRole("img", { name: /^Line chart/ })).toBeVisible();
+    await expect(page.getByText("Showing the newest 8 of 12 cohorts. The table has them all.")).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Pie chart" })).toHaveCount(0);
     await screenshot(page, "cohorts-lines");
     await page.getByRole("radio", { name: "Cohorts" }).check({ force: true });
     await expect(cohorts(page)).toBeVisible();

@@ -1,10 +1,8 @@
 import { isNumeric, type ResultSet, type Value } from "../results/resultSet";
 import { createFormat, type FormatSpec } from "./format";
-import type { PivotTable, PreparedChart } from "./model";
+import { type ChartType, cohortColumns, kindOf } from "./kinds";
+import type { ChartSpec, PivotTable, PreparedChart } from "./model";
 import { crossTable, type Heading, inOrder } from "./table";
-
-/** The columns of a question about who comes back, in the order of CohortColumns in internal/builder/cohort.go. SQL that returns them is drawn too. */
-export const cohortColumns = ["cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"] as const;
 
 const numeric: readonly string[] = ["people_in_cohort", "periods_later", "people", "percent"];
 
@@ -14,6 +12,21 @@ export const hasCohorts = ({ columns }: Pick<ResultSet, "columns">) =>
     const found = columns.filter((column) => column.name === name);
     return found.length === 1 && (!numeric.includes(name) || isNumeric(found[0]?.type ?? ""));
   });
+
+/** Whether a kind can draw them too. A slice, a single number or a place would say nothing about them. */
+export const drawsCohorts = (type: ChartType) => type === "cohort" || (kindOf(type).groups !== undefined && !kindOf(type).located);
+
+/** Said where the kinds are chosen, and in place of a chart that would be wrong. */
+export const whyNotCohorts = "Pies, KPI cards, maps, stacks and totals are not for cohorts: percents of different cohorts cannot be added up, and one number does not stand for all.";
+
+/** Whether a chart gives every cohort and period a mark of its own. FitsCohorts in internal/questions/visualization.go is the same. */
+export function fitsCohorts({ type, x, group, stacked, totals }: Pick<ChartSpec, "type" | "x" | "group" | "stacked" | "totals">): boolean {
+  if (type === "cohort") {
+    return true;
+  }
+  const areInPlace = (x === "periods_later" && group === "cohort") || (kindOf(type).totals && x === "cohort" && group === "periods_later");
+  return drawsCohorts(type) && areInPlace && !(kindOf(type).stacks && stacked === true) && !(kindOf(type).totals && totals !== false);
+}
 
 const isTrue = (value: Value) => value === "t" || value === "true";
 
