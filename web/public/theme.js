@@ -5,6 +5,16 @@ try {
   if (theme === "light" || theme === "dark") {
     document.documentElement.dataset.theme = theme;
   }
+  // The colours of whoever is signed in, see src/theme/colors.ts. Pages for people who are not have the usual ones.
+  /** @type {Record<string, string>} */
+  const kept = JSON.parse(localStorage.getItem("plotgres.colors") ?? "{}");
+  if (!/^\/(status|choose-password|forgot-password|sign-in)(\/|$)/.test(location.pathname)) {
+    for (const [name, value] of Object.entries(kept)) {
+      if (/^--color-[a-z-]+$/.test(name) && /^light-dark\((#[0-9a-f]{6}|transparent), (#[0-9a-f]{6}|transparent)\)$/.test(value)) {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  }
 } catch {
-  // Storage is blocked: follow the system.
+  // Storage is blocked, or has something else: follow the system, with the usual colours.
 }

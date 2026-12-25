@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { colorsVersion, subscribeToColors } from "./colors";
+
 export type ThemeChoice = "system" | "light" | "dark";
 
 /** Also read by public/theme.js, which applies the choice before the first paint. */
@@ -52,7 +54,13 @@ export function useThemeChoice(): ThemeChoice {
   return useSyncExternalStore(subscribe, currentChoice);
 }
 
-/** The theme on screen, for what cannot use CSS variables, such as a canvas. */
+/** Whether the screen is light or dark. */
 export function useTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribe, currentTheme);
+}
+
+/** Another text whenever a colour changes, for what reads them from CSS and draws with them, such as a canvas. */
+export function useColors(): string {
+  const version = useSyncExternalStore(subscribeToColors, colorsVersion);
+  return `${useTheme()} ${String(version)}`;
 }

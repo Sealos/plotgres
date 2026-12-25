@@ -5,7 +5,7 @@ import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef, useState } from "react";
 
-import { useTheme } from "../theme/theme";
+import { useColors } from "../theme/theme";
 import styles from "./Chart.module.css";
 import { describeChart, type Drawing } from "./model";
 import { pieOption, seriesOption } from "./options";
@@ -26,7 +26,7 @@ export default function ChartCanvas({ chart, hidden, averaged }: ChartCanvasProp
   const instance = useRef<EChartsType>(undefined);
   const drawn = useRef<Drawing>(undefined);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
-  const theme = useTheme();
+  const theme = useColors();
 
   useEffect(() => {
     const element = container.current;

@@ -6,6 +6,7 @@ import type { SentDefinition } from "../builder/definition";
 import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
+import type { Theme } from "../theme/themes";
 
 export type AccessLevel = "none" | "view" | "explore" | "sql";
 export type TlsMode = "verify-full" | "verify-ca" | "require" | "disable";
@@ -15,6 +16,23 @@ export interface Account {
   email: string;
   name: string;
   role: Role;
+  /** Only people themselves get to know their own. */
+  theme?: ChosenTheme;
+}
+
+/** A theme that a person made, see theme/themes.ts. */
+export interface OwnTheme extends Theme {
+  id: string;
+}
+
+/** One of `readyThemes`, or one of their own. */
+export type ChosenTheme = { ready: string; own?: undefined } | { ready?: undefined; own: OwnTheme };
+
+export interface OwnThemes {
+  chosen: ChosenTheme;
+  themes: readonly OwnTheme[];
+  /** How many a person can have. */
+  most: number;
 }
 
 /** For administrators only. */
