@@ -73,7 +73,7 @@ type Query struct {
 
 	conditions []condition
 	matchAny   bool
-	// behind is a condition that every row has to match besides, see Behind.
+	// behind is a condition that every row has to match besides, see Behind and Cohort.
 	behind []any
 	// margin is the start of the lines with conditions, which can be inside of a WITH.
 	margin     string
@@ -140,7 +140,7 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 	b.checkParameters()
 	source := b.nest(margin)
 	summary := d
-	if summary.Behind != nil {
+	if summary.Behind != nil && d.Cohort == nil {
 		d = b.lister(summary)
 		b.definition, b.isListing = d, true
 	}
@@ -153,6 +153,9 @@ func compile(c *catalog.Catalog, d Definition, margin string) (*Query, error) {
 		query.parameters[name] = true
 	}
 	b.checkFormulas()
+	if d.Cohort != nil {
+		return b.cohort(query, from)
+	}
 	list := b.columns(query)
 	query.conditions, query.matchAny = b.filters(), d.MatchAny
 	if summary.Behind != nil {
@@ -314,7 +317,25 @@ func (q *Query) write(conditions []condition, gaps string, writeSource func(*sub
 		sql.WriteString("(\n" + writeSource(q.source) + "\n" + q.margin + ")" + q.joined)
 	}
 	line := "\n" + q.margin
-	parts := where(conditions, q.matchAny, line)
+	var ofRows, ofCohorts []condition
+	for _, c := range conditions {
+		if c.choosesCohorts {
+			ofCohorts = append(ofCohorts, c)
+		} else {
+			ofRows = append(ofRows, c)
+		}
+	}
+	add := func(parts []any) {
+		for _, part := range parts {
+			switch part := part.(type) {
+			case string:
+				sql.WriteString(part)
+			case operand:
+				sql.WriteString(writeOperand(part))
+			}
+		}
+	}
+	parts := where(ofRows, q.matchAny, line)
 	if len(q.behind) > 0 {
 		if len(parts) > 0 && q.matchAny {
 			parts = append(append([]any{"("}, parts...), ")")
@@ -324,18 +345,17 @@ func (q *Query) write(conditions []condition, gaps string, writeSource func(*sub
 		}
 		parts = append(parts, q.behind...)
 	}
-	for i, part := range parts {
-		if i == 0 {
-			sql.WriteString(line + "WHERE ")
-		}
-		switch part := part.(type) {
-		case string:
-			sql.WriteString(part)
-		case operand:
-			sql.WriteString(writeOperand(part))
-		}
+	if len(parts) > 0 {
+		sql.WriteString(line + "WHERE ")
+		add(parts)
 	}
-	sql.WriteString(q.tail + gaps + q.end)
+	sql.WriteString(q.tail)
+	if len(ofCohorts) > 0 {
+		sql.WriteString(line + "HAVING bool_or(")
+		add(where(ofCohorts, q.matchAny, line))
+		sql.WriteString(")")
+	}
+	sql.WriteString(gaps + q.end)
 	return sql.String()
 }
 
@@ -704,7 +724,10 @@ func (b *compiler) filters() []condition {
 			b.fail(part+".operator", "does not fit the type of the column")
 			continue
 		}
-		c := condition{parameter: f.Parameter, valueType: e.t, group: f.Group}
+		c := condition{parameter: f.Parameter, valueType: e.t, group: f.Group, choosesCohorts: b.definition.choosesCohorts(f.Field)}
+		if c.choosesCohorts {
+			e.sql = firstTime
+		}
 		if element, ok := e.t.elementType(); ok {
 			c.valueType = element
 		}

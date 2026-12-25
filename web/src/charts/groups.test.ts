@@ -237,8 +237,8 @@ describe("a pivot table", () => {
   const spec: ChartSpec = { type: "pivot", x: "day", group: "channel", series: [{ column: "orders" }] };
   const read = ({ rows, columns, cell, totals }: PivotTable) => ({
     columns: columns.map(({ label }) => label),
-    rows: rows.map((row) => [row.label, ...columns.map((column) => cell(row, column, 0)), totals?.ofRow(row, 0)]),
-    totals: totals && [...columns.map((column) => totals.ofColumn(column, 0)), totals.ofAll(0)],
+    rows: rows.map((row) => [row.label, ...columns.map((column) => cell(row, column, 0)), totals?.ofRow?.(row, 0)]),
+    totals: totals && [...columns.map((column) => totals.ofColumn(column, 0)), totals.ofAll?.(0)],
   });
 
   it("adds up rows and says so, with exact totals", () => {

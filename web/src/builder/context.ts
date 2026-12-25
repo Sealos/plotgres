@@ -5,7 +5,7 @@ import type { Choices, JoinSuggestion, Notice } from "./choices";
 import type { Definition, Tables } from "./definition";
 import type { Sources } from "./useSources";
 
-export type SectionName = "joins" | "formulas" | "columns" | "filters" | "summaries" | "groups" | "sorts";
+export type SectionName = "joins" | "formulas" | "columns" | "filters" | "summaries" | "groups" | "sorts" | "cohort";
 
 /** Whether opening something moves the focus: to its first setting, or to a button that moves it. */
 export type Focus = boolean | "up" | "down";

@@ -194,6 +194,11 @@ button.text > :last-child {
   border-left: 2px solid var(--color-accent-edge);
 }
 
+.cohort {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;

@@ -49,6 +49,9 @@ var subjects = map[string]string{
 	"group":           "The group",
 	"question_id":     "The question",
 	"each_element":    "Each value of a list",
+	"cohort":          "The question about who comes back",
+	"period":          "The period",
+	"periods":         "The number of periods",
 }
 
 // formulaSubjects are other words for the parts of a formula.

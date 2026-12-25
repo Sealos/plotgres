@@ -16,6 +16,8 @@ type condition struct {
 	parameterType ParameterType
 	valueType     valueType
 	group         int
+	// choosesCohorts means that it is about the first time of people and not about rows, see Cohort.
+	choosesCohorts bool
 }
 
 // where joins conditions. Those of a group are together, where the first of them is, and joined the other way
@@ -75,7 +77,7 @@ func (d Definition) AlwaysFilters(parameter string) bool {
 		if f.Parameter != parameter {
 			continue
 		}
-		if !slices.Contains(narrowing, f.Operator) {
+		if !slices.Contains(narrowing, f.Operator) || d.choosesCohorts(f.Field) { // A cohort is always whole.
 			return false
 		}
 		for j, other := range d.Filters {
