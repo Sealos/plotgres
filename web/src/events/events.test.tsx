@@ -166,11 +166,11 @@ it("changes which columns of a question are events", async () => {
 it("says which events are left out, of people and of programs", async () => {
   const sent: WrittenEvent = { ...release, id: "p1", name: "Build", by_program: true };
   open("/events", { "GET /api/events": () => Response.json({ ...list, events: [release, secret, sent], questions: [], more_from_programs: true }) });
-  expect(await screen.findByText("Of the events that programs sent, only the latest 1 are here and on charts.")).toBeDefined();
+  expect(await screen.findByText("Of the events that programs sent, only the latest 1 are shown.")).toBeDefined();
   expect(screen.queryByText(/that people wrote, only/)).toBeNull();
   cleanup();
   open("/dashboards/d1", { [drawn]: () => Response.json({ ...list, events: [release, secret, sent], questions: [], more: true }) });
-  expect(await screen.findByText("Of the events that people wrote, only the latest 2 are here and on charts.")).toBeDefined();
+  expect(await screen.findByText("Of the events that people wrote, only the latest 2 are shown.")).toBeDefined();
   expect(screen.queryByText(/that programs sent, only/)).toBeNull();
 });
 

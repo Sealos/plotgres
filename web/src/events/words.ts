@@ -56,7 +56,7 @@ export function describeArchived(questions: EventList["archived_questions"]): re
 export function describeLeftOut({ events, more, more_from_programs: moreFromPrograms }: Pick<EventList, "events" | "more" | "more_from_programs">): readonly string[] {
   const latest = (fromPrograms: boolean) => events.filter((event) => (event.by_program === true) === fromPrograms).length.toLocaleString("en");
   return [
-    ...(more ? [`Of the events that people wrote, only the latest ${latest(false)} are here and on charts.`] : []),
-    ...(moreFromPrograms ? [`Of the events that programs sent, only the latest ${latest(true)} are here and on charts.`] : []),
+    ...(more ? [`Of the events that people wrote, only the latest ${latest(false)} are shown.`] : []),
+    ...(moreFromPrograms ? [`Of the events that programs sent, only the latest ${latest(true)} are shown.`] : []),
   ];
 }

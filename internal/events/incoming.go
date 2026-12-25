@@ -67,10 +67,18 @@ func (in *incoming) validate() error {
 	return err
 }
 
-// checkOutside checks a text of a program. It refuses what is not seen and could make a text blank, or look like another one.
+// checkOutside checks a text of a program. Signs without any use are refused, and so is a text in which nobody sees anything,
+// unless it can be empty.
 func checkOutside(field, value string, least, most int, severalLines bool) error {
-	if hidesSigns(value, severalLines) {
+	isWrong := func(c rune) bool {
+		isBreak := severalLines && strings.ContainsRune("\n\r\t", c)
+		return isUseless(c) && !isBreak
+	}
+	if strings.ContainsFunc(value, isWrong) {
 		return server.Invalid("invalid_"+field, "The "+field+" has characters that nobody can see. Send plain text.")
+	}
+	if least > 0 && value != "" && showsNothing(value) {
+		return server.Invalid("invalid_"+field, "The "+field+" has nothing that anybody can see.")
 	}
 	return server.CheckText(field, value, least, most)
 }
@@ -95,8 +103,8 @@ func secretOf(r *http.Request) (string, bool) {
 }
 
 // receive takes one event of a program. A secret can add events to the folder of its address and change those that it sent
-// itself, and nothing else. The answer is always empty, so it does not even tell whether there was one with the identifier. The
-// secret is checked before anything of the body, and is in no log: the server logs the route and not the path.
+// itself, and nothing else. The answer is always empty, and tells nothing about the events of others. The secret is checked before
+// anything of the body, and is in no log: the server logs the route and not the path.
 func (s *Service) receive(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if wait := s.places.take(auth.AddressKey(server.ClientIP(ctx))); wait > 0 {

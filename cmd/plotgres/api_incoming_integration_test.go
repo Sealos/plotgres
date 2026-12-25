@@ -341,8 +341,6 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 		{object{"name": "\u202etxt.exe"}, "invalid_name"},
 		{object{"name": "A\x1b[31m"}, "invalid_name"},
 		{object{"name": "Rele\u200base"}, "invalid_name"},
-		{object{"name": "Release\U000e0041"}, "invalid_name"},
-		{object{"name": "Release\U000e0100"}, "invalid_name"},
 		{object{"name": "Two\u2028lines"}, "invalid_name"},
 		{object{"name": "\u3164"}, "invalid_name"},
 		{object{"name": "\u200d"}, "invalid_name"},
@@ -362,6 +360,7 @@ func TestLimitsOfIncomingEvents(t *testing.T) {
 	program.tell(object{"name": "A", "description": strings.Repeat("x", 40_000)}).wantError(http.StatusRequestEntityTooLarge, "body_too_large")
 	const scotland = "\U0001f3f4\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f"
 	program.tell(object{"name": "Shop for " + scotland + " and 👩‍💻"}).want(http.StatusNoContent)
+	program.tell(object{"name": "ℹ\ufe0f Maintenance tonight"}).want(http.StatusNoContent)
 	program.tell(object{"name": strings.Repeat("😀", 200), "description": strings.Repeat("😀", 1998) + "\n\t"}).want(http.StatusNoContent)
 	program.tell(object{"name": `<img src=x onerror=alert(1)>`, "description": "=HYPERLINK(\"https://example.com\")"}).want(http.StatusNoContent)
 	if editor.written()[`<img src=x onerror=alert(1)>`] == nil {
