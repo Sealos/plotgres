@@ -154,8 +154,10 @@ func (b *compiler) describeBox(query *Query, group expression) {
 		query.results = append(query.results, column)
 		query.keys.Unique = [][]string{{column.Name}}
 	}
+	position := int16(len(b.definition.Columns)) //nolint:gosec // There is at most one.
 	for _, name := range BoxColumns() {
-		column := catalog.Column{Name: name, Position: int16(len(query.results) + 1), Type: typeDouble}
+		position++
+		column := catalog.Column{Name: name, Position: position, Type: typeDouble}
 		switch name {
 		case BoxOutliers:
 			column.Type, column.TypeOID = typeDouble+"[]", 1022

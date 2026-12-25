@@ -224,28 +224,28 @@ type gaugeRange struct {
 type visualization struct {
 	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row. boxplot draws a definition with a box, or SQL that returns the same columns, and has no series. regions colours countries by a number: x_column has their ISO codes or names."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
-	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot and cohort needs one, and a map can have a latitude and a longitude instead."`
-	GroupColumn     *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours."`
-	LatitudeColumn  *string  `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
-	LongitudeColumn *string  `json:"longitude_column,omitempty"`
-	SizeColumn      *string  `json:"size_column,omitempty" doc:"Only for map: a column with numbers that decide how large points and how wide lines are."`
-	CompareColumn   *string  `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
-	Combine         string   `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups, of a pivot or of regions."`
-	Stacked         bool     `json:"stacked,omitempty" doc:"Only for area and bar."`
-	ShowLegend      *bool    `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
-	ShowLabels      bool     `json:"show_labels,omitempty"`
-	ShowTotals      bool     `json:"show_totals,omitempty" doc:"Of a pivot."`
-	XTitle          string   `json:"x_title,omitempty"`
-	YTitle          string   `json:"y_title,omitempty"`
-	YMin            *float64 `json:"y_min,omitempty"`
-	YMax            *float64 `json:"y_max,omitempty"`
-	NumberStyle     string   `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
-	Decimals        *int     `json:"decimals,omitempty"`
-	NumberPrefix    string   `json:"number_prefix,omitempty" doc:"Such as €."`
-	NumberSuffix    string   `json:"number_suffix,omitempty"`
-	DateStyle       string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
-	Series          []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table, map and boxplot needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type."`
-	Goals           []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart. A gauge has at most one."`
+	XColumn         *string      `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the countries of regions, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi, gauge, boxplot and cohort needs one, and a map can have a latitude and a longitude instead."`
+	GroupColumn     *string      `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours."`
+	LatitudeColumn  *string      `json:"latitude_column,omitempty" doc:"Only for map, together with longitude_column, if no column has the whole place."`
+	LongitudeColumn *string      `json:"longitude_column,omitempty"`
+	SizeColumn      *string      `json:"size_column,omitempty" doc:"Only for map: a column with numbers that decide how large points and how wide lines are."`
+	CompareColumn   *string      `json:"compare_column,omitempty" doc:"Only for kpi: the column with the number to compare with."`
+	Combine         string       `json:"combine,omitempty" enum:"none,sum,average,min,max" doc:"What becomes of several rows for the same place of a chart with groups, of a pivot or of regions."`
+	Stacked         bool         `json:"stacked,omitempty" doc:"Only for area and bar."`
+	ShowLegend      *bool        `json:"show_legend,omitempty" doc:"True unless you say otherwise."`
+	ShowLabels      bool         `json:"show_labels,omitempty"`
+	ShowTotals      bool         `json:"show_totals,omitempty" doc:"Of a pivot."`
+	XTitle          string       `json:"x_title,omitempty"`
+	YTitle          string       `json:"y_title,omitempty"`
+	YMin            *float64     `json:"y_min,omitempty"`
+	YMax            *float64     `json:"y_max,omitempty"`
+	NumberStyle     string       `json:"number_style,omitempty" enum:"auto,plain,compact,percent"`
+	Decimals        *int         `json:"decimals,omitempty"`
+	NumberPrefix    string       `json:"number_prefix,omitempty" doc:"Such as €."`
+	NumberSuffix    string       `json:"number_suffix,omitempty"`
+	DateStyle       string       `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
+	Series          []series     `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table, map and boxplot needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type."`
+	Goals           []goal       `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart. A gauge has at most one."`
 	Ranges          []gaugeRange `json:"ranges,omitempty" doc:"Only for gauge: up to 8 parts of it, from the lowest to the highest."`
 
 	RightTitle        string `json:"right_title,omitempty" doc:"The name of the right axis. Without one, it has the names of its series."`
