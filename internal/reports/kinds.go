@@ -185,14 +185,13 @@ func roundUp(number float64) float64 {
 		return 0
 	}
 	power := math.Pow10(magnitude(number))
-	digit := 10.0
-	for _, each := range []float64{1, 2, 5} {
-		if number <= each*power*(1+1e-9) { // 0.1 and 0.2 end a little above 0.3.
-			digit = each
-			break
+	for _, digit := range []float64{1, 2, 5, 10, 20} {
+		// Rounded, because 5 times a power of ten can be a little less or more than what people write. No end is below the number.
+		if end := toPrecision(digit*power, 1); number <= end && isFinite(end) {
+			return end
 		}
 	}
-	return toPrecision(digit*power, 1)
+	return number
 }
 
 // magnitude is the exponent of the first digit of a positive number: 3 for 1,000. A logarithm can be a little less than that.
@@ -411,7 +410,7 @@ func scaleOf(least, most float64, yMin, yMax *float64) (low, high float64, ticks
 	}
 	span := to - from
 	if span <= 0 {
-		span, to = max(math.Abs(from), 1), from+max(math.Abs(from), 1)
+		span = max(math.Abs(from), 1)
 	}
 	power := math.Pow10(magnitude(span / 4))
 	step := 10 * power
@@ -421,8 +420,13 @@ func scaleOf(least, most float64, yMin, yMax *float64) (low, high float64, ticks
 			break
 		}
 	}
-	first, last := math.Floor(from/step+1e-9), math.Ceil(to/step-1e-9)
-	low, high = first*step, last*step
+	first, last := math.Floor(from/step+1e-9), math.Ceil((from+span)/step-1e-9)
+	if to > from {
+		last = math.Ceil(to/step - 1e-9)
+	}
+	tickAt := func(number float64) float64 { return toPrecision(number*step, 12) } // 3 times 0.1 is a little more than 0.3.
+	// An end that nobody chose is never inside of what is drawn, however it is rounded.
+	low, high = min(tickAt(first), from), max(tickAt(last), to)
 	if yMin != nil {
 		low = *yMin
 	}
@@ -431,7 +435,7 @@ func scaleOf(least, most float64, yMin, yMax *float64) (low, high float64, ticks
 	}
 	high = max(high, low+step*1e-6)
 	for i := range min(int(last-first)+1, 12) {
-		if tick := toPrecision((first+float64(i))*step, 12); tick >= low && tick <= high {
+		if tick := tickAt(first + float64(i)); tick >= low && tick <= high {
 			ticks = append(ticks, tick)
 		}
 	}

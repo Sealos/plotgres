@@ -272,3 +272,12 @@ func TestDashesEnd(t *testing.T) {
 	noisy.Right = Up{Write: write}
 	drawn(t, "noisy", noisy)
 }
+
+func TestALongNumberStandsBesideItsGauge(t *testing.T) {
+	g := Gauge{Text: "0.30000000000000004", At: 0.6, Low: "0", High: "0.5", Current: -1, Goal: math.NaN(), Title: "Share"}
+	drawn(t, "gauge-long", g)
+	g.Text = strings.Repeat("9", 60)
+	if _, err := g.Draw(t.Context()); !errors.Is(err, ErrRoom) {
+		t.Error(err)
+	}
+}

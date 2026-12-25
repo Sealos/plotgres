@@ -100,17 +100,19 @@ func (g Gauge) Draw(ctx context.Context) (*Picture, error) {
 		return nil, err
 	}
 	big := p.sized(26)
-	for big.width(g.Text) > 2*inner-16 {
-		if big.em < p.em {
-			return nil, ErrRoom
-		}
+	for big.width(g.Text) > 2*inner-16 && big.em >= p.em {
 		big = p.sized(float64(big.em)/64/scale - 1)
+	}
+	// A number with very many digits stands in the list, where it has more room.
+	inside, beside := g.Text, ""
+	if big.em < p.em {
+		inside, beside = "", g.Text
 	}
 	if max(p.width(g.Low), p.width(g.High)) > 110 {
 		return nil, ErrRoom
 	}
 	lines := 0.0
-	for _, there := range []bool{g.Title != "", g.GoalText != ""} {
+	for _, there := range []bool{g.Title != "", beside != "", g.GoalText != ""} {
 		if there {
 			lines++
 		}
@@ -149,7 +151,7 @@ func (g Gauge) Draw(ctx context.Context) (*Picture, error) {
 		sin, cos := math.Sincos(math.Pi * (1 - g.Goal))
 		c.polygons(ink, quad(point{middle.x + (inner-7)*cos, middle.y - (inner-7)*sin}, point{middle.x + (outer+17)*cos, middle.y - (outer+17)*sin}, 3))
 	}
-	c.text(big, ink, g.Text, point{middle.x, middle.y - 6}, centered)
+	c.text(big, ink, inside, point{middle.x, middle.y - 6}, centered)
 	c.text(p, muted, g.Low, point{middle.x - (inner+outer)/2, middle.y + 6 + ascent}, centered)
 	c.text(p, muted, g.High, point{middle.x + (inner+outer)/2, middle.y + 6 + ascent}, centered)
 
@@ -162,7 +164,11 @@ func (g Gauge) Draw(ctx context.Context) (*Picture, error) {
 			y += rowHeight
 		}
 	}
+	if p.width(beside) > right-left {
+		return nil, ErrRoom
+	}
 	line(ink, g.Title)
+	line(ink, beside)
 	for i, r := range g.Ranges {
 		c.rect(colorOfRange(i), box{left, y - 7, left + 16, y + 7})
 		words := muted
