@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router";
 
 import { inDemo } from "../demo";
-import { setTheme, type ThemeChoice, useThemeChoice } from "../theme/theme";
+import { setTheme, themeChoices, useThemeChoice } from "../theme/theme";
 import { cx, Icon, IconButton, Menu, MenuChoice, MenuGroup, MenuItem, Tooltip, useWide, useWidest } from "../ui";
 import styles from "./AppShell.module.css";
 import { useRailWords } from "./railWords";
@@ -35,6 +35,8 @@ interface AppShellProps {
   onGoTo?: () => void;
   onShowShortcuts?: () => void;
   onOpenAccount: () => void;
+  /** Where people choose their colours. */
+  onOpenThemes?: (() => void) | undefined;
   onSignOut: () => void;
   children: ReactNode;
 }
@@ -89,6 +91,7 @@ export function AppShell({
   onGoTo,
   onShowShortcuts,
   onOpenAccount,
+  onOpenThemes,
   onSignOut,
   children,
 }: AppShellProps) {
@@ -165,13 +168,13 @@ export function AppShell({
                 </button>
               )}
             >
-              <AccountItems user={user} onOpenAccount={onOpenAccount} onSignOut={onSignOut} />
+              <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} />
             </Menu>
           </div>
         ) : (
           <PhoneBar items={items} onGoTo={onGoTo} create={createItems}>
             {onShowShortcuts !== undefined && <MenuItem icon="keyboard" onSelect={onShowShortcuts}>Keyboard</MenuItem>}
-            <AccountItems user={user} onOpenAccount={onOpenAccount} onSignOut={onSignOut} />
+            <AccountItems user={user} onOpenAccount={onOpenAccount} onOpenThemes={onOpenThemes} onSignOut={onSignOut} />
           </PhoneBar>
         )}
         {side !== undefined && <aside aria-label="List" className={styles.side}>{side}</aside>}
@@ -234,14 +237,8 @@ function PhoneBar({ items, create, onGoTo, children }: {
 
 const initialsOf = (name: string) => name.split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]?.toUpperCase()).join("");
 
-const themes: readonly { value: ThemeChoice; label: string }[] = [
-  { value: "system", label: "Same as system" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
-
 /** Who is signed in, and what they can change about that. */
-function AccountItems({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "user" | "onOpenAccount" | "onSignOut">) {
+function AccountItems({ user, onOpenAccount, onOpenThemes, onSignOut }: Pick<AppShellProps, "user" | "onOpenAccount" | "onOpenThemes" | "onSignOut">) {
   const choice = useThemeChoice();
   return (
     <>
@@ -251,12 +248,13 @@ function AccountItems({ user, onOpenAccount, onSignOut }: Pick<AppShellProps, "u
         <span>{roleNames[user.role]}</span>
       </div>
       <MenuGroup label="Theme">
-        {themes.map(({ value, label }) => (
+        {themeChoices.map(({ value, label }) => (
           <MenuChoice key={value} checked={choice === value} onSelect={() => { setTheme(value); }}>
             {label}
           </MenuChoice>
         ))}
       </MenuGroup>
+      {onOpenThemes !== undefined && <MenuItem onSelect={onOpenThemes}>Colour themes</MenuItem>}
       <MenuItem onSelect={onOpenAccount}>Your account</MenuItem>
       {!inDemo && <MenuItem onSelect={onSignOut}>Sign out</MenuItem>}
     </>

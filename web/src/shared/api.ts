@@ -1,7 +1,7 @@
 import { ApiError, errorFromResponse, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
 import { readLines } from "../api/ndjson";
-import type { Place, Visualization } from "../api/types";
+import type { ClickValue, Place, Visualization } from "../api/types";
 import type { ChartEvent } from "../charts/events";
 import { readTiles, type Tiles } from "../charts/mapBackground";
 import { ResultBuilder, type ResultColumn, type ResultSet, type Value } from "../results/resultSet";
@@ -37,6 +37,8 @@ export interface SharedCard extends Place {
   events?: readonly ChartEvent[];
   /** The names of the filters that act on it. */
   filters: readonly string[];
+  /** The filters that a click sets, all of which the visitor can change too. */
+  click?: { values: readonly { column: string; filter: string; period?: ClickValue["period"] }[] };
 }
 
 export interface SharedDashboard {

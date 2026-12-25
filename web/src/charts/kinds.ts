@@ -39,9 +39,14 @@ export interface Kind {
   /** When several rows can end up in one place: always, only with groups, or never because each row has a mark of its own. */
   combines: "always" | "grouped" | "never";
   totals: boolean;
+  /** The columns that it always draws, by their names. */
+  reads?: readonly string[];
   /** How many series are drawn at most. With groups, a kind with axes draws one. */
   series: number;
 }
+
+/** The columns of a question about who comes back, in the order of CohortColumns in internal/builder/cohort.go. SQL that returns them is drawn too. */
+export const cohortColumns = ["cohort", "people_in_cohort", "periods_later", "people", "percent", "is_over"] as const;
 
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
@@ -59,6 +64,7 @@ export const kinds = {
   kpi: { ...chart, name: "KPI card", short: "KPI", icon: "figure", drawnAs: "KPI card", places: undefined, groups: undefined, compares: true, axes: false, inOrder: false, combines: "never", series: 1 },
   pivot: { ...chart, name: "Pivot table", short: "Pivot", icon: "pivot", drawnAs: "pivot table", places: "Rows", groups: "Columns", axes: false, shades: true, combines: "always", totals: true, series: Infinity },
   map: { ...chart, name: "Map", short: "Map", icon: "map", drawnAs: "map", places: "Places", located: true, groups: "Colour by", axes: false, inOrder: false, combines: "never", series: Infinity },
+  cohort: { ...chart, name: "Cohorts", short: "Cohorts", icon: "cohort", drawnAs: "cohorts", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 1, reads: cohortColumns },
 } as const satisfies Record<string, Kind>;
 
 export type VisualizationType = keyof typeof kinds;

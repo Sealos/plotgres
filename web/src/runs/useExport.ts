@@ -2,19 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { isAborted } from "../api/errors";
 import { describeError } from "../api/failures";
+import { saveFile } from "../app/saveFile";
 import { useSession } from "../session/session";
 import { useToast } from "../ui";
 import type { RunRequest } from "./run";
-
-function save(file: Blob, name: string) {
-  const address = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = address;
-  link.download = name;
-  link.click();
-  // Some browsers read it a little later.
-  window.setTimeout(() => { URL.revokeObjectURL(address); }, 60_000);
-}
 
 /** Runs a query again and saves its whole result as a file. */
 export function useExport() {
@@ -34,7 +25,7 @@ export function useExport() {
       setExporting(true);
       try {
         const { file, name } = await api.download(path, { method: "POST", body, signal: controller.signal });
-        save(file, name);
+        saveFile(file, name);
       } catch (error) {
         if (!isAborted(error, controller.signal)) {
           toast("error", `The export failed. ${describeError(error)}`);

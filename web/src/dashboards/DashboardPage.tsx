@@ -15,6 +15,7 @@ import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
 import { EventsContext } from "../charts/events";
 import { rememberMaps } from "../charts/mapMemory";
+import type { FilterChange } from "../deeper/CardClicks";
 import { useChartEvents } from "../events/useChartEvents";
 import { EventNotes } from "../events/WithEvents";
 import { listsOfDashboard } from "../lists/load";
@@ -31,6 +32,7 @@ import { Badge, Button, EmptyState, IconButton, LoadingState, Menu, MenuItem, us
 import { usePageTitle } from "../ui/usePageTitle";
 import type { DashboardEditorProps } from "./DashboardEditor";
 import styles from "./DashboardPage.module.css";
+import { withClicked } from "./clicks";
 import { DashboardTabs } from "./DashboardTabs";
 import { DashboardView } from "./DashboardView";
 import { dashboardDraftName, parseDashboardDraft } from "./draft";
@@ -269,6 +271,13 @@ function OpenDashboard({
     }, [reload]),
   });
 
+  /** Not replaced either, so that Back takes a click back. */
+  const filterBy = useCallback((clicked: FilterChange) => {
+    const { values: next, did } = withClicked(dashboard.filters, values, clicked);
+    setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true });
+    return did;
+  }, [dashboard, values, address, setAddress]);
+
   const cancelAll = () => {
     cancel();
     refresh.current?.focus(); // The button that was pressed goes away.
@@ -322,7 +331,7 @@ function OpenDashboard({
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <EventsContext value={chartEvents}><DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
+    <EventsContext value={chartEvents}><DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.

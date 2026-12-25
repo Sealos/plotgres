@@ -44,6 +44,8 @@ An editor who has access to all cards opens the dashboard, presses **Share**, an
 | **Visitors can change it** | A period or a status, for example |
 | **Keep its default, and do not show it** | Everything else. A filter that somebody adds later begins like this |
 
+A [click on a card](daily-use.md#choose-what-a-click-does) can change only the filters that visitors can change. If it also sets a signed or a hidden one, it does nothing for them.
+
 Then copy the **Identifier for the token**.
 
 Visitors see no [events](daily-use.md#events) on the charts, unless you turn on **Visitors may see events**. The dialog lists those that they will see. All customers see the same ones, so read whether a name says something about one of them. What somebody writes later is not added, also if you save the embed for another reason: press **Change**, read the new events, which are listed apart, and turn on **Show … more**. Events that visitors see already stay.

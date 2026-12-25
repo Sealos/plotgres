@@ -148,6 +148,7 @@
 
 .cell[aria-selected="true"] {
   background: var(--color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--color-selected-mark);
 }
 
 .active,

@@ -4,6 +4,8 @@ import { describePeriod } from "../sql/periods";
 import {
   type Aggregate,
   type Arithmetic,
+  type Cohort,
+  type CohortColumn,
   type Column,
   type Definition,
   type Field,
@@ -238,9 +240,15 @@ export const matchWords = (
 export const guessWords = ({ left_alias, left_columns, right_columns }: Pick<Join, "left_alias" | "left_columns" | "right_columns">, multiplies: boolean) =>
   `${multiplies ? "can be several" : "at most one"} for each row of ${left_alias}, by the names ${left_alias}.${left_columns.join(" and ")} and ${right_columns.join(" and ")}. Check that they mean the same`;
 
+/** Such as "customer_id, by the month of ordered_at, 12 months". */
+export const cohortWords = ({ who, time, period, periods }: Cohort, definition: Pick<Definition, "joins">) => {
+  const named = (column: CohortColumn) => (definition.joins.length > 0 ? `${column.alias}.${column.column}` : column.column);
+  return `${named(who)}, by the ${period} of ${named(time)}, ${String(periods)} ${period}s`;
+};
+
 /** What a definition does, step by step, for places that do not show the builder. */
 export function stepsOf(definition: Definition): readonly { step: string; does: string }[] {
-  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods } = definition;
+  const { source, joins, formulas, columns, filters, match_any: matchAny, sorts, row_limit, fill_periods, cohort } = definition;
   const nameOf = (column: Column) => columnName(column, definition, "other");
   const named = (all: readonly Column[]) => all.map(nameOf).join(", ");
   const isSum = isSummary(definition);
@@ -256,7 +264,8 @@ export function stepsOf(definition: Definition): readonly { step: string; does: 
   return [
     { step: "Table", does: [source.question_id === "" ? source.table : `the question ${source.alias}`, ...joins.map(({ table }) => table)].join(", ") },
     ...formulas.map((formula) => ({ step: "Formula", does: `${formula.name} = ${formulaWords(formula, definition)}` })),
-    ...(isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
+    ...(cohort !== undefined ? [{ step: "Who comes back", does: cohortWords(cohort, definition) }]
+      : isSum ? [{ step: "Summarize", does: named(columns.filter(({ aggregate }) => aggregate !== "")) }] : [{ step: "Columns", does: named(columns) }]),
     ...(isSum && groups.length > 0 ? [{ step: "For each", does: `${named(groups)}${fill_periods && hasPeriods(definition) ? ", also periods without rows" : ""}` }] : []),
     ...(matchAny && units.length > 0 ? [units.join(" or ")] : units).map((does) => ({ step: "Filter", does })),
     ...(sorted.length > 0 ? [{ step: "Sort", does: sorted.join("; ") }] : []),

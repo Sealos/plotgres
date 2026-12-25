@@ -298,6 +298,14 @@ test("a scheduled question keeps its result, and nothing of the account fails", 
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Your account" }).click();
   await expect(title(page, "Your account")).toBeVisible();
+  // The choice of colours is stored as everything else, and is there again at once.
+  const themes = page.getByRole("list", { name: "Themes" });
+  const accent = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--color-accent"));
+  await themes.getByRole("button", { name: "Fjord", exact: true }).click();
+  await expect(themes.getByRole("button", { name: "Fjord", pressed: true })).toBeVisible();
+  await page.reload();
+  expect(await accent()).toContain("#a8d1f7");
+  await expect(themes.getByRole("button", { name: "Fjord", pressed: true })).toBeVisible();
 });
 
 test("an alert reads the latest month by the clock of the shop, and everybody sees a dashboard", async ({ page }) => {

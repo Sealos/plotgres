@@ -99,6 +99,7 @@ it("imports only what was seen, so a change needs another look", async () => {
   type("Shop there", "here");
   fireEvent.click(screen.getByLabelText(/Take it from there.*Mine now/));
   fireEvent.click(screen.getByLabelText("Leave out Today"));
+  await screen.findByLabelText("Folder"); // It is there once the folders are loaded.
   type("Folder", "00000000-0000-4000-8000-000000000001");
   expect(screen.getByText(/Everyone with an account sees the names/)).toBeDefined();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Import" }).disabled).toBe(true);

@@ -352,6 +352,7 @@ var lateRequests = map[string]lateRequest{
 		return request{"/api/imports", body}
 	}},
 	"POST /api/connections/{id}/builder/compile":   {make: ask("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/steps":     {make: ask("/api/connections/{connection}/builder/steps", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/choices":   {make: ask("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/run":       {make: ask("/api/connections/{connection}/builder/run", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/export":    {make: ask("/api/connections/{connection}/builder/export", object{"definition": countItems})},
@@ -571,6 +572,14 @@ var lateRequests = map[string]lateRequest{
 	}},
 	"POST /api/email/test": {make: ask("/api/email/test", nil)},
 
+	"POST /api/account/themes":       {make: ask("/api/account/themes", themeDocument("Late"))},
+	"PUT /api/account/themes/chosen": {make: ask("/api/account/themes/chosen", object{"ready": "fjord"})},
+	"PUT /api/account/themes/{id}": {make: func(_ *lateScene, who *person) request {
+		return request{"/api/account/themes/" + who.theme("Early"), themeDocument("Late")}
+	}},
+	"DELETE /api/account/themes/{id}": {make: func(_ *lateScene, who *person) request {
+		return request{"/api/account/themes/" + who.theme("Early"), nil}
+	}},
 	"POST /api/account/tokens": {make: newToken("/api/account/tokens", object{})},
 	"POST /api/oauth/agree": {change: applicationsPossible, make: func(l *lateScene, who *person) request {
 		app := l.application()

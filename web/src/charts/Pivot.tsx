@@ -1,22 +1,22 @@
-import { memo, useMemo, useState } from "react";
+import { memo, use, useMemo, useState } from "react";
 
 import type { Value } from "../results/resultSet";
 import { Button, cx } from "../ui";
 import { nullLabel } from "./format";
 import type { PivotTable } from "./model";
+import { PartContext, pointBelow } from "./part";
 import styles from "./Pivot.module.css";
+import { mostShade } from "./shades";
 
 /** Rows that are in the page at first, and that each press of the button adds. */
 const rowStep = 200;
 /** Columns of numbers. More of them cannot be compared, and make the page slow. */
 const mostColumns = 60;
 
-/** The strongest shade, in percent of the colour. The numbers stay easy to read on it. */
-const mostShade = 45;
-
 /** A table with the values of one column across. It adds up what it shows, so it is only drawn again for another chart. */
 export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
-  const { rows, columns, values, columnLabel, rowLabel, cell, shade, totals, format } = chart;
+  const { rows, columns, values, columnLabel, rowLabel, cell, partAt, shade, pale, beside, totals, format } = chart;
+  const handler = use(PartContext);
   const [shownRows, setShownRows] = useState(rowStep);
   const shownColumns = columns.slice(0, Math.max(Math.floor(mostColumns / values.length), 1));
   const missingColumns = columns.length - shownColumns.length;
@@ -27,7 +27,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
     () =>
       totals && {
         columns: shownColumnsTotals(chart, Math.max(Math.floor(mostColumns / chart.values.length), 1)),
-        all: chart.values.map((_, value) => totals.ofAll(value)),
+        all: chart.values.map((_, value) => totals.ofAll?.(value)),
       },
     [chart, totals],
   );
@@ -36,19 +36,20 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
   const names = values.length > 1 || columnLabel === undefined;
   const lines = (columnLabel === undefined ? 0 : 1) + (names ? 1 : 0);
   const write = (value: Value | undefined) =>
-    value === undefined ? null : value === null ? <span className={styles.null}>{nullLabel}</span> : format.number(value);
-  const totalOfRow = totals !== undefined && columnLabel !== undefined;
+    value === undefined ? null : value === null ? <span className={styles.null}>{nullLabel}</span> : (chart.write ?? format.number)(value);
+  const totalOfRow = totals?.ofRow !== undefined && columnLabel !== undefined;
 
   return (
-    <div className={styles.frame} role="region" aria-label={label} tabIndex={0}>
+    <div className={styles.frame} role="region" aria-label={`Table of ${label}`} tabIndex={0}>
       <table className={styles.table}>
         <thead>
           {columnLabel !== undefined && (
             <tr>
-              <th scope="col" rowSpan={lines} className={styles.corner}>
+              <th scope="col" rowSpan={lines} className={cx(styles.corner, beside !== undefined && styles.short)}>
                 {rowLabel}
                 <span className={styles.across}>{names ? "" : `${values[0] ?? ""} `}by {columnLabel}</span>
               </th>
+              {beside !== undefined && <th scope="col" rowSpan={lines}>{beside.label}</th>}
               {shownColumns.map(({ key, value, label: name }) => (
                 <th key={key} scope={names ? "colgroup" : "col"} colSpan={values.length} title={name} className={cx(value === null && styles.null)}>
                   {name}
@@ -69,19 +70,34 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
           {rows.slice(0, shownRows).map((row) => (
             <tr key={row.key}>
               <th scope="row" title={row.label} className={cx(row.value === null && styles.null)}>{row.label}</th>
+              {beside !== undefined && <td className={styles.beside}>{beside.ofRow(row)}</td>}
               {shownColumns.flatMap((column) => values.map((_, index) => {
                 const value = cell(row, column, index);
-                const shaded = shade?.(value, index);
+                const shaded = shade?.(value, index, row, column);
+                const why = pale?.(row, column);
+                const part = handler && partAt(row, column, index);
                 return (
                   <td
                     key={`${String(index)} ${column.key}`}
-                    style={shaded && { background: `color-mix(in srgb, var(--chart-${shaded.isBelow ? "8" : "1"}) ${String(Math.round(shaded.share * mostShade))}%, var(--color-surface))` }}
+                    className={cx(why !== undefined && styles.pale)}
+                    title={why && `${why.charAt(0).toUpperCase()}${why.slice(1)}`}
+                    style={shaded && { background: `color-mix(in srgb, var(--chart-${shaded.isBelow ? "8" : "1"}) ${String(Math.round(shaded.share * mostShade))}%, var(--chart-ground))` }}
                   >
-                    {write(value)}
+                    {handler === undefined || part === undefined ? write(value) : (
+                      <button
+                        type="button"
+                        className={styles.part}
+                        aria-label={`${part.label ?? ""}: ${value == null ? nullLabel : format.number(value)}. ${handler.action}`}
+                        onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}
+                      >
+                        {write(value)}
+                      </button>
+                    )}
+                    {why !== undefined && <span className="visually-hidden">, {why}</span>}
                   </td>
                 );
               }))}
-              {totalOfRow && values.map((_, index) => <td key={index} className={styles.total}>{write(totals.ofRow(row, index))}</td>)}
+              {totalOfRow && values.map((_, index) => <td key={index} className={styles.total}>{write(totals.ofRow?.(row, index))}</td>)}
             </tr>
           ))}
         </tbody>
@@ -89,6 +105,7 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
           <tfoot>
             <tr>
               <th scope="row">{totals.label}</th>
+              {beside !== undefined && <td>{beside.total}</td>}
               {footer.columns.map((value, index) => <td key={index}>{write(value)}</td>)}
               {totalOfRow && footer.all.map((value, index) => <td key={index} className={styles.total}>{write(value)}</td>)}
             </tr>
@@ -110,12 +127,12 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
               Showing the first {shownColumns.length.toLocaleString("en")} of {columns.length.toLocaleString("en")} columns.
             </span>
           )}
-          {totals !== undefined && <span>The totals include everything.</span>}
+          {totals?.ofRow !== undefined && <span>The totals include everything.</span>}
         </div>
       )}
     </div>
   );
 });
 
-const shownColumnsTotals = ({ columns, values, totals }: PivotTable, most: number): Value[] =>
-  columns.slice(0, most).flatMap((column) => values.map((_, value) => totals?.ofColumn(column, value) ?? null));
+const shownColumnsTotals = ({ columns, values, totals }: PivotTable, most: number): (Value | undefined)[] =>
+  columns.slice(0, most).flatMap((column) => values.map((_, value) => totals?.ofColumn(column, value)));

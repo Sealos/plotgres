@@ -93,8 +93,8 @@ pre {
 }
 
 ::selection {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-selection);
+  color: var(--color-on-selection);
 }
 
 * {

@@ -79,6 +79,10 @@
 // change goes over them. Without a sort, the result is sorted by the period. FillPeriods
 // does nothing unless exactly one column has a time bucket and another one an aggregate.
 //
+// # Cohorts
+//
+// A definition with a Cohort has no columns. It counts who comes back, as described there.
+//
 // # Questions as a source
 //
 // The SQL of a source that is a question stands in the place of the table, as a subquery. Its columns have the names and the
@@ -114,8 +118,13 @@ type Definition struct {
 	RowLimit int `json:"row_limit,omitempty"`
 	// FillPeriods adds the periods of the only time bucket that have no rows, see above.
 	FillPeriods bool `json:"fill_periods,omitempty"`
+	// Cohort is there in place of columns, sorts and a limit.
+	Cohort *Cohort `json:"cohort,omitempty"`
 
 	Parameters []Parameter `json:"parameters,omitempty"`
+
+	// Behind asks for the rows behind a part of the result in place of it. It is nil in a question that is saved.
+	Behind *Behind `json:"-"`
 }
 
 // Source is the first table, or another question. An alias names one use of a table in the

@@ -27,7 +27,7 @@ func TestSignInAndOut(t *testing.T) {
 
 	c := a.client()
 	user := c.signIn("  ADMIN@Example.com ", adminPassword).want(http.StatusOK).decode()
-	if user["email"] != adminEmail || user["role"] != "administrator" || user["name"] != "Admin" || user["id"] == "" || len(user) != 4 {
+	if user["email"] != adminEmail || user["role"] != "administrator" || user["name"] != "Admin" || user["id"] == "" || user["theme"] == nil || len(user) != 5 {
 		t.Errorf("signed in as %v", user)
 	}
 	if got := c.send("GET", "/api/account", nil).want(http.StatusOK).decode(); got["id"] != user["id"] || got["email"] != adminEmail {

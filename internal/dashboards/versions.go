@@ -44,9 +44,9 @@ type keptCard struct {
 	Imported []importedAs `json:"imported,omitempty"`
 }
 
-// saysTheSame reports whether a card had the same title, text and filters. The place does not count.
+// saysTheSame reports whether a card had the same title, text, filters and click. The place does not count.
 func (c keptCard) saysTheSame(other keptCard) bool {
-	return c.Title == other.Title && textOf(c.Body) == textOf(other.Body) && reflect.DeepEqual(c.Format, other.Format) && maps.Equal(c.Feeds, other.Feeds)
+	return c.Title == other.Title && textOf(c.Body) == textOf(other.Body) && reflect.DeepEqual(c.Format, other.Format) && maps.Equal(c.Feeds, other.Feeds) && reflect.DeepEqual(c.Click, other.Click)
 }
 
 // contentOf reads a dashboard as it is.
@@ -77,6 +77,17 @@ func contentOf(ctx context.Context, tx pgx.Tx, id string) (content, error) {
 	}
 	c.Filters, err = findFilters(ctx, tx, id)
 	return c, err
+}
+
+// eachClick calls do for what a click does on each card of versions that has one.
+func eachClick(all []content, do func(c content, clicked *click)) {
+	for _, c := range all {
+		for _, kept := range c.Cards {
+			if kept.Click != nil {
+				do(c, kept.Click)
+			}
+		}
+	}
 }
 
 // addConnections says of each card on which connection its question is.
@@ -136,7 +147,7 @@ type versionCard struct {
 
 // see applies the present access of a user to what versions have. What was deleted since is gone from them, as it is
 // from a dashboard.
-func see(ctx context.Context, tx pgx.Tx, user server.User, all []content) ([]versionContent, error) {
+func see(ctx context.Context, tx pgx.Tx, user server.User, id string, all []content) ([]versionContent, error) {
 	if err := forgetDeleted(ctx, tx, all); err != nil {
 		return nil, err
 	}
@@ -176,6 +187,10 @@ func see(ctx context.Context, tx pgx.Tx, user server.User, all []content) ([]ver
 				filters[j].Choices = f.Choices.ForUse()
 			}
 		}
+		// Where a click leads is looked up now, as for the names of filters and questions.
+		if err := showClicks(ctx, tx, user, id, own, filters); err != nil {
+			return nil, err
+		}
 		seen[i] = versionContent{c.Name, c.Description, c.RefreshSeconds, c.HideEvents, c.Tags, filters, c.Tabs, make([]versionCard, len(own))}
 		for j, body := range own {
 			seen[i].Cards[j].cardBody = body
@@ -188,7 +203,20 @@ func see(ctx context.Context, tx pgx.Tx, user server.User, all []content) ([]ver
 }
 
 func forgetDeleted(ctx context.Context, tx pgx.Tx, all []content) error {
-	var asked, connections []string
+	var asked, connections, dashboards, filters []string
+	eachClick(all, func(_ content, clicked *click) {
+		if clicked.QuestionID != nil {
+			asked = append(asked, *clicked.QuestionID)
+		}
+		if clicked.DashboardID != nil {
+			dashboards = append(dashboards, *clicked.DashboardID)
+		}
+		for _, v := range clicked.Values {
+			if v.FilterID != nil {
+				filters = append(filters, *v.FilterID)
+			}
+		}
+	})
 	for _, c := range all {
 		for _, kept := range c.Cards {
 			if kept.QuestionID != nil {
@@ -212,6 +240,28 @@ func forgetDeleted(ctx context.Context, tx pgx.Tx, all []content) error {
 	if err != nil {
 		return err
 	}
+	dashboardsLeft, err := versions.Existing(ctx, tx, "plotgres.dashboards", dashboards)
+	if err != nil {
+		return err
+	}
+	filtersLeft, err := versions.Existing(ctx, tx, "plotgres.dashboard_filters", filters)
+	if err != nil {
+		return err
+	}
+	eachClick(all, func(c content, clicked *click) {
+		if clicked.QuestionID != nil && !questionsLeft[*clicked.QuestionID] {
+			clicked.QuestionID = nil
+		}
+		if clicked.DashboardID != nil && !dashboardsLeft[*clicked.DashboardID] {
+			clicked.DashboardID = nil
+		}
+		for i, v := range clicked.Values {
+			// One of the version itself comes back with it.
+			if _, isOwn := withID(c.Filters, textOf(v.FilterID)); v.FilterID != nil && !isOwn && !filtersLeft[*v.FilterID] {
+				clicked.Values[i].FilterID = nil
+			}
+		}
+	})
 	for _, c := range all {
 		for i, kept := range c.Cards {
 			if kept.QuestionID != nil && !questionsLeft[*kept.QuestionID] {
@@ -292,7 +342,7 @@ func (s *Service) listVersions(w http.ResponseWriter, r *http.Request) {
 				}
 				facts, all = append(facts, v.Facts), append(all, c)
 			}
-			seen, err := see(ctx, tx, server.CurrentUser(ctx), all)
+			seen, err := see(ctx, tx, server.CurrentUser(ctx), id, all)
 			for i, c := range seen {
 				page.Versions = append(page.Versions, versions.Entry[versionContent]{Facts: facts[i], Content: c})
 			}
@@ -381,6 +431,8 @@ type restoring struct {
 	used parametersOf
 	// differs has the cards whose title, text or filters were others than now, also if the user may not see them.
 	differs map[string]bool
+	// clicks has the cards on which a click did the same as now, also if the user may not know what.
+	clicks map[string]bool
 	// lists has the filters whose list is the same as now, also if the user may not see where it comes from.
 	lists map[string]bool
 	// secret has the filters of the version that the user may not know of in it, because all of their cards are hidden or gone.
@@ -407,7 +459,7 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 	if err != nil {
 		return nil, err
 	}
-	seen, err := see(ctx, tx, user, []content{c})
+	seen, err := see(ctx, tx, user, id, []content{c})
 	if err != nil {
 		return nil, err
 	}
@@ -415,11 +467,12 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 	if err != nil {
 		return nil, err
 	}
-	differs, imported := map[string]bool{}, map[string][]importedAs{}
+	differs, clicks, imported := map[string]bool{}, map[string]bool{}, map[string][]importedAs{}
 	for _, old := range c.Cards {
 		imported[old.ID] = old.Imported
 		at := slices.IndexFunc(present.Cards, func(other keptCard) bool { return other.ID == old.ID })
 		differs[old.ID] = at >= 0 && !old.saysTheSame(present.Cards[at])
+		clicks[old.ID] = at >= 0 && reflect.DeepEqual(old.Click, present.Cards[at].Click)
 	}
 	lists, secret, narrowed := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, f := range c.Filters {
@@ -437,7 +490,7 @@ func startRestoring(ctx context.Context, tx pgx.Tx, id string, number int) (*res
 		}
 	}
 	now, err := open(ctx, tx, user, id)
-	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, lists: lists, secret: secret, narrowed: narrowed, importedCards: imported, importedFilters: c.ImportedFilters, leftOut: []string{}}, err
+	return &restoring{then: seen[0], now: now, used: usedParameters(ctx, tx, user), differs: differs, clicks: clicks, lists: lists, secret: secret, narrowed: narrowed, importedCards: imported, importedFilters: c.ImportedFilters, leftOut: []string{}}, err
 }
 
 // connect makes an import know again what came back.
@@ -551,9 +604,30 @@ func (r *restoring) card(then versionCard) (next cardInput, ok bool, err error) 
 	if then.Question == nil {
 		return next, true, nil
 	}
+	next.Click = r.click(then)
 	mappings, err := r.mappings(then, now)
 	next.Mappings = &mappings
 	return next, true, err
+}
+
+// click returns what to send for a click, or nil if it stays as it is now. One that would do nothing does not come back.
+func (r *restoring) click(then versionCard) *click {
+	switch {
+	case r.clicks[then.ID]:
+		return nil
+	case then.Click == nil:
+		return &click{Kind: clickSteps}
+	case then.Click.Works || then.Click.Kind == clickNone:
+		again := then.Click.stored()
+		if again.Kind == clickFilter {
+			for i := range again.Values {
+				again.Values[i].FilterID = nil // The name says which one it is, as for a mapping.
+			}
+		}
+		return &again
+	}
+	r.leave("What a click on the card %s did, because what it needs is gone, in the archive or private, or you cannot see it.", nameOfCard(then.Title, then.Question.Name))
+	return nil
 }
 
 // mappings leaves out the filters that do not fit the question any more, unless the card has them now too.

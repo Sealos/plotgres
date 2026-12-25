@@ -9,8 +9,9 @@
   left: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-control);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  /* It lies on the rail, and reaches out of it. */
+  background: var(--color-rail-accent);
+  color: var(--color-on-rail-accent);
 }
 
 .skip:not(:focus) {
@@ -283,6 +284,9 @@
   }
 
   .header {
+    --color-accent: var(--color-rail-accent);
+    --color-on-accent: var(--color-on-rail-accent);
+
     display: grid;
     flex: none;
     place-items: center;
@@ -324,7 +328,7 @@
   .home:focus-visible,
   .tool.tool:focus-visible,
   .account:focus-visible {
-    outline-color: var(--color-accent);
+    outline-color: var(--color-rail-accent);
   }
 
   .navigation {
@@ -365,7 +369,7 @@
 
   .item[aria-current="page"] {
     background: var(--color-rail-hover);
-    color: var(--color-accent);
+    color: var(--color-rail-accent);
   }
 
   /* At the edge of the window, beside the item. */
@@ -374,7 +378,7 @@
     inset: 0.375rem auto 0.375rem -0.375rem;
     width: 3px;
     border-radius: 0 2px 2px 0;
-    background: var(--color-accent);
+    background: var(--color-rail-accent);
     opacity: 0;
     transition: opacity var(--smooth);
     content: "";
@@ -385,7 +389,7 @@
   }
 
   .item:focus-visible {
-    outline-color: var(--color-accent);
+    outline-color: var(--color-rail-accent);
     outline-offset: -3px;
   }
 
@@ -398,8 +402,8 @@
     width: 1.125rem;
     height: 1.125rem;
     border-radius: var(--radius-control);
-    background: var(--color-accent);
-    color: var(--color-on-accent);
+    background: var(--color-rail-accent);
+    color: var(--color-on-rail-accent);
     font: 650 var(--text-small) / 1 var(--font-sans);
   }
 

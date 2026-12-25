@@ -191,7 +191,7 @@ describe("a large library", () => {
     const field = await screen.findByRole("combobox", { name: "Go to" });
     type(field, "board");
     await screen.findByRole("option", { name: /^BoardQuestion/ });
-    expect(screen.getAllByRole("option").slice(0, 3).map(({ textContent }) => textContent)).toEqual(["BoardQuestion on Shop in Sales", "board planDashboard", "The Board 0000Dashboard"]);
+    expect(within(screen.getByRole("listbox")).getAllByRole("option").slice(0, 3).map(({ textContent }) => textContent)).toEqual(["BoardQuestion on Shop in Sales", "board planDashboard", "The Board 0000Dashboard"]);
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => { expect(router.state.location.pathname).toBe(`/questions/${idOf("a", 999)}`); });
   });

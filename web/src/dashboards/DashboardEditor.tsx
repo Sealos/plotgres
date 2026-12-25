@@ -16,6 +16,7 @@ import { Badge, Button, Dialog, EmptyState, IconButton, Menu, MenuGroup, MenuIte
 import { AddQuestionDialog } from "./AddQuestionDialog";
 import { CardFrame, nameOf, withAnswer } from "./CardFrame";
 import { arrangeCards, type EditedCard, type EditedDetails, idsOf, newQuestionCard, rebase, rebaseFilters, sharedName, toDashboardInput, toEdited } from "./cards";
+import { ClickDialog } from "./ClickDialog";
 import { DashboardDetailsDialog } from "./DashboardDialog";
 import styles from "./DashboardEditor.module.css";
 import { DashboardTabs } from "./DashboardTabs";
@@ -28,6 +29,7 @@ import { TabDialog, type TabTask } from "./TabDialog";
 import { type EditedTab, newTabKey, tabFor, toEditedTabs } from "./tabs";
 import { TextDialog } from "./TextDialog";
 import type { CardJob, CardRun } from "./useCardRuns";
+import { resultOf } from "../workspace/execution";
 
 export interface DashboardEditorProps {
   /** The version that is changed. */
@@ -124,6 +126,8 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
   const [dialog, setDialog] = useState<"details" | "filters" | "question" | "conflict">();
   /** The card whose text is edited, or "new". */
   const [writing, setWriting] = useState<EditedCard | "new">();
+  /** The card for which somebody chooses what a click does. */
+  const [clicking, setClicking] = useState<EditedCard>();
   const [saving, setSaving] = useState(false);
   /** While the newer version is loaded, after a choice in the dialog about it. */
   const [choosing, setChoosing] = useState(false);
@@ -519,6 +523,9 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
                                 {card.kind === "text" ? "Edit text" : "Change title"}
                               </MenuItem>
                             )}
+                            {card.status === "ready" && card.kind === "question" && (
+                              <MenuItem onSelect={() => { setClicking(card); }}>What a click does</MenuItem>
+                            )}
                             {tabs.length > 1 && (
                               <MenuGroup label="Move to the tab">
                                 {tabs.filter(({ key }) => key !== open?.key).map(({ key, name }) => (
@@ -558,10 +565,21 @@ export function DashboardEditor({ dashboard, newest, draft, runs, onRun, onStop,
           setDetails({ ...details, filters });
           setCards((current) =>
             current.map((card) => {
-              const mappings = mapped.find(({ key }) => key === card.key)?.mappings;
-              return mappings === undefined || mappings === card.mappings ? card : { ...card, mappings };
+              const { mappings, newClick } = mapped.find(({ key }) => key === card.key) ?? {};
+              const next = mappings === undefined || mappings === card.mappings ? card : { ...card, mappings };
+              return newClick === undefined || newClick === card.newClick ? next : { ...next, newClick };
             }),
           );
+        }}
+      />
+      <ClickDialog
+        card={clicking}
+        filters={details.filters ?? []}
+        columns={clicking === undefined ? undefined : resultOf(runs.get(clicking.key)?.execution ?? { state: "idle" })?.columns}
+        onClose={() => { setClicking(undefined); }}
+        onChange={({ key }, click) => {
+          setCards((current) => current.map((card) => (card.key === key ? { ...card, newClick: click } : card)));
+          setClicking(undefined);
         }}
       />
       <DashboardDetailsDialog

@@ -56,6 +56,38 @@ button.name {
   text-align: right;
 }
 
+.bars li[data-part] {
+  position: relative;
+  border-radius: var(--radius-control);
+}
+
+.bars li[data-part]:hover {
+  background: var(--color-hover);
+}
+
+/* The name can be a button of its own, which stays above. */
+button.value {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+button.value::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+li[data-part] button.name {
+  position: relative;
+  z-index: 1;
+}
+
 @container (width < 22rem) {
   .bars {
     grid-template-columns: fit-content(40%) minmax(1rem, 1fr) auto;

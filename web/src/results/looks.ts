@@ -200,6 +200,8 @@ export function writerFor({ name, type, period }: ResultColumn, settings: TableC
 export interface View extends ResultSet {
   /** The settings of each column, and its place in the result. */
   readonly placed: readonly Placed[];
+  /** All of the result, with its rows in the order of the table. */
+  readonly source: ResultSet;
   /** Where a cell leads. */
   link: (row: number, column: number) => string | undefined;
 }
@@ -223,6 +225,7 @@ export function viewOf(result: ResultSet, { placed, columns, find } = arrangemen
     ...rows,
     columns,
     placed,
+    source: rows,
     value: (row, column) => rows.value(row, placed[column]?.position ?? -1),
     link: (row, column) => {
       const { position = -1, settings } = placed[column] ?? {};

@@ -4,7 +4,7 @@ import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral, toSeveral } from "../sql/several";
 import { followTable, toSent } from "./tableColumns";
-import { followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { cohortChart, followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
   connectionId: string;
@@ -52,18 +52,29 @@ export type Draft = SqlDraft | BuilderDraft;
 export const newDraftName = newQuestionNames.sql;
 
 /** A draft with another definition. Its chart and its table name columns, so they change in the same moment. */
-export const redefine = (draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart" | "columns"> => ({
-  definition,
-  chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
-  columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns),
-});
+export function redefine(draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart" | "columns" | "showAs"> {
+  if ((draft.definition?.cohort === undefined) !== (definition.cohort === undefined)) {
+    // The result has nothing in common with the one before.
+    return definition.cohort === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: cohortChart, columns: [], showAs: "chart" };
+  }
+  return {
+    definition,
+    chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
+    columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns),
+    showAs: draft.showAs,
+  };
+}
 
 const converted = "sql-of-";
+const continued = "next-of-";
 
 /** Under which the SQL is kept that a built question was continued as. `name` is that of the question. */
 export const convertedDraftName = (name: string) => converted + name;
 
-export const isNewDraft = (name: string) => Object.values(newQuestionNames).includes(name) || name.startsWith(converted);
+/** The same for a question that goes on from a part of the result of another one. Each has its own. */
+export const nextDraftName = () => `${continued}${crypto.randomUUID()}`;
+
+export const isNewDraft = (name: string) => Object.values(newQuestionNames).includes(name) || name.startsWith(converted) || name.startsWith(continued);
 
 /** The kind of the new question at an address, or undefined if it is that of a saved one. */
 export const newKindOf = (id: string): QuestionKind | undefined =>

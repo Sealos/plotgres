@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type SyntheticEvent,
+  use,
   useId,
   useLayoutEffect,
   useMemo,
@@ -12,6 +13,7 @@ import {
 } from "react";
 
 import type { TableColumn } from "../api/types";
+import { type ChartPart, PartContext, pointBelow, type ScreenPoint } from "../charts/part";
 import { Badge, Button, cx, Dialog, EmptyState, ErrorBoundary } from "../ui";
 import { CellDetail } from "./CellDetail";
 import { type CellRange, copyText, rangeToText } from "./clipboard";
@@ -157,6 +159,16 @@ interface GridProps extends Omit<ResultsTableProps, "settings" | "onSort" | "can
 function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }: GridProps) {
   const { columns, rowCount, placed } = result;
   const id = useId();
+  const handler = use(PartContext);
+  /** What a cell stands for: its row, whose groups are in other columns. While rows arrive, nobody knows what is missing. */
+  const partOf = ({ row, column }: Position): ChartPart => ({ result: result.source, rows: [row], places: [], column: placeOf(column) });
+  const deeper = result.partial === true ? undefined : handler;
+  /** Where a press began, because one that selects several cells is no click. */
+  const pressed = useRef<Position>(undefined);
+  const goDeeper = (cell: Position, at?: ScreenPoint) => {
+    const element = document.getElementById(`${id}-${String(cell.row)}-${String(cell.column)}`);
+    deeper?.choose(partOf(cell), at ?? (element === null ? { x: 0, y: 0 } : pointBelow(element)));
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const fit = () => {
     const writers = columns.map((column, index) => writerFor(column, placed[index]?.settings, true));
@@ -385,6 +397,8 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
           sortBy(column);
         } else if (row === headerRow) {
           selectColumn(column, event.shiftKey);
+        } else if (deeper?.isChosen === true && event.key === "Enter" && result.link(row, column) === undefined) {
+          goDeeper(active);
         } else {
           setDetail(active);
         }
@@ -423,6 +437,7 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
 
   function onMouseDown(event: MouseEvent) {
     const target = positionOf(event);
+    pressed.current = event.shiftKey ? undefined : target;
     if (target === undefined || event.button !== 0) {
       return;
     }
@@ -497,6 +512,8 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
             sortBy(target.column);
           } else if (event.shiftKey) {
             event.preventDefault(); // It selects cells, and must not open their links.
+          } else if (deeper?.isChosen === true && target !== undefined && target.column >= 0 && target.row === pressed.current?.row && target.column === pressed.current.column && result.link(target.row, target.column) === undefined) {
+            goDeeper(target, { x: event.clientX, y: event.clientY });
           }
         }}
         onDoubleClick={(event) => {
@@ -611,7 +628,8 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
         {selected !== undefined && (
           <>
             {activeLink !== undefined && <CellLink address={activeLink} className={styles.follow}>Open link</CellLink>}
-            {active.row !== headerRow && <Button variant="quiet" keys="Enter" onClick={() => { setDetail(active); }}>Open cell</Button>}
+            {active.row !== headerRow && deeper !== undefined && <Button variant="quiet" onClick={(event) => { goDeeper(active, pointBelow(event.currentTarget)); }}>{deeper.action}</Button>}
+            {active.row !== headerRow && <Button variant="quiet" keys={deeper?.isChosen === true ? "Space" : "Enter"} onClick={() => { setDetail(active); }}>Open cell</Button>}
             <Button variant="quiet" keys="Mod+C" onClick={copy}>Copy</Button>
           </>
         )}
@@ -644,6 +662,13 @@ function Grid({ result, label, bare = false, sort, onHeading, onKeep, onWidth }:
           result={result}
           {...detail}
           address={result.link(detail.row, detail.column)}
+          action={deeper?.action}
+          onAction={() => {
+            // The menu would be below the dialog.
+            const cell = detail;
+            setDetail(undefined);
+            window.requestAnimationFrame(() => { goDeeper(cell); });
+          }}
           onClose={() => {
             setDetail(undefined);
           }}

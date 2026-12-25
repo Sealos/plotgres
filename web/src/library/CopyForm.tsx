@@ -14,6 +14,8 @@ interface CopyAnswer {
   name: string;
   cards_left_out: number;
   lists_left_out: number;
+  /** Servers before 0.5 do not have it. */
+  clicks_left_out?: number;
   questions_shared: number;
 }
 
@@ -24,6 +26,7 @@ const describeRest = (copy: CopyAnswer) => [
   "",
   ...counted(copy.cards_left_out, "A card is missing, because you cannot see its question, or it is gone.", "# cards are missing, because you cannot see their questions, or they are gone."),
   ...counted(copy.lists_left_out, "A list of values is missing, because you may not use where it comes from.", "# lists of values are missing, because you may not use where they come from."),
+  ...counted(copy.clicks_left_out ?? 0, "A click on a card does what every click does to begin with, because the copy cannot lead where it led.", "Clicks on # cards do what every click does to begin with, because the copy cannot lead where they led."),
   ...counted(copy.questions_shared, "One question is still the same as in the original, because you may not change it.", "# questions are still the same as in the original, because you may not change them."),
 ].join(" ");
 

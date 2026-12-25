@@ -11,6 +11,8 @@ import { useChoices, useCompiled } from "../builder/useBuilder";
 import { itemOf, partName } from "../builder/words";
 import { canEdit, newQuestionPath } from "../connections/access";
 import { useSchema } from "../connections/useSchema";
+import { QuestionParts } from "../deeper/QuestionParts";
+import type { AskedQuestion } from "../deeper/steps";
 import { ParameterInputs } from "../editor/Parameters";
 import { useSettling } from "../editor/settling";
 import { SettlingContext } from "../editor/settlingContext";
@@ -313,6 +315,10 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     return definition !== undefined && column !== undefined && isSortable(choices.data, tablesOf(withSource(schema.catalog, choices.data?.source), definition), column);
   };
 
+  /** What the rows on the screen are about, so that somebody can go on from a part of them. */
+  const parts = useMemo<AskedQuestion | undefined>(() => (outdated !== undefined || asked === undefined || asked.cohort !== undefined || connection === undefined ? undefined : {
+    connectionId, definition: asked, parameters: parametersToSend(draft), values: answer.about?.values ?? {}, periods: answer.periods, storedAt: answer.stored?.at, chart: draft.chart, columns: draft.columns,
+  }), [outdated, asked, connection, connectionId, draft, answer]);
   const isWaiting = !isDirect && isReady && outdated === "query" && execution.state !== "running";
   return (
     <SettlingContext value={settling.context}>
@@ -344,7 +350,13 @@ export function BuilderQuestion(props: QuestionEditorProps) {
             questionId={editing.saved?.id}
             schema={schema}
             definition={definition}
-            onChange={(next) => { change(redefine(draft, next)); }}
+            onChange={(next) => {
+              const changes = redefine(draft, next);
+              change(changes);
+              if (changes.showAs !== draft.showAs) {
+                setView(changes.showAs);
+              }
+            }}
             declarations={declarations}
             onDeclarationsChange={(next) => {
               setProblems(undefined);
@@ -399,18 +411,22 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         onViewChange={setView}
         keepsChart={(rows) => shownChart === undefined || hasColumnsOf(rows, shownChart)}
         table={(rows) => (
-          <TablePane
-            result={rows}
-            label={`Result of ${title}`}
-            settings={shownTable}
-            open={arranging}
-            onChange={(columns) => { change({ columns: tableToDraft(columns) }); }}
-            onSort={onSort}
-            canSort={canSort}
-          />
+          <QuestionParts asked={parts}>
+            <TablePane
+              result={rows}
+              label={`Result of ${title}`}
+              settings={shownTable}
+              open={arranging}
+              onChange={(columns) => { change({ columns: tableToDraft(columns) }); }}
+              onSort={onSort}
+              canSort={canSort}
+            />
+          </QuestionParts>
         )}
         chart={(rows) => (
-          <WithEvents folderId={editing.saved?.folder_id}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
+          <QuestionParts asked={parts}>
+            <WithEvents folderId={editing.saved?.folder_id}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
+          </QuestionParts>
         )}
         sql={
           definition === undefined ? undefined : (

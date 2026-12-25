@@ -11,6 +11,41 @@ The rail at the left leads to dashboards, questions and the other pages. In a wi
 - **The list of questions** says more about one of them at the right, if the window is wide enough: what it is about, its connection and author, and its SQL or its steps. Point at a question, or go to it with the arrow keys. People who may not see the SQL do not see it here either.
 - **On a phone**, the pages are at the bottom, with the rest behind **More**. A question shows its result or its SQL, and **SQL** and **Result** change between them. While a dashboard is edited, the grid is as wide as the screen. **More** also has the list of keys, for a phone or a narrow window with a keyboard.
 
+## Colour themes
+
+In the menu with your name, choose **Light**, **Dark** or **Same as system** for this browser. **Colour themes** leads to the part **Appearance** of your account, where you choose the colours. They are only for you, and are the same wherever you sign in.
+
+Six themes are ready: **Butter**, which everybody has at first, **Fjord**, **Meadow**, **Lilac**, **Rose** and **Ink**, in black and white with stronger contrast. Each has a light and a dark side. A browser from before May 2024 can show only Butter.
+
+**New theme** makes your own, from:
+
+- **Accent**: buttons, and where you are. If it looks like the colour of warnings, a note says so.
+- **Background tint**: only its hue counts, and how strong it is. The background stays light, or dark.
+- **Left bar**: a light colour gets darker, because the bar is always dark.
+- **Stronger contrast**: black or white text, and clearer lines.
+
+Plotgres works out all other shades, so that every text can be read whatever you choose. You can have 20 themes of your own. If you delete the one that you use, you go back to Butter.
+
+The colours of charts, success, warnings and errors are the same in every theme, because they mean something. Public links, dashboards inside of other sites and emails do not change either.
+
+### Share a theme
+
+The button **⋯** of a theme has **Copy as JSON** and **Save as file**. Somebody else reads it with **Import**, sees it, and saves it if they like it. A theme looks like this:
+
+```json
+{
+  "format": "plotgres-theme",
+  "version": 1,
+  "name": "Sea",
+  "accent": "#a8d1f7",
+  "ground": "#dfe7ee",
+  "rail": "#14263c",
+  "contrast": "normal"
+}
+```
+
+All fields are required, and there can be no others. The name has 1 to 60 characters, one of which can be seen, the three colours are written like `#a8d1f7`, and `contrast` is `normal` or `high`. A file has at most 4 KB. Plotgres refuses everything else, and names the field.
+
 ## The library
 
 **Library** has questions and dashboards together, in folders. Folders only keep things in order: who may see the data of a question is decided by its connection, in whatever folder it is.
@@ -23,7 +58,7 @@ The rail at the left leads to dashboards, questions and the other pages. In a wi
 - **Tags** go across folders. A question or a dashboard can have several, and those in use are suggested while you type. An administrator can rename a tag everywhere, or merge it with another one.
 - **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
 - **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
-- **Before you delete something**, the dialog names what depends on it, as far as you may see it: dashboards, filters, other questions, alerts, reports and public links. The message afterwards has **Undo**.
+- **Before you delete something**, the dialog names what depends on it, as far as you may see it: dashboards, also those where a click opens it, filters, other questions, alerts, reports and public links. The message afterwards has **Undo**.
 - **Archive** has what was deleted. **Restore** in its line brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which stand still until then. Changes that you had not saved stay in the tab of your browser meanwhile. A private question whose dashboard was shared meanwhile needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
 - **The search** of the library looks into all folders inside of the open one. At the top, it also finds what is in your personal folder, which is marked as private.
 - **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment. If nothing fits, they show what does without a typing error.
@@ -128,6 +163,48 @@ A formula makes a number of others in the same row, such as price × quantity. C
 - **If a value is missing**, the result is empty. **Count a missing value as 0** changes that for one of them.
 - **To calculate with sums**, such as revenue by the number of orders, save the question that has them, and start another one from it.
 - A question has at most 20 formulas, with at most 10 values in each.
+
+### See who comes back
+
+Do new customers come back? **Show cohorts**, at the end of the panel, answers that for a table with a date. A cohort is everybody who came for the first time in the same month or week. You choose:
+
+- **Who** tells people apart, such as the customer of an order.
+- **When they came** is the date or the time, such as that of the order.
+- **Each** month or week, and **How many**. With 12 months, you see the newest 12 cohorts, and the first 12 months of each.
+
+Beside the chart, **Show** changes between percent and the number of people. An example:
+
+| First month | People | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|---|
+| Sep 2026 | 200 | 100% | 40% | 30% | *12%* |
+| Oct 2026 | 100 | 100% | 52% | *20%* | |
+| Nov 2026 | 300 | 100% | *25%* | | |
+| Dec 2026 | *80* | *100%* | | | |
+| **Average** | **200** | **100%** | **44%** | **30%** | |
+
+- **A row is a cohort.** 200 customers bought something for the first time in September.
+- **Read it to the right** to see what became of them. 40% of these 200 came again one month later, in October, and 30% in November. Somebody who leaves out a month counts again when they come back, so a number can rise.
+- **Read a column from top to bottom** to see whether it gets better. After one month, 40% of the cohort of September came back, and 52% of that of October.
+- **The first column is always 100%**, because everybody came in their first month.
+- **Pale numbers** are of a month that is not over yet. Today is in December, so more of them can still come. Do not compare them with the others.
+- **An empty cell** is a month that has not begun. 0% means that the month has begun, and nobody came.
+- **The average** counts every person once: of the 300 people of September and October, 132 came back after one month, which is 44%. Pale numbers are not in it.
+
+What counts as the first time:
+
+- **It is the first one in the whole table**, also if you look only at the last months. A filter on the date only chooses which cohorts are shown: those in which somebody came for the first time within it. Each of them stays whole.
+- **Every other filter counts for the first time too.** With a filter for Italy, it is the first time in Italy. This is also so for the filters of a dashboard.
+- Rows without a person or without a date do not count, and nor do those with a date after today.
+
+Months and weeks are those of the calendar in the time zone of the connection, and weeks begin on Monday. The result can be saved, exported and shown on a dashboard like every other one, and **Continue in SQL** keeps the drawing. Lines, areas, bars and dots can show the newest eight cohorts, each in its own colour, and a note says if there are more. They do not tell which months are not over yet. A pivot table shows them all. Pies, KPI cards, maps, stacks and totals are not offered: percents of different cohorts cannot be added up, and one number does not stand for all. A question in SQL that returns the same columns follows the same rules. A click on a cell does nothing yet.
+
+**If it is slow:** the query reads the whole table each time. An administrator of the database can add an index that has both columns, and those of your filters after them:
+
+```sql
+CREATE INDEX CONCURRENTLY ON orders (customer_id, ordered_at);
+```
+
+Or give the question a [schedule](#schedules), so that people see the stored result at once. On a very large table, a materialized view with one row for each person and month is quicker still. Use it as the table here.
 
 ### Start from another question
 
@@ -255,6 +332,7 @@ Edit a dashboard and choose **Add tab**. The cards that are there go onto the fi
 - It has the texts, the tabs, the filters and the cards that you can see. A card without access is missing in the copy, and a message says how many are.
 - If a filter does not fit a card any more, because its question changed, the card of the copy says so too.
 - **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one. Copies that start from one another read each other, and links in their cells to the original dashboard lead to the copy.
+- What a [click on a card](#choose-what-a-click-does) does goes along. A click that led to the original dashboard leads to the copy, and one to a question that was copied leads to that copy. If the copy cannot lead there, the click does what every click does to begin with, and a message says how many.
 - A private question cannot be on a copy that others see. Copy the questions too, or share it first. If you may not change the question, only sharing it helps.
 - Public links, reports, schedules and alerts stay with the original. Other sites do not show the copy.
 
@@ -301,6 +379,7 @@ Before you confirm, Plotgres says what this changes besides: what goes or stops,
 - What a version refers to can be gone, in the archive, or hidden from you, such as a list of values or the dashboard that a link leads to. The rest comes back without it, and Plotgres says what is missing.
 - A built question that starts from another question comes back only while you can see that one.
 - You do not see versions of a question on a connection where you cannot write such a question.
+- What a click on a card does comes back only if you can see where it leads. Otherwise the card keeps what it does now.
 - Moving to another folder, schedules, alerts and reports are not part of a version.
 
 Plotgres keeps 100 earlier versions of each question and each dashboard, for a year after they were replaced. Whoever runs it can [change that](configuration.md#all-settings).
@@ -354,6 +433,7 @@ Open **Chart** above the result. Plotgres suggests one from the result: lines ov
 | KPI card | One number, from the first row. **Compare with** shows the change since another column |
 | Map | [Places](#maps) as points, lines or areas |
 | Pivot table | The values of one column as rows, and those of another one as columns. **Shade by value** colours the cells, as in a heat map |
+| Cohorts | [Who comes back](#see-who-comes-back). Only for a result that has its columns |
 
 The table button above a chart shows the rows behind it, with the [settings of the table](#tables). A column that is hidden there stays hidden, also if the chart draws it.
 
@@ -480,6 +560,69 @@ What is needed rarely is folded away: the legend, values in the chart, names and
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
 - **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside. They are those of the axis on the left. An axis on the right follows them: zero and the lines behind the chart stay the same for both. Then an end that you fixed has its number only if there is room beside the next line. If the ends leave out zero, or leave no room for values of the right axis below or above it, each axis has its own scale.
 - **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
+
+## Go deeper with a click
+
+Press a bar, a point, a slice or a cell to go on from it. What happens depends on the card, and an editor of the dashboard decides it.
+
+### Next steps
+
+For a question made without SQL, a click opens a menu. Nothing changes until you choose. You need the access level Explore on the connection, so viewers do not have it.
+
+- **Show the rows behind it** lists the rows of the tables of which the number is made, with all of their columns. You see up to 1,000, the newest first if the question has a date. The files have more, up to the [limit of an export](#export-as-csv).
+- **Show by day** cuts a month into days. A year becomes months, and a day hours.
+- **Split by status** shows the same rows by another column. Plotgres offers up to three that probably have few values.
+- **Only Italy** keeps the question and fixes one of its groups, if it has several.
+
+The last three open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. The value of such a filter is in the SQL of [your recent queries](#your-recent-queries) and of the activity log, as with a filter that you set by hand. The list of rows leaves the value out there. Back leads to the dashboard. The menu is also on the page of a question.
+
+- **The rows are exactly those of the part**: a value that is missing is not an empty text, a month begins in the time zone of the connection, and "Other" has the rows of all groups in it. Each row counts once, also if a column with several values has the value twice.
+- **They are the rows of the group.** For a running total or a share, these are the rows of that month, and not of all months before it.
+- **The rows are those of now.** If the number comes from a [schedule](#schedules), or the data changed since, there can be more or fewer. For a stored result, the list says so.
+- **If the result was cut at a limit**, a bar that adds up several rows has only those that arrived, and so has the list behind it. If nobody can say what belongs to it, the menu says that. Choose a single row in the table then.
+- **In a table**, press a cell, and then **Go deeper** below the table. If the question lists rows, only the rows with the same value are offered.
+- **On a map**, press a place, and then **Go deeper** in its details.
+
+### Choose what a click does
+
+While you edit a dashboard, choose **What a click does** in the menu of a card.
+
+| | What happens |
+|---|---|
+| **Offer next steps** | The menu above. Every card begins with it. For a question in SQL, it is called **Nothing** |
+| **Filter this dashboard** | The value goes into the filters that you choose. The same click again takes it out, and so does Back |
+| **Open a dashboard** | With its filters set from the values that you choose |
+| **Open a question** | With its parameters set in the same way |
+| **Show the rows behind it** | At once, without the menu. Only for questions made without SQL |
+| **Nothing** | |
+
+- **Choose a column for each filter**, as for a [link in a cell](#links-in-cells). The filters of the dashboard on which you are do not go along to the other page.
+- **For a period**, such as a month in a chart, use a filter for a period: it gets all days of the month. In SQL, nobody knows whether 1 July stands for a day or a month, so you say it. A filter for a date gets the first day.
+- **"Other" needs a filter with several values**, and works for up to 100 of them.
+- **A value that is missing, or an empty text, does nothing**, because a filter cannot look for it. The page says so.
+- **If something is gone**, such as the filter, the column or the other dashboard, a click does nothing until you choose again. If the other dashboard or question is in the archive, it works again once somebody restores it.
+- **Only people who can open the target** can go there. If it is in your personal folder, move it to a folder of the team first.
+
+**Questions in SQL.** Plotgres does not guess from SQL which rows are behind a value: a wrong guess looks like a right answer. Make a question that lists the rows, with a parameter for the value, and let a click open it. This is also the way to show rows to viewers, with only the columns that are meant for them.
+
+### Where a click does something
+
+| | What you press |
+|---|---|
+| Lines and areas | Anywhere. The nearest point of the nearest line counts |
+| Bars, slices, dots | The bar, the slice or the dot. Above a single bar or a stack is fine too |
+| Lines over bars, a second axis | The bar or the line. Each belongs to its own column |
+| Pivot table | A cell. Totals and headings do nothing |
+| Cohorts | Nothing yet |
+| KPI card and large numbers | The number |
+| Table | A cell. With one of the actions above, one press is enough. A link in a cell comes first |
+| Map | The button in the details of a place |
+
+Goals, the legend and the full screen do nothing. While somebody edits the dashboard, nor does anything else.
+
+**With the keyboard**, go to a chart with Tab. The arrow keys go through its parts and say each one, and Enter does what a click does. In a table, Enter follows an action, and the space bar opens the cell. **On a phone**, the menu is at the lower edge.
+
+Visitors of a [public link](sharing.md) and of another site can only filter the page that they see.
 
 ## Schedules
 

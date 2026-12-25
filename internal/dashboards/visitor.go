@@ -73,6 +73,8 @@ type visitorCard struct {
 	Filters []string `json:"filters"`
 	// Events are those that whoever made the link chose, if the card can show them.
 	Events []events.Shown `json:"events,omitempty"`
+	// Click is there if it sets filters that the visitor can change too.
+	Click *visitorClick `json:"click,omitempty"`
 }
 
 // visitorKey stands for the identifier of a card, which would also be good for the rest of
@@ -295,6 +297,7 @@ func forVisitor(link server.Link, c cardBody, filters []visitorFilter) visitorCa
 			v.Filters = append(v.Filters, f.Name)
 		}
 	}
+	v.Click = clickForVisitor(c, filters)
 	return v
 }
 

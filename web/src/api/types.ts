@@ -6,6 +6,7 @@ import type { SentDefinition } from "../builder/definition";
 import type { Choices } from "../sql/choices";
 import type { ParameterType } from "../sql/parameters";
 import type { Role } from "../shell/navigation";
+import type { Theme } from "../theme/themes";
 
 export type AccessLevel = "none" | "view" | "explore" | "sql";
 export type TlsMode = "verify-full" | "verify-ca" | "require" | "disable";
@@ -15,6 +16,23 @@ export interface Account {
   email: string;
   name: string;
   role: Role;
+  /** Only people themselves get to know their own. */
+  theme?: ChosenTheme;
+}
+
+/** A theme that a person made, see theme/themes.ts. */
+export interface OwnTheme extends Theme {
+  id: string;
+}
+
+/** One of `readyThemes`, or one of their own. */
+export type ChosenTheme = { ready: string; own?: undefined } | { ready?: undefined; own: OwnTheme };
+
+export interface OwnThemes {
+  chosen: ChosenTheme;
+  themes: readonly OwnTheme[];
+  /** How many a person can have. */
+  most: number;
 }
 
 /** For administrators only. */
@@ -613,6 +631,41 @@ export interface Place {
 /** How a text is read. What was written before there was any formatting is plain. */
 export type TextFormat = "markdown" | "plain";
 
+/** What a click on a part of a card does. Without one, it offers the next steps of a question that was made without SQL. */
+export type ClickKind = "steps" | "none" | "filter" | "dashboard" | "question" | "rows";
+
+export interface CardClick {
+  kind: ClickKind;
+  /** Where it leads. Absent also once that was deleted. */
+  dashboard_id?: string;
+  question_id?: string;
+  values?: readonly ClickValue[];
+  /** There if the target can be opened, or is in the archive. */
+  target_name?: string;
+  /** Whether there is a target that this person cannot see. */
+  hidden?: boolean;
+  /** Whether the target is in the archive, where this person can see it. */
+  archived?: boolean;
+  /** Whether it does all that its author wanted. */
+  works?: boolean;
+}
+
+/** Gives a filter or a parameter the value that a column of the result has in the part. */
+export interface ClickValue {
+  column: string;
+  /** The name of a filter of the same dashboard. */
+  filter?: string;
+  /** Of a filter of another one. */
+  filter_id?: string;
+  parameter?: string;
+  /** What a date stands for, if the question does not say it. */
+  period?: "day" | "week" | "month" | "quarter" | "year";
+  /** Those of the filter or the parameter, if they are there. */
+  name?: string;
+  type?: ParameterType;
+  multiple?: boolean;
+}
+
 export interface Card extends Place {
   id: string;
   kind: "question" | "text";
@@ -627,6 +680,7 @@ export interface Card extends Place {
   question?: Question;
   /** There if the question is. */
   mappings?: readonly FilterMapping[];
+  click?: CardClick;
 }
 
 export interface Dashboard extends DashboardSummary {
@@ -642,8 +696,8 @@ export type CardInput = Place & {
   /** The name of its tab in the same request. */
   tab?: string;
 } & (
-    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[] }
-    | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[] }
+    | { id: string; title?: string; body?: string; format?: TextFormat; mappings?: readonly FilterMapping[]; click?: CardClick }
+    | { kind: "question"; question_id: string; title: string; mappings?: readonly FilterMapping[]; click?: CardClick }
     | { kind: "text"; body: string; format: TextFormat; title: string }
   );
 
@@ -730,12 +784,16 @@ export interface QuestionUsage {
   alerts: readonly Named[];
   /** Those that read it, also through others. */
   questions: readonly Named[];
+  /** The dashboards where a click opens it. */
+  clicks: readonly Named[];
 }
 
 /** What depends on a dashboard. */
 export interface DashboardUsage {
   /** Those of the person, or all for an administrator. */
   reports: readonly Named[];
+  /** The other dashboards where a click opens it. */
+  clicks: readonly Named[];
   /** How many public links show it. Viewers are not told. */
   public_links: number;
   /** Whether other sites can show it with signed tokens. Viewers are not told. */

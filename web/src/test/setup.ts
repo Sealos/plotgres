@@ -39,6 +39,8 @@ class TestResizeObserver implements ResizeObserver {
 }
 globalThis.ResizeObserver = TestResizeObserver;
 
+CSS.supports = () => true;
+
 HTMLDialogElement.prototype.showModal = function () {
   this.setAttribute("open", "");
 };

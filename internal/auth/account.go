@@ -12,6 +12,7 @@ import (
 	"github.com/Sealos/plotgres/internal/access"
 	"github.com/Sealos/plotgres/internal/audit"
 	"github.com/Sealos/plotgres/internal/server"
+	"github.com/Sealos/plotgres/internal/themes"
 )
 
 type accountBody struct {
@@ -25,8 +26,20 @@ func accountOf(user server.User) accountBody {
 	return accountBody{user.ID, user.Email, user.Name, user.Role}
 }
 
+// ownAccount is what people get about themselves, with the colours that they chose.
+type ownAccount struct {
+	accountBody
+	Theme themes.Chosen `json:"theme"`
+}
+
 func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
-	server.WriteJSON(w, http.StatusOK, accountOf(server.CurrentUser(r.Context())))
+	user := accountOf(server.CurrentUser(r.Context()))
+	theme, err := themes.ChosenBy(r.Context(), s.db, user.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme})
 }
 
 // updateAccount changes only the name. The email is what people sign in with, so
@@ -40,6 +53,7 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, user := r.Context(), accountOf(server.CurrentUser(r.Context()))
 	name := strings.TrimSpace(input.Name)
+	var theme themes.Chosen
 	err := checkName(name)
 	if err == nil {
 		err = s.asOneself(r, func(tx pgx.Tx) error {
@@ -52,6 +66,9 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return notFoundOr(err, "update account")
 			}
+			if theme, err = themes.ChosenBy(ctx, tx, user.ID); err != nil {
+				return err
+			}
 			if before == name {
 				return nil
 			}
@@ -63,7 +80,7 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.info(r, "account updated", slog.String("user_id", user.ID))
-	server.WriteJSON(w, http.StatusOK, user)
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme})
 }
 
 type sessionBody struct {

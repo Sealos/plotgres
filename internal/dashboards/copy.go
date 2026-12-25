@@ -31,6 +31,8 @@ type leftOut struct {
 	Lists int `json:"lists_left_out"`
 	// Shared is how many questions the copy shares with the original, although copies of them were asked for.
 	Shared int `json:"questions_shared"`
+	// Clicks are those of cards that lead to what the copy cannot lead to.
+	Clicks int `json:"clicks_left_out"`
 }
 
 // copy saves a dashboard once more, for the person who asks. The copy has what they see of it. Public links, reports,
@@ -61,6 +63,7 @@ func (s *Service) copy(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	left.Clicks += saved.clicksLeftOut
 	server.WriteJSON(w, http.StatusCreated, struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -93,6 +96,7 @@ func (in copyInput) fill(ctx context.Context, tx pgx.Tx, id string, next *input,
 	for _, t := range original.Tabs {
 		*next.Tabs = append(*next.Tabs, tab{Name: t.Name})
 	}
+	clicks := []*click{}
 	for _, card := range original.Cards {
 		if card.Status != statusReady {
 			left.Cards++
@@ -106,6 +110,10 @@ func (in copyInput) fill(ctx context.Context, tx pgx.Tx, id string, next *input,
 			copied.Tab = &name
 		}
 		next.Cards = append(next.Cards, copied)
+		clicks = append(clicks, card.Click)
+	}
+	for i, original := range clicks { // Now it is known which questions have copies.
+		c.click(&next.Cards[i], original, id)
 	}
 	if left.Cards > 0 {
 		for _, page := range next.pages() {
@@ -209,6 +217,37 @@ func (c copying) card(card cardBody) (cardInput, error) {
 	}
 	copied.Mappings = &card.Mappings // Also those that stopped to fit, see input.keepsMappings.
 	return copied, nil
+}
+
+// click copies what a click does. One that leads to the original dashboard leads to the copy, and one to a question that was
+// copied leads to that copy.
+func (c copying) click(copied *cardInput, original *click, dashboardID string) {
+	if original == nil {
+		return
+	}
+	if !original.Works && original.Kind != clickNone {
+		c.left.Clicks++
+		return
+	}
+	next := original.stored()
+	copied.clickIfAllowed = true
+	if textOf(next.DashboardID) == dashboardID {
+		copied.clickToItself = []string{}
+		for _, v := range original.Values {
+			copied.clickToItself = append(copied.clickToItself, v.Name)
+		}
+	}
+	for i := range next.Values {
+		if next.Kind == clickFilter {
+			next.Values[i].FilterID = nil
+		}
+	}
+	if next.QuestionID != nil {
+		if id, ok := c.copies[*next.QuestionID]; ok {
+			next.QuestionID = &id
+		}
+	}
+	copied.Click = &next
 }
 
 // filter copies a filter. Without the right to know where its list comes from, nobody can make another one with it.

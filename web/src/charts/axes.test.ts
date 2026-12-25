@@ -277,7 +277,8 @@ it("shades cells between the least and the most, or from zero if some are below"
   const shares = (...numbers: string[]) => {
     const prepared = prepareChart(result({ name: "text", n: "integer" }, ...numbers.map((number, index) => [String(index), number])), { type: "pivot", x: "name", series: [{ column: "n" }], shading: true });
     const chart = prepared.state === "ready" && prepared.chart.type === "pivot" ? prepared.chart : undefined;
-    return numbers.map((number) => chart?.shade?.(number, 0));
+    const [column] = chart?.columns ?? [];
+    return numbers.map((number, index) => (chart?.rows[index] === undefined || column === undefined ? undefined : chart.shade?.(number, 0, chart.rows[index], column)));
   };
   expect(shares("10", "15", "20").map((shade) => shade?.share)).toEqual([0, 0.5, 1]);
   expect(shares("-10", "5")).toEqual([{ share: 1, isBelow: true }, { share: 0.5, isBelow: false }]);
