@@ -102,7 +102,10 @@
 .table th {
   border-bottom-color: var(--color-control-border);
   color: var(--color-text-muted);
+  max-width: 15rem;
   font-weight: 600;
+  /* A long name without spaces breaks anywhere, so that it takes no room from other columns. */
+  overflow-wrap: break-word;
   white-space: normal;
 }
 

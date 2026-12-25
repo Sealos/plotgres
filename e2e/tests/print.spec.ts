@@ -150,14 +150,19 @@ test.describe("as a viewer", () => {
     const pivot = await library.question(connection, sql, { name: "Quarters", ...options });
     // Its headings are wider than its numbers, and break into two lines.
     const byMonth = await library.question(connection, "select 'Region ' || r as region, to_char('2025-01-01'::date + q * interval '1 month', 'Mon YYYY') as month, r * 900 + q * 37 as amount from generate_series(1, 5) as r, generate_series(0, 19) as q order by q, r", { name: "Months", visualization: { type: "pivot", x_column: "region", group_column: "month", combine: "sum", series: [{ column: "amount", label: "" }] } });
+    // A name without spaces takes no room from the numbers.
+    const long = `https://example.com/${"a".repeat(150)}`;
+    const named = await library.question(connection, `select '${long}' as place, 'Q' || q as quarter, q * 1000 as amount from generate_series(1, 6) as q`, { name: "Long names", visualization: { type: "pivot", x_column: "place", group_column: "quarter", combine: "sum", series: [{ column: "amount", label: "" }] } });
     const figures = await library.question(connection, "select 123456789 as average_revenue_of_a_customer_in_italy, 987654321 as average_revenue_of_a_customer_in_sweden, 555555555 as average_revenue_of_a_customer_in_portugal", { name: "Averages" });
     const number = await library.question(connection, "select 1234567890 as revenue", { name: "Revenue", visualization: { type: "kpi", series: [{ column: "revenue", label: "" }] } });
-    const dashboard = await library.dashboard([{ question: wide, width: 12 }, { question: pivot, y: 4, width: 12 }, { question: byMonth, y: 12, width: 12 }, { question: figures, y: 8, width: 9 }, { question: number, x: 9, y: 8, width: 3 }], { name: unique("Narrow") });
+    const dashboard = await library.dashboard([{ question: wide, width: 12 }, { question: pivot, y: 4, width: 12 }, { question: byMonth, y: 12, width: 12 }, { question: named, y: 16, width: 12 }, { question: figures, y: 8, width: 9 }, { question: number, x: 9, y: 8, width: 3 }], { name: unique("Narrow") });
     await watchPrinting(page);
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(page.getByRole("rowheader", { name: "Region 5" })).toHaveCount(2);
     await choosePrint(page);
     await expect.poll(() => timesPrinted(page)).toBe(1);
+    // The sheet comes after the page.
+    await expect(page.getByRole("table", { includeHidden: true }).filter({ hasText: long }).last().getByRole("columnheader", { includeHidden: true })).toHaveText(["place amount by quarter", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Total"]);
     await page.emulateMedia({ media: "print" });
     // The inside of A4 and of A5 with the usual margins, of A4 with margins of 6 cm, and of a small receipt.
     for (const width of [704, 471, 340, 260]) {

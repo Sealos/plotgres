@@ -94,6 +94,6 @@ export function missingFrom({ rows, allRows, more = false, columns, allColumns, 
   const parts = [ofRows, ofColumns].filter((part) => part !== "");
   return [
     ...(parts.length === 0 ? [] : [`Only ${parts.join(" and ")} are here.`]),
-    ...(isCut ? ["The table is wider than the paper, so its right side can be missing."] : []),
+    ...(isCut ? ["The table is wider than the paper, so its values take several lines."] : []),
   ].join(" ");
 }

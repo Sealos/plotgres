@@ -177,7 +177,10 @@
   overflow: visible;
 }
 
+/* A long name without spaces breaks anywhere, so that it takes no room from the numbers. */
 [data-paper] .table th {
+  max-width: 14rem;
+  overflow-wrap: break-word;
   white-space: normal;
 }
 
