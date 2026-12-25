@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -81,7 +82,7 @@ func (t *table) Columns(_ context.Context, columns []query.Column) error {
 	t.columns = slices.Clone(columns)
 	t.shown = t.question.Visualization.Arrange(namesOf(columns))
 	t.needed = make([]bool, len(columns))
-	for _, s := range t.shown[:min(len(t.shown), maxColumns)] {
+	for _, s := range t.displayed() {
 		t.needed[s.Position] = true
 		if s.Settings != nil {
 			for _, name := range s.Settings.Link.Columns() {
@@ -98,6 +99,16 @@ func (t *table) Columns(_ context.Context, columns []query.Column) error {
 		t.plan = t.planOf()
 	}
 	return nil
+}
+
+// displayed are the columns of the table in a message. Below a box plot, it leaves out the list with up to 100 outliers of each group, which nobody
+// reads: the picture has them, and the table how many there are. A file has the list.
+func (t *table) displayed() []questions.Shown {
+	shown := t.shown
+	if t.question.Visualization.Type == questions.Boxplot {
+		shown = slices.DeleteFunc(slices.Clone(shown), func(s questions.Shown) bool { return t.columns[s.Position].Name == builder.BoxOutliers })
+	}
+	return shown[:min(len(shown), maxColumns)]
 }
 
 func namesOf(columns []query.Column) []string {
@@ -406,8 +417,8 @@ func (t *table) content(summary query.Summary) delivery.Section {
 			t.rows = append(t.last, t.next...)
 		}
 	}
-	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.shown)-maxColumns), LatestLast: latestLast, Later: int64(later)}
-	shown := t.shown[:min(len(t.shown), maxColumns)]
+	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: len(t.shown) - len(t.displayed()), LatestLast: latestLast, Later: int64(later)}
+	shown := t.displayed()
 	write := make([]func(string) string, len(shown))
 	for i, c := range shown {
 		column := t.columns[c.Position]

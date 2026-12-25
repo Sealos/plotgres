@@ -74,17 +74,18 @@ type Gauge struct {
 	Ranges    []Part
 	// Current is the range that has the number, or -1.
 	Current int
-	// Goal is where its goal is, or NaN, and GoalText its name with its number.
-	Goal     float64
-	GoalText string
-	Title    string
+	// Goal is where its goal is, or NaN.
+	Goal                 float64
+	GoalName, GoalNumber string
+	Title                string
 }
 
 // Part is a range of a gauge.
 type Part struct {
 	From, To float64
-	Name     string
-	Color    string // of a rule for cells
+	// Name can be empty. Numbers are never cut.
+	Name, Numbers string
+	Color         string // of a rule for cells
 }
 
 // ruleColors are those of the light theme for what has a meaning.
@@ -112,7 +113,7 @@ func (g Gauge) Draw(ctx context.Context) (*Picture, error) {
 		return nil, ErrRoom
 	}
 	lines := 0.0
-	for _, there := range []bool{g.Title != "", beside != "", g.GoalText != ""} {
+	for _, there := range []bool{g.Title != "", beside != "", g.GoalNumber != ""} {
 		if there {
 			lines++
 		}
@@ -176,12 +177,20 @@ func (g Gauge) Draw(ctx context.Context) (*Picture, error) {
 			c.polygons(ink, []point{{left - 12, y - 5}, {left - 4, y}, {left - 12, y + 5}})
 			words = ink
 		}
-		c.text(p, words, p.fit(r.Name, right-left-sample), point{left + sample, y + ascent/2}, rightOf)
+		text, ok := p.withNumber(r.Name, r.Numbers, right-left-sample)
+		if !ok {
+			return nil, ErrRoom
+		}
+		c.text(p, words, text, point{left + sample, y + ascent/2}, rightOf)
 		y += rowHeight
 	}
-	if g.GoalText != "" {
+	if g.GoalNumber != "" {
 		c.rect(ink, box{left + 6.5, y - 8, left + 9.5, y + 8})
-		c.text(p, ink, p.fit(g.GoalText, right-left-sample), point{left + sample, y + ascent/2}, rightOf)
+		text, ok := p.withNumber(g.GoalName, g.GoalNumber, right-left-sample)
+		if !ok {
+			return nil, ErrRoom
+		}
+		c.text(p, ink, text, point{left + sample, y + ascent/2}, rightOf)
 	}
 	return c.finish(height, false)
 }
@@ -302,13 +311,21 @@ type Named struct {
 	Text   string
 }
 
-// Those of --chart-step-1 to 5. In grey they get darker with the number, too.
+// Those of --chart-step-1 to 5. In grey they get darker with the number, too. The first one is that of the stripes without a number.
 var steps = [...]uint32{0x827d72, 0xa3c0ef, 0x6f9be5, 0x3671d5, 0x2453a3, 0x143468}
 
 var (
 	land   = solid(0xefede6)
 	border = solid(0xc4bfb2)
 )
+
+// shadeOf has stripes for a country without a number. A grey as in the app would look like the shade in the middle to people who see no colours.
+func shadeOf(shade int) image.Image {
+	if shade == 0 {
+		return &texture{dark: rgb(0xffffff), light: rgb(steps[0]), number: 4}
+	}
+	return solid(steps[shade])
+}
 
 // project is the projection of maps in the web, in which the whole world is from 0 to 1.
 func project(at Position) point {
@@ -318,7 +335,7 @@ func project(at Position) point {
 
 // Draw draws a map that shows all regions. See Chart.Draw.
 func (r Regions) Draw(ctx context.Context) (*Picture, error) {
-	const around, least, most = 16.0, 180.0, 340.0
+	const margins, least, most = 16.0, 180.0, 340.0
 	p, err := newPen()
 	if err != nil {
 		return nil, err
@@ -330,8 +347,8 @@ func (r Regions) Draw(ctx context.Context) (*Picture, error) {
 			bounds = box{min(bounds.left, at.x), min(bounds.top, at.y), max(bounds.right, at.x), max(bounds.bottom, at.y)}
 		}
 	}
-	size := min((Width-2*margin-2*around)/bounds.width(), (most-2*around)/bounds.height(), 256*(1<<19))
-	high := min(max(bounds.height()*size+2*around, least), most)
+	size := min((Width-2*margin-2*margins)/bounds.width(), (most-2*margins)/bounds.height(), 256*(1<<19))
+	high := min(max(bounds.height()*size+2*margins, least), most)
 
 	// The shades, in lines.
 	type item struct {
@@ -358,7 +375,10 @@ func (r Regions) Draw(ctx context.Context) (*Picture, error) {
 	c := newCanvas(ctx, Width, height)
 	for _, i := range items {
 		y := margin + (i.line+0.5)*lineHeight
-		c.rect(solid(steps[i.shade.Shade]), box{i.left, y - 7, i.left + 16, y + 7})
+		if i.shade.Shade == 0 { // White stripes need an edge.
+			c.rect(solid(steps[0]), box{i.left - 1, y - 8, i.left + 17, y + 8})
+		}
+		c.rect(shadeOf(i.shade.Shade), box{i.left, y - 7, i.left + 16, y + 7})
 		c.text(p, ink, i.shade.Text, point{i.left + sample, y + ascent/2}, rightOf)
 	}
 
@@ -400,14 +420,18 @@ func (r Regions) Draw(ctx context.Context) (*Picture, error) {
 			}
 		}
 		if len(rings) > 0 { // A hole goes around the other way, so it stays empty.
-			c.polygons(solid(steps[region.Shade]), rings...)
+			c.polygons(shadeOf(region.Shade), rings...)
+		}
+		around := ground
+		if region.Shade == 0 {
+			around = solid(steps[0])
 		}
 		for _, points := range rings {
-			edge(ground, points, 0.75)
+			edge(around, points, 0.75)
 		}
 		if region.Dot {
-			c.polygons(ground, circle(place(region.Middle), 5))
-			c.polygons(solid(steps[region.Shade]), circle(place(region.Middle), 4))
+			c.polygons(around, circle(place(region.Middle), 5))
+			c.polygons(shadeOf(region.Shade), circle(place(region.Middle), 4))
 		}
 	}
 	edge(border, corners(box{frame.left + 0.5, frame.top + 0.5, frame.right - 0.5, frame.bottom - 0.5}), 1)

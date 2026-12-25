@@ -84,7 +84,7 @@ func TestEveryForm(t *testing.T) {
 	}
 	goals := lines(2, 12, Line, false)
 	goals.GoingOn, goals.Left.Title, goals.Across.Title = 11, "Orders", "Month"
-	goals.Goals = []Goal{{Name: "Target: 45", Values: slices.Repeat([]float64{45}, 12), Constant: true}, {Name: "Plan", Values: wave(12, 50, 5)}, {Name: "Limit: 47", Values: slices.Repeat([]float64{47}, 12), Constant: true}}
+	goals.Goals = []Goal{{Name: "Target", Number: "45", Values: slices.Repeat([]float64{45}, 12), Constant: true}, {Name: "Plan", Values: wave(12, 50, 5)}, {Name: "Limit", Number: "47", Values: slices.Repeat([]float64{47}, 12), Constant: true}}
 	drawn(t, "goals", goals)
 	axes := lines(2, 12, Bar, false)
 	axes.GoingOn, axes.Series[1].Form, axes.Series[1].Right, axes.Series[1].Values = 11, Line, true, wave(12, 0, 3)
@@ -280,4 +280,63 @@ func TestALongNumberStandsBesideItsGauge(t *testing.T) {
 	if _, err := g.Draw(t.Context()); !errors.Is(err, ErrRoom) {
 		t.Error(err)
 	}
+}
+
+func TestOnlyTheNameIsCutAndNeverItsNumber(t *testing.T) {
+	p, err := newPen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("A long name ", 20)
+	for _, number := range []string{"5", "1,000,000 to 2,000,000"} {
+		if text, ok := p.withNumber(long, number, 240); !ok || !strings.HasSuffix(text, "…: "+number) || p.width(text) > 240 {
+			t.Errorf("%q, %v", text, ok)
+		}
+	}
+	if text, ok := p.withNumber(long, strings.Repeat("9", 60), 240); ok {
+		t.Errorf("%q has room", text)
+	}
+	c := lines(1, 12, Line, false)
+	c.Goals = []Goal{{Name: long, Number: "45", Values: slices.Repeat([]float64{45}, 12), Constant: true}}
+	drawn(t, "goal-long", c)
+	drawn(t, "gauge-names", Gauge{Text: "72", At: 0.72, Low: "0", High: "100", Current: 1, Goal: 0.8, GoalName: long, GoalNumber: "80", Title: long, Ranges: []Part{{0, 0.5, long, "0 to 50", "red"}, {0.5, 1, long, "50 to 100", "green"}}})
+}
+
+func TestNamesInSequence(t *testing.T) {
+	for name, want := range map[string]bool{"2026-01": true, "1\u202f000": true, "1\u00a0000": true, "5 kg": false, "": false, "1\u0085": false} {
+		if IsInSequence(name) != want {
+			t.Errorf("%q", name)
+		}
+	}
+}
+
+// In grey, no shade looks like another one, and a country without a number has stripes.
+func TestShadesCanBeToldApartWithoutColours(t *testing.T) {
+	brightness := func(shade int) float64 {
+		sum := 0.0
+		for x := range 60 {
+			for y := range 60 {
+				red, green, blue, _ := shadeOf(shade).At(x, y).RGBA()
+				sum += 0.2126*float64(red) + 0.7152*float64(green) + 0.0722*float64(blue)
+			}
+		}
+		return sum / 3600 / 0xffff
+	}
+	for one := range len(steps) {
+		for other := range one {
+			if math.Abs(brightness(one)-brightness(other)) < 0.08 {
+				t.Errorf("the shades %d and %d have %.2f and %.2f", other, one, brightness(other), brightness(one))
+			}
+		}
+	}
+	square := func(west float64, shade int) Region {
+		corners := []Position{{40, west}, {40, west + 8}, {50, west + 8}, {50, west}}
+		slices.Reverse(corners)
+		return Region{Rings: []Ring{corners}, Shade: shade, Main: corners, Middle: Position{45, west + 4}, Dot: shade == 0}
+	}
+	r := Regions{Shades: []Shade{{1, "1"}, {3, "2"}, {5, "3"}, {0, "No number"}}}
+	for i, shade := range []int{1, 2, 3, 4, 5, 0} {
+		r.Areas = append(r.Areas, square(float64(9*i), shade))
+	}
+	drawn(t, "shades", r)
 }

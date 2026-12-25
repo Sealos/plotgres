@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -28,11 +27,7 @@ func numberFrom(text *string) float64 {
 	if text == nil || *text == "" {
 		return math.NaN()
 	}
-	number, err := strconv.ParseFloat(*text, 64)
-	if err != nil && !errors.Is(err, strconv.ErrRange) {
-		return math.NaN()
-	}
-	return number
+	return toNumberAsIs(*text)
 }
 
 func isFinite(number float64) bool { return !math.IsNaN(number) && !math.IsInf(number, 0) }
@@ -225,7 +220,7 @@ func (p *plan) ends(numbers []float64, lastStart float64) (low, high float64) {
 	whole := math.NaN() // A percent is one of a hundred, whichever way it is written.
 	if p.v.NumberStyle == "percent" {
 		whole = 1
-	} else if strings.TrimSpace(p.v.NumberSuffix) == "%" {
+	} else if trim(p.v.NumberSuffix) == "%" {
 		whole = 100
 	}
 	isAbove := func(end float64) bool { return end >= most && !(end <= lastStart) }
@@ -327,21 +322,27 @@ func (t *table) drawGauge(ctx context.Context) (drawn *pictures.Picture, alt str
 		picture.At = place(g.number)
 	}
 	alt = "Gauge of " + picture.Title + ": " + picture.Text + ", between " + picture.Low + " and " + picture.High + "."
+	var ranges []string
 	for i, r := range g.ranges {
-		name := style.writeFloat(r.start) + " to " + style.writeFloat(r.end)
-		if r.label != "" {
-			name = oneLine([]byte(r.label)) + ": " + name
+		part := pictures.Part{From: place(r.start), To: place(r.end), Name: oneLine([]byte(r.label)), Numbers: style.writeFloat(r.start) + " to " + style.writeFloat(r.end), Color: r.color}
+		name := part.Numbers
+		if part.Name != "" {
+			name = inBrief(part.Name) + ": " + name
 		}
-		if picture.Ranges = append(picture.Ranges, pictures.Part{From: place(r.start), To: place(r.end), Name: name, Color: r.color}); i == g.current {
+		ranges = append(ranges, name)
+		if picture.Ranges = append(picture.Ranges, part); i == g.current {
 			alt += " It is in the range " + name + "."
 		}
 	}
+	if len(ranges) > 1 {
+		alt += " Its ranges are " + strings.Join(ranges, ", ") + "."
+	}
 	if g.goal != nil {
-		picture.GoalText = oneLine([]byte(g.goalName)) + ": " + style.write(*g.goal)
+		picture.GoalName, picture.GoalNumber = oneLine([]byte(g.goalName)), style.write(*g.goal)
 		if goal := numberFrom(g.goal); goal >= g.low && goal <= g.high {
 			picture.Goal = place(goal)
 		}
-		alt += " " + picture.GoalText + "."
+		alt += " " + inBrief(picture.GoalName) + ": " + picture.GoalNumber + "."
 	}
 	drawn, err = picture.Draw(ctx)
 	return drawn, alt, notes, err
@@ -366,7 +367,7 @@ type spreads struct {
 	xLabel, label string
 }
 
-var arrayOfNumbers = regexp.MustCompile(`^\s*(?:\{([^{}]*)\}|\[([^\[\]]*)\])\s*$`)
+var arrayOfNumbers = regexp.MustCompile(`^[` + spaces + `]*(?:\{([^{}]*)\}|\[([^\[\]]*)\])[` + spaces + `]*$`)
 
 // readNumbers reads an array of PostgreSQL or of JSON.
 func readNumbers(text *string) ([]float64, bool) {
@@ -379,13 +380,13 @@ func readNumbers(text *string) ([]float64, bool) {
 	}
 	var numbers []float64
 	for part := range strings.SplitSeq(match[1]+match[2], ",") {
-		if part = strings.TrimSpace(part); part == "" || strings.EqualFold(part, "null") {
+		if part = trim(part); part == "" || strings.EqualFold(part, "null") {
 			continue
 		}
 		if len(part) > 1 && part[0] == '"' && part[len(part)-1] == '"' {
 			part = part[1 : len(part)-1]
 		}
-		number := numberFrom(&part)
+		number := toNumberAsIs(part)
 		if math.IsNaN(number) {
 			return nil, false
 		}
@@ -605,11 +606,11 @@ type countries struct {
 	codes, names map[string]*country
 }
 
-var separators = regexp.MustCompile(`[\s_-]+`)
+var separators = regexp.MustCompile(`[` + spaces + `_-]+`)
 
 // plainName leaves out what people write in different ways: capitals, accents, spaces and hyphens. It is plain in countries.ts.
 func plainName(text string) string {
-	return strings.TrimSpace(separators.ReplaceAllString(strings.NewReplacer("ı", "i", "’", "'", "`", "'").Replace(string(folded(text))), " "))
+	return trim(separators.ReplaceAllString(strings.NewReplacer("ı", "i", "’", "'", "`", "'").Replace(string(folded(text))), " "))
 }
 
 var number3 = regexp.MustCompile(`^[0-9]{1,3}$`)
@@ -636,14 +637,15 @@ func readCountries() (*countries, error) {
 				Areas                     [][][]int
 			}
 		}
-		names []string
+		known struct{ Names []string }
 	)
 	if err := json.Unmarshal(charts.Countries, &shapes); err != nil {
 		return nil, fmt.Errorf("read the shapes of countries: %w", err)
 	}
-	if err := json.Unmarshal(charts.CountryNames, &names); err != nil {
+	if err := json.Unmarshal(charts.CountryNames, &known); err != nil {
 		return nil, fmt.Errorf("read the names of countries: %w", err)
 	}
+	names := known.Names
 	if len(names) != len(shapes.Countries) {
 		return nil, fmt.Errorf("there are names of %d countries, and shapes of %d", len(names), len(shapes.Countries))
 	}
@@ -778,7 +780,7 @@ func (p *plan) regions(columns []query.Column, known *countries) (r regions, not
 	isKnown := map[string]bool{} // of the unknown ones, which are said once
 	without, lost, shared := 0, 0, 0
 	for row, text := range places {
-		if text == nil || strings.TrimSpace(*text) == "" {
+		if text == nil || trim(*text) == "" {
 			without++
 			continue
 		}

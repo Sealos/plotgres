@@ -135,7 +135,7 @@ func (want moreKinds) check(t *testing.T, table *table) {
 }
 
 func TestNumbersAreReadAsInTheWebApp(t *testing.T) {
-	for text, want := range map[string]float64{"5": 5, "1e999": math.Inf(1), "-Infinity": math.Inf(-1), "1e-999": 0, "0.0": 0, "x5": math.NaN(), "": math.NaN(), "text": math.NaN(), "NaN": math.NaN()} {
+	for text, want := range map[string]float64{"5": 5, "\u00a05\ufeff": 5, "\u00855": math.NaN(), "0x1f": 31, "1_0": math.NaN(), "inf": math.NaN(), "5.": 5, ".5": 0.5, "1e999": math.Inf(1), "-Infinity": math.Inf(-1), "1e-999": 0, "0.0": 0, "x5": math.NaN(), "": math.NaN(), "text": math.NaN(), "NaN": math.NaN()} {
 		if got := numberFrom(&text); got != want && !(math.IsNaN(got) && math.IsNaN(want)) {
 			t.Errorf("%q is %v, want %v", text, got, want)
 		}
@@ -155,6 +155,21 @@ func TestNamesThatAreNoCountryStandBelowTheMap(t *testing.T) {
 	p := pictureOf(t, chartTable(t, v, []query.Column{{Name: "place", Type: "text"}, {Name: "people", Type: "integer"}}, textRows(rows...)))
 	if p == nil || !strings.Contains(p.Note, `"Nowhere 10" and 65 more.`) || !strings.Contains(p.Note, `No country either: "Nowhere 11", `) || !strings.Contains(p.Note, `"Nowhere 70", and 5 more.`) {
 		t.Errorf("%+v", p)
+	}
+}
+
+func TestTheTableOfABoxPlotHasNoListOfOutliers(t *testing.T) {
+	table := chartTable(t, boxplot(), boxed, textRows(boxOf("Rome", 0)))
+	section := table.section("Prices", query.Summary{Rows: 1})
+	var names []string
+	for _, column := range section.Table.Columns {
+		names = append(names, column.Name)
+	}
+	if got := strings.Join(names, " "); got != "city low q1 median q3 high outlier_count value_count" || section.Table.Rest(1, 8) != "1 more column is not shown." {
+		t.Errorf("%s: %s", got, section.Table.Rest(1, 8))
+	}
+	if len(table.plan.kept[6]) != 1 {
+		t.Error("the picture has no outliers")
 	}
 }
 
@@ -282,9 +297,9 @@ func TestAlternativeTextsOfMoreKinds(t *testing.T) {
 	for want, table := range map[string]*table{
 		"Orders. Funnel of people, with 3 steps: Visited 200, Paid 50 (25% of the first step), Back 40 (20% of the first step, 80% of the step before).": chartTable(t, drawn(questions.Funnel, "place", "people"), places,
 			textRows([]string{"Visited", "200"}, []string{"Paid", "50"}, []string{"Back", "40"})),
-		"Orders. Gauge of people: 72, between 0 and 100. It is in the range Good: 50 to 100. Goal: 75.":                         chartTable(t, gauge, places, textRows([]string{"x", "72"})),
-		"Orders. Box plot, median by city. Rome: median 16, half from 10 to 24, whiskers from 0 to 40, 2 outliers, 500 values.": chartTable(t, boxplot(), boxed, textRows(boxOf("Rome", 0))),
-		"Orders. Map of regions, people by place, the largest first. FR: 30, Germany: 10.":                                      chartTable(t, regions, places, textRows([]string{"Germany", "10"}, []string{"FR", "30"})),
+		"Orders. Gauge of people: 72, between 0 and 100. It is in the range Good: 50 to 100. Its ranges are Low: 0 to 50, Good: 50 to 100. Goal: 75.": chartTable(t, gauge, places, textRows([]string{"x", "72"})),
+		"Orders. Box plot, median by city. Rome: median 16, half from 10 to 24, whiskers from 0 to 40, 2 outliers, 500 values.":                       chartTable(t, boxplot(), boxed, textRows(boxOf("Rome", 0))),
+		"Orders. Map of regions, people by place, the largest first. FR: 30, Germany: 10.":                                                            chartTable(t, regions, places, textRows([]string{"Germany", "10"}, []string{"FR", "30"})),
 	} {
 		if p := pictureOf(t, table); p == nil || p.Alt != want {
 			t.Errorf("%+v, want %s", p, want)

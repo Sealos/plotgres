@@ -226,7 +226,11 @@ func (t *table) drawModel(ctx context.Context, m *model, notes *[]string) (drawn
 	}
 	for _, g := range m.goals {
 		if slices.ContainsFunc(g.numbers, func(n float64) bool { return !math.IsNaN(n) }) {
-			chart.Goals = append(chart.Goals, pictures.Goal{Name: g.name(v), Values: g.numbers, Constant: g.constant != nil, Right: g.RightAxis})
+			goal := pictures.Goal{Name: oneLine([]byte(g.label)), Values: g.numbers, Constant: g.constant != nil, Right: g.RightAxis}
+			if goal.Constant {
+				goal.Number = styleOfAxis(v, g.RightAxis).write(*g.constant)
+			}
+			chart.Goals = append(chart.Goals, goal)
 		}
 	}
 	if drawn, err = chart.Draw(ctx); err != nil {
@@ -283,15 +287,6 @@ func averages(numbers []float64) []float64 {
 		}
 	}
 	return smooth
-}
-
-// name has the number of a goal, if it is the same everywhere.
-func (g drawnGoal) name(v questions.Visualization) string {
-	name := oneLine([]byte(g.label))
-	if g.constant != nil {
-		name += ": " + styleOfAxis(v, g.RightAxis).write(*g.constant)
-	}
-	return name
 }
 
 // writeValue writes a value as the chart does. An average has more digits than anybody wants to read.

@@ -16,8 +16,8 @@ type named struct {
 // narrowest is the least width of a place in which a name that was cut still says something.
 const narrowest = 44
 
-// sequence are dates and numbers.
-var sequence = regexp.MustCompile(`^[0-9][0-9\s.:/+-]*$`)
+// sequence are dates and numbers, with every space that JavaScript has for the same rule in web/src/charts/names.ts.
+var sequence = regexp.MustCompile(`^[0-9][0-9\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}.:/+-]*$`)
 
 // IsInSequence reports whether a name is a date or a number, between two of which people can guess the others.
 func IsInSequence(name string) bool { return sequence.MatchString(name) }

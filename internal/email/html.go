@@ -183,8 +183,10 @@ func writeTable(b *strings.Builder, t *delivery.Table, withBars bool) {
 		if ground := grounds[look.Color]; ground != "" {
 			b.WriteString(` class="` + look.Color + `" bgcolor="` + ground + `"`)
 		}
-		if right {
+		if right && name == "td" {
 			b.WriteString(` align="right" nowrap`)
+		} else if right { // A long heading above short numbers has several lines, if the table would be too wide.
+			b.WriteString(` align="right"`)
 		} else if name == "th" {
 			b.WriteString(` align="left"`)
 		}

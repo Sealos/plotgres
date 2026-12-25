@@ -183,7 +183,7 @@ func compareNames(left, right []rune) int {
 // folded is a name without accents, in small letters.
 func folded(name string) []rune {
 	return []rune(strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
+		if unicode.Is(unicode.M, r) {
 			return -1
 		}
 		return unicode.ToLower(r)

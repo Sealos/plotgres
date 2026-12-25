@@ -52,7 +52,9 @@ type Series struct {
 
 // Goal is a line across the chart, with a value at each place. NaN is none.
 type Goal struct {
-	Name     string
+	Name string
+	// Number is the value if it is the same everywhere, in words. It is never cut.
+	Number   string
 	Values   []float64
 	Constant bool
 	Right    bool
@@ -537,7 +539,11 @@ func (d *drawing) drawGoals() {
 			at.x, where = d.plot.right-4, leftOf
 		}
 		at.y = d.y(g.Values[place], g.Right)
-		name := d.fit(g.Name, d.plot.width()*0.45)
+		name, ok := d.withNumber(g.Name, g.Number, d.plot.width()*0.45)
+		if !ok {
+			d.err = ErrRoom
+			return
+		}
 		width := d.width(name)
 		left := at.x
 		if where == leftOf {

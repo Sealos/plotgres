@@ -28,10 +28,10 @@ export interface Countries {
 }
 
 /** In which the names of countries are known: those that the browser has in every language are the same for everybody. */
-const languages = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "da", "nb", "fi", "cs", "tr"];
+export const languages = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "da", "nb", "fi", "cs", "tr"];
 
 /** What people write besides the names of Natural Earth and of the browser. */
-const otherNames: Record<string, string> = {
+export const otherNames: Record<string, string> = {
   usa: "US", "u.s.": "US", "u.s.a.": "US", "united states of america": "US",
   uk: "GB", "u.k.": "GB", "great britain": "GB", britain: "GB",
   uae: "AE", holland: "NL", "the netherlands": "NL", czechia: "CZ", "czech republic": "CZ", turkey: "TR", turkiye: "TR",
@@ -43,7 +43,7 @@ const otherNames: Record<string, string> = {
 };
 
 /** Two countries are called so in short. A wrong one would be worse than none, so these are named below the map. */
-const ambiguous = ["congo", "kongo", "korea", "corea", "coree"];
+export const ambiguous = ["congo", "kongo", "korea", "corea", "coree"];
 
 /** Without what people write in different ways: capitals, accents, spaces and hyphens. */
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/ı/g, "i").replace(/[’`]/g, "'").replace(/[\s_-]+/g, " ").trim();

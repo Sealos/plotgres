@@ -548,7 +548,7 @@ func TestGaugesFunnelsAndBoxes(t *testing.T) {
 	}
 	box := questions.Visualization{Type: questions.Boxplot, Series: []questions.Series{}}
 	got = sectionOf(t, box, []query.Column{{Name: "median", Type: "double precision"}, {Name: "outliers", Type: "double precision[]"}}, []string{"5", "{1,2}"})
-	if got.Table == nil || got.Table.Rows[0][1] != "{1,2}" {
+	if got.Table == nil || len(got.Table.Rows[0]) != 1 || got.Table.HiddenColumns != 1 {
 		t.Errorf("a box: %+v", got)
 	}
 }

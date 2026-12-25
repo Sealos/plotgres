@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { changeType } from "../questions/changeType";
 import { resultFromColumns, type Value } from "../results/resultSet";
 import { Chart } from "./Chart";
-import { readCountries } from "./countries";
+import { ambiguous, languages, otherNames, readCountries } from "./countries";
 import shapes from "./countries.json";
-import serverNames from "./countryNames.json";
+import server from "./countryNames.json";
 import type { Combine } from "./decimal";
 import type { MapChart } from "./mapModel";
 import { prepareChart } from "./model";
@@ -49,22 +49,29 @@ describe("a country", () => {
     }
   });
 
-  it("is found on the server by the same names", () => {
-    expect(serverNames).toHaveLength(countries.all.length);
-    const [known, missing] = [new Map<string, string>(), [] as string[]];
-    serverNames.forEach((names, index) => {
-      for (const name of names.split("|")) {
-        known.set(name, countries.all[index]?.name ?? "");
-        // Another browser can have another name, and never one of another country.
-        expect([undefined, countries.all[index]], name).toContain(countries.names.get(name));
-        if (!countries.names.has(name)) {
-          missing.push(name);
-        }
+  it("is found on the server by the same names", async () => {
+    const run = "Run node scripts/country-names.ts, because something that decides about names has changed.";
+    const decisions = JSON.stringify([languages, otherNames, ambiguous, shapes.countries.map(({ name, code, code3, number }) => [name, code, code3, number])]);
+    const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(decisions));
+    expect([...new Uint8Array(sum)].map((byte) => byte.toString(16).padStart(2, "0")).join(""), run).toBe(server.decided);
+
+    expect(server.names).toHaveLength(countries.all.length);
+    const known = new Map(server.names.flatMap((names, index) => names.split("|").map((name) => [name, countries.all[index]] as const)));
+    for (const [name, code] of Object.entries(otherNames)) {
+      expect(known.get(name)?.name, `${name}. ${run}`).toBe(countries.find(code)?.name);
+    }
+    for (const name of ambiguous) {
+      expect(known.has(name), name).toBe(false);
+    }
+    // The rest comes from the browser. Another one can have other names, and never one of another country.
+    const missing = [...countries.names.keys()].filter((name) => !known.has(name));
+    for (const [name, country] of known) {
+      expect([undefined, country], name).toContain(countries.names.get(name));
+      if (!countries.names.has(name)) {
+        missing.push(name);
       }
-    });
-    missing.push(...[...countries.names.keys()].filter((name) => !known.has(name)));
-    // Run scripts/country-names.ts if there are more.
-    expect(missing.length, missing.join(", ")).toBeLessThan(30);
+    }
+    expect(missing.length, `${missing.join(", ")}. ${run}`).toBeLessThan(30);
   });
 
   it("has a shape, and its own English name leads to it", () => {

@@ -170,6 +170,14 @@ test.describe("as an administrator", () => {
       await expect(program.getByRole("img", { name: /Box plot, Median of unit price by country\. .*: median [\d.]+, half from/ })).toBeVisible();
       await expect(program.getByRole("img", { name: /Map of regions, customers by country, the largest first\./ })).toBeVisible();
       await expect(program.getByText(/no country is called "Atlantis"/)).toBeVisible();
+      await expect(program.getByRole("columnheader", { name: "Number of outliers" })).toBeAttached();
+      await expect(program.getByText("{}")).toHaveCount(0);
+      // A wide screen has room for the whole table, and a narrow one scrolls only the table.
+      expect(await program.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      if (size === "wide") {
+        const box = await program.getByRole("table").filter({ hasText: "Number of outliers" }).last().boundingBox();
+        expect((box?.x ?? 0) + (box?.width ?? Infinity)).toBeLessThanOrEqual(24 + 720);
+      }
       await screenshot(program, `email-more-kinds-${size}`);
       await context.close();
     }

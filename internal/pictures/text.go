@@ -49,6 +49,9 @@ func plain(text string) string {
 		if unicode.IsSpace(r) {
 			return ' '
 		}
+		if r == '\ufeff' { // Nobody sees it in a browser either.
+			return -1
+		}
 		return r
 	}, norm.NFC.String(text))
 }
@@ -116,6 +119,24 @@ func (p *pen) fit(text string, width float64) string {
 		}
 	}
 	return strings.TrimRight(string(runes[:low]), " ") + "…"
+}
+
+// withNumber is a name with a number behind it, for a width. Only the name is cut: without its end, a number would be another one. Where not even
+// the number has room, it returns false.
+func (p *pen) withNumber(name, number string, width float64) (text string, ok bool) {
+	if name == "" || number == "" {
+		text = name + number
+		if number == "" {
+			text = p.fit(name, width)
+		}
+		return text, p.width(text) <= width || !p.knows(text)
+	}
+	rest := ": " + plain(number)
+	room := width - p.width(rest)
+	if room < p.width("…") {
+		return "", false
+	}
+	return p.fit(name, room) + rest, true
 }
 
 // align is where a text is, seen from its point.
