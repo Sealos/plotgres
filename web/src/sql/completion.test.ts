@@ -391,7 +391,10 @@ it("suggests both sides of a period", () => {
 describe("pasted lists", () => {
   const withList: Catalog = { ...shop, lists: [{ name: "vip", columns: [{ name: "Kunde", type: "whole number" }, { name: "goal", type: "number" }] }] };
   const there = inCatalog(withList);
-  const parameters = (text: string) => suggest(text.replace("|", ""), text.indexOf("|"), withList, ["since"])?.items.map(({ label }) => label);
+  const parameters = (text: string) => {
+    const [before = "", after = ""] = text.split("|");
+    return suggest(before + after, before.length, withList, ["since"])?.items.map(({ label }) => label);
+  };
 
   it("are suggested like tables, and between braces", () => {
     expect(there("select * from |", "list")).toEqual(["{{list:vip}}"]);

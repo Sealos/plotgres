@@ -153,6 +153,15 @@ describe("a list that is there", () => {
     expect(await screen.findByText(/It belongs to Bo\. Bo, administrators and people with the access SQL to Shop can change it/)).toBeDefined();
   });
 
+  it("says who can use the name again before one of the team is deleted", async () => {
+    open({
+      "GET /api/lists": () => Response.json({ lists: [{ ...vip, private: false }] }),
+      "GET /api/lists/l1/usage": () => Response.json({ questions: [], dashboards: [] }),
+    });
+    await act("Delete");
+    expect(await screen.findByText("Afterwards, only administrators and people with the access SQL can make a list of the team with this name.")).toBeDefined();
+  });
+
   it("names what uses it before it is deleted", async () => {
     const server = open({
       "GET /api/lists": () => Response.json({ lists: [vip] }),
@@ -163,6 +172,7 @@ describe("a list that is there", () => {
     await act("Delete");
     expect(await screen.findByText("Orders of VIPs")).toBeDefined();
     expect(screen.getByText("Contracts, with the events on charts, which are its rows")).toBeDefined();
+    expect(screen.queryByText(/make a list of the team with this name/)).toBeNull();
     press("Delete list");
     await waitFor(() => { expect(server.sent("DELETE /api/lists/l1")).toHaveLength(1); });
     await act("Share with the team");

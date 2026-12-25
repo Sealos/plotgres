@@ -244,7 +244,7 @@ Names cannot have an apostrophe or a backslash: in the first row that you paste,
 **Without SQL**, **Add a table** has the lists, and a filter has the conditions **is in a list** and **is not in a list**.
 
 - **To change a list, replace it**: paste all of it again. Its columns keep their types. The page says if a column is gone that was there before.
-- **Deleting** says which questions use the list. They stop until there is a list with the same name.
+- **Deleting** says which questions use the list. They stop until there is a list with the same name. Only administrators and people with the access **SQL** can give a new list of the team the name of one that was deleted, because it changes what these questions show. A list only for you can have any name that you do not use yet, and that no list of the team has now.
 - A list belongs to one connection. Everybody who may explore it can use the lists of the team there. Only the owner of a list, administrators and people with the access **SQL** can replace, share or delete it. **If you use a list of somebody else, you trust them**: what your question shows changes with it. The page says who that is, and names the dashboards that people outside see before a list is replaced.
 - Whoever can open a question sees what it makes of a list. **Public links** never offer the list itself.
 - A list has at most 2,000 rows, 20 columns and about 490 kB. For more, ask for a table in your database.

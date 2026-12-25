@@ -262,7 +262,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) (any, error) {
 			return err
 		}
 		if !in.Private {
-			if err := checkUnused(ctx, tx, user, connectionID, in.Name); err != nil {
+			if err := claim(ctx, tx, user, connectionID, in.Name); err != nil {
 				return err
 			}
 		}
@@ -321,23 +321,27 @@ func checkFree(ctx context.Context, tx pgx.Tx, user server.User, connectionID, n
 	return nil
 }
 
-// checkUnused refuses that somebody who could not replace a list of the team brings one back that is gone, whose name questions
-// still have: that would change them as well, and their alerts. The private questions of others count too. What it says is the
-// same for all, and does not say whose they are.
-func checkUnused(ctx context.Context, tx pgx.Tx, user server.User, connectionID, name string) error {
+// claim makes a name one of the team. Whoever could not have replaced a list of the team cannot bring one back that is deleted,
+// because questions can still have its name, and would change with it. Everybody here could see that list, so the answer is no
+// secret. Whether a question has the name is none of it: it could be a question that the user must not know of.
+func claim(ctx context.Context, tx pgx.Tx, user server.User, connectionID, name string) error {
 	level, err := access.On(ctx, tx, user, connectionID)
-	if err != nil || level.Allows(access.SQL) {
+	if err != nil {
 		return err
 	}
-	var isUsed bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id
-		WHERE q.connection_id = $1 AND u.name = $2 AND (q.folder_id IS NOT NULL OR `+library.OwnerOf("q")+` <> $3))`, connectionID, name, user.ID).Scan(&isUsed)
-	if err != nil {
-		return fmt.Errorf("look for questions with the name of a list: %w", err)
+	if level.Allows(access.SQL) {
+		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.former_lists WHERE connection_id = $1 AND name = $2", connectionID, name); err != nil {
+			return fmt.Errorf("take the name of an earlier list: %w", err)
+		}
+		return nil
 	}
-	if isUsed {
+	var wasTeams bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.former_lists WHERE connection_id = $1 AND name = $2)", connectionID, name).Scan(&wasTeams); err != nil {
+		return fmt.Errorf("look for an earlier list with the same name: %w", err)
+	}
+	if wasTeams {
 		return &server.APIError{Status: http.StatusConflict, Code: "name_used",
-			Message: fmt.Sprintf("The name %s cannot be used for a new list of the team, because it can still have a meaning in questions. Choose another name, or ask somebody with the access SQL to make the list.", name)}
+			Message: fmt.Sprintf("The team had a list called %s on this connection before. Only people with the access SQL can make a list of the team with this name again. Choose another name, or ask one of them.", name)}
 	}
 	return nil
 }
@@ -467,6 +471,11 @@ func (s *Service) delete(_ http.ResponseWriter, r *http.Request) (any, error) {
 		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.lists WHERE id = $1", l.ID); err != nil {
 			return fmt.Errorf("delete a list: %w", err)
 		}
+		if !l.Private {
+			if _, err := tx.Exec(ctx, "INSERT INTO plotgres.former_lists (connection_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING", l.Connection.ID, l.Name); err != nil {
+				return fmt.Errorf("remember the name of a list: %w", err)
+			}
+		}
 		return s.changed(ctx, tx, l, audit.ListDeleted)
 	})
 }
@@ -490,7 +499,7 @@ func (s *Service) share(_ http.ResponseWriter, r *http.Request) (any, error) {
 		if isTaken {
 			return &server.APIError{Status: http.StatusConflict, Code: "name_taken", Message: fmt.Sprintf("The team has a list called %s on this connection already.", l.Name)}
 		}
-		if err := checkUnused(ctx, tx, server.CurrentUser(ctx), l.Connection.ID, l.Name); err != nil {
+		if err := claim(ctx, tx, server.CurrentUser(ctx), l.Connection.ID, l.Name); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE plotgres.lists SET is_private = false WHERE id = $1", l.ID); err != nil {
@@ -535,10 +544,11 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		// A question of the team never reads a private list, even if it has the same name.
+		// A question of the team never reads a private list, even if it has the same name. Those that the user may not know of are
+		// left out at once, so that no dashboard is named because of them: whoever makes a list could try names with that.
 		rows, _ := tx.Query(ctx, `
 			SELECT q.id::text FROM plotgres.question_lists u JOIN plotgres.questions q ON q.id = u.question_id
-			WHERE q.connection_id = $1 AND u.name = $2 AND (NOT $3 OR q.folder_id IS NULL AND `+library.OwnerOf("q")+`::text = $4)`,
+			WHERE q.connection_id = $1 AND u.name = $2 AND `+library.Listed("q", "$4")+` AND (NOT $3 OR q.folder_id IS NULL)`,
 			l.Connection.ID, l.Name, l.Private, user.ID)
 		using, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
@@ -559,6 +569,10 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 			return fmt.Errorf("find the questions that read a list: %w", err)
 		}
 		answer.Questions = append(answer.Questions, found...)
+		known := make([]string, len(found))
+		for i, q := range found {
+			known[i] = q.ID
+		}
 		rows, _ = tx.Query(ctx, `
 			SELECT * FROM (
 				SELECT d.id::text, d.name, EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) AS linked, EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id) AS embedded
@@ -566,7 +580,7 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 				WHERE d.folder_id IS NOT NULL AND d.archived_at IS NULL AND (
 					EXISTS (SELECT FROM plotgres.cards c WHERE c.dashboard_id = d.id AND c.question_id = ANY ($1::uuid[]))
 					OR EXISTS (SELECT FROM plotgres.choice_lists cl JOIN plotgres.dashboard_filters f ON f.id = cl.filter_id WHERE f.dashboard_id = d.id AND cl.list_question_id = ANY ($1::uuid[])))
-			) AS shown WHERE linked OR embedded ORDER BY lower(name), id`, slices.Concat(using, readers))
+			) AS shown WHERE linked OR embedded ORDER BY lower(name), id`, known)
 		outside, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (o outsideUse, err error) {
 			err = row.Scan(&o.ID, &o.Name, &o.PublicLink, &o.Embedded)
 			return o, err

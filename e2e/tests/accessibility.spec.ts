@@ -90,7 +90,7 @@ test.describe("as an editor", () => {
 
   test("pasted lists can be used by everyone", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
-    const name = unique("goals").replace(" ", "_");
+    const name = unique("goals").replaceAll(" ", "_");
     await library.send("POST", "/api/lists", { connection_id: connection.id, name, text: "customer\tgoal\n1\t2,5\n2\t" });
     const rows = page.getByRole("region", { name: `Rows of ${name}` });
     await page.goto("/lists");

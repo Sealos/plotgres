@@ -4,7 +4,7 @@ import { expect, screenshot, test } from "../fixtures.ts";
 import { unique } from "../library.ts";
 
 const phone = { width: 390, height: 844 };
-const newName = (name: string) => unique(name).replace(" ", "_");
+const newName = (name: string) => unique(name).replaceAll(" ", "_");
 
 const paste = (page: Page, text: string) => page.getByLabel("Cells", { exact: true }).fill(text);
 

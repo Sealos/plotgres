@@ -22,6 +22,14 @@ CREATE UNIQUE INDEX lists_shared_idx ON plotgres.lists (connection_id, name) WHE
 CREATE UNIQUE INDEX lists_private_idx ON plotgres.lists (connection_id, name, owner_id) WHERE is_private;
 CREATE INDEX lists_owner_id_idx ON plotgres.lists (owner_id);
 
+-- The names that lists of the team had which are deleted. Questions can still have them, so not everybody may use them again for
+-- the team. Whether a question has one is not looked at: that would tell people of questions that they cannot see.
+CREATE TABLE plotgres.former_lists (
+    connection_id uuid NOT NULL REFERENCES plotgres.connections ON DELETE CASCADE,
+    name          text NOT NULL CHECK (name ~ '^[a-z_][a-z0-9_]{0,49}$'),
+    PRIMARY KEY (connection_id, name)
+);
+
 CREATE TABLE plotgres.list_columns (
     list_id   uuid     NOT NULL REFERENCES plotgres.lists ON DELETE CASCADE,
     position  smallint NOT NULL CHECK (position BETWEEN 1 AND 20),

@@ -116,6 +116,7 @@ export function ListsPage() {
         onDeleted={lists.reload}
       >
         <p>Its rows are deleted for good. Only pasting them again brings them back.</p>
+        {about?.private === false && <p>Afterwards, only administrators and people with the access SQL can make a list of the team with this name.</p>}
         {about !== undefined && <UsedBy id={about.id} />}
       </DeleteDialog>
     </>

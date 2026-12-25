@@ -78,7 +78,10 @@ func (s *Service) ListChanged(ctx context.Context, tx pgx.Tx, connectionID, name
 		return fmt.Errorf("change the questions that read a list: %w", err)
 	}
 	for _, q := range changed {
-		err = errors.Join(err, s.results.QuestionChanged(ctx, tx, q.ID), s.settleReaders(ctx, tx, q.ID), recordPublicChange(ctx, tx, q.ID, q.Name, audit.Change{Field: "list", New: &name}))
+		err = errors.Join(err, s.results.QuestionChanged(ctx, tx, q.ID), s.settleReaders(ctx, tx, q.ID))
+		if privateTo == "" { // People outside never see what is in a private list, and the audit log does not have its name.
+			err = errors.Join(err, recordPublicChange(ctx, tx, q.ID, q.Name, audit.Change{Field: "list", New: &name}))
+		}
 	}
 	return err
 }
