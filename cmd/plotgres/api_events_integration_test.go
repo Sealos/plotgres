@@ -175,6 +175,7 @@ func TestEventsFromAQuestion(t *testing.T) {
 
 	question := a.question(connection, releases, "name", "Private soon")
 	id := editor.eventQuestion(question, library.Top)
+	editor.eventQuestion(question, library.Personal) // It is still one question.
 	path := "/api/event-questions/" + id
 	failing := func(sql, code string) {
 		t.Helper()

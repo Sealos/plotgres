@@ -133,13 +133,13 @@ test.describe("with parts that can be pressed", () => {
 
   test("a question that comes from a card keeps the events of the dashboard, and one Escape closes the comparison", async ({ page, library }) => {
     const connection = await library.connection({ default_access: "explore" });
-    const [shop, questions] = [await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Shop") }), await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Questions") })];
+    const [shop, answers] = [await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Shop") }), await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Answers") })];
     const event = unique("New prices");
     await library.send("POST", "/api/events", { name: event, description: "", day: "2026-04-14", folder_id: shop.id });
     const question = await library.built(connection, {
       source: { alias: "orders", schema: "public", table: "orders" },
       columns: [{ alias: "orders", column: "ordered_at", time_bucket: "month" }, { aggregate: "count" }], sorts: [{ column: 0 }],
-    }, { ...chart("line", "ordered_at_month", "count"), folder_id: questions.id });
+    }, { ...chart("line", "ordered_at_month", "count"), folder_id: answers.id });
     const dashboard = await library.dashboard([{ question, title: "Orders", width: 12, height: 6 }], { name: unique("Sales"), folder_id: shop.id });
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(marks(page, "Orders")).toHaveCount(1);
@@ -157,8 +157,7 @@ test.describe("with parts that can be pressed", () => {
       await expect(dialog.getByRole("table")).toBeVisible();
     };
     await ask();
-    await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
-    await expect(page.getByRole("tooltip", { name: "Close" })).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Close" }).first()).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 

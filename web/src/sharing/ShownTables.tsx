@@ -126,6 +126,7 @@ const mostShown = 30;
 
 function Connection({ connection, names, hidden, pasted, hiddenPasted, doubts }: Part) {
   const [isWhole, setIsWhole] = useState(false);
+  const valuesOf = names.length + hidden > 0 ? "And values of" : "Values of";
   return (
     <li>
       <strong>{connection.name}</strong>
@@ -141,13 +142,13 @@ function Connection({ connection, names, hidden, pasted, hiddenPasted, doubts }:
       {names.length + hidden + pasted.length + hiddenPasted === 0 && doubts.length === 0 && <p>No tables.</p>}
       {pasted.length > 0 && (
         <>
-          <p>{pasted.length === 1 ? "And values of this pasted list:" : "And values of these pasted lists:"}</p>
+          <p>{`${valuesOf} ${pasted.length === 1 ? "this pasted list" : "these pasted lists"}:`}</p>
           <ul aria-label={`Pasted lists of ${connection.name}`} className={styles.tableNames}>
             {pasted.map((name) => <li key={name}><code>{name}</code></li>)}
           </ul>
         </>
       )}
-      {hiddenPasted > 0 && <p>{`And values of ${countOf(hiddenPasted, "pasted list")} ${unnamed(hiddenPasted)}`}</p>}
+      {hiddenPasted > 0 && <p>{`${pasted.length > 0 ? "And values of" : valuesOf} ${countOf(hiddenPasted, "pasted list")} ${unnamed(hiddenPasted)}`}</p>}
       {doubts.map((doubt) => (
         <p key={doubt} className={styles.doubt}>
           <Icon name="warning" size={14} />

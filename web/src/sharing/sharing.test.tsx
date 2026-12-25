@@ -203,6 +203,7 @@ it("names the pasted lists whose values visitors get", async () => {
   fireEvent.change(screen.getByLabelText("Show"), { target: { value: "b" } });
   expect(tables.queryByRole("list", { name: "Pasted lists of Shop" })).toBeNull();
   expect(tables.queryByText("No tables.")).toBeNull();
+  expect(tables.getByText(/^Values of 1 pasted list whose name/)).toBeDefined();
 });
 
 it("lists the tables of the lists of filters once visitors may see these", async () => {

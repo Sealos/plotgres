@@ -300,7 +300,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
     while (readDraft(user.id, name) !== null) {
       name += "+";
     }
-    writeDraft(user.id, name, { ...emptyDraft, connectionId: on, eventsFrom: eventsFolderOf(draft, editing.saved), ...settings, sql, isJustMade: true } satisfies SqlDraft);
+    writeDraft(user.id, name, { ...emptyDraft, connectionId: on, ...settings, sql, isJustMade: true } satisfies SqlDraft);
     void navigate(`${newQuestionPath("sql", on)}&draft=${encodeURIComponent(name)}`);
   };
 
@@ -443,6 +443,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
                       continueInSql(compiled.sql ?? "", connectionId, {
                         // SQL cannot leave out a filter, so an answer without a value would be another one.
                         declarations: used.map((declaration) => ({ ...declaration, required: true })),
+                        eventsFrom: eventsFolderOf(draft, editing.saved),
                         name: draft.name === "" ? "" : `${draft.name} (SQL)`,
                         description: draft.description,
                         showAs: draft.showAs,
