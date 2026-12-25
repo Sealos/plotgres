@@ -29,10 +29,16 @@ type backend struct {
 const backendSQL = `pg_catalog.pg_backend_pid(), EXTRACT(epoch FROM pg_catalog.transaction_timestamp())`
 
 // endSQL ends that transaction with its process, which a statement cannot prevent. It
-// returns a row until the process is gone. A role may end its own processes.
-const endSQL = `SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
+// returns when the process began. A role may end its own processes. The function must not be
+// a condition: PostgreSQL could then call it for other rows too.
+const endSQL = `SELECT EXTRACT(epoch FROM backend_start), pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity
 	WHERE pid OPERATOR(pg_catalog.=) $1::pg_catalog.int4
 		AND EXTRACT(epoch FROM xact_start)::pg_catalog.text OPERATOR(pg_catalog.=) $2::pg_catalog.text`
+
+// goneSQL returns a row until that process is gone, which is a moment after its transaction ended.
+const goneSQL = `SELECT '' FROM pg_catalog.pg_stat_activity
+	WHERE pid OPERATOR(pg_catalog.=) $1::pg_catalog.int4
+		AND EXTRACT(epoch FROM backend_start)::pg_catalog.text OPERATOR(pg_catalog.=) $2::pg_catalog.text`
 
 // backendOf reads the first two columns of settings. It is empty if they are not there.
 func backendOf(row [][]byte) backend {
@@ -81,8 +87,12 @@ func (m *Manager) tryEnd(ctx context.Context, c Connection, b backend) error {
 		return err
 	}
 	defer closeSession(session)
+	ended, err := ownQuery(ctx, session, endSQL, 2, 1, b.pid, b.transaction)
+	if err != nil || len(ended) == 0 {
+		return err
+	}
 	for {
-		rows, err := ownQuery(ctx, session, endSQL, 1, 1, b.pid, b.transaction)
+		rows, err := ownQuery(ctx, session, goneSQL, 1, 1, b.pid, ended[0][0])
 		if err != nil || len(rows) == 0 {
 			return err
 		}
