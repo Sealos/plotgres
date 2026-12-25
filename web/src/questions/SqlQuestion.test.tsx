@@ -290,8 +290,8 @@ it("asks for another connection if that of a draft is gone, and sends nothing un
   press("Run");
   press("Save");
   expect((await screen.findAllByText(/Choose another connection first/)).length).toBeGreaterThan(0);
-  // Its alerts and its dashboards are read, and nothing is asked or changed.
-  expect(requests.filter(({ route }) => !["GET /api/questions/q1/alerts", "GET /api/questions/q1/usage"].includes(route))).toEqual([]);
+  // Its alerts, its dashboards and whether it comes from files are read, and nothing is asked or changed.
+  expect(requests.filter(({ route }) => !["GET /api/questions/q1/alerts", "GET /api/questions/q1/usage", "GET /api/files/managed/question/q1"].includes(route))).toEqual([]);
   // Also if it is the only one, or the first.
   fireEvent.change(select, { target: { value: "c1" } });
   press("Save");
