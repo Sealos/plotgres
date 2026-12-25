@@ -4,7 +4,7 @@ import { newQuestionNames } from "../connections/access";
 import { declarationsFor, type ParameterDeclaration } from "../sql/parameters";
 import { fromSeveral, toSeveral } from "../sql/several";
 import { followTable, toSent } from "./tableColumns";
-import { followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
+import { cohortChart, followColumns, type NamedChartSpec, tableVisualization, toChartSpec, toVisualization } from "./visualization";
 
 interface DraftOfAnyKind {
   connectionId: string;
@@ -52,11 +52,18 @@ export type Draft = SqlDraft | BuilderDraft;
 export const newDraftName = newQuestionNames.sql;
 
 /** A draft with another definition. Its chart and its table name columns, so they change in the same moment. */
-export const redefine = (draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart" | "columns"> => ({
-  definition,
-  chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
-  columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns),
-});
+export function redefine(draft: BuilderDraft, definition: Definition): Pick<BuilderDraft, "definition" | "chart" | "columns" | "showAs"> {
+  if ((draft.definition?.cohort === undefined) !== (definition.cohort === undefined)) {
+    // The result has nothing in common with the one before.
+    return definition.cohort === undefined ? { definition, chart: undefined, columns: [], showAs: "table" } : { definition, chart: cohortChart, columns: [], showAs: "chart" };
+  }
+  return {
+    definition,
+    chart: followColumns(draft.chart, draft.definition?.columns ?? [], definition.columns),
+    columns: followTable(draft.columns, draft.definition?.columns ?? [], definition.columns),
+    showAs: draft.showAs,
+  };
+}
 
 const converted = "sql-of-";
 const continued = "next-of-";

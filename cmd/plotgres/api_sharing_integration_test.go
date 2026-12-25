@@ -1021,6 +1021,14 @@ func TestVisitorsGetOnlyWhatTheChartDraws(t *testing.T) {
 			t.Errorf("%s: the page names a column that is not drawn: %s", name, page)
 		}
 	}
+	// Cohorts draw their columns by name, whatever else the result has.
+	cohorts := a.question(connection, "SELECT date '2026-01-01' AS cohort, 9 AS people_in_cohort, 0 AS periods_later, 5 AS people, 55.56 AS percent, true AS is_over, 777001 AS zebra_cost",
+		"visualization", chartOf("cohort", "", "percent"))
+	link, _ := a.admin.share(a.dashboard(cardFor(cohorts))["id"].(string), object{})
+	if body := link.only().want(http.StatusOK).body; columns(body) != "cohort people_in_cohort periods_later people percent is_over" || strings.Contains(body, "777001") {
+		t.Errorf("cohorts: %s", body)
+	}
+
 	table, _ := a.admin.share(a.dashboard(cardFor(a.question(connection, sql)))["id"].(string), object{})
 	if got := table.only().want(http.StatusOK).body; columns(got) != "zebra_note month country total zebra_cost" {
 		t.Errorf("a table has %s", got)

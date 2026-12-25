@@ -105,7 +105,7 @@ A canvas has nothing that can have the focus. So a chart that does something on 
 
 A table and a map keep what a click does there now, which is to choose a cell or a place. A table of a card with a chosen action follows a click, or Enter, and a cell with a link of its own keeps the link. The details of a cell or of a place have a button for the rest.
 
-The full screen and the editor do nothing on a click. Neither do reports, totals, goals and the names of a legend, which switch their series on and off.
+Cells of [cohorts](0051-cohorts.md) do nothing yet. The full screen and the editor do nothing on a click. Neither do reports, totals, goals and the names of a legend, which switch their series on and off.
 
 ## How it is stored
 

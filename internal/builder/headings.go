@@ -33,6 +33,9 @@ func Headings(d Definition) []Heading { return headingsOf(d, true) }
 func HeadingsForVisitors(d Definition) []Heading { return headingsOf(d, false) }
 
 func headingsOf(d Definition, withPaths bool) []Heading {
+	if d.Cohort != nil {
+		return cohortHeadings(d.Cohort.Period)
+	}
 	named := make([]expression, len(d.Columns))
 	headings := make([]Heading, len(d.Columns))
 	used := map[string]int{}

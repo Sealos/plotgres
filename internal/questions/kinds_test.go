@@ -3,6 +3,7 @@ package questions
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -27,7 +28,7 @@ func TestKindsAreThoseOfTheWebApp(t *testing.T) {
 		// Only the server needs these.
 		described[i].Rows, described[i].Report, described[i].Small = 0, "", false
 	}
-	if !slices.Equal(described, shared) {
+	if !reflect.DeepEqual(described, shared) {
 		t.Errorf("the server has %v, and kinds.json %v", described, shared)
 	}
 }
