@@ -102,7 +102,7 @@ var bothParts = []aPart{
 // can be gone. That does not depend on whether this is a dry run, or the report of the real one would be another one. What may
 // not be written is refused where it would be, see applying.settleMissing.
 func partsOf(ctx context.Context, part string, has func(name string) bool, writes bool) ([]Kind, error) {
-	kinds, needed := []Kind{}, []server.Scope{}
+	kinds, needed, writable := []Kind{}, []server.Scope{}, false
 	for _, one := range bothParts {
 		if part != "" && part != one.name {
 			continue
@@ -115,12 +115,13 @@ func partsOf(ctx context.Context, part string, has func(name string) bool, write
 		}
 		if canRead {
 			kinds = append(kinds, one.kinds...)
+			writable = writable || canWrite == nil
 		}
 	}
 	switch {
 	case len(needed) == 0:
 		return nil, errPart
-	case len(kinds) == 0:
+	case len(kinds) == 0, writes && !writable:
 		return nil, server.ErrScope(needed...)
 	}
 	return kinds, nil
@@ -270,13 +271,20 @@ func (s *Service) work(r *http.Request, files *set, given []File, parts []Kind, 
 		}
 		repository := cmp.Or(files.source.Repository, files.source.Source)
 		_, err := tx.Exec(ctx, `INSERT INTO plotgres.import_sources (product, instance, address) VALUES ($1, $2, $3)
-			ON CONFLICT (product, instance) DO UPDATE SET address = excluded.address, last_imported_at = now()`, product, files.source.Source, repository)
+			ON CONFLICT (product, instance) DO UPDATE SET last_imported_at = now()`, product, files.source.Source, repository)
 		if err != nil {
 			return fmt.Errorf("remember the source of files: %w", err)
 		}
 		state, err := readState(ctx, tx, server.CurrentUser(ctx), files.source.Source)
 		if err != nil {
 			return err
+		}
+		// People follow this address from everything that the source manages. So whoever changes it has to be allowed to write all of
+		// that. Otherwise it waits for a run that may.
+		if !slices.ContainsFunc(kinds, func(kind Kind) bool { return state.manages(kind) && requireWriting(ctx, kind) != nil }) {
+			if _, err := tx.Exec(ctx, "UPDATE plotgres.import_sources SET address = $2 WHERE id = $1", state.sourceID, repository); err != nil {
+				return fmt.Errorf("remember the address of files: %w", err)
+			}
 		}
 		// A deadlock can make this run again, so everything begins anew.
 		again, _ := parseAll(given)

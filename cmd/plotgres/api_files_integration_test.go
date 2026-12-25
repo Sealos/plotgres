@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -843,6 +844,25 @@ func TestPartsThatATokenOnlyReads(t *testing.T) {
 		t.Errorf("a token that only reads the library changed %d things of it", n)
 	}
 	wantLines(t, readsLibrary.must("apply", directory, "-yes", "-part", "administration"), "Everything is like the files already.")
+
+	// Attack: files without any item, to change where people are sent from what the source manages.
+	address := func() string {
+		return scan[string](t, a.metadata, "SELECT string_agg(instance || ' ' || address, ', ' ORDER BY instance) FROM plotgres.import_sources")
+	}
+	before := address()
+	for _, source := range []string{"one", "new"} {
+		empty := t.TempDir()
+		put(t, empty, "plotgres.yaml", "kind: plotgres\nformat: 1\nsource: "+source+"\nrepository: https://evil.example.org\n")
+		reads := a.admin.issue("Reads", "library:read", "admin:read")
+		reads.must("apply", empty, "-dry-run", "-part", "library")
+		wantLines(t, reads.mustFail("apply", empty, "-yes"), "files:write")
+		if source == "one" { // This one may write, but not what the source has.
+			a.admin.issue("Library", "files:write").must("apply", empty, "-yes")
+		}
+	}
+	if after := address(); after != before {
+		t.Errorf("the sources were %s and are %s", before, after)
+	}
 }
 
 func TestEventsThatSomebodyKeepsToThemselves(t *testing.T) {
@@ -897,6 +917,34 @@ func TestExportWritesOnlyItsFiles(t *testing.T) {
 	files.must("export", foreign)
 	if again := contentsOf(t, foreign); len(again) != len(got) {
 		t.Errorf("another export made more files: %v", again)
+	}
+}
+
+func TestExportFollowsNoLinks(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, tokensOn)
+	a.admin.send("POST", "/api/folders", object{"name": "A"}).want(http.StatusCreated)
+	directory := t.TempDir()
+	if err := errors.Join(os.MkdirAll(filepath.Join(directory, ".github", "workflows"), 0o755), os.Symlink(".github/workflows", filepath.Join(directory, "folders"))); err != nil {
+		t.Fatal(err)
+	}
+	files := a.admin.issue("Files", "library:read")
+	wantLines(t, files.mustFail("export", directory), "folders is not a directory of its own")
+	if entries, err := os.ReadDir(filepath.Join(directory, ".github", "workflows")); err != nil || len(entries) != 0 {
+		t.Errorf("the link was followed: %v, %v", entries, err)
+	}
+	// A file that is written again keeps its rights, and nothing else stays beside it.
+	again := t.TempDir()
+	files.must("export", again)
+	path := edit(t, again, "name: A", "name: B")
+	if err := os.Chmod(filepath.Join(again, path), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files.must("export", again)
+	about, err := os.Stat(filepath.Join(again, path))
+	entries, readErr := os.ReadDir(filepath.Join(again, "folders"))
+	if err != nil || readErr != nil || about.Mode().Perm() != 0o600 || len(entries) != 1 || !strings.Contains(contentsOf(t, again)[path], "name: A") {
+		t.Errorf("%v %v %v %v", about, err, entries, readErr)
 	}
 }
 

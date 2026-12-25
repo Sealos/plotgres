@@ -241,6 +241,9 @@ const (
 // or, for one inside of another on the same line, a hyphen or a question mark with a space behind it.
 func mayHave(text string) int {
 	n := 1
+	for _, end := range []string{"\u0085", "\u2028", "\u2029"} { // These end a line in YAML too.
+		n += strings.Count(text, end)
+	}
 	for i := range len(text) {
 		switch text[i] {
 		case '\n', '\r', ',', '[', '{':

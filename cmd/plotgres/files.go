@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -295,11 +296,32 @@ func replaceFile(root *os.Root, name, before, content string) error {
 	if string(now) != before {
 		return fmt.Errorf("%s changed meanwhile. Run the command again", name)
 	}
-	return root.WriteFile(name, []byte(content), 0o644)
+	about, err := root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !about.Mode().IsRegular() { // Such as a link, which stays one.
+		return root.WriteFile(name, []byte(content), 0o644)
+	}
+	// At once, so that nothing is half written if this ends in between.
+	next := path.Join(path.Dir(name), ".plotgres-"+rand.Text()+".tmp")
+	err = root.WriteFile(next, []byte(content), about.Mode().Perm())
+	if err == nil {
+		err = root.Rename(next, name)
+	}
+	if err != nil {
+		return errors.Join(err, root.Remove(next))
+	}
+	return nil
 }
 
 // addFile writes a new file, and gives it another name if there is something with this one.
 func addFile(root *os.Root, f files.File) (string, error) {
+	for at := path.Dir(f.Path); at != "."; at = path.Dir(at) { // A link could lead to where something else reads files.
+		if about, err := root.Lstat(at); err == nil && !about.IsDir() {
+			return "", fmt.Errorf("%s is not a directory of its own", at)
+		}
+	}
 	if err := root.MkdirAll(path.Dir(f.Path), 0o755); err != nil {
 		return "", err
 	}
@@ -315,7 +337,10 @@ func addFile(root *os.Root, f files.File) (string, error) {
 			return "", err
 		}
 		_, err = file.WriteString(f.Content)
-		return name, errors.Join(err, file.Close())
+		if err = errors.Join(err, file.Close()); err != nil {
+			err = errors.Join(err, root.Remove(name))
+		}
+		return name, err
 	}
 }
 

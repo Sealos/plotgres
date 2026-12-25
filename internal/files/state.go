@@ -97,6 +97,16 @@ func readState(ctx context.Context, tx pgx.Tx, user server.User, name string) (*
 	return s, nil
 }
 
+// manages reports whether the source has something of a kind.
+func (s *state) manages(kind Kind) bool {
+	for _, k := range s.known[kind] {
+		if k.present && k.id != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // outsideOf returns what files call something. What they do not know yet has the identifier that it has here.
 func (s *state) outsideOf(kind Kind, id string) string {
 	if external, ok := s.outside[kind][id]; ok {

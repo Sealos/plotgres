@@ -262,5 +262,6 @@ func hostile(n int) map[string]string {
 	return map[string]string{
 		"hyphens on long lines": line("- ", 5000), "with tabs": line("-\t", 5000), "question marks": line("? ", 5000), "both": line("- ? ", 5000), "a list on one line": "a: [" + strings.Repeat("x,", n) + "x]",
 		"brackets": "a: [" + strings.Repeat("[],", n) + "x]", "fields": "a: {" + strings.Repeat("b,", n) + "c}", "lines": strings.Repeat("- x\n", n), "old lines": strings.Repeat("- x\r", n),
+		"another end of a line": strings.Repeat("-\u0085", n), "a line separator": strings.Repeat("a:\u2028", n), "a paragraph separator": strings.Repeat("a:\u2029", n),
 	}
 }

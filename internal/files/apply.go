@@ -327,7 +327,7 @@ func (a *applying) settleMissing(ctx context.Context) error {
 			a.report.Changes = append(a.report.Changes, c)
 			archives := a.options.ArchiveMissing && (kind == Question || kind == Dashboard)
 			if a.writes && (k.present || archives) {
-				if err := a.requireWriting(ctx, kind); err != nil {
+				if err := requireWriting(ctx, kind); err != nil {
 					return err
 				}
 			}
@@ -338,6 +338,9 @@ func (a *applying) settleMissing(ctx context.Context) error {
 				}
 			}
 		}
+		if a.writes && requireWriting(ctx, kind) != nil {
+			continue // Only what is not reported is left.
+		}
 		if _, err := a.tx.Exec(ctx, "UPDATE plotgres.imported_items SET present = false WHERE source_id = $1 AND kind = $2 AND external_id = ANY ($3)", a.sourceID, kind, missing); err != nil {
 			return fmt.Errorf("remember what is missing in files: %w", err)
 		}
@@ -346,7 +349,7 @@ func (a *applying) settleMissing(ctx context.Context) error {
 }
 
 // requireWriting is for a part that a token may only read, see partsOf.
-func (a *applying) requireWriting(ctx context.Context, kind Kind) error {
+func requireWriting(ctx context.Context, kind Kind) error {
 	for _, one := range bothParts {
 		if slices.Contains(one.kinds, kind) {
 			return server.RequireScope(ctx, one.write)
