@@ -897,7 +897,7 @@
             "description": "Asks who comes back, in place of columns, sorts and a limit. The result has a row for each cohort and each period after it, with the columns cohort, people_in_cohort, periods_later, people, percent and is_over. Draw it with the visualization type cohort."
           },
           "columns": {
-            "description": "The columns of the result. Empty with a cohort.",
+            "description": "The columns of the result. Every definition needs them, except one with a cohort.",
             "items": {
               "$ref": "#/components/schemas/definedColumn"
             },
@@ -945,7 +945,6 @@
           }
         },
         "required": [
-          "columns",
           "source"
         ],
         "type": "object"

@@ -119,10 +119,10 @@ func (b *compiler) cohort(query *Query, from []string) (*Query, error) {
 	if at.t.category == catalog.CategoryDate {
 		of += "::timestamp" // As in column.
 	}
-	first, firstOfAll := "", ""
+	first, kept := "", ""
 	if slices.ContainsFunc(d.Filters, func(f Filter) bool { return d.choosesCohorts(f.Field) }) {
 		first = ", min(" + at.sql + ") AS " + firstTime
-		firstOfAll = ", min(" + firstTime + ") AS " + firstTime
+		kept = ", " + firstTime
 	}
 	query.head = fmt.Sprintf("%sWITH visits AS (%sSELECT %s AS who, date_trunc('%s', %s)::date AS period%s%sFROM ", query.outer, line, who.sql, c.Period, of, first, line)
 	if query.source == nil {
@@ -132,22 +132,23 @@ func (b *compiler) cohort(query *Query, from []string) (*Query, error) {
 	}
 	// An infinite time has no period, and one without a value matches neither of the comparisons.
 	query.behind = []any{fmt.Sprintf("%s IS NOT NULL AND %s > '-infinity' AND %s < current_date + 1", who.sql, at.sql, at.sql)}
+	// A window and no join: "=" can be another one than that of the groups, as for a citext whose schema is not in the search_path.
 	query.tail = line + "GROUP BY 1, 2" + strings.ReplaceAll(fmt.Sprintf(`
 ), people AS (
-  SELECT who, min(period) AS cohort%s
+  SELECT period, min(period) OVER (PARTITION BY who) AS cohort%s
   FROM visits
-  GROUP BY who
 ), cohorts AS (
   SELECT cohort, count(*) AS size
   FROM people
-  GROUP BY cohort`, firstOfAll), "\n", outer)
+  WHERE period = cohort
+  GROUP BY cohort`, kept), "\n", outer)
 	step := "interval '" + intervals[c.Period] + "'"
 	query.end = strings.ReplaceAll(fmt.Sprintf(`
   ORDER BY cohort DESC
   LIMIT %[1]d
 ), came AS (
   SELECT cohort, period, count(*) AS people
-  FROM visits JOIN people USING (who)
+  FROM people
   GROUP BY cohort, period
 )
 SELECT

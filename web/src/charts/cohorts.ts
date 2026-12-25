@@ -17,9 +17,9 @@ export const hasCohorts = ({ columns }: Pick<ResultSet, "columns">) =>
 
 const isTrue = (value: Value) => value === "t" || value === "true";
 
-/** Something that is too small for its digits is not nothing. */
+/** A few are not nobody, and nearly all are not all. */
 const writePercent = (percent: number, format: { number: (text: string) => string }) =>
-  percent > 0 && percent < 0.1 ? `< ${format.number("0.1")}` : format.number(String(Math.round(percent * 10) / 10));
+  percent > 0 && percent < 0.1 ? `< ${format.number("0.1")}` : percent > 99.9 && percent < 100 ? `> ${format.number("99.9")}` : format.number(String(Math.round(percent * 10) / 10));
 
 /** The cohorts as a pivot table: a row for each, with how many it has, and a column for each period after it. */
 export function prepareCohorts(result: ResultSet, shown: string, spec: FormatSpec | undefined): PreparedChart {
@@ -27,7 +27,7 @@ export function prepareCohorts(result: ResultSet, shown: string, spec: FormatSpe
     return { state: "incompatible", reason: `Cohorts need the columns ${cohortColumns.join(", ")}, with numbers in ${numeric.join(", ")}.` };
   }
   const at = (name: (typeof cohortColumns)[number]) => result.columns.findIndex((column) => column.name === name);
-  const [cohort, size, later, people, percent, over] = cohortColumns.map(at) as [number, number, number, number, number, number];
+  const [cohort, size, later, people, , over] = cohortColumns.map(at) as [number, number, number, number, number, number];
   const isPercent = shown === "percent";
   const plain = createFormat({ ...(spec?.dates === undefined ? {} : { dates: spec.dates }) });
   const percents = createFormat({ suffix: "%" });
@@ -60,14 +60,15 @@ export function prepareCohorts(result: ResultSet, shown: string, spec: FormatSpe
     values: [isPercent ? "Percent" : "People"],
     cell: (row, column) => {
       const found = rowAt(row, column);
-      return found === undefined ? undefined : result.value(found, isPercent ? percent : people);
+      // The percent of the result is rounded, so that one of 30,000 people would be nobody.
+      return found === undefined ? undefined : isPercent ? String((100 * number(found, people)) / number(found, size)) : result.value(found, people);
     },
     write: (text) => write(Number(text)),
     // A click on a cell does nothing yet, see docs/adr/0051.
     partAt: () => undefined,
     shade: (_, __, row, column) => {
       const found = rowAt(row, column);
-      return found === undefined || !isOver(found) ? undefined : { share: Math.min(number(found, percent) / 100, 1), isBelow: false };
+      return found === undefined || !isOver(found) ? undefined : { share: Math.min(number(found, people) / number(found, size), 1), isBelow: false };
     },
     pale: (row, column) => {
       const found = rowAt(row, column);

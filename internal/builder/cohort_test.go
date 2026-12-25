@@ -26,19 +26,19 @@ func TestCohortSQL(t *testing.T) {
     AND customer_id IS NOT NULL AND created_at > '-infinity' AND created_at < current_date + 1
   GROUP BY 1, 2
 ), people AS (
-  SELECT who, min(period) AS cohort, min(first_time) AS first_time
+  SELECT period, min(period) OVER (PARTITION BY who) AS cohort, first_time
   FROM visits
-  GROUP BY who
 ), cohorts AS (
   SELECT cohort, count(*) AS size
   FROM people
+  WHERE period = cohort
   GROUP BY cohort
   HAVING bool_or(first_time >= {{days.start}} AND first_time < {{days.end}})
   ORDER BY cohort DESC
   LIMIT 12
 ), came AS (
   SELECT cohort, period, count(*) AS people
-  FROM visits JOIN people USING (who)
+  FROM people
   GROUP BY cohort, period
 )
 SELECT

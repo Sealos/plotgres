@@ -63,7 +63,7 @@ It is a kind and not a setting of pivot tables. A pivot table has five columns t
 - The strongest shade is the 45 percent of pivot tables, on which the text can be read in light and dark.
 - **The average counts each person once**: all who came back, of all who could have. The average of the shares would give a cohort with one person the weight of one with a thousand.
 - Less than 0.1 percent is written as that, and not as 0.
-- Other kinds can draw the result too. Lines have one for each cohort.
+- Other kinds can draw the result too. Lines have one for each cohort, up to the eight that a chart draws. They do not tell which periods are not over.
 
 ## A click does nothing
 

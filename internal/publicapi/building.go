@@ -86,7 +86,7 @@ type definition struct {
 	Source      source          `json:"source"`
 	Joins       []join          `json:"joins,omitempty"`
 	Formulas    []formula       `json:"formulas,omitempty" doc:"Numbers that are made of others in the same row, such as price times quantity. To calculate with sums, use this question as the source of another one."`
-	Columns     []definedColumn `json:"columns" doc:"The columns of the result. Empty with a cohort."`
+	Columns     []definedColumn `json:"columns,omitempty" doc:"The columns of the result. Every definition needs them, except one with a cohort."`
 	Filters     []condition     `json:"filters,omitempty" doc:"All of them must be true, unless match_any or a group says otherwise."`
 	MatchAny    bool            `json:"match_any,omitempty" doc:"One filter, or one group of them, is enough."`
 	Sorts       []sorting       `json:"sorts,omitempty"`

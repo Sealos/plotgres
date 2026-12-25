@@ -23,7 +23,7 @@ type visit struct {
 // cohortStart is the first day of a week or a month, or the day itself, in UTC so that days can be counted.
 func cohortStart(day time.Time, period TimeBucket) time.Time {
 	day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-	switch period {
+	switch period { //nolint:exhaustive // Cohorts have no others.
 	case Month:
 		return day.AddDate(0, 0, 1-day.Day())
 	case Week:
@@ -244,4 +244,17 @@ func TestCohortAsASource(t *testing.T) {
 	for i, column := range mustCompile(t, c, inner).results {
 		equal(t, column.Name, types[0][i], column.Type)
 	}
+}
+
+// TestCohortOfCitext has people whose names differ in case, in a type whose "=" PostgreSQL does not find through the search_path.
+func TestCohortOfCitext(t *testing.T) {
+	t.Parallel()
+	conn, c := database(t, `CREATE SCHEMA extensions; CREATE EXTENSION citext SCHEMA extensions;
+		CREATE TABLE visits (email extensions.citext, day date);
+		INSERT INTO visits VALUES ('ann@example.com', '2025-01-05'), ('Ann@example.com', '2025-02-05'), ('ANN@example.com', '2025-03-05')`)
+	d := Definition{Source: Source{Alias: "visits", Schema: "public", Table: "visits"},
+		Cohort: &Cohort{Who: CohortColumn{"visits", "email"}, Time: CohortColumn{"visits", "day"}, Period: Month, Periods: 3}}
+	equal(t, "cohorts", mustRun(t, conn, mustCompile(t, c, d).SQL()), [][]string{
+		{"2025-01-01", "1", "0", "1", "100.00", "t"}, {"2025-01-01", "1", "1", "1", "100.00", "t"}, {"2025-01-01", "1", "2", "1", "100.00", "t"},
+	})
 }

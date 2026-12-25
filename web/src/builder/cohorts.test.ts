@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compareQuestions } from "../versions/question";
-import { cohortChart, tableVisualization } from "../questions/visualization";
+import { cohortChart, cohortsAs, tableVisualization, toVisualization } from "../questions/visualization";
 import { emptyBuilderDraft, redefine } from "../questions/draft";
 import type { Catalog } from "../sql/catalog";
 import { changeSource, type Cohort, type Definition, fromSent, guessCohort, removeJoin, startCohort, startWith, stopCohort, type Tables, tablesOf } from "./definition";
@@ -56,6 +56,10 @@ describe("cohorts in the builder", () => {
     expect(drawn).toMatchObject({ chart: cohortChart, showAs: "chart" });
     expect(redefine({ ...draft, ...drawn }, { ...asked, cohort: { ...cohort, period: "week" } }).chart).toEqual(cohortChart);
     expect(redefine({ ...draft, ...drawn }, list)).toMatchObject({ chart: undefined, showAs: "table" });
+  });
+
+  it("become a pivot table that adds no percents up", () => {
+    expect(toVisualization(cohortsAs("pivot"), tableVisualization)).toMatchObject({ x_column: "cohort", group_column: "periods_later", show_totals: false });
   });
 
   it("have words for people", () => {

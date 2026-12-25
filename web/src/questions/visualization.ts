@@ -201,7 +201,7 @@ export const cohortChart: NamedChartSpec = { type: "cohort", x: "", series: [{ c
 
 /** The same as another chart: a line for each cohort, for example. */
 export const cohortsAs = (type: Type): NamedChartSpec => (type === "pivot"
-  ? { type, x: "cohort", group: "periods_later", combine: "sum", series: [{ column: "percent" }] }
+  ? { type, x: "cohort", group: "periods_later", combine: "sum", totals: false, series: [{ column: "percent" }] } // The sum of shares says nothing.
   : { type, x: "periods_later", group: "cohort", combine: "sum", series: [{ column: "percent" }] });
 
 const isIdentifier = (name: string) => /(^|_)id$/i.test(name);

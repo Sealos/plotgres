@@ -56,9 +56,11 @@ it("weighs each cohort by its people, and does not write a few as none", () => {
   const all = [
     ["2025-01-01", "1", "0", "1", "100.00", "t"], ["2025-01-01", "1", "1", "1", "100.00", "t"],
     ["2025-02-01", "9999", "0", "9999", "100.00", "t"], ["2025-02-01", "9999", "1", "4", "0.04", "t"],
+    ["2025-03-01", "30000", "0", "30000", "100.00", "t"], ["2025-03-01", "30000", "1", "1", "0.00", "t"], ["2025-03-01", "30000", "2", "29999", "100.00", "t"],
   ];
-  const [, , february, average] = show("percent", result(false, all));
+  const [, , february, march, average] = show("percent", result(false, all));
   expect(february?.[2]).toBe("< 0.1%");
+  expect(march?.slice(2)).toEqual(["< 0.1%", "> 99.9%"]);
   // The average of both shares would be 50%.
   expect(average?.[2]).toBe("< 0.1%");
   expect(screen.queryByText(/Pale/)).toBeNull();
