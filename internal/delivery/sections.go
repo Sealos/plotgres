@@ -25,7 +25,9 @@ type Section struct {
 	// Trend is a line of TrendMarks that shows how a number went, and TrendNote says from where
 	// to where.
 	Trend, TrendNote string
-	Table            *Table
+	// Picture is the whole chart, for a channel that can show one in place of the Trend and the Bars. Everything else is there without it.
+	Picture *Picture
+	Table   *Table
 	// Note is less important than the rest. FileNote is another one, about a file of the
 	// message, for channels that send files.
 	Note     string
@@ -50,6 +52,15 @@ type Figure struct {
 	Detail string
 	// Look is that of the value. Only an email shows it, as for a table.
 	Look Look
+}
+
+// Picture is a drawing of a chart.
+type Picture struct {
+	PNG []byte
+	// Width and Height are its size on a page. It can have more pixels.
+	Width, Height int
+	// Alt says what it shows, for people who do not see it, and Note what somebody who sees it has to know.
+	Alt, Note string
 }
 
 // Table has the first rows of a result. No cell has a line break.

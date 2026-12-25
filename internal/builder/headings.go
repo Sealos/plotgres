@@ -36,6 +36,22 @@ func headingsOf(d Definition, withPaths bool) []Heading {
 	if d.Cohort != nil {
 		return cohortHeadings(d.Cohort.Period)
 	}
+	if d.Box != nil {
+		of := Column{Field: d.Box.Field}
+		if at := len(of.JSONPath); at > 0 && !withPaths {
+			of.Column, of.JSONPath = of.JSONPath[at-1], nil
+		}
+		groups := d
+		groups.Box = nil
+		headings := headingsOf(groups, withPaths)
+		if len(d.Columns) == 1 { // More are refused, see box.
+			plain := headings[0].Name
+			if headings[0].Name = (&compiler{definition: d}).names([]expression{{name: plainName(d.Columns[0])}})[0]; headings[0].Name != plain && headings[0].Title == "" {
+				headings[0].Title = plain // The number at its end says nothing to people.
+			}
+		}
+		return append(headings, boxHeadings(of)...)
+	}
 	named := make([]expression, len(d.Columns))
 	headings := make([]Heading, len(d.Columns))
 	used := map[string]int{}

@@ -35,7 +35,7 @@ func widthOf(m delivery.Message) string {
 
 // writeSection keeps the cells of tables short, because some programs cut a message after about
 // 100 KB. Tables have attributes where Outlook does not know the styles.
-func writeSection(b *strings.Builder, s delivery.Section) {
+func writeSection(b *strings.Builder, s delivery.Section, addressOf func(*delivery.Picture) string) {
 	const quiet = `<p class="quiet" style="margin:8px 0 0;color:#6b6759;font-size:14px">`
 	text := func(open, text string) {
 		if text != "" {
@@ -68,19 +68,32 @@ func writeSection(b *strings.Builder, s delivery.Section) {
 		}
 		b.WriteString("</div>")
 	}
+	if s.Picture != nil {
+		writePicture(b, s.Picture, addressOf(s.Picture))
+		text(`<p class="quiet" style="margin:0 0 8px;color:#6b6759;font-size:14px">`, s.Picture.Note)
+	}
 	if s.Trend != "" {
-		writeTrend(b, s.Trend)
+		if s.Picture == nil {
+			writeTrend(b, s.Trend)
+		}
 		text(`<p class="quiet" style="margin:0 0 8px;color:#6b6759;font-size:14px">`, s.TrendNote)
 	}
 	if s.Table != nil {
 		if len(s.Table.Rows) > 0 {
-			writeTable(b, s.Table)
+			writeTable(b, s.Table, s.Picture == nil)
 		}
 		text(quiet, s.Table.Rest(len(s.Table.Rows), len(s.Table.Columns)))
 	}
 	text(quiet, s.Note)
 	text(quiet, s.FileNote)
 	b.WriteString("</div>")
+}
+
+// writePicture leaves the colours of the text to the page, because a program that shows no pictures writes the alternative
+// text in their place. The picture has a ground of its own, so it can be read on a dark one too.
+func writePicture(b *strings.Builder, p *delivery.Picture, address string) {
+	fmt.Fprintf(b, `<img class="ink" src="%s" width="%d" height="%d" alt="%s" style="display:block;width:100%%;max-width:%dpx;height:auto;margin:0 0 8px;border:0;border-radius:6px;color:#2b2a26;font-size:14px;line-height:1.4">`,
+		html.EscapeString(address), p.Width, p.Height, html.EscapeString(p.Alt), p.Width)
 }
 
 // headingStyles are for the levels of headings in a text, which are below the title of its card.
@@ -159,14 +172,21 @@ func valueOf(text string, look delivery.Look) string {
 	return `<a class="cell-link" style="color:#6b5200" href="` + html.EscapeString(look.Address) + `">` + html.EscapeString(text) + `</a>`
 }
 
-func writeTable(b *strings.Builder, t *delivery.Table) {
+// writeTable has the bars of a table if there is no picture of them.
+func writeTable(b *strings.Builder, t *delivery.Table, withBars bool) {
+	bars := t.Bars
+	if !withBars {
+		bars = nil
+	}
 	cell := func(name, text string, right bool, look delivery.Look) {
 		b.WriteString("<" + name)
 		if ground := grounds[look.Color]; ground != "" {
 			b.WriteString(` class="` + look.Color + `" bgcolor="` + ground + `"`)
 		}
-		if right {
+		if right && name == "td" {
 			b.WriteString(` align="right" nowrap`)
+		} else if right { // A long heading above short numbers has several lines, if the table would be too wide.
+			b.WriteString(` align="right"`)
 		} else if name == "th" {
 			b.WriteString(` align="left"`)
 		}
@@ -177,7 +197,7 @@ func writeTable(b *strings.Builder, t *delivery.Table) {
 	for _, column := range t.Columns {
 		cell("th", column.Name, column.Right, delivery.Look{})
 	}
-	if len(t.Bars) > 0 {
+	if len(bars) > 0 {
 		b.WriteString(`<td width="120" style="border-top:1px solid #e3decd"></td>`)
 	}
 	b.WriteString("</tr>")
@@ -190,9 +210,9 @@ func writeTable(b *strings.Builder, t *delivery.Table) {
 			}
 			cell("td", text, t.Columns[c].Right, look)
 		}
-		if i < len(t.Bars) {
+		if i < len(bars) {
 			b.WriteString(`<td width="120" valign="middle" style="border-top:1px solid #e3decd">`)
-			if width := int(t.Bars[i]*100 + 0.5); width > 0 {
+			if width := int(bars[i]*100 + 0.5); width > 0 {
 				fmt.Fprintf(b, `<table aria-hidden="true" width="%d%%" cellpadding="0" cellspacing="0"><tr><td bgcolor="#e8c33c" height="10" style="border:0;font-size:1px;line-height:10px">&nbsp;</td></tr></table>`, width)
 			}
 			b.WriteString("</td>")

@@ -9,12 +9,18 @@ export const visitor = { email: "visitor@example.com", password: "also only in t
 
 /* The server checks what is sent, so these types only help to write it. docs/api.md has all of it. */
 interface Visualization {
-  type: "table" | "line" | "area" | "bar" | "pie" | "map" | "cohort";
+  type: "table" | "line" | "area" | "bar" | "pie" | "map" | "cohort" | "funnel" | "gauge" | "boxplot" | "regions";
   x_column: string | null;
   group_column: string | null;
   latitude_column?: string;
   longitude_column?: string;
   size_column?: string;
+  y_min?: number;
+  y_max?: number;
+  number_suffix?: string;
+  number_prefix?: string;
+  goals?: { label: string; value: number }[];
+  ranges?: { from: number; label: string; color: "red" | "orange" | "green" }[];
   stacked: boolean;
   show_legend: boolean;
   show_labels: boolean;
@@ -161,6 +167,69 @@ ORDER BY customers DESC`,
     parameters: [country],
     visualization: { ...table, type: "cohort", series: [{ column: "percent", label: "", color: null }] },
     place: [0, 24, 12, 6],
+  },
+  {
+    name: "How much an order is worth",
+    description: "Half of the orders are in the box of their country",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [{ alias: "customers", column: "country", label: "Country" }],
+      filters: [notCancelled, ofCountry],
+      box: { alias: "orders", column: "total" },
+    },
+    parameters: [country],
+    visualization: { ...table, type: "boxplot", x_column: "Country", number_prefix: "€" },
+    place: [0, 30, 7, 8],
+  },
+  {
+    name: "Orders that arrived",
+    description: "Of those that are 2 to 6 weeks old",
+    sql: `SELECT round(100.0 * count(*) FILTER (WHERE status IN ('delivered', 'returned')) / nullif(count(*), 0), 1) AS arrived
+FROM orders
+JOIN customers ON customers.id = customer_id
+WHERE ordered_at BETWEEN now() - interval '6 weeks' AND now() - interval '2 weeks'
+  AND ({{country}}::text IS NULL OR country = {{country}})`,
+    parameters: [country],
+    visualization: {
+      ...table, type: "gauge", series: [{ column: "arrived", label: "Arrived", color: null }], y_min: 0, y_max: 100, number_suffix: " %", goals: [{ label: "Goal", value: 95 }],
+      ranges: [{ from: 0, label: "Too few", color: "red" }, { from: 70, label: "Fair", color: "orange" }, { from: 90, label: "Good", color: "green" }],
+    },
+    place: [7, 30, 5, 8],
+  },
+  {
+    name: "What becomes of an order",
+    sql: `SELECT step, orders FROM (
+  SELECT count(*) AS ordered,
+    count(*) FILTER (WHERE status <> 'cancelled') AS kept,
+    count(*) FILTER (WHERE status IN ('shipped', 'delivered', 'returned')) AS sent,
+    count(*) FILTER (WHERE status IN ('delivered', 'returned')) AS arrived,
+    count(*) FILTER (WHERE status = 'delivered') AS happy
+  FROM orders JOIN customers ON customers.id = customer_id
+  WHERE {{country}}::text IS NULL OR country = {{country}}
+) AS counts
+CROSS JOIN LATERAL (VALUES (1, 'Ordered', ordered), (2, 'Not cancelled', kept), (3, 'Sent', sent), (4, 'Arrived', arrived), (5, 'Not sent back', happy))
+  AS steps (place, step, orders)
+ORDER BY place`,
+    parameters: [country],
+    visualization: chart("funnel", "step", { orders: "Orders" }),
+    place: [0, 38, 6, 7],
+  },
+  {
+    name: "Revenue by country, as a map",
+    definition: {
+      source: orders,
+      joins: [joinCustomers],
+      columns: [
+        { alias: "customers", column: "country", label: "Country" },
+        { alias: "orders", column: "total", aggregate: "sum", label: "Revenue" },
+      ],
+      filters: [notCancelled, ofCountry],
+      sorts: [{ column: 1, descending: true }],
+    },
+    parameters: [country],
+    visualization: chart("regions", "Country", { Revenue: "" }, { number_prefix: "€" }),
+    place: [6, 38, 6, 7],
   },
   {
     name: "Best sellers",

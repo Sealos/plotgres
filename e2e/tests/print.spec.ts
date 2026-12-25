@@ -33,13 +33,17 @@ const kinds = {
      from generate_series(0, 5) as c, generate_series(0, 5) as l where c + l < 6`,
     { visualization: { type: "cohort", series: [{ column: "percent", label: "" }] } },
   ],
+  funnel: ["select * from (values ('Visited the shop', 2000), ('Filled a basket', 500), ('Paid', 400)) as t (step, people)", chart("funnel", "step", "people")],
+  gauge: ["select 72 as score", { visualization: { type: "gauge", series: [{ column: "score", label: "Score of the week" }], y_min: 0, y_max: 100, ranges: [{ from: 0, label: "Low", color: "red" }, { from: 50, label: "Fine", color: "green" }] } }],
+  boxplot: ["select 'Shop ' || n as shop, n as low, n * 10 as q1, n * 14 as median, n * 20 as q3, n * 30 as high, array[n * 40, n * 41] as outliers, 2 as outlier_count, 300 as value_count from generate_series(1, 4) as n", { visualization: { type: "boxplot", x_column: "shop", series: [] } }],
+  regions: ["select * from (values ('DE', 420), ('France', 310), ('Italy', 280), ('MT', 12)) as t (country, parcels)", chart("regions", "country", "parcels")],
   table: ["select 'Customer ' || lpad(n::text, 4, '0') as customer, 'Street ' || n as street, n * 7 as orders, 'secret ' || n as code from generate_series(1, 300) as n", {
     visualization: { type: "table", columns: [{ column: "code", hidden: true }].map((column) => ({ label: "", width: null, number_style: "auto", decimals: null, number_prefix: "", number_suffix: "", date_style: "auto", colors: [], link: null, ...column })) },
   }],
 } as const;
 
 type Kind = keyof typeof kinds;
-const names: Record<Kind, string> = { kpi: "Revenue so far", figures: "Parcels", line: "Orders by month", bar: "Products", columns: "Depots", area: "Orders and returns", pie: "Countries", scatter: "Size and price", map: "Shops", pivot: "Amounts", cohort: "Who comes back", table: "Customers" };
+const names: Record<Kind, string> = { kpi: "Revenue so far", figures: "Parcels", line: "Orders by month", bar: "Products", columns: "Depots", area: "Orders and returns", pie: "Countries", scatter: "Size and price", map: "Shops", pivot: "Amounts", cohort: "Who comes back", funnel: "Steps to buy", gauge: "How we do", boxplot: "Spread of totals", regions: "Where parcels go", table: "Customers" };
 
 /** A dashboard with a card of every kind, in the places that people give them. */
 async function everyKind(library: Library, changes: object = {}) {
@@ -62,6 +66,10 @@ async function everyKind(library: Library, changes: object = {}) {
     await card("cohort", { x: 6, y: 17, width: 6, height: 6 }),
     await card("pivot", { x: 0, y: 23, width: 12, height: 5 }),
     await card("table", { x: 0, y: 28, width: 12, height: 6 }),
+    await card("funnel", { x: 6, y: 34, width: 6, height: 5 }),
+    await card("gauge", { x: 0, y: 39, width: 4, height: 5 }),
+    await card("boxplot", { x: 4, y: 39, width: 8, height: 5 }),
+    await card("regions", { x: 0, y: 44, width: 12, height: 6 }),
   ], changes);
 }
 
@@ -93,7 +101,7 @@ test.describe("as a viewer", () => {
       expect(text, name).toContain(squeezed(name));
     }
     // Depot G is the last bar. The right side is the first thing that a chart of the screen lost.
-    for (const part of ["Numbers of our shops, for the meeting.", "48,210", "340", "Depot A", "Depot G", "Tables with a long name", "Italy", "New shop in Bari", "Natural Earth", "Average", "Region 5", "Customer 0032"]) {
+    for (const part of ["Numbers of our shops, for the meeting.", "48,210", "340", "Depot A", "Depot G", "Tables with a long name", "Italy", "New shop in Bari", "Natural Earth", "Average", "Region 5", "Customer 0032", "20% of the first step, 80% of the step before", "Fine: 50 to 100", "Half from 40 to 80, whiskers from 4 to 120, 2 outliers, 300 values", "DE: 420 · France: 310 · Italy: 280 · MT: 12"]) {
       expect(text, part).toContain(squeezed(part));
     }
     expect(text).not.toContain("Portugal");
@@ -118,7 +126,7 @@ test.describe("as a viewer", () => {
     await page.goto(`/dashboards/${dashboard.id}`);
     await expect(page.getByRole("application", { name: /3 places/ })).toBeVisible();
     await expect(page.getByRole("img", { name: /line chart/i }).first()).toBeVisible();
-    await expect(page.getByText("Natural Earth")).toBeVisible();
+    await expect(page.getByText("Natural Earth").first()).toBeVisible();
     // It tells the page only that it prints now, and waits for nothing.
     const direct = allText(await savedPdf(page));
     await page.keyboard.press("Escape");
@@ -396,14 +404,14 @@ test.describe("as a viewer", () => {
       }, data);
       return { name: file.suggestedFilename(), ...seen };
     };
-    for (const kind of ["line", "bar", "pie", "scatter", "map", "kpi"] as const) {
+    for (const kind of ["line", "bar", "pie", "scatter", "map", "kpi", "funnel", "gauge", "boxplot", "regions"] as const) {
       const picture = await save(kind);
       expect(picture, kind).toMatchObject({ name: `${names[kind]}.png`, width: 1920 });
       expect(picture.ground, kind).toBeLessThan(80);
       expect(picture.title, kind).toBeGreaterThan(500);
       // The lower part has something too, so nothing is cut.
       expect(picture.below, kind).toBeGreaterThan(500);
-      if (kind !== "bar" && kind !== "kpi") {
+      if (!["bar", "kpi", "funnel", "gauge", "boxplot"].includes(kind)) {
         expect(picture.height, kind).toBeGreaterThan(900);
       }
     }

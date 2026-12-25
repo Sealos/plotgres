@@ -522,3 +522,33 @@ func TestPlacesKeepTheirLinksAndColours(t *testing.T) {
 		t.Errorf("the line, which is too long for a link, has %+v", look)
 	}
 }
+
+func TestGaugesFunnelsAndBoxes(t *testing.T) {
+	x, target, goal := "step", "target", 80.0
+	numbers := []query.Column{{Name: "score", Type: "integer"}, {Name: "target", Type: "integer"}}
+	gauge := questions.Visualization{Type: questions.Gauge, NumberSuffix: " %", Series: []questions.Series{{Column: "score", Label: "Score"}}}
+	for name, test := range map[string]struct {
+		goals []questions.Goal
+		want  string
+	}{
+		"no goal":            {nil, ""},
+		"a fixed goal":       {[]questions.Goal{{Value: &goal}}, "Goal: 80 %"},
+		"a goal of a column": {[]questions.Goal{{Column: &target}}, "target: 90 %"},
+	} {
+		gauge.Goals = test.goals
+		got := sectionOf(t, gauge, numbers, []string{"72", "90"})
+		if want := []delivery.Figure{{Name: "Score", Value: "72 %", Detail: test.want}}; !reflect.DeepEqual(got.Figures, want) {
+			t.Errorf("%s: %+v", name, got.Figures)
+		}
+	}
+	funnel := questions.Visualization{Type: questions.Funnel, XColumn: &x, Series: []questions.Series{{Column: "people"}}}
+	got := sectionOf(t, funnel, []query.Column{{Name: "step", Type: "text"}, {Name: "people", Type: "bigint"}}, []string{"Paid", "50"}, []string{"Visited", "200"})
+	if got.Table == nil || len(got.Table.Bars) != 2 || got.Table.Rows[0][0] != "Paid" {
+		t.Errorf("a funnel, in the order of its rows: %+v", got.Table)
+	}
+	box := questions.Visualization{Type: questions.Boxplot, Series: []questions.Series{}}
+	got = sectionOf(t, box, []query.Column{{Name: "median", Type: "double precision"}, {Name: "outliers", Type: "double precision[]"}}, []string{"5", "{1,2}"})
+	if got.Table == nil || len(got.Table.Rows[0]) != 1 || got.Table.HiddenColumns != 1 {
+		t.Errorf("a box: %+v", got)
+	}
+}

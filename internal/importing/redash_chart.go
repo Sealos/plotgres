@@ -23,6 +23,10 @@ func (v rdVisualization) convert(q *foundQuestion) {
 		v.convertCounter(q)
 	case "PIVOT":
 		v.convertPivot(q)
+	case "CHOROPLETH":
+		v.convertRegions(q)
+	case "FUNNEL":
+		v.convertFunnel(q)
 	case "MAP":
 		v.convertMap(q)
 	default:
@@ -35,6 +39,9 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 	kinds := map[string]questions.ChartType{"line": questions.Line, "column": questions.Bar, "area": questions.Area, "pie": questions.Pie, "scatter": questions.Scatter, "bubble": questions.Scatter}
 	name := o.text("globalSeriesType")
 	kind, ok := kinds[name]
+	if name == "box" {
+		kind, ok = questions.Boxplot, true
+	}
 	if !ok {
 		q.asTable(fmt.Sprintf("Plotgres has no chart of the kind %q. It is a table here.", cut(name, 40)), chooseChart)
 		return
@@ -55,6 +62,12 @@ func (v rdVisualization) convertAxes(q *foundQuestion) {
 	}
 	if x == "" || len(values) == 0 {
 		q.asTable("It is not known which columns the chart shows. It is a table here.", chooseChart)
+		return
+	}
+	if kind == questions.Boxplot {
+		if q.boxes(x, values[0]); group != "" || len(values) > 1 {
+			q.aboutBoxes("Its boxes are of several numbers, or are split twice. Plotgres shows one number, split by one column.")
+		}
 		return
 	}
 	series := o.under("seriesOptions")
@@ -201,6 +214,39 @@ func (v rdVisualization) convertTable(q *foundQuestion) {
 		q.addColumn(next)
 	}
 	q.noteRenamed(names, "")
+}
+
+func (v rdVisualization) convertRegions(q *foundQuestion) {
+	o := v.Options
+	place, value := cmp.Or(o.text("countryCodeColumn"), o.text("keyColumn")), o.text("valueColumn") // The first is the older name, and counts more.
+	if place == "" || value == "" {
+		q.asTable("It is not known which columns the map shows. It is a table here.", chooseChart)
+		return
+	}
+	if kind := o.text("mapType"); kind != "" && kind != "countries" {
+		q.asTable(noRegions, chooseChart)
+		return
+	}
+	q.regions(place, value)
+}
+
+func (v rdVisualization) convertFunnel(q *foundQuestion) {
+	o := v.Options
+	step, value, sort := o.under("stepCol").text("colName"), o.under("valueCol").text("colName"), o.under("sortKeyCol")
+	if step == "" || value == "" {
+		q.asTable("It is not known which columns the funnel shows. It is a table here.", chooseChart)
+		return
+	}
+	c := chart(questions.Funnel)
+	c.XColumn, c.Series = &step, []questions.Series{{Column: value}}
+	q.Visualization = c
+	sorts := true
+	o.into("autoSort", &sorts)
+	if sorts {
+		q.approximate("Redash sorts the steps of its funnel by their numbers. Plotgres shows them in the order of the rows.", "If they are not in the right order, sort the steps in the SQL.")
+	} else if sort.text("colName") != "" || sort.flag("reverse") {
+		q.approximate("Redash sorts the steps of its funnel by a column. Plotgres shows them in the order of the rows.", "Sort the steps in the SQL.")
+	}
 }
 
 func (v rdVisualization) convertMap(q *foundQuestion) {

@@ -1,0 +1,146 @@
+.gauge {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  height: 100%;
+  overflow: auto;
+  text-align: center;
+  container-type: size;
+}
+
+/* A half circle, as large as its card leaves room for below. */
+.dial {
+  position: relative;
+  width: min(100cqi, 22rem, max(6.5rem, 190cqb - 11rem));
+}
+
+.dial svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.value,
+.none {
+  position: absolute;
+  right: 0;
+  bottom: 1.125rem;
+  left: 0;
+  font-size: clamp(0.875rem, 6cqi, 1.75rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.none {
+  color: var(--color-text-muted);
+}
+
+.ends {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  max-width: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Each end stands below its end of the ring. */
+.ends > span {
+  min-width: 19%;
+}
+
+.label {
+  max-width: 100%;
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.now {
+  max-width: 100%;
+  font-size: var(--text-label);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ranges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px var(--space-3);
+  margin: 0;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  list-style: none;
+}
+
+.ranges li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.ranges li[data-current] {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.key {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 2px;
+}
+
+/* The range of the number is still named above. */
+@container (height < 13rem) {
+  .ranges {
+    display: none;
+  }
+}
+
+.part {
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.part:hover {
+  background: var(--color-hover);
+}
+
+/* On paper, everything is there. Units of containers do not work in every browser when it prints. */
+[data-paper] .gauge {
+  height: auto;
+  overflow: visible;
+  container-type: normal;
+}
+
+[data-paper] .dial {
+  width: 100%;
+  max-width: 220px;
+}
+
+[data-paper] .value,
+[data-paper] .none {
+  bottom: 18px;
+  font-size: 18px;
+}
+
+[data-paper] .ranges {
+  display: flex;
+}
+
+[data-paper] .key {
+  width: 10px;
+  height: 10px;
+}

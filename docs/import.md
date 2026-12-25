@@ -79,12 +79,18 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 | Columns of a table: order, hidden ones, headings, formats of numbers and dates, links to other sites | [The same settings](daily-use.md#tables). Dates have the nearest of the forms of Plotgres |
 | Rules for the colours of cells | The same rules, with the nearest of five colours |
 | Shading in a pivot table | **Shade by value** |
+| Funnels, gauges and maps of countries | [Funnels](daily-use.md#funnels), [gauges](daily-use.md#gauges) with the same ranges, and [maps of regions](daily-use.md#maps-of-regions) |
+| Progress bars | A gauge from zero to the goal |
+| Box plots | [Box plots](daily-use.md#box-plots). The browser works out the quartiles there, and PostgreSQL does here: the import puts the SQL for it around that of the question. The average is left out |
 | Dashboards | Tabs, cards at their places, headings and texts, and filters with what they act on, also on questions made without SQL |
 | Collections | Folders, up to 4 levels |
 
 **What Plotgres does not have**, and what becomes of it:
 
-- *Funnels, gauges, progress bars, Sankey and waterfall charts, box plots, maps of regions*: a table, or bars.
+- *Sankey and waterfall charts*: a table, or bars.
+- *Maps of states or of regions that somebody added*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
+- *A map whose export does not say which regions it shows*: a map of countries if its column has countries, by its meaning in Metabase or its name, and a table otherwise. The report says so.
+- *The order that somebody gave the steps of a funnel*: the steps are in the order of the rows, so sort them in the SQL.
 - *Maps of heat or of squares*: a map with points.
 - *Trend lines, stacking to 100 %, sizes of the points of a scatter chart, other forms for some of several groups*: the chart without them.
 - *The trend of a number*: a line.
@@ -112,6 +118,8 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 | Several charts of one query | A question for each, with the same SQL |
 | Line, column, area, pie, scatter, counter, pivot table and table | The same kinds. The colours are those of Plotgres |
 | Lines and columns in one chart, and a second axis | The same. In a chart with bars, only lines can have the second axis |
+| Funnels and maps of countries | [Funnels](daily-use.md#funnels) and [maps of regions](daily-use.md#maps-of-regions). Redash can sort the steps itself. Here they are in the order of the rows, and the report says so |
+| Box plots | [Box plots](daily-use.md#box-plots), with SQL for the quartiles around that of the query. Redash takes 0 for a missing number, and works out quartiles in a slightly different way, so the boxes can differ a little |
 | Maps with markers | [Maps](daily-use.md#maps) with the same places and groups. Choose there what people read when they click on one |
 | Columns of a table: order, hidden ones, titles, formats of numbers, links | [The same settings](daily-use.md#tables). Dates are written as Plotgres writes them |
 | Dashboards | Cards at their places, texts, and parameters as filters. A field or a fixed value of one card becomes a filter that acts only on that card |
@@ -121,7 +129,9 @@ Nobody can prove that a query gives the same everywhere. So compare the numbers 
 
 - *A parameter that is a part of the SQL*, such as `ORDER BY {{ column }}` or the name of a table: the query is skipped. Write a question for each case, or `CASE {{column}} WHEN 'total' THEN total END`.
 - *Conditions in the SQL*, such as `{{#name}} … {{/name}}`: the query is skipped. `[[ … ]]` does this here.
-- *Cohorts, funnels, maps of regions, Sankey and sunburst charts, word clouds, box plots, heat maps*: a table.
+- *Cohorts, Sankey and sunburst charts, word clouds, heat maps*: a table.
+- *A box plot whose query also gives the values of a list*: a table, so that the list stays. If the query has another chart, the list comes from that one, and the box plot stays too.
+- *Maps of the states of the USA or of Japan*: a table. Plotgres has only [countries](daily-use.md#maps-of-regions).
 - *Pictures and HTML in cells, and links that show another text than the value of their column*: the value.
 - *Ranges with times, such as the last 24 hours*: a period of whole days.
 - *A date that is always today*: no default. Use a period, or `current_date` in the SQL.

@@ -7,6 +7,7 @@ import { Picker } from "../builder/Picker";
 import { titleOfFilter } from "../dashboards/filters";
 import { formatOf, isTemplate, leadsToDashboard } from "../results/looks";
 import { headingOf, isNumeric, isTemporal, type ResultColumn, type ResultSet } from "../results/resultSet";
+import { ruleColorNames } from "../results/ruleColors";
 import { Button, Icon, IconButton, Select, TextField } from "../ui";
 import { FormatFields, NumberField } from "./FormatFields";
 import styles from "./TablePane.module.css";
@@ -358,13 +359,7 @@ const operators: readonly { value: RuleOperator; label: string; ordered?: boolea
   { value: "is_empty", label: "Is empty" },
 ];
 
-const colors: readonly { value: RuleColor; label: string }[] = [
-  { value: "red", label: "Red" },
-  { value: "orange", label: "Orange" },
-  { value: "green", label: "Green" },
-  { value: "blue", label: "Blue" },
-  { value: "gray", label: "Grey" },
-];
+const colors = Object.entries(ruleColorNames).map(([value, label]) => ({ value: value as RuleColor, label }));
 
 function ColorFields({ rules, type, onChange }: { rules: readonly TableRule[]; type: string; onChange: (rules: readonly TableRule[]) => void }) {
   const isOrdered = isNumeric(type) || isTemporal(type);

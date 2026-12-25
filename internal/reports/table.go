@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Sealos/plotgres/internal/builder"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/query"
 	"github.com/Sealos/plotgres/internal/questions"
@@ -57,6 +58,9 @@ type table struct {
 	// longest is the largest value of a bar chart or a pie, and negative whether one is below zero.
 	longest  float64
 	negative bool
+	// draws is whether a picture is wanted, and plan what it needs. It is nil if there can be none.
+	draws bool
+	plan  *plan
 }
 
 type point struct {
@@ -78,7 +82,7 @@ func (t *table) Columns(_ context.Context, columns []query.Column) error {
 	t.columns = slices.Clone(columns)
 	t.shown = t.question.Visualization.Arrange(namesOf(columns))
 	t.needed = make([]bool, len(columns))
-	for _, s := range t.shown[:min(len(t.shown), maxColumns)] {
+	for _, s := range t.displayed() {
 		t.needed[s.Position] = true
 		if s.Settings != nil {
 			for _, name := range s.Settings.Link.Columns() {
@@ -91,7 +95,20 @@ func (t *table) Columns(_ context.Context, columns []query.Column) error {
 	if t.timeline = timeline.Column(t.question.Visualization, columns); t.timeline >= 0 {
 		t.dates = timeline.Follow(t.run.Now, columns[t.timeline])
 	}
+	if t.draws {
+		t.plan = t.planOf()
+	}
 	return nil
+}
+
+// displayed are the columns of the table in a message. Below a box plot, it leaves out the list with up to 100 outliers of each group, which nobody
+// reads: the picture has them, and the table how many there are. A file has the list.
+func (t *table) displayed() []questions.Shown {
+	shown := t.shown
+	if t.question.Visualization.Type == questions.Boxplot {
+		shown = slices.DeleteFunc(slices.Clone(shown), func(s questions.Shown) bool { return t.columns[s.Position].Name == builder.BoxOutliers })
+	}
+	return shown[:min(len(shown), maxColumns)]
 }
 
 func namesOf(columns []query.Column) []string {
@@ -107,6 +124,9 @@ func (t *table) Row(_ context.Context, values [][]byte) error {
 	t.count++
 	t.keep(values)
 	t.follow(values)
+	if t.plan != nil && !t.plan.add(t.columns, values) {
+		t.plan = nil
+	}
 	if series, at := t.trendOf(); series >= 0 && t.count <= maxPoints {
 		t.addPoint(values[at], values[series], t.columns[at].Type)
 	}
@@ -319,6 +339,16 @@ func (t *table) goals() string {
 	return strings.Join(texts, " ")
 }
 
+// goalOfFigure is that of a gauge, whose goal can be in the same row.
+func (t *table) goalOfFigure(row []*string) string {
+	for _, g := range t.question.Visualization.Goals {
+		if at := t.numbersOf(g.Column); at >= 0 && row[at] != nil {
+			return cmp.Or(g.Label, oneLine([]byte(t.columns[at].Heading()))) + ": " + styleOfAxis(t.question.Visualization, false).write(*row[at])
+		}
+	}
+	return strings.TrimSuffix(t.goals(), ".")
+}
+
 func (t *table) isDrawn(column int) bool {
 	return t.isSeries(column) || column == t.indexOf(t.question.Visualization.CompareColumn)
 }
@@ -387,8 +417,8 @@ func (t *table) content(summary query.Summary) delivery.Section {
 			t.rows = append(t.last, t.next...)
 		}
 	}
-	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: max(0, len(t.shown)-maxColumns), LatestLast: latestLast, Later: int64(later)}
-	shown := t.shown[:min(len(t.shown), maxColumns)]
+	s.Table = &delivery.Table{Rows: [][]string{}, Total: summary.Rows, AtLeast: summary.Truncation != query.Complete, HiddenColumns: len(t.shown) - len(t.displayed()), LatestLast: latestLast, Later: int64(later)}
+	shown := t.displayed()
 	write := make([]func(string) string, len(shown))
 	for i, c := range shown {
 		column := t.columns[c.Position]
@@ -525,6 +555,9 @@ func (t *table) figures() []delivery.Figure {
 		}
 		if before >= 0 {
 			f.Detail = delivery.Shorten(style.compare(first[column], first[before], oneLine([]byte(t.columns[before].Heading()))), 2*maxCell)
+		}
+		if v.Type.Kind().Ranges { // It has no table for the goal of a column.
+			f.Detail = delivery.Shorten(t.goalOfFigure(first), 2*maxCell)
 		}
 		return []delivery.Figure{f}
 	}

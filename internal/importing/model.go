@@ -124,6 +124,8 @@ type foundQuestion struct {
 	// Parameters can have a list from another question. Its QuestionID is then the one there.
 	Parameters    []parameters.Parameter
 	Visualization questions.Visualization
+	// boxNotes are for the report if it stays a box plot.
+	boxNotes []string
 }
 
 func (q *foundQuestion) parameter(name string) (parameters.Parameter, bool) {

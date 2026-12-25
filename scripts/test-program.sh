@@ -43,7 +43,7 @@ printf '%s\n' "$name/LICENSE" "$name/README.txt" "$name/THIRD-PARTY-LICENSES.txt
 tar -xzf "$archive" -C "$work"
 cmp LICENSE "$work/$name/LICENSE" || fail "the archive has another licence"
 # One of each source, and the notice of a module, which its licence wants to be passed on.
-for title in 'Go 1' 'github.com/jackc/pgx/v5 v' 'CoreOS Project' 'react 1' 'Apache ECharts'; do
+for title in 'Go 1' 'github.com/jackc/pgx/v5 v' 'CoreOS Project' 'Go fonts' 'react 1' 'Apache ECharts'; do
 	grep -q "^$title" "$work/$name/THIRD-PARTY-LICENSES.txt" || fail "the licences do not have $title"
 done
 # The user of the container is not the one of this computer.

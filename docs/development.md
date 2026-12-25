@@ -92,6 +92,7 @@ Variables, for example `make dev PLOTGRES_DEV_PORT=9000`:
 | `internal/results` | Schedules of questions, and their stored results |
 | `internal/alerts` | Alerts on the results of questions: conditions, checks and their messages |
 | `internal/reports` | Scheduled reports of dashboards: what they have, and their messages |
+| `internal/pictures` | Draws charts as PNG for emails. `internal/reports` decides what they show |
 | `internal/recipients` | To whom alerts and reports go |
 | `internal/themes` | The colour themes that people made, and which one they use |
 | `internal/tokens` | Access tokens: who makes them, the settings, the limits, and whose request it is |
@@ -250,6 +251,8 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 5. Say which rows of the result each part stands for, as `partAt` and `part` do in `web/src/charts/model.ts`, and hand it to the `PartContext` when somebody presses it, also with the keyboard. See [going deeper](#going-deeper-with-a-click).
 6. Write what only this kind has: an entry in `prepare` in `web/src/charts/model.ts`, which the compiler asks for, and how it is drawn, in `options.ts` for a canvas or as a component beside `Pivot.tsx`.
 
+Line, area, bar and pie charts, funnels, gauges, box plots and maps of regions are also drawn for [emails](adr/0058-pictures-in-emails.md), in `internal/pictures`. `chart.go` and `kinds.go` in `internal/reports` decide what they show. The server finds countries by `web/src/charts/countryNames.json`: run `node scripts/country-names.ts` after a change of `countries.json` or `countries.ts`. If you change which series, order, colours or sums they show, change both, and add an example to `web/src/charts/pictureCases.json`, which the tests of both read. `PICTURES_DIR=/tmp/pictures go test ./internal/pictures ./internal/reports` saves pictures and an email, to look at them. A new kind has no picture until you add it to `forms` there.
+
 `go test ./internal/publicapi -update` writes the new OpenAPI description. If a kind needs a property that no other one has, add it to both descriptions and do not ask for its name elsewhere.
 
 ## Going deeper with a click
@@ -260,6 +263,7 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - `PartContext` has what a press does. Where nobody provides it, a chart does nothing. So a new place that shows charts has to decide it.
 - `internal/builder/behind.go` finds the rows with the same expression that makes the groups. If a column can form groups in a new way, add it there. `checkEveryPart` in `behind_integration_test.go` compares the rows behind every group with a list of all rows, for every type: add a new type to its table.
 - `compare.go` splits a change between two periods. What adds up is decided by `addsUp`. `compareAll` in `compare_integration_test.go` calculates each answer again from the rows behind both periods: use it for every new case. In the web app, `deeper/changes.ts` reads the answer. [ADR 50](adr/0050-what-changed-between-two-periods.md) has the reasons.
+- A question about how values spread is `internal/builder/box.go`. `TestRandomBoxes` compares its SQL with boxes that Go works out. Its columns are the groups, so `behind.go` and `steps.go` need to know nothing else of it.
 - Cohorts have no parts: `prepareCohorts` in `web/src/charts/cohorts.ts` gives none, and the server refuses `behind` and `compare` for them. [ADR 51](adr/0051-cohorts.md) says why.
 - `steps.go` has only ordinary filters. `needOf` returns false where none says exactly the same as the group.
 - `internal/dashboards/clicks.go` decides who may choose a target, who hears of it, and what visitors get. If a click learns something new, visitors do not get it until `clickForVisitor` says so. `TestClicksOfVisitors` and `TestClicksInOtherSites` have the attempts to get more.
@@ -303,7 +307,8 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - A value that could not be converted stays as PostGIS writes it. The web app reads from its first bytes whether the reference system is missing.
 - `prepareMap` in `web/src/charts/mapModel.ts` decides what is drawn, and needs no browser. `MapCanvas.tsx` draws it with Leaflet, and is loaded only then.
 - Never give Leaflet a string from a result: it takes it for HTML. Give it an element with `textContent`.
-- `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth.
+- `scripts/map-outlines.ts` makes the coastlines and borders from two files of Natural Earth. `scripts/map-countries.ts` makes the shapes of the countries from another one, and says where to get it.
+- A map of regions is a map whose places are countries: `prepareRegions` in `web/src/charts/regionModel.ts` makes the same `MapChart`, with what is below it. `web/src/charts/countries.ts` finds a country by a text. Add a name that people use to `otherNames` there. All of this is loaded only for such a map, so `prepareChart` gets it as an argument, and says `loading` without it.
 - The tests with PostGIS begin with `testdb.NeedPostGIS(t)`, which skips them where PostgreSQL does not have it, as in `make db-up`. CI has it, and sets `PLOTGRES_TEST_NEEDS_POSTGIS`, with which they fail instead. To run them, start a server from [compose.test.yaml](../compose.test.yaml), such as `docker compose --file compose.test.yaml up --detach --wait tested-18`, and set `PLOTGRES_TEST_DATABASE_URL` to it. Its port is 25432. The image exists only for amd64, so it is slow on other machines.
 
 ## Paper and pictures

@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { isAborted } from "../api/errors";
 import { describeError } from "../api/failures";
 import { usePageNavigate } from "../app/late";
+import { resultNames } from "../builder/definition";
 import type { ChartPart, ScreenPoint } from "../charts/part";
 import { newQuestionPath } from "../connections/access";
 import { nextDraftName, withoutLists } from "../questions/draft";
@@ -59,7 +60,7 @@ function Steps({ chosen: { part, at, load, rowsOnly = false }, onClose }: { chos
       if (asked?.definition.cohort !== undefined) {
         throw new Unclear("This question shows who comes back. There are no next steps for that yet.");
       }
-      if (asked?.definition.columns.length !== part.result.columns.length) {
+      if (asked === undefined || resultNames(asked.definition).length !== part.result.columns.length) {
         throw new Unclear("The question changed since this answer. Refresh it and try again.");
       }
       const isSummary = isSummarized(asked.definition);

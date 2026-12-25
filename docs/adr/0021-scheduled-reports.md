@@ -1,6 +1,6 @@
 # 21. Scheduled reports of dashboards
 
-Status: accepted
+Status: accepted. [58](0058-pictures-in-emails.md) added pictures of charts to emails.
 
 ## Context
 
@@ -56,13 +56,13 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 
 **How an email looks**
 
-- Styles are beside each element, tables have attributes for Outlook, and there are no scripts, no pictures and nothing from the web. The ground has a colour too, so the light version is complete by itself.
+- Styles are beside each element, tables have attributes for Outlook, and there are no scripts and nothing from the web. Pictures are in the message. The ground has a colour too, so the light version is complete by itself.
 - A short style sheet has the dark colours, for programs that know `prefers-color-scheme`. Others show the light version or invert it.
 - The plain text has the same content, with aligned tables.
 
-**Charts are not pictures**
+**Charts can be read without pictures**
 
-- **There is no headless browser**, which would add several hundred megabytes to an image of about 20, and a large target.
+- **There is no headless browser**, which would add several hundred megabytes to an image of about 20, and a large target. Plotgres [draws most kinds of charts itself](0058-pictures-in-emails.md) for emails. The following is for the other channels and the plain text, and for charts without a picture.
 - Bars and slices with one series have a bar beside each row, made of table cells. A line with one series is drawn with up to 30 columns, also of table cells, and as block characters such as ▁▃▂█ in plain text and in Slack. Beside it are its first, last, lowest and highest value. Both need no picture, work with blocked images, and say most of what such a chart says at a glance.
 - Charts with several series, scatter plots and pivot tables are tables of the rows of the result. The link shows the chart.
 - **A report never shows another number than the app.** The points of a line are in the order of its axis and not in that of the result, the slices of a pie begin with the largest, and values have the format of the chart. The server does this again in Go, so `web/src/charts/reportCases.json` has cases that the tests of both sides check. Two things differ, and neither is another number: the language is always English, and dates are written as 2026-01-31, or as “Jan 2026” where the builder cut them to a period.
@@ -80,7 +80,7 @@ People want the numbers of a dashboard in their inbox or in a channel, without o
 
 ## Alternatives
 
-- **Pictures drawn by the server**, with a library for charts in Go. It would draw every chart a second time, never quite as in the app, with fonts to ship. Many programs block pictures at first, and people who cannot see need the numbers anyway. It can be added as another part of a section.
+- **Only pictures drawn by the server.** Many programs block pictures at first, and people who cannot see need the numbers anyway. So they came [later](0058-pictures-in-emails.md), beside the numbers.
 - **Pictures drawn in the browser of the owner** when the report is saved are old when it is sent.
 - **A PDF file** has the same cost, and nobody can calculate with it.
 - **Only a link** needs no storage. But most recipients cannot open it, and then the feature is a reminder.

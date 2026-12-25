@@ -140,6 +140,11 @@ test("somebody tries it, comes back, and starts again", async ({ page }) => {
 
   await test.step("see what happened, and who comes back", async () => {
     await expect(page.getByRole("region", { name: "Orders per day" }).getByRole("toolbar", { name: "Events" }).getByRole("button", { name: /New packaging/ })).toBeVisible();
+    const shown = (name: string) => page.getByRole("region", { name, exact: true });
+    await expect(shown("How much an order is worth").getByRole("listitem").filter({ hasText: /^Germany.*Median €/ })).toBeVisible();
+    await expect(shown("Orders that arrived").getByText(/^(Too few|Fair|Good): /).first()).toBeVisible();
+    await expect(shown("What becomes of an order").getByRole("listitem").filter({ hasText: /^Arrived.* of the step before$/ })).toBeVisible();
+    await expect(shown("Revenue by country, as a map").getByRole("application", { name: /places/ })).toBeVisible();
     const cohorts = page.getByRole("region", { name: "Who orders again", exact: true }).getByRole("table");
     await expect(cohorts.getByRole("rowheader", { name: "Average" })).toBeVisible();
   });
@@ -418,8 +423,8 @@ test("what an older version of the server stored is migrated", async ({ page }) 
     ALTER SCHEMA plotgres RENAME TO newer;
     ${migrations.slice(0, -1).map((name) => readFileSync(join(folder, name), "utf8")).join("\n")}
     -- What only the last migration allows cannot be in the tables before it.
-    DELETE FROM newer.cards WHERE question_id IN (SELECT question_id FROM newer.visualizations WHERE type = 'map');
-    DELETE FROM newer.questions WHERE id IN (SELECT question_id FROM newer.visualizations WHERE type = 'map');
+    DELETE FROM newer.cards WHERE question_id IN (SELECT question_id FROM newer.visualizations WHERE type IN ('funnel', 'gauge', 'boxplot', 'regions'));
+    DELETE FROM newer.questions WHERE id IN (SELECT question_id FROM newer.visualizations WHERE type IN ('funnel', 'gauge', 'boxplot', 'regions'));
     SET LOCAL session_replication_role = replica; -- Foreign keys do not matter meanwhile.
     DO $copy$
     DECLARE

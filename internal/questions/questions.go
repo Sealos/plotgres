@@ -280,6 +280,7 @@ func queueFind(batch *pgx.Batch, which reach, withSQL bool, ids ...string) map[s
 		return err
 	})
 	queueFindGoals(batch, ids, add)
+	queueFindRanges(batch, ids, add)
 	queueFindColumns(batch, ids, add)
 	batch.Queue(`
 		SELECT q.id, c.id, c.name, c.time_zone, q.name, q.description, q.kind, CASE WHEN $2 AND q.id = ANY ($1::uuid[]) THEN q.sql END, CASE WHEN `+mayRelax+` THEN q.sql END, q.version, u.id, u.name, `+library.FolderOf("q")+`, o.id, o.name, `+library.TagsOf(library.Question, "q.id")+`, q.created_at, q.updated_at,
@@ -299,7 +300,7 @@ func queueFind(batch *pgx.Batch, which reach, withSQL bool, ids ...string) map[s
 		_, err := pgx.ForEachRow(rows, append([]any{&q.ID, &q.Connection.ID, &q.Connection.Name, &q.TimeZone, &q.Name, &q.Description, &q.Kind, &q.SQL, &optional,
 			&q.Version, &q.CreatedBy.ID, &q.CreatedBy.Name, &q.FolderID, &q.Owner.ID, &q.Owner.Name, &q.Tags, &q.CreatedAt, &q.UpdatedAt, &q.Scheduled, &q.Archived, &editorID, &editorName, &q.UpdatedWithToken}, q.Visualization.fields()...), func() error {
 			q.Parameters = []parameters.Parameter{}
-			q.Visualization.Series, q.Visualization.Goals, q.Visualization.Columns = []Series{}, []Goal{}, []Column{}
+			q.Visualization.Series, q.Visualization.Goals, q.Visualization.Ranges, q.Visualization.Columns = []Series{}, []Goal{}, []Range{}, []Column{}
 			q.UpdatedBy = NamedOrNil(editorID, editorName)
 			for _, add := range parts[q.ID] {
 				add(&q)

@@ -70,7 +70,11 @@ function layersOf({ shapes, size = 0.2 }: MapPlace, renderer: L.Renderer, isSize
 
 function boundsOf(places: readonly MapPlace[]): L.LatLngBounds {
   const bounds = L.latLngBounds([]);
-  for (const { shapes: { points, lines, areas } } of places) {
+  for (const { shapes: { points, lines, areas }, main } of places) {
+    if (main !== undefined) {
+      main.forEach((position) => { bounds.extend(position); });
+      continue;
+    }
     for (const position of points) {
       bounds.extend(position);
     }
@@ -109,6 +113,8 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
   const shown = use(ShownContext);
   const handler = use(PartContext);
   const [tiles, setTiles] = useState<Tiles | null>();
+  const { base } = chart;
+  const hasBase = base !== undefined;
   const visible = useMemo(() => chart.places.filter(({ group }) => !hidden.has(group.key)), [chart, hidden]);
   /** What the details go through: all places, or those under the pointer. */
   const [chosen, setChosen] = useState<{ among: readonly MapPlace[]; place: MapPlace }>();
@@ -202,14 +208,14 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
 
   useEffect(() => {
     let isGone = false;
-    void loadBackground().then((found) => {
+    void (hasBase ? Promise.resolve(null) : loadBackground()).then((found) => {
       if (!isGone) {
         setTiles(found);
         shown?.keep({ tiles: found });
       }
     });
     return () => { isGone = true; };
-  }, [loadBackground, shown]);
+  }, [loadBackground, hasBase, shown]);
 
   // What is below the places.
   useEffect(() => {
@@ -226,7 +232,7 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
     done();
     let layer: L.LayerGroup | undefined;
     let isGone = false;
-    void loadOutlines().then((outlines) => {
+    void (base === undefined ? loadOutlines() : Promise.resolve(base)).then((outlines) => {
       if (isGone) {
         return;
       }
@@ -241,7 +247,7 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
       isGone = true;
       layer?.remove();
     };
-  }, [tiles, colors]);
+  }, [tiles, base, colors]);
 
   // The places.
   useEffect(() => {
@@ -305,7 +311,8 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
         if (layer instanceof L.CircleMarker) {
           layer.setStyle({ color: isChosen ? text : surface, weight: isChosen ? 3 : drawn.current.length > 1000 ? 0.5 : 1, fillColor: color, fillOpacity: 0.85 });
         } else if (layer instanceof L.Polygon) {
-          layer.setStyle({ color: isChosen ? text : color, weight: isChosen ? 3 : 1.5, fillColor: color, fillOpacity: 0.7 });
+          // Neighbours of the same colour need a line between them, and nothing below them matters.
+          layer.setStyle({ color: isChosen ? text : hasBase ? surface : color, weight: isChosen ? 3 : hasBase ? 1 : 1.5, fillColor: color, fillOpacity: hasBase ? 1 : 0.7 });
         } else {
           layer.setStyle({ color: isChosen ? text : color, opacity: 0.9 });
         }
@@ -315,7 +322,7 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
       }
     }
     done();
-  }, [chart, visible, isSized, selected, colors]);
+  }, [chart, visible, isSized, selected, colors, hasBase]);
 
   // New data leaves the map where a person moved it, unless nothing of it would be seen.
   useEffect(() => {

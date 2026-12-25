@@ -442,7 +442,7 @@ To allow no stored results at all, turn them off in each connection, under **Acc
 
 ## Maps
 
-[Maps](daily-use.md#maps) have the coastlines and borders of the world, which come with Plotgres. Nothing is loaded from anybody else. For streets and names, enter a server for the pictures of a map, which are called tiles:
+[Maps](daily-use.md#maps) have the coastlines and borders of the world, which come with Plotgres. Nothing is loaded from anybody else. A [map of regions](daily-use.md#maps-of-regions) always has only the countries. On other maps, for streets and names, enter a server for the pictures of a map, which are called tiles:
 
 ```sh
 PLOTGRES_MAP_TILES_URL=https://tiles.example.com/{z}/{x}/{y}.png

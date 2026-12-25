@@ -2,6 +2,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from "re
 import { Link, Route, Routes, useNavigate, useSearchParams } from "react-router";
 
 import { Chart } from "../charts/Chart";
+import { boxColumns } from "../charts/kinds";
 import type { ChartSpec } from "../charts/model";
 import { resultFromColumns, type ResultSet } from "../results/resultSet";
 import { type ConnectionTest, type ConnectionValues, newConnection } from "../connections/connection";
@@ -357,6 +358,25 @@ const totals = resultFromColumns(
   [["1284310.55"], ["1190200.10"], ["123456789012345678901234567890.12"]],
 );
 
+const funnel = resultFromColumns(
+  [{ name: "step", type: "text" }, { name: "visitors", type: "bigint" }],
+  [["Visited the shop", "Looked at a product", "Put something into the basket", "Began to pay", "Paid"], ["48210", "31904", "9120", "4388", "3975"]],
+);
+const score = resultFromColumns([{ name: "score", type: "numeric" }, { name: "target", type: "numeric" }], [["72"], ["85"]]);
+const boxes = resultFromColumns(
+  ["shop", ...boxColumns].map((name) => ({ name, type: name === "shop" ? "text" : name === "outliers" ? "double precision[]" : "double precision", ...(name === "median" ? { title: "Median of total" } : {}) })),
+  [
+    ["Amsterdam", "Berlin", "Rome", "A shop with a name that needs several lines on a small card"],
+    ["4", "11.5", "0", "20"], ["22", "30.25", "18", "35"], ["35.5", "44", "31.299999999999997", "42"], ["58", "61", "49", "50"], ["104", "99", "88", "70"],
+    ["{118,121.5,140,163}", "{}", "{99,104,131}", "{4,190}"], ["4", "0", "3", "2"], ["1204", "980", "1533", "77"],
+  ],
+);
+const countryRows = resultFromColumns(
+  [{ name: "country", type: "text" }, { name: "orders", type: "integer" }],
+  [["DE", "France", "ITA", "Spain", "NL", "Austria", "Malta", "Norway", "Poland", "Atlantis"], ["420", "310", "280", "190", "160", "90", "12", "70", null, "5"]],
+);
+const scoreRanges = [{ from: 0, label: "Too low", color: "red" }, { from: 50, label: "Fair", color: "orange" }, { from: 80, label: "Good", color: "green" }] as const;
+
 function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[] {
   const year = daily(180);
   return [
@@ -385,6 +405,11 @@ function chartExamples(): { title: string; result: ResultSet; spec: ChartSpec }[
     { title: "KPI card with many digits", result: totals, spec: { type: "kpi", x: "", series: [{ column: "large" }] } },
     { title: "Pivot table", result: monthlyOrders(8), spec: { type: "pivot", x: "month", group: "channel", series: revenue, format: { dates: "month", decimals: 0 } } },
     { title: "Pivot table, truncated", result: monthlyOrders(90, true), spec: { type: "pivot", x: "channel", group: "month", series: revenue } },
+    { title: "Funnel", result: funnel, spec: { type: "funnel", x: "step", series: [{ column: "visitors" }] } },
+    { title: "Gauge", result: score, spec: { type: "gauge", x: "", series: [{ column: "score", label: "Score of the week" }], yMin: 0, yMax: 100, ranges: scoreRanges, goals: [{ column: "target" }], format: { suffix: " %" } } },
+    { title: "Gauge without ranges", result: score, spec: { type: "gauge", x: "", series: [{ column: "score" }] } },
+    { title: "Box plot", result: boxes, spec: { type: "boxplot", x: "shop", series: [], format: { prefix: "€" } } },
+    { title: "Map of regions", result: countryRows, spec: { type: "regions", x: "country", series: [{ column: "orders" }] } },
     { title: "One row", result: daily(1), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 points, truncated", result: daily(50_000, true), spec: { type: "line", x: "day", series: channels } },
     { title: "50,000 dots", result: points(50_000), spec: { type: "scatter", x: "weight", series: [{ column: "price" }] } },

@@ -23,7 +23,7 @@ test.describe("as an editor", () => {
     const question = await library.question(await library.connection({ default_access: "sql" }), stores, { name: unique("Stores") });
     await page.goto(`/questions/${question.id}`);
     await page.getByRole("tab", { name: "Chart" }).click();
-    await expect(settings(page).getByRole("radio", { name: "Map" })).toBeChecked();
+    await expect(settings(page).getByRole("radio", { name: "Map", exact: true })).toBeChecked();
     await expect(settings(page).getByLabel("Latitude", { exact: true })).toHaveValue("lat");
     await expect(map(page)).toBeVisible();
     await expect(page.getByText("1 row has no place.")).toBeVisible();

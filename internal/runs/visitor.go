@@ -302,7 +302,7 @@ func drawnColumns(v questions.Visualization, columns []query.Column) (positions 
 	}
 	kind := v.Type.Kind()
 	hasPlaces := v.XColumn != nil || kind.Located && v.LatitudeColumn != nil && v.LongitudeColumn != nil
-	if kind.Places && !hasPlaces || len(v.Series) == 0 && !kind.Located {
+	if kind.Places && !kind.Whole && !hasPlaces || len(v.Series) == 0 && !kind.Located && len(kind.Reads) == 0 {
 		return nil, false
 	}
 	for _, column := range []*string{v.XColumn, v.GroupColumn} {

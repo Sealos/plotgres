@@ -38,7 +38,9 @@ type Service struct {
 
 	// places bounds the previews that this instance makes at the same time.
 	places chan struct{}
-	mu     sync.Mutex
+	// drawings has a place for the one picture that is drawn at a time.
+	drawings chan struct{}
+	mu       sync.Mutex
 	// waiting are the people who have asked for a preview that is not ready.
 	waiting map[string]bool
 }
@@ -47,7 +49,7 @@ type Service struct {
 func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keys *secret.Keyring, outbox *delivery.Outbox, runner *runs.Service, calendars *calendar.Source,
 	publicOrigin string, perUser int) *Service {
 	s := &Service{db: db, logger: logger, recheck: recheck, keys: keys, outbox: outbox, runner: runner, calendars: calendars, publicOrigin: publicOrigin, perUser: perUser,
-		places: make(chan struct{}, maxPreviews), waiting: map[string]bool{}}
+		places: make(chan struct{}, maxPreviews), drawings: make(chan struct{}, 1), waiting: map[string]bool{}}
 	outbox.Compose(delivery.Report, s.compose)
 	outbox.WhenFinished(delivery.Report, forgetSent)
 	return s

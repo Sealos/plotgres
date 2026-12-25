@@ -64,6 +64,8 @@ type Visualization struct {
 	Series       []Series `json:"series"`
 	// Goals are lines across the chart.
 	Goals []Goal `json:"goals"`
+	// Ranges divide a gauge between YMin and YMax. Without YMin or YMax, the number decides about that end.
+	Ranges []Range `json:"ranges"`
 	// These are for the second axis, which is there if a series uses it.
 	RightTitle        string `json:"right_title"`
 	RightNumberStyle  string `json:"right_number_style"`
@@ -103,9 +105,7 @@ func (v Visualization) Drawn() Visualization {
 	if most > 0 {
 		v.Series = v.Series[:min(most, len(v.Series))]
 	}
-	if !kind.Axes {
-		v.Goals = []Goal{}
-	}
+	v.Goals = v.Goals[:min(kind.goals(), len(v.Goals))]
 	if v.Type == Table {
 		v.Columns = v.columnsForVisitors()
 	} else {
@@ -115,8 +115,13 @@ func (v Visualization) Drawn() Visualization {
 }
 
 // DrawnRows returns how many rows of a result are drawn at most, or 0 for all of them. A key figure is
-// from the first row, and so is the number that it is compared with.
-func (v Visualization) DrawnRows() int { return v.Type.Kind().Rows }
+// from the first row, and so is the number that it is compared with. So is a chart without the names of its places.
+func (v Visualization) DrawnRows() int {
+	if kind := v.Type.Kind(); !kind.Whole || v.XColumn != nil {
+		return kind.Rows
+	}
+	return 1
+}
 
 // FitsCohorts reports whether a chart of the result of a builder.Cohort gives every cohort and period a mark of its own.
 // Percents of different cohorts cannot be added up, and no single number stands for all. fitsCohorts in
@@ -211,17 +216,27 @@ func (v *Visualization) checkColumns() error {
 		}
 	case !kind.Places:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
+			if kind.Ranges {
+				return invalidVisualization("A gauge needs a column with its value, and has no axis and no groups.")
+			}
 			return invalidVisualization("A KPI card needs a column with its value, and has no axis and no groups.")
 		}
 	case kind.Located:
 		if (v.XColumn != nil) == (v.LatitudeColumn != nil) || (v.LatitudeColumn != nil) != (v.LongitudeColumn != nil) {
 			return invalidVisualization("A map needs either a column with its places, or one with the latitude and one with the longitude.")
 		}
+	case v.Type == Boxplot:
+		if len(v.Series) > 0 {
+			return invalidVisualization("A box plot has no series: it draws the columns " + strings.Join(kind.Reads, ", ") + ".")
+		}
 	case v.XColumn == nil || len(v.Series) == 0:
 		return invalidVisualization("A chart needs a column for its axis and at least one with values.")
 	}
 	if !kind.Located && (v.LatitudeColumn != nil || v.LongitudeColumn != nil || v.SizeColumn != nil) {
 		return invalidVisualization("Only a map has a latitude, a longitude and a size.")
+	}
+	if v.GroupColumn != nil && !kind.Groups && v.Type != Pie { // A pie ignores them.
+		return invalidVisualization("Only lines, areas, bars, dots, pivot tables and maps have groups.")
 	}
 	if v.CompareColumn != nil && !kind.Compares {
 		return invalidVisualization("Only a KPI card compares its value with another one.")
@@ -262,7 +277,7 @@ func (v *Visualization) checkSettings() error {
 		return err
 	}
 	if v.YMin != nil && v.YMax != nil && *v.YMin >= *v.YMax {
-		return invalidVisualization("The vertical axis must start below its end.")
+		return invalidVisualization("The lowest value of an axis or a gauge must be below the highest.")
 	}
 	return errors.Join(
 		checkFormat(&v.NumberStyle, &v.DateStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix),
@@ -316,5 +331,6 @@ func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, questionID, i+1, series.Column, series.Label, series.Color, series.AsLine, series.RightAxis)
 	}
 	queueGoals(batch, questionID, v.Goals)
+	queueRanges(batch, questionID, v.Ranges)
 	queueColumns(batch, questionID, v.Columns)
 }

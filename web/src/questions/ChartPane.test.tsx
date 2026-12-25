@@ -341,3 +341,42 @@ it("offers only what draws cohorts rightly, and says why", () => {
   choose("Cohorts");
   expect(saved()).toMatchObject({ type: "cohort", x_column: null, series: [{ column: "people" }] });
 });
+
+it("divides a gauge into ranges, with one goal", () => {
+  const saved = show();
+  choose("Gauge");
+  set("Highest", "100");
+  fireEvent.click(screen.getByRole("button", { name: "Add a range" }));
+  set("Name of range 1", "Low");
+  fireEvent.click(screen.getByRole("button", { name: "Add another range" }));
+  set("Start of range 2", "80");
+  set("Colour of range 2", "blue");
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
+  set("Value of goal", "90");
+  expect(screen.queryByRole("button", { name: "Add another goal" })).toBeNull();
+  expect(saved()).toMatchObject({
+    type: "gauge", x_column: null, y_min: null, y_max: 100, series: [{ column: "orders" }],
+    ranges: [{ from: 0, label: "Low", color: "green" }, { from: 80, label: "", color: "blue" }], goals: [{ value: 90 }],
+  });
+  set("Start of range 2", "120");
+  expect(screen.getByText("Must be below the highest value.")).toBeDefined();
+  // Another chart has no ranges.
+  choose("KPI card");
+  expect(saved()).toMatchObject({ type: "kpi", y_max: null, ranges: [], goals: [] });
+});
+
+it("lets the start of a range be typed anew", () => {
+  const saved = show(orders, { type: "gauge", x: "", series: [{ column: "orders" }], ranges: [{ from: 50, color: "red" }] });
+  set("Start of range 1", "");
+  expect(screen.getByLabelText<HTMLInputElement>("Start of range 1").value).toBe("");
+  set("Start of range 1", "7");
+  expect(saved().ranges).toEqual([{ from: 7, label: "", color: "red" }]);
+});
+
+it("keeps a chart while somebody tries a box plot, which does not fit", () => {
+  const saved = show(orders, { type: "bar", x: "day", group: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
+  choose("Box plot");
+  expect(screen.getByText(/A box plot draws what PostgreSQL worked out/)).toBeDefined();
+  choose("Bar chart");
+  expect(saved()).toMatchObject({ type: "bar", x_column: "day", group_column: "channel", combine: "max", series: [{ column: "costs", label: "Spent", color: 5 }], goals: [{ value: 3 }] });
+});

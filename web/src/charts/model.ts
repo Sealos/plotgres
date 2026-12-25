@@ -6,10 +6,14 @@ import { assignColors, type ColorSlot, colorSlots, colorsInOrder } from "./color
 import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, decimalsOf } from "./decimal";
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
 import { type AxisDates, axisDates } from "./events";
-import { type ChartType, kindOf } from "./kinds";
+import { type FunnelChart, prepareFunnel } from "./funnelModel";
+import { type GaugeChart, prepareGauge, type RangeSpec } from "./gaugeModel";
+import { type ChartType, kindOf, mostGoals } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
+import type { Countries } from "./countries";
 import type { ChartPart } from "./part";
 import { periodOf, periodToSummarize } from "./periods";
+import { type BoxPlot, prepareBoxes } from "./boxModel";
 import { fitsCohorts, hasCohorts, prepareCohorts, whyNotCohorts } from "./cohorts";
 import { type Cells, crossTable, type Heading, inOrder, nameOf, sharedCells } from "./table";
 
@@ -66,6 +70,8 @@ export interface ChartSpec {
   yMax?: number;
   format?: FormatSpec;
   goals?: readonly GoalSpec[];
+  /** The parts of a gauge, which goes from yMin to yMax. */
+  ranges?: readonly RangeSpec[];
   right?: RightAxisSpec;
   /** Colours the cells of a pivot table by their value. */
   shading?: boolean;
@@ -201,12 +207,18 @@ export interface PivotTable {
 /** What is drawn on a canvas. The others are HTML. */
 export type Drawing = SeriesChart | PieChart;
 
+const drawings: readonly string[] = ["line", "area", "bar", "scatter", "pie"] satisfies readonly Drawing["type"][];
+export const isDrawing = (chart: { type: string } | undefined): chart is Drawing => chart !== undefined && drawings.includes(chart.type);
+
 export type PreparedChart =
   | { state: "empty" }
   /** Until every row is here, because sums of some of them would look like those of all. */
   | { state: "waiting" }
-  | { state: "incompatible"; reason: string }
-  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart; notes: readonly string[]; advice?: Advice };
+  /** Until the countries are here, which are loaded only for a map that shows them. */
+  | { state: "loading" }
+  | { state: "incompatible"; reason: string; unplaced?: readonly string[] }
+  /** `unplaced` are the names that fit no country, besides those in the notes. */
+  | { state: "ready"; unplaced?: readonly string[]; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart | BoxPlot; notes: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -276,7 +288,7 @@ interface LocatedColumn {
 }
 
 /** A chart whose columns were found in the result. */
-interface Located {
+export interface Located {
   spec: ChartSpec;
   format: Format;
   /** The colours that names had before. */
@@ -364,9 +376,12 @@ function prepareMapChart(result: ResultSet, spec: ChartSpec, known: Map<string, 
  * Decides what can be drawn, and says in words what cannot. `known` has the colours that
  * names had before, see assignColors.
  */
-export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map<string, ColorSlot>()): PreparedChart {
+export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map<string, ColorSlot>(), countries?: Countries): PreparedChart {
   if (hasCohorts(result) && !fitsCohorts(spec)) {
     return incompatible(whyNotCohorts);
+  }
+  if (spec.type === "boxplot") {
+    return prepareBoxes(result, spec);
   }
   if (spec.type === "map") {
     return prepareMapChart(result, spec, known);
@@ -382,7 +397,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   }
   // A column that is not shown may be missing.
   const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : kind.series);
-  const goals = kind.axes ? (spec.goals ?? []).filter(isWholeGoal) : [];
+  const goals = (spec.goals ?? []).filter(isWholeGoal).slice(0, mostGoals(type));
   if (type === "cohort") {
     return result.partial === true ? { state: "waiting" } : result.rowCount === 0 && !result.truncated && hasCohorts(result) ? { state: "empty" } : prepareCohorts(result, String(shown[0]?.column ?? ""), spec.format);
   }
@@ -410,7 +425,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   if (first === undefined) {
     return incompatible("Choose at least one column with numbers to draw.");
   }
-  if (result.partial === true && (type === "pivot" || type === "pie" || group !== undefined || result.rowCount === 0)) {
+  if (result.partial === true && (type === "pivot" || type === "regions" || type === "pie" || type === "funnel" || group !== undefined || result.rowCount === 0)) {
     return { state: "waiting" };
   }
   if (result.rowCount === 0 && result.truncated) {
@@ -420,6 +435,13 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
     return { state: "empty" };
   }
 
+  if (type === "regions") {
+    if (countries === undefined) {
+      return { state: "loading" };
+    }
+    const prepared = countries.prepare(result, { place: locate(x ?? ""), value: { ...first, name: first.label, type: "" }, combine: combineOf(spec), format: spec.format });
+    return "reason" in prepared ? { state: "incompatible", ...prepared } : { state: "ready", ...prepared };
+  }
   const isAverage = canCombine(spec) && combineOf(spec) === "average";
   const located: Located = {
     spec,
@@ -434,8 +456,8 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   return prepare[type](result, located);
 }
 
-/** How each kind gets from a result to what is drawn. A map has prepareMapChart and cohorts have prepareCohorts, because their columns are others. */
-const prepare: Record<Exclude<ChartType, "map" | "cohort">, (result: ResultSet, located: Located) => PreparedChart> = {
+/** How each kind gets from a result to what is drawn. Maps, regions, cohorts and boxes have functions of their own, because their columns are others. */
+const prepare: Record<Exclude<ChartType, "map" | "cohort" | "boxplot" | "regions">, (result: ResultSet, located: Located) => PreparedChart> = {
   line: (result, located) => prepareSeries(result, located, "line"),
   area: (result, located) => prepareSeries(result, located, "area"),
   bar: (result, located) => prepareSeries(result, located, "bar"),
@@ -443,6 +465,8 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort">, (result: ResultSet, 
   pie: preparePie,
   kpi: prepareKpi,
   pivot: preparePivot,
+  funnel: prepareFunnel,
+  gauge: prepareGauge,
 };
 
 /** Whether several rows can end up in one place. */
