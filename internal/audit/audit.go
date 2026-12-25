@@ -121,6 +121,8 @@ const (
 	ShareLinkRevoked   Action = "share_link_revoked"
 	// PublicDashboardChanged is for a dashboard that has a public link.
 	PublicDashboardChanged Action = "public_dashboard_changed"
+	// PublicEventChanged is for an event on charts that a public link or another site can show.
+	PublicEventChanged Action = "public_event_changed"
 
 	EmbeddingChanged Action = "embedding_changed" // whether other sites can show dashboards with signed tokens
 	EmbedKeyCreated  Action = "embed_key_created"
@@ -178,7 +180,7 @@ var kinds = map[string][]Action{
 	"connection": {ConnectionCreated, ConnectionChanged, ConnectionDeleted},
 	"slack":      {SlackConnected, SlackChanged, SlackDisconnected},
 	"webhook":    {WebhookCreated, WebhookChanged, WebhookDeleted},
-	"sharing": {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged,
+	"sharing": {PublicLinksChanged, ShareLinkCreated, ShareLinkRevoked, PublicDashboardChanged, PublicEventChanged,
 		EmbeddingChanged, EmbedKeyCreated, EmbedKeyDeleted, EmbedSaved, EmbedRemoved, EmbeddedDashboardChanged},
 	"api":      {APISettingsChanged, TokenCreated, TokenRevoked},
 	"export":   {ResultExported},
@@ -219,6 +221,9 @@ func List(id, name string) *Target { return &Target{"list", Named{id, name}} }
 
 // Folder is a target.
 func Folder(id, name string) *Target { return &Target{"folder", Named{id, name}} }
+
+// ChartEvent is a target: something that happened, and that charts show.
+func ChartEvent(id, name string) *Target { return &Target{"event", Named{id, name}} }
 
 // Schedule is a target.
 func Schedule(id, name string) *Target { return &Target{"schedule", Named{id, name}} }

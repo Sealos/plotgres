@@ -72,6 +72,8 @@ type Visualization struct {
 	RightNumberSuffix string `json:"right_number_suffix"`
 	// ShowShading colours the cells of a pivot table by their value.
 	ShowShading bool `json:"show_shading"`
+	// HideEvents leaves out the lines that say what happened, which only a chart over time has.
+	HideEvents bool `json:"hide_events"`
 	// Columns are the settings of the table, which a question also has beside a chart.
 	Columns []Column `json:"columns"`
 }
@@ -173,14 +175,14 @@ type Series struct {
 const visualizationColumns = `v.type, v.x_column, v.group_column, v.compare_column, v.combine, v.stacked, v.show_legend, v.show_labels, v.show_totals,
 	v.x_title, v.y_title, v.y_min, v.y_max, v.number_style, v.decimals, v.number_prefix, v.number_suffix, v.date_style,
 	v.right_title, v.right_number_style, v.right_decimals, v.right_number_prefix, v.right_number_suffix, v.show_shading,
-	v.latitude_column, v.longitude_column, v.size_column`
+	v.latitude_column, v.longitude_column, v.size_column, v.hide_events`
 
 // fields are in the order of visualizationColumns.
 func (v *Visualization) fields() []any {
 	return []any{&v.Type, &v.XColumn, &v.GroupColumn, &v.CompareColumn, &v.Combine, &v.Stacked, &v.ShowLegend, &v.ShowLabels, &v.ShowTotals,
 		&v.XTitle, &v.YTitle, &v.YMin, &v.YMax, &v.NumberStyle, &v.Decimals, &v.NumberPrefix, &v.NumberSuffix, &v.DateStyle,
 		&v.RightTitle, &v.RightNumberStyle, &v.RightDecimals, &v.RightNumberPrefix, &v.RightNumberSuffix, &v.ShowShading,
-		&v.LatitudeColumn, &v.LongitudeColumn, &v.SizeColumn}
+		&v.LatitudeColumn, &v.LongitudeColumn, &v.SizeColumn, &v.HideEvents}
 }
 
 func invalidVisualization(message string) error {
@@ -303,12 +305,12 @@ func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 	batch.Queue(`INSERT INTO plotgres.visualizations (question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels,
 			show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style,
 			right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading,
-			latitude_column, longitude_column, size_column)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)`,
+			latitude_column, longitude_column, size_column, hide_events)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)`,
 		questionID, v.Type, v.XColumn, v.GroupColumn, v.CompareColumn, v.Combine, v.Stacked, v.ShowLegend, v.ShowLabels,
 		v.ShowTotals, v.XTitle, v.YTitle, v.YMin, v.YMax, v.NumberStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix, v.DateStyle,
 		v.RightTitle, v.RightNumberStyle, v.RightDecimals, v.RightNumberPrefix, v.RightNumberSuffix, v.ShowShading,
-		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn)
+		v.LatitudeColumn, v.LongitudeColumn, v.SizeColumn, v.HideEvents)
 	for i, series := range v.Series {
 		batch.Queue(`INSERT INTO plotgres.visualization_series (question_id, position, column_name, label, color, as_line, right_axis)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, questionID, i+1, series.Column, series.Label, series.Color, series.AsLine, series.RightAxis)

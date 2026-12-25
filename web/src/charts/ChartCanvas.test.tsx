@@ -18,7 +18,7 @@ it("can be used with the keyboard before it is drawn", () => {
   window.addEventListener("error", failed);
   render(
     <PartContext value={{ choose, action: "Go deeper", isChosen: false }}>
-      <ChartCanvas chart={prepared.chart} hidden={new Set()} averaged={new Set()} />
+      <ChartCanvas chart={prepared.chart} hidden={new Set()} averaged={new Set()} events={[]} />
     </PartContext>,
   );
   const parts = screen.getByRole("application");

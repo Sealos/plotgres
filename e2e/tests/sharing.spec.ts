@@ -146,6 +146,42 @@ test.describe("as an editor", () => {
     await context.close();
   });
 
+  test("visitors see only the events that somebody read and chose", async ({ page, browser, library }) => {
+    await library.send("PUT", "/api/sharing", { enabled: true, embed_origins: [] });
+    const { dashboard } = await sales(library);
+    const folder = await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Partners") });
+    await library.send("POST", "/api/library/move", { items: [{ kind: "dashboard", id: dashboard.id }], folder_id: folder.id });
+    const [launch, later] = [unique("New shop"), unique("Later")];
+    await library.send("POST", "/api/events", { name: launch, day: "2024-10-10", description: "With a new checkout", folder_id: folder.id });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await page.getByRole("button", { name: "Share" }).click();
+    const dialog = page.getByRole("dialog");
+    const make = async () => {
+      await dialog.getByRole("button", { name: "Make public link" }).click();
+      const address = await dialog.getByLabel("Public link", { exact: true }).inputValue();
+      await dialog.getByRole("button", { name: "Make another link" }).click();
+      return address;
+    };
+    const plain = await make();
+    await dialog.getByLabel("Visitors may see events").check();
+    await expect(dialog.getByRole("list", { name: "Events that visitors see" })).toContainText(`${launch}, With a new checkout`);
+    await screenshot(page, "events-sharing");
+    const chosen = await make();
+    await library.send("POST", "/api/events", { name: later, day: "2024-11-10", folder_id: folder.id });
+
+    const context = await stranger(browser);
+    const visitor = await context.newPage();
+    await visitor.goto(plain);
+    await expect(card(visitor, "Revenue by month").getByRole("img")).toBeVisible();
+    await expect(visitor.getByRole("toolbar", { name: "Events" })).toHaveCount(0);
+    await visitor.goto("about:blank");
+    await visitor.goto(chosen);
+    await expect(visitor.getByRole("toolbar", { name: "Events" }).getByRole("button")).toHaveCount(1);
+    await expect(visitor.getByRole("toolbar", { name: "Events" }).getByRole("button")).toHaveAccessibleName(`Oct 10, 2024: ${launch}, With a new checkout`);
+    await expectAccessible(visitor, async () => { await expect(visitor.getByRole("toolbar", { name: "Events" })).toBeVisible(); });
+    await context.close();
+  });
+
   test("a filter that takes only the values of its list keeps its default unless the link shows the list", async ({ page, browser, library }) => {
     await library.send("PUT", "/api/sharing", { enabled: true });
     const connection = await library.connection({ default_access: "sql" });

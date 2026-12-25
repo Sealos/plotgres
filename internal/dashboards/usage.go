@@ -100,6 +100,8 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 		Alerts []questions.Named `json:"alerts"`
 		// Questions are those that read it, also through others.
 		Questions []questions.Named `json:"questions"`
+		// GivesEvents is whether charts show its rows as events, as far as the user knows.
+		GivesEvents bool `json:"gives_events"`
 	}{Dashboards: []questions.Named{}, Questions: []questions.Named{}}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if _, _, err := questions.Open(ctx, tx, user, id); err != nil {
@@ -112,6 +114,9 @@ func (s *Service) usageOfQuestion(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, d := range found {
 			answer.Dashboards = append(answer.Dashboards, questions.Named{ID: d.ID, Name: d.Name})
+		}
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.event_questions WHERE question_id = $1 AND (folder_id IS NOT NULL OR owner_id = $2))", id, user.ID).Scan(&answer.GivesEvents); err != nil {
+			return fmt.Errorf("find whether a question gives events: %w", err)
 		}
 		readers, err := library.ReadersOf(ctx, tx, id)
 		if err != nil {
@@ -157,6 +162,8 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 		PublicLinks int               `json:"public_links"`
 		// Embedded is whether other sites show it with signed tokens.
 		Embedded bool `json:"embedded"`
+		// VisitorEvents are the events that visitors of both see.
+		VisitorEvents []library.VisitorEvent `json:"visitor_events"`
 	}
 	s.usage(w, r, &answer, func(ctx context.Context, tx pgx.Tx, user server.User, id string) error {
 		if err := library.RequireDashboard(ctx, tx, user, id); err != nil {
@@ -178,7 +185,8 @@ func (s *Service) usageOfDashboard(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return fmt.Errorf("count the public links of a dashboard: %w", err)
 		}
-		return nil
+		answer.VisitorEvents, err = library.EventsOf(ctx, tx, "d.id = $1", id)
+		return err
 	})
 }
 

@@ -16,6 +16,7 @@ import type { AskedQuestion } from "../deeper/steps";
 import { ParameterInputs } from "../editor/Parameters";
 import { useSettling } from "../editor/settling";
 import { SettlingContext } from "../editor/settlingContext";
+import { WithEvents } from "../events/WithEvents";
 import { listsOfDraft } from "../lists/load";
 import { answerFor, type Asked } from "../runs/answer";
 import type { ResultColumn } from "../results/resultSet";
@@ -425,7 +426,7 @@ export function BuilderQuestion(props: QuestionEditorProps) {
         )}
         chart={(rows) => (
           <QuestionParts asked={parts}>
-            <ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} />
+            <WithEvents folderId={editing.saved?.folder_id ?? draft.folderId}><ChartPane result={rows} label={title} chart={shownChart} columns={shownTable} onChange={(chart) => { change({ chart: toDraft(chart), showAs: "chart" }); }} /></WithEvents>
           </QuestionParts>
         )}
         sql={

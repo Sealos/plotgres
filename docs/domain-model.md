@@ -32,6 +32,8 @@ This document defines Plotgres vocabulary, metadata schema and permission rules.
 | **Personal folder** | What only its owner and administrators can see. Everyone who may create something has one. |
 | **Owner** of a question or a dashboard | Who decides whether others see it. At first its author. |
 | **Archive** | What was deleted and can be restored. Until then it counts as deleted. |
+| **Event** | What happened on a day or at a moment, shown as a line on charts over time. Its folder decides who sees it, and on which charts. |
+| **Event question** | A question whose rows are events. |
 | **Tag** | A word on questions and dashboards, across folders. |
 | **Card** | A question or a text block placed on a dashboard. |
 | **Filter** | A dashboard-wide input, mapped to parameters of its cards. |
@@ -82,6 +84,10 @@ erDiagram
     FOLDER |o--o{ FOLDER : contains
     FOLDER ||--o{ QUESTION : holds
     FOLDER ||--o{ DASHBOARD : holds
+    FOLDER |o--o{ EVENT : holds
+    QUESTION ||--o{ EVENT_QUESTION : "gives events by"
+    SHARE_LINK }o--o{ EVENT : shows
+    EMBED }o--o{ EVENT : shows
     QUESTION |o--o{ CARD : "shown in"
     DASHBOARD ||--o{ FILTER : declares
     FILTER ||--o{ FILTER_MAPPING : feeds
@@ -133,6 +139,8 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `connection_identity_keys` | connection_id, name, ciphertext, key_id. The key with which the database checks who runs a query, encrypted. At most one for each connection |
 | `connection_grants` | connection_id, user_id, access |
 | `folders` | parent_id (null only for the one at the top), name |
+| `chart_events` | folder_id (null in a personal folder), owner_id (the author), name, description, happened_on or happened_at |
+| `event_questions` | question_id, folder_id, owner_id, time_column, name_column |
 | `question_tags`, `dashboard_tags` | question_id or dashboard_id, name |
 | `question_favourites`, `dashboard_favourites` | user_id, question_id or dashboard_id |
 | `questions` | connection_id, folder_id (null in a personal folder), owner_id (null while it is the author), updated_by, updated_with_token (whether the last change came from a program), restored_from, archived_at, archived_by, name, description, kind (`sql` or `builder`), sql, search, sql_search, version, query_version, created_by |
@@ -150,13 +158,13 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `lists` | connection_id, name (unique among those of the team, and for each owner among the private ones), is_private, owner_id, version, row_count, key_id, data (encrypted), updated_by |
 | `list_columns` | list_id, position, name, type (`text`, `integer`, `number`, `date`, `timestamp` or `boolean`), is_unique |
 | `question_lists` | question_id, name. The lists that a question reads |
-| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading, latitude_column, longitude_column, size_column |
+| `visualizations` | question_id, type, x_column, group_column, compare_column, combine, stacked, show_legend, show_labels, show_totals, x_title, y_title, y_min, y_max, number_style, decimals, number_prefix, number_suffix, date_style, right_title, right_number_style, right_decimals, right_number_prefix, right_number_suffix, show_shading, latitude_column, longitude_column, size_column, hide_events |
 | `visualization_series` | question_id, position, column_name, label, color, as_line, right_axis |
 | `visualization_goals` | question_id, position, label, value or column_name, right_axis |
 | `visualization_columns` | question_id, position, column_name (unique together with the question), label, hidden, width, number_style, decimals, number_prefix, number_suffix, date_style, link_kind (`none`, `url` or `dashboard`), link_url, link_dashboard_id. How the table of a question shows a column |
 | `visualization_column_filters` | question_id, column_position, position, filter_id, value_column. The filters that a link to a dashboard sets |
 | `visualization_column_colors` | question_id, column_position, position, operator, value, color |
-| `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), restored_from, archived_at, archived_by, name, description, search, refresh_seconds, version, created_by |
+| `dashboards` | folder_id, owner_id, updated_by, updated_with_token (whether the last change came from a program), restored_from, archived_at, archived_by, name, description, search, refresh_seconds, hide_events, version, created_by |
 | `dashboard_versions` | the same, with dashboard_id and without connection_id |
 | `dashboard_tabs` | dashboard_id, name (unique in the dashboard), position |
 | `cards` | dashboard_id, tab_id (null if the dashboard has no tabs), kind (`question` or `text`), question_id, title, body, format (only of a text: `markdown` or `plain`), click (`steps`, `none`, `filter`, `dashboard`, `question` or `rows`), click_dashboard_id, click_question_id, x, y, width, height |
@@ -169,6 +177,7 @@ All tables live in one schema of the metadata database, called `plotgres` unless
 | `import_sources` | product, instance (what the installation calls itself, or its address), address, last_imported_at |
 | `imported_items` | source_id, kind (`connection`, `question`, `dashboard`, `card` or `filter`), external_id, connection_id, question_id, dashboard_id, card_id or filter_id (null once it was deleted), version (the one that the import wrote), content_hash, was_private, present (whether it was still there at the last import) |
 | `share_links` | token_hash, dashboard_id, card_id (null for the whole dashboard), created_by, expires_at, show_lists |
+| `share_link_events`, `embed_events` | link_id or embed_id, event_id. Exactly the events that visitors see |
 | `embed_origins` | origin, position. The sites that may show public links and embeds |
 | `embeds` | dashboard_id, created_by. One for each dashboard that other sites can show with signed tokens |
 | `embed_filters` | embed_id, is_signed, name in the token, filter_id. Null for a filter that was deleted: the embed stops then |
@@ -271,6 +280,8 @@ The effective access level of a user on a connection is the grant if there is on
 | Create, rename and delete dashboards; arrange, retitle and remove cards; edit text cards | editor |
 | See the folders | any user |
 | Create, rename, move and delete folders | editor |
+| See events, on charts and in the list | any user. A private one only its author. An administrator can change or delete it with its identifier. Those of a question need what the question needs |
+| Write, change and delete events, let them come from a question | editor who may see them. Only the author and administrators make one private |
 | Move something to another folder, which can share it, and change its tags | whoever may edit it |
 | Move something to the own personal folder, give it to another owner | its owner or an administrator, who may also edit it |
 | Let a question read a private one | only if it is private to the same person |
@@ -285,6 +296,7 @@ The effective access level of a user on a connection is the grant if there is on
 | See the names of its tabs | whoever may open the dashboard |
 | See a dashboard's cards | `view` on each card's connection; other cards show "no access" |
 | Learn how many people do not see the cards of a dashboard | editor, for the connections with `view`. Only administrators learn who they are |
+| Show events to visitors | whoever makes the public link or saves the embed, for those in a folder of the team that are drawn on the dashboard |
 | Create a public link | if the dashboard is not private, editor with `view` on every connection of what it shows, when public links are enabled |
 | See whether a dashboard has a public link that works | editor |
 | List and withdraw public links | the link's creator, an editor who owns the dashboard, or an administrator |

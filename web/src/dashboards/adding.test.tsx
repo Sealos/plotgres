@@ -66,7 +66,7 @@ it("puts a question at the end of a dashboard, and leaves the rest as it is", as
   expect((await dialog.findByText(/is on the dashboard/)).textContent).toBe("Orders is on the dashboard Sales now.");
   const [, last] = sent("PUT /api/dashboards/d1") as [unknown, DashboardInput];
   expect(last).toEqual({
-    name: "Sales", description: "What we sell", refresh_seconds: 60, version: 4,
+    name: "Sales", description: "What we sell", refresh_seconds: 60, hide_events: false, version: 4,
     cards: [
       { id: "t", title: "Note", body: "Paid orders", format: "plain", x: 0, y: 0, width: 6, height: 4 },
       // What this person does not see stays too.

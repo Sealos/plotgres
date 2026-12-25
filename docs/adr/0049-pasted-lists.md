@@ -32,6 +32,8 @@ A list can have personal data, and numbers and days that mean something else in 
 
 [What changed between two periods](0050-what-changed-between-two-periods.md) adds up for these questions too, and a change can be split by the columns of a joined list. From a question of the team, it reads the lists of the team.
 
+[Events from a question](0048-events-on-charts.md#events-from-a-question) can come from a list, with the same rules. Before a list is deleted, the dialog says which of its questions give events.
+
 ## Which list a name means
 
 SQL and definitions have the name, and not an identifier. So SQL can be written by hand, by programs and by the MCP server, and an earlier version of a question works if there is a list with its name. The name never changes, and has only small letters, digits and underscores.

@@ -7,7 +7,7 @@ import styles from "./Tooltip.module.css";
 const delay = 400;
 
 interface TooltipProps {
-  text: string;
+  text: ReactNode;
   /** The keys that do the same. */
   keys?: string | undefined;
   /** Where it opens, if there is room. */

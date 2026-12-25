@@ -8,12 +8,14 @@ import { useLatest, usePageNavigate } from "../app/late";
 import { useFolders } from "../app/library";
 import { TagsField, tagsOf } from "../app/TagsField";
 import { useSession } from "../session/session";
-import { Button, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf, useToast } from "../ui";
+import { Button, Checkbox, Dialog, Form, type FormErrors, FormFields, requireFields, Select, TextArea, TextField, textOf, useToast } from "../ui";
 
 export interface DashboardDetails {
   name: string;
   description: string;
   refresh_seconds: number | null;
+  /** Absent in a draft from before there were events. */
+  hide_events?: boolean;
   /** Absent in a draft from before there were tags. */
   tags?: readonly string[];
   /** The saved ones from which this person began. */
@@ -102,6 +104,7 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
         name: textOf(values, "name").trim(),
         description: textOf(values, "description").trim(),
         refresh_seconds: refresh === 0 ? null : refresh,
+        ...(asksForFolder ? {} : { hide_events: !values.has("events") }),
         tags: tagsOf(values),
         ...(asksForFolder ? { folder_id: textOf(values, "folder") } : {}),
       });
@@ -136,6 +139,7 @@ function DetailsForm({ details, confirmLabel, asksForFolder = false, onSubmit, o
           options={[{ value: "0", label: "Never" }, ...options.map(({ seconds, label }) => ({ value: String(seconds), label }))]}
           hint="While somebody looks at it. Each refresh runs every query again, except those of scheduled questions."
         />
+        {!asksForFolder && <Checkbox name="events" label="Events" hint="Lines on charts over time that say what happened." defaultChecked={details.hide_events !== true} />}
       </FormFields>
       <div>
         <Button type="submit" variant="primary" pending={pending} disabled={asksForFolder && !places.isLoaded}>{confirmLabel}</Button>{" "}

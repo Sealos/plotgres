@@ -372,6 +372,8 @@ export interface Visualization {
   right_number_prefix: string;
   right_number_suffix: string;
   show_shading: boolean;
+  /** Leaves out what happened on a chart over time. */
+  hide_events: boolean;
   /** The settings of the table, which a question also has beside a chart. */
   columns: readonly TableColumn[];
 }
@@ -583,6 +585,8 @@ export interface QuestionInput {
 export interface DashboardSummary extends Named, Filed {
   description: string;
   refresh_seconds: number | null;
+  /** Whether its charts leave out what happened. */
+  hide_events?: boolean;
   version: number;
   created_by: Named;
   updated_at: string;
@@ -701,6 +705,8 @@ export interface DashboardInput {
   name: string;
   description: string;
   refresh_seconds: number | null;
+  /** Whether its charts leave out what happened. */
+  hide_events?: boolean;
   /** They stay as they are if this is absent. */
   filters?: readonly Filter[];
   /** The ids of those that this person saw. The others stay. */
@@ -780,6 +786,8 @@ export interface QuestionUsage {
   questions: readonly Named[];
   /** The dashboards where a click opens it. */
   clicks: readonly Named[];
+  /** Whether charts show its rows as events. */
+  gives_events?: boolean;
 }
 
 /** What depends on a dashboard. */
@@ -792,4 +800,11 @@ export interface DashboardUsage {
   public_links: number;
   /** Whether other sites can show it with signed tokens. Viewers are not told. */
   embedded?: boolean;
+  /** The events that people without an account see on it. Viewers are not told. */
+  visitor_events?: readonly VisitorEvent[] | null;
+}
+
+/** An event that people without an account see. Its folder tells where a dashboard can go without losing it. */
+export interface VisitorEvent extends Named {
+  folder_id: string;
 }

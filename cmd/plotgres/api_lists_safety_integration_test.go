@@ -425,3 +425,65 @@ func TestWhatChangedWithLists(t *testing.T) {
 			wantError(http.StatusUnprocessableEntity, "invalid_definition")
 	}
 }
+
+// Events from a question follow the rules of its lists: those of the team for a question of the team, whoever looks.
+func TestEventsReadLists(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	id := a.connection()
+	editor, writer, viewer := a.person("Editor", server.RoleEditor), a.person("Writer", server.RoleEditor), a.person("Viewer", server.RoleViewer)
+	a.grant(id, editor, access.SQL)
+	a.grant(id, writer, access.SQL)
+	a.grant(id, viewer, access.View)
+	editor.paste(id, "releases", "day\tname\n2026-01-01\tMine", "private", true)
+	shared := writer.paste(id, "releases", "day\tname\n2026-03-12\tRelease 2.0\n2026-04-13\tRelease 2.1")
+	question := writer.send("POST", "/api/questions", questionOn(id, "SELECT day, name FROM {{list:releases}} ORDER BY day", "name", "Releases")).want(http.StatusCreated).id()
+	other := writer.send("POST", "/api/questions", questionOn(id, "SELECT count(*) FROM {{list:releases}}", "name", "Total")).want(http.StatusCreated).id()
+	events := writer.eventQuestion(question, library.Top)
+	read := func(who *person, id string) string {
+		names := []string{}
+		for _, e := range who.send("POST", "/api/event-questions/"+id+"/run", object{}).want(http.StatusOK).decode()["events"].([]any) {
+			names = append(names, fmt.Sprint(e.(object)["day"], " ", e.(object)["name"]))
+		}
+		return strings.Join(names, ", ")
+	}
+	for _, who := range []*person{editor, writer, viewer, a.admin} {
+		if got := read(who, events); got != "2026-03-12 Release 2.0, 2026-04-13 Release 2.1" {
+			t.Errorf("the events of the team are %s", got)
+		}
+	}
+
+	// Before somebody deletes the list, they read what stops, and hear nothing of what is private to others.
+	alone := editor.eventQuestion(other, library.Personal)
+	usage := func(who *person) string {
+		return fmt.Sprint(who.send("GET", "/api/lists/"+shared+"/usage", nil).want(http.StatusOK).decode()["questions"])
+	}
+	want := func(total bool) string {
+		return fmt.Sprint([]any{object{"id": question, "name": "Releases", "gives_events": true}, object{"id": other, "name": "Total", "gives_events": total}})
+	}
+	if got := usage(writer); got != want(false) {
+		t.Errorf("for its owner it is used by %s", got)
+	}
+	if got := usage(editor); got != want(true) {
+		t.Errorf("for whoever has events of their own it is used by %s", got)
+	}
+	editor.send("DELETE", "/api/event-questions/"+alone, nil).want(http.StatusNoContent)
+
+	writer.send("DELETE", "/api/lists/"+shared, nil).want(http.StatusNoContent)
+	for name, who := range map[string]*person{"the editor": editor, "the writer": writer, "the viewer": viewer} {
+		if got := who.send("POST", "/api/event-questions/"+events+"/run", object{}); got.status != http.StatusUnprocessableEntity || strings.Contains(got.body, "Mine") {
+			t.Errorf("without the list, %s gets %d %s", name, got.status, got.body)
+		}
+	}
+	// A private question reads the private list, for its owner alone.
+	private := editor.send("POST", "/api/questions", questionOn(id, "SELECT day, name FROM {{list:releases}}", "folder_id", library.Personal)).want(http.StatusCreated).id()
+	own := editor.eventQuestion(private, library.Personal)
+	if got := read(editor, own); got != "2026-01-01 Mine" {
+		t.Errorf("the own events are %s", got)
+	}
+	for _, who := range []*person{writer, viewer} {
+		who.send("POST", "/api/event-questions/"+own+"/run", object{}).want(http.StatusNotFound)
+	}
+	// An administrator may open what is private, but not the list.
+	a.admin.send("POST", "/api/event-questions/"+own+"/run", object{}).wantError(http.StatusUnprocessableEntity, "unknown_list")
+}

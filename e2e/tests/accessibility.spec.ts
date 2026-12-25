@@ -53,6 +53,21 @@ test.describe("as an editor", () => {
     });
   });
 
+  test("events and their form can be used by everyone", async ({ page, library }) => {
+    const { dashboard } = await sales(library);
+    const name = unique("New shop");
+    // Not in the first folder, whose events are on the charts of every other test.
+    const folder = await library.send<{ id: string }>("POST", "/api/folders", { name: unique("Shop") });
+    await library.send("POST", "/api/library/move", { items: [{ kind: "dashboard", id: dashboard.id }], folder_id: folder.id });
+    await library.send("POST", "/api/events", { name, day: "2024-10-10", description: "With a new checkout", folder_id: folder.id });
+    await page.goto("/events");
+    await expectAccessible(page, async () => { await expect(page.getByRole("row", { name })).toBeVisible(); });
+    await page.getByRole("button", { name: "New event" }).click();
+    await expectAccessible(page, async () => { await expect(page.getByLabel("Folder")).toBeVisible(); });
+    await page.goto(`/dashboards/${dashboard.id}`);
+    await expectAccessible(page, async () => { await expect(page.getByRole("toolbar", { name: "Events" }).getByRole("button", { name })).toBeVisible(); });
+  });
+
   test("a question in SQL, its past queries and a table can be used by everyone", async ({ page, library }) => {
     const { countries } = await sales(library);
     await page.goto(`/questions/${countries.id}`);

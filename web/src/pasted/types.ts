@@ -35,7 +35,7 @@ export interface PastedList {
 
 /** Where a list is used, as far as this person may know. */
 export interface ListUsage {
-  questions: readonly Named[];
+  questions: readonly (Named & { gives_events: boolean })[];
   /** Those that people outside see. */
   dashboards: readonly (Named & { public_link: boolean; embedded: boolean })[];
 }

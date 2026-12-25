@@ -32,6 +32,7 @@ let requests: { method: string; path: string; body: unknown }[];
 let refuse: Record<string, { status: number; code: string; message: string }>;
 let preview: { moved: { id: string; name: string }[]; copied: { id: string; name: string }[]; reports?: object[]; alerts?: object[]; public_links?: number };
 let archive: object[];
+let visitorEvents: { id: string; name: string; folder_id: string }[];
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -39,6 +40,7 @@ beforeEach(() => {
   requests = [];
   refuse = {};
   preview = { moved: [], copied: [] };
+  visitorEvents = [];
   archive = [{ kind: "question", id: id(9), name: "Old numbers", owner: author, connection: { id: "c1", name: "Shop" }, updated_at: shared.updated_at, archived_at: shared.updated_at, archived_by: { id: "u2", name: "Bo" } }];
   vi.stubGlobal("fetch", vi.fn((path: string, options: RequestInit = {}) => {
     const { method = "GET" } = options;
@@ -63,6 +65,8 @@ beforeEach(() => {
       [`/api/questions/${id(6)}/usage`]: { dashboards: [{ id: id(4), name: "Overview" }], filters: [{ dashboard: { id: id(5), name: "Rome" }, name: "Town" }], alerts: [{ id: "a1", name: "No orders" }], questions: [{ id: id(5), name: "Average order" }], clicks: [{ id: id(9), name: "Draft" }] },
       [`/api/dashboards/${id(4)}`]: { ...dashboard(4, "Overview", topFolder), cards: [], filters: [] },
       [`/api/dashboards/${id(4)}/usage`]: { reports: [{ id: "r1", name: "Weekly" }], clicks: [], public_links: 2 },
+      [`/api/dashboards/${id(5)}/usage`]: { reports: [], clicks: [], public_links: 1, visitor_events: visitorEvents },
+      [`/api/folders/${italy}/usage`]: { visitor_events: visitorEvents },
       "/api/library/search?q=pallet_count": { items: [{ kind: "question", id: id(8) }] },
       "/api/library/private": { items: [{ kind: "dashboard", id: id(9), name: "Plans", owner: { id: "u3", name: "Cleo" }, connection: null, updated_at: shared.updated_at }] },
       "/api/dashboards": { dashboards: [dashboard(4, "Overview", topFolder, ["daily"]), dashboard(5, "Rome", italy, ["money"]), dashboard(9, "Draft", "personal")] },
@@ -113,6 +117,37 @@ describe("folders", () => {
     fireEvent.click(screen.getByRole("link", { name: "Remove the filter daily" }));
     await waitFor(() => { expect(search().getAll("tag")).toEqual(["money"]); });
     expect(search().get("search")).toBe("ord");
+  });
+
+  it("say what visitors stop to see when a dashboard or a folder moves", async () => {
+    visitorEvents = [{ id: "e1", name: "Release", folder_id: sales }, { id: "e2", name: "New year", folder_id: topFolder }];
+    open(`/library?folder=${italy}`);
+    await table("Italy");
+    press("Actions for Rome");
+    press("Move to a folder", "menuitem");
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(await dialog.findByLabelText("Folder"), { target: { value: id(3) } });
+    // What is in the folder at the top is on every chart.
+    expect(await dialog.findByText("Visitors of public links and other sites do not see this event any more: Release.")).toBeDefined();
+    fireEvent.change(dialog.getByLabelText("Folder"), { target: { value: sales } });
+    expect(dialog.queryByText(/do not see/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Folder"), { target: { value: "personal" } });
+    expect(dialog.getByText("Visitors of public links and other sites do not see these events any more: Release, New year.")).toBeDefined();
+    fireEvent.change(dialog.getByLabelText("Folder"), { target: { value: id(3) } });
+    fireEvent.click(dialog.getByRole("button", { name: "Move" }));
+    expect(await screen.findByText("It is in Stock now. Visitors of public links and other sites do not see this event any more: Release.")).toBeDefined();
+  });
+
+  it("say what visitors stop to see when they move themselves", async () => {
+    visitorEvents = [{ id: "e1", name: "Release", folder_id: sales }, { id: "e3", name: "Inside", folder_id: italy }];
+    open(`/library?folder=${italy}`);
+    await table("Italy");
+    press("More for this folder");
+    press("Move folder", "menuitem");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText(/do not see/)).toBeNull();
+    fireEvent.change(dialog.getByLabelText("Inside of"), { target: { value: topFolder } });
+    expect(await dialog.findByText("Visitors of public links and other sites do not see this event any more: Release.")).toBeDefined();
   });
 
   it("take what is dropped on them, also a link to one item", async () => {

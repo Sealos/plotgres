@@ -1,4 +1,5 @@
 import type { Named } from "../api/types";
+import type { ChosenEvent } from "../events/types";
 
 type Source = "environment" | "app";
 
@@ -24,6 +25,8 @@ export interface ShareLink {
   expires_at: string | null;
   /** Whether visitors see the values of the lists of the filters. */
   show_lists?: boolean;
+  /** The events that visitors see on charts over time. */
+  events?: readonly ChosenEvent[];
   /** False if it is too old, or if its maker may not share any more. */
   works: boolean;
   /** Why nobody sees its dashboard through it for now: it is private, or in the archive. */
@@ -108,6 +111,8 @@ export interface EmbedFilter {
 /** How other sites show one dashboard. */
 export interface Embed {
   id: string;
+  /** The events that visitors see on charts over time. */
+  events?: readonly ChosenEvent[];
   /** With whose access it runs. */
   saved_by: Named;
   saved_at: string;

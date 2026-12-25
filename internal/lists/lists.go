@@ -511,6 +511,13 @@ type outsideUse struct {
 	Embedded   bool `json:"embedded"`
 }
 
+// usingQuestion is a question that stops without a list.
+type usingQuestion struct {
+	named
+	// GivesEvents is whether charts show its rows as events, as far as the user knows.
+	GivesEvents bool `json:"gives_events"`
+}
+
 // usage answers with the questions that read a list, also through others, of those that the user may know about. That others
 // have some is not told, as everywhere. It also has the dashboards that show them to people outside, which are all of the team.
 func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -519,9 +526,9 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	answer := struct {
-		Questions  []named      `json:"questions"`
-		Dashboards []outsideUse `json:"dashboards"`
-	}{[]named{}, []outsideUse{}}
+		Questions  []usingQuestion `json:"questions"`
+		Dashboards []outsideUse    `json:"dashboards"`
+	}{[]usingQuestion{}, []outsideUse{}}
 	err = store.InSnapshot(r.Context(), s.db, func(tx pgx.Tx) error {
 		ctx, user := r.Context(), server.CurrentUser(r.Context())
 		l, err := one(ctx, tx, user, id)
@@ -542,9 +549,12 @@ func (s *Service) usage(_ http.ResponseWriter, r *http.Request) (any, error) {
 			return err
 		}
 		// All are on this connection, which the user may explore.
-		rows, _ = tx.Query(ctx, "SELECT q.id::text, q.name FROM plotgres.questions q WHERE q.id = ANY ($1::uuid[]) AND "+library.Listed("q", "$2")+" ORDER BY lower(q.name), q.id",
-			slices.Concat(using, readers), user.ID)
-		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[named])
+		rows, _ = tx.Query(ctx, `
+			SELECT q.id::text, q.name, EXISTS (SELECT FROM plotgres.event_questions e WHERE e.question_id = q.id AND (e.folder_id IS NOT NULL OR e.owner_id = $2))
+			FROM plotgres.questions q WHERE q.id = ANY ($1::uuid[]) AND `+library.Listed("q", "$2")+" ORDER BY lower(q.name), q.id", slices.Concat(using, readers), user.ID)
+		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q usingQuestion, err error) {
+			return q, row.Scan(&q.ID, &q.Name, &q.GivesEvents)
+		})
 		if err != nil {
 			return fmt.Errorf("find the questions that read a list: %w", err)
 		}

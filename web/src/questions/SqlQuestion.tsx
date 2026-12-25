@@ -23,6 +23,7 @@ import { declarationsForPast, emptyDraft, toParameters, toSqlDraft, withoutLists
 import { explainSql, readExplain } from "./explain";
 import { HistoryDialog } from "./HistoryDialog";
 import { MissingValues } from "../editor/MissingValues";
+import { WithEvents } from "../events/WithEvents";
 import { noticeOf, QuestionDialogs, QuestionMenu, QuestionSubtitle } from "./QuestionControls";
 import { ResultButtons } from "./ResultButtons";
 import { TablePane } from "./TablePane";
@@ -215,13 +216,13 @@ export function SqlQuestion(props: QuestionEditorProps) {
         keepsChart={(rows) => draft.chart === undefined || hasColumnsOf(rows, draft.chart)}
         table={(rows) => <TablePane result={rows} label={`Result of ${title}`} settings={draft.columns} open={arranging} onChange={(columns) => { change({ columns }); }} />}
         chart={(rows) => (
-          <ChartPane
+          <WithEvents folderId={saved?.folder_id ?? draft.folderId}><ChartPane
             result={rows}
             label={title}
             chart={draft.chart}
             columns={draft.columns}
             onChange={(chart) => { change({ chart, showAs: "chart" }); }}
-          />
+          /></WithEvents>
         )}
         changed={changed}
         actions={<QuestionMenu editing={editing} onStartAgain={() => { setValues({}); }} />}

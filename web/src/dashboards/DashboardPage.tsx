@@ -13,8 +13,11 @@ import { useLibrary } from "../app/library";
 import { LinkButton } from "../app/LinkButton";
 import { ResourceView } from "../app/ResourceView";
 import { useRetry } from "../app/useRetry";
+import { EventsContext } from "../charts/events";
 import { rememberMaps } from "../charts/mapMemory";
 import type { FilterChange } from "../deeper/CardClicks";
+import { useChartEvents } from "../events/useChartEvents";
+import { EventNotes } from "../events/WithEvents";
 import { listsOfDashboard } from "../lists/load";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { hasNewerDraft, readDraft } from "../session/drafts";
@@ -191,6 +194,7 @@ function OpenDashboard({
   useEffect(() => { latestRuns.current = runs; }, [runs]);
   /** Whether the page loads the dashboard again by itself, and nobody asked for it. */
   const repeats = useRef(false);
+  const { context: chartEvents, notes: eventNotes } = useChartEvents(dashboard.folder_id, { hidden: dashboard.hide_events === true, loaded: dashboard, repeats: useCallback(() => repeats.current, []) });
   /** What ran last. */
   const started = useRef<{ dashboard: Dashboard; jobs: readonly CardJob[] }>(undefined);
   useEffect(() => () => { started.current = undefined; }, []);
@@ -301,6 +305,7 @@ function OpenDashboard({
     }
     return (
       <Suspense fallback={<LoadingState>Loading the editor</LoadingState>}>
+        <EventsContext value={chartEvents}>
         <EditingSession
           dashboard={dashboard}
           runs={runs}
@@ -317,6 +322,7 @@ function OpenDashboard({
             return navigate(path + (next === "" ? "" : `?${next}`));
           }}
         />
+        </EventsContext>
       </Suspense>
     );
   }
@@ -325,7 +331,7 @@ function OpenDashboard({
   const view = onTab.length === 0 ? (
     <EmptyState title="There is nothing on this tab">{canEdit ? "Edit the dashboard to add something, or to move cards here." : "Nobody has added anything to it yet."}</EmptyState>
   ) : (
-    <DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} />
+    <EventsContext value={chartEvents}><DashboardView cards={onTab} runs={shownRuns} filters={dashboard.filters} values={values} ask={dashboard.ask} maps={maps} onFilter={onLeaveScreen === undefined ? filterBy : undefined} onRunNow={(key) => { start(jobs.filter((job) => job.key === key).map(asFresh)); }} /></EventsContext>
   );
   const content = tab === undefined ? view : (
     // Replaced, because the arrow keys open one tab after the other.
@@ -424,6 +430,7 @@ function OpenDashboard({
               onApply={(next) => { setAddress(withValuesIn(address, dashboard.filters, next), { preventScrollReset: true }); }}
             />
           )}
+          <EventNotes notes={eventNotes} />
           {content}
         </div>
       )}

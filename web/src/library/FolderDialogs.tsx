@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { describeError, toFormErrors } from "../api/failures";
 import { toApiError } from "../api/failures";
@@ -8,6 +9,7 @@ import { deepest, folderOptions, isWithin, nameOfFolder, pathTo, topFolder } fro
 import { useFolders } from "../app/library";
 import { useKnownTags } from "../app/pages";
 import { useReloadLibrary } from "../app/moving";
+import { LostWithFolder } from "../events/lost";
 import { useSession } from "../session/session";
 import { Button, ConfirmDialog, Dialog, Form, type FormErrors, requireFields, Select, TextField, textOf, useToast } from "../ui";
 import styles from "./FolderDialogs.module.css";
@@ -48,6 +50,7 @@ function FolderForm({ action, folder, onClose }: Omit<FolderDialogsProps, "onLea
   const reload = useReloadLibrary();
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<FormErrors>();
+  const [parent, setParent] = useState(folder.parent_id ?? topFolder);
   // Those that could take it. The server knows how much is inside of it.
   const places = folders.filter(({ id }) => pathTo(folders, id).length <= deepest && (action === "create" || !isWithin(folders, folder.id, id)));
 
@@ -84,9 +87,11 @@ function FolderForm({ action, folder, onClose }: Omit<FolderDialogsProps, "onLea
           label="Inside of"
           defaultValue={action === "create" ? (places.some(({ id }) => id === folder.id) ? folder.id : topFolder) : (folder.parent_id ?? topFolder)}
           options={folderOptions(places)}
+          onChange={({ target }) => { setParent(target.value); }}
           hint={`Folders can be ${String(deepest)} levels deep.`}
         />
       )}
+      {action === "move" && <LostWithFolder folder={folder} folders={folders} to={parent} />}
       <div>
         <Button type="submit" variant="primary" pending={pending}>{action === "create" ? "Create folder" : action === "rename" ? "Rename" : "Move"}</Button>{" "}
         <Button variant="quiet" onClick={onClose}>Cancel</Button>
@@ -140,7 +145,7 @@ function DeleteFolder({ folder, open, onClose, onLeave }: Omit<FolderDialogsProp
         </label>
       </fieldset>
       {contents === "archive" && <ArchiveNote questions={2} dashboards={2} />}
-      <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case.</p>
+      <p>The folder can have questions that you may not see or change. They move to {nameOfFolder(folders, parent)} in any case, and so do <Link to="/events">events</Link>.</p>
     </ConfirmDialog>
   );
 }

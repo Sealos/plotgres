@@ -2469,6 +2469,10 @@
             "description": "Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours.",
             "type": "string"
           },
+          "hide_events": {
+            "description": "Leaves out the lines of events, which charts over time show in the web app.",
+            "type": "boolean"
+          },
           "latitude_column": {
             "description": "Only for map, together with longitude_column, if no column has the whole place.",
             "type": "string"

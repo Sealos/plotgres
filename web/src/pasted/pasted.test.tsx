@@ -156,12 +156,13 @@ describe("a list that is there", () => {
   it("names what uses it before it is deleted", async () => {
     const server = open({
       "GET /api/lists": () => Response.json({ lists: [vip] }),
-      "GET /api/lists/l1/usage": () => Response.json({ questions: [{ id: "q1", name: "Orders of VIPs" }], dashboards: [] }),
+      "GET /api/lists/l1/usage": () => Response.json({ questions: [{ id: "q1", name: "Orders of VIPs", gives_events: false }, { id: "q2", name: "Contracts", gives_events: true }], dashboards: [] }),
       "DELETE /api/lists/l1": () => new Response(null, { status: 204 }),
       "POST /api/lists/l1/share": () => Response.json({ ...vip, private: false }),
     });
     await act("Delete");
     expect(await screen.findByText("Orders of VIPs")).toBeDefined();
+    expect(screen.getByText("Contracts, with the events on charts, which are its rows")).toBeDefined();
     press("Delete list");
     await waitFor(() => { expect(server.sent("DELETE /api/lists/l1")).toHaveLength(1); });
     await act("Share with the team");

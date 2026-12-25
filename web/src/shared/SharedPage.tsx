@@ -2,6 +2,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEf
 
 import { type ApiError, isAborted } from "../api/errors";
 import { toApiError } from "../api/failures";
+import { EventsContext } from "../charts/events";
 import { askOnce, MapBackgroundContext } from "../charts/mapBackground";
 import { type ChartPart, PartContext, type PartHandler } from "../charts/part";
 import { clickedValues, labelOfPart } from "../charts/partValues";
@@ -251,8 +252,9 @@ function Clickable({ card: { click }, state, filters, values, onApply, children 
   );
 }
 
-function Card({ card: { kind, title, body = "", format, visualization }, state }: { card: SharedCard; state: CardState | undefined }) {
+function Card({ card: { kind, title, body = "", format, visualization, events }, state }: { card: SharedCard; state: CardState | undefined }) {
   const spec = useMemo(() => (visualization === undefined ? undefined : toChartSpec(visualization)), [visualization]);
+  const chartEvents = useMemo(() => (events === undefined ? undefined : { events, ask: () => undefined }), [events]);
   const answer = state?.answer;
   return (
     <section className={cardStyles.card} data-kind={kind} aria-label={title === "" ? "Text" : title} aria-busy={state?.loading === true}>
@@ -265,7 +267,7 @@ function Card({ card: { kind, title, body = "", format, visualization }, state }
       <div className={cardStyles.content} data-outdated={(answer !== undefined && state?.loading === true) || undefined}>
         {kind === "text" ? (format === "markdown" ? <div className={cardStyles.formatted}><FormattedText text={body} titled={title !== ""} /></div> : <p className={cardStyles.text}>{body}</p>) : (
           <ErrorBoundary title="This card cannot be shown" resetKey={answer}>
-            {answer !== undefined ? <CardResult result={answer.result} spec={spec} columns={visualization?.columns} title={title} />
+            {answer !== undefined ? <EventsContext value={chartEvents}><CardResult result={answer.result} spec={spec} columns={visualization?.columns} title={title} /></EventsContext>
               : state?.error !== undefined ? <p role="alert" className={cardStyles.note}>{state.error}</p>
               : <LoadingState shape={spec === undefined ? "rows" : "bars"}>Loading</LoadingState>}
           </ErrorBoundary>

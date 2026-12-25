@@ -3,6 +3,7 @@ package questions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -174,7 +175,8 @@ func (s *Service) Change(r *http.Request, id string, e Edit) (Question, error) {
 }
 
 // Put saves a draft in SQL within a larger change, for the person of the request. id is empty for a new question. The one
-// with an id must still have this version, and keeps its folder, its owner and its tags. It returns the question as it is then.
+// with an id must still have this version, and keeps its folder, its owner, its tags and whether it hides events.
+// It returns the question as it is then.
 func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d Draft) (Question, error) {
 	in, err := d.input()
 	if err != nil {
@@ -189,6 +191,9 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 	write := insert
 	if id != "" {
 		in.Tags, in.Version = nil, version
+		if err := tx.QueryRow(ctx, "SELECT hide_events FROM plotgres.visualizations WHERE question_id = $1", id).Scan(&in.Visualization.HideEvents); err != nil && !errors.Is(err, pgx.ErrNoRows) { // Whoever saves it says that it is gone.
+			return Question{}, fmt.Errorf("find the settings of a question: %w", err)
+		}
 		write = func(ctx context.Context, tx pgx.Tx, in input) (string, error) {
 			return s.replace(ctx, tx, id, in)
 		}

@@ -44,7 +44,7 @@ export function UsedBy({ id }: { id: string }) {
       {data.questions.length === 0 ? <p>No question that you can see uses it.</p> : (
         <>
           <p>These questions use it, and will stop:</p>
-          <ul>{data.questions.map(({ id: question, name }) => <li key={question}>{name}</li>)}</ul>
+          <ul>{data.questions.map(({ id: question, name, gives_events: givesEvents }) => <li key={question}>{givesEvents ? `${name}, with the events on charts, which are its rows` : name}</li>)}</ul>
         </>
       )}
       <Outside dashboards={data.dashboards} />

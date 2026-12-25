@@ -194,6 +194,8 @@ export function seriesOption(
   animate: boolean,
   height = 300,
   averaged: ReadonlySet<string> = new Set(),
+  /** The marks of events are above the axes. */
+  hasEvents = false,
 ): ChartOption {
   const { type, x, goals } = chart;
   const avoid = avoidOthers(height);
@@ -206,7 +208,7 @@ export function seriesOption(
     ...baseOption(colors, animate && !many),
     // Positions are clock times, see parseTime.
     useUTC: true,
-    grid: { top: chart.goals.length > 0 ? 18 : 12, right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
+    grid: { top: (chart.goals.length > 0 ? 18 : 12) + (hasEvents ? 14 : 0), right: 12, bottom: 4, left: 4, outerBoundsMode: "same", outerBoundsContain: "all" },
     xAxis: horizontalAxis(chart, colors, width),
     yAxis: verticalAxes(chart, series, colors, splitNumber, width, height),
     tooltip: {
