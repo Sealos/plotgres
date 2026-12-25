@@ -165,7 +165,7 @@ export function AlertForm({ questionId, questionName, alert, settings, channels,
         {/* Only on request, because the recipients then know what the question is called. */}
         {name === "" && suggestedName !== "" && (
           <div className={styles.try}>
-            <Button aria-label={`Use “${suggestedName}”`} onClick={() => { setName(suggestedName); }}>Use this name</Button>
+            <Button aria-label={`Use this name: ${suggestedName}`} onClick={() => { setName(suggestedName); }}>Use this name</Button>
             <span>{suggestedName}</span>
           </div>
         )}

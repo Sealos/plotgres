@@ -501,7 +501,7 @@ describe("the list of alerts", () => {
     // The question runs once without a click, because no result is on this page.
     await waitFor(() => { expect(dialog.getByLabelText<HTMLSelectElement>("Column").value).toBe("pieces"); });
     expect(server.sent("POST /api/questions/q1/alerts/test")).toEqual([{ condition: { kind: "rows" } }]);
-    expect(dialog.getByRole("button", { name: "Use “Stock”" })).toBeDefined();
+    expect(dialog.getByRole("button", { name: "Use this name: Stock" })).toBeDefined();
     // Nobody entered anything yet, so nothing can be lost.
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -513,7 +513,7 @@ describe("the list of alerts", () => {
     fill("Upper limit", "20");
     // The name goes to everyone who gets a message, so it is only suggested.
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("");
-    fireEvent.click(dialog.getByRole("button", { name: "Use “Stock: pieces is above 20”" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Use this name: Stock: pieces is above 20" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add me" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add a person" }));
     fireEvent.click(await dialog.findByRole("option", { name: /^Bo/ }));
