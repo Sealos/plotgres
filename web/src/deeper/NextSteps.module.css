@@ -1,0 +1,30 @@
+.heading {
+  padding: var(--space-1) var(--space-2);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+/* As high as there is room, because a table fills its place. */
+.rows {
+  display: flex;
+  height: min(60dvh, 36rem);
+  flex-direction: column;
+}
+
+.rows > * {
+  min-height: 0;
+  flex: 1;
+}
+
+.hint {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-label);
+}

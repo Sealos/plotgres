@@ -60,3 +60,10 @@
     padding: var(--space-3);
   }
 }
+
+/* Why a click on a card did nothing. */
+.note {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}

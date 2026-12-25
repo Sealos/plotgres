@@ -1317,12 +1317,19 @@ func (a *api) everySetting(connection string) (questions, dashboards []string) {
 		filter("city", "text", "multiple", true, "default_values", []string{"Rome"}, "choices", parameters[1]["choices"]),
 		filter("place", "text", "choices", with(parameters[2]["choices"].(object), "connection_id", connection)),
 		filter("region", "text"),
+		filter("days", "period"),
 	}
 	board := a.admin.send("POST", "/api/dashboards", object{"name": "Every", "description": "Text", "refresh_seconds": 60, "tags": []string{"a", "b"}, "filters": filters,
 		"tabs": []object{{"name": "First"}, {"name": "Second"}}, "cards": []object{
 			with(cardFor(written), "tab", "Second", "title", "Title", "x", 1, "y", 2, "mappings", feeds("country", "country", "city", "city")),
 			{"kind": "text", "tab": "First", "title": "T", "body": "*Words*", "format": "plain", "x": 7, "y": 0, "width": 5, "height": 2},
 			{"kind": "text", "tab": "Second", "title": "M", "body": "*Words*", "format": "markdown", "x": 7, "y": 0, "width": 5, "height": 2},
+			with(cardFor(built), "tab", "First", "y", 9, "click", object{"kind": "rows"}),
+			with(cardFor(axes), "tab", "First", "y", 13, "click", object{"kind": "none"}),
+			with(cardFor(table), "tab", "First", "y", 17, "click", object{"kind": "dashboard", "dashboard_id": target["id"],
+				"values": []object{{"column": "id", "filter_id": known(target)[0]}, {"column": "land", "filter_id": known(target)[1]}}}),
+			with(cardFor(shades), "tab", "First", "y", 21, "click", object{"kind": "question", "question_id": written, "values": []object{{"column": "b", "parameter": "region"}, {"column": "a", "parameter": "country"}}}),
+			with(cardFor(located), "tab", "First", "y", 25, "click", object{"kind": "filter", "values": []object{{"column": "c", "filter": "city"}, {"column": "a", "filter": "days", "period": "month"}}}),
 		}}).want(http.StatusCreated).id()
 	for _, id := range []string{written, built, axes, shades, located, table, calculated, reader, listed} {
 		questions = append(questions, "/api/questions/"+id)

@@ -204,6 +204,7 @@ var policies = map[string]policy{
 	"POST /api/imports/preview":                        {server.Administrator, "", 422, at("/api/imports/preview", object{})},
 	"POST /api/imports":                                {server.Administrator, "", 422, at("/api/imports", object{})},
 	"POST /api/connections/{id}/builder/compile":       {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/compile", object{"definition": countItems})},
+	"POST /api/connections/{id}/builder/steps":         {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/steps", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/choices":       {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/choices", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/run":           {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/run", object{"definition": countItems})},
 	"POST /api/connections/{id}/builder/export":        {server.Editor, access.Explore, 200, at("/api/connections/{connection}/builder/export", object{"definition": countItems})},

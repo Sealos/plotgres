@@ -28,7 +28,11 @@ func (b *compiler) columns(query *Query) selection {
 	if len(columns) == 0 {
 		b.fail("columns", "must have at least one column")
 	}
-	if len(columns) == 0 || b.tooMany("columns", len(columns), maxColumns) {
+	most := maxColumns
+	if b.isListing {
+		most = maxTableColumns
+	}
+	if len(columns) == 0 || b.tooMany("columns", len(columns), most) {
 		return selection{}
 	}
 	aggregated := b.isAggregated()

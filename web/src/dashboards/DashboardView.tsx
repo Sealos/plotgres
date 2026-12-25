@@ -1,8 +1,9 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 
 import type { Card, Filter } from "../api/types";
 import { type MapMemory, MapMemoryContext } from "../charts/mapMemory";
+import { CardClicks, type FilterChange } from "../deeper/CardClicks";
 import type { ParameterInput } from "../sql/parameters";
 import { IconButton } from "../ui";
 import { CardFrame, nameOf, titleOf, withAnswer } from "./CardFrame";
@@ -23,12 +24,14 @@ interface DashboardViewProps {
   onRunNow?: (key: string) => void;
   /** Remembers where people moved the maps of the cards, by the id of the card. */
   maps?: (key: string) => MapMemory;
+  /** Sets the filters that somebody clicked, see CardClicks. Without it, a click does nothing. */
+  onFilter?: ((values: FilterChange) => "set" | "removed") | undefined;
 }
 
 const gridStyle = { "--columns": gridColumns, "--row": `${String(rowHeight)}px`, "--gap": `${String(gap)}px` } as CSSProperties;
 
 /** The cards at their places. On phones one below the other, in reading order. */
-export function DashboardView({ cards, runs, filters, values, ask, onRunNow, maps }: DashboardViewProps) {
+export function DashboardView({ cards, runs, filters, values, ask, onRunNow, maps, onFilter }: DashboardViewProps) {
   const inOrder = [...cards].sort((a, b) => a.y - b.y || a.x - b.x);
   // Next to stored ones, it matters which are not.
   const isMixed = cards.some(({ id }) => runs.get(id)?.stored !== undefined);
@@ -42,19 +45,25 @@ export function DashboardView({ cards, runs, filters, values, ask, onRunNow, map
           style={{ "--x": card.x + 1, "--y": card.y + 1, "--width": card.width, "--height": card.height } as CSSProperties}
         >
           <MapMemoryContext value={maps?.(card.id)}>
-          <CardFrame
-            card={card}
-            run={runs.get(card.id)}
-            showsAge={isMixed}
-            ask={ask}
-            actions={card.question?.scheduled === true ? (
-              <IconButton icon="refresh" label={`Run ${nameOf(card)} now`} pending={runs.get(card.id)?.refreshing === true} onClick={() => { onRunNow?.(card.id); }} />
-            ) : undefined}
-            heading={card.question === undefined ? undefined : <Link to={addressOfQuestion(card, values, filters)}>{titleOf(card)}</Link>}
-          />
+            <Clickable card={card} run={runs.get(card.id)} onFilter={onFilter}>
+              <CardFrame
+                card={card}
+                run={runs.get(card.id)}
+                showsAge={isMixed}
+                ask={ask}
+                actions={card.question?.scheduled === true ? (
+                  <IconButton icon="refresh" label={`Run ${nameOf(card)} now`} pending={runs.get(card.id)?.refreshing === true} onClick={() => { onRunNow?.(card.id); }} />
+                ) : undefined}
+                heading={card.question === undefined ? undefined : <Link to={addressOfQuestion(card, values, filters)}>{titleOf(card)}</Link>}
+              />
+            </Clickable>
           </MapMemoryContext>
         </div>
       ))}
     </div>
   );
+}
+
+function Clickable({ onFilter, children, ...props }: { card: Card; run: CardRun | undefined; onFilter: DashboardViewProps["onFilter"]; children: ReactNode }) {
+  return onFilter === undefined || props.card.question === undefined ? children : <CardClicks {...props} onFilter={onFilter}>{children}</CardClicks>;
 }

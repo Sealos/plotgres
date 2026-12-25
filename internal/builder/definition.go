@@ -128,6 +128,9 @@ type Definition struct {
 	// Lists are those that joins and filters name, as whoever asks may use them. One that is missing here does not exist for
 	// them. A definition from outside cannot have it.
 	Lists []lists.Known `json:"-"`
+
+	// Behind asks for the rows behind a part of the result in place of it. It is nil in a question that is saved.
+	Behind *Behind `json:"-"`
 }
 
 // Source is the first table, or another question. An alias names one use of a table in the

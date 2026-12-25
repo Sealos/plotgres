@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -409,5 +410,37 @@ func TestValuesOfListsStaySecret(t *testing.T) {
 	last := a.another()
 	if got := rowsOf(a.admin.at(last).run(id, "SELECT * FROM {{list:homes}}")); got != "1|"+marker {
 		t.Errorf("with the new key: %s", got)
+	}
+}
+
+// The rows behind a value, and the questions that go on from it, keep the lists.
+func TestGoingDeeperKeepsLists(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t)
+	a.createItems()
+	id := a.connection()
+	a.admin.paste(id, "regions", "id\tregion\n1\tnorth\n2\tnorth\n3\tsouth")
+	definition := joinList("regions", "id", "region")
+	definition["columns"] = []object{column("chosen", "region"), column("items", "state"), {"aggregate": "count"}}
+	definition["filters"] = inList("regions", "id")["filters"]
+	part := object{"groups": []object{{"column": 0, "values": []string{"north"}}}}
+	path := "/api/connections/" + id + "/builder/"
+	behind := parse(t, a.admin.send("POST", path+"run", object{"definition": definition, "behind": part}).want(http.StatusOK).body)
+	var names []string
+	for _, c := range behind.columns {
+		names = append(names, c["name"].(string))
+	}
+	if behind.failure() != nil || len(behind.rows) != 2 || !slices.Contains(names, "region") {
+		t.Errorf("the rows behind are %s: %v", rowsOf(behind), behind.last)
+	}
+	steps := a.admin.send("POST", path+"steps", object{"definition": definition, "behind": part}).want(http.StatusOK).decode()["steps"].([]any)
+	if len(steps) == 0 {
+		t.Fatal("nothing goes on from it")
+	}
+	for _, step := range steps {
+		next := step.(object)["definition"].(object)
+		if got := parse(t, a.admin.send("POST", path+"run", object{"definition": next}).want(http.StatusOK).body); got.failure() != nil || len(got.rows) == 0 || !strings.Contains(fmt.Sprint(next["filters"]), "regions") {
+			t.Errorf("%v: %v", next, got.last)
+		}
 	}
 }

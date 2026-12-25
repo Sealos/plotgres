@@ -44,6 +44,8 @@ An editor who has access to all cards opens the dashboard, presses **Share**, an
 | **Visitors can change it** | A period or a status, for example |
 | **Keep its default, and do not show it** | Everything else. A filter that somebody adds later begins like this |
 
+A [click on a card](daily-use.md#choose-what-a-click-does) can change only the filters that visitors can change. If it also sets a signed or a hidden one, it does nothing for them.
+
 Then copy the **Identifier for the token**.
 
 The embed runs with your access from now on, and stops when you lose it. If you leave the company, somebody else has to save it again. It goes on with their access then, and your site has to change nothing.

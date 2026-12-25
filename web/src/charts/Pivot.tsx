@@ -1,9 +1,10 @@
-import { memo, useMemo, useState } from "react";
+import { memo, use, useMemo, useState } from "react";
 
 import type { Value } from "../results/resultSet";
 import { Button, cx } from "../ui";
 import { nullLabel } from "./format";
 import type { PivotTable } from "./model";
+import { PartContext, pointBelow } from "./part";
 import styles from "./Pivot.module.css";
 
 /** Rows that are in the page at first, and that each press of the button adds. */
@@ -16,7 +17,8 @@ const mostShade = 45;
 
 /** A table with the values of one column across. It adds up what it shows, so it is only drawn again for another chart. */
 export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; label: string }) {
-  const { rows, columns, values, columnLabel, rowLabel, cell, shade, totals, format } = chart;
+  const { rows, columns, values, columnLabel, rowLabel, cell, partAt, shade, totals, format } = chart;
+  const handler = use(PartContext);
   const [shownRows, setShownRows] = useState(rowStep);
   const shownColumns = columns.slice(0, Math.max(Math.floor(mostColumns / values.length), 1));
   const missingColumns = columns.length - shownColumns.length;
@@ -72,12 +74,22 @@ export const Pivot = memo(function Pivot({ chart, label }: { chart: PivotTable; 
               {shownColumns.flatMap((column) => values.map((_, index) => {
                 const value = cell(row, column, index);
                 const shaded = shade?.(value, index);
+                const part = handler && partAt(row, column, index);
                 return (
                   <td
                     key={`${String(index)} ${column.key}`}
                     style={shaded && { background: `color-mix(in srgb, var(--chart-${shaded.isBelow ? "8" : "1"}) ${String(Math.round(shaded.share * mostShade))}%, var(--color-surface))` }}
                   >
-                    {write(value)}
+                    {handler === undefined || part === undefined ? write(value) : (
+                      <button
+                        type="button"
+                        className={styles.part}
+                        aria-label={`${part.label ?? ""}: ${value == null ? nullLabel : format.number(value)}. ${handler.action}`}
+                        onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}
+                      >
+                        {write(value)}
+                      </button>
+                    )}
                   </td>
                 );
               }))}

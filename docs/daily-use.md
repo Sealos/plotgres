@@ -23,7 +23,7 @@ The rail at the left leads to dashboards, questions and the other pages. In a wi
 - **Tags** go across folders. A question or a dashboard can have several, and those in use are suggested while you type. An administrator can rename a tag everywhere, or merge it with another one.
 - **Favourites**, **Mine** and **Recent** are other ways to look at the library. Mark a favourite with the menu of its line. Only you see yours, and only this browser knows what you opened last.
 - **Details**, in the same menu, says who owns something, who changed it last, on which dashboards a question is, and which alerts and reports depend on it. **Duplicate** makes a copy of a question, which you can change without affecting anyone. If you change a question that dashboards show, a line above the answer says how many.
-- **Before you delete something**, the dialog names what depends on it, as far as you may see it: dashboards, filters, other questions, alerts, reports and public links. The message afterwards has **Undo**.
+- **Before you delete something**, the dialog names what depends on it, as far as you may see it: dashboards, also those where a click opens it, filters, other questions, alerts, reports and public links. The message afterwards has **Undo**.
 - **Archive** has what was deleted. **Restore** in its line brings it back to where it was, with its cards, its schedule, its alerts, its reports and its public links, which stand still until then. Changes that you had not saved stay in the tab of your browser meanwhile. A private question whose dashboard was shared meanwhile needs a decision: share it too, or take it off the dashboard. The owner and administrators can also delete it there for good.
 - **The search** of the library looks into all folders inside of the open one. At the top, it also finds what is in your personal folder, which is marked as private.
 - **The search** of a list, and **Go to**, look for the words that you type in names, descriptions, tags, connections and the names of authors. If you may write SQL on a connection, they also find questions by their SQL: a table, a column or a comment. If nothing fits, they show what does without a typing error.
@@ -288,6 +288,7 @@ Edit a dashboard and choose **Add tab**. The cards that are there go onto the fi
 - It has the texts, the tabs, the filters and the cards that you can see. A card without access is missing in the copy, and a message says how many are.
 - If a filter does not fit a card any more, because its question changed, the card of the copy says so too.
 - **Copy its questions too** makes questions of your own, in the same folder. Then you can change them without changing the original. Without it, both dashboards show the same questions. A question that you may not change is not copied, and stays the same one. Copies that start from one another read each other, and links in their cells to the original dashboard lead to the copy.
+- What a [click on a card](#choose-what-a-click-does) does goes along. A click that led to the original dashboard leads to the copy, and one to a question that was copied leads to that copy. If the copy cannot lead there, the click does what every click does to begin with, and a message says how many.
 - A private question cannot be on a copy that others see. Copy the questions too, or share it first. If you may not change the question, only sharing it helps.
 - Public links, reports, schedules and alerts stay with the original. Other sites do not show the copy.
 
@@ -334,6 +335,7 @@ Before you confirm, Plotgres says what this changes besides: what goes or stops,
 - What a version refers to can be gone, in the archive, or hidden from you, such as a list of values or the dashboard that a link leads to. The rest comes back without it, and Plotgres says what is missing.
 - A built question that starts from another question comes back only while you can see that one.
 - You do not see versions of a question on a connection where you cannot write such a question.
+- What a click on a card does comes back only if you can see where it leads. Otherwise the card keeps what it does now.
 - Moving to another folder, schedules, alerts and reports are not part of a version.
 
 Plotgres keeps 100 earlier versions of each question and each dashboard, for a year after they were replaced. Whoever runs it can [change that](configuration.md#all-settings).
@@ -488,6 +490,68 @@ What is needed rarely is folded away: the legend, values in the chart, names and
 - **Short** writes 1,200,000 as 1.2M. **Percent** writes 0.5 as 50%. If your values are already percentages, write `%` into **After** instead.
 - **Lowest** and **Highest** fix the ends of the vertical axis. Bars and areas always include zero. A note says how many values are outside. They are those of the axis on the left. An axis on the right follows them: zero and the lines behind the chart stay the same for both. Then an end that you fixed has its number only if there is room beside the next line. If the ends leave out zero, or leave no room for values of the right axis below or above it, each axis has its own scale.
 - **Dates** can be written as months or years only. If different dates would then look the same, they are written in full, and a note says so.
+
+## Go deeper with a click
+
+Press a bar, a point, a slice or a cell to go on from it. What happens depends on the card, and an editor of the dashboard decides it.
+
+### Next steps
+
+For a question made without SQL, a click opens a menu. Nothing changes until you choose. You need the access level Explore on the connection, so viewers do not have it.
+
+- **Show the rows behind it** lists the rows of the tables of which the number is made, with all of their columns. You see up to 1,000, the newest first if the question has a date. The files have more, up to the [limit of an export](#export-as-csv).
+- **Show by day** cuts a month into days. A year becomes months, and a day hours.
+- **Split by status** shows the same rows by another column. Plotgres offers up to three that probably have few values.
+- **Only Italy** keeps the question and fixes one of its groups, if it has several.
+
+The last three open a new question that is not saved, with ordinary filters that you can change. What the filters were set to is its default. The value of such a filter is in the SQL of [your recent queries](#your-recent-queries) and of the activity log, as with a filter that you set by hand. The list of rows leaves the value out there. Back leads to the dashboard. The menu is also on the page of a question.
+
+- **The rows are exactly those of the part**: a value that is missing is not an empty text, a month begins in the time zone of the connection, and "Other" has the rows of all groups in it. Each row counts once, also if a column with several values has the value twice.
+- **They are the rows of the group.** For a running total or a share, these are the rows of that month, and not of all months before it.
+- **The rows are those of now.** If the number comes from a [schedule](#schedules), or the data changed since, there can be more or fewer. For a stored result, the list says so.
+- **If the result was cut at a limit**, a bar that adds up several rows has only those that arrived, and so has the list behind it. If nobody can say what belongs to it, the menu says that. Choose a single row in the table then.
+- **In a table**, press a cell, and then **Go deeper** below the table. If the question lists rows, only the rows with the same value are offered.
+- **On a map**, press a place, and then **Go deeper** in its details.
+
+### Choose what a click does
+
+While you edit a dashboard, choose **What a click does** in the menu of a card.
+
+| | What happens |
+|---|---|
+| **Offer next steps** | The menu above. Every card begins with it. For a question in SQL, it is called **Nothing** |
+| **Filter this dashboard** | The value goes into the filters that you choose. The same click again takes it out, and so does Back |
+| **Open a dashboard** | With its filters set from the values that you choose |
+| **Open a question** | With its parameters set in the same way |
+| **Show the rows behind it** | At once, without the menu. Only for questions made without SQL |
+| **Nothing** | |
+
+- **Choose a column for each filter**, as for a [link in a cell](#links-in-cells). The filters of the dashboard on which you are do not go along to the other page.
+- **For a period**, such as a month in a chart, use a filter for a period: it gets all days of the month. In SQL, nobody knows whether 1 July stands for a day or a month, so you say it. A filter for a date gets the first day.
+- **"Other" needs a filter with several values**, and works for up to 100 of them.
+- **A value that is missing, or an empty text, does nothing**, because a filter cannot look for it. The page says so.
+- **If something is gone**, such as the filter, the column or the other dashboard, a click does nothing until you choose again. If the other dashboard or question is in the archive, it works again once somebody restores it.
+- **Only people who can open the target** can go there. If it is in your personal folder, move it to a folder of the team first.
+
+**Questions in SQL.** Plotgres does not guess from SQL which rows are behind a value: a wrong guess looks like a right answer. Make a question that lists the rows, with a parameter for the value, and let a click open it. This is also the way to show rows to viewers, with only the columns that are meant for them.
+
+### Where a click does something
+
+| | What you press |
+|---|---|
+| Lines and areas | Anywhere. The nearest point of the nearest line counts |
+| Bars, slices, dots | The bar, the slice or the dot. Above a single bar or a stack is fine too |
+| Lines over bars, a second axis | The bar or the line. Each belongs to its own column |
+| Pivot table | A cell. Totals and headings do nothing |
+| KPI card and large numbers | The number |
+| Table | A cell. With one of the actions above, one press is enough. A link in a cell comes first |
+| Map | The button in the details of a place |
+
+Goals, the legend and the full screen do nothing. While somebody edits the dashboard, nor does anything else.
+
+**With the keyboard**, go to a chart with Tab. The arrow keys go through its parts and say each one, and Enter does what a click does. In a table, Enter follows an action, and the space bar opens the cell. **On a phone**, the menu is at the lower edge.
+
+Visitors of a [public link](sharing.md) and of another site can only filter the page that they see.
 
 ## Schedules
 

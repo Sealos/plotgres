@@ -1,6 +1,9 @@
+import { use } from "react";
+
 import styles from "./Bars.module.css";
 import { nullLabel } from "./format";
 import { describeChart, type Drawing, type SeriesChart } from "./model";
+import { PartContext, pointBelow } from "./part";
 import { Tooltip } from "../ui";
 import { areInSequence, leavesOutNames, shortNames } from "./names";
 
@@ -28,6 +31,7 @@ export function areLying(chart: Drawing, width: number, height: number): chart i
 /** Bars of a single series, as a list: the values are exact, and everyone can read them. */
 export function Bars({ chart, width }: { chart: SeriesChart; width: number }) {
   const [series] = chart.series;
+  const handler = use(PartContext);
   if (series === undefined) {
     return null;
   }
@@ -40,8 +44,11 @@ export function Bars({ chart, width }: { chart: SeriesChart; width: number }) {
       {series.numbers.map((number, index) => {
         const [name = "", shown = name] = [names[index], shorter[index]];
         const value = series.valueAt(index);
+        const part = handler && chart.partAt(index, 0);
+        const text = value === null || value === undefined ? nullLabel : chart.format.number(value);
         return (
-          <li key={index}>
+          // The button covers the line for a mouse. The keyboard has the button itself.
+          <li key={index} data-part={part !== undefined || undefined}>
             {shown === name ? <span className={styles.name}>{name}</span> : (
               // The whole name is read by pointing at it, by touching it and with the keyboard.
               <Tooltip text={name} repeatsLabel onPress>
@@ -53,7 +60,9 @@ export function Bars({ chart, width }: { chart: SeriesChart; width: number }) {
                 <span className={styles.bar} style={{ width: `${String((number / longest) * 100)}%`, background: `var(--chart-${String(series.color)})` }} />
               )}
             </span>
-            <span className={styles.value}>{value === null || value === undefined ? nullLabel : chart.format.number(value)}</span>
+            {handler === undefined || part === undefined ? <span className={styles.value}>{text}</span> : (
+              <button type="button" className={styles.value} aria-label={`${name}: ${text}. ${handler.action}`} onClick={(event) => { handler.choose(part, pointBelow(event.currentTarget)); }}>{text}</button>
+            )}
           </li>
         );
       })}
