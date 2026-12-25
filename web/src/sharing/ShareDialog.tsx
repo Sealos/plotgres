@@ -186,7 +186,7 @@ function NewLink({ dashboard, sharing, onCreated }: { dashboard: Dashboard; shar
     try {
       onCreated(await api.request<CreatedLink>(dashboardLinksPath(dashboard.id), {
         method: "POST",
-        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days), ...(values.has("showLists") ? { show_lists: true } : {}), ...(events.isOn ? { events: events.sent() } : {}) },
+        body: { card_id: card === "" ? null : card, expires_in_days: days === "" ? null : Number(days), ...(values.has("showLists") ? { show_lists: true } : {}), ...events.sent() },
       }));
     } catch (error) {
       if (toApiError(error).code === "events_changed") {

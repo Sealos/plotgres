@@ -192,7 +192,7 @@ async function changeEmbed(chosen: readonly { id: string; name: string }[], writ
   const save = async () => {
     fireEvent.click(section.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(server.sent("PUT /api/dashboards/d1/embed")).toHaveLength(1); });
-    return (server.sent("PUT /api/dashboards/d1/embed")[0] as { events: unknown }).events;
+    return (server.sent("PUT /api/dashboards/d1/embed")[0] as { events?: unknown }).events;
   };
   return { section, save };
 }
@@ -201,7 +201,8 @@ it("adds no event to an embed that somebody changes for another reason", async (
   const { section, save } = await changeEmbed([{ id: "e1", name: "Release" }], [{ ...release, id: "e3", name: "Acme leaves" }, release]);
   expect((await section.findByRole("list", { name: "Events that visitors do not see" })).textContent).toContain("Acme leaves");
   expect(section.getByRole("list", { name: "Events that visitors see" }).textContent).not.toContain("Acme leaves");
-  expect(await save()).toEqual([{ id: "e1" }]);
+  // So the server keeps what it has, also what somebody else added meanwhile.
+  expect(await save()).toBeUndefined();
 });
 
 it("adds the new events of an embed on request, as they were read", async () => {
@@ -221,7 +222,13 @@ it("keeps every chosen event when there are too many", async () => {
 it("keeps the events of an embed while it is not known which others there are", async () => {
   const { section, save } = await changeEmbed([{ id: "e1", name: "Release" }], []);
   expect(section.getByLabelText<HTMLInputElement>("Visitors may see events").checked).toBe(true);
-  expect(await save()).toEqual([{ id: "e1" }]);
+  expect(await save()).toBeUndefined();
+});
+
+it("shows no events any more once somebody turns them off", async () => {
+  const { section, save } = await changeEmbed([{ id: "e1", name: "Release" }], [release]);
+  fireEvent.click(section.getByLabelText("Visitors may see events"));
+  expect(await save()).toEqual([]);
 });
 
 it("reads a time where the reader is", () => {

@@ -26,11 +26,14 @@ export function useEventsForVisitors({ folder_id: folderId, hide_events: hidden 
   const all = (list.data?.events ?? []).filter((event) => event.folder_id !== personalFolder && !chosen.some(({ id }) => id === event.id));
   // One that is chosen never makes room for a new one.
   const fresh = all.slice(0, Math.max(mostOutside - chosen.length, 0));
-  /** What the server gets: of each new one also which text was on the screen, so that no other one is published. */
-  const sent = (): readonly ReadEvent[] => !isOn ? [] : [
-    ...chosen.map(({ id }) => ({ id })),
-    ...(chosen.length === 0 || adds ? fresh.map(({ id, updated_at }) => ({ id, updated_at })) : []),
-  ];
+  const wasOn = chosen.length > 0;
+  /**
+   * The part of the request about events: of each new one also which text was on the screen, so that no other one is
+   * published. If nobody changed anything here, it is empty, and the server keeps what it has.
+   */
+  const sent = (): { events?: readonly ReadEvent[] } => (isOn === wasOn && !(isOn && adds) ? {} : {
+    events: !isOn ? [] : [...chosen.map(({ id }) => ({ id })), ...(!wasOn || adds ? fresh.map(({ id, updated_at }) => ({ id, updated_at })) : [])],
+  });
   return { chosen, fresh, isCut: all.length > fresh.length, hasQuestions: (list.data?.questions.length ?? 0) > 0, isOn, setIsOn, adds, setAdds, sent, reload: list.reload };
 }
 
