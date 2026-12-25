@@ -418,8 +418,8 @@ test("what an older version of the server stored is migrated", async ({ page }) 
     ALTER SCHEMA plotgres RENAME TO newer;
     ${migrations.slice(0, -1).map((name) => readFileSync(join(folder, name), "utf8")).join("\n")}
     -- What only the last migration allows cannot be in the tables before it.
-    DELETE FROM newer.cards WHERE question_id IN (SELECT question_id FROM newer.visualizations WHERE type = 'map');
-    DELETE FROM newer.questions WHERE id IN (SELECT question_id FROM newer.visualizations WHERE type = 'map');
+    DELETE FROM newer.cards WHERE question_id IN (SELECT question_id FROM newer.visualizations WHERE type IN ('funnel', 'gauge', 'boxplot', 'regions'));
+    DELETE FROM newer.questions WHERE id IN (SELECT question_id FROM newer.visualizations WHERE type IN ('funnel', 'gauge', 'boxplot', 'regions'));
     SET LOCAL session_replication_role = replica; -- Foreign keys do not matter meanwhile.
     DO $copy$
     DECLARE

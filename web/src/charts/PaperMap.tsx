@@ -193,7 +193,7 @@ export function PaperMap({ chart, hidden, label }: { chart: MapChart; hidden: Re
             const color = colorOf(place);
             return (
               <g key={index}>
-                {shapes.areas.length > 0 && <path d={path(shapes.areas.flat(), true)} style={{ fill: color, fillOpacity: 0.7, fillRule: "evenodd", stroke: color, strokeWidth: 1.5 }} />}
+                {shapes.areas.length > 0 && <path d={path(shapes.areas.flat(), true)} style={chart.base === undefined ? { fill: color, fillOpacity: 0.7, fillRule: "evenodd", stroke: color, strokeWidth: 1.5 } : { fill: color, fillRule: "evenodd", stroke: "var(--color-surface)", strokeWidth: 0.75 }} />}
                 {shapes.lines.length > 0 && <path d={path(shapes.lines, false)} style={{ fill: "none", stroke: color, strokeWidth: isSized ? 1.5 + 8 * size : 3, strokeOpacity: 0.9 }} />}
                 {shapes.points.map((position, point) => {
                   const at = project(position);

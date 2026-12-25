@@ -311,7 +311,8 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
         if (layer instanceof L.CircleMarker) {
           layer.setStyle({ color: isChosen ? text : surface, weight: isChosen ? 3 : drawn.current.length > 1000 ? 0.5 : 1, fillColor: color, fillOpacity: 0.85 });
         } else if (layer instanceof L.Polygon) {
-          layer.setStyle({ color: isChosen ? text : color, weight: isChosen ? 3 : 1.5, fillColor: color, fillOpacity: 0.7 });
+          // Neighbours of the same colour need a line between them, and nothing below them matters.
+          layer.setStyle({ color: isChosen ? text : hasBase ? surface : color, weight: isChosen ? 3 : hasBase ? 1 : 1.5, fillColor: color, fillOpacity: hasBase ? 1 : 0.7 });
         } else {
           layer.setStyle({ color: isChosen ? text : color, opacity: 0.9 });
         }
@@ -321,7 +322,7 @@ function ScreenMap({ chart, hidden, label }: MapCanvasProps) {
       }
     }
     done();
-  }, [chart, visible, isSized, selected, colors]);
+  }, [chart, visible, isSized, selected, colors, hasBase]);
 
   // New data leaves the map where a person moved it, unless nothing of it would be seen.
   useEffect(() => {
