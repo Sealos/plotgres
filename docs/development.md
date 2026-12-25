@@ -270,6 +270,7 @@ A kind, such as `bar` or `pivot`, is described once on the server and once in th
 - `parameters.Template.WithLists` gives SQL its lists, and `parameters.ReadLists` does so for SQL that Plotgres made. Nothing else puts them in. Whatever parses SQL to run it needs them, or `Bind` refuses it.
 - `lists.Find` decides which lists somebody may use in SQL that is not saved, and `lists.QueueOfQuestions` for saved questions. `questions.Open` adds them.
 - No answer may depend on whether a private list or a private question has a name. `TestNamesOfListsTellNothing` compares a name in use with one that nobody uses. Add each new address that takes the name of a list.
+- Whatever gives the team a question calls `library.CheckReaders`, which also looks for lists that the team never had.
 - Call `questions.Service.ListChanged` in the transaction of whatever changes a list.
 - `internal/lists/reading_test.go` has a line for each way to write a number or a day. Add one before you change how something is read.
 

@@ -874,7 +874,7 @@ func put(ctx context.Context, tx pgx.Tx, id string, in input,
 		}
 	}
 	if readsAnother || len(newLists) > 0 {
-		if err := library.CheckReaders(ctx, tx, user, savedID); err != nil {
+		if err := library.CheckPrivate(ctx, tx, user, savedID); err != nil {
 			return Question{}, access.None, err
 		}
 	}

@@ -321,25 +321,20 @@ func checkFree(ctx context.Context, tx pgx.Tx, user server.User, connectionID, n
 	return nil
 }
 
-// claim makes a name one of the team. Whoever could not have replaced a list of the team cannot bring one back that is deleted,
-// because questions can still have its name, and would change with it. Everybody here could see that list, so the answer is no
-// secret. Whether a question has the name is none of it: it could be a question that the user must not know of.
+// claim makes a name one of the team, and remembers it for good. Whoever could not have replaced a list of the team cannot bring one
+// back that is gone, because questions can still have its name, and would change with it. Everybody here could see that list, so the
+// answer is no secret. Whether a question has the name is none of it, not even one of the team: only people with the level SQL see
+// what a question in SQL reads.
 func claim(ctx context.Context, tx pgx.Tx, user server.User, connectionID, name string) error {
 	level, err := access.On(ctx, tx, user, connectionID)
 	if err != nil {
 		return err
 	}
-	if level.Allows(access.SQL) {
-		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.former_lists WHERE connection_id = $1 AND name = $2", connectionID, name); err != nil {
-			return fmt.Errorf("take the name of an earlier list: %w", err)
-		}
-		return nil
+	added, err := tx.Exec(ctx, "INSERT INTO plotgres.team_list_names (connection_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING", connectionID, name)
+	if err != nil {
+		return fmt.Errorf("remember the name of a list: %w", err)
 	}
-	var wasTeams bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM plotgres.former_lists WHERE connection_id = $1 AND name = $2)", connectionID, name).Scan(&wasTeams); err != nil {
-		return fmt.Errorf("look for an earlier list with the same name: %w", err)
-	}
-	if wasTeams {
+	if added.RowsAffected() == 0 && !level.Allows(access.SQL) {
 		return &server.APIError{Status: http.StatusConflict, Code: "name_used",
 			Message: fmt.Sprintf("The team had a list called %s on this connection before. Only people with the access SQL can make a list of the team with this name again. Choose another name, or ask one of them.", name)}
 	}
@@ -470,11 +465,6 @@ func (s *Service) delete(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return nil, s.change(r, "list deleted", func(ctx context.Context, tx pgx.Tx, l List) error {
 		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.lists WHERE id = $1", l.ID); err != nil {
 			return fmt.Errorf("delete a list: %w", err)
-		}
-		if !l.Private {
-			if _, err := tx.Exec(ctx, "INSERT INTO plotgres.former_lists (connection_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING", l.Connection.ID, l.Name); err != nil {
-				return fmt.Errorf("remember the name of a list: %w", err)
-			}
 		}
 		return s.changed(ctx, tx, l, audit.ListDeleted)
 	})

@@ -176,6 +176,8 @@ type localItem struct {
 	privateQuestions []string
 	// privateList is one of the lists that a question reads and that only its owner can see, or empty.
 	privateList string
+	// missingList is one that the team never had, or empty.
+	missingList string
 }
 
 func (l localItem) isThere() bool { return l.id != nil && !l.archived }
@@ -209,16 +211,17 @@ func readLocal(ctx context.Context, tx pgx.Tx, sourceID string) (localState, err
 		list := `coalesce((SELECT min(l.name) FROM plotgres.question_lists u JOIN plotgres.lists l ON l.connection_id = t.connection_id AND l.name = u.name
 			WHERE u.question_id = t.id AND l.is_private AND l.owner_id = coalesce(t.owner_id, t.created_by)
 				AND NOT EXISTS (SELECT FROM plotgres.lists o WHERE o.connection_id = l.connection_id AND o.name = l.name AND NOT o.is_private)), '')`
+		missing := `coalesce((SELECT min(u.name) FROM plotgres.question_lists u WHERE u.question_id = t.id AND ` + library.NeverTeams("t.connection_id", "u.name") + `), '')`
 		if kind == library.Dashboard {
-			connection, list = "''", "''"
+			connection, list, missing = "''", "''", "''"
 			private = `ARRAY(SELECT q.id::text FROM plotgres.cards c JOIN plotgres.questions q ON q.id = c.question_id WHERE c.dashboard_id = t.id AND q.folder_id IS NULL AND q.archived_at IS NULL ORDER BY q.id)`
 		}
 		rows, _ := tx.Query(ctx, `
-			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, i.present, coalesce(t.owner_id::text, t.created_by::text, ''), `+connection+`, `+private+`, `+list+`
+			SELECT i.external_id, t.id::text, coalesce(t.version, 0), i.version, i.content_hash, t.archived_at IS NOT NULL, t.id IS NOT NULL AND t.folder_id IS NULL, i.was_private, i.present, coalesce(t.owner_id::text, t.created_by::text, ''), `+connection+`, `+private+`, `+list+`, `+missing+`
 			FROM plotgres.imported_items i LEFT JOIN plotgres.`+string(kind)+`s t ON t.id = i.`+string(kind)+`_id
 			WHERE i.source_id = $1 AND i.kind = $2`, sourceID, kind)
 		var l localItem
-		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.wasPresent, &l.ownerID, &l.connectionID, &l.privateQuestions, &l.privateList}, func() error {
+		if _, err := pgx.ForEachRow(rows, []any{&external, &l.id, &l.version, &l.imported, &l.hash, &l.archived, &l.private, &l.wasPrivate, &l.wasPresent, &l.ownerID, &l.connectionID, &l.privateQuestions, &l.privateList, &l.missingList}, func() error {
 			l.known = true
 			state.items[kind][external] = l
 			return nil
@@ -467,6 +470,10 @@ func (p *plan) decidePrivacy(r *itemReport, reason string) {
 	r.Private = r.local.private && !r.Moves
 	if r.Moves && r.Action != Update && r.local.privateList != "" { // Somebody can have changed what it asks. An update asks something else.
 		r.Moves, r.Private, r.PrivateReason = false, true, "It reads your private list "+r.local.privateList+". Share the list with the team first."
+		return
+	}
+	if r.Moves && r.Action != Update && r.local.missingList != "" {
+		r.Moves, r.Private, r.PrivateReason = false, true, "It reads the list "+r.local.missingList+", which the team does not have. Make a list of the team with this name first."
 		return
 	}
 	switch {
