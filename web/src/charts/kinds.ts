@@ -34,6 +34,8 @@ export interface Kind {
   secondAxis: boolean;
   /** Whether its cells can be shaded by their value. */
   shades: boolean;
+  /** Whether it shows one number between a lowest and a highest one, which can be divided into ranges and have one goal. */
+  ranges: boolean;
   /** Whether its places have an order, so that dates among them make a time series of it. */
   inOrder: boolean;
   /** When several rows can end up in one place: always, only with groups, or never because each row has a mark of its own. */
@@ -51,7 +53,7 @@ export const cohortColumns = ["cohort", "people_in_cohort", "periods_later", "pe
 /** Those that can be told apart by their colour. */
 const drawnSeries = 8;
 
-const chart = { drawnAs: "chart", places: "Horizontal axis", located: false, groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
+const chart = { drawnAs: "chart", places: "Horizontal axis", located: false, groups: "Group by", compares: false, axes: true, fromZero: false, stacks: false, lines: false, secondAxis: false, shades: false, ranges: false, inOrder: true, combines: "grouped", totals: false, series: drawnSeries } as const;
 
 /** In the order in which people choose them. */
 export const kinds = {
@@ -66,12 +68,15 @@ export const kinds = {
   map: { ...chart, name: "Map", short: "Map", icon: "map", drawnAs: "map", places: "Places", located: true, groups: "Colour by", axes: false, inOrder: false, combines: "never", series: Infinity },
   cohort: { ...chart, name: "Cohorts", short: "Cohorts", icon: "cohort", drawnAs: "cohorts", places: undefined, groups: undefined, axes: false, inOrder: false, combines: "never", series: 1, reads: cohortColumns },
   funnel: { ...chart, name: "Funnel", short: "Funnel", icon: "chart-funnel", drawnAs: "funnel", places: "Steps", groups: undefined, axes: false, inOrder: false, combines: "never", series: 1 },
+  gauge: { ...chart, name: "Gauge", short: "Gauge", icon: "chart-gauge", drawnAs: "gauge", places: undefined, groups: undefined, axes: false, ranges: true, inOrder: false, combines: "never", series: 1 },
 } as const satisfies Record<string, Kind>;
 
 export type VisualizationType = keyof typeof kinds;
 /** A table shows the result as it is. Everything else is a chart. */
 export type ChartType = Exclude<VisualizationType, "table">;
 
+/** How many goals a kind can have. The same as in internal/questions/axes.go. */
+export const mostGoals = (type: VisualizationType) => (kindOf(type).axes ? 4 : kindOf(type).ranges ? 1 : 0);
 export const kindOf = (type: VisualizationType): Kind => kinds[type];
 export const visualizationTypes = Object.keys(kinds) as readonly VisualizationType[];
 export const chartTypes = visualizationTypes.filter((type) => type !== "table");

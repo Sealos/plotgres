@@ -64,6 +64,8 @@ type Visualization struct {
 	Series       []Series `json:"series"`
 	// Goals are lines across the chart.
 	Goals []Goal `json:"goals"`
+	// Ranges divide a gauge between YMin and YMax. Without YMin or YMax, the number decides about that end.
+	Ranges []Range `json:"ranges"`
 	// These are for the second axis, which is there if a series uses it.
 	RightTitle        string `json:"right_title"`
 	RightNumberStyle  string `json:"right_number_style"`
@@ -103,9 +105,7 @@ func (v Visualization) Drawn() Visualization {
 	if most > 0 {
 		v.Series = v.Series[:min(most, len(v.Series))]
 	}
-	if !kind.Axes {
-		v.Goals = []Goal{}
-	}
+	v.Goals = v.Goals[:min(kind.goals(), len(v.Goals))]
 	if v.Type == Table {
 		v.Columns = v.columnsForVisitors()
 	} else {
@@ -189,6 +189,9 @@ func invalidVisualization(message string) error {
 	return server.Invalid("invalid_visualization", message)
 }
 
+// Check returns why a visualization cannot be saved, or nil.
+func (v Visualization) Check() error { return v.validate() }
+
 // validate also fills in the settings that are left out.
 func (v *Visualization) validate() error {
 	if !slices.Contains(ChartTypes(), string(v.Type)) {
@@ -211,6 +214,9 @@ func (v *Visualization) checkColumns() error {
 		}
 	case !kind.Places:
 		if v.XColumn != nil || v.GroupColumn != nil || len(v.Series) == 0 {
+			if kind.Ranges {
+				return invalidVisualization("A gauge needs a column with its value, and has no axis and no groups.")
+			}
 			return invalidVisualization("A KPI card needs a column with its value, and has no axis and no groups.")
 		}
 	case kind.Located:
@@ -265,7 +271,7 @@ func (v *Visualization) checkSettings() error {
 		return err
 	}
 	if v.YMin != nil && v.YMax != nil && *v.YMin >= *v.YMax {
-		return invalidVisualization("The vertical axis must start below its end.")
+		return invalidVisualization("The lowest value of an axis or a gauge must be below the highest.")
 	}
 	return errors.Join(
 		checkFormat(&v.NumberStyle, &v.DateStyle, v.Decimals, v.NumberPrefix, v.NumberSuffix),
@@ -319,5 +325,6 @@ func (v *Visualization) queue(batch *pgx.Batch, questionID string) {
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, questionID, i+1, series.Column, series.Label, series.Color, series.AsLine, series.RightAxis)
 	}
 	queueGoals(batch, questionID, v.Goals)
+	queueRanges(batch, questionID, v.Ranges)
 	queueColumns(batch, questionID, v.Columns)
 }

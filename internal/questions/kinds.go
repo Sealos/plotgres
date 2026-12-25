@@ -23,6 +23,7 @@ const (
 	Map     ChartType = "map"
 	Cohort  ChartType = "cohort"
 	Funnel  ChartType = "funnel"
+	Gauge   ChartType = "gauge"
 )
 
 // ChartKind is what the server has to know of a ChartType. Everything that differs between them is here, and nothing
@@ -49,6 +50,8 @@ type ChartKind struct {
 	SecondAxis bool `json:"second_axis"`
 	// Shades is whether its cells can be shaded by their value.
 	Shades bool `json:"shades"`
+	// Ranges is whether it shows one number between y_min and y_max, which can be divided into ranges and have one goal.
+	Ranges bool `json:"ranges"`
 	// InOrder is whether its places have an order, so that dates among them make a time series of it.
 	InOrder bool `json:"in_order"`
 	// Series is how many series it draws at most, or 0 for all of them. With groups, a kind with axes draws one.
@@ -92,6 +95,7 @@ var chartKinds = []ChartKind{
 	{Type: Map, Places: true, Located: true, Groups: true, Report: ReportRows},
 	{Type: Cohort, Series: 1, Reads: builder.CohortColumns(), Report: ReportRows},
 	{Type: Funnel, Places: true, Series: 1, Report: ReportBars},
+	{Type: Gauge, Ranges: true, Series: 1, Rows: 1, Report: ReportFigure, Small: true},
 }
 
 // ChartKinds returns all kinds.

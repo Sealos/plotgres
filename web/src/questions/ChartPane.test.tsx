@@ -341,3 +341,26 @@ it("offers only what draws cohorts rightly, and says why", () => {
   choose("Cohorts");
   expect(saved()).toMatchObject({ type: "cohort", x_column: null, series: [{ column: "people" }] });
 });
+
+it("divides a gauge into ranges, with one goal", () => {
+  const saved = show();
+  choose("Gauge");
+  set("Highest", "100");
+  fireEvent.click(screen.getByRole("button", { name: "Add a range" }));
+  set("Name of range 1", "Low");
+  fireEvent.click(screen.getByRole("button", { name: "Add another range" }));
+  set("Start of range 2", "80");
+  set("Colour of range 2", "blue");
+  fireEvent.click(screen.getByRole("button", { name: "Add a goal" }));
+  set("Value of goal", "90");
+  expect(screen.queryByRole("button", { name: "Add another goal" })).toBeNull();
+  expect(saved()).toMatchObject({
+    type: "gauge", x_column: null, y_min: null, y_max: 100, series: [{ column: "orders" }],
+    ranges: [{ from: 0, label: "Low", color: "green" }, { from: 80, label: "", color: "blue" }], goals: [{ value: 90 }],
+  });
+  set("Start of range 2", "120");
+  expect(screen.getByText("Must be below the highest value.")).toBeDefined();
+  // Another chart has no ranges.
+  choose("KPI card");
+  expect(saved()).toMatchObject({ type: "kpi", y_max: null, ranges: [], goals: [] });
+});

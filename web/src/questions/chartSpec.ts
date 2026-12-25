@@ -70,6 +70,7 @@ export function toChartSpec(saved: Visualization): NamedChartSpec | undefined {
       ...(column === null ? {} : { column }),
       ...(rightAxis ? { rightAxis } : {}),
     })) }),
+    ...(kindOf(type).ranges && saved.ranges.length > 0 ? { ranges: saved.ranges.map(({ from, label, color }) => ({ from, color, ...(label === "" ? {} : { label }) })) } : {}),
     ...(series.some(({ right_axis: isRight }) => isRight === true) ? { right: {
       title: saved.right_title,
       format: { numbers: saved.right_number_style, ...(saved.right_decimals === null ? {} : { decimals: saved.right_decimals }), prefix: saved.right_number_prefix, suffix: saved.right_number_suffix },

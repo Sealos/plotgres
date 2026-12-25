@@ -204,8 +204,14 @@ type goal struct {
 	RightAxis bool     `json:"right_axis,omitempty" doc:"Whether it belongs to the right axis."`
 }
 
+type gaugeRange struct {
+	From  float64 `json:"from" doc:"Where it starts. It ends where the next one starts, and the last one at y_max."`
+	Label string  `json:"label,omitempty" doc:"What it means, such as Too low."`
+	Color string  `json:"color" enum:"red,orange,green,blue,gray"`
+}
+
 type visualization struct {
-	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows."`
+	Type questions.ChartType `json:"type" doc:"kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row."`
 	// The names of columns are those of the result, so nobody checks them when a question is saved.
 	XColumn         *string  `json:"x_column,omitempty" doc:"The column of the horizontal axis, of the names of a pie, of the steps of a funnel, of the rows of a pivot, or of the places of a map: a geometry or geography of PostGIS, GeoJSON or an encoded polyline. Every type but table, kpi and cohort needs one, and a map can have a latitude and a longitude instead."`
 	GroupColumn     *string  `json:"group_column,omitempty" doc:"Splits the values into one series for each of its values. For a pivot, it has the columns, and for a map the colours."`
@@ -228,7 +234,8 @@ type visualization struct {
 	NumberSuffix    string   `json:"number_suffix,omitempty"`
 	DateStyle       string   `json:"date_style,omitempty" enum:"auto,iso,short,long,month,year"`
 	Series          []series `json:"series,omitempty" doc:"The columns with the values to draw. Every type but table and map needs at least one. With group_column, only the first one counts, except on a map: there they are what people read of a place, of any type."`
-	Goals           []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart."`
+	Goals           []goal   `json:"goals,omitempty" doc:"Up to 4 goals or limits, as lines across a line, area, bar or scatter chart. A gauge has at most one."`
+	Ranges          []gaugeRange `json:"ranges,omitempty" doc:"Only for gauge: up to 8 parts of it, from the lowest to the highest."`
 
 	RightTitle        string `json:"right_title,omitempty" doc:"The name of the right axis. Without one, it has the names of its series."`
 	RightNumberStyle  string `json:"right_number_style,omitempty" enum:"auto,plain,compact,percent"`
@@ -315,6 +322,9 @@ func (v visualization) internal() questions.Visualization {
 	for _, g := range v.Goals {
 		drawn.Goals = append(drawn.Goals, questions.Goal(g))
 	}
+	for _, r := range v.Ranges {
+		drawn.Ranges = append(drawn.Ranges, questions.Range(r))
+	}
 	for _, c := range v.Columns {
 		drawn.Columns = append(drawn.Columns, c.internal())
 	}
@@ -332,6 +342,9 @@ func visualizationOf(v questions.Visualization) visualization {
 	}
 	for _, g := range v.Goals {
 		shown.Goals = append(shown.Goals, goal(g))
+	}
+	for _, r := range v.Ranges {
+		shown.Ranges = append(shown.Ranges, gaugeRange(r))
 	}
 	for _, c := range v.Columns {
 		shown.Columns = append(shown.Columns, columnOf(c))

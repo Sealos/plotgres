@@ -10,6 +10,7 @@ import styles from "./Chart.module.css";
 import type { ColorSlot } from "./colors";
 import { canShowEvents, type ChartEvent, EventsContext, missingEvents } from "./events";
 import { Funnel } from "./Funnel";
+import { Gauge } from "./Gauge";
 import { kindOf } from "./kinds";
 import { MapMemoryContext } from "./mapMemory";
 import { Kpi } from "./Kpi";
@@ -158,6 +159,8 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
     content = <MapCanvas chart={prepared.chart} hidden={hidden} label={label} />;
   } else if (prepared.chart.type === "funnel") {
     content = <Funnel chart={prepared.chart} />;
+  } else if (prepared.chart.type === "gauge") {
+    content = <Gauge chart={prepared.chart} />;
   } else if (lying !== undefined) {
     content = <Bars chart={lying} width={size?.width ?? 0} />;
   } else if (size !== undefined && drawing !== undefined) {
@@ -234,7 +237,7 @@ export function Chart({ result, spec, label, columns, onGroup }: ChartProps) {
         </Suspense>
       </div>
       <figcaption className={styles.caption}>
-        {!asTable && result.truncated && spec.type !== "kpi" && (
+        {!asTable && result.truncated && spec.type !== "kpi" && spec.type !== "gauge" && (
           <Badge tone="warning">Drawn from the first {result.rowCount.toLocaleString("en")} rows, more exist</Badge>
         )}
         {!asTable && result.hasGaps === true && <Badge tone="warning">{gapsText}</Badge>}

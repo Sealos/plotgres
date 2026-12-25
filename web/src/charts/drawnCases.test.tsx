@@ -48,6 +48,8 @@ function seen(prepared: PreparedChart): unknown {
       return chart.rows.map((row) => chart.columns.map((column) => chart.values.map((name, value) => [row.label, column.label, name, chart.cell(row, column, value)])));
     case "funnel":
       return chart.steps.map(({ label, value, ofFirst, ofBefore }) => [label, value, ofFirst, ofBefore]);
+    case "gauge":
+      return [chart.label, chart.value, chart.goal, chart.low, chart.high];
     case "map":
       return chart.places.map((place) => [place.shapes, place.group.label, place.size, chart.describe(place)]);
     default:

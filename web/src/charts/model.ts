@@ -7,7 +7,8 @@ import { averageDigits, combineOf, type Combine, combineValues, compareNumbers, 
 import { areDatesTooShort, areDays, browserLanguage, categoryLabels, createFormat, type Format, type FormatSpec, nullLabel, parseTime } from "./format";
 import { type AxisDates, axisDates } from "./events";
 import { type FunnelChart, prepareFunnel } from "./funnelModel";
-import { type ChartType, kindOf } from "./kinds";
+import { type GaugeChart, prepareGauge, type RangeSpec } from "./gaugeModel";
+import { type ChartType, kindOf, mostGoals } from "./kinds";
 import { type MapChart, prepareMap } from "./mapModel";
 import type { ChartPart } from "./part";
 import { periodOf, periodToSummarize } from "./periods";
@@ -67,6 +68,8 @@ export interface ChartSpec {
   yMax?: number;
   format?: FormatSpec;
   goals?: readonly GoalSpec[];
+  /** The parts of a gauge, which goes from yMin to yMax. */
+  ranges?: readonly RangeSpec[];
   right?: RightAxisSpec;
   /** Colours the cells of a pivot table by their value. */
   shading?: boolean;
@@ -210,7 +213,7 @@ export type PreparedChart =
   /** Until every row is here, because sums of some of them would look like those of all. */
   | { state: "waiting" }
   | { state: "incompatible"; reason: string }
-  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart; notes: readonly string[]; advice?: Advice };
+  | { state: "ready"; chart: Drawing | KpiCard | PivotTable | MapChart | FunnelChart | GaugeChart; notes: readonly string[]; advice?: Advice };
 
 /** What is wrong with the choice of columns, and what probably makes it right. */
 export interface Advice {
@@ -386,7 +389,7 @@ export function prepareChart(result: ResultSet, spec: ChartSpec, known = new Map
   }
   // A column that is not shown may be missing.
   const shown = spec.series.slice(0, hasOneSeries(spec) ? 1 : kind.series);
-  const goals = kind.axes ? (spec.goals ?? []).filter(isWholeGoal) : [];
+  const goals = (spec.goals ?? []).filter(isWholeGoal).slice(0, mostGoals(type));
   if (type === "cohort") {
     return result.partial === true ? { state: "waiting" } : result.rowCount === 0 && !result.truncated && hasCohorts(result) ? { state: "empty" } : prepareCohorts(result, String(shown[0]?.column ?? ""), spec.format);
   }
@@ -448,6 +451,7 @@ const prepare: Record<Exclude<ChartType, "map" | "cohort">, (result: ResultSet, 
   kpi: prepareKpi,
   pivot: preparePivot,
   funnel: prepareFunnel,
+  gauge: prepareGauge,
 };
 
 /** Whether several rows can end up in one place. */

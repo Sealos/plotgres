@@ -1,4 +1,4 @@
-import type { Named, Parameter, RuleOperator, TableColumn, TableLink, TableRule, Visualization, VisualizationGoal } from "../api/types";
+import type { Named, Parameter, RuleOperator, TableColumn, TableLink, TableRule, Visualization, VisualizationGoal, VisualizationRange } from "../api/types";
 import { visualizationNames } from "../app/library";
 import { type Column, type Definition, type Field, type Filter, fromSent, filterUnits, type Formula, type Join, type Source, type TableUse } from "../builder/definition";
 import { fieldKey } from "../builder/fields";
@@ -112,6 +112,7 @@ const visualizationWords: Words<Visualization> = {
     order: "Order of the values changed",
   }),
   goals: setting("Goals", (goals: readonly VisualizationGoal[]) => goals.map(describeGoal).join(", ")),
+  ranges: setting("Ranges", (ranges: readonly VisualizationRange[]) => ranges.map(({ from, label, color }) => `${label === "" ? "" : `${quote(label)} `}from ${String(from)} in ${color}`).join(", ")),
   right_title: setting("Title of the right axis"),
   right_number_style: setting("Style of numbers on the right axis", (value: NumberStyle) => numberStyles[value]),
   right_decimals: setting("Decimals on the right axis", String),

@@ -4,7 +4,7 @@ import { isWholeGoal, placeSeries } from "../charts/axes";
 import { colorSlots } from "../charts/colors";
 import { hasCohorts } from "../charts/cohorts";
 import { combineOf, defaultCombine } from "../charts/decimal";
-import { kindOf } from "../charts/kinds";
+import { kindOf, mostGoals } from "../charts/kinds";
 import { readPlace } from "../charts/geometry";
 import { canCombine, type ChartSpec, hasOneSeries, mostGroups } from "../charts/model";
 import { isPlaceType } from "../results/places";
@@ -45,6 +45,7 @@ export const tableVisualization: Visualization = {
   date_style: "auto",
   series: [],
   goals: [],
+  ranges: [],
   right_title: "",
   right_number_style: "auto",
   right_decimals: null,
@@ -88,6 +89,7 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
   const { located } = kindOf(type);
   const isPair = located && spec.latitude !== undefined && spec.longitude !== undefined;
   const axes = hasAxes(type);
+  const { ranges: ranged } = kindOf(type);
   const right = series.some(({ rightAxis }) => rightAxis === true) ? (spec.right ?? {}) : undefined;
   return {
     type,
@@ -104,15 +106,16 @@ export function toVisualization(spec: NamedChartSpec | undefined, before: Visual
     show_totals: kindOf(type).totals && spec.totals !== false,
     x_title: axes ? (spec.xTitle ?? "") : "",
     y_title: axes ? (spec.yTitle ?? "") : "",
-    y_min: axes ? (spec.yMin ?? null) : null,
-    y_max: axes ? (spec.yMax ?? null) : null,
+    y_min: axes || ranged ? (spec.yMin ?? null) : null,
+    y_max: axes || ranged ? (spec.yMax ?? null) : null,
     number_style: format.numbers ?? "auto",
     decimals: format.decimals ?? null,
     number_prefix: format.prefix ?? "",
     number_suffix: format.suffix ?? "",
     date_style: format.dates ?? "auto",
     series: series.map(({ column, label = "", color = null, asLine = false, rightAxis = false }) => ({ column, label, color, as_line: asLine, right_axis: rightAxis })),
-    goals: (axes ? (spec.goals ?? []) : []).filter(isWholeGoal).map(({ label = "", value = null, column = null, rightAxis = false }) => ({ label, value, column, right_axis: rightAxis && right !== undefined })),
+    goals: (spec.goals ?? []).filter(isWholeGoal).slice(0, mostGoals(type)).map(({ label = "", value = null, column = null, rightAxis = false }) => ({ label, value, column, right_axis: rightAxis && right !== undefined })),
+    ranges: (ranged ? (spec.ranges ?? []) : []).map(({ from, label = "", color }) => ({ from, label, color })),
     right_title: right?.title ?? "",
     right_number_style: right?.format?.numbers ?? "auto",
     right_decimals: right?.format?.decimals ?? null,
@@ -193,7 +196,7 @@ export function hasColumnsOf(result: ResultSet, spec: NamedChartSpec): boolean {
     (!located || has(size, isNumeric)) &&
     (!canGroup(type) || has(group)) &&
     (!kindOf(type).compares || has(compare, isNumeric)) &&
-    (!hasAxes(type) || goals.every(({ column }) => has(column, isNumeric))) &&
+    goals.slice(0, mostGoals(type)).every(({ column }) => has(column, isNumeric)) &&
     (hasOneSeries(spec) ? series.slice(0, 1) : series).every(({ column }) => has(column, located ? undefined : isNumeric))
   );
 }

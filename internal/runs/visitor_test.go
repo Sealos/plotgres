@@ -209,8 +209,8 @@ func TestVisitorsGetWhatThePageDraws(t *testing.T) {
 		if !slices.Equal(names, test.Columns) || rows != test.Rows || values != len(names)*rows || (err == nil) != (test.Columns != nil) {
 			t.Errorf("%s: the page gets %v with %d rows and %d values: %v", test.Name, names, rows, values, err)
 		}
-		// Of a key figure, nobody learns that there are other rows.
-		if fits := test.Columns != nil; last["row_count"] != float64(test.Rows) || last["truncated"] != (fits && v.Type != questions.KPI) {
+		// Of a key figure and a gauge, nobody learns that there are other rows.
+		if fits := test.Columns != nil; last["row_count"] != float64(test.Rows) || last["truncated"] != (fits && v.Type.Kind().Rows == 0) {
 			t.Errorf("%s: the last line is %v", test.Name, last)
 		}
 	}

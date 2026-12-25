@@ -1229,6 +1229,33 @@
         },
         "type": "object"
       },
+      "gaugeRange": {
+        "properties": {
+          "color": {
+            "enum": [
+              "red",
+              "orange",
+              "green",
+              "blue",
+              "gray"
+            ],
+            "type": "string"
+          },
+          "from": {
+            "description": "Where it starts. It ends where the next one starts, and the last one at y_max.",
+            "type": "number"
+          },
+          "label": {
+            "description": "What it means, such as Too low.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "from"
+        ],
+        "type": "object"
+      },
       "goal": {
         "properties": {
           "column": {
@@ -2459,7 +2486,7 @@
             "type": "integer"
           },
           "goals": {
-            "description": "Up to 4 goals or limits, as lines across a line, area, bar or scatter chart.",
+            "description": "Up to 4 goals or limits, as lines across a line, area, bar or scatter chart. A gauge has at most one.",
             "items": {
               "$ref": "#/components/schemas/goal"
             },
@@ -2495,6 +2522,13 @@
           },
           "number_suffix": {
             "type": "string"
+          },
+          "ranges": {
+            "description": "Only for gauge: up to 8 parts of it, from the lowest to the highest.",
+            "items": {
+              "$ref": "#/components/schemas/gaugeRange"
+            },
+            "type": "array"
           },
           "right_decimals": {
             "type": "integer"
@@ -2549,7 +2583,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows.",
+            "description": "kpi is one large number, from the first row. cohort is for a definition with a cohort: its only series is percent or people. funnel says how many are left after each step, in the order of the rows. gauge is one number between y_min and y_max, from the first row.",
             "enum": [
               "table",
               "line",
@@ -2561,7 +2595,8 @@
               "pivot",
               "map",
               "cohort",
-              "funnel"
+              "funnel",
+              "gauge"
             ],
             "type": "string"
           },

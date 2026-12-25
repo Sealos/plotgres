@@ -81,7 +81,7 @@ function widthOfPivot(result: ResultSet, { type, group, series }: ChartSpec): nu
   return type === "cohort" ? 190 + found.size * 46 : 120 + Math.max(found.size, 1) * series.length * 72;
 }
 
-type Shape = "text" | "kpi" | "figures" | "chart" | "table" | "pivot" | "funnel";
+type Shape = "text" | "kpi" | "figures" | "chart" | "table" | "pivot" | "funnel" | "gauge";
 
 function shapeOf({ content, shown }: PaperCard): Shape {
   if (content.kind !== "rows") {
@@ -94,7 +94,7 @@ function shapeOf({ content, shown }: PaperCard): Shape {
   if (shown?.read().asTable === true) {
     return "table";
   }
-  return spec.type === "kpi" || spec.type === "funnel" ? spec.type : spec.type === "pivot" || spec.type === "cohort" ? "pivot" : "chart";
+  return spec.type === "kpi" || spec.type === "funnel" || spec.type === "gauge" ? spec.type : spec.type === "pivot" || spec.type === "cohort" ? "pivot" : "chart";
 }
 
 /** What a card gets on paper, before it is known how many share a line with it. */
@@ -114,6 +114,9 @@ function measure(card: PaperCard): LaidCard & { shape: Shape; drawing: number; r
   } else if (content.kind === "rows" && shape === "funnel") {
     needs = 4;
     height = around + Math.min(content.result.rowCount, mostSteps) * 48; // A line with its numbers, and its bar.
+  } else if (content.kind === "rows" && shape === "gauge") {
+    // Its half circle, three lines, and its ranges, of which two fit beside each other.
+    height = around + 170 + Math.ceil((content.spec?.ranges?.length ?? 0) / 2) * 20;
   } else if (shape === "kpi") {
     needs = 2;
   } else if (content.kind === "rows" && shape === "figures") {

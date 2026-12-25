@@ -71,7 +71,7 @@ export default function ChartPicture({ result, spec, title, columns, shown, onDo
   return createPortal(
     <div ref={element} aria-hidden="true" inert className={cx(sizes.sizes, styles.picture)}>
       {title !== "" && <h2>{title}</h2>}
-      <OnPaper paper={spec.type === "kpi" ? drawnNumber : drawn} shown={shown}>{chart}</OnPaper>
+      <OnPaper paper={spec.type === "kpi" || spec.type === "gauge" ? drawnNumber : drawn} shown={shown}>{chart}</OnPaper>
     </div>,
     document.body,
   );
