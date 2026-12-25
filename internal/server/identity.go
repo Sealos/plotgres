@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 )
 
 // Role is what a user may do in general. Access to each connection is separate.
@@ -42,6 +43,29 @@ type User struct {
 	// The ID and the name are those of the token itself if it is a service token: nobody is
 	// behind it then.
 	Token *Token
+	// Look is there while an administrator sees Plotgres as this user. Everything else here is then about the user, except
+	// for SessionID. Only Options.Authenticate sets it, and only routes with Route.WhileLooking or Route.EndsLooking
+	// ever get such a user.
+	Look *Look
+}
+
+// Look is how an administrator sees Plotgres as somebody else. It belongs to one session, and changes nothing.
+type Look struct {
+	ID string
+	// ByID and ByName are those of the administrator.
+	ByID, ByName string
+	EndsAt       time.Time
+}
+
+// nobody is an identifier that no user has.
+const nobody = "00000000-0000-0000-0000-000000000000"
+
+// PrivateID is whose private things a user may see: their own. While an administrator looks as somebody, these are nobody's.
+func (u User) PrivateID() string {
+	if u.Look != nil {
+		return nobody
+	}
+	return u.ID
 }
 
 // Principal names who has the limits of queries: a user, everyone who has a public link, or everyone who sees an embed
@@ -52,6 +76,9 @@ func (u User) Principal() string {
 	}
 	if u.IsService() {
 		return "service:" + u.ID
+	}
+	if u.Look != nil { // Nothing is shared with the person, nor with the next look.
+		return "look:" + u.Look.ID
 	}
 	return "user:" + u.ID
 }
@@ -103,6 +130,9 @@ var ErrNotSignedIn = errors.New("not signed in")
 
 // ErrRoleTooLow is for users whose role does not allow what they asked for.
 var ErrRoleTooLow = &APIError{http.StatusForbidden, "forbidden", "Your role does not allow this."}
+
+// ErrOnlyLooking is for everything that is not possible while somebody looks as another person.
+var ErrOnlyLooking = &APIError{http.StatusForbidden, "only_looking", "You see Plotgres as somebody else, so you can only look. End that first."}
 
 // ErrSignInRequired answers a request without a valid session.
 var ErrSignInRequired = &APIError{http.StatusUnauthorized, "sign_in_required", "Sign in to continue."}
@@ -176,14 +206,16 @@ func (a Access) permits(role Role) bool {
 // the next one who signs in. Clients with one user, such as scripts, can leave it out.
 const userHeader = "Plotgres-User-Id"
 
-// authorize enforces a route's policy.
-func (o Options) authorize(access Access, next http.Handler) http.Handler {
+// authorize enforces a route's policy. While somebody looks as another person, a route is refused unless it says that
+// it is for that. So one that is added later is refused too.
+func (o Options) authorize(route Route, next http.Handler) http.Handler {
+	access := route.Access
 	if access == PublicLink {
 		return next // Whoever is signed in at this browser makes no difference, so nobody looks.
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		meant := r.Header.Get(userHeader)
-		if access == Public && meant == "" {
+		if access == Public && meant == "" && (route.WhileLooking || route.EndsLooking) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -198,8 +230,16 @@ func (o Options) authorize(access Access, next http.Handler) http.Handler {
 			WriteFailure(w, r, o.Logger, ErrSignInRequired)
 		case err != nil:
 			WriteFailure(w, r, o.Logger, err)
+		case user.Look != nil && route.EndsLooking && meant == user.Look.ByID:
+			// A tab from before the look can end it.
+			if access != Public {
+				r = r.WithContext(context.WithValue(context.WithValue(r.Context(), policyKey, access), userKey, user))
+			}
+			next.ServeHTTP(w, r)
 		case meant != "" && meant != user.ID:
 			WriteError(w, r, http.StatusConflict, "other_user", "Someone else has signed in at this browser since.")
+		case user.Look != nil && !route.WhileLooking && !route.EndsLooking:
+			WriteFailure(w, r, o.Logger, ErrOnlyLooking)
 		case access == Public:
 			next.ServeHTTP(w, r) // Nobody is identified there.
 		case !access.permits(user.Role):

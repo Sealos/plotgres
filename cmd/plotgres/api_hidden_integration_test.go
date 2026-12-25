@@ -57,6 +57,7 @@ const (
 var quietRoutes = map[string]quiet{
 	"GET /api/account":                        {not: oneself},
 	"PATCH /api/account":                      {not: oneself},
+	"DELETE /api/look":                        {not: "It is only about the session of whoever asks."},
 	"PUT /api/account/password":               {not: oneself},
 	"GET /api/account/sessions":               {not: oneself},
 	"DELETE /api/account/sessions":            {not: oneself},

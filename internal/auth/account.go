@@ -30,16 +30,22 @@ func accountOf(user server.User) accountBody {
 type ownAccount struct {
 	accountBody
 	Theme themes.Chosen `json:"theme"`
+	// Look is there while an administrator sees Plotgres as this user.
+	Look *lookBody `json:"look,omitempty"`
 }
 
 func (s *Service) getAccount(w http.ResponseWriter, r *http.Request) {
-	user := accountOf(server.CurrentUser(r.Context()))
-	theme, err := themes.ChosenBy(r.Context(), s.db, user.ID)
+	current := server.CurrentUser(r.Context())
+	user, chooser := accountOf(current), current.ID
+	if current.Look != nil { // The colours stay as they are.
+		chooser = current.Look.ByID
+	}
+	theme, err := themes.ChosenBy(r.Context(), s.db, chooser)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme})
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, lookOf(current)})
 }
 
 // updateAccount changes only the name. The email is what people sign in with, so
@@ -80,7 +86,7 @@ func (s *Service) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.info(r, "account updated", slog.String("user_id", user.ID))
-	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme})
+	server.WriteJSON(w, http.StatusOK, ownAccount{user, theme, nil})
 }
 
 type sessionBody struct {
@@ -123,6 +129,9 @@ func (s *Service) endOwnSession(w http.ResponseWriter, r *http.Request) {
 			if valid == 0 {
 				return nil
 			}
+			if err := s.endLooksAs(ctx, tx, user.ID); err != nil {
+				return err
+			}
 			return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)
 		})
 	}
@@ -140,6 +149,9 @@ func (s *Service) endOtherSessions(w http.ResponseWriter, r *http.Request) {
 	err := s.asOneself(r, func(tx pgx.Tx) error {
 		_, valid, err := deleteSessions(ctx, tx, "user_id = $1 AND id <> $2", user.ID, user.SessionID)
 		if err != nil || valid == 0 {
+			return err
+		}
+		if err := s.endLooksAs(ctx, tx, user.ID); err != nil {
 			return err
 		}
 		return recordOn(ctx, tx, audit.SessionsEnded, user.ID, user.Name)

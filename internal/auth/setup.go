@@ -130,7 +130,7 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) {
 		ownAccount
 		// SignedIn is false if they need a second factor, which they set up when they sign in.
 		SignedIn bool `json:"signed_in"`
-	}{ownAccount{accountBody{user.ID, user.Email, user.Name, user.Role}, themes.Default()}, session != ""})
+	}{ownAccount{accountBody{user.ID, user.Email, user.Name, user.Role}, themes.Default(), nil}, session != ""})
 }
 
 func (s *Service) setUp(ctx context.Context, input setupInput) (user userBody, session string, err error) {

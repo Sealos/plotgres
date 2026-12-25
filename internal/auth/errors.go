@@ -17,16 +17,17 @@ var (
 	errTooManyResets       = &server.APIError{Status: http.StatusTooManyRequests, Code: "too_many_requests", Message: "Too many requests for a new password. Wait a few minutes and try again."}
 	errBusy                = &server.APIError{Status: http.StatusServiceUnavailable, Code: "busy", Message: "The server is busy. Try again in a moment."}
 
-	errSetupComplete     = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}
-	errEmailTaken        = &server.APIError{Status: http.StatusConflict, Code: "email_taken", Message: "Another user has this email."}
-	errLastAdministrator = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "No other administrator can sign in with the current settings. Make sure first that another one can."}
-	errRoleFromGroup     = &server.APIError{Status: http.StatusConflict, Code: "role_from_group", Message: "A group at a sign-in provider decides the role of this user, so it cannot be changed here. Change what the group gives, or take the person out of the group."}
-	errOwnPassword       = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
-	errPasswordChanged   = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "This user has chosen a password, or got a new link, since this page was loaded. Read again what happens now."}
-	errEmailChanged      = &server.APIError{Status: http.StatusConflict, Code: "email_changed", Message: "This user has another email now. Read again whom you allow this for."}
-	errUserInactive      = &server.APIError{Status: http.StatusConflict, Code: "user_inactive", Message: "This user is deactivated. Activate the user first."}
-	errSessionNotFound   = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such session. It may have ended already."}
-	errUserNotFound      = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
+	errSetupComplete       = &server.APIError{Status: http.StatusConflict, Code: "setup_complete", Message: "Plotgres is already set up. Sign in instead."}
+	errEmailTaken          = &server.APIError{Status: http.StatusConflict, Code: "email_taken", Message: "Another user has this email."}
+	errLastAdministrator   = &server.APIError{Status: http.StatusConflict, Code: "last_administrator", Message: "No other administrator can sign in with the current settings. Make sure first that another one can."}
+	errRoleFromGroup       = &server.APIError{Status: http.StatusConflict, Code: "role_from_group", Message: "A group at a sign-in provider decides the role of this user, so it cannot be changed here. Change what the group gives, or take the person out of the group."}
+	errOwnPassword         = &server.APIError{Status: http.StatusForbidden, Code: "own_password", Message: "Change your own password at /api/account/password, which asks for the current one."}
+	errPasswordChanged     = &server.APIError{Status: http.StatusConflict, Code: "password_changed", Message: "This user has chosen a password, or got a new link, since this page was loaded. Read again what happens now."}
+	errEmailChanged        = &server.APIError{Status: http.StatusConflict, Code: "email_changed", Message: "This user has another email now. Read again whom you allow this for."}
+	errUserInactive        = &server.APIError{Status: http.StatusConflict, Code: "user_inactive", Message: "This user is deactivated. Activate the user first."}
+	errSessionNotFound     = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such session. It may have ended already."}
+	errLookAsAdministrator = server.Invalid("look_as_administrator", "You see everything that an administrator sees already. Choose somebody with another role.")
+	errUserNotFound        = &server.APIError{Status: http.StatusNotFound, Code: "not_found", Message: "There is no such user."}
 
 	// errNoEmail has the code of email.ErrNotConfigured, and says what works in its place.
 	errNoEmail             = &server.APIError{Status: http.StatusConflict, Code: "email_not_configured", Message: "This Plotgres cannot send email. An administrator can hand over a link instead."}

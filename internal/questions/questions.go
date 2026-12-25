@@ -198,9 +198,9 @@ func (s *Service) Compiler() *Compiler { return s.compiler }
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return append(s.builderRoutes(), []server.Route{
-		{Method: http.MethodGet, Path: "/api/questions", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodGet, Path: "/api/questions", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/questions", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
-		{Method: http.MethodGet, Path: "/api/questions/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
+		{Method: http.MethodGet, Path: "/api/questions/{id}", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/questions/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodGet, Path: "/api/questions/{id}/versions", Access: server.Editor, Handler: http.HandlerFunc(s.listVersions)},
 		{Method: http.MethodPost, Path: "/api/questions/{id}/versions/{version}/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restoreVersion)},
@@ -408,7 +408,7 @@ func list(ctx context.Context, db access.DB, user server.User, levels access.Lev
 		LEFT JOIN plotgres.users e ON e.id = `+library.EditorOf("q")+`
 		JOIN plotgres.visualizations v ON v.question_id = q.id
 		WHERE q.connection_id = ANY ($1) AND `+library.Listed("q", "$2")+` AND ($3::uuid[] IS NULL OR q.id = ANY ($3))
-		ORDER BY lower(q.name), q.id LIMIT $4`, levels.Allowing(access.View), user.ID, only, most)
+		ORDER BY lower(q.name), q.id LIMIT $4`, levels.Allowing(access.View), user.PrivateID(), only, most)
 	questions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (q Listed, err error) {
 		var editorID, editorName *string
 		err = row.Scan(&q.ID, &q.Connection.ID, &q.Connection.Name, &q.Name, &q.Description, &q.Kind, &q.VisualizationType,

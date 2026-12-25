@@ -73,11 +73,14 @@ func TestIncompleteRoutesAreRejected(t *testing.T) {
 		route Route
 		want  string
 	}{
-		"no policy":      {Route{Method: "GET", Path: "/api/x", Handler: http.HandlerFunc(ok)}, "GET /api/x\" does not declare an access policy"},
-		"unknown policy": {Route{Method: "GET", Path: "/api/x", Access: 99, Handler: http.HandlerFunc(ok)}, "access policy"},
-		"no handler":     {Route{Method: "GET", Path: "/api/x", Access: Public}, "no handler"},
-		"no method":      {Route{Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)}, "does not name a method"},
-		"relative path":  {Route{Method: "GET", Path: "api/x", Access: Public, Handler: http.HandlerFunc(ok)}, "must start with /"},
+		"no policy":                       {Route{Method: "GET", Path: "/api/x", Handler: http.HandlerFunc(ok)}, "GET /api/x\" does not declare an access policy"},
+		"unknown policy":                  {Route{Method: "GET", Path: "/api/x", Access: 99, Handler: http.HandlerFunc(ok)}, "access policy"},
+		"no handler":                      {Route{Method: "GET", Path: "/api/x", Access: Public}, "no handler"},
+		"no method":                       {Route{Path: "/api/x", Access: Public, Handler: http.HandlerFunc(ok)}, "does not name a method"},
+		"a look that changes something":   {Route{Method: "POST", Path: "/api/x", Access: SignedIn, WhileLooking: true, Handler: http.HandlerFunc(ok)}, "is not one that only reads"},
+		"a look of administrators":        {Route{Method: "GET", Path: "/api/x", Access: Administrator, WhileLooking: true, Handler: http.HandlerFunc(ok)}, "cannot be for somebody who looks"},
+		"a visitor who changes something": {Route{Method: "POST", Path: "/api/x", Access: PublicLink, Handler: http.HandlerFunc(ok)}, "must only read"},
+		"relative path":                   {Route{Method: "GET", Path: "api/x", Access: Public, Handler: http.HandlerFunc(ok)}, "must start with /"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -86,6 +89,41 @@ func TestIncompleteRoutesAreRejected(t *testing.T) {
 				t.Errorf("error = %v, want %q", err, test.want)
 			}
 		})
+	}
+}
+
+// A route that says nothing about it is refused while somebody looks as another person, whatever it is. That is so for the
+// ones that nobody has written yet.
+func TestRoutesAreRefusedWhileLooking(t *testing.T) {
+	for _, access := range []Access{Public, SignedIn, Editor, Administrator} {
+		for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+			for _, allowed := range []bool{false, true} {
+				if allowed && access == Administrator {
+					continue
+				}
+				route := Route{Method: method, Path: "/api/x", Access: access, OnlyReads: true, WhileLooking: allowed, Handler: http.HandlerFunc(ok)}
+				options := testOptions(route)
+				options.Authenticate = func(*http.Request) (User, error) {
+					return User{ID: "person", Role: RoleEditor, SessionID: "session", Look: &Look{ID: "look", ByID: "administrator"}}, nil
+				}
+				handler := testHandler(t, options)
+				for _, meant := range []string{"", "person", "administrator"} {
+					r := httptest.NewRequest(method, "/api/x", strings.NewReader("{}"))
+					r.Header.Set("Content-Type", "application/json")
+					r.Header.Set("Plotgres-User-Id", meant)
+					w := httptest.NewRecorder()
+					handler.ServeHTTP(w, r)
+					switch {
+					case meant == "administrator":
+						assertError(t, w, http.StatusConflict, "other_user")
+					case allowed && w.Code != http.StatusOK && method != "GET":
+						t.Errorf("%s with policy %d answers %d", method, access, w.Code)
+					case !allowed:
+						assertError(t, w, http.StatusForbidden, "only_looking")
+					}
+				}
+			}
+		}
 	}
 }
 

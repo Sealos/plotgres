@@ -63,7 +63,7 @@ func New(db *pgxpool.Pool, logger *slog.Logger, keys *secret.Keyring, queries *q
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodGet, Path: "/api/connections", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/connections", Access: server.Administrator, Handler: http.HandlerFunc(s.create)},
 		{Method: http.MethodPost, Path: "/api/connections/identity-setup", Access: server.Administrator, Handler: http.HandlerFunc(s.setUpIdentity)},
 		{Method: http.MethodPost, Path: "/api/connections/ssh-host-key", Access: server.Administrator, Handler: http.HandlerFunc(s.readHostKey)},

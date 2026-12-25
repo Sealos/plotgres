@@ -39,9 +39,9 @@ func New(db *pgxpool.Pool, logger *slog.Logger, recheck access.Recheck, keeper v
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/dashboards", Access: server.SignedIn, Handler: http.HandlerFunc(s.list)},
+		{Method: http.MethodGet, Path: "/api/dashboards", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.list)},
 		{Method: http.MethodPost, Path: "/api/dashboards", Access: server.Editor, Handler: http.HandlerFunc(s.create)},
-		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, Handler: http.HandlerFunc(s.get)},
+		{Method: http.MethodGet, Path: "/api/dashboards/{id}", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.get)},
 		{Method: http.MethodPut, Path: "/api/dashboards/{id}", Access: server.Editor, Handler: http.HandlerFunc(s.update)},
 		{Method: http.MethodGet, Path: "/api/dashboards/{id}/versions", Access: server.Editor, Handler: http.HandlerFunc(s.listVersions)},
 		{Method: http.MethodPost, Path: "/api/dashboards/{id}/versions/{version}/restore", Access: server.Editor, Handler: http.HandlerFunc(s.restoreVersion)},
@@ -115,12 +115,12 @@ func selectSummaries(ctx context.Context, db access.DB, condition string, args .
 
 // List returns all dashboards that belong into the lists of a user.
 func (s *Service) List(ctx context.Context, user server.User) ([]Summary, error) {
-	return selectSummaries(ctx, s.db, library.Listed("d", "$1"), user.ID)
+	return selectSummaries(ctx, s.db, library.Listed("d", "$1"), user.PrivateID())
 }
 
 // ListOnly returns those of them that have one of the identifiers.
 func ListOnly(ctx context.Context, db access.DB, user server.User, ids []string) ([]Summary, error) {
-	return selectSummaries(ctx, db, library.Listed("d", "$1")+" AND d.id = ANY ($2)", user.ID, ids)
+	return selectSummaries(ctx, db, library.Listed("d", "$1")+" AND d.id = ANY ($2)", user.PrivateID(), ids)
 }
 
 // list answers with the first dashboards, and whether there are more. Those are in the pages of /api/library/items.
@@ -128,7 +128,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), server.CurrentUser(r.Context())
 	// The condition also limits how many there are.
 	first := library.Listed("d", "$1") + ` AND d.id IN (SELECT d.id FROM plotgres.dashboards d WHERE ` + library.Listed("d", "$1") + ` ORDER BY lower(d.name), d.id LIMIT $2)`
-	found, err := selectSummaries(ctx, s.db, first, user.ID, library.FirstPage+1)
+	found, err := selectSummaries(ctx, s.db, first, user.PrivateID(), library.FirstPage+1)
 	var rest library.Rest
 	if err == nil {
 		found, rest, err = library.CutFirstPage(ctx, s.db, user, nil, library.Dashboard, found)
@@ -146,7 +146,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 // open returns a dashboard as this user may see it. tx must be a snapshot, or have
 // locked the dashboard and its questions.
 func open(ctx context.Context, tx pgx.Tx, user server.User, id string) (body, error) {
-	found, err := selectSummaries(ctx, tx, "d.id = $2", user.ID, id)
+	found, err := selectSummaries(ctx, tx, "d.id = $2", user.PrivateID(), id)
 	if err != nil {
 		return body{}, err
 	}

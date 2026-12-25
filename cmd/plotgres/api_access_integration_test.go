@@ -165,6 +165,8 @@ var policies = map[string]policy{
 	"POST /api/password-link":            {server.Public, "", 422, at("/api/password-link", object{})},
 	"POST /api/password-reset":           {server.Public, "", 409, at("/api/password-reset", object{"email": "a@example.com"})},
 	"PUT /api/account/password":          {server.SignedIn, "", 422, at("/api/account/password", object{})},
+	"POST /api/look":                     {server.Administrator, "", 404, at("/api/look", object{"user_id": missingID})},
+	"DELETE /api/look":                   {server.SignedIn, "", 204, at("/api/look", nil)},
 	"GET /api/people":                    {server.SignedIn, "", 200, at("/api/people", nil)},
 	"GET /api/users":                     {server.Administrator, "", 200, at("/api/users", nil)},
 	"POST /api/users":                    {server.Administrator, "", 422, at("/api/users", object{})},

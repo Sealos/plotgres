@@ -270,6 +270,8 @@ var lateRequests = map[string]lateRequest{
 	"POST /api/public/cards/{key}/run":        {not: "A link takes the place of the session: see TestVisitorsStopWithTheLink."},
 	"POST /api/public/filters/{name}/choices": {not: "The same: see TestVisitorsSeeListsOnlyIfTheMakerAllowsIt."},
 
+	"POST /api/look":     {make: func(l *lateScene, _ *person) request { return request{"/api/look", object{"user_id": l.other.id}} }},
+	"DELETE /api/look":   {not: "It ends what lets somebody see more than before. Whoever lost their role has no look any more."},
 	"PATCH /api/account": {make: ask("/api/account", object{"name": "Changed"})},
 	"PUT /api/account/password": {password: true, make: func(l *lateScene, who *person) request {
 		const password = "a long enough password"
@@ -718,6 +720,9 @@ func (request lateRequest) losses(p policy, isForTokens bool) []loss {
 			loss{name: "signed out", sql: "DELETE FROM plotgres.sessions WHERE user_id = $1", statuses: []int{http.StatusUnauthorized}},
 			loss{name: "expired", sql: expire, statuses: []int{http.StatusUnauthorized}},
 			loss{name: "not used", sql: neglect, statuses: []int{http.StatusUnauthorized}})
+	}
+	if p.role == server.Administrator {
+		all = append(all, loss{name: "looks as somebody else", sql: beginLook, statuses: []int{http.StatusConflict}})
 	}
 	if p.role != server.SignedIn {
 		all = append(all, loss{name: "lower role", sql: demote, statuses: []int{refused}})

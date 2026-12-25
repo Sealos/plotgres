@@ -33,6 +33,10 @@ const (
 	IdentityAdded   Action = "identity_added"
 	IdentityRemoved Action = "identity_removed"
 
+	// These are about an administrator who sees Plotgres as somebody else.
+	LookStarted Action = "look_started"
+	LookEnded   Action = "look_ended"
+
 	SetupCompleted      Action = "setup_completed"
 	UserCreated         Action = "user_created"
 	UserChanged         Action = "user_changed"
@@ -174,6 +178,7 @@ var kinds = map[string][]Action{
 	"access": {AccessGranted, AccessRemoved, GroupMappingCreated, GroupMappingChanged, GroupMappingDeleted, GroupSettingsChanged, GroupJoined, GroupLeft,
 		GroupRoleChanged, GroupRoleKept, GroupAccountEnded, GroupAccountReturned,
 		PeopleGroupCreated, PeopleGroupRenamed, PeopleGroupDeleted, PeopleGroupAccessChanged, PeopleGroupMemberAdded, PeopleGroupMemberRemoved},
+	"look":       {LookStarted, LookEnded},
 	"schedule":   {ScheduleCreated, ScheduleChanged, ScheduleDeleted, ScheduleReassigned, SchedulePaused, ScheduleResumed},
 	"alert":      {AlertCreated, AlertChanged, AlertDeleted, AlertMuted, AlertUnmuted, AlertPaused, AlertResumed},
 	"report":     {ReportCreated, ReportChanged, ReportDeleted, ReportPaused, ReportResumed, ReportTested},

@@ -193,12 +193,16 @@ func (h *history) start(ctx context.Context, id string, user server.User, j job)
 	if user.Token != nil {
 		tokenID, tokenName = &user.Token.ID, &user.Token.Name
 	}
+	ranBy, lookedAs := user.PersonID(), (*string)(nil)
+	if user.Look != nil { // It is not a query of the person.
+		ranBy, lookedAs = &user.Look.ByID, &user.ID
+	}
 	err := store.InTx(ctx, h.db, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}
 		batch.Queue(`
-			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list, refreshed, embedded)
-			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13, $14, $15)`,
-			id, user.PersonID(), j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList, j.refreshed, user.Link != nil && user.Link.Signed != nil)
+			INSERT INTO plotgres.executions (id, user_id, connection_id, question_id, question_version, kind, sql, scheduled, share_link_id, token_id, token_name, for_list, refreshed, embedded, looked_as_id)
+			VALUES ($1, $2, $3, coalesce($4, (SELECT id FROM plotgres.questions WHERE id = $12)), $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16)`,
+			id, ranBy, j.connectionID, j.questionID, version, j.kind, sql, j.scheduled, link, tokenID, tokenName, j.recordedAs, j.forList, j.refreshed, user.Link != nil && user.Link.Signed != nil, lookedAs)
 		if !j.export {
 			return store.SendLast(ctx, tx, batch)
 		}
@@ -431,8 +435,10 @@ func visitorRetention(rows int) retention.Rule {
 type entry struct {
 	ID string `json:"id"`
 	// User is nil if a service token ran it. Token is there if any token did.
-	User       *questions.Named `json:"user"`
-	Token      *questions.Named `json:"token"`
+	User  *questions.Named `json:"user"`
+	Token *questions.Named `json:"token"`
+	// LookedAs is there if User is an administrator who saw Plotgres as this person.
+	LookedAs   *questions.Named `json:"looked_as"`
 	Status     string           `json:"status"`
 	SQLState   *string          `json:"sqlstate"`
 	StartedAt  time.Time        `json:"started_at"`
@@ -637,9 +643,10 @@ func (s *Service) each(ctx context.Context, user server.User, sql, condition, or
 	}
 	rows, err := s.db.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.status, e.sqlstate, e.started_at, e.duration_ms, e.row_count, e.kind, `+sql+`,
-			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.embedded, e.for_list, e.refreshed, e.question_version, e.private_to::text, e.token_id::text, e.token_name
+			c.id, c.name, q.id, q.name, q.archived_at IS NOT NULL, q.connection_id, `+library.FolderOf("q")+`, `+library.OwnerOf("q")+`::text, e.scheduled, e.share_link_id IS NOT NULL, e.embedded, e.for_list, e.refreshed, e.question_version, e.private_to::text, e.token_id::text, e.token_name, seen.id, seen.name
 		FROM plotgres.executions e
 		LEFT JOIN plotgres.users u ON u.id = e.user_id
+		LEFT JOIN plotgres.users seen ON seen.id = e.looked_as_id
 		LEFT JOIN plotgres.connections c ON c.id = e.connection_id
 		LEFT JOIN plotgres.questions q ON q.id = e.question_id
 		WHERE `+condition+`
@@ -674,14 +681,15 @@ func scanEntry(row pgx.Row, user server.User, levels access.Levels) (entry, erro
 		questionFolder                                                     string
 		questionOwner, privateTo                                           *string
 		questionArchived                                                   bool
-		userID, userName, tokenID, tokenName                               *string
+		userID, userName, tokenID, tokenName, seenID, seenName             *string
 	)
 	err := row.Scan(&e.ID, &userID, &userName, &e.Status, &e.SQLState, &e.StartedAt, &e.DurationMS, &rowCount, &kind, &sql,
-		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &e.Embedded, &e.ForList, &e.Refreshed, &version, &privateTo, &tokenID, &tokenName)
+		&connectionID, &connectionName, &questionID, &questionName, &questionArchived, &questionOn, &questionFolder, &questionOwner, &e.Scheduled, &e.Public, &e.Embedded, &e.ForList, &e.Refreshed, &version, &privateTo, &tokenID, &tokenName, &seenID, &seenName)
 	if err != nil {
 		return entry{}, err
 	}
 	e.User, e.Token = questions.NamedOrNil(userID, userName), questions.NamedOrNil(tokenID, tokenName)
+	e.LookedAs = questions.NamedOrNil(seenID, seenName)
 	level := access.None
 	if connectionID != nil {
 		level = levels.Of(*connectionID)

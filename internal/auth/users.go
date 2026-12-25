@@ -189,7 +189,7 @@ func lockUser(ctx context.Context, tx pgx.Tx, id string) error {
 // administrators are the identifiers of those who can sign in.
 func (s *Service) asAdministrator(r *http.Request, change func(tx pgx.Tx, administrators []string) error) error {
 	ctx := r.Context()
-	if user := server.CurrentUser(ctx); user.Link != nil || user.Token != nil { // A visitor is not the maker of their link.
+	if user := server.CurrentUser(ctx); user.Link != nil || user.Token != nil || user.Look != nil { // A visitor is not the maker of their link.
 		return server.ErrRoleTooLow
 	}
 	actor := server.CurrentUser(ctx).ID
@@ -710,6 +710,9 @@ func (s *Service) endUserSessions(w http.ResponseWriter, r *http.Request) {
 			}
 			_, valid, err := deleteSessions(ctx, tx, "user_id = $1", id)
 			if err != nil || valid == 0 {
+				return err
+			}
+			if err := s.endLooksAs(ctx, tx, id); err != nil {
 				return err
 			}
 			return recordOn(ctx, tx, audit.SessionsEnded, id, name)

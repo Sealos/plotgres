@@ -75,19 +75,22 @@ func New(db *pgxpool.Pool, logger *slog.Logger, publicOrigin string, outbox *del
 // Routes returns the endpoints of this package.
 func (s *Service) Routes() []server.Route {
 	return []server.Route{
-		{Method: http.MethodGet, Path: "/api/setup", Access: server.Public, Handler: http.HandlerFunc(s.getSetup)},
+		{Method: http.MethodGet, Path: "/api/setup", Access: server.Public, WhileLooking: true, Handler: http.HandlerFunc(s.getSetup)},
 		{Method: http.MethodPost, Path: "/api/setup", Access: server.Public, Handler: http.HandlerFunc(s.postSetup)},
 
 		{Method: http.MethodPost, Path: "/api/session", Access: server.Public, Handler: http.HandlerFunc(s.signIn)},
 		// Public, so that signing out also works when the session has ended.
-		{Method: http.MethodDelete, Path: "/api/session", Access: server.Public, Handler: http.HandlerFunc(s.signOut)},
+		{Method: http.MethodDelete, Path: "/api/session", Access: server.Public, EndsLooking: true, Handler: http.HandlerFunc(s.signOut)},
 
-		{Method: http.MethodGet, Path: "/api/sign-in", Access: server.Public, Handler: http.HandlerFunc(s.getMethods)},
+		{Method: http.MethodPost, Path: "/api/look", Access: server.Administrator, Handler: http.HandlerFunc(s.beginLook)},
+		{Method: http.MethodDelete, Path: "/api/look", Access: server.SignedIn, EndsLooking: true, Handler: http.HandlerFunc(s.endLook)},
+
+		{Method: http.MethodGet, Path: "/api/sign-in", Access: server.Public, WhileLooking: true, Handler: http.HandlerFunc(s.getMethods)},
 		{Method: http.MethodGet, Path: "/api/sign-in/settings", Access: server.Administrator, Handler: http.HandlerFunc(s.getMethodSettings)},
 		{Method: http.MethodPut, Path: "/api/sign-in/settings", Access: server.Administrator, Handler: http.HandlerFunc(s.putMethodSettings)},
 		{Method: http.MethodPost, Path: "/api/second-factor", Access: server.Public, Handler: http.HandlerFunc(s.beginRequiredSetup)},
 
-		{Method: http.MethodGet, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.getAccount)},
+		{Method: http.MethodGet, Path: "/api/account", Access: server.SignedIn, WhileLooking: true, Handler: http.HandlerFunc(s.getAccount)},
 		{Method: http.MethodPatch, Path: "/api/account", Access: server.SignedIn, Handler: http.HandlerFunc(s.updateAccount)},
 		{Method: http.MethodPut, Path: "/api/account/password", Access: server.SignedIn, Handler: http.HandlerFunc(s.changePassword)},
 		{Method: http.MethodGet, Path: "/api/account/sessions", Access: server.SignedIn, Handler: http.HandlerFunc(s.listOwnSessions)},
@@ -242,7 +245,7 @@ func (s *Service) signIn(w http.ResponseWriter, r *http.Request) {
 		ownAccount
 		// RecoveryCodes are there only once, after a second factor was set up.
 		RecoveryCodes []string `json:"recovery_codes,omitempty"`
-	}{ownAccount{user, theme}, recovery})
+	}{ownAccount{user, theme, nil}, recovery})
 }
 
 // endReplacedSession is for a browser that is about to forget its old session.
@@ -326,6 +329,10 @@ func (s *Service) signOut(w http.ResponseWriter, r *http.Request) {
 				WHERE s.token_hash = $1 AND u.id = s.user_id
 				RETURNING u.id, u.name, `+access.ValidSession, hashToken(cookie.Value)).Scan(&user.ID, &user.Name, &valid)
 			if err != nil || !valid {
+				return err
+			}
+			// Those of this session, and those of administrators who look as this user.
+			if err := s.endLooks(ctx, tx, lookSignedOut, "l.session_id IS NULL AND l.looker_id = $1 OR l.user_id = $1", user.ID); err != nil {
 				return err
 			}
 			return audit.Record(ctx, tx, audit.Event{Action: audit.SignedOut, Actor: &user})

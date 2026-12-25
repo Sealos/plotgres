@@ -305,7 +305,7 @@ func WithoutView(ctx context.Context, db DB, connectionIDs []string) (map[string
 // ends their session, which the caller checks. The lock makes a change of that wait. A visitor
 // is never one, also not with a link of an administrator, and neither is a token.
 func RequireAdministrator(ctx context.Context, tx pgx.Tx, user server.User) error {
-	if user.Link != nil || user.Token != nil {
+	if user.Link != nil || user.Token != nil || user.Look != nil {
 		return server.ErrRoleTooLow
 	}
 	tag, err := tx.Exec(ctx, `
@@ -450,6 +450,8 @@ type Use struct {
 	Link    *server.Link
 	// Token is there instead of all of these if it came with a token.
 	Token *server.Token
+	// LookID is there, besides the session, if an administrator looks as somebody. Their access is the one that counts.
+	LookID string
 	Need
 }
 
@@ -458,6 +460,9 @@ func UseBy(user server.User, need Need) Use {
 	use := Use{SessionID: user.SessionID, Token: user.Token, Need: need}
 	if user.Scheduled {
 		use.SessionID, use.OwnerID, use.Link = "", user.ID, user.Link
+	}
+	if user.Look != nil {
+		use.LookID = user.Look.ID
 	}
 	return use
 }
@@ -477,7 +482,7 @@ func Ended(ctx context.Context, db DB, uses map[string]Use) ([]string, error) {
 
 // useArrays are the parameters of queueEnded.
 var useArrays = func() string {
-	arrays := []string{"text", "uuid", "uuid", "uuid", "uuid", "boolean", "uuid", "uuid", "boolean", "integer", "boolean", "boolean", "uuid"}
+	arrays := []string{"text", "uuid", "uuid", "uuid", "uuid", "boolean", "uuid", "uuid", "boolean", "integer", "boolean", "boolean", "uuid", "uuid"}
 	for i, elements := range arrays {
 		arrays[i] = store.Array("$"+strconv.Itoa(i+1), elements)
 	}
@@ -490,6 +495,7 @@ func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 		keys, connections []string
 		sessions, owners  []*string
 		links, embedKeys  []*string
+		looks             []*string
 		alwaysOn          []bool
 		questions         []*string
 		tokens            []*string
@@ -502,6 +508,7 @@ func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 		keys, connections = append(keys, key), append(connections, use.ConnectionID)
 		sessions, owners = append(sessions, orNil(use.SessionID)), append(owners, orNil(use.OwnerID))
 		questions = append(questions, orNil(use.QuestionID))
+		looks = append(looks, orNil(use.LookID))
 		link, token := server.Link{}, server.Token{}
 		if use.Link != nil {
 			link = *use.Link
@@ -527,17 +534,18 @@ func queueEnded(batch *pgx.Batch, uses map[string]Use) func() []string {
 					SELECT b.source_question_id FROM needed JOIN plotgres.builder_sources b ON b.question_id = needed.id WHERE b.source_question_id IS NOT NULL)
 				SELECT FROM needed JOIN plotgres.questions n ON n.id = needed.id
 				WHERE n.archived_at IS NOT NULL
-					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
+					OR n.folder_id IS NULL AND (use.link_id IS NOT NULL OR use.look_id IS NOT NULL OR use.token_id IS NOT NULL AND n.owner_id IS DISTINCT FROM u.id
 						OR coalesce(n.owner_id <> u.id AND u.role <> 'administrator', false))))
 		FROM unnest(`+useArrays+`)
-			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on, embed_key_id)
+			AS use (key, session_id, owner_id, connection_id, link_id, always_on, question_id, token_id, needs_mcp, sign_in_days, passwords_off, applications_on, embed_key_id, look_id)
 		LEFT JOIN plotgres.api_tokens t ON t.id = use.token_id AND `+TokenState(TokenTerms{"use.always_on", "use.needs_mcp", "use.sign_in_days", "use.passwords_off", "use.applications_on"})+` = '`+string(tokenWorks)+`'
 		LEFT JOIN plotgres.sessions s ON s.id = use.session_id AND `+ValidSession+`
-		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.token_id IS NOT NULL THEN t.user_id WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
+		LEFT JOIN plotgres.users u ON u.id = CASE WHEN use.look_id IS NOT NULL THEN (SELECT l.user_id FROM plotgres.looks l WHERE l.id = use.look_id AND l.session_id = s.id AND `+ValidLook+`)
+			WHEN use.token_id IS NOT NULL THEN t.user_id WHEN use.session_id IS NULL THEN use.owner_id ELSE s.user_id END AND u.active
 		LEFT JOIN plotgres.connections c ON c.id = use.connection_id
 		LEFT JOIN plotgres.connection_grants g ON g.connection_id = c.id AND g.user_id = u.id
 		LEFT JOIN plotgres.api_token_grants tg ON tg.connection_id = c.id AND tg.token_id = t.id AND t.role IS NOT NULL
-		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff, applicationsOn, embedKeys).Query(func(rows pgx.Rows) error {
+		LEFT JOIN plotgres.questions q ON q.id = use.question_id`, keys, sessions, owners, connections, links, alwaysOn, questions, tokens, needsMCP, signInDays, passwordsOff, applicationsOn, embedKeys, looks).Query(func(rows pgx.Rows) error {
 		var (
 			key       string
 			role      server.Role
