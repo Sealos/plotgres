@@ -115,9 +115,10 @@ func (b *compiler) behind(d Definition, chosen Part, write func(value string) op
 			if e.t.category == catalog.CategoryEnum && e.t.domain {
 				e.sql += "::text" // As in filterSQL.
 			}
-			condition = g.sql(e.sql, write)
 			if c.TimeBucket != "" && chosen.FirstDays > 0 {
 				condition = b.firstDays(part, c, g, e.sql, chosen.FirstDays, write)
+			} else {
+				condition = g.sql(e.sql, write)
 			}
 		}
 		if len(parts) > 0 {
