@@ -199,7 +199,7 @@ func (a Access) permits(role Role) bool {
 		return role == RoleEditor || role == RoleAdministrator
 	case Administrator:
 		return role == RoleAdministrator
-	case PublicLink: // Nobody is signed in there.
+	case PublicLink, Secret: // Nobody is signed in there.
 		return false
 	default:
 		return false
@@ -215,7 +215,7 @@ const userHeader = "Plotgres-User-Id"
 // it is for that. So one that is added later is refused too.
 func (o Options) authorize(route Route, next http.Handler) http.Handler {
 	access := route.Access
-	if access == PublicLink {
+	if access == PublicLink || access == Secret {
 		return next // Whoever is signed in at this browser makes no difference, so nobody looks.
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

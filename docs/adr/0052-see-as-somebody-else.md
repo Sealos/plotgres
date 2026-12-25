@@ -27,6 +27,7 @@ The table `looks` has at most one row for each session. `Authenticate` then retu
 - Refused are also exports, everything about the person's own account, their history, alerts and reports, SQL that is not saved, and every way to sign in, also as somebody else.
 - Two routes end a look: the one for that, and signing out.
 - Public links and embeds never ask who is signed in. They only read, and the server does not start if a new one changes something.
+- The addresses to which programs send [events](0056-events-from-programs.md) never ask either. A program goes on as if nobody looked, and the pages about these addresses are refused as everything else.
 - As a second wall, each check in the transaction of a change refuses a user who only looks.
 
 ### What is private stays private

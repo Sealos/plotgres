@@ -456,6 +456,19 @@ var lateRequests = map[string]lateRequest{
 	"DELETE /api/events/{id}": {make: func(l *lateScene, _ *person) request {
 		return request{"/api/events/" + l.admin.event("Release", library.Top), nil}
 	}},
+	"POST /api/incoming-events":          {not: "Nobody is signed in there. TestLateEventsAreNotTaken is about it."},
+	"POST /api/incoming-events/{secret}": {not: "Nobody is signed in there. TestLateEventsAreNotTaken is about it."},
+	"POST /api/event-addresses": {make: func(*lateScene, *person) request {
+		return request{"/api/event-addresses", object{"name": rand.Text()}}
+	}},
+	"POST /api/event-addresses/{id}/secret": {make: func(_ *lateScene, who *person) request {
+		id, _ := who.eventAddress(rand.Text(), library.Top)
+		return request{"/api/event-addresses/" + id + "/secret", object{}}
+	}},
+	"DELETE /api/event-addresses/{id}": {make: func(_ *lateScene, who *person) request {
+		id, _ := who.eventAddress(rand.Text(), library.Top)
+		return request{"/api/event-addresses/" + id, nil}
+	}},
 	"POST /api/event-questions": {private: true, needs: access.View, make: func(l *lateScene, _ *person) request {
 		return request{"/api/event-questions", object{"question_id": l.question(l.connection, releases), "time_column": "day", "name_column": "name"}}
 	}},
@@ -981,7 +994,8 @@ func (a *api) everything(conn *pgx.Conn, except ...string) string {
 	for i, table := range tables {
 		hashes[i] = "(SELECT '" + table + ":' || md5(coalesce(string_agg(i::text, ',' ORDER BY i::text), '')) FROM plotgres." + table + " i)"
 	}
-	return scan[string](a.t, conn, "SELECT concat_ws(' ', "+strings.Join(hashes, ", ")+")")
+	// There are more tables than a function can have arguments.
+	return scan[string](a.t, conn, "SELECT "+strings.Join(hashes, " || ' ' || "))
 }
 
 // A higher role in the meantime does no harm.

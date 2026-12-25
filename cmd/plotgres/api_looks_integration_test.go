@@ -88,7 +88,7 @@ func TestWhileLookingOnlyLookingWorks(t *testing.T) {
 	marked, ends := []string{}, []string{}
 	for _, route := range a.modules.routes() {
 		name := route.Method + " " + route.Path
-		if len(route.Scopes) > 0 || route.Access == server.PublicLink {
+		if len(route.Scopes) > 0 || route.Access == server.PublicLink || route.Access == server.Secret {
 			continue // They never look at a session.
 		}
 		if route.WhileLooking {
@@ -245,6 +245,64 @@ func TestLookingHidesWhatIsPrivate(t *testing.T) {
 			become(server.RoleEditor)
 			owner.send("GET", "/api/questions/"+secrets["question"][0], nil).want(http.StatusOK)
 		})
+	}
+}
+
+// Nobody sees or changes the addresses of anybody during a look, and programs go on as if there were none.
+func TestAddressesForEventsDuringALook(t *testing.T) {
+	t.Parallel()
+	a := newAPI(t, behindProxy)
+	owner := a.person("Owner", server.RoleEditor)
+	ids, secrets := []string{}, []string{}
+	for _, p := range []*person{a.admin, owner} {
+		id, secret := p.eventAddress("Zebra address", library.Top)
+		ids, secrets = append(ids, id), append(secrets, secret)
+		// Somebody can take what a program sent away from the team. It is then private to whoever made the address.
+		a.program(secret).tell(object{"name": "Zebra release"}).want(http.StatusNoContent)
+		sent := p.written()["Zebra release"]["id"].(string)
+		p.send("PUT", "/api/events/"+sent, object{"name": "Zebra release", "day": "2026-03-12", "folder_id": library.Personal}).want(http.StatusOK)
+	}
+	addresses := func() string {
+		return scan[string](t, a.metadata, "SELECT string_agg(e::text, ' ' ORDER BY e.id) FROM plotgres.event_addresses e")
+	}
+	before, looking := addresses(), a.admin.lookAs(owner)
+	refused := func(method, path string, body any) {
+		t.Helper()
+		got := looking.send(method, path, body)
+		got.wantError(http.StatusForbidden, "only_looking")
+		if strings.Contains(got.body, "Zebra") {
+			t.Errorf("%s %s tells of an address: %s", method, path, got.body)
+		}
+	}
+	refused("GET", "/api/event-addresses", nil)
+	refused("POST", "/api/event-addresses", object{"name": "New", "folder_id": library.Top})
+	for _, id := range append(ids, missingID) {
+		refused("POST", "/api/event-addresses/"+id+"/secret", object{})
+		refused("DELETE", "/api/event-addresses/"+id+"?events=delete", nil)
+	}
+	if after := addresses(); after != before {
+		t.Errorf("the addresses are %s, and were %s", after, before)
+	}
+	if got := looking.send("GET", "/api/events", nil).want(http.StatusOK).body; strings.Contains(got, "Zebra") {
+		t.Errorf("the events have what is private: %s", got)
+	}
+
+	// From the browser that looks, and from elsewhere.
+	looking.send("POST", "/api/incoming-events/plotgres_evt_x", object{"name": "Wrong"}).wantError(http.StatusUnauthorized, "invalid_secret")
+	for i, secret := range secrets {
+		looking.send("POST", "/api/incoming-events/"+secret, object{"name": fmt.Sprintf("Browser %d", i)}).want(http.StatusNoContent)
+		a.program(secret).tell(object{"name": fmt.Sprintf("Program %d", i)}).want(http.StatusNoContent)
+	}
+	shown := looking.written()
+	for _, name := range []string{"Browser 0", "Browser 1", "Program 0", "Program 1"} {
+		if shown[name] == nil {
+			t.Errorf("%s is missing", name)
+		}
+	}
+	refused("GET", "/api/event-addresses", nil) // It is still a look.
+	looking.send("DELETE", "/api/look", nil).want(http.StatusNoContent)
+	if got := a.admin.send("GET", "/api/event-addresses", nil).want(http.StatusOK).decode()["addresses"].([]any); len(got) != 2 {
+		t.Errorf("afterwards, the administrator has %v", got)
 	}
 }
 

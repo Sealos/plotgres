@@ -546,7 +546,7 @@ func TestApplicationsReachOnlyTheMCPServer(t *testing.T) {
 		held.access.send(method, path, object{}).wantError(401, "invalid_token")
 	}
 	for name := range policies {
-		if method, path, _ := strings.Cut(name, " "); policies[name].role != server.Public && policies[name].role != server.PublicLink {
+		if method, path, _ := strings.Cut(name, " "); policies[name].role != server.Public && policies[name].role != server.PublicLink && policies[name].role != server.Secret {
 			held.access.send(method, strings.NewReplacer("{id}", owner.id, "{identity_id}", owner.id, "{card_id}", owner.id).Replace(path), object{}).wantError(401, "sign_in_required")
 		}
 	}

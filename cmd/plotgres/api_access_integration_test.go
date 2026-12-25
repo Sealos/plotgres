@@ -102,6 +102,14 @@ var policies = map[string]policy{
 	"POST /api/embed/cards/{key}/run":        {server.PublicLink, "", 404, at("/api/embed/cards/{card}/run", object{})},
 	"POST /api/embed/filters/{name}/choices": {server.PublicLink, "", 404, at("/api/embed/filters/x/choices", object{})},
 	// None of these people has a link. The tests of public links have some.
+	// Whether the secret works is in api_incoming_integration_test.go.
+	"POST /api/incoming-events":             {server.Secret, "", 401, at("/api/incoming-events", object{})},
+	"POST /api/incoming-events/{secret}":    {server.Secret, "", 401, at("/api/incoming-events/x", object{})},
+	"GET /api/event-addresses":              {server.Editor, "", 200, at("/api/event-addresses", nil)},
+	"POST /api/event-addresses":             {server.Editor, "", 422, at("/api/event-addresses", object{})},
+	"POST /api/event-addresses/{id}/secret": {server.Editor, "", 404, at("/api/event-addresses/{session}/secret", object{})},
+	"DELETE /api/event-addresses/{id}":      {server.Editor, "", 404, at("/api/event-addresses/{session}", nil)},
+
 	"GET /api/public/dashboard":               {server.PublicLink, "", 404, at("/api/public/dashboard", nil)},
 	"GET /api/public/map":                     {server.PublicLink, "", 404, at("/api/public/map", nil)},
 	"POST /api/public/cards/{key}/run":        {server.PublicLink, "", 404, at("/api/public/cards/{card}/run", object{})},
@@ -388,7 +396,7 @@ var builderPolicies = map[string]policy{
 func (p policy) want(role server.Role, level access.Level) int {
 	rank := map[server.Role]server.Access{"": server.Public, server.RoleViewer: server.SignedIn, server.RoleEditor: server.Editor, server.RoleAdministrator: server.Administrator}
 	switch {
-	case p.role == server.Public || p.role == server.PublicLink:
+	case p.role == server.Public || p.role == server.PublicLink || p.role == server.Secret:
 		return p.allowed
 	case role == "":
 		return http.StatusUnauthorized
@@ -476,7 +484,7 @@ func TestEveryRouteForEveryone(t *testing.T) {
 				}
 			}
 
-			if p.role == server.PublicLink {
+			if p.role == server.PublicLink || p.role == server.Secret {
 				return // Nobody looks at who is signed in.
 			}
 			// A request that names its user is done for nobody else, also where nobody is identified.
