@@ -46,6 +46,10 @@ describe("combined values", () => {
   it("compare by value, not by text", () => {
     expect(canonical("1.50")).toBe(canonical("1.5"));
     expect(canonical("100")).toBe("100");
+    expect([canonical("0.0"), canonical("-10.00"), canonical("10.010")]).toEqual(["0", "-10", "10.01"]);
+    // Trying each zero again would take a minute here.
+    const long = `1${"0".repeat(400_000)}1.5`;
+    expect(canonical(`${long}0`) === long).toBe(true);
     expect(["10", "9", "-1", "NaN"].sort(compareNumbers)).toEqual(["-1", "9", "10", "NaN"]);
   });
 });

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
@@ -215,8 +216,9 @@ func checkOptional(check func(string, string, int, int) error, field string, val
 
 var errUnknownCard = invalidCard("A card with an id must be on this dashboard, and only once.")
 
-// writeCards makes the cards of a dashboard the given ones, and returns their identifiers.
-func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, cards []cardInput, tabs []tab) (ids []string, err error) {
+// writeCards makes the cards of a dashboard the given ones, and returns their identifiers. shown
+// are the present ones as the user sees them.
+func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID string, shown []cardBody, cards []cardInput, tabs []tab) (ids []string, err error) {
 	current, err := findCards(ctx, tx, dashboardID)
 	if err != nil {
 		return nil, err
@@ -273,6 +275,10 @@ func writeCards(ctx context.Context, tx pgx.Tx, user server.User, dashboardID st
 		ids[i] = existing.ID
 		if err := in.checkUnchanged(existing); err != nil {
 			return nil, err
+		}
+		// The title stays. This is no error, because somebody can lose the access while they edit the dashboard.
+		if slices.ContainsFunc(shown, func(b cardBody) bool { return b.ID == existing.ID && b.Status == statusNoAccess }) {
+			in.Title = nil
 		}
 		tabID, err := tabOf(in, existing.TabID, tabs)
 		if err != nil {

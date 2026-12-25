@@ -26,13 +26,15 @@ function neutralise(text: string): string {
 }
 
 /**
- * The cells as tab-separated values, which spreadsheets accept. A single cell is
- * copied as it is, unless it would spread over several cells. NULL becomes an empty cell.
+ * The cells as tab-separated values, which spreadsheets accept. NULL becomes an
+ * empty cell. The dialog of a cell copies its value unchanged.
  */
 export function rangeToText(result: ResultSet, range: CellRange): string {
   const text = (row: number, column: number) => {
     const value = result.value(row, column);
-    return value === null ? "" : displayText(value, result.columns[column]?.type ?? "");
+    const type = result.columns[column]?.type ?? "";
+    const plain = value === null ? "" : displayText(value, type);
+    return hasFixedForm(type) ? plain : neutralise(plain);
   };
   if (range.top === range.bottom && range.left === range.right) {
     const single = text(range.top, range.left);
@@ -42,9 +44,8 @@ export function rangeToText(result: ResultSet, range: CellRange): string {
   for (let row = range.top; row <= range.bottom; row++) {
     const cells: string[] = [];
     for (let column = range.left; column <= range.right; column++) {
-      const plain = text(row, column);
-      const safe = hasFixedForm(result.columns[column]?.type ?? "") ? plain : neutralise(plain);
-      cells.push(/["\t\r\n]/.test(safe) ? quote(safe) : safe);
+      const cell = text(row, column);
+      cells.push(/["\t\r\n]/.test(cell) ? quote(cell) : cell);
     }
     lines.push(cells.join("\t"));
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/Sealos/plotgres/compare/v0.4.0...v0.4.1) (2026-12-24)
+
+
+### Fixed
+
+* end every query at its limit, and correct small points ([#179](https://github.com/Sealos/plotgres/issues/179)) ([9d7b4d0](https://github.com/Sealos/plotgres/commit/9d7b4d0078d6b281926a29c172a65ce9da2980a4))
+
 ## [0.4.0](https://github.com/Sealos/plotgres/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 

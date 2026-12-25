@@ -1,6 +1,7 @@
 package query
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -38,7 +39,7 @@ const beginSQL = "BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY"
 // settingsSQL pins what changes the text of a value or bounds the execution. As
 // it is a query, it also takes the transaction's snapshot, after which PostgreSQL
 // no longer lets the statement make the transaction writable.
-const settingsSQL = `SELECT
+const settingsSQL = `SELECT ` + backendSQL + `,
 	pg_catalog.set_config('statement_timeout', $1, true),
 	pg_catalog.set_config('lock_timeout', $2, true),
 	pg_catalog.set_config('idle_in_transaction_session_timeout', '30s', true),
@@ -136,25 +137,26 @@ func (e *setupError) Unwrap() error { return e.err }
 func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.StatementDescription, now time.Time, err error) {
 	ctx, cancel := context.WithTimeoutCause(ctx, setupTimeout, errDeadline)
 	defer cancel()
-	c.input.statusBytes = 0
+	c.input.statusBytes, c.backend = 0, backend{}
 	c.pg.Frontend().SetMaxBodyLen(int(min(r.Connection.ByteLimit, maxRowSize)) + messageOverhead)
 
 	settings, values := r.Connection.settings("plotgres "+r.ID, r.UserIdentity)
 	pipeline := c.pg.StartPipeline(ctx)
 	pipeline.SendQueryParams(beginSQL, nil, nil, nil, nil)
 	pipeline.SendQueryParams(settings, values, nil, nil, nil)
-	before := 2 // statements whose rows nobody needs
+	before := 2 // statements of Plotgres before that of the user
 	var identity *string
 	if r.Connection.signs() {
-		named, err := readChallenge(pipeline)
+		row, err := readSettings(pipeline)
 		if closeErr := pipeline.Close(); err == nil {
 			err = closeErr
 		}
 		if err = c.setupResult(ctx, err); err != nil {
 			return nil, now, &setupError{err}
 		}
+		c.backend = backendOf(row)
 		pipeline = c.pg.StartPipeline(ctx)
-		pipeline.SendQueryParams(signedIdentitySQL, [][]byte{r.Connection.IdentityKey.sign(named, r.UserIdentity)}, nil, nil, nil)
+		pipeline.SendQueryParams(signedIdentitySQL, [][]byte{r.Connection.IdentityKey.sign(challenge(row), r.UserIdentity)}, nil, nil, nil)
 		pipeline.SendQueryParams(acceptedIdentitySQL, nil, nil, nil, nil)
 		before, identity = 1, &r.UserIdentity
 	}
@@ -165,7 +167,10 @@ func (c *conn) begin(ctx context.Context, r Request) (description *pgconn.Statem
 	if err := pipeline.Sync(); err != nil {
 		return nil, now, errors.Join(&setupError{err}, pipeline.Close())
 	}
-	description, now, err = readSetup(pipeline, before, identity, r.Began != nil)
+	row, description, now, err := readSetup(pipeline, before, identity, r.Began != nil)
+	if !r.Connection.signs() {
+		c.backend = backendOf(row)
+	}
 	if closeErr := pipeline.Close(); err == nil {
 		err = closeErr
 	}
@@ -190,48 +195,50 @@ func (c *conn) setupResult(ctx context.Context, err error) error {
 	return err
 }
 
-// readChallenge sends what the pipeline has, which begins the transaction, and returns the last column of its settings.
-func readChallenge(pipeline *pgconn.Pipeline) (string, error) {
+// readSettings sends what the pipeline has, which begins the transaction, and returns the row of its settings.
+func readSettings(pipeline *pgconn.Pipeline) (row [][]byte, err error) {
 	if err := pipeline.Sync(); err != nil {
-		return "", err
+		return nil, err
 	}
-	named := ""
-	for range 2 {
+	return lastRow(pipeline, 2)
+}
+
+// lastRow reads the answers to this many statements, and returns the first row of the last one that has any.
+func lastRow(pipeline *pgconn.Pipeline, statements int) (row [][]byte, err error) {
+	for range statements {
 		result, err := pipeline.GetResults()
 		if reader, ok := result.(*pgconn.ResultReader); ok && err == nil {
 			if reader.NextRow() {
-				named = challenge(reader.Values())
+				row = nil
+				for _, value := range reader.Values() {
+					row = append(row, bytes.Clone(value)) // The next message replaces it.
+				}
 			}
 			_, err = reader.Close()
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
-	return named, nil
+	return row, nil
 }
 
-func readSetup(pipeline *pgconn.Pipeline, before int, identity *string, hasClock bool) (description *pgconn.StatementDescription, now time.Time, err error) {
-	for range before {
-		result, err := pipeline.GetResults()
-		if reader, ok := result.(*pgconn.ResultReader); ok && err == nil {
-			_, err = reader.Close()
-		}
-		if err != nil {
-			return nil, now, &setupError{err}
-		}
+// readSetup returns the row of lastRow for the statements before.
+func readSetup(pipeline *pgconn.Pipeline, before int, identity *string, hasClock bool) (row [][]byte, description *pgconn.StatementDescription, now time.Time, err error) {
+	if row, err = lastRow(pipeline, before); err != nil {
+		return nil, nil, now, &setupError{err}
 	}
 	if identity != nil {
 		result, err := pipeline.GetResults()
 		if err == nil {
 			reader, ok := result.(*pgconn.ResultReader)
 			if !ok {
-				return nil, now, fmt.Errorf("unexpected answer %T", result)
+				return row, nil, now, fmt.Errorf("unexpected answer %T", result)
 			}
 			err = accepted(reader, *identity)
 		}
 		if err != nil {
-			return nil, now, &setupError{refusedFunction(err)}
+			return row, nil, now, &setupError{refusedFunction(err)}
 		}
 	}
 	if hasClock {
@@ -240,18 +247,18 @@ func readSetup(pipeline *pgconn.Pipeline, before int, identity *string, hasClock
 			now, err = readClock(result)
 		}
 		if err != nil {
-			return nil, now, &setupError{err}
+			return row, nil, now, &setupError{err}
 		}
 	}
 	result, err := pipeline.GetResults()
 	if err != nil {
-		return nil, now, err
+		return row, nil, now, err
 	}
 	description, ok := result.(*pgconn.StatementDescription)
 	if !ok {
-		return nil, now, fmt.Errorf("unexpected answer %T", result)
+		return row, nil, now, fmt.Errorf("unexpected answer %T", result)
 	}
-	return description, now, nil
+	return row, description, now, nil
 }
 
 // readClock reads the answer to clockSQL. The offset of the time is that of the time zone.

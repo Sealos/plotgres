@@ -210,7 +210,8 @@ func TestDashboardShowsOnlyAllowedCards(t *testing.T) {
 		return object{"name": "Changed", "version": 1, "refresh_seconds": 60, "cards": cards}
 	}
 	editor.send("PUT", path, change(cardFor(hidden))).wantError(http.StatusNotFound, "not_found")
-	moved := editor.send("PUT", path, change(keep(cards[1], 20), keep(cards[2], 0))).want(http.StatusOK)
+	// The title is ignored: the editor can have lost the access since they opened the dashboard.
+	moved := editor.send("PUT", path, change(with(keep(cards[1], 20), "title", "Chosen by the editor"), keep(cards[2], 0))).want(http.StatusOK)
 	if strings.Contains(moved.body, "Secret") {
 		t.Errorf("the editor sees %s", moved.body)
 	}

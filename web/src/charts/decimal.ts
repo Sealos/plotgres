@@ -49,7 +49,17 @@ const quotientDigits = 30;
 /** An average has this many digits after the point more than its values, unless the settings say otherwise. */
 export const averageDigits = 4;
 
-const withoutZeros = (text: string) => (text.includes(".") ? text.replace(/\.?0+$/, "") : text);
+/** Not with a regular expression: that tries each zero of a long number again, which takes minutes. */
+function withoutZeros(text: string): string {
+  if (!text.includes(".")) {
+    return text;
+  }
+  let end = text.length;
+  while (text[end - 1] === "0") {
+    end--;
+  }
+  return text.slice(0, text[end - 1] === "." ? end - 1 : end);
+}
 
 /** The digits after the point, or undefined if it is not a finite number. */
 export const decimalsOf = (text: string): number | undefined => parse(text)?.scale;

@@ -36,6 +36,8 @@ type conn struct {
 	reused   bool
 	// refused is set when the database does not accept the signature of an identity any more.
 	refused bool
+	// backend is where the last execution ran.
+	backend backend
 }
 
 // pool holds the idle connections of one connection record and one version of
