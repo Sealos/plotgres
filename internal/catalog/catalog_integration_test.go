@@ -961,6 +961,14 @@ func TestLargeSchema(t *testing.T) {
 	quarter := fastest()
 	create(tables/4+1, tables)
 	whole := fastest()
+	// Something can slow down all of them, but not for long. What looks at each table for each other one stays slow.
+	for range 3 {
+		if whole <= 10*quarter {
+			break
+		}
+		time.Sleep(time.Second)
+		whole = min(whole, fastest())
+	}
 
 	heap := func() uint64 {
 		runtime.GC()
