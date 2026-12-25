@@ -26,9 +26,6 @@ const (
 	deliveryTime = 24 * time.Hour
 )
 
-// errRetried leaves a failure to the next attempt.
-var errRetried = errors.New("there will be another attempt")
-
 // Name implements jobs.Kind.
 func (*Service) Name() string { return kindName }
 
@@ -72,14 +69,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		return failure // Ended records the last one.
 	}
 	var channels []string
-	err = run.Save(ctx, func(tx pgx.Tx) (err error) {
-		if failure != nil && !failure.Final {
-			if retried, err := run.WillRetry(ctx, tx); err != nil {
-				return err
-			} else if retried {
-				return errRetried
-			}
-		}
+	retried, err := run.SaveLast(ctx, failure, func(tx pgx.Tx) (err error) {
 		var problem string
 		if channels, problem, err = s.record(ctx, tx, run, r, found); err == nil {
 			// The report without its last cards is sent, so the run is only over if nothing is.
@@ -94,7 +84,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		s.outbox.Wake(channel)
 	}
 	switch {
-	case errors.Is(err, errRetried):
+	case retried:
 		return failure
 	case err != nil:
 		return err

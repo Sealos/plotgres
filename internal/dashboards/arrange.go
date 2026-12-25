@@ -85,11 +85,11 @@ func flow(cards []*place, y int) {
 
 // compact moves everything up as far as it goes, in reading order, so that nothing covers something else and there are no
 // gaps. It does what the editor of the web app does: see arrange in web/src/dashboards/layout.ts. Of cards that start in
-// the same row, those for which first is true keep it.
+// the same row, those for which first is true keep it. first can be nil.
 func compact(cards []*place, first func(*place) bool) {
 	inOrder := slices.Clone(cards)
 	slices.SortStableFunc(inOrder, func(a, b *place) int {
-		if a.Y == b.Y && first(a) != first(b) {
+		if first != nil && a.Y == b.Y && first(a) != first(b) {
 			if first(a) {
 				return -1
 			}

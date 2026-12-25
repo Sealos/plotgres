@@ -324,11 +324,13 @@ func suspend(ctx context.Context, tx pgx.Tx, ids []string, at string) error {
 	return nil
 }
 
-// Delete removes a schedule with its runs, and what refers to it. A run in progress is
+// Delete removes schedules with their runs, and what refers to them. A run in progress is
 // told to stop within half a minute, and cannot save anything any more.
-func Delete(ctx context.Context, tx pgx.Tx, id string) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM plotgres.schedules WHERE id = $1", id); err != nil {
-		return fmt.Errorf("delete a schedule: %w", err)
+func Delete(ctx context.Context, tx pgx.Tx, ids ...string) error {
+	for _, id := range ids {
+		if _, err := tx.Exec(ctx, "DELETE FROM plotgres.schedules WHERE id = $1", id); err != nil {
+			return fmt.Errorf("delete a schedule: %w", err)
+		}
 	}
 	return nil
 }

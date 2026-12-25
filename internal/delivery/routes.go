@@ -9,10 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Sealos/plotgres/internal/access"
+	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/server"
 )
 
-const pageSize = 50
+var newest = paging.Newest{At: "d.created_at", ID: "d.id"}
 
 // Routes returns the endpoints of this package.
 func (o *Outbox) Routes() []server.Route {
@@ -50,13 +51,7 @@ func (o *Outbox) list(w http.ResponseWriter, r *http.Request) {
 		server.WriteFailure(w, r, o.logger, err)
 		return
 	}
-	var next *string // nil on the last page
-	if len(deliveries) > pageSize {
-		deliveries = deliveries[:pageSize]
-		last := deliveries[pageSize-1]
-		cursor := server.Cursor(last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID)
-		next = &cursor
-	}
+	deliveries, next := paging.Cut(deliveries, func(d deliveryBody) (time.Time, string) { return d.CreatedAt, d.ID })
 	server.WriteJSON(w, http.StatusOK, struct {
 		Deliveries []deliveryBody `json:"deliveries"`
 		NextBefore *string        `json:"next_before"`
@@ -72,16 +67,11 @@ func (o *Outbox) find(r *http.Request) ([]deliveryBody, error) {
 		}
 		where, args = "d.user_id = $1 AND d.kind IN "+ofAccounts, append(args, id)
 	}
-	if value, last, found := server.ParseCursor(r); found {
-		at, timeErr := time.Parse(time.RFC3339Nano, value)
-		id, idErr := access.ParseID(last)
-		if timeErr != nil || idErr != nil {
-			return nil, server.ErrInvalidCursor
-		}
-		args = append(args, at, id)
-		where += fmt.Sprintf(" AND (d.created_at, d.id) < ($%d, $%d)", len(args)-1, len(args))
+	before, args, err := newest.Before(r, args...)
+	if err != nil {
+		return nil, err
 	}
-	return o.query(r.Context(), where, args)
+	return o.query(r.Context(), where+" AND "+before, args)
 }
 
 func (o *Outbox) query(ctx context.Context, where string, args []any) ([]deliveryBody, error) {
@@ -89,8 +79,7 @@ func (o *Outbox) query(ctx context.Context, where string, args []any) ([]deliver
 		SELECT d.id, d.channel, d.kind, d.user_id, u.name, d.recipient, d.status, d.attempts, d.created_at,
 			CASE WHEN d.status = 'waiting' AND NOT d.sending THEN d.next_attempt_at END, d.finished_at, d.error
 		FROM plotgres.deliveries d JOIN plotgres.users u ON u.id = d.user_id
-		WHERE `+where+`
-		ORDER BY d.created_at DESC, d.id DESC LIMIT `+fmt.Sprint(pageSize+1), args...)
+		WHERE `+where+newest.Order(), args...)
 	deliveries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d deliveryBody, err error) {
 		err = row.Scan(&d.ID, &d.Channel, &d.Kind, &d.User.ID, &d.User.Name, &d.Recipient, &d.Status, &d.Attempts, &d.CreatedAt,
 			&d.NextAttemptAt, &d.FinishedAt, &d.Error)

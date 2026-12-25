@@ -101,6 +101,12 @@ type State struct {
 	LastRun *LastRun `json:"last_run"`
 }
 
+// GoesOnWith reports whether saving this schedule changes nothing about when the job runs. An interval counts from when
+// it is saved, so the same one goes on, unless it stands still because the job crashed.
+func (s *State) GoesOnWith(schedule *Schedule) bool {
+	return s.Schedule.Same(schedule) && s.Paused == nil
+}
+
 // listSchedules answers with all of them, those that run next first.
 func (s *Service) listSchedules(w http.ResponseWriter, r *http.Request) {
 	schedules, err := s.schedules(r.Context())

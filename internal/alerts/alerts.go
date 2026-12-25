@@ -66,12 +66,7 @@ func QuestionDeleted(ctx context.Context, tx pgx.Tx, questionID string) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if err := jobs.Delete(ctx, tx, id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return jobs.Delete(ctx, tx, ids...)
 }
 
 func schedulesOf(ctx context.Context, tx pgx.Tx, questionID string) ([]string, error) {

@@ -117,7 +117,7 @@ func (in copyInput) fill(ctx context.Context, tx pgx.Tx, id string, next *input,
 	}
 	if left.Cards > 0 {
 		for _, page := range next.pages() {
-			compact(page, func(*place) bool { return false })
+			compact(page, nil)
 		}
 	}
 	next.Filters = &[]filter{}

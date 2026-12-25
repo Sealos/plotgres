@@ -26,7 +26,6 @@ import (
 	"github.com/Sealos/plotgres/internal/pgdial"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/server"
-	"github.com/Sealos/plotgres/internal/store"
 	"github.com/Sealos/plotgres/internal/versions"
 )
 
@@ -120,16 +119,7 @@ func (s *Service) answer(f func(r *http.Request, in input, found *found) (*plan,
 
 // asAdministrator runs f in a transaction, unless the person lost the role or the session after the request was accepted.
 func (s *Service) asAdministrator(r *http.Request, f func(ctx context.Context, tx pgx.Tx) error) error {
-	return store.InTx(r.Context(), s.db, func(tx pgx.Tx) error {
-		ctx, err := s.recheck(tx, r)
-		if err != nil {
-			return err
-		}
-		if err := access.RequireAdministrator(ctx, tx, server.CurrentUser(ctx)); err != nil {
-			return err
-		}
-		return f(ctx, tx)
-	})
+	return s.recheck.AsAdministrator(r, s.db, f)
 }
 
 // read asks the other product. Nothing there is opened before the person was checked again.

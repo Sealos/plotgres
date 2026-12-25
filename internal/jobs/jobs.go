@@ -100,10 +100,28 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 	})
 }
 
-// WillRetry reports whether the run gets another attempt if this one fails now, with an error
-// that is not final. A job that records failures asks, within Save, so that it records only
-// one that counts.
-func (r *Run) WillRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
+// SaveLast is Save for a job that records its failures, so that it records only one that counts. If the run gets
+// another attempt after this failure, which can be nil, it does not call f, and retried is true.
+func (r *Run) SaveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) error) (retried bool, err error) {
+	err = r.Save(ctx, func(tx pgx.Tx) error {
+		if failure != nil && !failure.Final {
+			if again, err := r.willRetry(ctx, tx); err != nil {
+				return err
+			} else if again {
+				return errRetried
+			}
+		}
+		return f(tx)
+	})
+	if errors.Is(err, errRetried) {
+		return true, nil
+	}
+	return false, err
+}
+
+// willRetry reports whether the run gets another attempt if this one fails now, with an error
+// that is not final.
+func (r *Run) willRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
 	var next, now time.Time
 	if err := tx.QueryRow(ctx, "SELECT next_run_at, now() FROM plotgres.schedules WHERE id = $1", r.ScheduleID).Scan(&next, &now); err != nil {
 		return false, fmt.Errorf("find the next attempt: %w", err)
@@ -123,6 +141,7 @@ var (
 	errLost     = errors.New("the run was taken over, or its schedule was deleted")
 	errOwner    = errors.New("the owner of the schedule is someone else, or may do something else now")
 	errStopping = errors.New("the server is stopping")
+	errRetried  = errors.New("there will be another attempt")
 )
 
 // hold keeps others away from the run until the transaction ends. It returns errLost

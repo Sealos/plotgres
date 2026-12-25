@@ -17,6 +17,7 @@ import (
 	"github.com/Sealos/plotgres/internal/dashboards"
 	"github.com/Sealos/plotgres/internal/delivery"
 	"github.com/Sealos/plotgres/internal/jobs"
+	"github.com/Sealos/plotgres/internal/paging"
 	"github.com/Sealos/plotgres/internal/parameters"
 	"github.com/Sealos/plotgres/internal/questions"
 	"github.com/Sealos/plotgres/internal/recipients"
@@ -24,11 +25,8 @@ import (
 	"github.com/Sealos/plotgres/internal/store"
 )
 
-const (
-	// minMinutes is the shortest interval between two runs.
-	minMinutes = 60
-	pageSize   = 50
-)
+// minMinutes is the shortest interval between two runs.
+const minMinutes = 60
 
 var errNoRecipients = server.Invalid("recipients_required", "Enter at least one recipient.")
 
@@ -501,9 +499,7 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		if err := write(ctx, tx, before.id, before.dashboardID, in, values); err != nil {
 			return err
 		}
-		// An interval counts from when it is saved, so the same one goes on, unless it stands
-		// still because the job crashed.
-		if !old.Schedule.Same(&in.Schedule) || old.Paused != nil {
+		if !old.GoesOnWith(&in.Schedule) {
 			if err := recordOverdue(ctx, tx, &old); err != nil {
 				return err
 			}
@@ -620,6 +616,8 @@ type historyBody struct {
 	Messages []recipients.Message `json:"messages"`
 }
 
+var newest = paging.Newest{At: "k.ran_at", ID: "k.id"}
+
 // listRuns answers with one page, newest first. The parameter before is the next_before of the
 // previous page.
 func (s *Service) listRuns(r *http.Request) (any, error) {
@@ -627,14 +625,9 @@ func (s *Service) listRuns(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	args, condition := []any{id}, "true"
-	if value, last, found := server.ParseCursor(r); found {
-		at, timeErr := time.Parse(time.RFC3339Nano, value)
-		lastID, idErr := access.ParseID(last)
-		if timeErr != nil || idErr != nil {
-			return nil, server.ErrInvalidCursor
-		}
-		args, condition = append(args, at, lastID), "(k.ran_at, k.id) < ($2, $3)"
+	before, args, err := newest.Before(r, id)
+	if err != nil {
+		return nil, err
 	}
 	answer := struct {
 		Runs       []*historyBody `json:"runs"`
@@ -646,8 +639,7 @@ func (s *Service) listRuns(r *http.Request) (any, error) {
 		if err != nil {
 			return err
 		}
-		rows, _ := tx.Query(ctx, "SELECT "+runColumns+" FROM plotgres.report_runs k WHERE k.report_id = $1 AND "+condition+
-			" ORDER BY k.ran_at DESC, k.id DESC LIMIT "+fmt.Sprint(pageSize+1), args...)
+		rows, _ := tx.Query(ctx, "SELECT "+runColumns+" FROM plotgres.report_runs k WHERE k.report_id = $1 AND "+before+newest.Order(), args...)
 		answer.Runs, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*historyBody, error) {
 			b := &historyBody{Omitted: []omissionBody{}, Messages: []recipients.Message{}}
 			return b, row.Scan(b.fields()...)
@@ -655,12 +647,7 @@ func (s *Service) listRuns(r *http.Request) (any, error) {
 		if err != nil {
 			return fmt.Errorf("list the runs of a report: %w", err)
 		}
-		if len(answer.Runs) > pageSize {
-			answer.Runs = answer.Runs[:pageSize]
-			last := answer.Runs[pageSize-1]
-			cursor := server.Cursor(last.RanAt.UTC().Format(time.RFC3339Nano), last.ID)
-			answer.NextBefore = &cursor
-		}
+		answer.Runs, answer.NextBefore = paging.Cut(answer.Runs, func(b *historyBody) (time.Time, string) { return b.RanAt, b.ID })
 		return s.addDetails(ctx, tx, found, answer.Runs)
 	})
 	return answer, err
