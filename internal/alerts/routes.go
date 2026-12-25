@@ -532,9 +532,7 @@ func (s *Service) update(r *http.Request, in *input) (any, error) {
 		if err := write(ctx, tx, before.id, before.questionID, in); err != nil {
 			return err
 		}
-		// An interval counts from when it is saved, so the same one goes on, unless it stands
-		// still because the job crashed.
-		if !old.Schedule.Same(&in.Schedule) || old.Paused != nil {
+		if !old.GoesOnWith(&in.Schedule) {
 			if err := jobs.Change(ctx, tx, before.id, in.Schedule); err != nil {
 				return err
 			}

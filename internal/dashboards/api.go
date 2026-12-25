@@ -619,7 +619,7 @@ func (s *Service) Put(ctx context.Context, tx pgx.Tx, id string, version int, d 
 		in.HideEvents = d.HideEvents
 	} else {
 		for _, page := range in.pages() {
-			compact(page, func(*place) bool { return false })
+			compact(page, nil)
 		}
 	}
 	write := insert

@@ -100,10 +100,23 @@ func (r *Run) Save(ctx context.Context, f func(pgx.Tx) error) error {
 	})
 }
 
-// WillRetry reports whether the run gets another attempt if this one fails now, with an error
-// that is not final. A job that records failures asks, within Save, so that it records only
-// one that counts.
-func (r *Run) WillRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
+// SaveLast is Save for a job that records its failures, so that it records only one that counts. If the run gets
+// another attempt after this failure, which can be nil, it does not call f, and retried is true.
+func (r *Run) SaveLast(ctx context.Context, failure *Failure, f func(pgx.Tx) error) (retried bool, err error) {
+	err = r.Save(ctx, func(tx pgx.Tx) error {
+		if failure != nil && !failure.Final {
+			if retried, err = r.willRetry(ctx, tx); err != nil || retried {
+				return err
+			}
+		}
+		return f(tx)
+	})
+	return retried && err == nil, err
+}
+
+// willRetry reports whether the run gets another attempt if this one fails now, with an error
+// that is not final.
+func (r *Run) willRetry(ctx context.Context, tx pgx.Tx) (bool, error) {
 	var next, now time.Time
 	if err := tx.QueryRow(ctx, "SELECT next_run_at, now() FROM plotgres.schedules WHERE id = $1", r.ScheduleID).Scan(&next, &now); err != nil {
 		return false, fmt.Errorf("find the next attempt: %w", err)

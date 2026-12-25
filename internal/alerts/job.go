@@ -25,11 +25,7 @@ const (
 	noAccess = "The owner of the alert has no access to the question any more."
 )
 
-var (
-	errChanged = &jobs.Failure{Message: "The alert or its question changed while it was checked."}
-	// errRetried leaves a failure to the next attempt.
-	errRetried = errors.New("there will be another attempt")
-)
+var errChanged = &jobs.Failure{Message: "The alert or its question changed while it was checked."}
 
 // Name implements jobs.Kind.
 func (*Service) Name() string { return kindName }
@@ -67,14 +63,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		channels []string
 		found    finding // is what was read, unless it may not be used
 	)
-	err = run.Save(ctx, func(tx pgx.Tx) (err error) {
-		if failure != nil && !failure.Final {
-			if retried, err := run.WillRetry(ctx, tx); err != nil {
-				return err
-			} else if retried {
-				return errRetried
-			}
-		}
+	retried, err := run.SaveLast(ctx, failure, func(tx pgx.Tx) (err error) {
 		found = read
 		channels, err = s.record(ctx, tx, run, a, &found)
 		return err
@@ -83,7 +72,7 @@ func (s *Service) Run(ctx context.Context, run *jobs.Run) error {
 		s.outbox.Wake(channel)
 	}
 	switch {
-	case errors.Is(err, errRetried):
+	case retried:
 		return failure
 	case err != nil:
 		return err

@@ -240,16 +240,15 @@ func ListForVisitor(ctx context.Context, tx pgx.Tx, dashboardID string, cardID *
 }
 
 // closeGaps moves cards up as far as they go, as the web app does while somebody arranges them.
-// Otherwise a gap would tell that a card was left out. The cards are in the order of their places.
+// Otherwise a gap would tell that a card was left out.
 func closeGaps(cards []cardBody) {
+	pages := map[string][]*place{}
 	for i := range cards {
-		c, y := &cards[i], 0
-		for _, above := range cards[:i] {
-			if textOf(above.TabID) == textOf(c.TabID) && above.X < c.X+c.Width && c.X < above.X+above.Width {
-				y = max(y, above.Y+above.Height)
-			}
-		}
-		c.Y = y
+		tab := textOf(cards[i].TabID)
+		pages[tab] = append(pages[tab], &cards[i].place)
+	}
+	for _, page := range pages {
+		compact(page, nil)
 	}
 }
 
