@@ -65,6 +65,12 @@ it("suggests its settings again once the columns are gone, and changes nothing b
   expect(screen.queryByRole("button", { name: "Suggest a new chart" })).toBeNull();
 });
 
+it("says that a type does not fit also if it never did", () => {
+  show();
+  choose("Box plot");
+  expect(screen.getByText("The result does not have the columns that this chart needs.")).toBeDefined();
+});
+
 it("starts with a card for a number alone, and asks for an axis after it", () => {
   const saved = show(result({ count: "bigint" }, ["12"]));
   expect(screen.getByText("12")).toBeDefined();

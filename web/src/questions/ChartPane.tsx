@@ -46,7 +46,7 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
   // The page prints what stands here, and the rows if they cannot be drawn.
   useEffect(() => { memory?.keep({ content: { result, spec, columns, events } }); }, [memory, result, spec, columns, events]);
   const [open, setOpen] = useState(false);
-  /** What fits the result, if the chart that was chosen does not any more. */
+  /** What fits the result, if the chart that was chosen does not. Perhaps it never did: somebody can choose any type. */
   const fitting = useMemo(() => (chart === undefined || hasColumnsOf(result, chart) ? undefined : suggestChart(result)), [chart, result]);
   if (spec === undefined) {
     return (
@@ -71,7 +71,7 @@ export function ChartPane({ result, label, chart, onChange, columns }: ChartPane
         <div className={styles.chart}>
           {fitting !== undefined && (
             <div className={styles.fitting}>
-              <p>The result does not have the columns of this chart any more.</p>
+              <p>The result does not have the columns that this chart needs.</p>
               <Button onClick={() => { onChange(fitting); }}>Suggest a new chart</Button>
             </div>
           )}

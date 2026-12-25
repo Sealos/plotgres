@@ -27,6 +27,10 @@ With [the program without Docker](installation.md#without-docker), it is `plotgr
 
 Commit the directory. When you export again later, each item keeps its file, and only what changed is another one. Files that are not from Plotgres are never overwritten.
 
+- **`--source analytics`** gives these files a name. Without it, an export takes the one in the `plotgres.yaml` of the directory, or `plotgres`.
+- **`--only-managed`** leaves out what did not come from the files of this source, such as a dashboard that somebody has just made in Plotgres.
+- **`PLOTGRES_TOKEN_FILE`**, in place of `PLOTGRES_TOKEN`, is the path of a file with the token.
+
 If the server is in the same Docker network, or on your computer, give the container that network, for example with `--network host` on Linux.
 
 ## An example
@@ -216,6 +220,7 @@ jobs:
           PLOTGRES_TOKEN: ${{ secrets.PLOTGRES_TOKEN_APPLY }}
 ```
 
+- **The pipeline has to reach your server.** The runners of GitHub cannot, if only your own network can. Then use a runner of your own inside it.
 - **Use two tokens.** Whoever can open a pull request can change what the first job runs, so its token should only read. Keep the second one in an environment that only the main branch can use.
 - Use the version of the image that your server has, in place of `latest`.
 - A pipeline has nobody who answers a question, so it needs `--yes`. What it did is in its log. The command ends with an error if anything is wrong, and then nothing was applied.
@@ -263,6 +268,8 @@ The easiest way to learn a field is to make something in Plotgres and export it.
 In Plotgres, a question, dashboard, connection or group from files says so, with the name of the file. It can still be changed there, for example when something is wrong and has to work again at once. Put the change into the file too, or the next run replaces it.
 
 **Public links, dashboards in other sites, reports and alerts** stay with their dashboard or question. What a change ends for them, and what people outside see of it, is in the report, in lines that begin with `Ends` and `Outside`.
+
+That is so for connections, groups and people too. If a connection may not be in public links any more, the report names each dashboard whose visitors see fewer cards. The same happens if the person who made the link has less access.
 
 **The databases are not asked.** If a question names a column that does not exist, you see that when it runs.
 

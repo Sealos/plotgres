@@ -14,16 +14,16 @@ import { base, sourceUrl, tagline } from "../site.ts";
 const page = (path: string) => `${base}${path}/`;
 
 const uses = [
-  ["Ask", "Choose a table, then filter and summarize it without SQL, also with formulas such as price × quantity. A question can start from the answer to another one. Or write SQL with suggestions. Turn a date or a name into a field, so that others can change it without touching the SQL."],
-  ["Show", "Draw lines, bars, areas, pies, dots or maps, or show one number or a pivot table. Put charts, tables and texts on a dashboard, with tabs, and with filters for all of them. It can refresh by itself, and works on a phone."],
+  ["Ask", "Choose a table, then filter and summarize it without SQL, also with formulas such as price × quantity. A question can start from the answer to another one. Or write SQL with suggestions, and with help from a language model if you set one up. Turn a date or a name into a field, so that others can change it without touching the SQL."],
+  ["Show", "Draw lines, bars, areas, pies, dots, funnels, gauges or box plots, a map with places or countries, or show one number, a pivot table or how many customers come back. Put charts, tables and texts on a dashboard, with tabs, and with filters for all of them. It can refresh by itself, works on a phone, and can be printed or saved as a PDF."],
   ["Look closer", "Press a part of a chart to filter the dashboard. If its question was made without SQL, also see the rows behind it, or ask what changed since last month, and read which countries or products the difference comes from. See whether new customers come back."],
-  ["Remember why", "Mark releases, price changes and campaigns. They stand as lines on your charts, so that nobody has to ask what happened on that day."],
+  ["Remember why", "Mark releases, price changes and campaigns, or let your deployment script do it. They stand as lines on your charts, so that nobody has to ask what happened on that day."],
   ["Bring a list", "Paste customer numbers or monthly targets from a spreadsheet, and use them like a table. Nothing is written to your database."],
-  ["Watch", "Run a question every hour or every morning. Get an email, or a message in Slack or Microsoft Teams, when a number is too high or too low, or when a query fails. Send a whole dashboard to people every week."],
-  ["Share", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person or group and each database: nothing, only results, also questions without SQL, or also their own SQL. If you allow it, a link shows a dashboard to people without an account."],
+  ["Watch", "Run a question every hour or every morning. Get an email, or a message in Slack or Microsoft Teams, when a number is too high or too low, or when a query fails. Send a whole dashboard to people every week, by email with pictures of its charts."],
+  ["Share", "Invite your team, or let them sign in with Google, Microsoft or another provider. Choose for each person or group and each database: nothing, only results, also questions without SQL, or also their own SQL. An administrator can look at Plotgres as somebody else, to see what they see. If you allow it, a link shows a dashboard to people without an account."],
   ["Show it to customers", "Put a dashboard into your own site. Your server signs who the customer is, and your questions use that to show only the rows of this customer, who needs no account in Plotgres. An administrator has to allow it first."],
   ["Take it along", "Save the rows of a question as a CSV file, or as an Excel file, where you can calculate with most numbers and dates."],
-  ["Go back", "See who changed a question or a dashboard, compare it with an earlier version, and restore that one."],
+  ["Go back", "See who changed a question or a dashboard, compare it with an earlier version, and restore that one. Or keep questions, dashboards and connections as files in git, and let a pipeline apply them."],
   ["Move here", "Import the questions, dashboards and connections of Metabase or Redash. A report first says what will be different. The passwords of the connections are not imported, so you enter them again."],
 ];
 
@@ -117,7 +117,7 @@ const start = example("installation.md", "docker compose up");
       <a href={`${page("daily-use")}#maps`}>maps</a>, <a href={`${page("daily-use")}#earlier-versions`}>earlier versions</a>,
       <a href={page("import")}>the import</a>, <a href={page("embedding")}>dashboards in your own site</a>,
       <a href={`${page("getting-started")}#groups`}>groups of people</a>,
-      <a href={page("combine-databases")}>several databases</a> and
+      <a href={page("combine-databases")}>several databases</a>, <a href={page("files")}>content in files</a> and
       <a href={page("public-api")}>the API and AI applications</a>.
     </p>
   </section>

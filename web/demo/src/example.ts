@@ -387,7 +387,7 @@ const combinedName = "Shop and support";
 const home: Dashboard = {
   name: "Coffee and tea",
   description: "How the shop is doing",
-  text: `An invented shop, with orders until today. Try Italy as the country, press a bar, or edit this dashboard. The dashboard "${combinedName}" joins two databases.`,
+  text: `An invented shop, with orders until today. Try Italy as the country, press a part of “Revenue by country”, or edit this dashboard. The dashboard "${combinedName}" joins two databases.`,
   textHeight: 1,
   questions,
 };

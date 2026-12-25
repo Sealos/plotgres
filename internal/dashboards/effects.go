@@ -36,6 +36,9 @@ type audience struct {
 	blocked map[string]bool
 	// embedded is whether another site can show the dashboard, and embedShows whether its visitors see something.
 	embedded, embedShows bool
+	// shown has how many cards visitors of each kind of link see, and embedCards how many those of another site do.
+	shown      map[visit]int
+	embedCards int
 }
 
 type visit struct {
@@ -57,7 +60,7 @@ func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[s
 		SELECT d.id::text, d.name FROM plotgres.dashboards d WHERE d.id = ANY ($1::uuid[]) AND `+access.Shared("d")+`
 			AND (EXISTS (SELECT FROM plotgres.share_links l WHERE l.dashboard_id = d.id) OR EXISTS (SELECT FROM plotgres.embeds e WHERE e.dashboard_id = d.id))`, dashboardIDs)
 	if _, err := pgx.ForEachRow(rows, []any{&id, &name}, func() error {
-		found[id] = &audience{name: name, links: map[visit]bool{}, counts: map[visit]int{}, fixed: map[seenFilter]bool{}, blocked: map[string]bool{}}
+		found[id] = &audience{name: name, links: map[visit]bool{}, counts: map[visit]int{}, fixed: map[seenFilter]bool{}, blocked: map[string]bool{}, shown: map[visit]int{}}
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("find who sees dashboards from outside: %w", err)
@@ -98,6 +101,7 @@ func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[s
 			if a.links[v] = shows; !shows {
 				continue
 			}
+			a.shown[v] = len(view.Cards)
 			for _, f := range view.Filters {
 				if at := slices.IndexFunc(filters, func(other filter) bool { return other.Name == f.Name }); at >= 0 {
 					a.fixed[seenFilter{v, filters[at].ID}] = f.Fixed
@@ -134,20 +138,23 @@ func findAudiences(ctx context.Context, tx pgx.Tx, dashboardIDs []string) (map[s
 			for _, filterID := range isSigned {
 				signed.Values[filterID] = nil // Which value it has does not matter for what is shown.
 			}
-			if _, a.embedShows, err = look(id, maker, nil, server.Link{Signed: signed}); err != nil {
+			view, shows, err := look(id, maker, nil, server.Link{Signed: signed})
+			if err != nil {
 				return nil, err
 			}
+			a.embedShows, a.embedCards = shows, len(view.Cards)
 		}
 	}
 	return found, nil
 }
 
+func byName(of map[string]*audience) func(a, b string) int {
+	return func(a, b string) int { return strings.Compare(of[a].name+a, of[b].name+b) }
+}
+
 // compareAudiences says what becomes of the public links and embeds of dashboards. nameOf is how to call one.
 func compareAudiences(before, after map[string]*audience, words versions.Wording, nameOf func(audience) string) (effects versions.Effects) {
-	ids := slices.SortedFunc(maps.Keys(before), func(a, b string) int {
-		return strings.Compare(before[a].name+a, before[b].name+b)
-	})
-	for _, id := range ids {
+	for _, id := range slices.SortedFunc(maps.Keys(before), byName(before)) {
 		old, now := before[id], after[id]
 		if now == nil {
 			continue

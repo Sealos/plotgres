@@ -129,6 +129,27 @@ async function runInPGlite(page: Page, database: (typeof databases)[number], sql
   return answer;
 }
 
+test("the note stays above the app when a long dashboard scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto(demo);
+  await expect(title(page, "Coffee and tea")).toBeVisible();
+  await expect(chart(page, "New customers per month")).toBeVisible();
+  await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  const below = await note(page).evaluate((element) => element.getBoundingClientRect().bottom);
+  const rail = await page.getByRole("navigation", { name: "Main" }).evaluate((element) => {
+    let outer = element;
+    while (getComputedStyle(outer).position !== "sticky" && outer.parentElement !== null) {
+      outer = outer.parentElement;
+    }
+    const { top, bottom } = outer.getBoundingClientRect();
+    return { top, bottom };
+  });
+  // At the very end of a page, what sticks can go up by a pixel or two.
+  expect(Math.abs(rail.top - below)).toBeLessThan(2);
+  expect(Math.abs(rail.bottom - 700)).toBeLessThan(2);
+});
+
 test("somebody tries it, comes back, and starts again", async ({ page }) => {
   await page.goto("/plotgres/");
   await page.getByRole("link", { name: "Try it in your browser" }).click();

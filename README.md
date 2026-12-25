@@ -6,7 +6,9 @@ Dashboards, questions and alerts for your PostgreSQL, on your own server. Click 
 
 ![A dashboard in Plotgres with invented data of a shop.](docs/images/dashboard-light.webp)
 
-With a question that you clicked together, press the chart to see the rows behind a value, or [what changed](docs/daily-use.md#what-changed) since last month. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard. If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database.
+With a question that you clicked together, press the chart to see the rows behind a value, or [what changed](docs/daily-use.md#what-changed) since last month. Questions can run on a schedule, alerts tell people by email, in Slack or Microsoft Teams, or other programs with a webhook, when a result needs attention, and reports send them a whole dashboard, by email with pictures of its charts. A dashboard can also be [printed or saved as a PDF](docs/daily-use.md#print-or-save-as-pdf). If you allow it, a public link shows a dashboard to people without an account, and programs fetch results with an [API](docs/public-api.md). You decide for each person what they may do with each database, and an administrator can [look at Plotgres as somebody else](docs/security.md#see-plotgres-as-somebody-else).
+
+If you set up a language model, it [helps to write SQL](docs/daily-use.md#help-with-sql). Your programs can [send events](docs/daily-use.md#events), such as releases, which stand as lines on the charts.
 
 **Everything is in one edition:** sign-in with OpenID Connect and SAML, row-level security, dashboards in your own site, an audit log and earlier versions. Row-level security [has a limit](docs/security.md#tell-the-database-who-runs-a-query) for people who write SQL. It is much harder to get around once your database [checks who asks](docs/security.md#let-the-database-check-it).
 
@@ -15,9 +17,9 @@ With a question that you clicked together, press the chart to see the rows behin
 - [Try it in your browser](https://sealos.github.io/plotgres/demo/), with the data of an invented shop and nothing to install
 - [Installation](docs/installation.md), with Docker, as [one program](docs/installation.md#without-docker), or on [Kubernetes](docs/kubernetes.md), also with [Terraform](docs/terraform.md)
 - [Getting started](docs/getting-started.md), from a new installation to a dashboard
-- [Daily use](docs/daily-use.md): questions without SQL, charts, filters, folders, schedules, alerts and reports
+- [Daily use](docs/daily-use.md): questions without SQL, charts, maps, funnels and cohorts, filters, folders, schedules, alerts and reports
 - [Move from Metabase or Redash](docs/import.md): import connections, questions and dashboards
-- [Keep content in files](docs/files.md): dashboards and settings in a git repository, applied by a pipeline
+- [Keep content in files](docs/files.md): dashboards and connections in a git repository, applied by a pipeline
 - [Combine databases](docs/combine-databases.md): tables of several databases in one question
 - [Share a dashboard](docs/sharing.md), also with people who have no account, or inside of another site
 - [Show each customer their own data](docs/embedding.md) in your site, with signed tokens
