@@ -59,14 +59,14 @@ const mapLink = (link: TableLink | null, nameOf: (name: string) => string): Tabl
     filters: link.filters.map((filter) => ({ ...filter, column: nameOf(filter.column) })),
   };
 
-/** The settings after the columns of a built question changed, which can give them other names. See followColumns. */
-export function followTable(settings: readonly TableColumn[], before: readonly Column[], after: readonly Column[]): readonly TableColumn[] {
+/** The settings after the columns of a built question changed, which can give them other names. See followColumns. `taken` are names that the result has besides. */
+export function followTable(settings: readonly TableColumn[], before: readonly Column[], after: readonly Column[], taken: readonly string[] = []): readonly TableColumn[] {
   if (settings.length === 0 || before === after) {
     return settings;
   }
-  const names = columnNames(after);
+  const names = columnNames(after, taken);
   const places = newPlaces(before, after);
-  const renamed = new Map(columnNames(before).map((name, index) => [name, names[places[index] ?? -1]]));
+  const renamed = new Map(columnNames(before, taken).map((name, index) => [name, names[places[index] ?? -1]]));
   const nameOf = (name: string) => renamed.get(name) ?? (names.includes(name) ? undefined : name);
   const next = settings.flatMap((each) => {
     const column = nameOf(each.column);
